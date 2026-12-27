@@ -7,7 +7,7 @@
 ```sql
 -- Key indexes for the appointment system
 CREATE INDEX idx_slot_start_time ON slots_of_appointment(slot_start_time_in_utc);
-CREATE INDEX idx_consultant_availability ON slots_of_availability_weekly(consultant_profile_id, day_of_week);
+CREATE INDEX idx_expert_availability ON slots_of_availability_weekly(consultant_profile_id, day_of_week);
 CREATE INDEX idx_appointment_status ON appointments(status);
 CREATE INDEX idx_user_appointments ON appointments(user_id, status);
 ```
@@ -19,8 +19,8 @@ CREATE INDEX idx_user_appointments ON appointments(user_id, status);
 CREATE TABLE appointments_partition OF appointments
 FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');
 
--- Partition by consultant_id for large consultant bases
-PARTITION appointments BY HASH (consultant_id);
+-- Partition by expert_id for large expert bases
+PARTITION appointments BY HASH (expert_id);
 ```
 
 ### C. Caching Strategy
@@ -28,7 +28,7 @@ PARTITION appointments BY HASH (consultant_id);
 ```typescript
 // Redis cache structure for availability
 interface AvailabilityCache {
-  consultant_id: string;
+  expert_id: string;
   schedule_type: "WEEKLY" | "CUSTOM";
   availability: {
     [date: string]: {
@@ -77,7 +77,7 @@ interface AllocationMessage {
   type: "CONSULTATION" | "MENTORSHIP";
   requestId: string;
   userId: string;
-  consultantId: string;
+  expertId: string;
   slots: string[];
   priority: number;
 }
@@ -355,7 +355,7 @@ const validateBookingRequest = (
   next: NextFunction,
 ) => {
   const schema = Joi.object({
-    consultantId: Joi.string().required(),
+    expertId: Joi.string().required(),
     slotId: Joi.string().required(),
     duration: Joi.number().min(30).max(180).required(),
     timezone: Joi.string().required(),
@@ -394,7 +394,7 @@ export const options = {
 
 export default function () {
   const response = http.post(`${BASE_URL}/api/booking`, {
-    consultantId: "test-consultant",
+    expertId: "test-consultant",
     slotId: "test-slot",
     duration: 60,
   });

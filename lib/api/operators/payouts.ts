@@ -5,7 +5,9 @@
  */
 
 import {
+  GatewayPayoutStatus,
   PaymentGateway,
+  PayoutHoldGate,
   PayoutMethod,
   PayoutStatus,
   Prisma,
@@ -44,9 +46,9 @@ export type OperatorPayoutFilters = {
 export type OperatorPayout = {
   id: string;
   expertProfileId: string;
-  consultantUserId: string;
-  consultantName: string;
-  consultantEmail: string;
+  expertUserId: string;
+  expertName: string;
+  expertEmail: string;
   amountPaise: number;
   currency: string;
   status: PayoutStatus;
@@ -64,6 +66,16 @@ export type OperatorPayout = {
   createdAt: Date;
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
   mustPayByAt: Date | null;
+  /** Every reason a person has to approve it, as recorded when it was made. */
+  holdGates: PayoutHoldGate[];
+  /** An admin paused this expert's payouts, so none is approved or sent. */
+  expertPausedAt: Date | null;
+  /** Set while the payout may have been sent and only a person can settle it. */
+  needsReconciliationAt: Date | null;
+  /** When its latest request to the gateway started. */
+  sendStartedAt: Date | null;
+  /** What the gateway itself last reported; null until it answers. */
+  gatewayStatus: GatewayPayoutStatus | null;
 };
 
 export type OperatorPayoutResult = {
@@ -148,6 +160,7 @@ const readPayouts = (
         select: {
           id: true,
           userId: true,
+          payoutsPausedAt: true,
           user: { select: { name: true, email: true } },
         },
       },
@@ -170,9 +183,9 @@ function toOperatorPayout(p: PayoutRow): OperatorPayout {
   return {
     id: p.id,
     expertProfileId: p.expertProfileId,
-    consultantUserId: p.expertProfile.userId,
-    consultantName: p.expertProfile.user.name || "Unknown",
-    consultantEmail: p.expertProfile.user.email,
+    expertUserId: p.expertProfile.userId,
+    expertName: p.expertProfile.user.name || "Unknown",
+    expertEmail: p.expertProfile.user.email,
     // Paise arrive as numbers; the payload type still says bigint.
     amountPaise: Number(p.amountPaise),
     currency: SETTLEMENT_CURRENCY,
@@ -189,6 +202,11 @@ function toOperatorPayout(p: PayoutRow): OperatorPayout {
     gatewayUtr: p.gatewayUtr,
     createdAt: p.createdAt,
     mustPayByAt: p.mustPayByAt,
+    holdGates: p.holdGates,
+    expertPausedAt: p.expertProfile.payoutsPausedAt,
+    needsReconciliationAt: p.needsReconciliationAt,
+    sendStartedAt: p.sendStartedAt,
+    gatewayStatus: p.gatewayStatus,
   };
 }
 

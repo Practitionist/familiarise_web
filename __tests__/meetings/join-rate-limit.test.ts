@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,33 +8,34 @@
  * second the room opens, and an IP key would throttle all of them together.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
-const mockRequireApiAuth = jest.fn();
-const mockApplyRateLimit = jest.fn();
-const mockResolveMeetingAccess = jest.fn();
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+const mockApplyRateLimit = vi.hoisted(() => vi.fn());
+const mockResolveMeetingAccess = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: () => mockRequireApiAuth(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   meetingJoinLimiter: { name: "meetingJoinLimiter" },
   applyRateLimit: (...args: unknown[]) => mockApplyRateLimit(...args),
 }));
-jest.mock("../../lib/meetings/access", () => ({
+vi.mock("../../lib/meetings/access", () => ({
   __esModule: true,
   resolveMeetingAccess: (...args: unknown[]) =>
     mockResolveMeetingAccess(...args),
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
   isStreamConfigured: () => true,
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 import { NextResponse } from "next/server";
@@ -45,7 +46,7 @@ const params = Promise.resolve({ meetingId: "m-1" });
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireApiAuth.mockResolvedValue({ session: { user: { id: "u-1" } } });
   mockApplyRateLimit.mockResolvedValue(null);
   mockResolveMeetingAccess.mockResolvedValue({

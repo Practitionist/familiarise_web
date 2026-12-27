@@ -1,5 +1,5 @@
 /**
- * The one writer for a consultant verification submission — onboarding
+ * The one writer for an expert verification submission — onboarding
  * completion, `POST /api/verification/submit` and `/resubmit` all call this.
  * Three copies used to disagree (onboarding superseded the open row, the
  * settings submit updated it in place, resubmit created a second one) and
@@ -13,7 +13,7 @@
  *      a round is a row).
  *   3. Link only documents the caller uploaded and has not linked yet.
  *   4. Carry over the previous request's documents that were not flagged, so
- *      the consultant re-uploads only what staff marked invalid.
+ *      the expert re-uploads only what staff marked invalid.
  *   5. Refuse a request that would end up with no document at all.
  *   6. Stage the admin "new application" bells in the same transaction.
  * The vendor attempts are the caller's job, after commit.
@@ -75,11 +75,11 @@ class SubmitRefused extends Error {
 /** Rounds since the last APPROVED / REJECTED decision — a NEEDS_INFO that was answered is a SUPERSEDED row with a reviewedAt. */
 export async function countAnsweredRounds(
   db: Pick<Tx, "expertProfileVerification">,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<number> {
   const lastDecision = await db.expertProfileVerification.findFirst({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: { in: ["APPROVED", "REJECTED"] },
     },
     orderBy: { reviewedAt: "desc" },
@@ -87,7 +87,7 @@ export async function countAnsweredRounds(
   });
   return db.expertProfileVerification.count({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: { in: ["NEEDS_INFO", "SUPERSEDED"] },
       reviewedAt: { not: null },
       ...(lastDecision?.reviewedAt
@@ -112,7 +112,7 @@ export async function submitVerificationRequest(
           if (profile?.userId !== input.userId) {
             throw new SubmitRefused(
               "PROFILE_NOT_FOUND",
-              "Consultant profile not found",
+              "Expert profile not found",
             );
           }
 

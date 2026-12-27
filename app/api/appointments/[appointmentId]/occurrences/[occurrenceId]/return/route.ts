@@ -3,7 +3,7 @@ import { planSessionDoor } from "@/lib/booking/plan-session-door";
 import { SessionReturnSchema } from "@/schemas/appointments";
 
 /**
- * POST — the consultee returns one live subscription session to the plan
+ * POST — the learner returns one live mentorship session to the plan
  * (D8/D9). A repeated `Idempotency-Key` replays the first answer.
  */
 export const POST = planSessionDoor({

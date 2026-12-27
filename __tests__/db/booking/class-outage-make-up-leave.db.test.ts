@@ -3,6 +3,7 @@
  * until it is held, on real Postgres. A ₹8,000 seat, eight ₹1,000 sessions, two held, session 3 void and its make-up
  * placed; the other five are more than a day out.
  */
+import { expect, it } from "vitest";
 import "./harness-seat-leave-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS } from "./harness";

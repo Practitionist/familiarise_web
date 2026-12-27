@@ -1,12 +1,13 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockContext = jest.fn();
-const mockCreateCase = jest.fn();
-const mockAppend = jest.fn();
-const mockLatestDecision = jest.fn();
-const mockOpenCaseConflict = jest.fn();
-const mockResolve = jest.fn();
-const mockDecision = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockContext = vi.hoisted(() => vi.fn());
+const mockCreateCase = vi.hoisted(() => vi.fn());
+const mockAppend = vi.hoisted(() => vi.fn());
+const mockLatestDecision = vi.hoisted(() => vi.fn());
+const mockOpenCaseConflict = vi.hoisted(() => vi.fn());
+const mockResolve = vi.hoisted(() => vi.fn());
+const mockDecision = vi.hoisted(() => vi.fn());
 const now = new Date("2026-10-19T12:00:00Z");
 const baseCase = {
   id: "case-1",
@@ -30,24 +31,24 @@ const baseCase = {
   awaitingUserSinceAt: null,
   pausedSeconds: 0,
 };
-const mockDb = {
-  appointment: { findUnique: jest.fn() },
+const mockDb = vi.hoisted(() => ({
+  appointment: { findUnique: vi.fn() },
   supportCase: {
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
-    update: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
+    update: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
   supportCaseMessage: {
-    create: jest.fn(),
-    findMany: jest.fn(),
-    findUnique: jest.fn(),
+    create: vi.fn(),
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
   },
-  supportCaseEvent: { create: jest.fn() },
-  orgMembership: { findFirst: jest.fn() },
-  $transaction: jest.fn(),
-};
-jest.mock("../../lib/prisma", () => ({
+  supportCaseEvent: { create: vi.fn() },
+  orgMembership: { findFirst: vi.fn() },
+  $transaction: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
@@ -55,36 +56,36 @@ jest.mock("../../lib/prisma", () => ({
   ALLOCATION_TX_MAX_WAIT_MS: 10000,
   ALLOCATION_TX_TIMEOUT_MS: 30000,
 }));
-jest.mock("../../lib/booking/participants", () => ({
-  seatOrganizationId: jest.fn(async () => null),
+vi.mock("../../lib/booking/participants", () => ({
+  seatOrganizationId: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/context", () => ({
+vi.mock("../../lib/support/context", () => ({
   buildSupportContext: (...args: unknown[]) => mockContext(...args),
 }));
-jest.mock("../../lib/support/case-service", () => ({
+vi.mock("../../lib/support/case-service", () => ({
   createOrReuseSupportCase: (...args: unknown[]) => mockCreateCase(...args),
   appendSupportCaseTurn: (...args: unknown[]) => mockAppend(...args),
   latestCaseDecisionTx: (...args: unknown[]) => mockLatestDecision(...args),
   openCaseConflict: (...args: unknown[]) => mockOpenCaseConflict(...args),
-  stageSupportCaseIntakeTx: jest.fn(async () => undefined),
+  stageSupportCaseIntakeTx: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/support/flows", () => ({
+vi.mock("../../lib/support/flows", () => ({
   flowForCategory: () => ({ title: "Help", nodes: {} }),
 }));
-jest.mock("../../lib/support/resolvers/flowchart-resolver", () => ({
+vi.mock("../../lib/support/resolvers/flowchart-resolver", () => ({
   FlowchartResolver: class {
     resolveTurn(...args: unknown[]) {
       return mockResolve(...args);
     }
   },
 }));
-jest.mock("../../lib/support/escalation", () => ({
+vi.mock("../../lib/support/escalation", () => ({
   decideEscalation: (...args: unknown[]) => mockDecision(...args),
   isBareHumanRequest: () => false,
   escalationBrief: () => "Handoff summary",
 }));
-jest.mock("../../lib/support/deflection", () => ({
-  recordFlowOutcome: jest.fn(async () => "outcome"),
+vi.mock("../../lib/support/deflection", () => ({
+  recordFlowOutcome: vi.fn(async () => "outcome"),
 }));
 
 import { runSupportTurn } from "../../lib/support/service";
@@ -103,7 +104,7 @@ function threadIs(overrides: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb.$transaction.mockImplementation(async (fn) => fn(mockDb));
   mockDb.appointment.findUnique.mockResolvedValue({
     id: "appointment",

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * unsubscribe link.
  */
 
+import { expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AccountBannedEmail from "@/emails/account/AccountBannedEmail";
@@ -21,9 +22,8 @@ const ticketUrl = "https://app.test/dashboard";
 const unsubscribeUrl = "https://app.test/api/notifications/unsubscribe?t=x";
 const REQUIRED = "This is a required account notice and cannot be turned off.";
 
-// `renderEmail()` goes through @react-email/render, whose dynamic import of
-// react-dom/server needs --experimental-vm-modules under Jest; the static
-// markup is the same tree, which is what these assertions read.
+// `renderEmail()` goes through @react-email/render; these assertions read react-dom's static
+// markup of the same tree.
 function html(element: React.ReactElement): string {
   return renderToStaticMarkup(element);
 }
@@ -103,7 +103,7 @@ it("banned: required notice, permanent, no cancelled line at zero", () => {
 it("new review: names the reviewer, the rating, the excerpt and the CTA", () => {
   const out = html(
     <NewReviewEmail
-      consultantName="Ravi"
+      expertName="Ravi"
       reviewerName="Asha"
       rating={5}
       excerpt="Clear, patient and well prepared."

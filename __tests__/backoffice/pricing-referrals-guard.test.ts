@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,34 +8,35 @@
  * and sends anyone else to their landing page.
  */
 
-const mockRole = { current: "ADMIN" };
+import { beforeEach, expect, it, vi } from "vitest";
+const mockRole = vi.hoisted(() => ({ current: "ADMIN" }));
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT ${url}`);
   },
 }));
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
 }));
-jest.mock("@/lib/auth-session-lookup", () => ({
+vi.mock("@/lib/auth-session-lookup", () => ({
   lookupSession: async () => ({
     kind: "found",
     session: { user: { id: "op-1", role: mockRole.current } },
   }),
 }));
-jest.mock("@/lib/auth/qa-accounts", () => ({
+vi.mock("@/lib/auth/qa-accounts", () => ({
   needsOperatorTwoFactor: () => false,
 }));
-jest.mock("@/lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
+vi.mock("@/lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/profiles/ensure-org-workspace-profile", () => ({
-  ensureOrgWorkspaceProfile: jest.fn(),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/profiles/ensure-org-workspace-profile", () => ({
+  ensureOrgWorkspaceProfile: vi.fn(),
 }));
-jest.mock("@/utils/onboarding-completion", () => ({
-  canUseOnboardingGate: jest.fn(),
+vi.mock("@/utils/onboarding-completion", () => ({
+  canUseOnboardingGate: vi.fn(),
 }));
 
 import { requireBackofficePage } from "@/lib/auth-guard";
@@ -80,7 +81,7 @@ it("hands the gate what the viewer holds in that tree, so an admin in the staff 
 it("sends a viewer the gate refuses to their landing page", async () => {
   mockRole.current = "STAFF";
   await expect(requireBackofficePage(() => false, "staff")).rejects.toThrow(
-    "REDIRECT /dashboard/staff/support",
+    "REDIRECT /dashboard/staff/home",
   );
   // A gate on the admin-only tabs alone refuses staff the same way.
   await expect(
@@ -88,7 +89,7 @@ it("sends a viewer the gate refuses to their landing page", async () => {
       (holds) => holds("discounts.manage") || holds("trialPricing.manage"),
       "staff",
     ),
-  ).rejects.toThrow("REDIRECT /dashboard/staff/support");
+  ).rejects.toThrow("REDIRECT /dashboard/staff/home");
 });
 
 it("still gates a page on one named surface", async () => {
@@ -98,5 +99,5 @@ it("still gates a page on one named surface", async () => {
   ).resolves.toBeDefined();
   await expect(
     requireBackofficePage("discounts.manage", "staff"),
-  ).rejects.toThrow("REDIRECT /dashboard/staff/support");
+  ).rejects.toThrow("REDIRECT /dashboard/staff/home");
 });

@@ -3,6 +3,7 @@
  * sidebar pill, in the collapsed rail's tooltip and on the phone tabs, which
  * all format through one function.
  */
+import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

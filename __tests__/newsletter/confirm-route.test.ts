@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,14 +8,15 @@
  * same signed link, subscribes. A used or expired link shows its message.
  */
 
-const mockConfirm = jest.fn();
-const mockLinkState = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockConfirm = vi.hoisted(() => vi.fn());
+const mockLinkState = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/newsletter/service", () => ({
+vi.mock("@/lib/newsletter/service", () => ({
   confirmSubscription: (...args: unknown[]) => mockConfirm(...args),
   confirmLinkState: (...args: unknown[]) => mockLinkState(...args),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET, POST } from "@/app/api/newsletter/confirm/route";
@@ -29,7 +30,7 @@ const formAction = (html: string) =>
     ?.replaceAll("&amp;", "&");
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLinkState.mockResolvedValue("VALID");
   mockConfirm.mockResolvedValue({ outcome: "CONFIRMED" });
 });

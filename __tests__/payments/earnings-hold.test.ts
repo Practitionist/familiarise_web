@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * than it already is.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   computeHoldUntil,
   recomputeEarningsHold,
@@ -52,30 +53,40 @@ describe("recomputeEarningsHold", () => {
     orgEarnings?: { id: string; createdAt: Date; holdUntilAt: Date }[];
     firstPaidAt?: Date;
   }) {
-    const updateMany = jest.fn(async () => ({ count: 1 }));
-    const orgUpdateMany = jest.fn(async () => ({ count: 1 }));
+    const updateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
+    const orgUpdateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
     const client = {
       appointment: {
-        findUnique: jest.fn(async () => ({
-          appointmentType: "MENTORSHIP",
-          payments: [{ id: "pay-1" }],
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            appointmentType: "MENTORSHIP",
+            payments: [{ id: "pay-1" }],
+          };
+        }),
       },
       appointmentOccurrence: {
-        findFirst: jest.fn(async () =>
+        findFirst: vi.fn(async () =>
           opts.lastEnd ? { endsAt: opts.lastEnd } : null,
         ),
       },
       expertEarnings: {
-        findMany: jest.fn(async () => opts.earnings),
+        findMany: vi.fn(async () => opts.earnings),
         updateMany,
-        findFirst: jest.fn(async () => ({ createdAt: opts.firstPaidAt })),
-        aggregate: jest.fn(async () => ({
-          _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
-        })),
+        findFirst: vi.fn(async function () {
+          return { createdAt: opts.firstPaidAt };
+        }),
+        aggregate: vi.fn(async function () {
+          return {
+            _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
+          };
+        }),
       },
       organizationEarnings: {
-        findMany: jest.fn(async () => opts.orgEarnings ?? []),
+        findMany: vi.fn(async () => opts.orgEarnings ?? []),
         updateMany: orgUpdateMany,
       },
     };
@@ -88,7 +99,7 @@ describe("recomputeEarningsHold", () => {
   }
 
   it("extends a PENDING hold to the last live call's end plus the hold hours", async () => {
-    // A subscription captured on 1 Sep with its first allocation landing a
+    // A mentorship captured on 1 Sep with its first allocation landing a
     // call on 20 Sep: the capture-time hold (7 days) would release the money
     // before any call was held.
     const { client, update, orgUpdate } = db({
@@ -139,7 +150,7 @@ describe("recomputeEarningsHold", () => {
     ["a tenured expert's", at("2020-01-01T00:00:00Z"), "2026-09-27T11:00:00Z"],
   ])(
     "%s moved session holds to its new end plus the hold and the expert's own extra days; the organisation's gets none",
-    async (_label, firstPaidAt, consultantHold) => {
+    async (_label, firstPaidAt, expertHold) => {
       const row = {
         createdAt: at("2026-09-01T10:00:00Z"),
         holdUntilAt: at("2026-09-08T10:00:00Z"),
@@ -153,7 +164,7 @@ describe("recomputeEarningsHold", () => {
 
       expect(await recomputeEarningsHold(client, "appt-1")).toBe(2);
       expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { holdUntilAt: at(consultantHold) } }),
+        expect.objectContaining({ data: { holdUntilAt: at(expertHold) } }),
       );
       expect(orgUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -203,13 +214,15 @@ describe("withNewExpertHold", () => {
   const db = (firstAt: Date | null, lifetimePaise: number, refunded = 0) =>
     ({
       expertEarnings: {
-        findFirst: jest.fn(async () => firstAt && { createdAt: firstAt }),
-        aggregate: jest.fn(async () => ({
-          _sum: {
-            expertSharePaise: BigInt(lifetimePaise),
-            refundedSharePaise: BigInt(refunded),
-          },
-        })),
+        findFirst: vi.fn(async () => firstAt && { createdAt: firstAt }),
+        aggregate: vi.fn(async function () {
+          return {
+            _sum: {
+              expertSharePaise: BigInt(lifetimePaise),
+              refundedSharePaise: BigInt(refunded),
+            },
+          };
+        }),
       },
     }) as never;
 

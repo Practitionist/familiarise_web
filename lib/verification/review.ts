@@ -2,7 +2,7 @@
  * The one writer for a staff / admin verification decision, run on the
  * audited door's Serializable transaction. It CASes the row from an open
  * state, bounds the NEEDS_INFO loop, requires a reason code on every flagged
- * document, recomputes the completion score, and stages the consultant's bell
+ * document, recomputes the completion score, and stages the expert's bell
  * and email in the same transaction. The vendor attempts are the caller's job,
  * after commit. See docs/onboarding/04-verification-lifecycle.md.
  */
@@ -57,12 +57,12 @@ export type ReviewRefusalCode =
 
 export interface ReviewVerificationDecided {
   expertProfileId: string;
-  consultantUserId: string | null;
+  expertUserId: string | null;
   /** The request's status before the decision, for the audit row. */
   previousStatus: ProfileVerificationStatus;
   profileStatus: ExpertVerificationStatus;
   round: number;
-  /** The consultant's bell + email, staged in the transaction; attempt after commit. */
+  /** The expert's bell + email, staged in the transaction; attempt after commit. */
   staged: {
     bell: TriggerResult | null;
     email: StagedOnboardingEmail | null;
@@ -143,7 +143,7 @@ async function applyDocumentFeedback(
 async function stageDecisionNotices(
   tx: Tx,
   args: {
-    consultantUserId: string | null;
+    expertUserId: string | null;
     expertProfileId: string;
     verificationId: string;
     profileStatus: ExpertVerificationStatus;
@@ -153,12 +153,12 @@ async function stageDecisionNotices(
   bell: TriggerResult | null;
   email: StagedOnboardingEmail | null;
 }> {
-  if (!args.consultantUserId) return { bell: null, email: null };
-  const dashboardUrl = `/dashboard/consultant/${args.expertProfileId}/settings`;
+  if (!args.expertUserId) return { bell: null, email: null };
+  const dashboardUrl = `/dashboard/expert/${args.expertProfileId}/settings`;
   // The bell template branches on the decision, so NEEDS_INFO is named
   // rather than mapped to the profile's PENDING_VERIFICATION.
   const bell = await notifyVerificationStatusChanged(
-    args.consultantUserId,
+    args.expertUserId,
     {
       status:
         args.profileStatus === "PENDING_VERIFICATION"
@@ -171,7 +171,7 @@ async function stageDecisionNotices(
   );
   const email = await stageVerificationDecidedEmail(
     {
-      userId: args.consultantUserId,
+      userId: args.expertUserId,
       verificationId: args.verificationId,
       status: args.profileStatus,
       reason: args.reason,
@@ -259,9 +259,9 @@ export async function reviewVerificationTx(
   });
   await recomputeProfileCompletion(tx, verification.expertProfileId);
 
-  const consultantUserId = verification.expertProfile.userId ?? null;
+  const expertUserId = verification.expertProfile.userId ?? null;
   const staged = await stageDecisionNotices(tx, {
-    consultantUserId,
+    expertUserId,
     expertProfileId: verification.expertProfileId,
     verificationId: input.verificationId,
     profileStatus,
@@ -270,7 +270,7 @@ export async function reviewVerificationTx(
 
   return {
     expertProfileId: verification.expertProfileId,
-    consultantUserId,
+    expertUserId,
     previousStatus: verification.status,
     profileStatus,
     round,

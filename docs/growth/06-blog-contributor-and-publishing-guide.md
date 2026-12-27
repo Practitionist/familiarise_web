@@ -42,7 +42,7 @@ Staff and admins review, request changes, decline and mark published. An article
 
 1. In **Blog submissions**, filter by Approved and open the submission.
 2. Ask a maintainer, or Claude, to turn it into an article. The procedure is in the growth skill (`.claude/skills/growth/SKILL.md`, "Turn an approved submission into an article").
-3. After the release that publishes it, open the article on the live site, copy its path, enter it under **Publish** and press **Mark published**.
+3. After the release that publishes it, open the article on the live site, copy its path, enter it under **Publish** and press **Mark published**. An address with no live article is refused, because Published is final and tells the expert.
 
 ### How long files are kept
 

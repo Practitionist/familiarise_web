@@ -1,9 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Invariant: every terminal reason of the appointment flows is a member of the
 // enum `SupportCase.flowReason` is checked against, and each no-show flow
 // offers "I was there" only for its own side's reason.
 
+import { expect, it } from "vitest";
 import { ALL_FLOWS, flowForCategory } from "@/lib/support/flows";
 import type { SupportContext } from "@/lib/support/types";
 import { SupportFlowReasonEnum } from "@/schemas/enums";

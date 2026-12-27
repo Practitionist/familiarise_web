@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,29 +8,42 @@
  * version and write the OpsActionLog row in the same transaction.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
 
-const tx = {
-  organization: { findUnique: jest.fn() },
-  ssoProvider: { count: jest.fn(), findMany: jest.fn(async () => []) },
+const tx = vi.hoisted(() => ({
+  organization: { findUnique: vi.fn() },
+  ssoProvider: { count: vi.fn(), findMany: vi.fn(async () => []) },
   organizationSSOSettings: {
-    findUnique: jest.fn(),
-    upsert: jest.fn(async () => ({ id: "settings_1" })),
+    findUnique: vi.fn(),
+    upsert: vi.fn(async function () {
+      return { id: "settings_1" };
+    }),
   },
-  orgDomainClaim: { findMany: jest.fn(async () => []) },
-  orgMembership: { findMany: jest.fn(async () => []) },
-  session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  opsActionLog: { create: jest.fn(async () => ({ id: "row" })) },
-};
-jest.mock("../../lib/prisma", () => ({
+  orgDomainClaim: { findMany: vi.fn(async () => []) },
+  orgMembership: { findMany: vi.fn(async () => []) },
+  session: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  opsActionLog: {
+    create: vi.fn(async function () {
+      return { id: "row" };
+    }),
+  },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
@@ -50,7 +63,7 @@ const call = (body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.organization.findUnique.mockResolvedValue({ id: "org_1" });
 });
 

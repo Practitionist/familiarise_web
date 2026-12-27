@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE,
   CLASS_SESSION_STARTED_MESSAGE,

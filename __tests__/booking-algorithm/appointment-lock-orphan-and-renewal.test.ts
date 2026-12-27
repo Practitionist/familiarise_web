@@ -5,14 +5,25 @@
  *    retry acquires instead of meeting its own key as contention;
  *  - a renewal that finds the grant taken over throws LOCK_LOST (409).
  */
-jest.mock("../../lib/redis", () => {
-  const { MockRedis } = jest.requireActual("../../lib/redis-mock");
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  type Mock,
+  vi,
+} from "vitest";
+vi.mock("../../lib/redis", async () => {
+  const { MockRedis } = await vi.importActual<
+    typeof import("../../lib/redis-mock")
+  >("../../lib/redis-mock");
   const client = new MockRedis();
   return {
     __esModule: true,
     default: client,
-    withCircuitBreaker: jest.fn(async (fn: () => unknown) => fn()),
-    checkRedisHealth: jest.fn(async () => true),
+    withCircuitBreaker: vi.fn(async (fn: () => unknown) => fn()),
+    checkRedisHealth: vi.fn(async () => true),
     __test: { client },
   };
 });
@@ -26,21 +37,22 @@ import {
 import type { MockRedis } from "../../lib/redis-mock";
 
 const { client } = (
-  jest.requireMock("../../lib/redis") as { __test: { client: MockRedis } }
+  (await import("../../lib/redis")) as unknown as {
+    __test: { client: MockRedis };
+  }
 ).__test;
 const KEY = "appointment-lock:appt-1";
 
 beforeEach(() => {
   client.clear();
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("compare-deletes a key its own errored SET wrote, then acquires on the retry", async () => {
   const realSet = client.set.bind(client);
   let first = true;
-  jest
-    .spyOn(client, "set")
-    .mockImplementation(async (...args: Parameters<MockRedis["set"]>) => {
+  vi.spyOn(client, "set").mockImplementation(
+    async (...args: Parameters<MockRedis["set"]>) => {
       if (first) {
         first = false;
         // The write lands server-side, then the client sees a timeout.
@@ -48,7 +60,8 @@ it("compare-deletes a key its own errored SET wrote, then acquires on the retry"
         throw new Error("socket timeout");
       }
       return realSet(...args);
-    });
+    },
+  );
 
   const lock = await lockAppointment("appt-1");
   expect(await client.get(KEY)).toBe(lock.value);
@@ -58,7 +71,7 @@ it("compare-deletes a key its own errored SET wrote, then acquires on the retry"
 
 it("never deletes another writer's key while cleaning up", async () => {
   await client.set(KEY, "someone-else", { px: 60_000 });
-  jest.spyOn(client, "set").mockRejectedValue(new Error("socket timeout"));
+  vi.spyOn(client, "set").mockRejectedValue(new Error("socket timeout"));
 
   await expect(
     lockAppointment("appt-1", 60_000, {
@@ -83,9 +96,9 @@ it("throws LOCK_LOST when the grant passed to another writer before a renewal", 
   expect(await client.get(KEY)).toBe("another-writer");
 });
 
-describe("a sweep's bounded acquire", () => {
-  const { checkRedisHealth } = jest.requireMock("../../lib/redis") as {
-    checkRedisHealth: jest.Mock;
+describe("a sweep's bounded acquire", async () => {
+  const { checkRedisHealth } = (await import("../../lib/redis")) as unknown as {
+    checkRedisHealth: Mock;
   };
   const SWEEP = {
     retryCount: 2,
@@ -97,7 +110,7 @@ describe("a sweep's bounded acquire", () => {
 
   it("gives up on a stalled health PING within its call bound and never SETs", async () => {
     checkRedisHealth.mockImplementationOnce(() => new Promise(() => undefined));
-    const set = jest.spyOn(client, "set");
+    const set = vi.spyOn(client, "set");
     const startedAt = Date.now();
 
     const outcome = await lockAppointment("appt-1", 60_000, {
@@ -117,7 +130,7 @@ describe("a sweep's bounded acquire", () => {
   });
 
   it("makes no Redis call once the run's deadline has passed", async () => {
-    const set = jest.spyOn(client, "set");
+    const set = vi.spyOn(client, "set");
     checkRedisHealth.mockClear();
 
     const outcome = await lockAppointment("appt-1", 60_000, {
@@ -134,9 +147,9 @@ describe("a sweep's bounded acquire", () => {
   });
 
   it("reads a SET cut short by the deadline as out of time, not as Redis down", async () => {
-    jest
-      .spyOn(client, "set")
-      .mockImplementation(() => new Promise<never>(() => undefined));
+    vi.spyOn(client, "set").mockImplementation(
+      () => new Promise<never>(() => undefined),
+    );
 
     const outcome = await lockAppointment("appt-1", 60_000, {
       ...SWEEP,
@@ -148,12 +161,12 @@ describe("a sweep's bounded acquire", () => {
   });
 
   it("reads a SET cut short at the deadline as out of time when the per-call bound was sized to the time left", async () => {
-    jest
-      .spyOn(client, "set")
-      .mockImplementation(() => new Promise<never>(() => undefined));
+    vi.spyOn(client, "set").mockImplementation(
+      () => new Promise<never>(() => undefined),
+    );
     // One instant for every clock read, so the per-call bound and the time left tie exactly.
     const t0 = Date.now();
-    jest.spyOn(Date, "now").mockReturnValue(t0);
+    vi.spyOn(Date, "now").mockReturnValue(t0);
 
     const outcome = await lockAppointment("appt-1", 60_000, {
       ...SWEEP,
@@ -165,19 +178,24 @@ describe("a sweep's bounded acquire", () => {
   });
 
   it("starts no cleanup call once the deadline has passed: the TTL frees a key the cut-short SET may have written", async () => {
-    jest
-      .spyOn(client, "set")
-      .mockImplementation(() => new Promise<never>(() => undefined));
-    const cleanup = jest
+    vi.spyOn(client, "set").mockImplementation(
+      () => new Promise<never>(() => undefined),
+    );
+    const cleanup = vi
       .spyOn(client, "eval")
       .mockImplementation(() => new Promise<never>(() => undefined));
+    // Timers and clock move together: a real timer can fire a millisecond before its deadline.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
     const startedAt = Date.now();
 
-    const outcome = await lockAppointment("appt-1", 60_000, {
+    const acquiring = lockAppointment("appt-1", 60_000, {
       ...SWEEP,
       callTimeoutMs: 1_500,
       deadlineAt: startedAt + 100,
     }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(100);
+    const outcome = await acquiring;
 
     expect({
       outcome: (outcome as Error).name,
@@ -188,7 +206,7 @@ describe("a sweep's bounded acquire", () => {
 
   it("stops retrying a contended key rather than wait past the deadline", async () => {
     await client.set(KEY, "someone-else", { px: 60_000 });
-    const set = jest.spyOn(client, "set");
+    const set = vi.spyOn(client, "set");
     const startedAt = Date.now();
 
     const outcome = await lockAppointment("appt-1", 60_000, {

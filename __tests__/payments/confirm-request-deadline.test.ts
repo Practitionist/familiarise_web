@@ -1,34 +1,35 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Both confirm routes answer within 18 s: each gateway read waits at most 8 s
 // of what is left, and a sync pipeline still running at 18 s finishes after
 // the "confirming" answer as the same single run.
 
-const afterTasks: Array<() => unknown> = [];
-jest.mock("next/server", () => ({
-  ...jest.requireActual("next/server"),
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const afterTasks: Array<() => unknown> = vi.hoisted(() => []);
+vi.mock("next/server", async () => ({
+  ...(await vi.importActual<typeof import("next/server")>("next/server")),
   after: (task: () => unknown) => afterTasks.push(task),
 }));
-jest.mock("../../lib/api/after-safe", () => ({
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (task: () => unknown) => {
     afterTasks.push(task);
     return Promise.resolve();
   },
 }));
 
-const routeCapturedPayment = jest.fn();
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+const routeCapturedPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
   routeCapturedPayment: (...a: unknown[]) => routeCapturedPayment(...a),
 }));
 
-const paymentsFetch = jest.fn();
-const ordersFetch = jest.fn();
-const ordersFetchPayments = jest.fn();
+const paymentsFetch = vi.hoisted(() => vi.fn());
+const ordersFetch = vi.hoisted(() => vi.fn());
+const ordersFetchPayments = vi.hoisted(() => vi.fn());
 /** The wait each gateway read was given. */
-const gatewayWaits: Array<[string, number | undefined]> = [];
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const gatewayWaits: Array<[string, number | undefined]> = vi.hoisted(() => []);
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => ({
     payments: { fetch: (...a: unknown[]) => paymentsFetch(...a) },
     orders: {
@@ -43,30 +44,30 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 
 /** How long sign-in takes on this request. */
-const authTakes = { ms: 0 };
-jest.mock("../../lib/auth-session-lookup", () => ({
+const authTakes = vi.hoisted(() => ({ ms: 0 }));
+vi.mock("../../lib/auth-session-lookup", () => ({
   lookupSession: async () => {
-    jest.setSystemTime(Date.now() + authTakes.ms);
+    vi.setSystemTime(Date.now() + authTakes.ms);
     return { kind: "found", session: { user: { id: "user_1" } } };
   },
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   checkoutLimiter: {},
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
-  recordSystemEventSafe: jest.fn(async () => undefined),
+  recordSystemEventSafe: vi.fn(async () => undefined),
 }));
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { payment: { findUnique: (...a: unknown[]) => findUnique(...a) } },
 }));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
+  captureException: vi.fn(),
 }));
 
 import crypto from "crypto";
@@ -85,9 +86,9 @@ const ORDER_ID = "order_ABC123";
 const PAY_ID = "pay_XYZ789";
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(T0);
-  jest.clearAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+  vi.clearAllMocks();
   afterTasks.length = 0;
   gatewayWaits.length = 0;
   authTakes.ms = 0;
@@ -100,10 +101,10 @@ beforeEach(() => {
     appointment: null,
   });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** Moves the request clock to `ms` after route entry. */
-const at = (ms: number) => jest.setSystemTime(T0 + ms);
+const at = (ms: number) => vi.setSystemTime(T0 + ms);
 
 describe("the confirm budget", () => {
   it.each([
@@ -128,7 +129,7 @@ describe("the confirm budget", () => {
     void settledBy(new Promise(() => {}), deadline).then(
       (inTime) => (settledAt = inTime ? -1 : Date.now() - T0),
     );
-    await jest.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(settledAt).toBe(18_000);
   });
 });
@@ -213,7 +214,7 @@ describe("verify ?sync=true", () => {
     routeCapturedPayment.mockResolvedValue(undefined);
 
     const answer = verify(syncRequest());
-    await jest.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     await answer;
 
     expect(gatewayWaits).toEqual([
@@ -234,7 +235,7 @@ describe("verify ?sync=true", () => {
       answeredAt = Date.now() - T0;
       return res;
     });
-    await jest.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     const res = await answer;
 
     expect(answeredAt).toBe(18_000);
@@ -256,7 +257,7 @@ describe("verify ?sync=true", () => {
     );
 
     const first = verify(syncRequest());
-    await jest.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     await first;
     const failed = afterTasks[0]();
     fail(new Error("pipeline down"));
@@ -264,7 +265,7 @@ describe("verify ?sync=true", () => {
 
     at(0);
     const second = verify(syncRequest());
-    await jest.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     await second;
     const deferred = afterTasks[1]();
     fail(new CaptureLockBusyError(ORDER_ID));
@@ -276,7 +277,7 @@ describe("verify ?sync=true", () => {
     paidOrder(7_600, 0);
 
     const answer = verify(syncRequest());
-    await jest.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(20_000);
     const res = await answer;
 
     expect(gatewayWaits).toEqual([["orders.fetch", 8_000]]);

@@ -9,6 +9,7 @@
  * session-token-exposure.test.ts: importing lib/auth boots BetterAuth.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 

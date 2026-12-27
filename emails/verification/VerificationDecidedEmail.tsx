@@ -98,7 +98,7 @@ function renderVerificationBody(
 }
 
 // Required notice mirroring the verification-status-changed bell: the
-// consultant must know the review outcome even with all mail muted.
+// expert must know the review outcome even with all mail muted.
 export default function VerificationDecidedEmail({
   recipientName = "there",
   status,

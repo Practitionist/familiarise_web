@@ -31,7 +31,7 @@ import {
 } from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { takenOffByName } from "./plan-refund";
-import { LIVE_SUBSCRIPTION_STATUSES } from "./transitions";
+import { LIVE_MENTORSHIP_STATUSES } from "./transitions";
 
 export const PLAN_CANCEL_QUOTE_PREFIX = "plan-cancel-quote:";
 
@@ -49,13 +49,13 @@ const planCancelQuoteSchema = z.object({
       tiers: z.array(
         z.object({ hoursBefore: z.number(), refundPct: z.number() }),
       ),
-      consultantInitiatedPct: z.number(),
+      expertInitiatedPct: z.number(),
     }),
     hoursUntilNextSession: z.number().nullable(),
     slotsTotal: count,
     sessionsRemaining: count,
-    isSubscription: z.literal(true),
-    isConsultantInitiated: z.literal(false),
+    isMentorship: z.literal(true),
+    isExpertInitiated: z.literal(false),
     isFreeCreditFunded: z.boolean(),
     grossPaise: paise,
     refundablePaise: paise,
@@ -133,7 +133,7 @@ export async function readPlanClose(
   plan: { mentorshipId: string; status: AppointmentStatus },
   appointmentId: string,
 ): Promise<PlanClose | null> {
-  if (LIVE_SUBSCRIPTION_STATUSES.includes(plan.status)) return null;
+  if (LIVE_MENTORSHIP_STATUSES.includes(plan.status)) return null;
   const cancel =
     plan.status === "CANCELLED"
       ? await readPlanCancelQuote(tx, appointmentId)

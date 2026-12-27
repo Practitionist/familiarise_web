@@ -1,18 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  CalendarClock,
-  CheckCircle2,
-  RotateCcw,
-  ShieldAlert,
-} from "lucide-react";
 
-import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
+import { LEARNER_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 import { useSession } from "@/lib/auth-client";
+import { signOutEverywhere } from "@/lib/auth/sign-out";
+
 import type { MeetingAccessResult } from "../hooks/useGetCallById";
 import { useReopenRoom } from "../hooks/useReopenRoom";
-import { formatScheduledAt } from "../session-info";
+import { formatScheduledAt, formatTimeOfDay } from "../session-info";
+import { APPOINTMENTS_HREF, SUPPORT_HREF } from "./booking-links";
+import { roomButton, RoomPage, Spinner } from "./ui";
 
 interface MeetingLobbyGateCardProps {
   meetingId: string;
@@ -34,12 +32,21 @@ function formatOpenCountdown(msUntilOpen: number): string {
 
 const MAX_AUTO_RETRIES = 3;
 const AUTO_RETRY_BACKOFF_MS = 5_000;
+const WINDOW_MINUTES = LEARNER_JOIN_WINDOW_MS / 60_000;
+
+const BACK = { href: APPOINTMENTS_HREF, label: "Back to your appointments" };
+
+const getHelp = (
+  <a href={SUPPORT_HREF} className={roomButton("ghost")}>
+    Get help
+  </a>
+);
 
 /**
- * Renders state-aware lobby screens when `/api/meetings/[id]/join` refuses entry:
- * - `TOO_EARLY`: Calm pre-session waiting card with schedule in viewer timezone & auto-entry when buffer opens.
- * - `SESSION_ENDED`: Clean session-concluded card with Host "Reopen Session Room" safety valve inside window.
- * - Default: Security Access Denied shield for unauthorized callers.
+ * The page shown when `/api/meetings/[id]/join` refuses entry:
+ * - `TOO_EARLY`: when the room opens, moving on by itself once it does.
+ * - `SESSION_ENDED`: the room is closed; a host may reopen it inside the window.
+ * - Anything else: the server's own sentence, with a way to another account.
  */
 export function MeetingLobbyGateCard({
   meetingId,
@@ -53,7 +60,7 @@ export function MeetingLobbyGateCard({
 
   const startsAt = access.startsAt ? new Date(access.startsAt) : null;
   const openAtMs = startsAt
-    ? startsAt.getTime() - CONSULTEE_JOIN_WINDOW_MS
+    ? startsAt.getTime() - LEARNER_JOIN_WINDOW_MS
     : null;
 
   // Each retry bumps `autoRetries`, which re-arms the timer until the budget is spent.
@@ -74,133 +81,121 @@ export function MeetingLobbyGateCard({
     return () => window.clearInterval(id);
   }, [access.code, openAtMs, autoRetries, onRetryJoin]);
 
-  const scheduledLabel = formatScheduledAt(
-    startsAt,
-    session?.user?.timezone ?? null,
-  );
+  const zone = session?.user?.timezone ?? null;
 
   if (access.code === "TOO_EARLY") {
     const msUntilOpen = openAtMs !== null ? openAtMs - nowMs : null;
+    const opensAt = formatTimeOfDay(
+      openAtMs === null ? null : new Date(openAtMs),
+      zone,
+    );
+    const scheduled = formatScheduledAt(startsAt, zone);
     return (
-      <div className="flex flex-col items-center justify-center min-h-dvh bg-muted p-4">
-        <div className="w-full max-w-md bg-card p-8 rounded-2xl shadow-xl border border-border text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center">
-            <CalendarClock className="w-8 h-8 text-amber-600 dark:text-amber-400" />
-          </div>
-          <h2 className="text-xl font-bold text-foreground mb-2">
-            Room Not Open Yet
-          </h2>
-          {scheduledLabel && (
-            <p className="text-sm font-medium text-foreground mb-1">
-              Scheduled for {scheduledLabel}
-            </p>
-          )}
-          <p className="text-muted-foreground mb-4">{access.message}</p>
-          {msUntilOpen !== null && msUntilOpen <= 0 && (
-            <p
-              data-testid="early-lobby-rechecking"
-              className="mb-5 inline-flex items-center rounded-lg bg-muted px-3 py-1.5 text-xs font-semibold text-foreground"
-            >
-              {autoRetries >= MAX_AUTO_RETRIES
-                ? "Still not open. Use Check Again."
-                : `Checking again (${autoRetries + 1} of ${MAX_AUTO_RETRIES})…`}
-            </p>
-          )}
-          {msUntilOpen !== null && msUntilOpen > 0 && (
-            <p
-              data-testid="early-lobby-countdown"
-              className="mb-5 inline-flex items-center rounded-lg bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-foreground"
-            >
-              Room opens automatically in {formatOpenCountdown(msUntilOpen)}
-            </p>
-          )}
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={onRetryJoin}
-              className="px-6 py-2.5 bg-foreground text-background rounded-lg font-medium hover:bg-foreground/90 transition-colors"
-            >
-              Check Again
-            </button>
-            <button
-              type="button"
-              onClick={() => window.history.back()}
-              className="px-6 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Back to Appointments
-            </button>
-          </div>
-        </div>
-      </div>
+      <RoomPage
+        title={
+          opensAt ? `The room opens at ${opensAt}.` : "The room isn’t open yet."
+        }
+        back={BACK}
+        actions={
+          <button
+            type="button"
+            onClick={onRetryJoin}
+            className={roomButton("main")}
+          >
+            Check again
+          </button>
+        }
+      >
+        {scheduled ? (
+          <p>
+            Session time: {scheduled}. The room opens {WINDOW_MINUTES} minutes
+            before.
+          </p>
+        ) : (
+          <p>{access.message}</p>
+        )}
+        {msUntilOpen !== null && msUntilOpen <= 0 && (
+          <p data-testid="early-lobby-rechecking" role="status">
+            {autoRetries >= MAX_AUTO_RETRIES
+              ? "Still not open. Use Check again."
+              : `Checking again (${autoRetries + 1} of ${MAX_AUTO_RETRIES})…`}
+          </p>
+        )}
+        {msUntilOpen !== null && msUntilOpen > 0 && (
+          <p data-testid="early-lobby-countdown" className="tabular-nums">
+            You can keep this page open. It moves on by itself in{" "}
+            {formatOpenCountdown(msUntilOpen)}.
+          </p>
+        )}
+      </RoomPage>
     );
   }
 
   if (access.code === "SESSION_ENDED") {
     return (
-      <div className="flex flex-col items-center justify-center min-h-dvh bg-muted p-4">
-        <div className="w-full max-w-md bg-card p-8 rounded-2xl shadow-xl border border-border text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center">
-            <CheckCircle2 className="w-8 h-8 text-zinc-600 dark:text-zinc-300" />
-          </div>
-          <h2 className="text-xl font-bold text-foreground mb-2">
-            Session Has Ended
-          </h2>
-          <p className="text-muted-foreground mb-4">
-            This video room has been closed.
-          </p>
-          {reopenError && (
-            <p className="mb-4 text-xs text-red-600" role="alert">
-              {reopenError}
-            </p>
-          )}
-          <div className="flex flex-col gap-2.5">
+      <RoomPage
+        title="This session has ended."
+        back={BACK}
+        actions={
+          <>
             {access.canReopen && (
               <button
                 type="button"
                 disabled={isReopening}
                 data-testid="reopen-ended-session-button"
                 onClick={() => void reopenRoom()}
-                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-foreground text-background rounded-lg font-medium hover:bg-foreground/90 transition-colors disabled:opacity-60"
+                className={roomButton("main")}
               >
-                <RotateCcw className="h-4 w-4" />
-                {isReopening ? "Reopening Room…" : "Reopen Session Room"}
+                {isReopening && <Spinner />}
+                {isReopening ? "Reopening the room…" : "Reopen the room"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => window.history.back()}
-              className="px-6 py-2.5 border border-border bg-card text-foreground rounded-lg font-medium hover:bg-muted transition-colors"
-            >
-              Back to Appointments
-            </button>
-          </div>
-        </div>
-      </div>
+            {getHelp}
+          </>
+        }
+      >
+        <p>
+          {access.canReopen
+            ? "You can reopen it for a short while after the end, if someone still needs you."
+            : "If it ended too soon or you couldn’t get in, tell us and we’ll look into it."}
+        </p>
+        {reopenError && (
+          <p role="alert" className="font-semibold text-red-300">
+            {reopenError}
+          </p>
+        )}
+      </RoomPage>
     );
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-dvh bg-muted p-4">
-      <div className="w-full max-w-md bg-card p-8 rounded-2xl shadow-xl border border-border text-center">
-        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-red-100 flex items-center justify-center">
-          <ShieldAlert className="w-8 h-8 text-red-600" />
-        </div>
-        <h2 className="text-xl font-bold text-foreground mb-2">
-          Access Denied
-        </h2>
-        <p className="text-muted-foreground mb-4">{access.message}</p>
-        <p className="text-sm text-muted-foreground/70">
-          If you believe this is an error, please contact support or the meeting
-          host.
+    <RoomPage
+      title="We can’t let you in."
+      back={BACK}
+      actions={
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              void signOutEverywhere(
+                `/auth/signin?callbackUrl=${encodeURIComponent(`/meetings/${meetingId}`)}`,
+              )
+            }
+            className={roomButton("main")}
+          >
+            Use another account
+          </button>
+          {getHelp}
+        </>
+      }
+    >
+      <p>{access.message}</p>
+      {session?.user?.email && (
+        <p>
+          You’re signed in as {session.user.email}. If you booked with another
+          email address, sign in with that one.
         </p>
-        <button
-          type="button"
-          onClick={() => window.history.back()}
-          className="mt-6 px-6 py-2.5 bg-foreground text-background rounded-lg font-medium hover:bg-foreground/90 transition-colors"
-        >
-          Go Back
-        </button>
-      </div>
-    </div>
+      )}
+    </RoomPage>
   );
 }

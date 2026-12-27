@@ -3,10 +3,11 @@
  * below is that order written out: for each status reported, the stored statuses it
  * may replace. A row that holds none (null) always takes the first report.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayPayoutStatus as S } from "@prisma/client";
 
-const mockExecuteRaw = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+const mockExecuteRaw = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { $executeRaw: (...a: unknown[]) => mockExecuteRaw(...a) },
 }));
@@ -88,7 +89,7 @@ describe("parseGatewayPayoutStatus", () => {
   });
 
   it.each([["initiated"], ["completed"], [""], [null], [undefined]])(
-    "reads %p as no status",
+    "reads %j as no status",
     (raw) => {
       expect(parseGatewayPayoutStatus(raw)).toBeNull();
     },
@@ -97,7 +98,7 @@ describe("parseGatewayPayoutStatus", () => {
 
 describe("recordGatewayPayoutStatus", () => {
   const db = (count: number) => {
-    const $executeRaw = jest.fn(async () => count);
+    const $executeRaw = vi.fn(async () => count);
     return { db: { $executeRaw } as unknown as PrismaLike, $executeRaw };
   };
 
@@ -144,11 +145,13 @@ describe("recordGatewayPayoutStatus", () => {
 });
 
 describe("recordStatusRead", () => {
-  beforeEach(() => mockExecuteRaw.mockReset());
+  beforeEach(() => {
+    mockExecuteRaw.mockReset();
+  });
 
   it("records the raw answer, so a documented status the classifier holds (scheduled) is still stored", async () => {
     mockExecuteRaw.mockResolvedValue(1);
-    const onError = jest.fn();
+    const onError = vi.fn();
     await recordStatusRead(
       { rail: "org", id: "op_1" },
       { kind: "status", status: "scheduled" },
@@ -166,7 +169,7 @@ describe("recordStatusRead", () => {
       { kind: "unknown_id" as const, detail: "404" },
       { kind: "gateway_error" as const, detail: "503" },
     ]) {
-      await recordStatusRead({ rail: "expert", id: "p" }, lookup, jest.fn());
+      await recordStatusRead({ rail: "expert", id: "p" }, lookup, vi.fn());
     }
     expect(mockExecuteRaw).not.toHaveBeenCalled();
   });
@@ -174,7 +177,7 @@ describe("recordStatusRead", () => {
   it("hands a failed write to onError and never throws", async () => {
     const boom = new Error("connection reset");
     mockExecuteRaw.mockRejectedValue(boom);
-    const onError = jest.fn();
+    const onError = vi.fn();
     await expect(
       recordStatusRead(
         { rail: "expert", id: "p" },

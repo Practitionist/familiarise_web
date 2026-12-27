@@ -1,7 +1,7 @@
 // Data fetching functions using relative URLs
 // These work in both client and server components
-import { TConsultantProfile } from "@/types/consultant";
-import { TConsulteeProfile } from "@/types/consultee";
+import { TExpertProfile } from "@/types/expert";
+import { TLearnerProfile } from "@/types/learner";
 import { TUserWithProfessionalBackground } from "@/types/user";
 
 export const fetchUserDetails = async (
@@ -20,28 +20,24 @@ export const fetchUserDetails = async (
   return userData.data;
 };
 
-export const fetchConsultantDetails = async (
-  consultantId: string,
-): Promise<TConsultantProfile> => {
-  const response = await fetch(`/api/user/consultants/${consultantId}`);
+export const fetchExpertDetails = async (
+  expertId: string,
+): Promise<TExpertProfile> => {
+  const response = await fetch(`/api/user/experts/${expertId}`);
   if (!response.ok)
-    throw new Error(
-      `Failed to fetch consultant details: ${response.statusText}`,
-    );
-  const consultantData: { data: TConsultantProfile } = await response.json();
-  return consultantData.data;
+    throw new Error(`Failed to fetch expert details: ${response.statusText}`);
+  const expertData: { data: TExpertProfile } = await response.json();
+  return expertData.data;
 };
 
-export const fetchConsulteeDetails = async (
-  consulteeId: string,
-): Promise<TConsulteeProfile> => {
-  const response = await fetch(`/api/user/consultees/${consulteeId}`);
+export const fetchLearnerDetails = async (
+  learnerId: string,
+): Promise<TLearnerProfile> => {
+  const response = await fetch(`/api/user/learners/${learnerId}`);
   if (!response.ok)
-    throw new Error(
-      `Failed to fetch consultee details: ${response.statusText}`,
-    );
-  const consulteeData: { data: TConsulteeProfile } = await response.json();
-  return consulteeData.data;
+    throw new Error(`Failed to fetch learner details: ${response.statusText}`);
+  const learnerData: { data: TLearnerProfile } = await response.json();
+  return learnerData.data;
 };
 
 /**

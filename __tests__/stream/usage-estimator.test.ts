@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meetingPresence: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
   },
 }));
@@ -20,7 +21,7 @@ import {
 } from "../../lib/stream/usage-estimator";
 
 const mockFindMany = (
-  prisma as unknown as { meetingPresence: { findMany: jest.Mock } }
+  prisma as unknown as { meetingPresence: { findMany: Mock } }
 ).meetingPresence.findMany;
 
 describe("estimateStreamVideoUsage", () => {
@@ -29,7 +30,7 @@ describe("estimateStreamVideoUsage", () => {
   const now = new Date("2026-10-15T12:00:00.000Z");
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("queries MeetingPresence within [from, to] and aggregates 1:1 vs group minutes and cost", async () => {

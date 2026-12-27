@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { resolveDefaultTracesSampleRate } from "../../sentry.shared.config";
@@ -19,10 +20,10 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
     expect(src).not.toContain("animate-blob");
   });
 
-  it("uses renderLazyImage instead of renderLCPImage in below-the-fold BenefitsSection", () => {
+  it("leaves the below-the-fold BenefitsSection photo lazy", () => {
     const src = readRepoFile("components/home/BenefitsSection.tsx");
-    expect(src).toContain("renderLazyImage(");
-    expect(src).not.toContain("renderLCPImage(");
+    expect(src).toContain('from "next/image"');
+    expect(src).not.toContain("priority");
   });
 
   it("renders native lazy <img> in AvatarImage without Radix eager new Image() preloading", () => {
@@ -84,9 +85,10 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
   it("caps the homepage marquees to two copies of a row instead of nine", () => {
     const marquee = readRepoFile("components/home/Marquee.tsx");
     expect(marquee.match(/^\s*\{children\}$/gm)).toHaveLength(2);
-    expect(readRepoFile("components/home/TestimonialsSection.tsx")).toContain(
-      "items: cards(reviews)",
-    );
+    // The two review rows are halves of one list, never the same reviews again.
+    const reviews = readRepoFile("components/home/TestimonialsSection.tsx");
+    expect(reviews).toContain("items: cards(quoted.slice(0, half))");
+    expect(reviews).toContain("items: cards(quoted.slice(half))");
   });
 
   it("sets WCAG AA compliant --muted-foreground (40% lightness), static .silver-text, and .cv-auto in app/globals.css", () => {
@@ -105,6 +107,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: origNodeEnv,
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       if (origSentryEnv === undefined) {
         delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
@@ -118,6 +121,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: "production",
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       expect(resolveDefaultTracesSampleRate()).toBe(0.1);
 
@@ -125,6 +129,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: "development",
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
       expect(resolveDefaultTracesSampleRate()).toBe(0.1);

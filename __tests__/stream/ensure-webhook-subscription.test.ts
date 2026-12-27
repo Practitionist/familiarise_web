@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,19 +19,22 @@
  * before the previous write, so with two hooks to widen only the last survived.
  */
 
-const mockGetAppSettings = jest.fn();
-const mockUpdateAppSettings = jest.fn();
-const mockIsStreamConfigured = jest.fn(() => true);
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetAppSettings = vi.hoisted(() => vi.fn());
+const mockUpdateAppSettings = vi.hoisted(() => vi.fn());
+const mockIsStreamConfigured = vi.hoisted(() => vi.fn(() => true));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   // Wrapped rather than passed directly: the factory body runs while the
   // module under test is being imported, which is before this file's `const`
   // declarations have initialised. An arrow defers the reference.
-  isStreamConfigured: jest.fn(() => mockIsStreamConfigured()),
-  getStreamChatClient: jest.fn(() => ({
-    getAppSettings: mockGetAppSettings,
-    updateAppSettings: mockUpdateAppSettings,
-  })),
+  isStreamConfigured: vi.fn(() => mockIsStreamConfigured()),
+  getStreamChatClient: vi.fn(function () {
+    return {
+      getAppSettings: mockGetAppSettings,
+      updateAppSettings: mockUpdateAppSettings,
+    };
+  }),
 }));
 
 import {
@@ -81,7 +84,7 @@ function submitted(): {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockUpdateAppSettings.mockResolvedValue({});
 });
 
@@ -212,7 +215,7 @@ describe("ensure-webhook-subscription", () => {
     }
   });
 
-  it("replaces a wildcard subscription with the explicit handled events", async () => {
+  it("replaces a wildcard mentorship with the explicit handled events", async () => {
     mockGetAppSettings.mockResolvedValue(
       appWith([{ ...liveWebhook, event_types: ["*"] }]),
     );

@@ -4,6 +4,7 @@
  * the same details, and the reverse penny drop. Only a payee's first account,
  * added before any money is owed, skips the wait.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -11,39 +12,51 @@ import prisma from "../../lib/prisma";
 import { seedHost } from "./booking/harness";
 import { renderFault, stageFault } from "./booking/harness-edges";
 
-const mockSession = { user: { id: "" } };
-jest.mock("../../lib/auth-server", () => ({
+const mockSession = vi.hoisted(() => ({ user: { id: "" } }));
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => mockSession,
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-const mockMember = { id: "" };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockMember = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: async () => ({
     org: { canHost: true, billingEmail: "billing@db-tier.example.invalid" },
     member: mockMember,
     session: mockSession,
   }),
 }));
-jest.mock("../../lib/redis", () => ({
-  ...jest.requireActual("../../lib/redis"),
+vi.mock("../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/redis")>(
+    "../../lib/redis",
+  )),
   acquireLock: async () => "token",
   releaseLock: async () => undefined,
 }));
 
-jest.mock("../../lib/email/render", () =>
-  jest.requireActual("./booking/harness-edges").markupEmailMock(),
+vi.mock("../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).markupEmailMock(),
 );
-jest.mock("../../lib/email/deliver", () =>
-  jest.requireActual("./booking/harness-edges").stageFaultMock(),
+vi.mock("../../lib/email/deliver", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).stageFaultMock(),
 );
 
 // RazorpayX answers identical details with the fund account it already has.
-const mockFundAccounts = new Map<string, string>();
-const mockValidations = new Map<string, unknown>();
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
+const mockFundAccounts = vi.hoisted(() => new Map<string, string>());
+const mockValidations = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/razorpay-payouts")
+  >("../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   getRazorpayPayoutsService: () => ({
     createContact: async (request: { referenceId: string }) => ({
@@ -67,7 +80,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   }),
 }));
 
-import { POST } from "../../app/api/consultant/payout-accounts/route";
+import { POST } from "../../app/api/expert/payout-accounts/route";
 import { PUT } from "../../app/api/organizations/[orgId]/payout-account/route";
 import { settleReversePennyDrop } from "../../lib/payments/payouts/reverse-penny-drop";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "../../lib/payments/payouts/payout-requirements";
@@ -91,7 +104,7 @@ const upi = (upiId: string) => ({
 
 async function addExpertAccount(body: Record<string, string>) {
   const res = await POST(
-    new NextRequest("http://localhost/api/consultant/payout-accounts", {
+    new NextRequest("http://localhost/api/expert/payout-accounts", {
       method: "POST",
       body: JSON.stringify(body),
     }),

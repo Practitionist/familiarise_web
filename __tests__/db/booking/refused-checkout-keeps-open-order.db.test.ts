@@ -2,6 +2,7 @@
  * Two tabs, on real Postgres: a second checkout for the same item, priced differently by a code, would
  * replace the buyer's open order. When that checkout is refused, the open order still stands and can be paid.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost, type SeededHost } from "./harness";
@@ -14,18 +15,26 @@ import {
   seedWebinar,
 } from "./harness-seats";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
-import { ownPlansAtCheckout } from "../../../lib/payments/checkout/subscription-demand";
+import { ownPlansAtCheckout } from "../../../lib/payments/checkout/mentorship-demand";
 
 /** A 10% code, so the second tab's total differs from the open order's. */
 async function tenPercentOff() {
@@ -159,7 +168,7 @@ describe("a mentorship", () => {
     );
 
     const onHold = await page();
-    expect(onHold.subscriptionIds).toHaveLength(1);
+    expect(onHold.mentorshipIds).toHaveLength(1);
     expect(onHold.alreadyHeld).toBeNull();
     const again = await handleCheckout(
       mentorshipCheckout(planId),
@@ -172,12 +181,12 @@ describe("a mentorship", () => {
       data: { paymentStatus: "SUCCEEDED" },
     });
     const paid = await page();
-    expect(paid.subscriptionIds).toEqual(onHold.subscriptionIds);
+    expect(paid.mentorshipIds).toEqual(onHold.mentorshipIds);
     const refusal = await refusalOf(
       handleCheckout(mentorshipCheckout(planId), buyer.userId),
     );
     expect(refusal).toMatchObject({
-      code: "SUBSCRIPTION_ALREADY_ACTIVE",
+      code: "MENTORSHIP_ALREADY_ACTIVE",
       message: paid.alreadyHeld,
     });
 
@@ -185,7 +194,7 @@ describe("a mentorship", () => {
     const other = await seedBuyer();
     await expect(
       ownPlansAtCheckout(prisma, { userId: other.userId, planId }),
-    ).resolves.toEqual({ subscriptionIds: [], alreadyHeld: null });
+    ).resolves.toEqual({ mentorshipIds: [], alreadyHeld: null });
   });
 
   it("whose expert is full without this buyer refuses the second tab and keeps the open order", async () => {
@@ -273,7 +282,7 @@ describe("a mentorship", () => {
       ),
     );
 
-    expect(refusal).toMatchObject({ code: "SUBSCRIPTION_ALREADY_ACTIVE" });
+    expect(refusal).toMatchObject({ code: "MENTORSHIP_ALREADY_ACTIVE" });
     expect((await orderBy(opened.paymentIntent.id)).paymentStatus).toBe(
       "PENDING",
     );
@@ -298,7 +307,7 @@ describe("a mentorship", () => {
     // A start two days out, so both attempts name the same first cycle.
     const renewal = {
       ...mentorshipCheckout(planId),
-      renewsSubscriptionId: ended.id,
+      renewsMentorshipId: ended.id,
       schedulingPeriodStartsAt: new Date(Date.now() + 2 * DAY_MS).toISOString(),
     };
     const opened = await handleCheckout(renewal, buyer.userId);

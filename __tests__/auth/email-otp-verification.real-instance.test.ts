@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * 72-byte password rules, and a breached reset password that keeps the token.
  */
 
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { createAuthMiddleware } from "better-auth/api";
@@ -17,8 +18,8 @@ import { corePolicy } from "../../lib/auth/core-policy";
 import { breachedPasswordCheck } from "../../lib/auth/password-policy";
 import { stripSessionToken } from "../../lib/auth/strip-session-token";
 
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 
 const APP = "http://localhost:3000";
@@ -120,7 +121,7 @@ const lastOtp = (email: string) =>
 
 // The HIBP range API: BREACHED's SHA-1 suffix is "in the corpus".
 beforeAll(() => {
-  jest.spyOn(global, "fetch").mockImplementation(async (input) => {
+  vi.spyOn(global, "fetch").mockImplementation(async (input) => {
     const url = String(input);
     const { createHash } = await import("node:crypto");
     const sha1 = createHash("sha1")
@@ -131,7 +132,7 @@ beforeAll(() => {
     return new Response(body, { status: 200 });
   });
 });
-afterAll(() => jest.restoreAllMocks());
+afterAll(() => vi.restoreAllMocks());
 
 const signUp = (email: string, name = "Asha Rao", password = PASSWORD) =>
   call("/sign-up/email", { email, password, name });
@@ -218,9 +219,9 @@ describe("enumeration-safe sign-up", () => {
       updatedAt: now,
     });
     const ctx = await auth.$context;
-    jest
-      .spyOn(ctx.internalAdapter, "findUserByEmail")
-      .mockResolvedValueOnce(null);
+    vi.spyOn(ctx.internalAdapter, "findUserByEmail").mockResolvedValueOnce(
+      null,
+    );
 
     const res = await signUp("race@example.test");
     expect(res.status).toBe(200);

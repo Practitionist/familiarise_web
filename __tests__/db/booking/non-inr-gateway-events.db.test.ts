@@ -3,6 +3,7 @@
  * writes an INR row: every branch of the real handlers throws, so the event
  * dead-letters and the rows it names are left as they were.
  */
+import { expect, it } from "vitest";
 import { seedCapturedConsultation } from "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

@@ -8,35 +8,15 @@
  * it (see the v2 money-safety rule); staleness would mislead a learner about
  * what they owe.
  */
-import type { AppointmentsType } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
 import { toPlain } from "@/lib/data/serialize";
-// #1270 — the shared learner window, not a local copy of its value. Real join
-// (Stream client) lives on the consultee dashboard; the page links there, so
-// the two must agree on when the affordance appears.
-import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
-
-interface UpcomingSession {
-  id: string;
-  type: AppointmentsType;
-  title: string;
-  startsAt: Date;
-  joinable: boolean;
-}
-
 export async function getMyProgramData(params: {
   orgId: string;
   orgMembershipId: string;
   userId: string;
-  learnerProfileId: string | null;
 }) {
-  const { orgId, orgMembershipId, userId, learnerProfileId } = params;
+  const { orgId, orgMembershipId, userId } = params;
   const now = new Date();
-  const nowMs = now.getTime();
 
   // Active assignments for this membership in the current cycle. Latest first.
   const assignments = await prisma.programAssignment.findMany({
@@ -84,7 +64,22 @@ export async function getMyProgramData(params: {
           payment: {
             select: {
               id: true,
-              appointment: { select: { id: true, appointmentType: true } },
+              appointment: {
+                select: {
+                  id: true,
+                  appointmentType: true,
+                  consultation: {
+                    select: { consultationPlan: { select: { title: true } } },
+                  },
+                  mentorship: {
+                    select: { mentorshipPlan: { select: { title: true } } },
+                  },
+                  webinar: {
+                    select: { webinarPlan: { select: { title: true } } },
+                  },
+                  class: { select: { classPlan: { select: { title: true } } } },
+                },
+              },
             },
           },
         },
@@ -94,82 +89,6 @@ export async function getMyProgramData(params: {
     ...u,
     programSubType: u.programAssignment?.program?.type ?? null,
   }));
-
-  // #748 — upcoming org-funded sessions for THIS learner. Appointment is
-  // polymorphic; the learner participates as consultee (Consultation/
-  // Subscription/Trial requester) or as a slot participant (Webinar/Class).
-  const upcomingAppointments = await prisma.appointment.findMany({
-    relationLoadStrategy: "join",
-    where: {
-      organizationId: orgId,
-      occurrences: { some: { endsAt: { gte: now } } },
-      OR: [
-        ...(learnerProfileId
-          ? [
-              { consultation: { requestedById: learnerProfileId } },
-              { mentorship: { requestedById: learnerProfileId } },
-              { trial: { learnerProfileId } },
-            ]
-          : []),
-        {
-          participants: {
-            some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
-          },
-        },
-      ],
-    },
-    select: {
-      id: true,
-      appointmentType: true,
-      occurrences: {
-        where: { endsAt: { gte: now } },
-        orderBy: { startsAt: "asc" },
-        take: 1,
-        select: { startsAt: true, endsAt: true, isTentative: true },
-      },
-      consultation: {
-        select: {
-          cancelledAt: true,
-          consultationPlan: { select: { title: true } },
-        },
-      },
-      mentorship: {
-        select: { mentorshipPlan: { select: { title: true } } },
-      },
-      webinar: { select: { webinarPlan: { select: { title: true } } } },
-      class: { select: { classPlan: { select: { title: true } } } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  });
-
-  const upcomingSessions: UpcomingSession[] = upcomingAppointments
-    .filter((a) => a.occurrences.length > 0 && !a.consultation?.cancelledAt)
-    .map((a) => {
-      const slot = a.occurrences[0];
-      const title =
-        a.consultation?.consultationPlan?.title ??
-        a.mentorship?.mentorshipPlan?.title ??
-        a.webinar?.webinarPlan?.title ??
-        a.class?.classPlan?.title ??
-        a.appointmentType;
-      const startMs = new Date(slot.startsAt).getTime();
-      const endMs = new Date(slot.endsAt).getTime();
-      const joinable =
-        !slot.isTentative &&
-        nowMs >= startMs - CONSULTEE_JOIN_WINDOW_MS &&
-        nowMs <= endMs;
-      return {
-        id: a.id,
-        type: a.appointmentType,
-        title,
-        startsAt: slot.startsAt,
-        joinable,
-      };
-    })
-    .sort(
-      (x, y) => new Date(x.startsAt).getTime() - new Date(y.startsAt).getTime(),
-    );
 
   // #777 §C.5/§F — outstanding member-owed overage for this learner (paise).
   // Mirrors the /dashboard/overage filter so the deep-link is consistent.
@@ -213,7 +132,6 @@ export async function getMyProgramData(params: {
   return toPlain({
     assignments,
     utilizations,
-    upcomingSessions,
     outstandingOveragePaise,
     overagePaiseByAssignment,
     eligiblePrograms,

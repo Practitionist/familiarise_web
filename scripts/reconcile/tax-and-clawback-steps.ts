@@ -361,7 +361,7 @@ async function dropLapsedRecoveries(
     status: { in: RECOVERY_RELEASING_STATUSES },
   };
   const lapsed =
-    rail === "CONSULTANT"
+    rail === "EXPERT"
       ? await db.expertPayout.findMany({ where, select: { id: true } })
       : await db.organizationPayout.findMany({
           where,
@@ -393,7 +393,7 @@ async function staleForRail(
   const entries = await db.ledgerEntry.findMany({
     where: {
       ...(accountIds ? { accountId: { in: accountIds } } : {}),
-      ...(rail === "CONSULTANT"
+      ...(rail === "EXPERT"
         ? { account: { kind: "EXPERT_RECEIVABLE" } }
         : {
             account: {
@@ -414,9 +414,7 @@ async function staleForRail(
   const byPayee = new Map<string, ReceivableEvent[]>();
   for (const e of entries) {
     const payeeId =
-      rail === "CONSULTANT"
-        ? e.account.expertProfileId
-        : e.account.organizationId;
+      rail === "EXPERT" ? e.account.expertProfileId : e.account.organizationId;
     if (!payeeId) continue;
     const list = byPayee.get(payeeId) ?? [];
     list.push({
@@ -457,12 +455,12 @@ export async function staleClawbackFindings(
   db: Tx = prisma,
   accountIds?: string[],
 ): Promise<Finding[]> {
-  const consultants = organizationId
+  const experts = organizationId
     ? []
-    : await staleForRail("CONSULTANT", now, undefined, db, accountIds);
+    : await staleForRail("EXPERT", now, undefined, db, accountIds);
   const orgs = await staleForRail("ORG", now, organizationId, db, accountIds);
   const all = [
-    ...consultants.map((s) => ({ ...s, rail: "CONSULTANT" as const })),
+    ...experts.map((s) => ({ ...s, rail: "EXPERT" as const })),
     ...orgs.map((s) => ({ ...s, rail: "ORG" as const })),
   ];
   if (all.length === 0) return [];

@@ -1,6 +1,7 @@
-/** @jest-environment node */
-const findFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { expect, it, vi } from "vitest";
+const findFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     maintenanceWindow: {
@@ -8,12 +9,12 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
-  default: { get: jest.fn() },
+  default: { get: vi.fn() },
 }));
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
-  recordOpsAction: jest.fn(),
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
+  recordOpsAction: vi.fn(),
 }));
 import { getMaintenanceState } from "../../lib/maintenance";
 

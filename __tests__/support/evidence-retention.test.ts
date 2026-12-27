@@ -1,46 +1,49 @@
-/** @jest-environment node */
-const mockRemoveObjects = jest.fn(
-  async (_bucket: string, _paths: string[]) => true,
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+const mockRemoveObjects = vi.hoisted(() =>
+  vi.fn(async (_bucket: string, _paths: string[]) => true),
 );
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (bucket: string, paths: string[]) =>
     mockRemoveObjects(bucket, paths),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
-    $executeRaw: jest.fn(),
-    supportCase: { count: jest.fn(), update: jest.fn() },
-    supportCaseAttachment: { findMany: jest.fn(), updateMany: jest.fn() },
-    supportCaseMessage: { updateMany: jest.fn() },
-    supportCaseEvidenceRequest: { updateMany: jest.fn() },
-    supportCaseEvent: { create: jest.fn(), updateMany: jest.fn() },
+    $executeRaw: vi.fn(),
+    supportCase: { count: vi.fn(), update: vi.fn() },
+    supportCaseAttachment: { findMany: vi.fn(), updateMany: vi.fn() },
+    supportCaseMessage: { updateMany: vi.fn() },
+    supportCaseEvidenceRequest: { updateMany: vi.fn() },
+    supportCaseEvent: { create: vi.fn(), updateMany: vi.fn() },
   };
   const db = {
-    dispute: { findMany: jest.fn() },
-    supportCase: { findMany: jest.fn() },
-    $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    dispute: { findMany: vi.fn() },
+    supportCase: { findMany: vi.fn() },
+    $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     tx,
   };
   return { __esModule: true, default: db, ALLOCATION_TX_MAX_WAIT_MS: 1000 };
 });
 
 import { Prisma } from "@prisma/client";
-import prisma from "../../lib/prisma";
 import { purgeExpiredSupportEvidence } from "../../lib/support/evidence-retention";
 
-const db = prisma as unknown as {
-  dispute: { findMany: jest.Mock };
-  supportCase: { findMany: jest.Mock };
-  $transaction: jest.Mock;
-  tx: {
-    $executeRaw: jest.Mock;
-    supportCase: { count: jest.Mock; update: jest.Mock };
-    supportCaseAttachment: { findMany: jest.Mock; updateMany: jest.Mock };
-    supportCaseMessage: { updateMany: jest.Mock };
-    supportCaseEvidenceRequest: { updateMany: jest.Mock };
-    supportCaseEvent: { create: jest.Mock; updateMany: jest.Mock };
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return prisma as unknown as {
+    dispute: { findMany: Mock };
+    supportCase: { findMany: Mock };
+    $transaction: Mock;
+    tx: {
+      $executeRaw: Mock;
+      supportCase: { count: Mock; update: Mock };
+      supportCaseAttachment: { findMany: Mock; updateMany: Mock };
+      supportCaseMessage: { updateMany: Mock };
+      supportCaseEvidenceRequest: { updateMany: Mock };
+      supportCaseEvent: { create: Mock; updateMany: Mock };
+    };
   };
-};
+});
 const now = new Date("2026-10-22T00:00:00Z");
 // Case text is kept 3 years and files 1 year after the last close.
 const textCutoff = new Date("2023-10-22T00:00:00Z");
@@ -56,7 +59,7 @@ function seedCases(byCase: Record<string, string[]>) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   files = {};
   mockRemoveObjects.mockResolvedValue(true);
   db.dispute.findMany.mockResolvedValue([]);

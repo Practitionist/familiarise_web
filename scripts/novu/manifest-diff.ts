@@ -4,26 +4,22 @@
  */
 
 import fs from "node:fs";
-import { EVENT_FAMILY, FAMILIES, toFamilyDto } from "../../lib/novu/templates";
+import { allWorkflowDtos } from "../../lib/novu/templates";
 
 type Step = { controlValues?: Record<string, unknown> };
 export type Manifest = {
-  families: Record<string, Record<string, unknown> & { steps?: Step[] }>;
-  events: string[];
+  workflows: Record<string, Record<string, unknown> & { steps?: Step[] }>;
 };
 
 export function renderManifest(): Manifest {
   return {
-    families: Object.fromEntries(
-      FAMILIES.map((f) => [f.id, { ...toFamilyDto(f) }]),
-    ) as Manifest["families"],
-    events: Object.keys(EVENT_FAMILY).sort((a, b) =>
-      a < b ? -1 : a > b ? 1 : 0,
-    ),
+    workflows: Object.fromEntries(
+      allWorkflowDtos().map((dto) => [dto.workflowId, { ...dto }]),
+    ) as Manifest["workflows"],
   };
 }
 
-/** The per-event branches of a family's `{% case payload.event %}` text. */
+/** The per-event branches of a workflow's `{% case payload.event %}` text. */
 function branches(text: unknown): Map<string, string> {
   const parts = (typeof text === "string" ? text : "")
     .replace(/\{% endcase %\}$/, "")
@@ -36,10 +32,10 @@ function branches(text: unknown): Map<string, string> {
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-function familyChanges(
+function workflowChanges(
   id: string,
-  base: Manifest["families"][string],
-  head: Manifest["families"][string],
+  base: Manifest["workflows"][string],
+  head: Manifest["workflows"][string],
 ): string[] {
   const lines: string[] = [];
   const fields = Object.keys({ ...base, ...head }).filter(
@@ -69,14 +65,14 @@ function familyChanges(
   return lines;
 }
 
-/** Per live family, the fields the code changed, named as the sync's plan names them. */
+/** Per live workflow, the fields the code changed, named as the sync's plan names them. */
 export function changedFields(
   base: Manifest,
   head: Manifest,
 ): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (const [id, want] of Object.entries(head.families)) {
-    const had = base.families[id];
+  for (const [id, want] of Object.entries(head.workflows)) {
+    const had = base.workflows[id];
     if (!had) continue;
     const before = had.steps?.[0]?.controlValues ?? {};
     const after = want.steps?.[0]?.controlValues ?? {};
@@ -94,20 +90,14 @@ export function changedFields(
 
 export function describeChanges(base: Manifest, head: Manifest): string[] {
   const lines: string[] = [];
-  for (const [id, want] of Object.entries(head.families)) {
-    const had = base.families[id];
-    if (had) lines.push(...familyChanges(id, had, want));
+  for (const [id, want] of Object.entries(head.workflows)) {
+    const had = base.workflows[id];
+    if (had) lines.push(...workflowChanges(id, had, want));
     else lines.push(`create ${id}`);
   }
-  for (const id of Object.keys(base.families)) {
-    if (!head.families[id]) {
-      lines.push(`removed from the code (the keyed plan says its fate): ${id}`);
-    }
-  }
-  const known = new Set(base.events);
-  for (const event of head.events) {
-    if (!known.has(event)) {
-      lines.push(`new event, a live workflow of this id is retired: ${event}`);
+  for (const id of Object.keys(base.workflows)) {
+    if (!head.workflows[id]) {
+      lines.push(`no longer written by the code (left in place): ${id}`);
     }
   }
   return lines;
@@ -130,7 +120,7 @@ function main() {
     console.log(
       [
         "## Changes since the last synced commit (no key used)",
-        "This compares the code only. What is retired and what was edited in Novu appear in the keyed plan.",
+        "This compares the code only. What is live in Novu and what was edited there appear in the keyed plan.",
         "````",
         ...(lines.length > 0 ? lines : ["No workflow document differs."]),
         "````",

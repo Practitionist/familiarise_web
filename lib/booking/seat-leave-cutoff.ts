@@ -1,11 +1,14 @@
-import type { Tx } from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import { BookingRuleError } from "./booking-rule-error";
+import { OPEN_WEBINAR_ABSENCE } from "./misses";
 
 /**
  * A learner may leave a webinar until its first live session starts and a
  * class until its last one starts, judged at `at`. The leave's commit judges
  * it under the event's appointment lock at the instant it prices the refund.
+ * A webinar its host confirmedly missed is still ahead of its buyers, so they
+ * may leave it until everyone is refunded.
  */
 export async function startCutoffRefusal(
   kind: "webinar" | "class",
@@ -19,6 +22,13 @@ export async function startCutoffRefusal(
     db,
   );
   if (!slot || slot.startsAt.getTime() > at.getTime()) return null;
+  if (kind === "webinar") {
+    const missed = await (db ?? prisma).appointmentOccurrence.findFirst({
+      where: { ...OPEN_WEBINAR_ABSENCE, appointment: { webinarId: eventId } },
+      select: { id: true },
+    });
+    if (missed) return null;
+  }
   return new BookingRuleError(
     "EVENT_STARTED",
     kind === "webinar"

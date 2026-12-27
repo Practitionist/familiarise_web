@@ -5,10 +5,11 @@
  * description/message/code, alongside the statusCode.
  */
 
-const captureException = jest.fn();
-jest.mock("@sentry/core", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/core", () => ({
   captureException: (...args: unknown[]) => captureException(...args),
-  captureMessage: jest.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import {
@@ -17,7 +18,7 @@ import {
 } from "../../lib/observability/report";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("reportSentryError normalises a thrown value before capture", () => {

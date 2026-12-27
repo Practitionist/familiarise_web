@@ -3,6 +3,7 @@
  * held and one still ahead the class refunds, ends and is counted exactly as without them.
  * The seat: ₹8,000 for eight ₹1,000 sessions, two delivered.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { futureAt } from "./harness";
@@ -15,11 +16,15 @@ import {
 } from "./harness-release-doors";
 import { daysAgo, UNIT } from "./harness-sold-seats";
 
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
 
 import { seatLedger } from "../../../lib/booking/class-series";

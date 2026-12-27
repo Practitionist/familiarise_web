@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // 40P01 has no adapter-pg 7.7 mapping, so Prisma rethrows the raw
 // DriverAdapterError; 40001 arrives pre-classified as P2034. No database.
+import { describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
 import { isDeadlock, isWriteConflict } from "@/lib/db/pg-errors";
@@ -75,7 +76,7 @@ describe("isDeadlock", () => {
 
 describe("withSerializableRetry with deadlocks", () => {
   it("retries a 40P01 and succeeds on a later attempt", async () => {
-    const fn = jest
+    const fn = vi
       .fn()
       .mockRejectedValueOnce(adapterDeadlock())
       .mockResolvedValue("ok");
@@ -84,7 +85,7 @@ describe("withSerializableRetry with deadlocks", () => {
   });
 
   it("gives up after maxRetries and rethrows the deadlock", async () => {
-    const fn = jest.fn().mockRejectedValue(adapterDeadlock());
+    const fn = vi.fn().mockRejectedValue(adapterDeadlock());
     await expect(withSerializableRetry(fn, 2)).rejects.toMatchObject({
       name: "DriverAdapterError",
       cause: { originalCode: "40P01" },
@@ -93,7 +94,7 @@ describe("withSerializableRetry with deadlocks", () => {
   });
 
   it("still propagates a business rejection on the first attempt", async () => {
-    const fn = jest.fn().mockRejectedValue(new Error("IllegalTransitionError"));
+    const fn = vi.fn().mockRejectedValue(new Error("IllegalTransitionError"));
     await expect(withSerializableRetry(fn)).rejects.toThrow(
       "IllegalTransitionError",
     );
@@ -128,7 +129,7 @@ describe("isWriteConflict", () => {
 
 describe("withSerializableRetry with a conflict raised at COMMIT", () => {
   it("replays the transaction and succeeds on a later attempt", async () => {
-    const fn = jest
+    const fn = vi
       .fn()
       .mockRejectedValueOnce(commitWriteConflict())
       .mockResolvedValue("ok");

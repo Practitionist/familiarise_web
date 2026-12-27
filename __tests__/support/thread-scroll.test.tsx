@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import {
@@ -66,7 +67,7 @@ describe("useThreadScroll", () => {
     api = next;
   };
   beforeEach(() => {
-    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true });
   });
 
   it("starts at the bottom, preserves position on load older, and doesn't yank a reader", async () => {

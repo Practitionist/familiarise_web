@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * its buyer, on the helper and through the poll route's real select; any other
  * row reads as stored, and the gateway order id never leaves the route.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 
-const mockPurchase = {
+const mockPurchase = vi.hoisted(() => ({
   id: "dpp-1",
   productId: "dp-1",
   buyerId: "u-1",
@@ -18,19 +19,19 @@ const mockPurchase = {
   gatewayOrderId: "order_s",
   firstDownloadedAt: null,
   createdAt: new Date("2026-12-01T10:00:00Z"),
-};
-const mockOrderPayment = {
+}));
+const mockOrderPayment = vi.hoisted(() => ({
   id: "pay-1",
   paymentIntent: "order_s",
   description: null as string | null,
-};
+}));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: { id: "u-1" } } }),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({}));
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({}));
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProductPurchase: {

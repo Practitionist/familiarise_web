@@ -1,4 +1,5 @@
 /** Real PostgreSQL retention/replay interleavings; only the guarded disposable CI database. */
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { z } from "zod";
@@ -120,7 +121,7 @@ it("finds the next mail to scrub without reading the mail already scrubbed", asy
   await prisma.$executeRaw`UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL WHERE "id" = ${headersOnly.id}::uuid`;
   await prisma.$executeRaw`ANALYZE "EmailOutbox"`;
 
-  const sent = jest.spyOn(Client.prototype, "query");
+  const sent = vi.spyOn(Client.prototype, "query");
   const reader = new Client({ connectionString: process.env.DATABASE_URL });
   try {
     await pruneMessagingRetentionTables(NOW);

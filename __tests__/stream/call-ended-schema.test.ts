@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import { STREAM_EVENT_SCHEMAS } from "../../schemas/webhooks/stream";
 
 const base = {

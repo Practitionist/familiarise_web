@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A paid trial whose session was held is not cancellable and never quotes
  * infinite notice; one still waiting for its first confirmed session does.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
 }));
 
 import type { Tx } from "@/lib/prisma";
@@ -42,28 +43,32 @@ const occ = (
 function fakeDb(occurrences: Occ[]) {
   return {
     payment: {
-      findFirst: jest.fn(async () => ({
-        id: "pay-1",
-        amountPaise: 50_000,
-        currency: "INR",
-        paymentIntent: "order_trial",
-        refunds: [],
-        disputes: [],
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "pay-1",
+          amountPaise: 50_000,
+          currency: "INR",
+          paymentIntent: "order_trial",
+          refunds: [],
+          disputes: [],
+        };
+      }),
     },
     appointment: {
-      findFirst: jest.fn(async () => ({
-        id: "appt-trial",
-        cancellationPolicy: null,
-        payments: [],
-        mentorship: null,
-        consultation: null,
-        trial: { learnerProfile: { userId: "user-buyer" } },
-        occurrences,
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "appt-trial",
+          cancellationPolicy: null,
+          payments: [],
+          mentorship: null,
+          consultation: null,
+          trial: { learnerProfile: { userId: "user-buyer" } },
+          occurrences,
+        };
+      }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({ where }: { where: { completionStatus?: string } }) =>
           occurrences.filter(
             (o) =>
@@ -72,8 +77,8 @@ function fakeDb(occurrences: Occ[]) {
           ),
       ),
     },
-    rescheduleRequest: { findMany: jest.fn(async () => []) },
-    refund: { findMany: jest.fn(async () => []) },
+    rescheduleRequest: { findMany: vi.fn(async () => []) },
+    refund: { findMany: vi.fn(async () => []) },
   } as unknown as Tx;
 }
 
@@ -82,7 +87,7 @@ const quote = (db: Tx) =>
     {
       appointmentId: "appt-trial",
       paymentId: "pay-1",
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     },
     db,
   );

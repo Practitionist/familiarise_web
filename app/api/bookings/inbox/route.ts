@@ -26,7 +26,7 @@ import { readRequestsInbox } from "@/lib/data/requests-inbox";
  * GET /api/bookings/inbox — the Requests inbox's HTTP twin (#1775). The RSC
  * page seeds react-query through `readRequestsInbox` directly; every refetch
  * comes here with the same arguments and gets the same payload. Auth and
- * org-scope resolution mirror `/api/bookings/consultations`: a consultant
+ * org-scope resolution mirror `/api/bookings/consultations`: an expert
  * reads only their own profile, ADMIN/STAFF may read any.
  *
  * `?countsOnly=1` answers the nav badge with `countRequestsToAnswer`, the
@@ -142,18 +142,11 @@ export async function GET(request: NextRequest) {
     if (listQuery.response) return listQuery.response;
     const inboxQuery = parseInboxQuery(searchParams);
     if (inboxQuery.response) return inboxQuery.response;
-    const {
-      expertProfileId: consultantProfileId,
-      type,
-      chip,
-      sort,
-      after,
-      focus,
-    } = inboxQuery.data;
+    const { expertProfileId, type, chip, sort, after, focus } = inboxQuery.data;
 
     if (
       !isPrivileged(session.user.role) &&
-      consultantProfileId !== session.user.expertProfileId
+      expertProfileId !== session.user.expertProfileId
     ) {
       return forbiddenResponse("Access denied");
     }
@@ -167,7 +160,7 @@ export async function GET(request: NextRequest) {
 
     if (searchParams.get("countsOnly") === "1") {
       const toAnswer = await countRequestsToAnswer({
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         orgScope,
       });
       return NextResponse.json(
@@ -177,7 +170,7 @@ export async function GET(request: NextRequest) {
     }
 
     const payload = await readRequestsInbox({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       orgScope,
       type,
       chip,

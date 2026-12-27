@@ -1,20 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-// Invariant: allocation is host-side (plan consultant, host-org operator, staff);
+// Invariant: allocation is host-side (plan expert, host-org operator, staff);
 // on an organisation's plan the named expert hosts only while its active expert;
 // only the expert or staff may waive the rules; a sponsor org allocates only
 // a booking the expert already APPROVED, and its audit row is written on the
 // allocation's transaction.
 
-const consultationFindUnique = jest.fn();
-const membershipFindUnique = jest.fn();
-const activeExpertCount = jest.fn();
-const appointmentFindFirst = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const consultationFindUnique = vi.hoisted(() => vi.fn());
+const membershipFindUnique = vi.hoisted(() => vi.fn());
+const activeExpertCount = vi.hoisted(() => vi.fn());
+const appointmentFindFirst = vi.hoisted(() => vi.fn());
 // An audit write outside the allocation's transaction.
-const auditOutsideTx = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const auditOutsideTx = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: {
@@ -28,41 +29,49 @@ jest.mock("../../lib/prisma", () => ({
     orgAuditLog: { create: (...a: unknown[]) => auditOutsideTx(...a) },
   },
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-let apiUser: Record<string, unknown> = {};
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+let apiUser: Record<string, unknown> = vi.hoisted(() => ({}));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: apiUser } }),
   requireOrgAccess: async () => ({
     session: { user: { id: "u-payer-owner" } },
     member: { id: "mem-1" },
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-jest.mock("../../lib/booking/org-actor", () => ({
+vi.mock("../../lib/booking/org-actor", () => ({
   isActForOrgBooking: () => true,
   isOrgFundedByOrg: async () => true,
 }));
-jest.mock("../../lib/booking/approve-request", () => ({
-  mintApprovalPaymentAfterCommit: jest.fn(),
+vi.mock("../../lib/booking/approve-request", () => ({
+  mintApprovalPaymentAfterCommit: vi.fn(),
   approvalMintConflict: () => null,
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn().mockResolvedValue(undefined),
 }));
-const allocate = jest.fn();
-jest.mock("../../lib/booking/allocation", () => ({
+const allocate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/allocation", () => ({
   allocate: (...a: unknown[]) => allocate(...a),
 }));
-const stageFreed = jest.fn(async (..._args: unknown[]) => ({
-  bells: [{ id: "bell_1" }],
-  emails: [],
-}));
-const flushFreed = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("../../lib/booking/backup-interest", () => ({
+const stageFreed = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      bells: [{ id: "bell_1" }],
+      emails: [],
+    };
+  }),
+);
+const flushFreed = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("../../lib/booking/backup-interest", () => ({
   stageNoticesForFreedWindows: (...a: unknown[]) => stageFreed(...a),
   flushBackupInterestNotices: (...a: unknown[]) => flushFreed(...a),
 }));
@@ -83,7 +92,7 @@ const sessionOf = (user: Partial<HostSession["user"]> = {}): HostSession => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   consultationFindUnique.mockResolvedValue({
     consultationPlan: {
       expertProfileId: "cp-host",
@@ -107,14 +116,14 @@ describe("resolveEventHostActor", () => {
   const actor = (user: Partial<HostSession["user"]>) =>
     resolveEventHostActor(sessionOf(user), "consultation", "c1");
 
-  it("refuses the consultee", async () => {
+  it("refuses the learner", async () => {
     expect(await actor({})).toBeNull();
   });
 
-  const NAMED_EXPERT = { role: "CONSULTANT", expertProfileId: "cp-host" };
+  const NAMED_EXPERT = { role: "EXPERT", expertProfileId: "cp-host" };
 
-  it("admits the plan's own consultant while an active expert of the organisation that owns the plan", async () => {
-    expect(await actor(NAMED_EXPERT)).toBe("consultant");
+  it("admits the plan's own expert while an active expert of the organisation that owns the plan", async () => {
+    expect(await actor(NAMED_EXPERT)).toBe("expert");
     expect(activeExpertCount).toHaveBeenCalledWith({
       where: {
         organizationId: "org-host",
@@ -125,7 +134,7 @@ describe("resolveEventHostActor", () => {
     });
   });
 
-  it("refuses the plan's own consultant once no longer an active expert of that organisation", async () => {
+  it("refuses the plan's own expert once no longer an active expert of that organisation", async () => {
     activeExpertCount.mockResolvedValue(0);
     expect(await actor(NAMED_EXPERT)).toBeNull();
   });
@@ -134,14 +143,14 @@ describe("resolveEventHostActor", () => {
     consultationFindUnique.mockResolvedValue({
       consultationPlan: { expertProfileId: "cp-host", organizationId: null },
     });
-    expect(await actor(NAMED_EXPERT)).toBe("consultant");
+    expect(await actor(NAMED_EXPERT)).toBe("expert");
     expect(activeExpertCount).not.toHaveBeenCalled();
     expect(membershipFindUnique).not.toHaveBeenCalled();
   });
 
-  it("refuses a consultant who is this booking's consultee", async () => {
+  it("refuses an expert who is this booking's learner", async () => {
     expect(
-      await actor({ role: "CONSULTANT", expertProfileId: "cp-other" }),
+      await actor({ role: "EXPERT", expertProfileId: "cp-other" }),
     ).toBeNull();
   });
 
@@ -153,7 +162,7 @@ describe("resolveEventHostActor", () => {
 
 describe("a former expert of the organisation that owns the plan", () => {
   const allocateWith = (body: Record<string, unknown>) => {
-    apiUser = { id: "u-cp", role: "CONSULTANT", expertProfileId: "cp-host" };
+    apiUser = { id: "u-cp", role: "EXPERT", expertProfileId: "cp-host" };
     activeExpertCount.mockResolvedValue(0);
     return handleAllocate(
       new NextRequest("http://localhost/x", {
@@ -236,7 +245,7 @@ describe("allocate rule-waiving flags", () => {
     await patch();
     const [request] = allocate.mock.calls[0];
     expect(request.actorUserId).toBe("u-op");
-    const orgAuditLog = { create: jest.fn() };
+    const orgAuditLog = { create: vi.fn() };
     await request.inTx(
       { orgAuditLog },
       { expertProfileId: "cp-host", freedWindows: [], placed: [] },
@@ -250,10 +259,10 @@ describe("allocate rule-waiving flags", () => {
     });
   });
 
-  it("honours them for the plan's own consultant", async () => {
+  it("honours them for the plan's own expert", async () => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
     };
     expect((await patch()).status).toBe(200);
@@ -284,7 +293,7 @@ describe("the zone a refusal names a time in", () => {
   ])("is %s", async (_case, displayZone, zone, own) => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
       timezone: "Asia/Kolkata",
     };
@@ -370,9 +379,11 @@ describe("sponsor-org allocate", () => {
   describe("the organisation's audit row", () => {
     type InTx = (tx: unknown, moved: unknown) => Promise<void>;
     const MOVED = { expertProfileId: "cp-host", freedWindows: [], placed: [] };
-    const txAudit = jest.fn();
+    const txAudit = vi.fn();
     const tx = { orgAuditLog: { create: (...a: unknown[]) => txAudit(...a) } };
-    beforeEach(() => txAudit.mockResolvedValue({}));
+    beforeEach(() => {
+      txAudit.mockResolvedValue({});
+    });
     /** The allocator as it commits: the hook runs on its transaction, and a throw fails the allocation. */
     const committing = async (req: { inTx?: InTx }) => {
       try {
@@ -473,7 +484,7 @@ describe("a booking re-placed through the allocate route", () => {
   it("tells the learners waiting on the time it freed, in the allocation's transaction, and sends after the commit", async () => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
     };
     const tx = { marker: "allocation-tx" };
@@ -513,7 +524,7 @@ describe("an allocation refusal carries what the client acts on", () => {
   const viaExpert = () => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
     };
     return handleAllocate(

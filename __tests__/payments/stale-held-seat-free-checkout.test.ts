@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,8 @@
  * payment until a sweep releases it. A free or sponsored checkout over that row
  * confirms it in the commit and records the registration, rather than refusing.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar";

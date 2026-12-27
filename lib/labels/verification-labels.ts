@@ -1,7 +1,7 @@
 /**
  * Customer-facing copy for the verification review vocabulary. The reason
  * codes live on `ProfileVerificationDocument.issue`; staff pick one for every
- * document they flag, and the consultant reads the sentence, never the code.
+ * document they flag, and the expert reads the sentence, never the code.
  */
 
 import type { VerificationDocumentIssue } from "@prisma/client";
@@ -18,7 +18,7 @@ export const VERIFICATION_DOCUMENT_ISSUE_LABEL: Record<
   OTHER: "Other (see note)",
 };
 
-/** What the consultant should do about each reason. */
+/** What the expert should do about each reason. */
 export const VERIFICATION_DOCUMENT_ISSUE_FIX: Record<
   VerificationDocumentIssue,
   string

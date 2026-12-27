@@ -44,7 +44,11 @@ export async function RecordingSessionsPage({
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <DisplayZoneProvider zone={viewerZone.zone}>
-        <RecordingSessions appointmentId={appointmentId} backHref={backHref} />
+        {/* An extra session has no page of its own, so its recordings go back to its class or mentorship. */}
+        <RecordingSessions
+          appointmentId={appointmentId}
+          backHref={backHref.replace(appointmentId, view.pageAppointmentId)}
+        />
       </DisplayZoneProvider>
     </HydrationBoundary>
   );

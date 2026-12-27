@@ -1,6 +1,7 @@
 // One plan, its organisation's members and its team, held in memory behind the
 // Prisma calls the collaboration viewer and the plan-team reader make.
 
+import { vi } from "vitest";
 export type WorldMembership = {
   userId: string;
   organizationId: string;
@@ -138,19 +139,19 @@ export function collaborationWorld() {
         (where.expertProfileId === undefined ||
           r.expertProfile.id === where.expertProfileId),
     );
-  const findPlan = jest.fn(async ({ where }: { where: { id: string } }) =>
+  const findPlan = vi.fn(async ({ where }: { where: { id: string } }) =>
     where.id === "plan-1" ? world.plan : null,
   );
   const db = {
     webinarPlan: { findUnique: findPlan },
     classPlan: { findUnique: findPlan },
     expertProfile: {
-      findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
+      findFirst: vi.fn(async ({ where }: { where: { userId: string } }) =>
         PROFILE_OF[where.userId] ? { id: PROFILE_OF[where.userId] } : null,
       ),
     },
     orgMembership: {
-      count: jest.fn(
+      count: vi.fn(
         async ({ where }: { where: Partial<WorldMembership> }) =>
           world.memberships.filter((m) =>
             Object.entries(where).every(
@@ -158,7 +159,7 @@ export function collaborationWorld() {
             ),
           ).length,
       ),
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({
           where,
         }: {
@@ -172,10 +173,10 @@ export function collaborationWorld() {
       ),
     },
     collaborator: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async (query: { where: RowWhere }) => rowsWhere(query)[0] ?? null,
       ),
-      findMany: jest.fn(async (query: { where: RowWhere }) => rowsWhere(query)),
+      findMany: vi.fn(async (query: { where: RowWhere }) => rowsWhere(query)),
     },
   };
   return { world, db, reset };

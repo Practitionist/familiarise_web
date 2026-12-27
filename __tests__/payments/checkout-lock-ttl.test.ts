@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  * changes and pass through duplicate-key overrides.
  */
 
+import { describe, expect, it } from "vitest";
 import { CHECKOUT_LOCK_TTL_MS } from "../../utils/appointmentlock";
 
 describe("CHECKOUT_LOCK_TTL_MS", () => {

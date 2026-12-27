@@ -6,6 +6,7 @@
  * person with one operator row, and the other seats are paid. Doors: the host's
  * series cancel (the real cancel route) and a ban of the host.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

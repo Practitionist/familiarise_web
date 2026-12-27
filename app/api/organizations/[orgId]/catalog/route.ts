@@ -11,19 +11,22 @@
  *
  * #778 collapsed the standalone `OrganizationPlan` table into the per-type
  * plans, so "an org's catalog" is exactly its `WebinarPlan` / `ClassPlan` rows
- * with `organizationId` set. Consultation and Subscription are deliberately
- * absent: both require a `consultantProfileId` in the schema and so can never
+ * with `organizationId` set. Consultation and mentorship plans are deliberately
+ * absent: both require an `expertProfileId` in the schema and so can never
  * be solely org-owned. See docs/enterprise/30-programs-and-lifecycle/05-public-pages-and-discovery.md.
  */
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
+import { liveLearnerSeat } from "@/lib/booking/participants";
+import { classFacts, webinarFacts } from "@/lib/data/org-offerings";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 const PlanKindSchema = z.enum([
@@ -79,6 +82,11 @@ function setPlansArchivedAt(
   }
 }
 
+/** The expert who gives it, named even after they have left the organisation. */
+const EXPERT = {
+  select: { id: true, userId: true, user: { select: { name: true } } },
+} as const;
+
 /** What the catalog lists of a 1:1 or mentorship plan. */
 const ONE_TO_ONE_ROW = {
   id: true,
@@ -88,9 +96,38 @@ const ONE_TO_ONE_ROW = {
   status: true,
   archivedAt: true,
   expertProfileId: true,
-  expertProfile: { select: { id: true, userId: true } },
+  expertProfile: EXPERT,
   _count: { select: { topics: true } },
 } as const;
+
+/** A webinar's or class's group, as `webinarFacts` and `classFacts` read it. */
+const groupSelect = () =>
+  ({
+    id: true,
+    status: true,
+    maxParticipants: true,
+    appointment: {
+      select: {
+        occurrences: {
+          where: { deletedAt: null },
+          select: {
+            ordinal: true,
+            startsAt: true,
+            endsAt: true,
+            isTentative: true,
+            completionStatus: true,
+            hostCancelledAt: true,
+            voidedAt: true,
+            seatsSettledAt: true,
+            outcome: true,
+            outcomeConfirmedAt: true,
+          },
+          orderBy: { startsAt: "asc" },
+        },
+        _count: { select: { participants: { where: liveLearnerSeat() } } },
+      },
+    },
+  }) satisfies Prisma.WebinarSelect & Prisma.ClassSelect;
 
 const RemoveBodySchema = z.object({
   kind: PlanKindSchema,
@@ -129,8 +166,8 @@ export async function GET(
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
       include: {
-        expertProfile: { select: { id: true, userId: true } },
-        webinars: { select: { status: true } },
+        expertProfile: EXPERT,
+        webinars: { select: groupSelect() },
         _count: { select: { topics: true } },
       },
       omit: { certificateProvided: true },
@@ -140,14 +177,17 @@ export async function GET(
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
       include: {
-        expertProfile: { select: { id: true, userId: true } },
-        classes: { select: { status: true } },
+        expertProfile: EXPERT,
+        classes: {
+          select: { ...groupSelect(), schedulingPeriodEndsAt: true },
+        },
         _count: { select: { topics: true } },
       },
       omit: { certificateProvided: true },
     }),
   ]);
 
+  const now = new Date();
   // BigInt is not JSON-serializable — paise cross the wire as strings, matching
   // the money convention the rest of the org surfaces use.
   return NextResponse.json({
@@ -162,10 +202,19 @@ export async function GET(
     webinars: webinars.map((w) => ({
       ...withSettlementCurrency(w),
       pricePaise: w.pricePaise.toString(),
+      webinars: w.webinars.map(({ status }) => ({ status })),
+      facts: webinarFacts(w.webinars, w, now),
     })),
     classes: classes.map((c) => ({
       ...withSettlementCurrency(c),
       pricePaise: c.pricePaise.toString(),
+      // A class with a live seat is moved, not planned.
+      classes: c.classes.map(({ id, status, appointment }) => ({
+        id,
+        status,
+        sold: (appointment?._count.participants ?? 0) > 0,
+      })),
+      facts: classFacts(c.classes, c, now),
     })),
   });
 }

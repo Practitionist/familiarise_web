@@ -8,6 +8,7 @@
  *  - co-host accept × allocator on the co-host's own calendar (both orders);
  *  - a reschedule hold × a webinar published at the original time.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -16,58 +17,84 @@ import {
   futureAt,
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
 } from "./harness";
 import { halfHourStarts, publishEveryHour, seedRequest } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
-jest.mock("../../../lib/email", () => {
-  const noop = jest.fn(async () => ({ success: true }));
+vi.mock("../../../lib/email", () => {
+  const noop = vi.fn(async function () {
+    return { success: true };
+  });
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
+vi.mock(
+  "../../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../../fixtures/content-validation-stub")
+    >("../../fixtures/content-validation-stub"),
 );
-const sessionUser = { current: { id: "" } as Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
+const sessionUser = vi.hoisted(() => ({
+  current: { id: "" } as Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({ user: sessionUser.current }),
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
 
 /** Parks the allocator at the top of its write transaction, slot batch held. */
-const allocatorGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/guards", () => {
-  const actual = jest.requireActual("../../../lib/booking/allocation/guards");
+const allocatorGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/allocation/guards", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/guards")
+  >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = allocatorGate.current;
       if (g) {
         allocatorGate.current = null;
@@ -78,28 +105,40 @@ jest.mock("../../../lib/booking/allocation/guards", () => {
   };
 });
 /** Parks a webinar publish inside its transaction, host atoms held. */
-const publishGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/collaborators/availability", () => {
-  const actual = jest.requireActual("../../../lib/collaborators/availability");
+const publishGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/collaborators/availability", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/collaborators/availability")
+  >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (...args: unknown[]) => {
+    assertExpertAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertExpertAvailableForWindows>
+    ) => {
       const g = publishGate.current;
       if (g) {
         publishGate.current = null;
         await g.park();
       }
-      return actual.assertConsultantAvailableForWindows(...args);
+      return actual.assertExpertAvailableForWindows(...args);
     },
   };
 });
 /** Parks a request-for-approval inside its transaction, atoms held. */
-const requestGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/request-caps", () => {
-  const actual = jest.requireActual("../../../lib/booking/request-caps");
+const requestGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/request-caps", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/request-caps")
+  >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       const g = requestGate.current;
       if (g) {
         requestGate.current = null;
@@ -228,7 +267,7 @@ describe("allocator × webinar publish", () => {
     await publishEveryHour(host);
     const startsAt = futureAt(5, 10);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const paused = gate();
     allocatorGate.current = paused;
@@ -253,7 +292,7 @@ describe("allocator × webinar publish", () => {
     await publishEveryHour(host);
     const startsAt = futureAt(5, 12);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const paused = gate();
     publishGate.current = paused;
@@ -300,7 +339,7 @@ describe("request-for-approval × webinar publish", () => {
   async function request(
     host: SeededHost,
     planId: string,
-    consulteeUserId: string,
+    learnerUserId: string,
     startsAt: Date,
   ) {
     const rowId = (
@@ -309,7 +348,7 @@ describe("request-for-approval × webinar publish", () => {
         select: { id: true },
       })
     ).id;
-    sessionUser.current = { id: consulteeUserId };
+    sessionUser.current = { id: learnerUserId };
     return requestForApproval(
       new NextRequest("https://x.test/api/scheduling/request-for-approval", {
         method: "POST",
@@ -333,20 +372,20 @@ describe("request-for-approval × webinar publish", () => {
     const plan = await seedRequestable(host);
     const startsAt = futureAt(6, 10);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
 
     const paused = gate();
     publishGate.current = paused;
     const publishing = publish(host, webinar);
     await parked(paused, publishing);
-    const requested = await request(host, plan.id, consultee.userId, startsAt);
+    const requested = await request(host, plan.id, learner.userId, startsAt);
     paused.open();
 
     expect((await publishing).status).toBe(200);
     expect(requested.status).toBe(409);
     expect(
       await prisma.consultation.count({
-        where: { requestedById: consultee.learnerProfileId },
+        where: { requestedById: learner.learnerProfileId },
       }),
     ).toBe(0);
     expect(await liveOverlapPairs(host)).toBe(0);
@@ -357,11 +396,11 @@ describe("request-for-approval × webinar publish", () => {
     const plan = await seedRequestable(host);
     const startsAt = futureAt(6, 12);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
 
     const paused = gate();
     requestGate.current = paused;
-    const requesting = request(host, plan.id, consultee.userId, startsAt);
+    const requesting = request(host, plan.id, learner.userId, startsAt);
     await parked(paused, requesting);
     const published = await publish(host, webinar);
     paused.open();
@@ -410,7 +449,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
     await publishEveryHour(cohost);
     const startsAt = futureAt(7, 10);
     const { inviteId } = await seedInvite(cohost, startsAt);
-    const request = await seedRequest(cohost, await seedConsultee());
+    const request = await seedRequest(cohost, await seedLearner());
 
     const paused = gate();
     allocatorGate.current = paused;
@@ -442,7 +481,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
     await publishEveryHour(cohost);
     const startsAt = futureAt(7, 12);
     const { inviteId } = await seedInvite(cohost, startsAt);
-    const request = await seedRequest(cohost, await seedConsultee());
+    const request = await seedRequest(cohost, await seedLearner());
 
     await acceptInvite(inviteId, cohost);
     const allocation = await allocate({
@@ -469,7 +508,7 @@ describe("reschedule hold × webinar at the original time", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       {
         status: "APPROVED",

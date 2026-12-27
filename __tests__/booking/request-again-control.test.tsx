@@ -6,12 +6,13 @@
  * pinned in request-again-route.test.ts.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockRouter = { push: jest.fn(), refresh: jest.fn() };
-jest.mock("next/navigation", () => ({ useRouter: () => mockRouter }));
+const mockRouter = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => mockRouter }));
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -74,11 +75,13 @@ const buttonNamed = (name: string) => {
 };
 
 function answering(status: number, body: unknown) {
-  const fetchSpy = jest.fn(async () => ({
-    ok: status < 400,
-    status,
-    json: async () => body,
-  }));
+  const fetchSpy = vi.fn(async function () {
+    return {
+      ok: status < 400,
+      status,
+      json: async () => body,
+    };
+  });
   Object.assign(globalThis, { fetch: fetchSpy });
   return fetchSpy;
 }
@@ -209,7 +212,7 @@ describe("the Home lapsed-link list", () => {
       id,
       type: "consultation" as const,
       title: "Plan",
-      consultantName: "Asha",
+      expertName: "Asha",
       expertProfileId: "profile-1",
       expertPublic: true,
       history: [edge(reason)],

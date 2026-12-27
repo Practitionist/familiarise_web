@@ -8,8 +8,8 @@ Every booking case ends with: R-03, R-04, R-05 (H1), R-07 (outbox for the appoin
 
 Standard cross-check for a consultation (do all unless a case narrows it):
 
-- consultee: home, `…/appointments` list, `…/appointments/[aid]` detail, `…/payments`;
-- consultant: home ("today"/"upcoming"), `…/appointments`, `…/appointments/[aid]`, `…/earnings`, the H1 grid (Booked block, see 02);
+- learner: home, `…/appointments` list, `…/appointments/[aid]` detail, `…/payments`;
+- expert: home ("today"/"upcoming"), `…/appointments`, `…/appointments/[aid]`, `…/earnings`, the H1 grid (Booked block, see 02);
 - staff: `/dashboard/staff/appointments` (search by id);
 - bell for both parties; `NotificationOutbox` rows (kind, recipients, `notBefore` for reminders);
 - the time in **each party's zone** equals the DB UTC instant.
@@ -30,8 +30,8 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 **Expect:**
 
 - UI: "Mock payment processed. Your consultation has been confirmed. Check your dashboard for details."
-- DB: one `Consultation` (`bookingSource = 'DIRECT_CHECKOUT'`, status recorded: `SCHEDULED` or `APPROVED`), one `Appointment`, one occurrence 04:30Z–05:30Z `isTentative = false`; `Payment` `SUCCEEDED`, `isMockPayment = true`, amount 50000 paise + `taxAmount` (record); one `CONSULTANT` and one `CONSULTEE` participant; `BookingStatusHistory` starts with `CREATED`.
-- Money: one `ConsultantEarnings` row with `holdUntil` set; platform fee + consultant share = gross.
+- DB: one `Consultation` (`bookingSource = 'DIRECT_CHECKOUT'`, status recorded: `SCHEDULED` or `APPROVED`), one `Appointment`, one occurrence 04:30Z–05:30Z `isTentative = false`; `Payment` `SUCCEEDED`, `isMockPayment = true`, amount 50000 paise + `taxAmount` (record); one `EXPERT` and one `LEARNER` participant; `BookingStatusHistory` starts with `CREATED`.
+- Money: one `ExpertEarnings` row with `holdUntil` set; platform fee + expert share = gross.
 - R-05: zero rows.
 
 **Cross-check:** standard list. B1 and H1 both see Wed D+2 10:00 IST. The confirmation email subject (outbox) names the right time. A reminder row exists with `notBefore` before the session (record the offset).
@@ -115,7 +115,7 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 **Expect:**
 
 - 2: the CTA reads "Not taking new 1:1 bookings" and the copy "This expert is not taking new 1:1 bookings right now — pick another expert or try again later. Their webinars and classes stay open."
-- 3: checkout 409 `NOT_ACCEPTING_BOOKINGS`; request 409 `CONSULTANT_PAUSED` ("This expert is not taking new requests right now. Pick another expert, or try again later."). No rows created.
+- 3: checkout 409 `NOT_ACCEPTING_BOOKINGS`; request 409 `EXPERT_PAUSED` ("This expert is not taking new requests right now. Pick another expert, or try again later."). No rows created.
 - 4: works normally.
 
 **Probe further:** does H1's own dashboard show a "paused" banner (the Requests page reads the same setting)? Do H2's webinars still sell (they should)?
@@ -131,7 +131,7 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 **Expect:**
 
 - UI: no card form or "Pay" label; the CTA says something like "Book" or "Confirm"; no ₹0.00 payment step. Record the exact copy.
-- DB: consultation confirmed; occurrence 04:00Z–04:30Z non-tentative; a `Payment` with amount 0 (record `paymentIntent` prefix; zero-amount path mints `free_…`) or no payment row (record which); no `ConsultantEarnings` with money, or one with 0.
+- DB: consultation confirmed; occurrence 04:00Z–04:30Z non-tentative; a `Payment` with amount 0 (record `paymentIntent` prefix; zero-amount path mints `free_…`) or no payment row (record which); no `ExpertEarnings` with money, or one with 0.
 - R-05 zero rows.
 
 **Cross-check:** standard list. Earnings show nothing owed for it (not "₹0 held until …" noise; judge it). B4's payments list: does a ₹0 row appear? Is it useful or noise?
@@ -142,7 +142,7 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 
 **Why it matters:** an expert buying their own plan would mint earnings from nothing.
 
-**Setup:** DR has a consultant profile with a published consultation plan (S-01 says whether). If not, BLOCKED.
+**Setup:** DR has an expert profile with a published consultation plan (S-01 says whether). If not, BLOCKED.
 
 **Steps:** as DR, open DR's own expert page and try to book DR's plan (UI, then `POST /api/checkout`).
 
@@ -150,7 +150,7 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 
 **Probe further:** does the expert page even show Book Now to its own owner? (MISSED-OPPORTUNITY to explain "this is your page".)
 
-## CO-09 — The consultee can't allocate their own booking
+## CO-09 — The learner can't allocate their own booking
 
 **Why it matters:** salvaged from old 014 Phase 1. Allocation is host-side only.
 

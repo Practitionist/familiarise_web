@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,47 +8,58 @@
  * and the expert's open-request cap is counted and written under its lock.
  */
 
-const session = {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const session = vi.hoisted(() => ({
   user: {
     id: "u-dual",
-    role: "CONSULTANT",
+    role: "EXPERT",
     learnerProfileId: "cee-dual" as string | undefined,
     expertProfileId: "cp-dual",
   },
-};
-jest.mock("../../lib/auth-helpers", () => ({
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   trialRequestRefusal: async () => null,
   spendTrialRequest: async () => undefined,
 }));
-jest.mock("../../lib/booking/participants", () => ({
-  recordParticipants: jest.fn(),
+vi.mock("../../lib/booking/participants", () => ({
+  recordParticipants: vi.fn(),
 }));
-jest.mock("../../lib/trials/book-trial", () =>
-  jest.requireActual("../fixtures/trial-request-mocks").bookTrialModule(),
+vi.mock("../../lib/trials/book-trial", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).bookTrialModule(),
 );
-jest.mock("../../lib/trials/schedule-notices", () =>
-  jest.requireActual("../fixtures/trial-request-mocks").scheduleNoticesModule(),
+vi.mock("../../lib/trials/schedule-notices", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).scheduleNoticesModule(),
 );
-jest.mock("../../lib/novu/stage-then-attempt", () =>
-  jest
-    .requireActual("../fixtures/trial-request-mocks")
-    .flushNotificationsModule(),
+vi.mock("../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).flushNotificationsModule(),
 );
-jest.mock("../../lib/payments/operations/approval-payment", () => ({
-  createApprovalPaymentIntent: jest.fn(),
+vi.mock("../../lib/payments/operations/approval-payment", () => ({
+  createApprovalPaymentIntent: vi.fn(),
 }));
-jest.mock("../../lib/trials/pay-link", () => ({
-  persistTrialPayLink: jest.fn(),
+vi.mock("../../lib/trials/pay-link", () => ({
+  persistTrialPayLink: vi.fn(),
 }));
 
-const lock = {
+const lock = vi.hoisted(() => ({
   busy: false,
   events: [] as string[],
-};
-jest.mock("../../utils/appointmentlock", () => {
+}));
+vi.mock("../../utils/appointmentlock", () => {
   class RequestCapBusyError extends Error {
     readonly httpStatus = 409 as const;
     readonly retryAfterSeconds = 5;
@@ -61,19 +72,19 @@ jest.mock("../../utils/appointmentlock", () => {
     RequestCapBusyError,
     BookingLockUnavailableError,
     requestLockBudget: () => ({}),
-    renewRequestCap: jest.fn(async () => undefined),
-    lockRequestCap: jest.fn(async (cp: string) => {
+    renewRequestCap: vi.fn(async () => undefined),
+    lockRequestCap: vi.fn(async (cp: string) => {
       if (lock.busy) throw new RequestCapBusyError("busy");
       lock.events.push(`lock:${cp}`);
       return { key: `request-cap:${cp}` };
     }),
-    unlockRequestCap: jest.fn(async () => {
+    unlockRequestCap: vi.fn(async () => {
       lock.events.push("unlock");
     }),
   };
 });
 
-const state = {
+const state = vi.hoisted(() => ({
   planOwner: "cp-other",
   maxOpenRequests: null as number | null,
   /** The expert's row as the share-locked read finds it; null reads as no row. */
@@ -85,32 +96,37 @@ const state = {
   learnerMembership: true as boolean,
   /** The caller's learner profile id; null until the first booking creates one. */
   ownLearnerProfile: "cee-dual" as string | null,
-};
-const learnerUpsert = jest.fn(async () => {
-  state.ownLearnerProfile = "cee-new";
-  return { id: "cee-new" };
-});
-const trialCreate = jest.fn(async () => {
-  lock.events.push("create");
-  return {
-    id: "trial-1",
-    status: "PENDING",
-    appointmentId: null,
-    learnerProfile: { user: { name: "Dual" } },
-    expertProfile: { user: { id: "u-other", name: "Other" } },
-  };
-});
-const membershipFindFirst = jest.fn(
-  async ({ where }: { where: { role?: string } }) =>
-    where.role === "LEARNER" && state.learnerMembership ? { id: "m-1" } : null,
+}));
+const learnerUpsert = vi.hoisted(() =>
+  vi.fn(async () => {
+    state.ownLearnerProfile = "cee-new";
+    return { id: "cee-new" };
+  }),
 );
-jest.mock("../../lib/prisma", () => {
-  const count = jest.fn(async () => state.openRequests);
+const trialCreate = vi.hoisted(() =>
+  vi.fn(async () => {
+    lock.events.push("create");
+    return {
+      id: "trial-1",
+      status: "PENDING",
+      appointmentId: null,
+      learnerProfile: { user: { name: "Dual" } },
+      expertProfile: { user: { id: "u-other", name: "Other" } },
+    };
+  }),
+);
+const membershipFindFirst = vi.hoisted(() =>
+  vi.fn(async ({ where }: { where: { role?: string } }) =>
+    where.role === "LEARNER" && state.learnerMembership ? { id: "m-1" } : null,
+  ),
+);
+vi.mock("../../lib/prisma", () => {
+  const count = vi.fn(async () => state.openRequests);
   const tx = {
     // The expert's request-cap advisory lock.
-    $executeRaw: jest.fn(async () => 0),
+    $executeRaw: vi.fn(async () => 0),
     // The expert-standing read under a share lock; no row reads as standing.
-    $queryRaw: jest.fn(async () =>
+    $queryRaw: vi.fn(async () =>
       state.lockedSettings
         ? [
             {
@@ -122,48 +138,50 @@ jest.mock("../../lib/prisma", () => {
           ]
         : [],
     ),
-    appointment: { create: jest.fn() },
+    appointment: { create: vi.fn() },
     trial: {
       create: (...a: unknown[]) => trialCreate(...(a as [])),
-      count: jest.fn(async () => 0),
+      count: vi.fn(async () => 0),
     },
     consultation: { count },
-    mentorship: { count: jest.fn(async () => 0) },
+    mentorship: { count: vi.fn(async () => 0) },
   };
   return {
     __esModule: true,
     default: {
-      trial: { findFirst: jest.fn(async () => null) },
-      expertProfile: { findUnique: jest.fn(async () => null) },
+      trial: { findFirst: vi.fn(async () => null) },
+      expertProfile: { findUnique: vi.fn(async () => null) },
       orgMembership: {
         findFirst: (...a: unknown[]) =>
           membershipFindFirst(...(a as [{ where: { role?: string } }])),
       },
       mentorshipPlan: {
-        findUnique: jest.fn(async () => ({
-          id: "plan-1",
-          title: "Mentorship",
-          expertProfileId: state.planOwner,
-          trialEnabled: true,
-          trialDurationMinutes: 30,
-          trialPricePaise: 0,
-          status: "PUBLISHED",
-          visibility: "PUBLIC",
-          organizationId: null,
-          archivedAt: null,
-          expertProfile: {
-            id: state.planOwner,
-            isAcceptingRequests: true,
-            verificationStatus: "VERIFIED",
-            deletedAt: null,
-            maxOpenRequests: state.maxOpenRequests,
-            user: { id: "u-other", name: "Other" },
-          },
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "plan-1",
+            title: "Mentorship",
+            expertProfileId: state.planOwner,
+            trialEnabled: true,
+            trialDurationMinutes: 30,
+            trialPricePaise: 0,
+            status: "PUBLISHED",
+            visibility: "PUBLIC",
+            organizationId: null,
+            archivedAt: null,
+            expertProfile: {
+              id: state.planOwner,
+              isAcceptingRequests: true,
+              verificationStatus: "VERIFIED",
+              deletedAt: null,
+              maxOpenRequests: state.maxOpenRequests,
+              user: { id: "u-other", name: "Other" },
+            },
+          };
+        }),
       },
       learnerProfile: {
-        // By user: ensureConsulteeProfile's read; by id: the route's own read.
-        findUnique: jest.fn(
+        // By user: ensureLearnerProfile's read; by id: the route's own read.
+        findUnique: vi.fn(
           async ({ where }: { where: { userId?: string; id?: string } }) => {
             if (where.userId) {
               return state.ownLearnerProfile
@@ -176,8 +194,12 @@ jest.mock("../../lib/prisma", () => {
         upsert: (...a: unknown[]) => learnerUpsert(...(a as [])),
       },
       // The back-office refusal reads the caller's role before a profile write.
-      user: { findUnique: jest.fn(async () => ({ role: "USER" })) },
-      $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+      user: {
+        findUnique: vi.fn(async function () {
+          return { role: "USER" };
+        }),
+      },
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     },
   };
 });
@@ -209,8 +231,8 @@ const post = (body: Record<string, unknown> = {}) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  session.user.role = "CONSULTANT";
+  vi.clearAllMocks();
+  session.user.role = "EXPERT";
   session.user.expertProfileId = "cp-dual";
   state.planOwner = "cp-other";
   state.maxOpenRequests = null;
@@ -223,7 +245,7 @@ beforeEach(() => {
   lock.events = [];
 });
 
-it("a CONSULTANT-role user with a learner profile can request a trial from another expert", async () => {
+it("an EXPERT-role user with a learner profile can request a trial from another expert", async () => {
   const res = await post();
   expect(res.status).toBe(201);
   expect(trialCreate).toHaveBeenCalled();
@@ -269,12 +291,12 @@ it("counts and creates under the expert's request-cap lock, then releases it", a
   expect(lock.events).toEqual(["lock:cp-other", "create", "unlock"]);
 });
 
-it("refuses at the cap with 409 CONSULTANT_AT_CAPACITY and still releases the lock", async () => {
+it("refuses at the cap with 409 EXPERT_AT_CAPACITY and still releases the lock", async () => {
   state.maxOpenRequests = 1;
   state.openRequests = 1;
   const res = await post();
   expect(res.status).toBe(409);
-  expect((await res.json()).code).toBe("CONSULTANT_AT_CAPACITY");
+  expect((await res.json()).code).toBe("EXPERT_AT_CAPACITY");
   expect(trialCreate).not.toHaveBeenCalled();
   expect(lock.events).toEqual(["lock:cp-other", "unlock"]);
 });
@@ -285,7 +307,7 @@ it("decides on the expert's settings as the locked read finds them: a cap lowere
   state.lockedSettings = { isAcceptingRequests: true, maxOpenRequests: 1 };
   const capped = await post();
   expect(capped.status).toBe(409);
-  expect((await capped.json()).code).toBe("CONSULTANT_AT_CAPACITY");
+  expect((await capped.json()).code).toBe("EXPERT_AT_CAPACITY");
 
   state.lockedSettings = { isAcceptingRequests: false, maxOpenRequests: null };
   const paused = await post();

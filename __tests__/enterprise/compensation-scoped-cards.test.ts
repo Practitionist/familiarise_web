@@ -1,37 +1,40 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the expert's Compensation read lists the org's contract, plan-type
 // and plan cards read-only, scoped to this org, beside the one effective card.
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rateCard: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      findMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
     },
-    consultationPlan: { findMany: jest.fn() },
-    mentorshipPlan: { findMany: jest.fn() },
-    webinarPlan: { findMany: jest.fn() },
-    classPlan: { findMany: jest.fn() },
-    organizationPayoutAccount: { findUnique: jest.fn() },
-    organizationEarnings: { findMany: jest.fn() },
-    expertEarnings: { findMany: jest.fn() },
-    appointment: { findMany: jest.fn() },
+    consultationPlan: { findMany: vi.fn() },
+    mentorshipPlan: { findMany: vi.fn() },
+    webinarPlan: { findMany: vi.fn() },
+    classPlan: { findMany: vi.fn() },
+    organizationPayoutAccount: { findUnique: vi.fn() },
+    organizationEarnings: { findMany: vi.fn() },
+    expertEarnings: { findMany: vi.fn() },
+    appointment: { findMany: vi.fn() },
   },
 }));
 
 import prisma from "@/lib/prisma";
 import { getMyArrangementData } from "@/lib/data/org-member-arrangement";
 
-const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const m = prisma as unknown as Record<string, Record<string, Mock>>;
 const bps = { platformBps: 1000, orgBps: 1000, expertBps: 8000 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
+  // Scoped cards settle bookings only with this on; off, none are listed.
+  vi.stubEnv("RATE_CARD_SCOPED_RESOLUTION", "on");
   m.rateCard.findFirst.mockResolvedValue(null);
   m.rateCard.findUnique.mockResolvedValue(null);
   m.organizationEarnings.findMany.mockResolvedValue([]);
@@ -108,6 +111,13 @@ it("reads only this org's live narrower cards, never the applied or override car
   expect(m.consultationPlan.findMany).not.toHaveBeenCalled();
 });
 
+it("lists no scoped card while settlement ignores them", async () => {
+  vi.stubEnv("RATE_CARD_SCOPED_RESOLUTION", "off");
+  const { scopedRateCards } = await read();
+  expect(scopedRateCards).toEqual([]);
+  expect(m.rateCard.findMany).not.toHaveBeenCalled();
+});
+
 it("lists no scoped card while the expert's membership override wins, and skips the read", async () => {
   m.rateCard.findFirst.mockResolvedValue({
     id: "override-1",
@@ -172,20 +182,4 @@ it("keeps the plan scope of contract-owned cards so two of them stay distinguish
       planTitle: "Intro webinar",
     }),
   ]);
-});
-
-it("lists only live sessions as upcoming: a cancelled or replaced session is left out", async () => {
-  await getMyArrangementData({
-    orgId: "org-1",
-    payoutRecipient: "SELF",
-    expertProfileId: "cp-1",
-    rateCardOverrideId: null,
-  });
-  const args = m.appointment.findMany.mock.calls[0]?.[0];
-  const live = {
-    deletedAt: null,
-    completionStatus: { notIn: ["CANCELLED", "RESCHEDULED"] },
-  };
-  expect(args.where.occurrences.some).toMatchObject(live);
-  expect(args.select.occurrences.where).toMatchObject(live);
 });

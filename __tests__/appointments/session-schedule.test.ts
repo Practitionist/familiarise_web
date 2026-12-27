@@ -1,7 +1,7 @@
+import { describe, expect, it } from "vitest";
 import {
   buildScheduleModel,
   lengthLabel,
-  sessionsInNextWeek,
   weekRangeLabel,
 } from "@/lib/appointments/session-schedule";
 
@@ -134,35 +134,5 @@ describe("a mentorship's plan weeks", () => {
     );
     expect(weeks.map((w) => w.sessions.length)).toEqual([1, 1]);
     expect(weeks[1].firstDay).toBe("2026-12-28");
-  });
-});
-
-describe("sessionsInNextWeek", () => {
-  const now = new Date("2026-12-22T06:00:00Z");
-  const session = (iso: string, over = {}) => ({
-    occurrenceId: iso,
-    startsAt: new Date(iso),
-    endsAt: new Date(new Date(iso).getTime() + 3_600_000),
-    isTentative: false,
-    completionStatus: "SCHEDULED",
-    ...over,
-  });
-  type VM = Parameters<typeof sessionsInNextWeek>[0][number];
-
-  it("counts sessions, not bookings, and skips the ones that will not happen", () => {
-    const vms = [
-      {
-        bucket: "upcoming",
-        occurrences: [
-          session("2026-12-23T12:30:00Z"),
-          session("2026-12-24T12:30:00Z"),
-          session("2026-12-25T12:30:00Z", { completionStatus: "CANCELLED" }),
-          session("2026-12-26T12:30:00Z", { isTentative: true }),
-          session("2026-12-31T12:30:00Z"),
-        ],
-      },
-      { bucket: "cancelled", occurrences: [session("2026-12-23T12:30:00Z")] },
-    ] as unknown as VM[];
-    expect(sessionsInNextWeek(vms, now)).toBe(2);
   });
 });

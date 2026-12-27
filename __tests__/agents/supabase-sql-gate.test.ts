@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   FAMILIARISE_DEV_PROJECT_REF,
   classifySql,
@@ -179,7 +180,7 @@ describe("classifySql", () => {
     ["SELECT $q$ never closed", UNPARSEABLE],
     [";;", "no SQL statement"],
     ["}{ garbage", "unparsed statement"],
-  ])("asks for garbage input %p", (query, reason) => {
+  ])("asks for garbage input %j", (query, reason) => {
     expect(classifySql(query)).toEqual({ readOnly: false, reason });
   });
 });
@@ -223,7 +224,7 @@ describe("decide", () => {
   });
 
   it.each([[null], ["not json"], [{}], [{ tool_input: "x" }]])(
-    "asks on malformed input %p",
+    "asks on malformed input %j",
     (input) => {
       expect(decide(input).hookSpecificOutput.permissionDecision).toBe("ask");
     },
@@ -310,7 +311,7 @@ describe("decide by project", () => {
   });
 
   it.each([["some-other-ref"], [""], [null], [42], [undefined]])(
-    "asks for a data write when project_id is %p",
+    "asks for a data write when project_id is %j",
     (project_id) => {
       const out = decide(
         sqlInput("DELETE FROM t", "default", project_id),

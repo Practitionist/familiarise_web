@@ -7,7 +7,7 @@ import { cn } from "@/utils/tailwind";
 
 /**
  * PageScaffold — page-scaffold primitives shared by every dashboard role
- * (org, staff, admin, consultant, consultee): the page header, the content
+ * (org, staff, admin, expert, learner): the page header, the content
  * flow, and a responsive KPI grid. The chrome around a page is `DashboardShell`.
  */
 

@@ -44,12 +44,12 @@ export async function calculateRevenueSplit(
           where: { id: ref.planId },
           select: { expertProfileId: true, organizationId: true },
         });
-  const ownerConsultantProfileId = plan?.expertProfileId ?? null;
+  const ownerExpertProfileId = plan?.expertProfileId ?? null;
   const ownerOrganizationId = plan?.organizationId ?? null;
 
-  if (ownerConsultantProfileId || ownerOrganizationId) {
+  if (ownerExpertProfileId || ownerOrganizationId) {
     splits.unshift({
-      expertProfileId: ownerConsultantProfileId,
+      expertProfileId: ownerExpertProfileId,
       organizationId: ownerOrganizationId,
       share: totalAmount - teamTotal,
       role: "OWNER",

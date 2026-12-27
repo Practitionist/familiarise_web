@@ -1,5 +1,5 @@
 /**
- * #1675 — the consultee's lapsed pay-links, the pure half. `expireLapsedPayLink`
+ * the learner's lapsed pay-links, the pure half. `expireLapsedPayLink`
  * (and the 7 d fallback in expire-stale-requests) moves an unpaid request from
  * APPROVED_PENDING_PAYMENT to EXPIRED with no reason on the history row, so
  * the lapse is told apart from the other EXPIRED edges (PENDING → EXPIRED when
@@ -16,21 +16,21 @@ export const LAPSED_PAY_LINK_LIMIT = 3;
 
 export interface LapsedPayLink {
   id: string;
-  type: "consultation" | "subscription";
+  type: "consultation" | "mentorship";
   title: string;
-  consultantName: string;
+  expertName: string;
   /** ISO — the EXPIRED history row's clock, i.e. when the link lapsed. */
   expiredAt: string;
-  /** The consultant's booking page, the existing REQUEST-mode entry. */
+  /** The expert's booking page, the existing REQUEST-mode entry. */
   requestAgainHref: string;
 }
 
 /** One EXPIRED request with every EXPIRED history row it has, any order. */
 export interface ExpiredRequestRow {
   id: string;
-  type: "consultation" | "subscription";
+  type: "consultation" | "mentorship";
   title: string;
-  consultantName: string;
+  expertName: string;
   expertProfileId: string;
   /** False when the expert's public page would 404 (not VERIFIED, or deleted). */
   expertPublic: boolean;
@@ -69,7 +69,7 @@ export function toLapsedPayLinks(
         id: row.id,
         type: row.type,
         title: row.title,
-        consultantName: row.consultantName,
+        expertName: row.expertName,
         expiredAt: edge.createdAt.toISOString(),
         requestAgainHref: `/explore/experts/${row.expertProfileId}`,
       },

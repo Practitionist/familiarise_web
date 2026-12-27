@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,70 +16,93 @@
  * message stayed in the channel.
  */
 
-const chat = {
-  revokeUserToken: jest.fn(async () => undefined),
-  deactivateUser: jest.fn(async () => undefined),
-  deleteMessage: jest.fn(async () => undefined),
-};
-
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const chat = vi.hoisted(() => ({
+  revokeUserToken: vi.fn(async () => undefined),
+  deactivateUser: vi.fn(async () => undefined),
+  deleteMessage: vi.fn(async () => undefined),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    moderationAction: { update: jest.fn(async () => ({})) },
+    moderationAction: {
+      update: vi.fn(async function () {
+        return {};
+      }),
+    },
   },
 }));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
-  getStreamChatClient: jest.fn(() => chat),
-  withStreamCircuitBreaker: jest.fn(async (op: () => Promise<unknown>) => op()),
+  getStreamChatClient: vi.fn(() => chat),
+  withStreamCircuitBreaker: vi.fn(async (op: () => Promise<unknown>) => op()),
   // Mirrors the real predicate: a 404 means Stream answered, not that it is down.
-  isExpectedStreamError: jest.fn(
+  isExpectedStreamError: vi.fn(
     (e: unknown) => (e as { status?: number } | null)?.status === 404,
   ),
 }));
 
-jest.mock("../../lib/novu", () => ({
-  notifyModerationWarning: jest.fn(async () => ({ success: true })),
-  notifyAccountSuspended: jest.fn(async () => ({ success: true })),
-  notifyAccountBanned: jest.fn(async () => ({ success: true })),
-  notifyVerificationStatusChanged: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/novu", () => ({
+  notifyModerationWarning: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountSuspended: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountBanned: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyVerificationStatusChanged: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
 // #1653 — the email twins beside the bells; the prisma mock has no `user`.
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 5_000 },
-  sendAccountSuspendedEmail: jest.fn(async () => ({
-    sent: 1,
-    skipped: 0,
-    failed: 0,
-  })),
-  sendAccountBannedEmail: jest.fn(async () => ({
-    sent: 1,
-    skipped: 0,
-    failed: 0,
-  })),
+  sendAccountSuspendedEmail: vi.fn(async function () {
+    return {
+      sent: 1,
+      skipped: 0,
+      failed: 0,
+    };
+  }),
+  sendAccountBannedEmail: vi.fn(async function () {
+    return {
+      sent: 1,
+      skipped: 0,
+      failed: 0,
+    };
+  }),
 }));
 
-jest.mock("../../lib/moderation/cancel-user-engagements", () => ({
+vi.mock("../../lib/moderation/cancel-user-engagements", () => ({
   __esModule: true,
-  cancelFutureEngagementsForUser: jest.fn(async () => ({
-    engagementsCancelled: 0,
-    attendeeRemovals: 0,
-    refundsIssued: 0,
-    refundedPaise: 0,
-    failures: [],
-    refundedInFullOnUnreadableLedger: [],
-    remaining: [],
-  })),
+  cancelFutureEngagementsForUser: vi.fn(async function () {
+    return {
+      engagementsCancelled: 0,
+      attendeeRemovals: 0,
+      refundsIssued: 0,
+      refundedPaise: 0,
+      failures: [],
+      refundedInFullOnUnreadableLedger: [],
+      remaining: [],
+    };
+  }),
 }));
 
-import { applyBestEffortEffects } from "../../lib/moderation/side-effects";
+import * as Sentry from "@sentry/nextjs";
+import {
+  applyBestEffortEffects,
+  applyStreamEnforcement,
+} from "../../lib/moderation/side-effects";
 
 const banInput = {
   actionType: "USER_BANNED" as const,
@@ -105,7 +128,7 @@ const removeMessageInput = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("Stream enforcement reports its own failure", () => {
@@ -132,6 +155,59 @@ describe("Stream enforcement reports its own failure", () => {
     });
     expect(summary.stream).toBe("ok");
     expect(summary.errors).toBeUndefined();
+  });
+});
+
+describe("a ban of someone Stream does not hold", () => {
+  const refusal = (what: string) =>
+    Object.assign(
+      new Error(
+        `StreamChat error code 16: UpdateUsersPartial failed with error: "user u1 ${what}"`,
+      ),
+      { code: 16, status: 404 },
+    );
+  const HOUR = 3_600_000;
+
+  it("is settled at once when the account was deleted, which cannot connect", async () => {
+    chat.revokeUserToken.mockRejectedValueOnce(refusal("was deleted"));
+
+    const summary = await applyBestEffortEffects(banInput, {});
+
+    expect(summary.stream).toBe("ok");
+    expect(chat.deactivateUser).not.toHaveBeenCalled();
+  });
+
+  it("stays owed, unreported, while a token issued before the ban could still create the account", async () => {
+    chat.revokeUserToken.mockRejectedValueOnce(refusal("does not exist"));
+
+    const summary = await applyBestEffortEffects(banInput, {});
+
+    expect(summary.stream).toBe("failed");
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("is settled by the sweep once every such token has expired", async () => {
+    const ban = (agoMs: number) => {
+      chat.revokeUserToken.mockRejectedValueOnce(refusal("does not exist"));
+      return applyStreamEnforcement(
+        "USER_BANNED",
+        banInput.report,
+        new Date(Date.now() - agoMs),
+      );
+    };
+    await expect(ban(HOUR / 2)).rejects.toThrow("does not exist");
+    // The action row is dated before its ban commits, so just past the hour is too soon.
+    await expect(ban(HOUR + 60_000)).rejects.toThrow("does not exist");
+    await expect(ban(HOUR + 6 * 60_000)).resolves.toBeUndefined();
+  });
+
+  it("still fails and reports when Stream itself is down", async () => {
+    chat.revokeUserToken.mockRejectedValueOnce(new Error("socket hang up"));
+
+    const summary = await applyBestEffortEffects(banInput, {});
+
+    expect(summary.stream).toBe("failed");
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
   });
 });
 

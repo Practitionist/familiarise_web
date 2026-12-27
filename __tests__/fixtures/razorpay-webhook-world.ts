@@ -5,6 +5,7 @@
  * repeat in their CAS writes, so a stub that ignored them cannot pass.
  */
 
+import { vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { createEarningsHoldStore } from "./earnings-hold-store";
 import { applyData, matchesWhere, type Row, type Where } from "./mem-db";
@@ -35,11 +36,11 @@ export function earning(id: string) {
 
 function table(rows: () => Row[]) {
   return {
-    findFirst: jest.fn(async (args: { where?: Where }) => {
+    findFirst: vi.fn(async (args: { where?: Where }) => {
       const hit = rows().find((r) => matchesWhere(r, args.where));
       return hit ? { ...hit } : null;
     }),
-    updateMany: jest.fn(async (args: { where?: Where; data: Row }) => {
+    updateMany: vi.fn(async (args: { where?: Where; data: Row }) => {
       let count = 0;
       for (const r of rows()) {
         if (!matchesWhere(r, args.where)) continue;
@@ -53,7 +54,7 @@ function table(rows: () => Row[]) {
 
 export const paymentApi = {
   ...table(() => [...world.payments.values()]),
-  findUnique: jest.fn(async (args: { where: Where; include?: unknown }) => {
+  findUnique: vi.fn(async (args: { where: Where; include?: unknown }) => {
     const hit = [...world.payments.values()].find((r) =>
       matchesWhere(r, args.where),
     );
@@ -62,7 +63,7 @@ export const paymentApi = {
       ? { ...hit, user: { email: "buyer@example.com", name: "Buyer" } }
       : { ...hit };
   }),
-  update: jest.fn(async (args: { where: Where; data: Row }) => {
+  update: vi.fn(async (args: { where: Where; data: Row }) => {
     const hit = [...world.payments.values()].find((r) =>
       matchesWhere(r, args.where),
     );
@@ -71,7 +72,7 @@ export const paymentApi = {
     return { ...hit };
   }),
   // The refundable balance a new refund row is checked against: this world has no disputes.
-  findUniqueOrThrow: jest.fn(async (args: { where: Where }) => {
+  findUniqueOrThrow: vi.fn(async (args: { where: Where }) => {
     const hit = [...world.payments.values()].find((r) =>
       matchesWhere(r, args.where),
     );
@@ -86,11 +87,11 @@ export const paymentApi = {
 
 export const refundApi = {
   ...table(() => world.refunds),
-  findUnique: jest.fn(async (args: { where: Where }) => {
+  findUnique: vi.fn(async (args: { where: Where }) => {
     const hit = world.refunds.find((r) => matchesWhere(r, args.where));
     return hit ? { ...hit } : null;
   }),
-  create: jest.fn(async (args: { data: Row }) => {
+  create: vi.fn(async (args: { data: Row }) => {
     const row = { id: `rf-row-${world.refunds.length + 1}`, ...args.data };
     world.refunds.push(row);
     return { id: row.id };
@@ -98,7 +99,7 @@ export const refundApi = {
 };
 
 export const disputeApi = {
-  updateMany: jest.fn(async (args: { where?: Where; data: Row }) => {
+  updateMany: vi.fn(async (args: { where?: Where; data: Row }) => {
     let count = 0;
     for (const r of world.disputes) {
       if (!matchesWhere(r, args.where)) continue;
@@ -107,7 +108,7 @@ export const disputeApi = {
     }
     return { count };
   }),
-  findUnique: jest.fn(async (args: { where: Where }) => {
+  findUnique: vi.fn(async (args: { where: Where }) => {
     const hit = world.disputes.find((r) => matchesWhere(r, args.where));
     return hit
       ? {
@@ -116,14 +117,18 @@ export const disputeApi = {
         }
       : null;
   }),
-  create: jest.fn(async (args: { data: Row }) => {
+  create: vi.fn(async (args: { data: Row }) => {
     const row = { id: `dsp-row-${world.disputes.length + 1}`, ...args.data };
     world.disputes.push(row);
     return { ...row };
   }),
 };
 
-const noPayouts = { updateMany: jest.fn(async () => ({ count: 0 })) };
+const noPayouts = {
+  updateMany: vi.fn(async function () {
+    return { count: 0 };
+  }),
+};
 const txStub = {
   // The capture's lock timeout and order lock; one test client never waits on them.
   $executeRaw: async () => 1,
@@ -146,7 +151,7 @@ function snapshotTxState(): () => void {
   const arrays: Array<[Row[], Row[]]> = [
     world.refunds,
     world.disputes,
-    holdStore.consultant,
+    holdStore.expert,
     holdStore.org,
     holdStore.holds,
   ].map((rows) => [rows as Row[], structuredClone(rows as Row[])]);

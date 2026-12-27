@@ -2,14 +2,15 @@
  * The queue keyboard hook: j and k move, Enter opens, extra keys run their
  * action, and nothing fires while the operator is typing or a dialog is open.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 
-const onMove = jest.fn();
-const onOpen = jest.fn();
-const onAssign = jest.fn();
-const onHelp = jest.fn();
+const onMove = vi.fn();
+const onOpen = vi.fn();
+const onAssign = vi.fn();
+const onHelp = vi.fn();
 
 function Queue({
   index,
@@ -38,7 +39,7 @@ function Queue({
   );
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("moves with j and k and stays inside the list", () => {
   const { rerender } = render(<Queue index={-1} />);

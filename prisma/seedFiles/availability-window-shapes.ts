@@ -15,7 +15,7 @@ export interface SeedWeekdayWindow {
 
 /**
  * One weekday's rows from its UTC start minutes, each cut at the next start,
- * the UTC day's end and the consultant's local midnight: the row's weekday is
+ * the UTC day's end and the expert's local midnight: the row's weekday is
  * its local day, so a row that ran past local midnight would overlap the next
  * day's rows on the local week.
  */

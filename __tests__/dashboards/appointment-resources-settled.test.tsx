@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,11 +7,12 @@
  * server can only refuse: a closed booking and an operator's view send none,
  * and a refusal is asked once, not retried.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/link", () => ({
+vi.mock("next/link", () => ({
   __esModule: true,
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>
     React.createElement("a", { href }, children),
@@ -29,7 +30,7 @@ import { storedSessionNumbers } from "@/lib/appointments/stored-session-numbers"
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const HREFS = { documents: "/docs", recordings: "/recs" };
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 let container: HTMLDivElement;
 let root: Root;
 

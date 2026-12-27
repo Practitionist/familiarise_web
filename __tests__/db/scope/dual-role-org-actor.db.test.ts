@@ -5,15 +5,16 @@
  *  - org money paying one of the org's own OWNERs is a related-party booking:
  *    one audit row at commit and a flag on the org's appointment list.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { getConsultantDashboard } from "../../../lib/data/consultant-dashboard";
+import { getExpertDashboard } from "../../../lib/data/expert-dashboard";
 import { listAppointmentsScoped } from "../../../lib/api/scope/list-appointments";
 import { recordRelatedPartyBooking } from "../../../lib/enterprise/related-party";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
@@ -32,7 +33,7 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
     { status: "APPROVED", isTentative: false },
   );
   // Their own delivered session is NOT a client booking.
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const ownStart = futureAt(3, 14);
   await seedOneToOne(
     "consultation",
@@ -42,11 +43,11 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
     { status: "APPROVED", isTentative: false },
   );
 
-  const home = await getConsultantDashboard(dual.expertProfileId);
+  const home = await getExpertDashboard(dual.expertProfileId);
   expect(home.clientBookings).toEqual([
     expect.objectContaining({
       appointmentId: booked.appointmentId,
-      href: `/dashboard/consultee/${dual.learnerProfileId}/appointments/${booked.appointmentId}`,
+      href: `/dashboard/learner/${dual.learnerProfileId}/appointments/${booked.appointmentId}`,
     }),
   ]);
 });
@@ -74,7 +75,7 @@ describe("related-party bookings", () => {
 
   it("writes one audit row when the expert owns the paying org, none otherwise", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const { org, owner } = await seedOrgWithOwner(expert.userId);
     const startsAt = futureAt(4, 10);
     const booking = await seedOneToOne(
@@ -126,7 +127,7 @@ describe("related-party bookings", () => {
   it("flags only org-funded rows an owner delivered", async () => {
     const owner = await seedHost();
     const other = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const { org } = await seedOrgWithOwner(owner.userId);
     const mk = async (host: typeof owner, hour: number, funded: boolean) => {
       const startsAt = futureAt(6, hour);

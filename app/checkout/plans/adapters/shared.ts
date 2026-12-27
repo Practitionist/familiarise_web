@@ -47,7 +47,7 @@ export async function fetchCheckoutPlan<
   if (!response.ok) throw planLoadError(response.status);
   const data: T = await response.json();
   if (!data.data?.expertProfile?.user) {
-    throw new Error("Consultant details not found");
+    throw new Error("Expert details not found");
   }
   return data;
 }

@@ -22,7 +22,7 @@ You are working on performance, Core Web Vitals (LCP, TBT, INP, CLS), or Lightho
 - **NEVER put Framer Motion `initial={{ opacity: 0 }}` on above-the-fold Hero elements** (`<h1>`, hero badge, subheadline, primary CTAs, or hero imagery).
   - Framer Motion serializes `style="opacity:0"` into SSR/ISR HTML, causing Chromium's Largest Contentful Paint (LCP) algorithm to ignore the element until all client JavaScript bundles download, parse, and hydrate (turning a `300 ms` SSR paint into an `8.3 s` mobile LCP).
   - Keep `components/home/HeroSection.tsx` as a **Server Component** with static `opacity: 1` SSR markup.
-- **NEVER use `renderLCPImage` (`priority={true}`) on below-the-fold sections** (e.g., `BenefitsSection`). Only the single true above-the-fold hero image on a route may use `priority={true}` (`renderLCPImage` in `utils/image.tsx`). All other images must use `renderLazyImage` or default `loading="lazy"`.
+- **NEVER use `priority` (`next/image`) on below-the-fold sections** (e.g., `BenefitsSection`). Only the single true above-the-fold hero image on a route may use `priority`. All other images keep the default `loading="lazy"`.
 - **NEVER use non-composited CSS animations (`background-position`, `blur()` + `animate-blob`) on above-the-fold text or hero backgrounds**:
   - `.silver-text` in `app/globals.css` must remain a static gradient (`background-clip: text`) without `@keyframes silver-shimmer` (`background-position-x` triggers Lighthouse's `non-composited-animations` penalty).
   - Hero background glows must use static `radial-gradient(...)` divs rather than `blur-[50px] animate-blob` layers.
@@ -64,8 +64,8 @@ You are working on performance, Core Web Vitals (LCP, TBT, INP, CLS), or Lightho
 
 A booking write's latency is its statement count times about 95 ms (one connection per function, Singapore to Mumbai). Count before you cut: `scripts/dev/db-tier-local.sh --log-statements <log> <db test>` writes every statement a database-tier test issued; the `statement-counter` agent traces a path that no test drives. The per-path counts and what was cut are in `docs/performance/06-database-round-trips-and-join-loading.md` ("Booking write paths") and `docs/decisions/2026-11-15-booking-statement-cuts.md`.
 
-- **The default stays `relationLoadStrategy: "query"`** (`lib/prisma.ts`). A hot read opts in to `"join"` by name: the four webinar loads of a seat checkout, `resolvePaymentForEarnings` (`EARNINGS_PAYMENT_INCLUDE`), the order-reuse read, the cancel route's appointment read, the backup-interest read behind `stageNoticesForAppointmentHolds`, `readEventByAppointment`, the `trial.create` read-back, `ensureConsulteeProfile`, `resolveBookingRefundContext`, the seat-leave `seatPayment` and the payment read in `refundRemovedAttendeeSeat`. A global flip is an infrastructure audit item, not a per-PR change.
-- **The schema has no `Decimal` column**, so join loading never meets the open upstream Decimal precision issue; `__tests__/schema/baseline-drops-money-absent.vt.test.ts` fails if one is added. Money is `BigInt` paise and rates are integer basis points.
+- **The default stays `relationLoadStrategy: "query"`** (`lib/prisma.ts`). A hot read opts in to `"join"` by name: the four webinar loads of a seat checkout, `resolvePaymentForEarnings` (`EARNINGS_PAYMENT_INCLUDE`), the order-reuse read, the cancel route's appointment read, the backup-interest read behind `stageNoticesForAppointmentHolds`, `readEventByAppointment`, the `trial.create` read-back, `ensureLearnerProfile`, `resolveBookingRefundContext`, the seat-leave `seatPayment` and the payment read in `refundRemovedAttendeeSeat`. A global flip is an infrastructure audit item, not a per-PR change.
+- **The schema has no `Decimal` column**, so join loading never meets the open upstream Decimal precision issue; `__tests__/schema/baseline-drops-money-absent.test.ts` fails if one is added. Money is `BigInt` paise and rates are integer basis points.
 - **Notice reads go before the transaction.** The free trial request resolves recipients, bell policy, zones and suppressions first (`prepareTrialScheduledNotices`), then stages one outbox insert and one email insert inside it (`stageTrialScheduledNotices`), so the rows still commit with the booking. An interactive `$transaction` on a booking path passes `maxWait` and `timeout`; Prisma's 5 s default is not a budget.
 - **Skip a read only where its result is already known.** Checkout skips the consumer-invoice reads when `hasBilledSupply(amount, creditsApplied)` is false; a ₹0 order funded by credit still mints. Free and credit-funded seats are told apart only inside `refundRemovedAttendeeSeat`, so callers always reach it.
 
@@ -75,6 +75,6 @@ A booking write's latency is its statement count times about 95 ms (one connecti
 
 1. Run the automated CWV & billing guardrails test suite:
    ```bash
-   npx jest __tests__/performance/lighthouse-cwv-guardrails.test.ts && npx vitest run __tests__/lib/next-config-preload.vt.test.ts
+   npx vitest run __tests__/performance/lighthouse-cwv-guardrails.test.ts __tests__/lib/next-config-preload.test.ts
    ```
 2. Run a live Lighthouse audit via the `lighthouse` MCP server (`run_audit` with `device: "mobile"`, `throttling: true`) or CLI against the Netlify deploy preview (`https://deploy-preview-<PR>--familiarise.netlify.app`). Remember that Netlify injects `x-robots-tag: noindex` (`-34` SEO pts) and `/.netlify/scripts/cdp` (`-8` Best Practices pts) on deploy previews only.

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,58 +20,69 @@
  * `remainingAmountPaise` back.
  */
 
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { NextRequest } from "next/server";
 
 // ---- Mocks ------------------------------------------------------------
 
-jest.mock("../../lib/payments/billing/org-invoice-journal", () => ({
-  postInvoiceIssuedJournal: jest.fn().mockResolvedValue("POSTED"),
+vi.mock("../../lib/payments/billing/org-invoice-journal", () => ({
+  postInvoiceIssuedJournal: vi.fn().mockResolvedValue("POSTED"),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    organization: { findUnique: jest.fn() },
+    organization: { findUnique: vi.fn() },
     purchaseOrder: {
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
     },
-    contract: { findUnique: jest.fn() },
+    contract: { findUnique: vi.fn() },
     organizationInvoice: {
-      create: jest.fn(),
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-      update: jest.fn(),
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
       // Status moves now go through the CAS helper (#476 audit): guarded
       // updateMany + in-tx findUniqueOrThrow re-read for the response body.
-      updateMany: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
+      updateMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
     },
-    settlementLedgerEntry: { create: jest.fn() },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
+    settlementLedgerEntry: { create: vi.fn() },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
     // Why: the invoice POST route now emits an `invoice.issued` webhook
     // via dispatchWebhookEvent, which queries WebhookEndpoint then
     // optionally inserts WebhookOutbox rows. Stub both so the
     // dispatch helper short-circuits cleanly when no endpoints exist
     // (the canonical case for this test). Empty findMany → no createMany.
-    webhookEndpoint: { findMany: jest.fn().mockResolvedValue([]) },
-    webhookOutbox: { createMany: jest.fn() },
-    $transaction: jest.fn(),
+    webhookEndpoint: { findMany: vi.fn().mockResolvedValue([]) },
+    webhookOutbox: { createMany: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
   orgRoleSatisfies: () => true,
 }));
 
 // Invoiced as a GST-registered platform.
-jest.mock("../../lib/pdf/supplier", () => ({
-  ...jest.requireActual("../../lib/pdf/supplier"),
+vi.mock("../../lib/pdf/supplier", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/pdf/supplier")>(
+    "../../lib/pdf/supplier",
+  )),
   isPlatformGstRegistered: () => true,
 }));
-jest.mock("../../lib/compliance/gst", () => ({
+vi.mock("../../lib/compliance/gst", () => ({
   orgBuyerCountry: () => "IN",
   // Why: we don't want the GST math to be the test surface — invoke
   // with the totalPaise the test asks for so the assertions read like
@@ -81,14 +92,14 @@ jest.mock("../../lib/compliance/gst", () => ({
   // buyerStateCode, buyerCountry, hsnCode }` — NOT the raw items
   // array. Echo the subtotal back as the total so the CAS predicate
   // assertions read with the same number the caller supplied.
-  deriveGstBreakdown: jest.fn(
-    ({
-      subtotalPaise,
-      hsnCode,
-    }: {
-      subtotalPaise: number;
-      hsnCode: string;
-    }) => ({
+  deriveGstBreakdown: vi.fn(function ({
+    subtotalPaise,
+    hsnCode,
+  }: {
+    subtotalPaise: number;
+    hsnCode: string;
+  }) {
+    return {
       subtotalPaise,
       cgstPaise: 0,
       sgstPaise: 0,
@@ -97,19 +108,21 @@ jest.mock("../../lib/compliance/gst", () => ({
       hsnCode,
       placeOfSupply: "06",
       reverseCharge: false,
-    }),
-  ),
+    };
+  }),
 }));
 
-jest.mock("../../lib/payments/billing/invoice-numbering", () => ({
-  generateOrgInvoiceNumber: jest.fn(async () => ({
-    invoiceNumber: "ACME-2026-00001",
-    fiscalYear: 2026,
-  })),
+vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
+  generateOrgInvoiceNumber: vi.fn(async function () {
+    return {
+      invoiceNumber: "ACME-2026-00001",
+      fiscalYear: 2026,
+    };
+  }),
 }));
 
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoiceIssued: jest.fn(async () => {}),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoiceIssued: vi.fn(async () => {}),
 }));
 
 import prisma from "@/lib/prisma";
@@ -122,26 +135,26 @@ import {
 // ---- Fixtures ---------------------------------------------------------
 
 const mockedPrisma = prisma as unknown as {
-  organization: { findUnique: jest.Mock };
+  organization: { findUnique: Mock };
   purchaseOrder: {
-    findUnique: jest.Mock;
-    updateMany: jest.Mock;
-    update: jest.Mock;
+    findUnique: Mock;
+    updateMany: Mock;
+    update: Mock;
   };
-  contract: { findUnique: jest.Mock };
+  contract: { findUnique: Mock };
   organizationInvoice: {
-    create: jest.Mock;
-    findUnique: jest.Mock;
-    findFirst: jest.Mock;
-    update: jest.Mock;
-    updateMany: jest.Mock;
-    findUniqueOrThrow: jest.Mock;
+    create: Mock;
+    findUnique: Mock;
+    findFirst: Mock;
+    update: Mock;
+    updateMany: Mock;
+    findUniqueOrThrow: Mock;
   };
-  settlementLedgerEntry: { create: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  $transaction: jest.Mock;
+  settlementLedgerEntry: { create: Mock };
+  orgAuditLog: { create: Mock };
+  $transaction: Mock;
 };
-const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
+const mockedRequireOrgAccess = requireOrgAccess as Mock;
 
 function ownerAccess() {
   return {
@@ -167,7 +180,7 @@ function wireTxShim() {
   // Forward `tx` proxy to the same module-level Prisma mocks so the
   // route's tx.purchaseOrder.updateMany / tx.organizationInvoice.create
   // (POST) and tx.organizationInvoice.findFirst / tx.organizationInvoice.update
-  // (PATCH) all land on jest.fn()s the tests can assert against.
+  // (PATCH) all land on vi.fn()s the tests can assert against.
   mockedPrisma.$transaction.mockImplementation(async (fn: unknown) => {
     const tx = {
       // The invoice POST now runs its org, PO and contract reads in the tx.
@@ -179,18 +192,18 @@ function wireTxShim() {
       orgAuditLog: mockedPrisma.orgAuditLog,
       // A cancelled draft releases the bookings it billed; these drafts bill none.
       payment: { updateMany: async () => ({ count: 0 }) },
-      creditNote: { findMany: jest.fn(async () => []) },
+      creditNote: { findMany: vi.fn(async () => []) },
       overageEvent: { updateMany: async () => ({ count: 0 }) },
       // Forwarded so `dispatchWebhookEvent` running inside the route's
       // transaction lands on the same module-level stubs.
       webhookEndpoint: (
         mockedPrisma as unknown as {
-          webhookEndpoint: { findMany: jest.Mock };
+          webhookEndpoint: { findMany: Mock };
         }
       ).webhookEndpoint,
       webhookOutbox: (
         mockedPrisma as unknown as {
-          webhookOutbox: { createMany: jest.Mock };
+          webhookOutbox: { createMany: Mock };
         }
       ).webhookOutbox,
     };
@@ -234,7 +247,7 @@ function setupActivePo(orgId = "org-1") {
 
 describe("createOrgInvoice — PO balance enforcement", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockedRequireOrgAccess.mockResolvedValue(ownerAccess());
     setupOrg();
     setupActivePo();
@@ -322,7 +335,7 @@ describe("PATCH /api/organizations/[orgId]/billing-account/invoices/[invoiceId] 
   });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockedRequireOrgAccess.mockResolvedValue(ownerAccess());
     wireTxShim();
   });

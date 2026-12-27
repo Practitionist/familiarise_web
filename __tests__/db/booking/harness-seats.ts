@@ -1,4 +1,5 @@
 /** Group-event seeds for the database tier: a verified host's webinar and its seat holders. */
+import { afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma, type PaymentStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
@@ -65,7 +66,7 @@ export async function seedWebinar(
 }
 export type SeededWebinar = Awaited<ReturnType<typeof seedWebinar>>;
 
-/** A buyer who can check out: a consultee profile with a billing state. */
+/** A buyer who can check out: a learner profile with a billing state. */
 export async function seedSeatBuyer() {
   const { userId } = await seedUser("USER", "learner");
   await prisma.learnerProfile.create({

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,12 +14,13 @@
  * #746 §1 records per-org channel tagging as done. It was not.
  */
 
+import { describe, expect, it } from "vitest";
 import { bookingOrgId } from "../../lib/stream-utils";
 
 describe("bookingOrgId — one resolver for every booking shape", () => {
   it("resolves an event plan's org", () => {
     // Webinars and classes were the gap: the helper only knew about
-    // consultation and subscription plans, so the lazy event-channel create
+    // consultation and mentorship plans, so the lazy event-channel create
     // path had nothing to ask and tagged nothing.
     expect(bookingOrgId({ webinarPlan: { organizationId: "org-1" } })).toBe(
       "org-1",

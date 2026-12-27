@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -30,7 +31,7 @@ beforeEach(() => {
   pending.clear();
   // An unfiltered request answers at once; a searched one waits, so the test
   // controls when it lands, and rejects the way fetch does when it is aborted.
-  globalThis.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, signal: init?.signal });
     if (!url.includes("search=")) {

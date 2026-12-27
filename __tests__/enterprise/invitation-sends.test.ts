@@ -1,26 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The time budget every invitation route shares, on a fake clock: the edge abandons a silent request at about 26 s. */
 
-const mockAttemptOne = jest.fn();
-const mockReadStop = jest.fn();
-const mockAttemptTrigger = jest.fn();
-const mockAddFailures = jest.fn();
-const mockFlush = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockAttemptOne = vi.hoisted(() => vi.fn());
+const mockReadStop = vi.hoisted(() => vi.fn());
+const mockAttemptTrigger = vi.hoisted(() => vi.fn());
+const mockAddFailures = vi.hoisted(() => vi.fn());
+const mockFlush = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/email/send-to-recipients", () => ({
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/email/send-to-recipients", () => ({
   attemptOne: (...a: unknown[]) => mockAttemptOne(...a),
 }));
-jest.mock("@/lib/email/sending-stop", () => ({
+vi.mock("@/lib/email/sending-stop", () => ({
   readSendingStop: (...a: unknown[]) => mockReadStop(...a),
 }));
-jest.mock("@/lib/email/send-report", () => ({
+vi.mock("@/lib/email/send-report", () => ({
   createRunReport: () => ({ addFailures: mockAddFailures, flush: mockFlush }),
 }));
-jest.mock("@/lib/novu", () => ({
+vi.mock("@/lib/novu", () => ({
   attemptTrigger: (...a: unknown[]) => mockAttemptTrigger(...a),
 }));
 
@@ -51,18 +52,18 @@ const issued = (key: string): IssueOutcome => ({
 
 /** An issue that takes 1.5 s of the request's clock. */
 function timedIssue(outcome: (key: string) => IssueOutcome = issued) {
-  return jest.fn(async (key: string) => {
-    jest.setSystemTime(Date.now() + ENTRY_MS);
+  return vi.fn(async (key: string) => {
+    vi.setSystemTime(Date.now() + ENTRY_MS);
     return outcome(key);
   });
 }
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: new Date("2026-12-21T08:30:00Z") });
-  jest.clearAllMocks();
+  vi.useFakeTimers({ now: new Date("2026-12-21T08:30:00Z") });
+  vi.clearAllMocks();
   mockAttemptOne.mockResolvedValue({ sent: true, stoppedBy: null });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("issueAndSendWithinWindow", () => {
   it("starts no entry after 20 s and lists every entry it did not start as not reached", async () => {
@@ -90,7 +91,7 @@ describe("issueAndSendWithinWindow", () => {
 
   it("answers by 24 s while an entry is still in flight, and finishes that entry after the answer", async () => {
     let release: (outcome: IssueOutcome) => void = () => undefined;
-    const issue = jest.fn(async (key: string) =>
+    const issue = vi.fn(async (key: string) =>
       key === items[1]
         ? new Promise<IssueOutcome>((resolve) => {
             release = resolve;
@@ -106,14 +107,14 @@ describe("issueAndSendWithinWindow", () => {
       startedAt,
       op: "test",
     });
-    await jest.advanceTimersByTimeAsync(ANSWER_BY_MS - 1);
+    await vi.advanceTimersByTimeAsync(ANSWER_BY_MS - 1);
     let answered = false;
     void pending.then(() => {
       answered = true;
     });
     await Promise.resolve();
     expect(answered).toBe(false);
-    await jest.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1);
     const answer = await pending;
 
     expect(Date.now() - startedAt).toBe(ANSWER_BY_MS);
@@ -123,7 +124,7 @@ describe("issueAndSendWithinWindow", () => {
     expect(mockAttemptOne).toHaveBeenCalledTimes(1);
 
     release(issued(items[1]));
-    await jest.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
     // The in-flight entry's email is still attempted; nothing new starts.
     expect(mockAttemptOne).toHaveBeenCalledTimes(2);
     expect(issue).toHaveBeenCalledTimes(2);
@@ -224,7 +225,7 @@ describe("issueAndSendWithinWindow", () => {
       startedAt: Date.now(),
       op: "test",
     });
-    await jest.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(mockAddFailures).toHaveBeenCalledTimes(1);
     expect(mockAddFailures.mock.calls[0][1]).toHaveLength(2);

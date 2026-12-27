@@ -3,30 +3,39 @@
  * allocation grid: on an approved consultation the allocator places a fresh
  * session whether the old row is parked (RESCHEDULED) or cancelled.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
 import { halfHourStarts, publishEveryHour } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
@@ -41,12 +50,12 @@ describe("Place a new time on a booking with no session left", () => {
     async (_label, row) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      const consultee = await seedConsultee();
+      const learner = await seedLearner();
       const oldStart = futureAt(2, 9);
       const booking = await seedOneToOne(
         "consultation",
         host,
-        consultee,
+        learner,
         { startsAt: oldStart, endsAt: new Date(oldStart.getTime() + HOUR_MS) },
         {
           status: "APPROVED",

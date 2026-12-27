@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { formatDistanceToNow } from "date-fns";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -9,7 +10,8 @@ import { z } from "zod";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { Section } from "@/components/dashboard/Section";
+import { Panel } from "@/components/dashboard/Panel";
+import { RecordLayout } from "@/components/dashboard/backoffice/record-parts";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -60,7 +62,7 @@ function DecidedSummary({
   nextLabel: string;
 }>) {
   return (
-    <div className="space-y-3 text-sm">
+    <div className="space-y-3 p-4 text-sm sm:p-5">
       <p className="text-muted-foreground">
         {verificationStatus(application.status).label}
         {application.reviewedAt && (
@@ -76,7 +78,7 @@ function DecidedSummary({
           Message sent: {application.rejectionReason}
         </p>
       )}
-      <Button variant="outline" size="sm" asChild>
+      <Button variant="outline" className="min-h-10" asChild>
         <Link href={nextHref}>{nextLabel}</Link>
       </Button>
     </div>
@@ -84,8 +86,8 @@ function DecidedSummary({
 }
 
 /**
- * One expert application at its own URL: the documents on the left, the claimed
- * details and the decision on the right. A decision moves on to the next
+ * One expert application at its own URL: the documents and the decision, with
+ * what the applicant says beside them. A decision moves on to the next
  * pending application of the list the reviewer came from, or back to that list.
  */
 export function VerificationDecision({
@@ -98,7 +100,7 @@ export function VerificationDecision({
   const list = useVerificationList();
   const [verdicts, setVerdicts] = useState<DocumentVerdicts>({});
 
-  const applicant = application.consultant;
+  const applicant = application.expert;
   const decisions = openDecisions(application.status);
 
   // The next pending row after this one; else any other pending row; else the list.
@@ -156,70 +158,74 @@ export function VerificationDecision({
   const mark = (documentId: string, verdict: DocumentVerdict) =>
     setVerdicts((current) => ({ ...current, [documentId]: verdict }));
 
+  const name = applicant.name || applicant.email;
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
-        title={applicant.name || applicant.email}
+        title={name}
         breadcrumbs={recordCrumbs(
           "verification",
           basePath,
-          applicant.name || applicant.email,
+          name,
           list.listHref,
         )}
         meta={
-          <span className="flex flex-wrap items-center gap-2">
+          <>
             <StatusBadge {...verificationStatus(application.status)} />
+            <span>
+              Sent <OperatorTime value={application.submittedAt} kind="date" />,{" "}
+              {formatDistanceToNow(new Date(application.submittedAt))} ago
+            </span>
+            <CopyId value={applicant.email} label="Email" />
             <CopyId value={application.id} label="Application ID" />
-          </span>
+          </>
+        }
+        actions={
+          can("users.read") ? (
+            <Button asChild variant="outline" className="min-h-10">
+              <Link
+                href={`${basePath}/users/${encodeURIComponent(applicant.userId)}`}
+              >
+                Open their page
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2">
-          <ApplicationDocuments
-            documents={application.documents}
-            verdicts={verdicts}
-            onVerdict={decisions.length > 0 ? mark : undefined}
-          />
-        </div>
-
-        <div className="min-w-0 space-y-6">
-          <ApplicationDetails
-            application={application}
-            accountHref={
-              can("users.read")
-                ? `${basePath}/users/${encodeURIComponent(applicant.userId)}`
-                : undefined
-            }
-          />
-          <Section variant="card" title="Decision">
-            {decisions.length > 0 ? (
-              <VerificationDecisionForm
-                decisions={decisions}
-                documentCount={application.documents.length}
-                verdicts={verdicts}
-                pending={decide.isPending}
-                afterDecision={
-                  nextRow
-                    ? "The next pending application opens after your decision."
-                    : "You go back to the list after your decision."
-                }
-                onDecide={(decision, draft) =>
-                  decide.mutate({ decision, draft })
-                }
-              />
-            ) : (
-              <DecidedSummary
-                application={application}
-                nextHref={nextHref}
-                nextLabel={
-                  nextRow ? "Next pending application" : "Back to experts"
-                }
-              />
-            )}
-          </Section>
-        </div>
-      </div>
+      <RecordLayout side={<ApplicationDetails application={application} />}>
+        <ApplicationDocuments
+          documents={application.documents}
+          verdicts={verdicts}
+          onVerdict={decisions.length > 0 ? mark : undefined}
+        />
+        <Panel title="Your decision">
+          {decisions.length > 0 ? (
+            <VerificationDecisionForm
+              decisions={decisions}
+              applicantName={name}
+              documentCount={application.documents.length}
+              verdicts={verdicts}
+              pending={decide.isPending}
+              skipHref={nextHref}
+              afterDecision={
+                nextRow
+                  ? "The next pending application opens after your decision."
+                  : "You go back to the list after your decision."
+              }
+              onDecide={(decision, draft) => decide.mutate({ decision, draft })}
+            />
+          ) : (
+            <DecidedSummary
+              application={application}
+              nextHref={nextHref}
+              nextLabel={
+                nextRow ? "Next pending application" : "Back to experts"
+              }
+            />
+          )}
+        </Panel>
+      </RecordLayout>
     </div>
   );
 }

@@ -6,6 +6,7 @@
  * capture takes the refund path. A buyer whose account was erased is never
  * seated, and an erasure that starts mid-capture waits and finds the paid seat.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "../../../lib/prisma";
@@ -17,7 +18,7 @@ import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handl
 import {
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   untilLockWaiter,
@@ -34,7 +35,7 @@ const seatedOn = closeUnpaidSeatOrdersAfterAll();
 /** A buyer holding an unpaid seat on a webinar that starts at `startsAt`. */
 async function heldSeatOn(startsAt?: Date) {
   const webinar = await seedWebinar({ capacity: 5, startsAt });
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const price = BigInt(50_000);
   const payment = await prisma.payment.create({
     data: {
@@ -119,7 +120,7 @@ const capture = (
 /** A buyer holding an unpaid seat on a class whose first three sessions have run and that allows no late join. */
 async function heldSeatOnClassUnderWay() {
   const cls = await seedClassUnderWay(await seedHost(), CLASS_UNDER_WAY);
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const price = BigInt(CLASS_UNDER_WAY.price);
   const payment = await prisma.payment.create({
     data: {

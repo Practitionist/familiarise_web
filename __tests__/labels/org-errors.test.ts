@@ -1,7 +1,5 @@
-import {
-  humanizeOrgError,
-  ORG_ERROR_COPY,
-} from "@/lib/labels/org-errors";
+import { describe, expect, it } from "vitest";
+import { humanizeOrgError, ORG_ERROR_COPY } from "@/lib/labels/org-errors";
 
 describe("humanizeOrgError", () => {
   it("maps known codes to human copy", () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * refunded one keeps it, and FAILED/CANCELLED refunds don't count.
  */
 
+import { describe, expect, it } from "vitest";
 import { RefundStatus } from "@prisma/client";
 import {
   isFullyRefundedPurchase,

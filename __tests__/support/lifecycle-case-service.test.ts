@@ -1,54 +1,57 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/senders/people", () => ({
-  stageSupportTicketUpdateEmail: jest.fn(async () => []),
+vi.mock("../../lib/email/senders/people", () => ({
+  stageSupportTicketUpdateEmail: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/resolve-href", () => ({
+vi.mock("../../lib/novu/resolve-href", () => ({
   supportRequestHref: (key: string) => `/dashboard/support/${key}`,
 }));
-jest.mock("../../lib/support/case-holds", () => ({
-  caseHoldEvents: jest.fn(async () => []),
-  activeHolds: jest.fn(() => []),
-  releaseAllCaseHolds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-holds", () => ({
+  caseHoldEvents: vi.fn(async () => []),
+  activeHolds: vi.fn(() => []),
+  releaseAllCaseHolds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
     supportCaseMessage: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(async () => null),
-      findMany: jest.fn(),
-      create: jest.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(),
+      create: vi.fn(),
     },
-    supportCaseEvent: { create: jest.fn() },
+    supportCaseEvent: { create: vi.fn() },
     supportCaseChatAccess: {
-      findMany: jest.fn(async () => []),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    supportCaseDecision: { findFirst: jest.fn(), findUnique: jest.fn() },
-    moderationAction: { findUnique: jest.fn() },
+    supportCaseDecision: { findFirst: vi.fn(), findUnique: vi.fn() },
+    moderationAction: { findUnique: vi.fn() },
     user: {
-      findMany: jest.fn(async () => [{ id: "staff" }]),
-      findUnique: jest.fn(),
+      findMany: vi.fn(async () => [{ id: "staff" }]),
+      findUnique: vi.fn(),
     },
-    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
-    $transaction: jest.fn(),
+    orgMembership: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -61,7 +64,6 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma from "../../lib/prisma";
 import {
   appendSupportCaseTurn,
   createOrReuseSupportCase,
@@ -73,7 +75,10 @@ import {
 import { resolveCaseBody } from "../../lib/support/resolve-body";
 import { stageSupportTicketUpdateEmail } from "../../lib/email/senders/people";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const now = new Date("2026-10-20T00:00:00Z");
 const DAY = 86_400_000;
 const record = (overrides: Record<string, unknown> = {}) => ({
@@ -138,7 +143,7 @@ const eventKinds = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.updateMany.mockResolvedValue({ count: 1 });
   db.supportCase.findUnique.mockResolvedValue(record() as never);
   db.supportCase.findUniqueOrThrow.mockResolvedValue({
@@ -630,7 +635,9 @@ describe("staff lifecycle patch", () => {
       }),
     );
     expect(
-      JSON.stringify(jest.mocked(stageSupportTicketUpdateEmail).mock.calls),
+      JSON.stringify(
+        vi.mocked(stageSupportTicketUpdateEmail, { deep: true }).mock.calls,
+      ),
     ).not.toContain("Refunded in full.");
     expect(result).toMatchObject({ resolutionNoticed: true });
   });

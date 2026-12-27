@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,34 +8,39 @@
  * on an id column.
  */
 
-const NOT_FOUND = new Error("NEXT_NOT_FOUND");
-jest.mock("next/navigation", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const NOT_FOUND = vi.hoisted(() => new Error("NEXT_NOT_FOUND"));
+vi.mock("next/navigation", () => ({
   notFound: () => {
     throw NOT_FOUND;
   },
 }));
 
-const mockRequirePage = jest.fn(async (_surface: string, _tree: string) => ({
-  cap: {},
-}));
-jest.mock("../../lib/auth-guard", () => ({
+const mockRequirePage = vi.hoisted(() =>
+  vi.fn(async function (_surface: string, _tree: string) {
+    return {
+      cap: {},
+    };
+  }),
+);
+vi.mock("../../lib/auth-guard", () => ({
   requireBackofficePage: (surface: string, tree: string) =>
     mockRequirePage(surface, tree),
 }));
 
-const mockReadUser360 = jest.fn();
-jest.mock("../../lib/backoffice/user-360", () => ({
+const mockReadUser360 = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/user-360", () => ({
   readUser360: (id: string) => mockReadUser360(id),
 }));
-const mockReadOrgDetail = jest.fn();
-jest.mock("../../lib/backoffice/org-detail", () => ({
+const mockReadOrgDetail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/org-detail", () => ({
   readOrgDetail: (id: string) => mockReadOrgDetail(id),
 }));
-jest.mock(
+vi.mock(
   "../../app/dashboard/(backoffice)/[tree]/users/[userId]/User360Client",
   () => ({ User360Client: () => null }),
 );
-jest.mock(
+vi.mock(
   "../../app/dashboard/(backoffice)/[tree]/organizations/[orgId]/OrgDetailClient",
   () => ({ OrgDetailClient: () => null }),
 );
@@ -54,13 +59,13 @@ const orgPage = (orgId: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockReadUser360.mockResolvedValue({ profile: { id: ID } });
   mockReadOrgDetail.mockResolvedValue({ id: ID });
 });
 
 describe("User 360", () => {
-  it.each(NOT_IDS)("answers not-found for %p without a read", async (id) => {
+  it.each(NOT_IDS)("answers not-found for %j without a read", async (id) => {
     await expect(userPage(id)).rejects.toBe(NOT_FOUND);
     expect(mockRequirePage).toHaveBeenCalledWith("users.read", "admin");
     expect(mockReadUser360).not.toHaveBeenCalled();
@@ -75,7 +80,7 @@ describe("User 360", () => {
 });
 
 describe("the organisation page", () => {
-  it.each(NOT_IDS)("answers not-found for %p without a read", async (id) => {
+  it.each(NOT_IDS)("answers not-found for %j without a read", async (id) => {
     await expect(orgPage(id)).rejects.toBe(NOT_FOUND);
     expect(mockRequirePage).toHaveBeenCalledWith(
       "organizations.manage",

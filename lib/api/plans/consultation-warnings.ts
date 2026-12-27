@@ -31,7 +31,7 @@ export async function publishedConsultationWarnings(plan: {
     reportSentryError(error, {
       subsystem: "plans",
       op: "consultation-publish-warnings",
-      extra: { consultantProfileId: plan.expertProfileId },
+      extra: { expertProfileId: plan.expertProfileId },
     });
     return [];
   }

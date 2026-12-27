@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #770 & #1844 — Enterprise Contract Lifecycle:
  * - PER_SEAT & FLAT_FEE validation + BillingSubscription creation on POST /contracts
@@ -7,42 +7,47 @@
  * - PAUSED + ACTIVE live assignment guard on PATCH /contracts/[contractId] (status: TERMINATED)
  */
 
-const mockRequireOrgAccess = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: (...args: unknown[]) => mockRequireOrgAccess(...args),
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-const mockBillingAccountFindUnique = jest.fn();
-const mockContractFindMany = jest.fn();
-const mockContractFindFirst = jest.fn();
-const mockContractCreate = jest.fn();
-const mockContractUpdate = jest.fn(
-  async ({
+const mockBillingAccountFindUnique = vi.hoisted(() => vi.fn());
+const mockContractFindMany = vi.hoisted(() => vi.fn());
+const mockContractFindFirst = vi.hoisted(() => vi.fn());
+const mockContractCreate = vi.hoisted(() => vi.fn());
+const mockContractUpdate = vi.hoisted(() =>
+  vi.fn(async function ({
     where,
     data,
   }: {
     where: { id: string };
     data: Record<string, unknown>;
-  }) => ({
-    id: where.id,
-    ...data,
+  }) {
+    return {
+      id: where.id,
+      ...data,
+    };
   }),
 );
-const mockContractUpdateMany = jest.fn();
-const mockRateCardFindFirst = jest.fn();
-const mockBillingSubscriptionFindUnique = jest.fn();
-const mockBillingSubscriptionCreate = jest.fn();
-const mockBillingSubscriptionUpdate = jest.fn();
-const mockProgramAssignmentCount = jest.fn();
-const mockProgramUpdateMany = jest.fn();
-const mockPurchaseOrderUpdateMany = jest.fn();
-const mockOrgAuditLogCreate = jest.fn();
+const mockContractUpdateMany = vi.hoisted(() => vi.fn());
+const mockRateCardFindFirst = vi.hoisted(() => vi.fn());
+const mockBillingSubscriptionFindUnique = vi.hoisted(() => vi.fn());
+const mockBillingSubscriptionCreate = vi.hoisted(() => vi.fn());
+const mockBillingSubscriptionUpdate = vi.hoisted(() => vi.fn());
+const mockProgramAssignmentCount = vi.hoisted(() => vi.fn());
+const mockProgramUpdateMany = vi.hoisted(() => vi.fn());
+const mockPurchaseOrderUpdateMany = vi.hoisted(() => vi.fn());
+const mockOrgAuditLogCreate = vi.hoisted(() => vi.fn());
 
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
+  // The row as the lock in the create reads it: the organisation still pays by licence.
+  $queryRaw: vi.fn(async () => [{ fundingSource: "LICENSE" }]),
   billingAccount: { findUnique: mockBillingAccountFindUnique },
   contract: {
     findFirst: mockContractFindFirst,
@@ -57,16 +62,19 @@ const mockTx = {
     findUnique: mockBillingSubscriptionFindUnique,
     create: mockBillingSubscriptionCreate,
     update: mockBillingSubscriptionUpdate,
+    // The licence clock is claimed before the terms move to the successor.
+    updateMany: vi.fn(async () => ({ count: 1 })),
   },
+  organizationInvoice: { findMany: vi.fn(async () => []) },
   programAssignment: { count: mockProgramAssignmentCount },
   program: { updateMany: mockProgramUpdateMany },
   purchaseOrder: { updateMany: mockPurchaseOrderUpdateMany },
   orgAuditLog: { create: mockOrgAuditLogCreate },
-  notificationOutbox: { upsert: jest.fn().mockResolvedValue(null) },
-  user: { findMany: jest.fn().mockResolvedValue([]) },
-};
+  notificationOutbox: { upsert: vi.fn().mockResolvedValue(null) },
+  user: { findMany: vi.fn().mockResolvedValue([]) },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     billingAccount: {
@@ -90,7 +98,7 @@ import { POST as supersedeContract } from "../../app/api/organizations/[orgId]/c
 
 describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockRequireOrgAccess.mockResolvedValue({
       session: { user: { id: "user_owner" } },
       org: { id: "org_1", status: "ACTIVE" },
@@ -99,25 +107,12 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
   });
 
   describe("POST /api/organizations/[orgId]/contracts", () => {
-    it("creates a PER_SEAT BillingSubscription when licenseModel=PER_SEAT and licenseRatePerSeatPaise are provided", async () => {
+    it("refuses an organisation that writes its own licence fee", async () => {
       mockBillingAccountFindUnique.mockResolvedValue({
         id: "ba_1",
         ownerOrgId: "org_1",
         fundingSource: "LICENSE",
       });
-      mockContractCreate.mockResolvedValue({
-        id: "con_per_seat",
-        organizationId: "org_1",
-        billingAccountId: "ba_1",
-        status: "ACTIVE",
-        effectiveFrom: new Date("2026-04-01T00:00:00.000Z"),
-        effectiveTo: new Date("2027-04-01T00:00:00.000Z"),
-        paymentTermsDays: 60,
-        autoRenew: true,
-      });
-      mockBillingSubscriptionCreate.mockResolvedValue({ id: "sub_per_seat" });
-      mockOrgAuditLogCreate.mockResolvedValue({ id: "aud_1" });
-
       const req = new NextRequest(
         "http://localhost/api/organizations/org_1/contracts",
         {
@@ -139,22 +134,10 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
       const res = await createContract(req, {
         params: Promise.resolve({ orgId: "org_1" }),
       });
-      expect(res.status).toBe(201);
-
-      expect(mockBillingSubscriptionCreate).toHaveBeenCalledTimes(1);
-      expect(mockBillingSubscriptionCreate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            billingAccountId: "ba_1",
-            contractId: "con_per_seat",
-            model: "PER_SEAT",
-            cycle: "MONTHLY",
-            ratePerSeatPaise: BigInt(150000),
-            flatFeePaise: null,
-            activeSeatCount: 0,
-          }),
-        }),
-      );
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("LICENCE_SET_BY_US");
+      expect(mockContractCreate).not.toHaveBeenCalled();
+      expect(mockBillingSubscriptionCreate).not.toHaveBeenCalled();
     });
 
     it("rejects PER_SEAT when licenseRatePerSeatPaise is missing or when licenseFeePaise is also passed", async () => {
@@ -270,7 +253,7 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
   });
 
   describe("POST /api/organizations/[orgId]/contracts/[contractId]/supersede", () => {
-    it("updates subscription to PER_SEAT with ratePerSeatPaise and clears flatFeePaise on supersession", async () => {
+    it("refuses an organisation that changes its licence fee on supersession", async () => {
       mockContractFindFirst.mockResolvedValue({
         id: "con_old",
         organizationId: "org_1",
@@ -291,6 +274,10 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
         cycle: "ANNUAL",
         flatFeePaise: BigInt(5000000),
         ratePerSeatPaise: null,
+        activeSeatCount: 0,
+        // The change starts on the period's first day, so no day has been used.
+        currentCycleStart: new Date("2026-05-01T00:00:00.000Z"),
+        currentCycleEnd: new Date("2027-05-01T00:00:00.000Z"),
       });
       mockContractCreate.mockResolvedValue({
         id: "con_new",
@@ -327,19 +314,10 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
       const res = await supersedeContract(req, {
         params: Promise.resolve({ orgId: "org_1", contractId: "con_old" }),
       });
-      expect(res.status).toBe(201);
-      expect(mockBillingSubscriptionUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "sub_1" },
-          data: expect.objectContaining({
-            contractId: "con_new",
-            model: "PER_SEAT",
-            ratePerSeatPaise: 200000,
-            flatFeePaise: null,
-            cycle: "MONTHLY",
-          }),
-        }),
-      );
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("LICENCE_SET_BY_US");
+      expect(mockContractCreate).not.toHaveBeenCalled();
+      expect(mockBillingSubscriptionUpdate).not.toHaveBeenCalled();
     });
 
     it("rejects licenseRatePerSeatPaise < 1 on supersession with 400", async () => {

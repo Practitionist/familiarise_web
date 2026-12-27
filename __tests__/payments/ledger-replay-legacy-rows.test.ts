@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a journal already stored by a legitimately replayed writer (top-up refund, parked
 // capture, wallet adjustment), read back with its kind, null links and bigint lines in storage
 // order, compares equal to today's identical replay from that writer and posts nothing.
 
-jest.mock("@/lib/observability/report", () => ({
-  noteReportedFault: jest.fn(),
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/observability/report", () => ({
+  noteReportedFault: vi.fn(),
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { adjustWallet } from "@/lib/api/organizations/wallet";
@@ -47,15 +48,15 @@ function storedRow(
 function txWith(stored: ReturnType<typeof storedRow>) {
   return {
     billingAccount: {
-      findUniqueOrThrow: jest
+      findUniqueOrThrow: vi
         .fn()
         .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 50_000 }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    ledgerAccount: { createMany: jest.fn() },
+    ledgerAccount: { createMany: vi.fn() },
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue(stored),
-      create: jest.fn(),
+      findUnique: vi.fn().mockResolvedValue(stored),
+      create: vi.fn(),
     },
   };
 }

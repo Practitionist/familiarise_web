@@ -3,15 +3,20 @@
  * erasure while it is open or owes a step, because the erasure finds that
  * person's one-to-one chats through the user and must freeze them first.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { OutboxStatus } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { seedUser } from "./seed";
 
-const mockQueryUsers = jest.fn();
-const mockDeleteUsers = jest.fn(async (..._args: unknown[]) => ({
-  task_id: "task",
-}));
-jest.mock("stream-chat", () => ({
+const mockQueryUsers = vi.hoisted(() => vi.fn());
+const mockDeleteUsers = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      task_id: "task",
+    };
+  }),
+);
+vi.mock("stream-chat", () => ({
   StreamChat: {
     getInstance: () => ({
       queryUsers: (...args: unknown[]) => mockQueryUsers(...args),
@@ -21,8 +26,10 @@ jest.mock("stream-chat", () => ({
   },
 }));
 // The job's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   readJobCheckpoint: async () => null,
   withCronLock: (_job: string, _opts: unknown, fn: (ctx: unknown) => unknown) =>
     fn({ signal: new AbortController().signal }),
@@ -33,9 +40,9 @@ import { performStreamUserSync } from "../../scripts/stream/stream-sync";
 beforeAll(() => {
   process.env.STREAM_API_KEY = "key";
   process.env.STREAM_API_SECRET = "secret";
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 async function erasedUser(request?: {
   status: "IN_PROGRESS" | "COMPLETED";

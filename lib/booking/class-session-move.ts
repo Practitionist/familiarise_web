@@ -141,7 +141,7 @@ async function assertEachMayMove(
   if (liveSeats === 0) {
     throw new BookingRuleError(
       "USE_TIMINGS",
-      "This class has no learners yet, so change its times with Timings instead.",
+      "This class has no learners yet, so use Set times instead.",
     );
   }
   const ids = windows.map(({ session }) => session.id);

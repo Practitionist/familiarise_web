@@ -1,6 +1,7 @@
 // A past session stays in its own week, is named as past, and only weeks that
 // are over fold away.
 
+import { expect, it } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 

@@ -34,7 +34,7 @@ const validateDiscountRequestSchema = z
     checkout: checkoutSchema.optional(),
   })
   .refine((body) => !body.amount || body.expertProfileId, {
-    message: "consultantProfileId is required to price a discount",
+    message: "expertProfileId is required to price a discount",
     path: ["expertProfileId"],
   });
 
@@ -57,17 +57,17 @@ interface DiscountCodeResponse {
 async function promoCapFor(
   request: NextRequest,
   buyerUserId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   listPaise: number,
 ): Promise<number> {
-  const consultant = await prisma.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+  const expert = await prisma.expertProfile.findUnique({
+    where: { id: expertProfileId },
     select: { id: true, userId: true },
   });
   const attribution = await resolveCheckoutAttribution(prisma, {
     buyerUserId,
-    expertProfileId: consultant?.id ?? null,
-    consultantUserId: consultant?.userId ?? null,
+    expertProfileId: expert?.id ?? null,
+    expertUserId: expert?.userId ?? null,
     viaToken: parseViaToken(request.cookies.get(EXPERT_VIA_COOKIE)?.value),
     orgFunded: false,
     hasDiscountCode: true,
@@ -111,12 +111,7 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
-    const {
-      code,
-      amount,
-      expertProfileId: consultantProfileId,
-      checkout,
-    } = parsed.data;
+    const { code, amount, expertProfileId, checkout } = parsed.data;
 
     const discountCode = await prisma.discountCode.findUnique({
       where: { code: normalizeDiscountCode(code) },
@@ -180,11 +175,11 @@ export async function POST(request: NextRequest) {
 
     // One discount arithmetic, shared with checkout, held to the same profitability floor.
     let discountAmount: number | undefined;
-    if (amount && amount > 0 && consultantProfileId) {
+    if (amount && amount > 0 && expertProfileId) {
       const cap = await promoCapFor(
         request,
         session.user.id,
-        consultantProfileId,
+        expertProfileId,
         amount,
       );
       // Checkout refuses the same code with DISCOUNT_NOT_APPLICABLE.

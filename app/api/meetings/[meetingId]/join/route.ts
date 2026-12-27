@@ -18,17 +18,24 @@ import {
   CO_PRESENTER_CALL_ROLE,
   STREAM_CALL_TYPE,
   toCallId,
+  VIEWER_CALL_ROLE,
 } from "@/lib/stream/call-cid";
+import { callRoleFor } from "@/lib/meetings/call-roles";
+import { removeStageHolder } from "@/lib/meetings/stage-holders";
 import {
   STREAM_PUBLISH_PERMISSIONS,
   assertValidUpdateCallMembers,
   assertValidUpdateUserPermissions,
 } from "@/lib/stream/video-contracts";
+import { settleVoice } from "@/lib/stream/recording-stop";
+import { hostProfileIds } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   fenceCollaboratorGrant,
   fenceSeatGrants,
+  restoreTeamPlaces,
 } from "@/lib/stream/access-revocation";
+import { teamPlanOf } from "@/lib/collaborators/team";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 
 /** The only capabilities Stream's UpdateUserPermissions accepts; any other name fails the whole request. */
@@ -49,33 +56,27 @@ function isRepeatRoomRefusal(meetingId: string): boolean {
   return repeat;
 }
 
-/**
- * True only when Stream reports the user already holds `role`; any read failure answers false
- * so the membership write still runs.
- */
-async function holdsCallRole(
+/** The call role Stream reports for the user, null for a non-member and undefined when the read failed. */
+async function heldCallRole(
   call: ReturnType<ReturnType<typeof getStreamVideoClient>["video"]["call"]>,
   userId: string,
-  role: string,
-): Promise<boolean> {
+): Promise<string | null | undefined> {
   try {
     const { members } = await call.queryMembers({
       filter_conditions: { user_id: userId },
       limit: 1,
     });
-    return members.some(
-      (member) => member.user_id === userId && member.role === role,
-    );
+    return members.find((m) => m.user_id === userId)?.role ?? null;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
 /**
  * POST /api/meetings/[meetingId]/join
  * Verifies meeting access and DPDP consent, upserts the caller on Stream, and grants call membership
- * (`co_presenter` for accepted presenter collaborators, else `call_member`). It never creates the call;
- * provisioning is the only creator. Attendance is recorded by the session participant webhooks.
+ * under the role `callRoleFor` gives their access. It never creates the call; provisioning is the only
+ * creator. Attendance is recorded by the session participant webhooks.
  */
 export async function POST(
   _req: NextRequest,
@@ -92,15 +93,26 @@ export async function POST(
     const { userId, meetingId, access } = guard;
     meetingIdForLog = meetingId;
 
-    const role = access.coPresenter ? CO_PRESENTER_CALL_ROLE : CALL_MEMBER_ROLE;
     const resolvedCallId = toCallId(access.streamCallId ?? meetingId);
 
-    const appointmentType = roomAppointmentType(access.appointment);
+    const isOneToMany = isOneToManyAppointmentType(
+      roomAppointmentType(access.appointment),
+    );
+    const role = callRoleFor(access, isOneToMany);
+
+    // Whoever is heard here by role and can be recorded by someone else: their voice follows their answer.
+    const voiceFollowsAnswer = isOneToMany
+      ? role !== VIEWER_CALL_ROLE
+      : access.role === "host" &&
+        hostProfileIds(access.appointment, access.occurrence?.expertProfileId)
+          .length > 1;
 
     await upsertUsersToStream([userId]);
     // An extra session is fenced on the seat of its class or mentorship.
     const appointmentId = (access.appointment?.extraOf ?? access.appointment)
       ?.id;
+    const teamPlan = teamPlanOf(access.appointment);
+    let lowered = false;
     const grant = withStreamCircuitBreaker(async () => {
       const call = getStreamVideoClient().video.call(
         STREAM_CALL_TYPE,
@@ -115,11 +127,23 @@ export async function POST(
         return call.updateCallMembers(memberPayload);
       };
       // A 1-to-Many membership write is broadcast to the whole room, so a rejoin with the right role skips it.
-      const alreadyMember = isOneToManyAppointmentType(appointmentType)
-        ? await holdsCallRole(call, userId, role)
-        : false;
+      const heldRole = isOneToMany ? await heldCallRole(call, userId) : null;
+      // Moving down to viewer takes the former role's publish grant first, so a failed write is retried on the next
+      // join. An unread role may be a former one: a learner on stage then loses the stage, which is the safe side.
+      const mayHoldFormerGrant =
+        role === VIEWER_CALL_ROLE && heldRole !== role && heldRole !== null;
       try {
-        if (!alreadyMember) {
+        if (mayHoldFormerGrant) {
+          lowered = true;
+          const revokePayload = {
+            user_id: userId,
+            revoke_permissions: [...PUBLISH_PERMISSIONS],
+          };
+          assertValidUpdateUserPermissions(revokePayload);
+          await call.updateUserPermissions(revokePayload);
+          await removeStageHolder(resolvedCallId, userId);
+        }
+        if (heldRole !== role) {
           await addMember(role).catch(async (error: unknown) => {
             // An app missing the custom role still admits the presenter as a plain member.
             if (
@@ -136,41 +160,27 @@ export async function POST(
           });
         }
       } catch (error) {
-        // Only Stream's not-found (HTTP 404 with code 16) on the membership write proves the call is missing.
+        // Only Stream's not-found (HTTP 404 with code 16) on these writes proves the call is missing.
         if (streamHttpStatus(error) === 404 && streamErrorCode(error) === 16)
           return false;
         throw error;
       }
 
-      const isOneToMany = isOneToManyAppointmentType(appointmentType);
-
-      // Hosts, presenters and speaking crew talk, show their camera and share a screen from the moment they join.
-      if (isOneToMany && (access.role === "host" || access.speakingCrew)) {
-        const grantPayload = {
-          user_id: userId,
-          grant_permissions: [...PUBLISH_PERMISSIONS],
-        };
-        assertValidUpdateUserPermissions(grantPayload);
-        await call.updateUserPermissions(grantPayload);
-      } else if (isOneToMany) {
-        const revokePayload = {
-          user_id: userId,
-          revoke_permissions: [...PUBLISH_PERMISSIONS],
-        };
-        assertValidUpdateUserPermissions(revokePayload);
-        await call.updateUserPermissions(revokePayload);
-      }
       return true;
     });
     let admitted: boolean;
     try {
       admitted = await grant;
+      if (admitted && voiceFollowsAnswer) {
+        await settleVoice(access.meetingId, resolvedCallId, userId);
+      }
     } catch (error) {
       // A membership that landed before a later write threw is re-checked like any other grant.
       if (appointmentId) await fenceSeatGrants(appointmentId, [userId]);
       if (access.collaboratorOf) {
         await fenceCollaboratorGrant(access.collaboratorOf, userId);
       }
+      if (lowered && teamPlan) await restoreTeamPlaces(teamPlan, [userId]);
       throw error;
     }
 
@@ -219,6 +229,9 @@ export async function POST(
         { status: 503 },
       );
     }
+
+    // A place on the team accepted or reinstated while this lowered their role keeps its own.
+    if (lowered && teamPlan) await restoreTeamPlaces(teamPlan, [userId]);
 
     // A collaborator's access rests on their row alone: an ended one is taken back, an unread one is never admitted.
     const collaboratorFence = access.collaboratorOf

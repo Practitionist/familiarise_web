@@ -39,10 +39,7 @@ import {
   COLLABORATOR_ROLES_BY_PLAN_TYPE,
   MIN_SHARE_PERCENT,
 } from "@/schemas/collaborators";
-import {
-  ConsultantSearchInput,
-  type ExpertResult,
-} from "./ConsultantSearchInput";
+import { ExpertSearchInput, type ExpertResult } from "./ExpertSearchInput";
 import { RefusalNotice, TermsSummary } from "./TermsSummary";
 import { sharePercentOf, teamSharePercent } from "./format";
 import type { PlanType, TeamMember } from "./types";
@@ -183,12 +180,15 @@ export function InviteDialog({
   planTitle,
   planPricePaise,
   team,
+  label = "Invite a collaborator",
 }: Readonly<{
   planRef: PlanRef;
   planTitle: string;
   planPricePaise: number;
   /** The plan's invited and accepted collaborators. */
   team: readonly TeamMember[];
+  /** What the page calls it. */
+  label?: string;
 }>) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<"terms" | "review">("terms");
@@ -257,7 +257,7 @@ export function InviteDialog({
             className="min-h-11 w-full sm:w-auto"
           >
             <UserPlus aria-hidden className="mr-2 h-4 w-4" />
-            Invite a collaborator
+            {label}
           </Button>
         </ResponsiveModalTrigger>
         {blocked && (
@@ -289,9 +289,7 @@ export function InviteDialog({
               tabIndex={-1}
               className="outline-none"
             >
-              {step === "terms"
-                ? "Invite a collaborator"
-                : "Review the invitation"}
+              {step === "terms" ? label : "Review the invitation"}
             </ResponsiveModalTitle>
             <ResponsiveModalDescription>
               {step === "terms"
@@ -302,7 +300,7 @@ export function InviteDialog({
 
           {step === "terms" ? (
             <>
-              <ConsultantSearchInput
+              <ExpertSearchInput
                 label="Expert"
                 selected={expert}
                 onSelect={setExpert}

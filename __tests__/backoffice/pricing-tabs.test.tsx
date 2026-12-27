@@ -1,117 +1,57 @@
 /**
- * @jest-environment jsdom
+ * Prices, discount codes and referrals: what each screen says before a change,
+ * what it sends (parsed by its route), and what a refusal leaves on screen.
  */
-
-/**
- * The pricing tabs as an operator sees them: fees as percentages with one
- * session priced by the server, an approval at once behind a typed confirm,
- * the discount form's locked fields, and trial
- * pricing's Save.
- */
-
-import * as React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import "./route-body";
 import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+  confirm,
+  dialog,
+  press,
+  reads,
+  refusal,
+  renderConsole,
+  reply,
+  row,
+  sent,
+  serve,
+  toast,
+  type,
+} from "./console-page";
+import { bodyOf } from "./route-body";
 
-let mockSurfaces: "all" | string[] = "all";
+import { OPEN_TRY_NOTE } from "@/components/dashboard/backoffice/money/once-key";
+import { DiscountCodesTab } from "@/components/dashboard/backoffice/pricing/DiscountCodesTab";
+import { FeeScheduleTab } from "@/components/dashboard/backoffice/pricing/FeeScheduleTab";
+import { TrialPricingTab } from "@/components/dashboard/backoffice/pricing/TrialPricingTab";
+import { CreditsTab } from "@/components/dashboard/backoffice/referrals/CreditsTab";
+import { FeeWaiversTab } from "@/components/dashboard/backoffice/referrals/FeeWaiversTab";
+import { HeldReferralsPanel } from "@/components/dashboard/backoffice/referrals/HeldReferralsPanel";
+import { ProgramEconomicsTab } from "@/components/dashboard/backoffice/referrals/ProgramEconomicsTab";
+import { POST as approveFees } from "@/app/api/admin/fee-schedules/[scheduleId]/approve/route";
+import { POST as proposeFees } from "@/app/api/admin/fee-schedules/route";
+import { PATCH as trialPrice } from "@/app/api/admin/trial-pricing/route";
+import { POST as makeCode } from "@/app/api/admin/discount-codes/route";
+import { PATCH as changeCode } from "@/app/api/admin/discount-codes/[codeId]/route";
+import { PATCH as programme } from "@/app/api/admin/referrals/config/route";
+import { POST as giveCredit } from "@/app/api/admin/referrals/credits/route";
+import { POST as takeCredit } from "@/app/api/admin/referrals/credits/[creditId]/reverse/route";
+import { POST as decideHeld } from "@/app/api/admin/referrals/held/[referralId]/route";
+import { POST as givePlace } from "@/app/api/admin/referrals/founding-waivers/route";
+import { POST as waivers } from "@/app/api/admin/referrals/waivers/route";
+import type { DiscountCodeRow } from "@/lib/backoffice/discount-codes";
+import { istDayEnd } from "@/lib/backoffice/list-date-range";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
-  usePathname: () => "/dashboard/admin/referral-credits",
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
-jest.mock(
-  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      tree: "admin",
-      basePath: "/dashboard/admin",
-      role: "ADMIN",
-      viewerId: "admin-1",
-      can: (surface: string) =>
-        mockSurfaces === "all" || mockSurfaces.includes(surface),
-    }),
-  }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
-}));
-jest.mock("../../hooks/use-media-query", () => ({
-  useMediaQuery: () => true,
-  useIsDesktop: () => true,
-}));
-
-import { HeldReferralsPanel } from "../../components/dashboard/backoffice/referrals/HeldReferralsPanel";
-import { ProgramEconomicsTab } from "../../components/dashboard/backoffice/referrals/ProgramEconomicsTab";
-import { DiscountCodeForm } from "../../components/dashboard/backoffice/pricing/DiscountCodeForm";
-import { DiscountCodesTab } from "../../components/dashboard/backoffice/pricing/DiscountCodesTab";
-import { FeeScheduleTab } from "../../components/dashboard/backoffice/pricing/FeeScheduleTab";
-import { TrialPricingTab } from "../../components/dashboard/backoffice/pricing/TrialPricingTab";
-import type { DiscountCodeRow } from "../../lib/backoffice/discount-codes";
-import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
-import { FEE_SCHEDULE_APPROVE_SHAPE } from "../../lib/backoffice/fee-schedule-approval";
-import { z } from "zod";
-
-interface Reply {
-  status?: number;
-  body: unknown;
-}
-let requests: { url: string; init?: RequestInit }[] = [];
-
-/** Serves each request from `answer`; a reply's status defaults to 200. */
-function serve(answer: (url: string, init?: RequestInit) => Reply) {
-  requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      const { status = 200, body } = answer(url, init);
-      const response = {
-        ok: status < 400,
-        status,
-        json: async () => body,
-        headers: { get: () => null },
-        clone: () => response,
-      };
-      return response;
-    },
-  ) as unknown as typeof fetch;
-}
-
-const sent = (method: string) =>
-  requests
-    .filter((r) => r.init?.method === method)
-    .map((r) => ({ url: r.url, body: JSON.parse(String(r.init?.body)) }));
-
-function renderWithQuery(ui: React.ReactElement) {
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {ui}
-    </QueryClientProvider>,
-  );
-}
-
-const originalFetch = global.fetch;
-beforeEach(() => {
-  mockSurfaces = "all";
-  window.history.replaceState(null, "", "/dashboard/admin/referral-credits");
-});
+const REASON = "agreed with the team";
+const why = (label: string | RegExp = "Reason") => type(label, REASON);
 afterEach(() => {
-  global.fetch = originalFetch;
+  vi.useRealTimers();
 });
 
-describe("Fee schedule", () => {
-  const person = { id: "admin-2", name: "Bela Shah", email: "b@example.test" };
+describe("our fee", () => {
+  const FEES = "/api/admin/fee-schedules";
   const page = {
     schedules: [
       {
@@ -121,16 +61,16 @@ describe("Fee schedule", () => {
         effectiveFrom: "2026-12-20T00:00:00.000Z",
         approvedAt: null,
         createdAt: "2026-12-09T00:00:00.000Z",
-        reason: "New rates",
-        maker: person,
+        reason: "Card costs went up",
+        maker: { id: "a-2", name: "Bela Shah", email: "b@example.test" },
         checker: null,
       },
     ],
-    active: { marketplaceBps: 1250, ownLinkBps: 500 },
+    active: { marketplaceBps: 2000, ownLinkBps: 500 },
     example: {
       sessionPaise: 100_000,
       gstPaise: 18_000,
-      marketplace: { platformFeePaise: 12_500, expertReceivesPaise: 87_500 },
+      marketplace: { platformFeePaise: 20_000, expertReceivesPaise: 80_000 },
       ownLink: { platformFeePaise: 5_000, expertReceivesPaise: 95_000 },
     },
     total: 1,
@@ -138,188 +78,130 @@ describe("Fee schedule", () => {
     limit: 20,
   };
 
-  it("shows each fee as a percentage and never in basis points", async () => {
-    serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab />);
+  it("is a percentage with one session priced at it, from the server's own figures", async () => {
+    serve({ [FEES]: page });
+    renderConsole(<FeeScheduleTab />);
     expect(
       await screen.findByText(
-        "Fees in force now: 12.5% marketplace, 5% own link",
+        "20% on a normal booking, 5% through an expert’s own link",
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByText("12.5% marketplace, 5% own link").length,
-    ).toBeGreaterThan(0);
-    expect(document.body.textContent).not.toMatch(/bps|basis point|1250/i);
-  });
-
-  it("prices one session with the figures the server returned, for each rate", async () => {
-    serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab />);
-    expect(
-      await screen.findByText(
-        "On a ₹1,000 session: platform fee ₹125, GST ₹180, the expert receives ₹875.",
-      ),
+      screen.getByText(/On a ₹1,000 session we keep ₹200, GST is ₹180/),
     ).toBeInTheDocument();
+    expect(screen.getByText(/own link, we keep ₹50/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/bps|basis point|2000/i);
+  });
+
+  it("is read by staff, who can propose and approve nothing", async () => {
+    serve({ [FEES]: page });
+    renderConsole(<FeeScheduleTab />, { role: "STAFF" });
+    expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Booked through the expert's own link: platform fee ₹50, GST ₹180, the expert receives ₹950.",
-      ),
+      screen.queryByRole("button", { name: /Propose|Approve/ }),
+    ).toBeNull();
+  });
+
+  it("is proposed from the fees in force, as exact basis points and the India time typed", async () => {
+    serve({ [FEES]: page, [`POST ${FEES}`]: {} });
+    renderConsole(<FeeScheduleTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Propose new fees" }),
+    );
+    expect(screen.getByLabelText("Fee on a normal booking (%)")).toHaveValue(
+      "20",
+    );
+    type("From when (India time)", "2099-01-01T10:00");
+    why();
+    const send = screen.getByRole("button", { name: "Propose them" });
+    // A third decimal is refused, never rounded.
+    type("Fee on a normal booking (%)", "12.555");
+    expect(send).toBeDisabled();
+    type("Fee on a normal booking (%)", "4");
+    expect(
+      screen.getByText("It can’t be more than the fee on a normal booking."),
     ).toBeInTheDocument();
+    type("Fee on a normal booking (%)", "12.25");
+    await confirm("Propose them");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toEqual({
+      marketplaceBps: 1225,
+      ownLinkBps: 500,
+      effectiveFrom: "2099-01-01T04:30:00.000Z",
+      reason: REASON,
+    });
+    expect(bodyOf(proposeFees).safeParse(sent()[0].body).success).toBe(true);
   });
 
-  it("shows one example line when both rates charge the same, and none when the server sends none", async () => {
-    serve(() => ({
-      body: {
-        ...page,
-        example: { ...page.example, ownLink: page.example.marketplace },
-      },
-    }));
-    const { unmount } = renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText(/On a ₹1,000 session/);
-    expect(screen.queryByText(/own link: platform fee/)).toBeNull();
-    unmount();
-
-    serve(() => ({ body: { ...page, example: null } }));
-    renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText(/Fees in force now: 12\.5%/);
-    expect(screen.queryByText(/On a ₹1,000 session/)).toBeNull();
-  });
-
-  it("names no second approver, checker or committee, whatever ADMIN rows exist", async () => {
-    serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText(/Fees in force now: 12\.5%/);
-    expect(screen.getAllByText("Not approved yet").length).toBeGreaterThan(0);
-    expect(document.body.textContent).not.toMatch(
-      /second admin|another admin|second approver|checker|committee|24 hours/i,
+  it("is approved with APPROVE typed, beside what it is now, and says it can't be taken back", async () => {
+    serve({ [FEES]: page, [`POST ${FEES}/sched-1/approve`]: {} });
+    renderConsole(<FeeScheduleTab />);
+    press("Approve", await row(/12\.5% on a normal booking/));
+    const shown = await dialog();
+    expect(shown.getByRole("note")).toHaveTextContent(
+      /Earlier orders keep the fees they were quoted\. You can’t take this back/,
     );
+    expect(shown.getByText("12.5%, 20% now")).toBeInTheDocument();
+    expect(shown.getByText("Card costs went up")).toBeInTheDocument();
+    why("Why you are approving");
     expect(
-      screen.getByLabelText("Reason *").getAttribute("placeholder"),
-    ).not.toMatch(/committee/i);
-    fireEvent.click(screen.getAllByRole("button", { name: /Approve/ })[0]);
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).not.toMatch(/another admin|proposed it/i);
-  });
-
-  it("approves at once only after the typed confirm, sending what the route's schema takes", async () => {
-    serve((_url, init) =>
-      init?.method === "POST" ? { body: { schedule: {} } } : { body: page },
-    );
-    renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText(/Fees in force now: 12\.5%/);
-    fireEvent.click(screen.getAllByRole("button", { name: /Approve/ })[0]);
-    const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("note")).toHaveTextContent(
-      /Orders placed from .* or from your approval if that time has passed, are charged these fees\. Earlier orders keep the fees they were quoted\./,
-    );
-    const confirm = dialog.getByRole("button", { name: "Approve schedule" });
-    fireEvent.change(dialog.getByLabelText("Why you are approving"), {
-      target: { value: "Checked the new rates" },
-    });
-    expect(confirm).toBeDisabled();
-    fireEvent.change(dialog.getByLabelText(/to confirm/), {
-      target: { value: "APPROVE" },
-    });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.click(confirm);
-    await waitFor(() => expect(sent("POST")).toHaveLength(1));
-    const [{ url, body }] = sent("POST");
-    expect(url).toBe("/api/admin/fee-schedules/sched-1/approve");
-    expect(body).toMatchObject({ confirm: "APPROVE" });
-    expect(
-      z
-        .object(FEE_SCHEDULE_APPROVE_SHAPE)
-        .extend({ reason: opsReasonSchema })
-        .strict()
-        .safeParse(body).success,
-    ).toBe(true);
-  });
-
-  it("starts the propose form at the fees in force, and proposes them when left untouched", async () => {
-    const inForce = {
-      ...page,
-      active: { marketplaceBps: 2000, ownLinkBps: 1000 },
-    };
-    serve((_url, init) =>
-      init?.method === "POST" ? { status: 201, body: {} } : { body: inForce },
-    );
-    renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText("Fees in force now: 20% marketplace, 10% own link");
-    expect(screen.getByLabelText("Marketplace fee (%)")).toHaveValue("20");
-    expect(screen.getByLabelText("Own-link fee (%)")).toHaveValue("10");
-
-    fireEvent.change(screen.getByLabelText("Effective from (IST) *"), {
-      target: { value: "2099-01-01T10:00" },
-    });
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Restating the current fees" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Propose schedule" }));
-    await waitFor(() => expect(sent("POST")).toHaveLength(1));
-    expect(sent("POST")[0].body).toMatchObject({
-      marketplaceBps: 2000,
-      ownLinkBps: 1000,
-    });
-  });
-
-  it("takes a percentage and submits exact basis points", async () => {
-    serve((_url, init) =>
-      init?.method === "POST" ? { status: 201, body: {} } : { body: page },
-    );
-    renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText(/Fees in force now: 12\.5%/);
-    fireEvent.change(screen.getByLabelText("Marketplace fee (%)"), {
-      target: { value: "12.5" },
-    });
-    fireEvent.change(screen.getByLabelText("Own-link fee (%)"), {
-      target: { value: "4.25" },
-    });
-    fireEvent.change(screen.getByLabelText("Effective from (IST) *"), {
-      target: { value: "2099-01-01T10:00" },
-    });
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Agreed rates for the new year" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Propose schedule" }));
-    await waitFor(() => expect(sent("POST")).toHaveLength(1));
-    expect(sent("POST")[0]).toEqual({
-      url: "/api/admin/fee-schedules",
-      body: {
-        marketplaceBps: 1250,
-        ownLinkBps: 425,
-        effectiveFrom: "2099-01-01T04:30:00.000Z",
-        reason: "Agreed rates for the new year",
-      },
-    });
-  });
-
-  it("refuses a third decimal place instead of rounding it", async () => {
-    serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText(/Fees in force now: 12\.5%/);
-    fireEvent.change(screen.getByLabelText("Marketplace fee (%)"), {
-      target: { value: "12.555" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Propose schedule" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The marketplace fee is a percentage from 0 to 50 with at most two decimal places.",
-    );
-    expect(sent("POST")).toHaveLength(0);
-  });
-
-  it("shows a viewer who cannot manage fees no propose form and no Approve", async () => {
-    mockSurfaces = ["payments.read"];
-    serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab />);
-    await screen.findByText(/Fees in force now: 12\.5%/);
-    expect(screen.queryByText("Propose a schedule")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+      shown.getByRole("button", { name: "Approve these fees" }),
+    ).toBeDisabled();
+    type(/to confirm/, "APPROVE");
+    await confirm("Approve these fees");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(approveFees).safeParse(sent()[0].body).success).toBe(true);
   });
 });
 
-describe("Discount codes", () => {
-  const code = (overrides: Partial<DiscountCodeRow> = {}): DiscountCodeRow => ({
-    id: "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
+describe("the lowest trial price", () => {
+  const TRIAL = "/api/admin/trial-pricing";
+  async function open(answer: unknown) {
+    serve({
+      [TRIAL]: { minTrialPricePaise: 4_900 },
+      [`PATCH ${TRIAL}`]: answer,
+    });
+    renderConsole(<TrialPricingTab />);
+    expect(await screen.findByText("₹49")).toBeInTheDocument();
+    press("Change it");
+    why();
+  }
+
+  it("is saved in paise, and only once it differs", async () => {
+    await open({});
+    const save = screen.getByRole("button", { name: "Save it" });
+    expect(save).toBeDisabled();
+    type("Lowest price (₹)", "49.00");
+    expect(save).toBeDisabled();
+    type("Lowest price (₹)", "49.005");
+    expect(save).toBeDisabled();
+    type("Lowest price (₹)", "99.5");
+    await confirm("Save it");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toEqual({
+      minTrialPricePaise: 9_950,
+      reason: REASON,
+    });
+    expect(bodyOf(trialPrice).safeParse(sent()[0].body).success).toBe(true);
+  });
+
+  it.each([
+    ["FLOOR_CHANGED", /Someone else changed it while you were editing/],
+    ["FLOOR_UNCHANGED", /already this amount, so nothing was saved/],
+  ])("says a %s refusal in plain words", async (code, says) => {
+    await open(refusal(code, "The trial-price floor…"));
+    type("Lowest price (₹)", "99");
+    await confirm("Save it");
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/floor/i);
+  });
+});
+
+describe("discount codes", () => {
+  const CODES = "/api/admin/discount-codes";
+  const ID = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
+  const code = (over: Partial<DiscountCodeRow> = {}): DiscountCodeRow => ({
+    id: ID,
     code: "WELCOME10",
     description: "Welcome offer",
     discountType: "PERCENTAGE",
@@ -333,270 +215,126 @@ describe("Discount codes", () => {
     maxDiscountPaise: 30_000,
     referencedByPayment: false,
     createdAt: "2026-12-01T00:00:00.000Z",
-    ...overrides,
+    ...over,
   });
-  const LOCKED_LINE =
-    "This code has been used, so its code, type and value can no longer change.";
-
-  it.each([
-    ["a counted use", { currentUses: 3 }],
-    ["a payment that references it", { referencedByPayment: true }],
-  ])(
-    "shows the code, type and value read-only after %s, with one line saying why",
-    (_name, overrides) => {
-      serve(() => ({ body: {} }));
-      renderWithQuery(
-        <DiscountCodeForm code={code(overrides)} onClose={jest.fn()} />,
-      );
-      expect(screen.getByText(LOCKED_LINE)).toBeInTheDocument();
-      expect(screen.getByLabelText("Code *")).toBeDisabled();
-      expect(screen.getByLabelText("Type *")).toBeDisabled();
-      expect(screen.getByLabelText("Percent off *")).toBeDisabled();
-      for (const label of [
-        "What it is for",
-        "Most it takes off (₹)",
-        "Use limit",
-        "Expires (IST)",
-        "Reason *",
-      ]) {
-        expect(screen.getByLabelText(label)).toBeEnabled();
-      }
-    },
-  );
-
-  it("leaves every field open on a code no one has used, and on a new code", () => {
-    serve(() => ({ body: {} }));
-    const { unmount } = renderWithQuery(
-      <DiscountCodeForm code={code()} onClose={jest.fn()} />,
-    );
-    expect(screen.queryByText(LOCKED_LINE)).toBeNull();
-    expect(screen.getByLabelText("Code *")).toBeEnabled();
-    expect(screen.getByLabelText("Type *")).toBeEnabled();
-    expect(screen.getByLabelText("Percent off *")).toBeEnabled();
-    unmount();
-
-    renderWithQuery(<DiscountCodeForm code={null} onClose={jest.fn()} />);
-    expect(
-      screen.getByRole("heading", { name: "New discount code" }),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Code *")).toHaveValue("");
-  });
-
-  it("an edit of a used code sends only the changed field, as a PATCH", async () => {
-    const onClose = jest.fn();
-    serve(() => ({ body: {} }));
-    renderWithQuery(
-      <DiscountCodeForm code={code({ currentUses: 3 })} onClose={onClose} />,
-    );
-    fireEvent.change(screen.getByLabelText("Use limit"), {
-      target: { value: "50" },
+  const open = (codes: DiscountCodeRow[], routes: object = {}, path = "") => {
+    serve({
+      [CODES]: { codes, total: codes.length, page: 1, limit: 20 },
+      ...routes,
     });
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Campaign cut short" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(sent("PATCH")).toEqual([
-      {
-        url: "/api/admin/discount-codes/0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b",
-        body: { maxUses: 50, reason: "Campaign cut short" },
-      },
+    renderConsole(<DiscountCodesTab />, { path });
+  };
+
+  it("say what each gives, its uses and state, and are never deleted", async () => {
+    open([
+      code(),
+      code({
+        id: "c-2",
+        code: "FLAT200",
+        discountType: "FIXED_AMOUNT",
+        percentBps: null,
+        amountPaise: 20_000,
+        maxDiscountPaise: null,
+        maxUses: null,
+        currentUses: 12,
+        isActive: false,
+      }),
     ]);
-  });
-
-  it("shows the route's refusal in the form and keeps it open", async () => {
-    const onClose = jest.fn();
-    serve(() => ({
-      status: 409,
-      body: {
-        code: "CODE_CHANGED",
-        error: "This code was changed by someone else. Reload and try again.",
-      },
-    }));
-    renderWithQuery(<DiscountCodeForm code={code()} onClose={onClose} />);
-    fireEvent.change(screen.getByLabelText("Use limit"), {
-      target: { value: "50" },
-    });
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Campaign cut short" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This code was changed by someone else. Reload and try again.",
-    );
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("lists what each code gives, its uses, and its state, with Pause or Resume by state", async () => {
-    serve(() => ({
-      body: {
-        codes: [
-          code(),
-          code({
-            id: "c-2",
-            code: "FLAT200",
-            description: "",
-            discountType: "FIXED_AMOUNT",
-            percentBps: null,
-            amountPaise: 20_000,
-            maxDiscountPaise: null,
-            maxUses: null,
-            currentUses: 12,
-            isActive: false,
-          }),
-        ],
-        total: 2,
-        page: 1,
-        limit: 20,
-      },
-    }));
-    renderWithQuery(<DiscountCodesTab />);
-    const first = (await screen.findAllByText("WELCOME10"))[0].closest("tr");
-    const second = screen.getAllByText("FLAT200")[0].closest("tr");
-    expect(first).not.toBeNull();
-    expect(second).not.toBeNull();
-    if (!first || !second) return;
-    expect(within(first).getByText("10% off, up to ₹300")).toBeInTheDocument();
-    expect(within(first).getByText("0 of 100")).toBeInTheDocument();
-    expect(within(first).getByText("Never")).toBeInTheDocument();
-    expect(within(first).getByText("Active")).toBeInTheDocument();
+    const first = await row("WELCOME10");
     expect(
-      within(first).getByRole("button", { name: "Pause" }),
+      first.getByText(/10% off, up to ₹300 · used 0 of 100/),
     ).toBeInTheDocument();
-    expect(within(second).getByText("₹200 off")).toBeInTheDocument();
-    expect(within(second).getByText("12")).toBeInTheDocument();
-    expect(within(second).getByText("Paused")).toBeInTheDocument();
-    expect(
-      within(second).getByRole("button", { name: "Resume" }),
-    ).toBeInTheDocument();
+    expect(first.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const second = await row("FLAT200");
+    expect(second.getByText(/₹200 off · used 12/)).toBeInTheDocument();
+    expect(second.getByText("Paused")).toBeInTheDocument();
+    expect(second.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
   });
 
-  it("keeps the search and the state filter in the URL and sends them to the list", async () => {
-    window.history.replaceState(
-      null,
-      "",
-      "/dashboard/admin/referral-credits?tab=discount-codes&q=welcome&state=USED_UP&page=2",
-    );
-    serve(() => ({ body: { codes: [], total: 0, page: 2, limit: 20 } }));
-    renderWithQuery(<DiscountCodesTab />);
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    const url = new URL(requests[0].url, "http://test");
-    expect(url.pathname).toBe("/api/admin/discount-codes");
-    expect(Object.fromEntries(url.searchParams)).toEqual({
+  it("send the search and state in the address", async () => {
+    open([], {}, "?q=welcome&state=USED_UP&page=1");
+    await screen.findByText("Nothing matches these filters");
+    expect(Object.fromEntries(reads(CODES)[0].searchParams)).toEqual({
       q: "welcome",
       state: "USED_UP",
-      page: "2",
+      page: "1",
       limit: "20",
     });
-    expect(
-      await screen.findByText("Nothing matches these filters"),
-    ).toBeInTheDocument();
   });
 
-  it("says there are no codes yet, with New code, when nothing is filtered", async () => {
-    serve(() => ({ body: { codes: [], total: 0, page: 1, limit: 20 } }));
-    renderWithQuery(<DiscountCodesTab />);
+  it("can be paused, in words that say what stops", async () => {
+    open([code()], { [`PATCH ${CODES}/${ID}`]: {} });
+    press("Pause", await row("WELCOME10"));
     expect(
-      await screen.findByText("No discount codes yet"),
+      (await dialog()).getByText(/Orders already placed keep their discount/),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /New code/ }));
-    expect(
-      await screen.findByRole("heading", { name: "New discount code" }),
-    ).toBeInTheDocument();
-  });
-});
-
-describe("Trial pricing", () => {
-  const stored = { minTrialPricePaise: 4_900 };
-
-  it("shows the minimum in rupees and keeps Save disabled until the value differs", async () => {
-    serve(() => ({ body: stored }));
-    renderWithQuery(<TrialPricingTab />);
-    expect(
-      await screen.findByText("Minimum trial price: ₹49"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "No expert can price a trial session below this; 0 allows free trials.",
-      ),
-    ).toBeInTheDocument();
-    const field = screen.getByLabelText("Minimum trial price (₹)");
-    const save = screen.getByRole("button", { name: "Save" });
-    expect(field).toHaveValue("49");
-    expect(save).toBeDisabled();
-
-    fireEvent.change(field, { target: { value: "99" } });
-    expect(save).toBeEnabled();
-    fireEvent.change(field, { target: { value: "49.00" } });
-    expect(save).toBeDisabled();
-    fireEvent.change(field, { target: { value: "49.005" } });
-    expect(save).toBeDisabled();
-    fireEvent.change(field, { target: { value: "0" } });
-    expect(save).toBeEnabled();
+    why();
+    await confirm("Pause it");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toEqual({ isActive: false, reason: REASON });
   });
 
-  it("submits exactly what the PATCH expects: paise and the reason", async () => {
-    serve((_url, init) =>
-      init?.method === "PATCH"
-        ? { body: { minTrialPricePaise: 9_950 } }
-        : { body: stored },
-    );
-    renderWithQuery(<TrialPricingTab />);
-    fireEvent.change(await screen.findByLabelText("Minimum trial price (₹)"), {
-      target: { value: "99.5" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Give a reason of at least 5 characters.",
-    );
-    expect(sent("PATCH")).toHaveLength(0);
-
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Raise the minimum for launch" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
-    expect(sent("PATCH")[0]).toEqual({
-      url: "/api/admin/trial-pricing",
-      body: {
-        minTrialPricePaise: 9_950,
-        reason: "Raise the minimum for launch",
-      },
+  it("are made from the form as the route takes them", async () => {
+    open([], { [`POST ${CODES}`]: {} });
+    await screen.findByText("No discount codes yet");
+    press("Make a code");
+    type("Code", "CAMPUS20");
+    type("Percent off", "20");
+    type("How many times it works", "50");
+    why();
+    await confirm("Make the code");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(makeCode).parse(sent()[0].body)).toMatchObject({
+      code: "CAMPUS20",
+      discountType: "PERCENTAGE",
+      percentBps: 2000,
+      maxUses: 50,
     });
   });
 
   it.each([
-    [
-      "FLOOR_CHANGED",
-      "The trial-price floor changed while you were editing — reload and try again.",
-      "Someone else changed the minimum while you were editing. Check the new amount and save again.",
-    ],
-    [
-      "FLOOR_UNCHANGED",
-      "The trial-price floor is already this value.",
-      "The minimum is already this amount, so nothing was saved.",
-    ],
-  ])("renders the 409 %s as a plain message", async (code, error, shown) => {
-    serve((_url, init) =>
-      init?.method === "PATCH"
-        ? { status: 409, body: { code, error } }
-        : { body: stored },
-    );
-    renderWithQuery(<TrialPricingTab />);
-    fireEvent.change(await screen.findByLabelText("Minimum trial price (₹)"), {
-      target: { value: "99" },
+    ["a counted use", { currentUses: 3 }],
+    ["a payment that names it", { referencedByPayment: true }],
+  ])(
+    "keep what they give after %s, and an edit sends only what changed",
+    async (_name, over) => {
+      open([code(over)], { [`PATCH ${CODES}/${ID}`]: {} });
+      press("Change", await row("WELCOME10"));
+      expect(
+        screen.getByText(/what it gives can’t change any more/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Code")).toBeDisabled();
+      expect(screen.getByLabelText("Percent off")).toBeDisabled();
+      expect(screen.queryByRole("radio")).toBeNull();
+      type("How many times it works", "50");
+      why();
+      await confirm("Save it");
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0].body).toEqual({ maxUses: 50, reason: REASON });
+      expect(bodyOf(changeCode).safeParse(sent()[0].body).success).toBe(true);
+    },
+  );
+
+  it("keep the form open on a refusal", async () => {
+    open([code()], {
+      [`PATCH ${CODES}/${ID}`]: refusal(
+        "CODE_CHANGED",
+        "This code was changed by someone else.",
+      ),
     });
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Raise the minimum for launch" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(shown);
-    expect(document.body.textContent).not.toMatch(/floor/i);
+    press("Change", await row("WELCOME10"));
+    type("How many times it works", "50");
+    why();
+    await confirm("Save it");
+    expect(
+      await screen.findByText("This code was changed by someone else."),
+    ).toBeInTheDocument();
   });
 });
 
-describe("Referral tabs", () => {
+describe("the referral programme", () => {
+  const CONFIG = "/api/admin/referrals/config";
   const config = {
     id: "singleton",
     isActive: true,
@@ -620,96 +358,383 @@ describe("Referral tabs", () => {
     expertReferralBudgetPaise: 0,
     version: 7,
   };
+  async function change(answer: unknown = {}) {
+    serve({ [CONFIG]: { config }, [`PATCH ${CONFIG}`]: answer });
+    renderConsole(<ProgramEconomicsTab />);
+    expect(await screen.findByText(/₹4,000/)).toBeInTheDocument();
+    press("Change it");
+    why();
+  }
 
-  it("shows the month's spend against the budget as one cap badge, from the two figures the read returns", async () => {
-    serve(() => ({ body: { config } }));
-    renderWithQuery(<ProgramEconomicsTab />);
-    expect(await screen.findByText("₹4,000 of ₹5,000 cap")).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/singleton|optimistic/i);
-  });
-
-  it("reads the programme's pause from the config's own key", async () => {
-    serve(() => ({ body: { config: { ...config, isPaused: true } } }));
-    renderWithQuery(<ProgramEconomicsTab />);
-    await screen.findByText("₹4,000 of ₹5,000 cap");
-    expect(screen.getAllByText("Paused").length).toBeGreaterThan(0);
-    expect(screen.queryByText("Active")).toBeNull();
-  });
-
-  it("saves the programme with the body the route takes", async () => {
-    serve((_url, init) =>
-      init?.method === "PATCH" ? { body: { config } } : { body: { config } },
-    );
-    renderWithQuery(<ProgramEconomicsTab />);
-    const reward = await screen.findByLabelText("Referrer reward (₹)");
-    await waitFor(() => expect(reward).toHaveValue(300));
-    expect(screen.getByLabelText("Largest referee discount (₹)")).toHaveValue(
-      300.5,
-    );
-    fireEvent.change(reward, { target: { value: "350" } });
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Raise the reward for the new year" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save programme" }));
-    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
-    expect(sent("PATCH")[0]).toEqual({
-      url: "/api/admin/referrals/config",
-      body: {
-        expectedVersion: 7,
-        isPaused: false,
-        monthlyBudgetPaise: 500_000,
-        referrerRewardPaise: 35_000,
-        discountBps: 1000,
-        discountMaxPaise: 30_050,
-        redemptionCapBps: 2000,
-        minOrderPaise: 50_000,
-        reason: "Raise the reward for the new year",
-      },
-    });
-  });
-
-  it("shows the two shares as percentages and submits the basis points a typed percentage names", async () => {
-    serve(() => ({ body: { config } }));
-    renderWithQuery(<ProgramEconomicsTab />);
-    const discount = await screen.findByLabelText("Referee discount (%)");
-    await waitFor(() => expect(discount).toHaveValue(10));
-    expect(screen.getByLabelText("Redemption cap (%)")).toHaveValue(20);
-    expect(document.body.textContent).not.toMatch(/bps|basis point/i);
-
-    fireEvent.change(discount, { target: { value: "12.5" } });
-    fireEvent.change(screen.getByLabelText("Reason *"), {
-      target: { value: "Raise the discount for the new year" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save programme" }));
-    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
-    expect(sent("PATCH")[0].body).toMatchObject({
+  it("is saved over the version it was read at, shares as basis points", async () => {
+    await change();
+    type("The friend gets off (%)", "12.5");
+    type("The person who brings a friend gets (₹)", "350");
+    fireEvent.click(screen.getByLabelText(/^Paused/));
+    await confirm("Save it");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toEqual({
+      expectedVersion: 7,
+      isPaused: true,
+      monthlyBudgetPaise: 500_000,
+      referrerRewardPaise: 35_000,
       discountBps: 1250,
+      discountMaxPaise: 30_050,
       redemptionCapBps: 2000,
+      minOrderPaise: 50_000,
+      reason: REASON,
     });
+    expect(bodyOf(programme).safeParse(sent()[0].body).success).toBe(true);
   });
 
   it.each(["12.345", "101", "-5"])(
-    "refuses the share %p and sends nothing",
+    "sends nothing for the share %j",
     async (typed) => {
-      serve(() => ({ body: { config } }));
-      renderWithQuery(<ProgramEconomicsTab />);
-      const cap = await screen.findByLabelText("Redemption cap (%)");
-      await waitFor(() => expect(cap).toHaveValue(20));
-      fireEvent.change(cap, { target: { value: typed } });
-      fireEvent.change(screen.getByLabelText("Reason *"), {
-        target: { value: "Change the redemption cap" },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Save programme" }));
+      await change();
+      type("Credit can pay, of an order (%)", typed);
+      await confirm("Save it");
       expect(
-        await screen.findByText(
-          "Percentages must be between 0 and 100, with at most two decimals.",
-        ),
+        await screen.findByText(/percentages from 0 to 100/),
       ).toBeInTheDocument();
-      expect(sent("PATCH")).toHaveLength(0);
+      expect(sent()).toHaveLength(0);
     },
   );
 
-  const held = {
+  it("shows who changed it first instead of saving over them", async () => {
+    await change(refusal("VERSION_CONFLICT", "It changed while you read it."));
+    await confirm("Save it");
+    expect(
+      await screen.findByText("It changed while you read it."),
+    ).toBeInTheDocument();
+  });
+});
+
+const USERS = "/api/admin/users";
+const found = {
+  users: [
+    {
+      id: "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a11",
+      name: "Sana Qureshi",
+      email: "sana@example.test",
+      role: "CONSUMER",
+    },
+  ],
+};
+/** Searches for the person and picks them, as a keyboard user does. */
+async function pickPerson() {
+  const box = screen.getByRole("combobox", {
+    name: /Who gets it|Which expert/,
+  });
+  fireEvent.change(box, { target: { value: "sana" } });
+  await screen.findByText(/sana@example\.test/);
+  fireEvent.keyDown(box, { key: "Enter" });
+}
+
+describe("credit", () => {
+  const CREDITS = "/api/admin/referrals/credits";
+  const credit = {
+    id: "cr-1",
+    amountPaise: 50_000,
+    usedAmountPaise: 12_000,
+    remainingAmountPaise: 38_000,
+    currency: "INR",
+    source: "COMPENSATION",
+    reason: null,
+    expiresAt: null,
+    reversedAt: null,
+    reversedReason: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    user: { ...found.users[0], referralCode: null },
+    usages: [],
+  };
+  const list = (data: object[]) => ({
+    data,
+    total: data.length,
+    page: 1,
+    limit: 25,
+    totalPages: 1,
+  });
+  async function give(answer: unknown, rupees = "500") {
+    serve({ [CREDITS]: list([]), [USERS]: found, [`POST ${CREDITS}`]: answer });
+    renderConsole(<CreditsTab />);
+    fireEvent.click(await screen.findByRole("button", { name: "Give credit" }));
+    await pickPerson();
+    type("How much (₹)", rupees);
+    why();
+  }
+
+  it("is given to the person picked, up to ₹10,000, which asks for PAY on screen", async () => {
+    await give({}, "10000.01");
+    const shown = await dialog();
+    expect(shown.getByRole("note")).toHaveTextContent(/can’t be taken back/);
+    expect(
+      shown.getByText("₹10,000 is the most in one credit."),
+    ).toBeInTheDocument();
+    expect(shown.getByRole("button", { name: "Give it" })).toBeDisabled();
+    type("How much (₹)", "10000");
+    expect(shown.getByRole("button", { name: "Give ₹10,000" })).toBeDisabled();
+    type(/to confirm/, "PAY");
+    await confirm("Give ₹10,000");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(giveCredit).parse(sent()[0].body)).toMatchObject({
+      userId: found.users[0].id,
+      amountPaise: 1_000_000,
+      source: "COMPENSATION",
+      expiresAt: null,
+    });
+  });
+
+  it("is never given twice when an answer was lost: the next try carries the same key", async () => {
+    let tries = 0;
+    await give(() => {
+      tries += 1;
+      if (tries === 1) throw new TypeError("network");
+      // Said before the door looks for the key, so the first try is still open.
+      if (tries === 2) return refusal("REAUTH_REQUIRED", "Sign in again.", 403);
+      return {};
+    });
+    await confirm("Give ₹500");
+    expect(await screen.findByText(OPEN_TRY_NOTE)).toBeInTheDocument();
+    await confirm("Give ₹500");
+    expect(await screen.findByText("Sign in again.")).toBeInTheDocument();
+    // Closed and opened again, it is still that one that has to be finished, for that person.
+    press("Cancel", await dialog());
+    press("Give credit");
+    const shown = await dialog();
+    expect(shown.getByText(OPEN_TRY_NOTE)).toBeInTheDocument();
+    expect(shown.getByText(REASON)).toBeInTheDocument();
+    expect(shown.queryByLabelText("How much (₹)")).toBeNull();
+    await confirm("Give ₹500");
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    const [first, ...later] = sent().map((r) => r.body);
+    expect(first.idempotencyKey).toBeTruthy();
+    expect(later).toEqual([first, first]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    press("Give credit");
+    expect((await dialog()).getByLabelText("How much (₹)")).toHaveValue("");
+  });
+
+  it("is searched after a pause in typing, and cleared at once", async () => {
+    vi.useFakeTimers();
+    serve({ [CREDITS]: list([]) });
+    renderConsole(<CreditsTab />, { role: "STAFF" });
+    const asked = () => reads(CREDITS).map((url) => url.searchParams.get("q"));
+    const box = screen.getByLabelText("Search credit");
+    fireEvent.change(box, { target: { value: "REF42" } });
+    expect(asked()).not.toContain("REF42");
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(asked()).toContain("REF42");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(box).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Give credit" })).toBeNull();
+  });
+
+  it("is taken back only as far as it is unspent, and says so", async () => {
+    serve({
+      [CREDITS]: list([credit]),
+      [`POST ${CREDITS}/cr-1/reverse`]: refusal(
+        "NOTHING_LEFT",
+        "They have spent it.",
+      ),
+    });
+    renderConsole(<CreditsTab />);
+    press("Take back", await row("Sana Qureshi"));
+    const shown = await dialog();
+    expect(shown.getByText("₹120, which stays spent")).toBeInTheDocument();
+    why();
+    await confirm("Take back ₹380");
+    expect(await screen.findByText("They have spent it.")).toBeInTheDocument();
+    expect(bodyOf(takeCredit).safeParse(sent()[0].body).success).toBe(true);
+  });
+});
+
+describe("free sessions for experts", () => {
+  const WAIVERS = "/api/admin/referrals/waivers";
+  // 10:00 IST on 10 January 2027; 15 January ends at 00:00 IST on the 16th.
+  const NOW = new Date("2027-01-10T04:30:00.000Z");
+  const END_OF_15_JAN = "2027-01-15T18:30:00.000Z";
+
+  it("last until the end of the India day typed", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    expect(istDayEnd("2027-01-15")?.toISOString()).toBe(END_OF_15_JAN);
+    expect(istDayEnd("2027-02-30")).toBeNull();
+    serve({
+      [WAIVERS]: { data: [], total: 0, page: 1, limit: 25, totalPages: 1 },
+      [USERS]: found,
+      [`POST ${WAIVERS}`]: {},
+    });
+    renderConsole(<FeeWaiversTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Give free sessions" }),
+    );
+    await pickPerson();
+    why();
+    type("Until which day", "2027-01-09");
+    expect(
+      screen.getByRole("button", { name: "Give 3 free sessions" }),
+    ).toBeDisabled();
+    type("Until which day", "2027-01-15");
+    await confirm("Give 3 free sessions");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(waivers).parse(sent()[0].body)).toMatchObject({
+      action: "GRANT",
+      expertUserId: found.users[0].id,
+      waiverReason: "REFERRED_EXPERT",
+      sessionsGranted: 3,
+      expiresAt: END_OF_15_JAN,
+    });
+  });
+});
+
+describe("founding experts", () => {
+  const WAIVERS = "/api/admin/referrals/waivers";
+  const FOUNDING = "/api/admin/referrals/founding-waivers";
+  const EXPERT_PROFILE = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a22";
+  const places = (over: object = {}) => ({
+    data: [],
+    granted: 18,
+    cap: 30,
+    remaining: 12,
+    sessionsPerGrant: 3,
+    validityDays: 90,
+    ...over,
+  });
+  const waiver = {
+    id: "w-1",
+    expertProfileId: EXPERT_PROFILE,
+    reason: "FOUNDING_EXPERT",
+    sessionsRemaining: 2,
+    expiresAt: "2099-03-01T00:00:00.000Z",
+    referralId: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    expertProfile: {
+      id: EXPERT_PROFILE,
+      userId: found.users[0].id,
+      user: found.users[0],
+    },
+    referral: null,
+  };
+  const open = (
+    over: object = {},
+    routes: object = {},
+    role: "ADMIN" | "STAFF" = "ADMIN",
+  ) => {
+    serve({
+      [FOUNDING]: places(over),
+      [WAIVERS]: {
+        data: [waiver],
+        total: 1,
+        page: 1,
+        limit: 25,
+        totalPages: 1,
+      },
+      [USERS]: {
+        users: [{ ...found.users[0], expertProfileId: EXPERT_PROFILE }],
+      },
+      ...routes,
+    });
+    renderConsole(<FeeWaiversTab />, { role });
+  };
+
+  it("say how many places are left and what one gives, and list who has one", async () => {
+    open();
+    expect(
+      await screen.findByText("18 of 30 places given, 12 left"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Each gets 3 free sessions, to use within 90 days."),
+    ).toBeInTheDocument();
+    press("See who has one");
+    await waitFor(() =>
+      expect(reads(WAIVERS).at(-1)?.searchParams.get("reason")).toBe(
+        "FOUNDING_EXPERT",
+      ),
+    );
+  });
+
+  it("a place goes to one approved expert, with a reason", async () => {
+    open({}, { [`POST ${FOUNDING}`]: {} });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Give a place" }),
+    );
+    const shown = await dialog();
+    expect(shown.getByText("11")).toBeInTheDocument();
+    await pickPerson();
+    expect(reads(USERS).at(-1)?.searchParams.get("verified")).toBe("yes");
+    why();
+    await confirm("Give 3 free sessions");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(givePlace).parse(sent()[0].body)).toEqual({
+      expertProfileId: EXPERT_PROFILE,
+      reason: REASON,
+    });
+  });
+
+  it("the end date shown follows the programme when it changes under the dialog", async () => {
+    let validityDays = 90;
+    open(
+      {},
+      {
+        [FOUNDING]: () => places({ validityDays }),
+        [`POST ${FOUNDING}`]: () => {
+          validityDays = 30;
+          return refusal("CAP_REACHED", "Not this time.");
+        },
+      },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Give a place" }),
+    );
+    const shown = await dialog();
+    const until = (days: number) =>
+      formatOperatorInstant(new Date(Date.now() + days * 86_400_000), "date");
+    expect(shown.getByText(until(90))).toBeInTheDocument();
+    await pickPerson();
+    why();
+    await confirm("Give 3 free sessions");
+    expect(await shown.findByText(until(30))).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ granted: 30, remaining: 0 }, "All 30 places are given"],
+    [
+      { sessionsPerGrant: null, validityDays: null },
+      "The programme isn’t set up yet, so no place can be given.",
+    ],
+  ])("offer no place when none can be given: %o", async (over, says) => {
+    open(over);
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Give a place" })).toBeNull();
+  });
+
+  it("are read by staff, who give and take away nothing", async () => {
+    open({}, {}, "STAFF");
+    expect(await screen.findByText(/12 left/)).toBeInTheDocument();
+    await screen.findByText("Sana Qureshi");
+    expect(screen.queryByRole("button", { name: /Give|Take away/ })).toBeNull();
+  });
+
+  it("ending one says the place stays used", async () => {
+    open({}, { [`POST ${WAIVERS}`]: {} });
+    press("Take away", await row("Sana Qureshi"));
+    expect(
+      (await dialog()).getByText("Stays used, and they can’t get another"),
+    ).toBeInTheDocument();
+    why();
+    await confirm("Take them away");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(waivers).parse(sent()[0].body)).toMatchObject({
+      action: "REVOKE",
+      waiverId: "w-1",
+    });
+  });
+});
+
+describe("held referrals", () => {
+  const HELD = "/api/admin/referrals/held";
+  const page = {
     data: [
       {
         id: "ref-1",
@@ -717,10 +742,10 @@ describe("Referral tabs", () => {
         heldReason: "SAME_IP",
         signedUpAt: "2026-12-01T04:00:00.000Z",
         qualifiedAt: null,
-        referredUser: { id: "user-friend", name: "Ira Sen", email: "i@x.test" },
+        referredUser: { id: "u-f", name: "Ira Sen", email: "i@x.test" },
         referralCode: {
           code: "ASHA50",
-          user: { id: "user-asha", name: "Asha Rao", email: "a@x.test" },
+          user: { id: "u-a", name: "Asha Rao", email: "a@x.test" },
         },
         qualifyingPayment: null,
       },
@@ -731,42 +756,32 @@ describe("Referral tabs", () => {
     totalPages: 1,
   };
 
-  it("links the referrer and the referred friend to their User 360 pages", async () => {
-    serve(() => ({ body: held }));
-    renderWithQuery(<HeldReferralsPanel />);
-    const referrer = (await screen.findAllByText("Asha Rao"))[0].closest("a");
-    expect(referrer).toHaveAttribute(
-      "href",
-      "/dashboard/admin/users/user-asha",
-    );
-    expect(screen.getAllByText("Ira Sen")[0].closest("a")).toHaveAttribute(
-      "href",
-      "/dashboard/admin/users/user-friend",
-    );
-    expect(requests[0].url).toBe("/api/admin/referrals/held?page=1&limit=25");
+  it.each([
+    ["Let it count", "RELEASE", null],
+    ["Refuse", "VOID", /Asha Rao never gets the reward/],
+  ])("%s sends %s", async (button, decision, warns) => {
+    serve({ [HELD]: page, [`POST ${HELD}/ref-1`]: {} });
+    renderConsole(<HeldReferralsPanel />);
+    press(button, await row("Ira Sen, brought by Asha Rao"));
+    const shown = await dialog();
+    if (warns) expect(shown.getByRole("note")).toHaveTextContent(warns);
+    else expect(shown.queryByRole("note")).toBeNull();
+    why();
+    await confirm(/^(Let it count|Refuse it)$/);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(decideHeld).parse(sent()[0].body)).toEqual({
+      decision,
+      reason: REASON,
+    });
+    expect(toast).toHaveBeenCalled();
   });
 
-  it("shows a viewer who cannot open Users the names without links", async () => {
-    mockSurfaces = ["referrals.manage"];
-    serve(() => ({ body: held }));
-    renderWithQuery(<HeldReferralsPanel />);
-    expect((await screen.findAllByText("Asha Rao"))[0].closest("a")).toBeNull();
-  });
-
-  it("releases a held referral with the decision and the reason", async () => {
-    serve(() => ({ body: held }));
-    renderWithQuery(<HeldReferralsPanel />);
-    fireEvent.click(
-      (await screen.findAllByRole("button", { name: /Release/ }))[0],
-    );
-    fireEvent.change(await screen.findByLabelText("Reason *"), {
-      target: { value: "Same household, genuine friend" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Release" }));
-    await waitFor(() => expect(sent("POST")).toHaveLength(1));
-    expect(sent("POST")[0]).toEqual({
-      url: "/api/admin/referrals/held/ref-1",
-      body: { decision: "RELEASE", reason: "Same household, genuine friend" },
-    });
+  it("say a failed read failed, never that all is done", async () => {
+    serve({ [HELD]: reply(500, {}) });
+    renderConsole(<HeldReferralsPanel />);
+    expect(
+      await screen.findByText("Held referrals could not be loaded"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("All caught up")).toBeNull();
   });
 });

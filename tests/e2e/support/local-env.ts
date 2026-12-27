@@ -1,4 +1,4 @@
-/** Where the browser journeys run: every service on this machine, every vendor off. */
+/** Where the browser journeys run: every service on this machine, a stand-in for Razorpay, every other vendor off. */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -10,6 +10,12 @@ export const APP_PORT = 3100;
 export const APP_URL = `http://localhost:${APP_PORT}`;
 export const REDIS_REST_PORT = 8079;
 export const REDIS_REST_TOKEN = "e2e-local-token";
+export const RAZORPAY_PORT = 8081;
+export const RAZORPAY_WEBHOOK_SECRET = "e2e-local-webhook-secret";
+/** A test key opens the payment sheet; the calls it signs never leave this machine. */
+const RAZORPAY_KEY_ID = "rzp_test_e2elocal";
+/** Signs the app's sessions and encrypts the seeded two-factor secrets. */
+export const AUTH_SECRET = "e2e-only-not-a-secret-never-deploy-this";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const DATABASE_KEYS = [
@@ -89,7 +95,13 @@ export function localAppEnv(
     NEXT_PUBLIC_APP_URL: APP_URL,
     BETTER_AUTH_URL: APP_URL,
     BETTER_AUTH_TRUSTED_ORIGINS: APP_URL,
-    BETTER_AUTH_SECRET: "e2e-only-not-a-secret-never-deploy-this",
+    BETTER_AUTH_SECRET: AUTH_SECRET,
+    RAZORPAY_KEY_ID,
+    NEXT_PUBLIC_RAZORPAY_KEY_ID: RAZORPAY_KEY_ID,
+    RAZORPAY_SECRET: "e2e-local-secret",
+    RAZORPAY_WEBHOOK_SECRET,
+    RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION: "true",
+    E2E_RAZORPAY_PORT: String(RAZORPAY_PORT),
     NEXT_TELEMETRY_DISABLED: "1",
     // The type check has its own job; the build here skips it.
     CI_LEAN_BUILD: "true",

@@ -3,6 +3,7 @@
  * the history row's reason. The token comes from server facts only, and the
  * timeline turns it into words.
  */
+import { describe, expect, it } from "vitest";
 import {
   SCHEDULE_REASON,
   scheduleReason,

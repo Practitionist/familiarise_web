@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,7 +13,8 @@
  * the fix too.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 import {
   WalletInsufficientFundsError,
   walletCredit,
@@ -31,7 +32,7 @@ function invoiceFundedAccount() {
     row,
     tx: {
       billingAccount: {
-        updateMany: jest.fn(
+        updateMany: vi.fn(
           async (args: {
             where: { walletBalancePaise?: null | { gte: number } };
             data: { walletBalancePaise: number | { decrement: number } };
@@ -59,7 +60,7 @@ function invoiceFundedAccount() {
             return { count: 1 };
           },
         ),
-        update: jest.fn(
+        update: vi.fn(
           async (args: {
             data: { walletBalancePaise: { increment: number } };
           }) => {
@@ -76,7 +77,7 @@ function invoiceFundedAccount() {
   };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("walletCredit against a NULL cached balance (#1459)", () => {
   it("credits a NULL cached balance to a real number", async () => {

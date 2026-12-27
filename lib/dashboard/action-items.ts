@@ -1,21 +1,12 @@
 import { caseKeyOf } from "@/lib/support/case-key";
-import { formatCurrencyAmount } from "@/utils/formatting";
 import type { ActionItem } from "@/lib/enterprise/org-activation";
-import {
-  CONSULTEE_JOIN_WINDOW_MS,
-  REJOIN_GRACE_MS,
-  getOccurrenceJoinState,
-  liveOccurrencesOf,
-  type JoinableOccurrence,
-} from "@/lib/appointments/occurrences";
-
 /**
  * Derives the "needs you now" queue for the personal dashboards.
  *
  * Pure functions over data those pages already fetch — no new endpoints. The
  * org dashboard has had this since #1019 (`deriveActionItems` in
- * lib/enterprise/org-activation.ts); this is the same idea for consultants
- * and consultees, and reuses that module's `ActionItem` shape so one panel
+ * lib/enterprise/org-activation.ts); this is the same idea for experts
+ * and learners, and reuses that module's `ActionItem` shape so one panel
  * component renders all three.
  *
  * The bar for inclusion is deliberately high: an item earns a place here only
@@ -27,97 +18,19 @@ import {
 /** The id of a booking's review form on its detail page. */
 export const SESSION_REVIEW_ANCHOR = "review";
 
-/** A session is "imminent" inside this window — close enough to act on. */
-const IMMINENT_MS = 60 * 60 * 1000; // 1 hour
-
 function pluralise(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
 
-export interface ImminentSession {
-  id?: string;
-  appointmentId?: string | null;
-  startsAt: Date | string;
-  endsAt?: Date | string | null;
-  title: string;
-  meeting?: NonNullable<JoinableOccurrence["meeting"]> | null;
-}
-
-function sessionTitle(
-  inProgress: boolean,
-  isJoinable: boolean,
-  mins: number,
-): string {
-  if (inProgress) return "Session in progress";
-  if (isJoinable) return `Starting in ${mins} min`;
-  return `Session in ${mins} min`;
-}
-
-export function imminentSessionItem(
-  sessions: ImminentSession[],
-  appointmentsHref: string,
-  now: Date = new Date(),
-): ActionItem | null {
-  const rows: Array<JoinableOccurrence & { title: string }> = sessions.map(
-    (session, index) => ({
-      id: session.id ?? `imminent:${index}`,
-      appointmentId: session.appointmentId ?? null,
-      startsAt: session.startsAt,
-      endsAt: session.endsAt ?? null,
-      meeting: session.meeting ?? null,
-      title: session.title,
-    }),
-  );
-
-  for (const run of liveOccurrencesOf(rows)) {
-    const state = getOccurrenceJoinState(run, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
-      rejoinGraceMs: REJOIN_GRACE_MS,
-      now,
-    });
-    if (state === "ended" || state === "disabled") continue;
-
-    const msUntilStart = new Date(run.startsAt).getTime() - now.getTime();
-    if (msUntilStart > IMMINENT_MS) break;
-
-    const inProgress =
-      getOccurrenceJoinState(run, {
-        joinWindowMs: 0,
-        rejoinGraceMs: REJOIN_GRACE_MS,
-        now,
-      }) === "joinable";
-
-    // Rounded for display only — the window itself is decided above, on the
-    // exact instant, because a session 10m29s out rounds to 10.
-    const mins = Math.max(1, Math.round(msUntilStart / 60_000));
-
-    return {
-      key: "session-imminent",
-      severity: state === "joinable" ? "critical" : "warning",
-      // A session 25 minutes in used to read "starting now" (#1061): the
-      // join window opens before the start and stays open throughout, so
-      // one flag could not tell "about to begin" from "under way".
-      title: sessionTitle(inProgress, state === "joinable", mins),
-      body: run.title,
-      // Both labels say "View": `ctaHref` is the appointments list, not the
-      // meeting, and ActionRequiredPanel renders it as an ordinary link. Saying
-      // "Join" promised a call and delivered a list. The urgency is already
-      // carried by `severity` and the title.
-      ctaLabel: "View",
-      ctaHref: appointmentsHref,
-    };
-  }
-
-  return null;
-}
-
-export interface ConsultantActionInput {
+export interface ExpertActionInput {
   /** The Requests badge's number: everything in the inbox waiting on them. */
   pendingApprovals: number;
-  /** Documents uploaded by consultees and awaiting this consultant's review. */
+  /** Documents uploaded by learners and awaiting this expert's review. */
   documentsAwaitingReview?: number;
-  /** #1527 — a learner proposed new times; the consultant answers. */
+  /** a learner proposed new times; the expert answers. */
   rescheduleReplies?: { appointmentId: string; counterpartName: string }[];
+  /** Webinars this expert missed, each with the last moment to set its new date. */
+  missedWebinars?: { appointmentId: string; title: string; deadline: string }[];
   /** #1569 — missed class sessions still owed a make-up, with the deadline. */
   owedMakeUps?: {
     appointmentId: string;
@@ -125,40 +38,30 @@ export interface ConsultantActionInput {
     title: string;
     deadline: string;
   }[];
-  /** Collaboration invitations still PENDING for this consultant. */
+  /** Collaboration invitations still PENDING for this expert. */
   collabInvites?: number;
-  /** Live reviews with no reply from this consultant. */
+  /** Live reviews with no reply from this expert. */
   reviewsToReply?: number;
-  upcomingSessions: ImminentSession[];
   basePath: string;
   payoutSetupNeeded?: boolean;
   livePayoutsEnabled?: boolean;
   viewerTimezone?: string | null;
-  now?: Date;
 }
 
-export function deriveConsultantActionItems({
+export function deriveExpertActionItems({
   pendingApprovals,
   documentsAwaitingReview = 0,
   rescheduleReplies = [],
   owedMakeUps = [],
+  missedWebinars = [],
   collabInvites = 0,
   reviewsToReply = 0,
-  upcomingSessions,
   basePath,
   payoutSetupNeeded = false,
   livePayoutsEnabled = true,
   viewerTimezone,
-  now,
-}: ConsultantActionInput): ActionItem[] {
+}: ExpertActionInput): ActionItem[] {
   const items: ActionItem[] = [];
-
-  const imminent = imminentSessionItem(
-    upcomingSessions,
-    `${basePath}/appointments`,
-    now,
-  );
-  if (imminent) items.push(imminent);
 
   if (payoutSetupNeeded) {
     items.push({
@@ -179,7 +82,7 @@ export function deriveConsultantActionItems({
     items.push({
       key: "pending-requests",
       severity: "warning",
-      title: `${pendingApprovals} ${pluralise(pendingApprovals, "request", "requests")} to answer`,
+      title: `${pendingApprovals} booking ${pluralise(pendingApprovals, "request", "requests")} to answer`,
       // The count holds paid plans waiting for times as well as new requests.
       body: "Answer new requests and place the sessions learners have paid for.",
       ctaLabel: "Review",
@@ -195,6 +98,24 @@ export function deriveConsultantActionItems({
       body: "Accept one of their times or decline to keep the booking as it is.",
       ctaLabel: "Reply",
       ctaHref: `${basePath}/appointments/${reply.appointmentId}`,
+    });
+  }
+
+  for (const missed of missedWebinars) {
+    const by = new Date(missed.deadline).toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: viewerTimezone || "Asia/Kolkata",
+    });
+    items.push({
+      key: `missed-webinar:${missed.appointmentId}`,
+      severity: "warning",
+      title: `Set a new date for ${missed.title}`,
+      body: `Set it by ${by}, or everyone who bought a seat is refunded in full.`,
+      ctaLabel: "Set a date",
+      ctaHref: `${basePath}/appointments/${missed.appointmentId}`,
     });
   }
 
@@ -250,14 +171,17 @@ export function deriveConsultantActionItems({
   return items;
 }
 
-export interface ConsulteeActionInput {
-  /** Charges the learner still owes — blocks or risks their booking. */
-  pendingPaymentCount: number;
-  pendingPaymentTotalPaise?: number;
-  upcomingSessions: ImminentSession[];
+export interface LearnerActionInput {
   basePath: string;
-  /** #1527 — pay links that lapsed recently; the fix is asking again. */
-  lapsedPayLinks?: { id: string; consultantName: string; href: string }[];
+  /** Pay links that lapsed recently; the fix is asking again. */
+  lapsedPayLinks?: {
+    id: string;
+    expertName: string;
+    title: string;
+    /** The day the link lapsed, already written for the viewer. */
+    expiredOn: string;
+    href: string;
+  }[];
   /** #1527 — an expert proposed new times and is waiting on this learner. */
   rescheduleProposals?: {
     appointmentId: string;
@@ -267,7 +191,7 @@ export interface ConsulteeActionInput {
   /** #1300 — held sessions with no review yet; the prompt lives here, not in the room. */
   sessionsToRate?: {
     appointmentId: string;
-    consultantName: string;
+    expertName: string;
     profileIsPublic: boolean;
   }[];
   /** The expert asked for a revised upload (review status NEEDS_REVISION). */
@@ -276,18 +200,15 @@ export interface ConsulteeActionInput {
   failedRefunds?: { paymentId: string; amountText: string }[];
   /** A host removed the learner for conduct and support is reviewing it; their side is wanted. */
   removalReviews?: { caseId: string; title: string }[];
-  now?: Date;
 }
 
 /**
- * The consultee's "Needs you" inbox (#1527 §7.1). A request still waiting on
+ * The learner's "Needs you" rows. Payments owed are rows of their own, built by
+ * the page. A request still waiting on
  * the expert (PENDING_APPROVAL) is deliberately absent: the learner cannot
  * move it, and Appointments › Waiting on expert already lists it.
  */
-export function deriveConsulteeActionItems({
-  pendingPaymentCount,
-  pendingPaymentTotalPaise = 0,
-  upcomingSessions,
+export function deriveLearnerActionItems({
   basePath,
   lapsedPayLinks = [],
   rescheduleProposals = [],
@@ -295,8 +216,7 @@ export function deriveConsulteeActionItems({
   documentsToRevise = [],
   failedRefunds = [],
   removalReviews = [],
-  now,
-}: ConsulteeActionInput): ActionItem[] {
+}: LearnerActionInput): ActionItem[] {
   const items: ActionItem[] = [];
 
   for (const review of removalReviews) {
@@ -307,28 +227,6 @@ export function deriveConsulteeActionItems({
       body: `${review.title}: reply on the case with your side.`,
       ctaLabel: "Reply",
       ctaHref: `${basePath}/support/requests/${caseKeyOf({ kind: "case", id: review.caseId })}`,
-    });
-  }
-
-  const imminent = imminentSessionItem(
-    upcomingSessions,
-    `${basePath}/appointments`,
-    now,
-  );
-  if (imminent) items.push(imminent);
-
-  if (pendingPaymentCount > 0) {
-    const amount =
-      pendingPaymentTotalPaise > 0
-        ? ` (${formatCurrencyAmount(pendingPaymentTotalPaise, "INR")})`
-        : "";
-    items.push({
-      key: "pending-payments",
-      severity: "critical",
-      title: `${pendingPaymentCount} ${pluralise(pendingPaymentCount, "payment is", "payments are")} outstanding${amount}`,
-      body: "Your booking isn't confirmed until payment clears.",
-      ctaLabel: "Pay",
-      ctaHref: `${basePath}/payments?tab=needs-you`,
     });
   }
 
@@ -369,8 +267,8 @@ export function deriveConsulteeActionItems({
     items.push({
       key: `lapsed:${link.id}`,
       severity: "info",
-      title: `Your payment link for ${link.consultantName} expired`,
-      body: "Ask for a new link, or book another time.",
+      title: `Your payment link for ${link.expertName} expired on ${link.expiredOn}`,
+      body: `${link.title}. Ask ${link.expertName} for a new link, or book another time.`,
       ctaLabel: "Request again",
       ctaHref: link.href,
     });
@@ -380,7 +278,7 @@ export function deriveConsulteeActionItems({
     items.push({
       key: `rate:${session.appointmentId}`,
       severity: "info",
-      title: `How was your session with ${session.consultantName}?`,
+      title: `How was your session with ${session.expertName}?`,
       body: session.profileIsPublic
         ? "A short review helps other learners choose."
         : "Your review will appear on their profile once it is live.",

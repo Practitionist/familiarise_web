@@ -32,7 +32,7 @@ So `onTouched` only buys you the run-up to the first blur. If you genuinely want
 fix it", that is `mode: "onBlur"` — or give the long field its own sub-form so
 the modes can differ. Do not reach for `onTouched` expecting `onBlur` behaviour.
 
-`ConsultantProfileForm` is the counter-example to watch for: it is `onChange`
+`ExpertProfileForm` is the counter-example to watch for: it is `onChange`
 and holds long free-text fields, so it revalidates an unfinished bio on every
 keystroke. If that ever gets reported as noise, the fix is a sub-form, not a
 softer message.

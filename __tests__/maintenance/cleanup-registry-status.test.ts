@@ -1,31 +1,32 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  flush: jest.fn().mockResolvedValue(true),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
-  withCronLock: jest.fn(),
+  withCronLock: vi.fn(),
 }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceActiveError: class MaintenanceActiveError extends Error {},
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
 }));
-jest.mock("../../jobs/notifications/drain-notification-outbox", () => ({
-  drainNotificationOutbox: jest.fn(),
+vi.mock("../../jobs/notifications/drain-notification-outbox", () => ({
+  drainNotificationOutbox: vi.fn(),
 }));
-jest.mock("../../lib/cron/dispatch-background", () => ({
-  dispatchBackgroundJob: jest.fn(),
+vi.mock("../../lib/cron/dispatch-background", () => ({
+  dispatchBackgroundJob: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/billing/reconcile-invoice-payments", () => ({
-  reconcileOrgInvoicePayments: jest.fn(),
+vi.mock("../../lib/payments/billing/reconcile-invoice-payments", () => ({
+  reconcileOrgInvoicePayments: vi.fn(),
 }));
 
 import { reconcileOrgInvoicePayments } from "../../lib/payments/billing/reconcile-invoice-payments";
@@ -52,7 +53,7 @@ async function hit(slug: string) {
 describe("cleanup registry status callbacks are authoritative", () => {
   beforeEach(() => {
     process.env.CRON_SECRET = SECRET;
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   const drainResult = (errors: string[]) => ({
@@ -64,9 +65,9 @@ describe("cleanup registry status callbacks are authoritative", () => {
   });
 
   it("drain-notification-outbox answers 500 when a row errored, not the inferred 207", async () => {
-    jest
-      .mocked(drainNotificationOutbox)
-      .mockResolvedValue(drainResult(["Novu 502"]) as never);
+    vi.mocked(drainNotificationOutbox, { deep: true }).mockResolvedValue(
+      drainResult(["Novu 502"]) as never,
+    );
     await expect(hit("drain-notification-outbox")).resolves.toEqual({
       status: 500,
       outcome: "failure",
@@ -74,9 +75,9 @@ describe("cleanup registry status callbacks are authoritative", () => {
   });
 
   it("drain-notification-outbox answers 200 on a clean drain", async () => {
-    jest
-      .mocked(drainNotificationOutbox)
-      .mockResolvedValue(drainResult([]) as never);
+    vi.mocked(drainNotificationOutbox, { deep: true }).mockResolvedValue(
+      drainResult([]) as never,
+    );
     await expect(hit("drain-notification-outbox")).resolves.toEqual({
       status: 200,
       outcome: "success",
@@ -84,9 +85,10 @@ describe("cleanup registry status callbacks are authoritative", () => {
   });
 
   it("transfer-recordings acknowledges dispatch without running a synchronous copy", async () => {
-    jest
-      .mocked(dispatchBackgroundJob)
-      .mockResolvedValue({ accepted: true, job: "transfer-recordings" });
+    vi.mocked(dispatchBackgroundJob, { deep: true }).mockResolvedValue({
+      accepted: true,
+      job: "transfer-recordings",
+    });
     await expect(hit("transfer-recordings")).resolves.toEqual({
       status: 202,
       outcome: "success",
@@ -94,7 +96,9 @@ describe("cleanup registry status callbacks are authoritative", () => {
     expect(dispatchBackgroundJob).toHaveBeenCalledWith("transfer-recordings");
   });
   it("does not acknowledge failed worker admission", async () => {
-    jest.mocked(dispatchBackgroundJob).mockRejectedValue(new Error("HTTP 503"));
+    vi.mocked(dispatchBackgroundJob, { deep: true }).mockRejectedValue(
+      new Error("HTTP 503"),
+    );
     await expect(hit("transfer-recordings")).resolves.toEqual({
       status: 500,
       outcome: "failure",
@@ -108,7 +112,7 @@ describe("cleanup registry status callbacks are authoritative", () => {
   ])(
     "separates parked invoice liability from worker failures ($expectedStatus)",
     async ({ success, unapplied, expectedStatus, outcome }) => {
-      jest.mocked(reconcileOrgInvoicePayments).mockResolvedValue({
+      vi.mocked(reconcileOrgInvoicePayments, { deep: true }).mockResolvedValue({
         success,
         scanned: 1,
         captured: unapplied,

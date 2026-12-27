@@ -1,4 +1,5 @@
 /** The uuidv7() sidecar, and the raw session-end insert that mints its row ids with it. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { recordSessionEnds } from "../../lib/auth/session-access-log";

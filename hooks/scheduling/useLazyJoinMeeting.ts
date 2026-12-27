@@ -26,7 +26,7 @@ import {
  *
  * Previously HomeTab had this pattern privately while AppointmentsTab,
  * TrialsTab, and the planner each statically imported the SDK, dragging
- * it into every consultant page. One hook, one bundle boundary.
+ * it into every expert page. One hook, one bundle boundary.
  *
  * Returns true when navigation to the meeting was initiated — callers
  * tracking per-row "joining" state can reset it on false.

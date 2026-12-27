@@ -10,7 +10,7 @@ const KEY_REQUIRED_COPY =
 
 /**
  * #1771 K-5 — "Return N sessions of credits" for a credit-funded class seat or
- * cancelled subscription: the credits rail restores whole or not at all, so
+ * cancelled mentorship: the credits rail restores whole or not at all, so
  * partial returns are ops'.
  */
 export const POST = withOpsAction(

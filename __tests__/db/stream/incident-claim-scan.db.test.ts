@@ -3,12 +3,17 @@
  * with 21 incidents in the review period and only the oldest holding an
  * unreported no-show claim, one run reports it, however many newer ones exist.
  */
+import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { settlePlatformIncidents } from "../../../scripts/appointments/settle-platform-incidents";
-import { seedConsultee, seedHost, seedOneToOne } from "../booking/harness";
+import { seedLearner, seedHost, seedOneToOne } from "../booking/harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 const DAY_MS = 24 * 3_600_000;
@@ -23,7 +28,7 @@ async function seedClaimedSession(daysAgo: number) {
   const booking = await seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt, endsAt },
     { status: "CANCELLED", isTentative: false, completionStatus: "CANCELLED" },
   );

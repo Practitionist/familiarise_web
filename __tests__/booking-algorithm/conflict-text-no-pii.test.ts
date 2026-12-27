@@ -4,6 +4,7 @@
  * detail rides `details` to logs only.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   refusalCopyFor,
   slotTakenRefusal,

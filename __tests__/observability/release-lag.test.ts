@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readReleaseLag,
   releaseLagVerdict,
@@ -53,7 +54,7 @@ describe("release lag thresholds", () => {
 
 describe("reading release lag", () => {
   const originalEnv = process.env;
-  const fetchMock = jest.fn();
+  const fetchMock = vi.fn();
   const commit = (sha: string, date: Date) => ({
     sha,
     commit: { committer: { date: date.toISOString() } },

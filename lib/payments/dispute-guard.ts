@@ -34,7 +34,7 @@ export async function bookingIsFrozen(
  * still land.
  *
  * #1554 — a booking is ONE Appointment, so the payment relation IS the booking
- * scope; there is no placeholder row for a subscription's money to hide on.
+ * scope; there is no placeholder row for a mentorship's money to hide on.
  * Defence in depth either way — `refundPayment` re-checks for a live dispute
  * inside its own Serializable reservation — but the guard is what produces the
  * readable 409 instead of a swallowed refund failure.

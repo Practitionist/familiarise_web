@@ -1,13 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockListRecordings = jest.fn();
-const mockDeleteRecording = jest.fn();
-let mockBreakerOpen = false;
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockListRecordings = vi.hoisted(() => vi.fn());
+const mockDeleteRecording = vi.hoisted(() => vi.fn());
+let mockBreakerOpen = vi.hoisted(() => false);
 
-jest.mock("../../lib/stream-client", () => {
-  const actual = jest.requireActual("../../lib/stream-client");
+vi.mock("../../lib/stream-client", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/stream-client")
+  >("../../lib/stream-client");
   return {
     isExpectedStreamError: actual.isExpectedStreamError,
     isStreamConfigured: () => true,
@@ -28,10 +31,10 @@ jest.mock("../../lib/stream-client", () => {
     },
   };
 });
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/stream/recording-handlers", () => ({}));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/stream/recording-handlers", () => ({}));
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 import { streamLogger } from "../../lib/stream-logger";
@@ -46,7 +49,7 @@ const streamError = (status: number, code?: number) =>
 
 describe("Stream recording listing", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockBreakerOpen = false;
   });
 

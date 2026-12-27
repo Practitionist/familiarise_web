@@ -105,7 +105,7 @@ export interface ResolveScopeContext {
   userId: string;
   /**
    * Opt-in for endpoints that are already self-scoped to the caller's
-   * own data (e.g. `/api/dashboard/consultee/<myId>/events` — the route
+   * own data (e.g. `/api/dashboard/learner/<myId>/events` — the route
    * authz already rejects requests for someone else's profile). For
    * those, `?orgScope=all` just means "personal + every org I belong
    * to" — no cross-tenant leak is possible, so the admin gate is
@@ -268,13 +268,13 @@ export function scopeToWhereOrgId(
 }
 
 /**
- * The same projection onto a catalog plan's HOST org. A consultant's
+ * The same projection onto a catalog plan's HOST org. An expert's
  * personal work is every booking on a plan no org hosts, whatever org the
  * buyer's booking is tagged to (a sponsor tag is a funding rail, not a host).
  */
 export const scopeToPlanHostWhere = scopeToWhereOrgId;
 
-/** A consultant's personal side of the plan-host split: plans no org hosts. */
+/** An expert's personal side of the plan-host split: plans no org hosts. */
 export const PERSONAL_PLAN_HOST = { organizationId: null } as const;
 
 /** The org side of the plan-host split: plans hosted by any org still readable. */

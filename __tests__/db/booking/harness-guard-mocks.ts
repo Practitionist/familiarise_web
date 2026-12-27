@@ -6,34 +6,48 @@
  */
 
 /** What the gateway answers the next refunds it is asked for, or the refusal code it throws; a processed refund once the queue is empty. */
-export const mockRefundAnswers: (
+import { vi } from "vitest";
+const mockRefundAnswers: (
   { status: "FAILED" | "PENDING"; refundId: string } | { refusal: string }
-)[] = [];
+)[] = vi.hoisted(() => []);
+export { mockRefundAnswers };
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("./harness-session").authAsSessionUser(),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).authAsSessionUser()),
   requireBackofficeSurface: async () => ({
     session: {
       user: {
-        id: jest.requireActual("./harness-edges").opsAdmin.id,
+        id: (
+          await vi.importActual<typeof import("./harness-edges")>(
+            "./harness-edges",
+          )
+        ).opsAdmin.id,
         role: "ADMIN",
       },
       session: { createdAt: new Date() },
     },
   }),
 }));
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyBudgetMock(),
 );
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", async () => ({
   __esModule: true,
-  ...jest.requireActual("./harness-edges").orderGatewayMock(),
+  ...(
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
   createRefund: async (params: { amount: number }) => {
     const answer = mockRefundAnswers.shift();
     if (answer && "refusal" in answer) {
-      const { RefundError } = jest.requireActual(
-        "../../../lib/payments/core/types",
-      );
+      const { RefundError } = await vi.importActual<
+        typeof import("../../../lib/payments/core/types")
+      >("../../../lib/payments/core/types");
       throw new RefundError("refused by the gateway", answer.refusal);
     }
     return {
@@ -45,35 +59,63 @@ jest.mock("../../../lib/payments/index", () => ({
     };
   },
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).renderedEmailMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
+vi.mock("../../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+    "../../../lib/stream-client",
+  )),
   isStreamConfigured: () => false,
 }));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+vi.mock("../../../lib/stream/event-channel-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/stream/event-channel-service")
+  >("../../../lib/stream/event-channel-service")),
+  removeUsersFromEventChannel: vi.fn(async function () {
+    return { failedUserIds: [] };
+  }),
 }));
-jest.mock("../../../lib/backoffice/top-up-hold", () =>
-  jest.requireActual("./harness-gates").releaseGateMock(),
+vi.mock("../../../lib/backoffice/top-up-hold", async () =>
+  (
+    await vi.importActual<typeof import("./harness-gates")>("./harness-gates")
+  ).releaseGateMock(),
 );
-jest.mock("../../../lib/payments/operations/top-up-attribution", () =>
-  jest.requireActual("./harness-gates").refundGateMock(),
+vi.mock("../../../lib/payments/operations/top-up-attribution", async () =>
+  (
+    await vi.importActual<typeof import("./harness-gates")>("./harness-gates")
+  ).refundGateMock(),
 );

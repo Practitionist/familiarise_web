@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * returned. A PENDING refund never ends a seat; a replay applies nothing of its own.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 type RefundRow = {
   id: string;
   paymentId: string;
@@ -19,7 +20,7 @@ type RefundRow = {
   /** The seat decision column; null until the refund settles with an intent. */
   endsSeat: boolean | null;
 };
-const mockState = {
+const mockState = vi.hoisted(() => ({
   refunds: [] as RefundRow[],
   chargedBackPaise: 0,
   /** The payment's one dispute, when a test sets more than a lost amount. */
@@ -32,11 +33,15 @@ const mockState = {
   atGateway: null as null | (() => void),
   /** The gateway's answer: its refund id and settlement status. */
   gatewayAnswer: { refundId: "", status: "PENDING" },
-};
-const live = () =>
-  mockState.refunds.filter((r) => ["SUCCEEDED", "PENDING"].includes(r.status));
+}));
+const live = vi.hoisted(
+  () => () =>
+    mockState.refunds.filter((r) =>
+      ["SUCCEEDED", "PENDING"].includes(r.status),
+    ),
+);
 /** The ₹500 card payment as the settle hook reads it. */
-const paymentRow = () => ({
+const paymentRow = vi.hoisted(() => () => ({
   id: "pay-1",
   userId: "buyer-1",
   amountPaise: 50_000,
@@ -56,44 +61,52 @@ const paymentRow = () => ({
       status: "LOST",
     },
   ],
-});
+}));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyRefundRequested: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/service", () => ({
+  notifyRefundRequested: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments", () => ({
-  createRefund: jest.fn(async () => {
+vi.mock("../../lib/payments", () => ({
+  createRefund: vi.fn(async () => {
     mockState.atGateway?.();
     return { amount: 0, currency: "INR", ...mockState.gatewayAnswer };
   }),
 }));
-const mockStampSeat = jest.fn(async (..._a: unknown[]) => 1);
-jest.mock("../../lib/booking/participants", () => ({
-  ...jest.requireActual("../../lib/booking/participants"),
+const mockStampSeat = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => 1));
+vi.mock("../../lib/booking/participants", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/participants")>(
+    "../../lib/booking/participants",
+  )),
   transitionParticipant: (...a: unknown[]) => mockStampSeat(...a),
 }));
-const mockIntentInTx = jest.fn(
-  async (_tx: unknown, _intent: { refundId: string; payerUserId: string }) =>
-    new Date("2026-11-22T10:00:00Z"),
+const mockIntentInTx = vi.hoisted(() =>
+  vi.fn(
+    async (_tx: unknown, _intent: { refundId: string; payerUserId: string }) =>
+      new Date("2026-11-22T10:00:00Z"),
+  ),
 );
-jest.mock("../../lib/stream/revocation-intents", () => ({
+vi.mock("../../lib/stream/revocation-intents", () => ({
   persistRefundRevocationInTx: (
     tx: unknown,
     intent: { refundId: string; payerUserId: string },
   ) => mockIntentInTx(tx, intent),
 }));
-const mockRevoke = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/stream/access-revocation", () => ({
+const mockRevoke = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/stream/access-revocation", () => ({
   revokeRefundedSeatAccess: (...a: unknown[]) => mockRevoke(...a),
 }));
-jest.mock("../../lib/email", () => ({
-  ...jest.requireActual("../../lib/email"),
-  prepareRefundProcessedEmail: jest.fn(async () => null),
+vi.mock("../../lib/email", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email")>(
+    "../../lib/email",
+  )),
+  prepareRefundProcessedEmail: vi.fn(async () => null),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     user: { findMany: async () => [] },
     payment: { findUnique: async () => paymentRow() },
@@ -167,7 +180,10 @@ jest.mock("../../lib/prisma", () => {
             (r) => r.refundId === data.refundId && !rows.includes(r),
           )
         ) {
-          const { Prisma } = jest.requireActual("@prisma/client");
+          const { Prisma } =
+            await vi.importActual<typeof import("@prisma/client")>(
+              "@prisma/client",
+            );
           throw new Prisma.PrismaClientKnownRequestError("unique", {
             code: "P2002",
             clientVersion: "test",
@@ -192,7 +208,7 @@ import {
 import prisma, { type Tx } from "../../lib/prisma";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockState.refunds = [];
   mockState.chargedBackPaise = 0;
   mockState.dispute = null;
@@ -219,7 +235,9 @@ const reserved = (
   mockState.refunds.push(row);
   return row;
 };
-const row = (id: string) => mockState.refunds.find((r) => r.id === id);
+const row = vi.hoisted(
+  () => (id: string) => mockState.refunds.find((r) => r.id === id),
+);
 
 /** A settle path (live, webhook, reconcile): the PENDING→SUCCEEDED CAS, then the hook in its transaction. */
 const settle = (id: string) =>
@@ -364,7 +382,7 @@ it("a refund no booking door asked for stores no intent and leaves the seat alon
 it("a stored decision is answered as is, and nothing is applied again", async () => {
   reserved("r-500", 50_000, {});
   await settle("r-500");
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 
   // The decision is read back from the column; a recompute would see the full refund and agree, so flip it to prove the read.
   const stored = row("r-500");

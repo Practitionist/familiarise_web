@@ -1,5 +1,5 @@
 /**
- * The subscription quota painted over the availability grid: how much of the
+ * The mentorship quota painted over the availability grid: how much of the
  * current cycle is held, which days already carry the per-day cap, and the
  * footer sentence. Pure and Prisma-free so the client parses and paints it
  * with the same rules the route used.
@@ -11,10 +11,10 @@ import { lastInstantBefore } from "@/lib/booking/entitlement";
 import type {
   CycleUnit,
   EntitlementOccurrence,
-  SubscriptionEntitlement,
+  MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { formatDayLabel } from "@/lib/time/display";
-import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
+import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 
 export interface GridQuota {
@@ -74,13 +74,13 @@ function holdsItsDay(o: EntitlementOccurrence): boolean {
 }
 
 export function computeGridQuota(input: {
-  entitlement: SubscriptionEntitlement;
+  entitlement: MentorshipEntitlement;
   occurrences: EntitlementOccurrence[];
   schedulingTimezone: string;
 }): GridQuota {
   const { entitlement, occurrences, schedulingTimezone } = input;
   const { cycle, rescheduling, remaining } = entitlement;
-  const perDayCap = MAX_SUBSCRIPTION_SESSIONS_PER_DAY;
+  const perDayCap = MAX_MENTORSHIP_SESSIONS_PER_DAY;
 
   const perDay = new Map<string, number>();
   for (const o of occurrences) {

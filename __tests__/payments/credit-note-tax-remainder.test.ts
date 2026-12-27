@@ -1,21 +1,22 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A sale returned in stages: each credit note's tax on a head is the tax due on
  * everything returned so far, less the tax already credited on that head. No
  * head ever goes past the invoice's, and the notes of a full return sum to it.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEventSafe: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEventSafe: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/payments/billing/credit-note-numbering", () => {
+vi.mock("../../lib/payments/billing/credit-note-numbering", () => {
   let next = 0;
   return {
-    generateConsumerCreditNoteNumber: jest.fn(async () => {
+    generateConsumerCreditNoteNumber: vi.fn(async () => {
       next += 1;
       return {
         creditNoteNumber: `FAM-CN-2026-${String(next).padStart(4, "0")}`,
@@ -427,7 +428,7 @@ function invoiceTx(invoice: {
   totalPaise: number;
 }) {
   const notes: NoteRow[] = [];
-  const aggregate = jest.fn(
+  const aggregate = vi.fn(
     async (args: {
       where: { consumerInvoiceId: string; isCommercial: boolean };
       _sum: Partial<Record<keyof NoteRow, true>>;
@@ -445,14 +446,14 @@ function invoiceTx(invoice: {
       return { _sum: sums };
     },
   );
-  const create = jest.fn(async ({ data }: { data: Omit<NoteRow, "id"> }) => {
+  const create = vi.fn(async ({ data }: { data: Omit<NoteRow, "id"> }) => {
     const row = { ...data, id: `ccn_${notes.length + 1}` };
     notes.push(row);
     return { id: row.id };
   });
   const tx = txDouble({
     consumerCreditNote: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { refundId?: string } }) =>
           notes.find((n) => n.refundId === where.refundId) ?? null,
       ),
@@ -460,14 +461,14 @@ function invoiceTx(invoice: {
       create,
     },
     consumerInvoice: {
-      findUnique: jest.fn().mockResolvedValue({ id: "ci_1", ...invoice }),
+      findUnique: vi.fn().mockResolvedValue({ id: "ci_1", ...invoice }),
     },
     systemEvent: {
       // The finding written earlier in this test, as the table would return it.
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({ where }: { where: { correlationId: string } }) =>
-          jest
-            .mocked(recordSystemEventSafe)
+          vi
+            .mocked(recordSystemEventSafe, { deep: true })
             .mock.calls.some(
               ([event]) => event.correlationId === where.correlationId,
             )
@@ -475,7 +476,7 @@ function invoiceTx(invoice: {
             : null,
       ),
     },
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   });
   return { tx, notes, aggregate, create };
 }
@@ -490,7 +491,7 @@ const figures = (n: NoteRow) => ({
 });
 
 beforeEach(() => {
-  jest.mocked(recordSystemEventSafe).mockClear();
+  vi.mocked(recordSystemEventSafe, { deep: true }).mockClear();
 });
 
 describe("minting the notes of a staged return", () => {
@@ -729,8 +730,8 @@ describe("minting the notes of a staged return", () => {
     ]);
     expect(create).not.toHaveBeenCalled();
     expect(
-      jest
-        .mocked(recordSystemEventSafe)
+      vi
+        .mocked(recordSystemEventSafe, { deep: true })
         .mock.calls.map(([event]) => event.correlationId ?? null),
     ).toEqual(["credit-note-head-over:ci_1", null, null]);
   });

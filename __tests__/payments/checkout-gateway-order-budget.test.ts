@@ -1,26 +1,31 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The checkout's gateway order gets one wait; the stale-customer second
 // attempt fits inside it, and running out reads as our own timeout.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
-const ordersCreate = jest.fn();
-jest.mock("razorpay", () =>
-  jest.fn().mockImplementation(() => ({
-    orders: { create: (...a: unknown[]) => ordersCreate(...a) },
-  })),
-);
+const ordersCreate = vi.hoisted(() => vi.fn());
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
+      orders: { create: (...a: unknown[]) => ordersCreate(...a) },
+    };
+  }),
+}));
 /** The stale customer pointer's cleanup write. */
-const userUpdateMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const userUpdateMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { user: { updateMany: () => userUpdateMany() } },
 }));
 
+// The order's circuit breaker loads this lazily; loading it here keeps that load off the faked clock.
+import "@/lib/redis";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
 import {
   GatewayCallTimeoutError,
@@ -39,11 +44,11 @@ const staleCustomer = Object.assign(new Error("stale"), {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   ordersCreate.mockReset();
   userUpdateMany.mockReset().mockResolvedValue({ count: 1 });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** Settles `promise` once the fake clock has moved `ms`; returns when it settled. */
 async function settledAfter(promise: Promise<unknown>, ms: number) {
@@ -59,7 +64,7 @@ async function settledAfter(promise: Promise<unknown>, ms: number) {
       { error }
     ),
   );
-  await jest.advanceTimersByTimeAsync(ms);
+  await vi.advanceTimersByTimeAsync(ms);
   const result = await outcome;
   return { ...result, after: (settledAt ?? Date.now()) - started };
 }

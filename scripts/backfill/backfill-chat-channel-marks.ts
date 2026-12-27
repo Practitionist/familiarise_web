@@ -4,7 +4,7 @@
  * creates their `ChatChannel` rows and reconciles them at its own bounded pace.
  *
  * Marks only: no `ChatChannel` row and no Stream call. One APPOINTMENT mark per
- * live appointment holding a DM-eligible consultation or subscription, or a
+ * live appointment holding a DM-eligible consultation or mentorship, or a
  * webinar or class that is scheduled or completed; one plan mark per plan with an
  * accepted collaborator. Re-running it only folds to the same rows again.
  *

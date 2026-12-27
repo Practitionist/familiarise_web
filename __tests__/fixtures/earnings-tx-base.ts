@@ -4,36 +4,37 @@
  * no stored owner, no legs, no overage, an active organisation with an invoice
  * and personal plans. A suite adds the models whose writes it captures.
  */
+import { vi } from "vitest";
 export function earningsTxBase() {
   return {
-    platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    platformFeeSchedule: { findFirst: vi.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: vi.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
-      findUnique: jest.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    supportCase: { findMany: jest.fn(async () => []) },
-    ledgerAccount: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    supportCase: { findMany: vi.fn(async () => []) },
+    ledgerAccount: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
     paymentLeg: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     // Only read when an OVERAGE_INVOICE_ACCRUAL leg funded the payment.
     overageEvent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     organization: {
-      findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
+      findUnique: vi.fn().mockResolvedValue({ status: "ACTIVE" }),
     },
-    organizationInvoice: { count: jest.fn().mockResolvedValue(1) },
-    orgMembership: { findFirst: jest.fn() },
+    organizationInvoice: { count: vi.fn().mockResolvedValue(1) },
+    orgMembership: { findFirst: vi.fn() },
     // Plan ownership is read in the transaction so an org-published plan settles to the org that sold it; these are personal plans.
     webinarPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
+      findUnique: vi.fn().mockResolvedValue({ organizationId: null }),
     },
     classPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
+      findUnique: vi.fn().mockResolvedValue({ organizationId: null }),
     },
   };
 }
@@ -43,7 +44,7 @@ export function prismaOnEarningsTx(mockTx: unknown): object {
   return {
     __esModule: true,
     default: {
-      $transaction: jest
+      $transaction: vi
         .fn()
         .mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
           return await fn(mockTx);

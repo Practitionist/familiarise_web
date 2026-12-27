@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a class meets at most twice on one day of its scheduling zone,
 // counted the same way for the series move, the make-up and the make-up picker.
 
+import { describe, expect, it, vi } from "vitest";
 import { assertClassDailyCap } from "@/lib/booking/class-daily-cap";
 import { fullClassDays } from "@/lib/booking/class-day-counts";
 
@@ -60,7 +61,7 @@ describe("fullClassDays", () => {
 });
 
 describe("assertClassDailyCap", () => {
-  const findMany = jest.fn();
+  const findMany = vi.fn();
   /** A transaction whose only read answers `rows`. */
   const txWith = (rows: ReturnType<typeof session>[]) => {
     findMany.mockResolvedValue(rows);

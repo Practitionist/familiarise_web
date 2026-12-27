@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The public invitation preview is rate limited per IP before any read. */
 
-const mockLimit = jest.fn();
-const mockFind = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockLimit = vi.hoisted(() => vi.fn());
+const mockFind = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { invitation: { findUnique: (...a: unknown[]) => mockFind(...a) } },
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: (...a: unknown[]) => mockLimit(...a),
   getClientIp: () => "203.0.113.7",
   invitePreviewLimiter: { name: "invite-preview" },
@@ -25,7 +26,7 @@ const preview = () =>
     new NextRequest(`http://localhost/api/invitations/preview?token=${TOKEN}`),
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("answers 429 and reads nothing once the IP is over its budget", async () => {
   mockLimit.mockResolvedValue(
@@ -45,12 +46,16 @@ it("previews a pending invitation within the budget", async () => {
   mockFind.mockResolvedValue({
     status: "PENDING",
     expiresAt: new Date(Date.now() + 60_000),
-    role: "LEARNER",
+    role: "MEMBER",
+    persona: "LEARNER",
     organization: { name: "Acme", brandingProfile: null },
   });
   const res = await preview();
   expect(res.status).toBe(200);
-  expect(await res.json()).toMatchObject({ orgName: "Acme" });
+  expect(await res.json()).toMatchObject({
+    orgName: "Acme",
+    invitedAs: "Learner",
+  });
   // The link's token is its own column; the invitation id is never the lookup key.
   expect(mockFind).toHaveBeenCalledWith(
     expect.objectContaining({ where: { token: TOKEN } }),

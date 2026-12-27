@@ -1,75 +1,88 @@
-/** @jest-environment node */
-const mockStageBell = jest.fn<Promise<null>, unknown[]>(async () => null);
-const mockReportSentryMessage = jest.fn<void, unknown[]>();
-const mockReportStandingFinding = jest.fn(
-  async (_args: unknown, report?: () => void) => {
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockStageBell = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<null>>(async () => null),
+);
+const mockReportSentryMessage = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => void>(),
+);
+const mockReportStandingFinding = vi.hoisted(() =>
+  vi.fn(async (_args: unknown, report?: () => void) => {
     report?.();
     return true;
-  },
+  }),
 );
-jest.mock("../../lib/support/conduct-removal-case", () => ({
-  hasConductRemovalLapse: jest.fn(async () => false),
-  sweepConductRemovalDeadlines: jest.fn(async () => ({ lapsed: 0 })),
+vi.mock("../../lib/support/conduct-removal-case", () => ({
+  hasConductRemovalLapse: vi.fn(async () => false),
+  sweepConductRemovalDeadlines: vi.fn(async function () {
+    return { lapsed: 0 };
+  }),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn(
     async (_job: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
   ),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (...args: unknown[]) => mockStageBell(...args),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email", () => ({
-  deliver: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/email", () => ({
+  deliver: vi.fn(async function () {
+    return { success: true };
+  }),
   DEFAULT_FROM_ADDRESS: "support@example.test",
   EMAIL_BUDGET_MS: { JOB: 1000 },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...args: unknown[]) => mockReportSentryMessage(...args),
 }));
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (args: unknown, report?: () => void) =>
     mockReportStandingFinding(args, report),
 }));
-jest.mock("../../lib/support/problem-cascade", () => ({
+vi.mock("../../lib/support/problem-cascade", () => ({
   HELD_OPEN_SCAN_FACTOR: 2,
-  cascadeResolvedProblems: jest.fn(async () => ({
-    cascaded: 0,
-    heldOpen: [],
-    bells: [],
-    emails: [],
-  })),
+  cascadeResolvedProblems: vi.fn(async function () {
+    return {
+      cascaded: 0,
+      heldOpen: [],
+      bells: [],
+      emails: [],
+    };
+  }),
 }));
-jest.mock("../../lib/support/evidence-retention", () => ({
-  purgeExpiredSupportEvidence: jest.fn(async () => ({
-    casesPurged: 0,
-    filesDeleted: 0,
-  })),
+vi.mock("../../lib/support/evidence-retention", () => ({
+  purgeExpiredSupportEvidence: vi.fn(async function () {
+    return {
+      casesPurged: 0,
+      filesDeleted: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findMany: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
       fields: { resolvedAt: "resolvedAt" },
     },
-    dispute: { findMany: jest.fn() },
-    user: { findMany: jest.fn() },
+    dispute: { findMany: vi.fn() },
+    user: { findMany: vi.fn() },
     notificationOutbox: {
-      findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => null),
-      findUnique: jest.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () => null),
     },
     emailOutbox: {
-      findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
     },
-    moderationReport: { findMany: jest.fn(async () => []) },
-    supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
-    $transaction: jest.fn(),
+    moderationReport: { findMany: vi.fn(async () => []) },
+    supportCaseEvidenceRequest: { findMany: vi.fn(async () => []) },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) =>
     fn(db),
@@ -83,23 +96,23 @@ jest.mock("../../lib/prisma", () => {
 });
 import { runSupportSlaSweep } from "../../lib/support/sla-sweep";
 interface MockPrismaClient {
-  supportCase: { findMany: jest.Mock };
-  dispute: { findMany: jest.Mock };
-  user: { findMany: jest.Mock };
-  emailOutbox: { findMany: jest.Mock; findFirst: jest.Mock };
+  supportCase: { findMany: Mock };
+  dispute: { findMany: Mock };
+  user: { findMany: Mock };
+  emailOutbox: { findMany: Mock; findFirst: Mock };
   notificationOutbox: {
-    findMany: jest.Mock;
-    findFirst: jest.Mock;
-    findUnique: jest.Mock;
+    findMany: Mock;
+    findFirst: Mock;
+    findUnique: Mock;
   };
-  $transaction: jest.Mock;
+  $transaction: Mock;
 }
-const mockPrisma = jest.requireMock<{ default: MockPrismaClient }>(
-  "../../lib/prisma",
+const mockPrisma = (
+  (await import("../../lib/prisma")) as unknown as { default: MockPrismaClient }
 ).default;
 const mockTx = mockPrisma;
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPrisma.notificationOutbox.findMany.mockResolvedValue([]);
 });
 describe("dispute deadline alerts", () => {
@@ -246,11 +259,11 @@ describe("alert emails with every bell off", () => {
   const now = new Date("2026-10-10T12:00:00.000Z");
   const sent: Array<{ to: string; emailType: string; entityRef?: string }> = [];
 
-  beforeEach(() => {
+  beforeEach(async () => {
     sent.length = 0;
-    const { deliver } = jest.requireMock<{ deliver: jest.Mock }>(
-      "../../lib/email",
-    );
+    const { deliver } = (await import("../../lib/email")) as unknown as {
+      deliver: Mock;
+    };
     deliver.mockImplementation(
       async (
         msg: { to: string },

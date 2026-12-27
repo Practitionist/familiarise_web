@@ -1,45 +1,52 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  *
  * A consultation checkout whose chosen time can never be bought as picked sends
  * the buyer back to the same plan's grid: a taken, too-soon or off-grid refusal
  * arriving through the real Razorpay button, and a time that has already gone
  * when the page loads. Lock contention and payment failures stay on the page.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { Suspense } from "react";
 
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   use: (promise: { __value: unknown }) => promise.__value,
 }));
-jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
-jest.mock("@/hooks/useMaintenanceGuard", () => ({
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
+vi.mock("@/hooks/useMaintenanceGuard", () => ({
   useMaintenanceGuard: () => ({ isBlocked: false, blockReason: null }),
 }));
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@/app/checkout/components/OrgPayerSelector", () => ({
+vi.mock("@/app/checkout/components/OrgPayerSelector", () => ({
   OrgPayerSelector: () => null,
 }));
-jest.mock(
-  "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow",
-  () => ({ isSlotStillOffered: async () => true }),
-);
+vi.mock("@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow", () => ({
+  isSlotStillOffered: async () => true,
+}));
 
 import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]/page";
+import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import { SLOT_JUST_TAKEN_MESSAGE } from "@/lib/errors/mapping/payment-error-toast-map";
 
@@ -82,7 +89,7 @@ function jsonResponse(status: number, body: unknown) {
 beforeEach(() => {
   mockPush.mockReset();
   mockToast.mockReset();
-  globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url === "/api/checkout") {
       return jsonResponse(checkoutAnswer.status, checkoutAnswer.body);
@@ -134,9 +141,11 @@ function renderCheckout(startsAt: string): void {
 async function pressPay(): Promise<void> {
   const pay = await screen.findByRole(
     "button",
-    { name: "Pay with Razorpay" },
+    { name: /^Pay ₹/ },
     { timeout: 4000 },
   );
+  // Flushes the billing-state pre-fill effect, which may still be pending when the button appears.
+  await act(async () => {});
   fireEvent.click(pay);
   await waitFor(() =>
     expect(globalThis.fetch).toHaveBeenCalledWith(
@@ -230,11 +239,13 @@ describe("a refusal the same time can survive stays on the page", () => {
     renderCheckout(future(48 * 60));
     await pressPay();
 
-    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    // The reason stays beside the button rather than passing by as a toast.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      getErrorToast(body.errorType, body.error).description,
+    );
+    expect(mockToast).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("button", { name: "Pay with Razorpay" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Pay ₹/ })).toBeEnabled();
   });
 });
 
@@ -253,9 +264,7 @@ describe("a time that is gone when the page loads", () => {
       screen.getByRole("link", { name: "Choose another time" }),
     ).toHaveAttribute("href", GRID);
     expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Pay with Razorpay" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pay/ })).toBeNull();
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockToast).not.toHaveBeenCalled();
   });

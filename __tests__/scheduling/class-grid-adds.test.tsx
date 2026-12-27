@@ -4,6 +4,7 @@
  * for what is missing, and a scheduled session is not a time to pick. A whole
  * class is planned again from all its sessions, as before.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 
@@ -24,20 +25,20 @@ const NOW = "2026-11-18T04:30:00.000Z";
 const FIRST = Date.UTC(2026, 10, 24, 4, 30);
 const SECOND = Date.UTC(2026, 10, 26, 4, 30);
 
-const mockToast = jest.fn();
-const mockToggleSlot = jest.fn();
-const mockAllocationOptions = jest.fn();
-let mockCalendarData: Record<string, unknown> = {};
+const mockToast = vi.hoisted(() => vi.fn());
+const mockToggleSlot = vi.hoisted(() => vi.fn());
+const mockAllocationOptions = vi.hoisted(() => vi.fn());
+let mockCalendarData: Record<string, unknown> = vi.hoisted(() => ({}));
 
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-jest.mock("@/hooks/scheduling/useCalendarData", () => ({
+vi.mock("@/hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => mockCalendarData,
 }));
 
-jest.mock("@/hooks/scheduling/useScheduling", () => ({
+vi.mock("@/hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: (slots: CalendarInterval[]) => slots[0] ?? null,
   useEventSlotAllocation: (options: {
     maxTotalCalls?: number;
@@ -63,7 +64,7 @@ import { UnifiedCalendar } from "@/components/scheduling/UnifiedCalendar";
 function calendarData(starts: number[]) {
   const booked = { bookingStatus: "fully-booked" } as const;
   return calendarAtRest({
-    consultantDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
+    expertDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
     serverCells: cellMap([
       serverCell(FIRST, booked),
       serverCell(FIRST + ATOM, booked),
@@ -98,7 +99,7 @@ function calendarData(starts: number[]) {
 function renderClassGrid() {
   return render(
     <UnifiedCalendar
-      consultantId="c1"
+      expertId="c1"
       eventType="class"
       eventId="class-1"
       sessionDurationInHours={1}
@@ -141,7 +142,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("a class with two of its four sessions scheduled", () => {

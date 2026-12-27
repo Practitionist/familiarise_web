@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,15 @@
  * is for an account with an expert profile; each tab links to its full list.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -18,19 +27,25 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { z } from "zod";
 
-const mockPush = jest.fn();
-const mockRefresh = jest.fn();
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+const mockLoadPage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/navigation/history", async (original) => ({
+  ...(await original<typeof import("../../lib/navigation/history")>()),
+  loadPage: (target: string) => mockLoadPage(target),
+}));
+const mockRefresh = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
   usePathname: () => "/dashboard/admin/users/u-1",
   useSearchParams: () => mockSearch,
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({
     StaffSupportComposeDialog: ({
@@ -48,7 +63,9 @@ jest.mock(
 import { User360Client } from "../../app/dashboard/(backoffice)/[tree]/users/[userId]/User360Client";
 import { BackofficeCapabilityProvider } from "../../components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { resolveBackofficeCapability } from "../../lib/backoffice/capability";
+import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
 import type { User360 } from "../../lib/backoffice/user-360";
+import { viewDashboardShape } from "../../lib/dashboard/dashboard-view";
 import { refuseNextWriteAsStale } from "../fixtures/stale-sign-in";
 
 // jsdom has no media queries or ResizeObserver; the dialogs and radios read them.
@@ -191,6 +208,7 @@ const SECTIONS: Record<string, unknown> = {
     ],
     pan: null,
     panFailed: false,
+    payoutsFrozen: false,
     strikes: {
       windowDays: 90,
       count: 3,
@@ -236,17 +254,18 @@ const originalFetch = global.fetch;
 let requests: { url: string; init?: RequestInit }[] = [];
 function serve() {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      const section = /\/sections\/(\w+)$/.exec(url)?.[1];
-      return {
-        ok: true,
-        json: async () => (section ? SECTIONS[section] : {}),
-      };
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    const section = /\/sections\/(\w+)$/.exec(url)?.[1];
+    return {
+      ok: true,
+      json: async () => {
+        if (section) return SECTIONS[section];
+        return url.endsWith("/debt") ? { owedPaise: 72_000 } : {};
+      },
+    };
+  }) as unknown as typeof fetch;
 }
 const sectionRequests = () =>
   requests.map((r) => r.url).filter((url) => url.includes("/sections/"));
@@ -282,14 +301,22 @@ const openMenu = () =>
   });
 const menuItems = () =>
   screen.getAllByRole("menuitem").map((item) => item.textContent);
-const table = () => within(screen.getByRole("table"));
-/** The table once its first rows are in; a list still loading has none. */
-const ready = async () => within(await screen.findByRole("table"));
+/** The panel under a heading, once its rows are in. */
+const panel = async (title: string) => {
+  const heading = await screen.findByRole("heading", { name: title });
+  const section = heading.closest("section") as HTMLElement;
+  await waitFor(() =>
+    expect(within(section).queryByText("Loading…")).not.toBeInTheDocument(),
+  );
+  return within(section);
+};
 const hrefOf = (name: string | RegExp) =>
   screen.getByRole("link", { name }).getAttribute("href");
+const sections = () =>
+  within(screen.getByRole("navigation", { name: "Sections" }));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serve();
 });
 afterEach(() => {
@@ -298,7 +325,7 @@ afterEach(() => {
 
 describe("the header", () => {
   it("names the person, their roles, status and join date, with the email, phone and id each copyable", () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderPage(expert());
 
@@ -330,19 +357,20 @@ describe("the header", () => {
     ).toBeInTheDocument();
   });
 
-  it("has Open case as its first button, and it opens the composer with the person filled in", () => {
+  it("has Write to them as its one worded button, and it opens the composer with the person filled in", () => {
     renderPage(expert());
     const buttons = header()
       .getAllByRole("button")
       .filter(
         (button) => !button.getAttribute("aria-label")?.startsWith("Copy"),
       );
-    expect(buttons[0]).toHaveTextContent("Open case");
+    const write = header().getByRole("button", { name: "Write to Priya" });
+    expect(buttons).toContain(write);
     expect(buttons.map((b) => b.textContent)).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/impersonate|dashboard/i)]),
     );
 
-    fireEvent.click(buttons[0]);
+    fireEvent.click(write);
     expect(
       screen.getByRole("dialog", { name: "Compose a case" }),
     ).toHaveTextContent(`u-1 ${EMAIL}`);
@@ -352,16 +380,16 @@ describe("the header", () => {
 describe("the overflow menu", () => {
   it("holds one dashboard link per dashboard the person has, then Trace and the error lookup", () => {
     renderPage(expert());
-    expect(screen.queryByText(/View expert dashboard/)).toBeNull();
+    expect(screen.queryByText(/See their expert dashboard/)).toBeNull();
     openMenu();
     expect(menuItems()).toEqual([
-      "View expert dashboard",
-      "View learner dashboard",
-      "Open in Trace",
-      "Errors for this user",
+      "See their expert dashboard",
+      "See their learner dashboard",
+      "Follow the money and events",
+      "Errors they hit",
     ]);
     expect(
-      screen.getByRole("menuitem", { name: "Open in Trace" }),
+      screen.getByRole("menuitem", { name: "Follow the money and events" }),
     ).toHaveAttribute("href", "/dashboard/admin/trace?kind=user&id=u-1");
   });
 
@@ -369,26 +397,26 @@ describe("the overflow menu", () => {
     renderPage(person());
     openMenu();
     expect(menuItems()).toEqual([
-      "View learner dashboard",
-      "Open in Trace",
-      "Errors for this user",
+      "See their learner dashboard",
+      "Follow the money and events",
+      "Errors they hit",
     ]);
   });
 
   it("opens the dashboard through the audited action, with the reason", async () => {
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         requests.push({ url: String(input), init });
         return {
           ok: true,
-          json: async () => ({ href: "/dashboard/consultant/ep-1/home" }),
+          json: async () => ({ href: "/dashboard/expert/ep-1/home" }),
         };
       },
     ) as unknown as typeof fetch;
     renderPage(expert());
     openMenu();
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "View expert dashboard" }),
+      screen.getByRole("menuitem", { name: "See their expert dashboard" }),
     );
     const dialog = await screen.findByRole("dialog", {
       name: "Open Priya Anderson's dashboard?",
@@ -401,23 +429,68 @@ describe("the overflow menu", () => {
       within(dialog).getByRole("button", { name: "Open dashboard" }),
     );
     await waitFor(() =>
-      expect(mockPush).toHaveBeenCalledWith("/dashboard/consultant/ep-1/home"),
+      expect(mockLoadPage).toHaveBeenCalledWith("/dashboard/expert/ep-1/home"),
     );
     const sent = requests.find((r) => r.url.endsWith("/view-dashboard"));
     expect(sent?.url).toBe("/api/admin/users/u-1/view-dashboard");
     expect(JSON.parse(String(sent?.init?.body))).toEqual({
-      facet: "consultant",
+      facet: "expert",
       reason: "Checking a reported booking",
     });
+  });
+
+  it("opens the reason box for an operator sent here, and carries the page they asked for", async () => {
+    const asked = "/dashboard/learner/lp-1/payments";
+    global.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push({ url: String(input), init });
+        return { ok: true, json: async () => ({ href: asked }) };
+      },
+    ) as unknown as typeof fetch;
+    renderPage(
+      expert(),
+      "STAFF",
+      `viewDashboard=learner&returnTo=${encodeURIComponent(asked)}`,
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Open Priya Anderson's dashboard?",
+    });
+    fireEvent.change(within(dialog).getByLabelText("Why are you opening it?"), {
+      target: { value: "Checking a reported charge" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open dashboard" }),
+    );
+    await waitFor(() => expect(mockLoadPage).toHaveBeenCalledWith(asked));
+
+    const sent = requests.find((r) => r.url.endsWith("/view-dashboard"));
+    const body: unknown = JSON.parse(String(sent?.init?.body));
+    expect(body).toEqual({
+      facet: "learner",
+      reason: "Checking a reported charge",
+      returnTo: asked,
+    });
+    // The door parses exactly what the box sends.
+    expect(
+      z
+        .strictObject({ ...viewDashboardShape, reason: opsReasonSchema })
+        .parse(body),
+    ).toEqual(body);
+  });
+
+  it("opens no reason box for a side the person does not have", () => {
+    renderPage(person(), "STAFF", "viewDashboard=expert");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("gives staff the dashboards and Trace, and no error lookup", () => {
     renderPage(expert(), "STAFF");
     openMenu();
     expect(menuItems()).toEqual([
-      "View expert dashboard",
-      "View learner dashboard",
-      "Open in Trace",
+      "See their expert dashboard",
+      "See their learner dashboard",
+      "Follow the money and events",
     ]);
   });
 });
@@ -425,34 +498,27 @@ describe("the overflow menu", () => {
 describe("errors for this user", () => {
   it("is read only when an admin opens it", async () => {
     renderPage(person());
-    expect(sectionRequests()).toEqual([]);
+    const errorReads = () =>
+      sectionRequests().filter((url) => url.endsWith("/errors"));
+    expect(errorReads()).toEqual([]);
     openMenu();
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Errors for this user" }),
-    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Errors they hit" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "Errors for this user",
+      name: "Errors they hit",
     });
     expect(
       await within(dialog).findAllByText("WEB-5Y · TypeError in checkout"),
     ).not.toHaveLength(0);
-    expect(sectionRequests()).toEqual(["/api/admin/users/u-1/sections/errors"]);
+    expect(errorReads()).toEqual(["/api/admin/users/u-1/sections/errors"]);
   });
 
   it("is nowhere on the page for staff, on any tab", async () => {
-    for (const tab of [
-      "",
-      "tab=bookings",
-      "tab=payments",
-      "tab=cases",
-      "tab=reports",
-      "tab=expert",
-    ]) {
+    for (const tab of ["", "tab=all", "tab=signins"]) {
       const view = renderPage(expert(), "STAFF", tab);
       await waitFor(() =>
         expect(screen.queryByText("Loading…")).not.toBeInTheDocument(),
       );
-      expect(screen.queryByText(/error/i)).toBeNull();
+      expect(screen.queryByText(/errors? /i)).toBeNull();
       view.unmount();
     }
     expect(sectionRequests().join(" ")).not.toContain("errors");
@@ -461,76 +527,37 @@ describe("errors for this user", () => {
 
 describe("tabs", () => {
   const tabNames = () =>
-    screen.getAllByRole("tab").map((tab) => tab.textContent);
+    sections()
+      .getAllByRole("link")
+      .map((tab) => tab.textContent);
 
-  it("shows the Expert tab only for an account with an expert profile", () => {
+  it("shows the expert tab only for an account with an expert profile", () => {
     const first = renderPage(expert());
-    expect(tabNames()).toEqual([
-      "Overview",
-      "Bookings",
-      "Payments",
-      "Cases",
-      "Reports",
-      "Expert",
-    ]);
+    expect(tabNames()).toEqual(["As an expert", "Everything", "Sign-ins"]);
     first.unmount();
 
-    // Without the profile there is no Expert tab.
     renderPage(person());
-    expect(tabNames()).toEqual([
-      "Overview",
-      "Bookings",
-      "Payments",
-      "Cases",
-      "Reports",
-    ]);
+    expect(tabNames()).toEqual(["Everything", "Sign-ins"]);
   });
 
-  it("opens the tab the URL names, and the Overview for one the person does not have", async () => {
-    const first = renderPage(person(), "ADMIN", "tab=cases");
-    expect(screen.getByRole("tab", { name: "Cases" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await (await ready()).findByText("FAM-2026-000123 · Refund not received");
-    first.unmount();
-
+  it("opens the tab the URL names, and the first one for one the person does not have", async () => {
     renderPage(person(), "ADMIN", "tab=expert");
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      sections().getByRole("link", { name: "Everything" }),
+    ).toHaveAttribute("aria-current", "page");
+    await panel("Cases");
     expect(sectionRequests().join(" ")).not.toContain("expert");
   });
 
-  it("writes the picked tab to the URL, and takes it out again for the Overview", () => {
-    const replace = jest.spyOn(window.history, "replaceState");
-    const first = renderPage(expert());
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Payments" }), {
-      button: 0,
-    });
-    expect(replace).toHaveBeenLastCalledWith(
-      null,
-      "",
-      "/dashboard/admin/users/u-1?tab=payments",
+  it("gives each tab its own address, the first one the bare page", () => {
+    renderPage(expert(), "ADMIN", "tab=all");
+    expect(
+      sections().getByRole("link", { name: "As an expert" }),
+    ).toHaveAttribute("href", "/dashboard/admin/users/u-1");
+    expect(sections().getByRole("link", { name: "Sign-ins" })).toHaveAttribute(
+      "href",
+      "/dashboard/admin/users/u-1?tab=signins",
     );
-    first.unmount();
-
-    renderPage(expert(), "ADMIN", "tab=payments");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Overview" }), {
-      button: 0,
-    });
-    expect(replace).toHaveBeenLastCalledWith(
-      null,
-      "",
-      "/dashboard/admin/users/u-1",
-    );
-    replace.mockRestore();
-  });
-
-  it("the Overview arrives with the page: it reads no section", () => {
-    renderPage(expert());
-    expect(sectionRequests()).toEqual([]);
   });
 });
 
@@ -547,75 +574,53 @@ describe("the Overview", () => {
   });
 });
 
-describe("See all", () => {
+describe("the lists on Everything", () => {
   it.each([
     [
-      "bookings",
-      "See all in Appointments",
+      "All bookings",
       "/dashboard/admin/appointments?tab=all&q=priya%40example.test",
     ],
-    [
-      "payments",
-      "See all in Payments",
-      "/dashboard/admin/money/payments?q=priya%40example.test",
-    ],
-    [
-      "cases",
-      "See all in Support",
-      "/dashboard/admin/support?view=all&q=priya%40example.test",
-    ],
-    [
-      "reports",
-      "See all in Moderation",
-      "/dashboard/admin/moderation?q=Priya+Anderson",
-    ],
-  ])("the %s tab links to its full list", async (tab, label, href) => {
-    renderPage(person(), "ADMIN", `tab=${tab}`);
-    await waitFor(() =>
-      expect(sectionRequests()).toEqual([
-        `/api/admin/users/u-1/sections/${tab}`,
-      ]),
+    ["All payments", "/dashboard/admin/money/payments?q=priya%40example.test"],
+    ["All cases", "/dashboard/admin/support?view=all&q=priya%40example.test"],
+    ["All reports", "/dashboard/admin/moderation?q=Priya+Anderson"],
+  ])("%s opens the full list", async (label, href) => {
+    renderPage(person());
+    expect(await screen.findByRole("link", { name: label })).toHaveAttribute(
+      "href",
+      href,
     );
-    expect(hrefOf(label)).toBe(href);
   });
-});
 
-describe("the Bookings tab", () => {
-  it("shows the title, the session time in India, the status and the amount, and links to the booking and its trace", async () => {
-    renderPage(person(), "ADMIN", "tab=bookings");
+  it("shows a booking's title, session time in India, status and amount, linking to it", async () => {
+    renderPage(person());
     const title = await (
-      await ready()
+      await panel("Bookings")
     ).findByRole("link", { name: /Career sprint/ });
     expect(title).toHaveAttribute(
       "href",
       "/dashboard/admin/appointments/appt-1",
     );
-    expect(title).toHaveTextContent("Mentorship, as learner");
-    const row = within(title.closest("tr") as HTMLElement);
+    const row = within(title.closest("li") as HTMLElement);
     expect(row.getByText(/24 Dec 2026/)).toHaveTextContent("5:00");
     expect(row.getByText("Confirmed")).toBeInTheDocument();
-    expect(row.getByText("₹1,500.00")).toBeInTheDocument();
-    expect(row.getByRole("link", { name: "Open in Trace" })).toHaveAttribute(
-      "href",
-      "/dashboard/admin/trace?kind=appointment&id=appt-1",
+    expect(row.getByText(/Mentorship, as learner/)).toHaveTextContent(
+      "₹1,500.00",
     );
-    expect(
-      table()
-        .getAllByRole("columnheader")
-        .map((th) => th.textContent)
-        .filter(Boolean),
-    ).toEqual(["Booking", "First session", "Status", "Amount"]);
   });
 });
 
-describe("the Reports tab", () => {
-  it("suspends through the shared dialog with the length the admin picks", async () => {
-    renderPage(person(), "ADMIN", "tab=reports");
-    const row = within(
-      (await (await ready()).findByText("Message · Harassment")).closest(
-        "tr",
-      ) as HTMLElement,
+describe("the reports against them", () => {
+  const reportRow = async () =>
+    within(
+      (
+        await (
+          await panel("Reports about them")
+        ).findByText("Message · Harassment")
+      ).closest("li") as HTMLElement,
     );
+  it("suspends through the shared dialog with the length the admin picks", async () => {
+    renderPage(person());
+    const row = await reportRow();
     expect(screen.queryByText(/7 days/)).toBeNull();
     fireEvent.click(row.getByRole("button", { name: "Suspend or ban" }));
 
@@ -647,12 +652,8 @@ describe("the Reports tab", () => {
   });
 
   it("a suspension with an old sign-in asks to sign in once, then sends the same typed suspension again", async () => {
-    renderPage(person(), "ADMIN", "tab=reports");
-    const row = within(
-      (await (await ready()).findByText("Message · Harassment")).closest(
-        "tr",
-      ) as HTMLElement,
-    );
+    renderPage(person());
+    const row = await reportRow();
     const { signIn, writes } = refuseNextWriteAsStale();
     fireEvent.click(row.getByRole("button", { name: "Suspend or ban" }));
     const dialog = within(await screen.findByRole("dialog"));
@@ -676,9 +677,9 @@ describe("the Reports tab", () => {
   });
 
   it("gives staff the rows, linked to the report, with no account action", async () => {
-    renderPage(person(), "STAFF", "tab=reports");
+    renderPage(person(), "STAFF");
     const link = await (
-      await ready()
+      await panel("Reports about them")
     ).findByRole("link", {
       name: "Message · Harassment",
     });
@@ -690,9 +691,9 @@ describe("the Reports tab", () => {
   });
 });
 
-describe("the Expert tab", () => {
+describe("the expert tab", () => {
   it("shows earnings, payouts, verification, strikes and collaborations, each linked", async () => {
-    renderPage(expert(), "ADMIN", "tab=expert");
+    renderPage(expert());
     expect(await screen.findByText("₹1,234.00")).toBeInTheDocument();
     expect(sectionRequests()).toEqual(["/api/admin/users/u-1/sections/expert"]);
 
@@ -718,12 +719,14 @@ describe("the Expert tab", () => {
     expect(
       screen.getByText(/Cancelled a confirmed booking · Systems/),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("Co-host").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Co-host · 25% share/)).toBeInTheDocument();
     expect(screen.getAllByText("On the team").length).toBeGreaterThan(0);
+    expect(await screen.findByText("They owe us")).toBeInTheDocument();
+    expect(screen.getByText("₹720.00")).toBeInTheDocument();
   });
 
   it("keeps the earnings link from staff, who cannot open that tab of Payouts", async () => {
-    renderPage(expert(), "STAFF", "tab=expert");
+    renderPage(expert(), "STAFF");
     await screen.findByText("₹1,234.00");
     expect(screen.queryByRole("link", { name: "Open earnings" })).toBeNull();
     expect(

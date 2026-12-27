@@ -1,16 +1,17 @@
 /**
- * Release by occurrence: a subscription is one appointment carrying many
+ * Release by occurrence: a mentorship is one appointment carrying many
  * sessions, so each live occurrence is one releasable session. And picking
  * times works on a phone: the day list replaces the grid, and the release
  * step plus "Any time works" stay reachable.
  */
+import { describe, expect, it, vi } from "vitest";
 import { isTooSoonFor, leadMsFor } from "@/lib/booking/lead-time";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import type { OccurrenceLike } from "@/lib/appointments/view-model";
 
-jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
+vi.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   SafeUnifiedCalendar: (props: { contextChips?: { value: string }[] }) => (
     <div
       data-testid="week-grid"
@@ -18,7 +19,7 @@ jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
     />
   ),
 }));
-jest.mock("@/components/scheduling/MobileDayListPicker", () => ({
+vi.mock("@/components/scheduling/MobileDayListPicker", () => ({
   MobileDayListPicker: (props: { timesNeeded: number; zone: string }) => (
     <div
       data-testid="day-list"
@@ -27,15 +28,15 @@ jest.mock("@/components/scheduling/MobileDayListPicker", () => ({
     />
   ),
 }));
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
 
 import { groupReleasableSessions } from "@/components/scheduling/SessionReleasePicker";
 import { TimePicker } from "@/components/scheduling/TimePicker";
 import {
-  rescheduleConsulteePolicy,
-  rescheduleConsultantPolicy,
+  rescheduleLearnerPolicy,
+  rescheduleExpertPolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
 
@@ -71,8 +72,8 @@ function setViewport(wide: boolean) {
 }
 
 const subject: TimePickerSubject = {
-  expertProfileId: "consultant-1",
-  eventType: "subscription",
+  expertProfileId: "expert-1",
+  eventType: "mentorship",
   eventId: "subscription-1",
   sessionDurationInHours: 1,
   slots: [occurrence(0), occurrence(1), occurrence(2)],
@@ -94,13 +95,13 @@ describe("groupReleasableSessions", () => {
   });
 });
 
-describe("TimePicker for a subscription reschedule", () => {
+describe("TimePicker for a mentorship reschedule", () => {
   it("offers the release step and asks for one time per session", async () => {
     setViewport(true);
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy(
-          { onSubmit: jest.fn() },
+        policy={rescheduleLearnerPolicy(
+          { onSubmit: vi.fn() },
           { settled: true },
         )}
         subject={subject}
@@ -122,10 +123,10 @@ describe("TimePicker for a subscription reschedule", () => {
 
   it("on a phone shows the day list, and Any time works stays reachable", async () => {
     setViewport(false);
-    const onSubmit = jest.fn();
+    const onSubmit = vi.fn();
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy({ onSubmit }, { settled: true })}
+        policy={rescheduleLearnerPolicy({ onSubmit }, { settled: true })}
         subject={subject}
         viewerZone="Asia/Kolkata"
       />,
@@ -149,8 +150,8 @@ describe("TimePicker for a subscription reschedule", () => {
     setViewport(false);
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy(
-          { onSubmit: jest.fn() },
+        policy={rescheduleLearnerPolicy(
+          { onSubmit: vi.fn() },
           { settled: true },
         )}
         subject={{
@@ -183,14 +184,14 @@ describe("TimePicker for a subscription reschedule", () => {
 
 describe("the reschedule grid offers only what the route accepts", () => {
   it.each([
-    ["learner", rescheduleConsulteePolicy, true],
-    ["learner", rescheduleConsulteePolicy, false],
-    ["expert", rescheduleConsultantPolicy, true],
-    ["expert", rescheduleConsultantPolicy, false],
+    ["learner", rescheduleLearnerPolicy, true],
+    ["learner", rescheduleLearnerPolicy, false],
+    ["expert", rescheduleExpertPolicy, true],
+    ["expert", rescheduleExpertPolicy, false],
   ] as const)(
     "%s, settled %s: the grid's lead is the route's",
     (_side, policyFor, settled) => {
-      const policy = policyFor({ onSubmit: jest.fn() }, { settled });
+      const policy = policyFor({ onSubmit: vi.fn() }, { settled });
       const gridLead = leadMsFor(policy.lead.purpose, {
         settled: policy.lead.unpaid !== true,
       });
@@ -202,12 +203,12 @@ describe("the reschedule grid offers only what the route accepts", () => {
 
 describe("the reschedule pages agree with the server inside 24 hours", () => {
   it.each([
-    ["learner", rescheduleConsulteePolicy],
-    ["expert", rescheduleConsultantPolicy],
+    ["learner", rescheduleLearnerPolicy],
+    ["expert", rescheduleExpertPolicy],
   ])(
     "the %s may pick a session and a new time under 24 hours away",
     (_side, policyFor) => {
-      const policy = policyFor({ onSubmit: jest.fn() }, { settled: true });
+      const policy = policyFor({ onSubmit: vi.fn() }, { settled: true });
       const now = Date.now();
       expect(policy.minLeadHours).toBe(0);
       expect(
@@ -223,7 +224,7 @@ describe("the reschedule pages agree with the server inside 24 hours", () => {
 
   it("the expert always names times", () => {
     expect(
-      rescheduleConsultantPolicy({ onSubmit: jest.fn() }, { settled: true })
+      rescheduleExpertPolicy({ onSubmit: vi.fn() }, { settled: true })
         .allowReleaseWithoutTime,
     ).toBe(false);
   });

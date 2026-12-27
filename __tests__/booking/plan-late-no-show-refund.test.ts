@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,14 +8,15 @@
  * session has paid, and never more than the payment still holds. A refund by
  * name still in flight has paid nothing yet.
  */
-jest.mock("@/lib/payments/operations/refund-owed", () => ({
-  stampOwedOrHeld: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/payments/operations/refund-owed", () => ({
+  stampOwedOrHeld: vi.fn(),
 }));
-jest.mock("@/lib/payments/operations/credit-plan-return", () => ({
-  creditStillUsedPaise: jest.fn(),
+vi.mock("@/lib/payments/operations/credit-plan-return", () => ({
+  creditStillUsedPaise: vi.fn(),
 }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(),
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemEvent: vi.fn(),
 }));
 
 import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";

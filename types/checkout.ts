@@ -1,6 +1,6 @@
 /**
  * Discount applied to a checkout session.
- * Shared across all 4 checkout pages (consultation, subscription, webinar, class).
+ * Shared across all 4 checkout pages (consultation, mentorship, webinar, class).
  */
 export interface AppliedDiscount {
   code: string;

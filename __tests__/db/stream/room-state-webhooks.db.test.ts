@@ -4,6 +4,7 @@
  * replaces a timeout on the same call, and a join after a non-deliberate end
  * reopens the room Stream resumed. No webhook writes attendance.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "../../../lib/prisma";
 import {
@@ -14,15 +15,20 @@ import {
 } from "../../../lib/stream/session-handlers";
 import {
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
 import { fakeStream } from "./harness-stream";
 
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () => jest.requireActual("./harness-stream").fakeStreamClient,
+  async () =>
+    (
+      await vi.importActual<typeof import("./harness-stream")>(
+        "./harness-stream",
+      )
+    ).fakeStreamClient,
 );
 
 beforeEach(() => fakeStream.reset());
@@ -32,7 +38,7 @@ const MIN = 60_000;
 async function seedRoom() {
   const startsAt = futureAt(2, 10);
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     host,

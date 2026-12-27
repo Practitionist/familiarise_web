@@ -1,6 +1,7 @@
 /**
  * Paid sessions without a time, counted against the open hours all plans share.
  */
+import { describe, expect, it, vi } from "vitest";
 import type { TimeSpan } from "@/lib/booking/feasibility";
 import {
   countOwedThatFit,
@@ -125,7 +126,7 @@ describe("readOwedWeeks", () => {
     readOwedWeeks(
       {
         mentorship: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               schedulingPeriodStartsAt: now,
               schedulingTimezone: IST,

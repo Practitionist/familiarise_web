@@ -5,12 +5,12 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { Prisma } from "@prisma/client";
 
 /**
- * Unified return type for subscription checkout
+ * Unified return type for mentorship checkout
  * FIX Issue #2: Creates placeholder appointment for payment linkage
  * This ensures webhook uses NEW FLOW (confirm) not LEGACY FLOW (create duplicate)
- * Consultant allocates specific slots later via Requests tab
+ * Expert allocates specific slots later via Requests tab
  */
-export type SubscriptionCheckoutResult = {
+export type MentorshipCheckoutResult = {
   // Extended-client reads return pricePaise/trialPricePaise as number;
   // GetPayload says bigint.
   plan: Omit<
@@ -47,7 +47,7 @@ export type SubscriptionCheckoutResult = {
  * #1462 — an optional field with no value is omitted rather than emitted as an
  * empty string, because the webhook schemas type those fields as `.optional()`,
  * which admits an absent key but rejects `""`; sending the empty key made every
- * scheduling-period subscription fail validation at capture, and it also spent
+ * scheduling-period mentorship fail validation at capture, and it also spent
  * key budget the 15-key ceiling above has no room for.
  */
 export const GATEWAY_NOTE_MAX_CHARS = 256;
@@ -76,7 +76,7 @@ export function buildPaymentMetadata(
     appointmentType: data.appointmentType,
     userId: userId,
     planId: data.planId,
-    // #1462 — every key below is conditional. A scheduling-period subscription
+    // every key below is conditional. A scheduling-period mentorship
     // carries no direct slots, so `startsAt`/`endsAt` used to reach the gateway
     // as `""` and then failed `z.string().datetime().optional()` on the way
     // back in, stranding a captured sale as REQUIRES_MANUAL_RECOVERY.

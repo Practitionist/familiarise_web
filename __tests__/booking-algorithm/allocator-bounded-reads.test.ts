@@ -1,26 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The allocator's event read selects only live availability: ended custom rows never load, yet still count as configured.
 
+import { expect, it, vi } from "vitest";
 import { fetchEventData } from "@/lib/booking/allocation/event-data";
 import { findAvailableSlots } from "@/lib/booking/allocation/search/find-available-slots";
 import { SlotShortageError } from "@/utils/scheduling-engine/errors";
 import type { PrismaLike } from "@/lib/prisma";
 
 it("reads only custom rows still ending in the future, and selects rather than includes", async () => {
-  const findUnique = jest.fn().mockResolvedValue({
+  const findUnique = vi.fn().mockResolvedValue({
     consultationPlan: {
       durationInHours: 1,
       expertProfile: {
-        user: { id: "consultant-1", timezone: null },
+        user: { id: "expert-1", timezone: null },
         scheduleType: "CUSTOM",
         availabilityWindowsWeekly: [],
         availabilityWindowsCustom: [],
       },
     },
-    requestedBy: { user: { id: "consultee-1" } },
+    requestedBy: { user: { id: "learner-1" } },
     appointment: null,
   });
   const db = { consultation: { findUnique } } as unknown as PrismaLike;
@@ -40,20 +41,20 @@ it("reads only custom rows still ending in the future, and selects rather than i
   expect(profile.user).toEqual({ select: { id: true, timezone: true } });
 });
 
-it("a consultant whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
-  const consultant = {
-    userId: "consultant-1",
+it("an expert whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
+  const expert = {
+    userId: "expert-1",
     scheduleType: "CUSTOM" as const,
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],
     hasCustomRows: true,
   };
   const db = {
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
   } as unknown as PrismaLike;
 
   await expect(
-    findAvailableSlots(db, consultant, 2, 2, "consultation", {
+    findAvailableSlots(db, expert, 2, 2, "consultation", {
       durationInHours: 1,
     }),
   ).rejects.toBeInstanceOf(SlotShortageError);

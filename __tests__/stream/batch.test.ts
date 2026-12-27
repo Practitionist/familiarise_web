@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,6 +11,7 @@
  * attendee silently got no chat.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   addRemainingMembers,
   chunk,
@@ -80,7 +81,7 @@ describe("forEachChunk", () => {
   });
 
   it("does not invoke the callback for an empty list", async () => {
-    const fn = jest.fn();
+    const fn = vi.fn();
     await forEachChunk([], fn);
     expect(fn).not.toHaveBeenCalled();
   });
@@ -225,7 +226,7 @@ describe("createMemberChunk / addRemainingMembers", () => {
   const roster = (n: number) => Array.from({ length: n }, (_, i) => `u${i}`);
 
   it("passes a small roster through whole, with no follow-up request", async () => {
-    const channel = { addMembers: jest.fn().mockResolvedValue({}) };
+    const channel = { addMembers: vi.fn().mockResolvedValue({}) };
 
     expect(createMemberChunk(roster(2))).toEqual(["u0", "u1"]);
     await addRemainingMembers(channel, roster(2));
@@ -234,7 +235,7 @@ describe("createMemberChunk / addRemainingMembers", () => {
   });
 
   it("caps the create() roster and adds the rest in bounded batches", async () => {
-    const channel = { addMembers: jest.fn().mockResolvedValue({}) };
+    const channel = { addMembers: vi.fn().mockResolvedValue({}) };
     const members = roster(250);
 
     const first = createMemberChunk(members);

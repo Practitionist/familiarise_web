@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -21,65 +21,79 @@
  *    claim) — credits are not double-restored
  */
 
-const mockRefundPayment = jest.fn();
-const mockApplyReversal = jest.fn();
-const mockReverseCredits = jest.fn();
-const mockReverseUtilization = jest.fn();
-const mockPostLedgerTxn = jest
-  .fn()
-  .mockResolvedValue({ transactionId: "txn", created: true });
-const mockAssertEarningTransition = jest.fn();
-const mockRecordTdsReversal = jest.fn();
-const mockPaymentFindUnique = jest.fn();
-const mockFindDeduped = jest.fn(async (..._a: unknown[]) => null as unknown);
-const mockStampTranches = jest.fn(async (..._a: unknown[]) => 0);
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRefundPayment = vi.hoisted(() => vi.fn());
+const mockApplyReversal = vi.hoisted(() => vi.fn());
+const mockReverseCredits = vi.hoisted(() => vi.fn());
+const mockReverseUtilization = vi.hoisted(() => vi.fn());
+const mockPostLedgerTxn = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ transactionId: "txn", created: true }),
+);
+const mockAssertEarningTransition = vi.hoisted(() => vi.fn());
+const mockRecordTdsReversal = vi.hoisted(() => vi.fn());
+const mockPaymentFindUnique = vi.hoisted(() => vi.fn());
+const mockFindDeduped = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null as unknown),
+);
+const mockStampTranches = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 0),
+);
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => mockStampTranches(...a),
 }));
 
-const tx = {
-  ...creditRailTxBase(),
-  payment: {
-    findUniqueOrThrow: jest.fn(),
-    // No owed-refund marker on the payment: the operator's return settles nothing.
-    findUnique: jest.fn(async () => ({ refundOwedKey: null })),
-  },
-  expertEarnings: {
-    update: jest.fn(),
-    findMany: jest.fn(async (..._a: unknown[]) => []),
-    // W1c — `reverseFreeCreditSettlement` now writes through a CAS
-    // `updateMany` (status-in-WHERE + `refundedSharePaise` pinned to the
-    // pre-read) instead of a plain `update`. Without this the free-credit
-    // rail throws `updateMany is not a function` on every run.
-    // Typed with the CAS argument so `mock.calls` is inspectable — a
-    // zero-parameter `jest.fn` types `calls` as `[][]` and the assertions
-    // against the write silently stop type-checking.
-    updateMany: jest.fn(
-      async (..._a: unknown[]): Promise<{ count: number }> => ({ count: 1 }),
-    ),
-  },
-  organizationEarnings: {
-    update: jest.fn(),
-    updateMany: jest.fn(
-      async (..._a: unknown[]): Promise<{ count: number }> => ({ count: 1 }),
-    ),
-  },
-  organizationPayout: {
-    update: jest.fn(),
-  },
-  orgAuditLog: {
-    create: jest.fn(),
-  },
-};
+const tx = await vi.hoisted(async () => {
+  const { creditRailTxBase } = await import("../fixtures/credit-rail-tx");
+  return {
+    ...creditRailTxBase(),
+    payment: {
+      findUniqueOrThrow: vi.fn(),
+      // No owed-refund marker on the payment: the operator's return settles nothing.
+      findUnique: vi.fn(async function () {
+        return { refundOwedKey: null };
+      }),
+    },
+    expertEarnings: {
+      update: vi.fn(),
+      findMany: vi.fn(async (..._a: unknown[]) => []),
+      // W1c — `reverseFreeCreditSettlement` now writes through a CAS
+      // `updateMany` (status-in-WHERE + `refundedSharePaise` pinned to the
+      // pre-read) instead of a plain `update`. Without this the free-credit
+      // rail throws `updateMany is not a function` on every run.
+      // Typed with the CAS argument so `mock.calls` is inspectable — a
+      // zero-parameter `vi.fn` types `calls` as `[][]` and the assertions
+      // against the write silently stop type-checking.
+      updateMany: vi.fn(async function (..._a: unknown[]) {
+        return { count: 1 };
+      }),
+    },
+    organizationEarnings: {
+      update: vi.fn(),
+      updateMany: vi.fn(async function (..._a: unknown[]) {
+        return { count: 1 };
+      }),
+    },
+    organizationPayout: {
+      update: vi.fn(),
+    },
+    orgAuditLog: {
+      create: vi.fn(),
+    },
+  };
+});
 
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
+vi.mock(
+  "../../lib/payments/ledger/refund-reversal-basis",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/no-refund-reversal-basis")
+    >("../fixtures/no-refund-reversal-basis"),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -92,11 +106,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   refundPayment: (...a: unknown[]) => mockRefundPayment(...a),
   findDedupedRefund: (...a: unknown[]) => mockFindDeduped(...a),
   isDedupeKeyConflict: () => false,
@@ -112,15 +126,17 @@ jest.mock("../../lib/payments/operations/refund", () => ({
 }));
 
 // The real clawback writers, so their posting is observable; only the dispatcher is mocked.
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
-  ...jest.requireActual("../../lib/payments/operations/reversal-engine"),
+vi.mock("../../lib/payments/operations/reversal-engine", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/operations/reversal-engine")
+  >("../../lib/payments/operations/reversal-engine")),
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
 }));
 
-const mockRestoreUpTo = jest.fn(
-  async (_p: string, _t: unknown, n: number, _r: string) => n,
+const mockRestoreUpTo = vi.hoisted(() =>
+  vi.fn(async (_p: string, _t: unknown, n: number, _r: string) => n),
 );
-jest.mock("../../lib/referrals/service", () => ({
+vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: (...a: unknown[]) => mockReverseCredits(...a),
   restoreCreditsForPaymentUpTo: (...a: [string, unknown, number, string]) =>
     mockRestoreUpTo(...a),
@@ -128,42 +144,42 @@ jest.mock("../../lib/referrals/service", () => ({
 
 // #1589 N-P0-01 — the credits rail now stages the payer's notice in the tx;
 // the notice plumbing is boundary-mocked, the settlement is what is under test.
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn().mockResolvedValue(null),
-  attemptTrigger: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn().mockResolvedValue(null),
+  attemptTrigger: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 1 },
   MONEY_EMAIL_TYPES: { REFUND_PROCESSED: "REFUND_PROCESSED" },
-  stageRefundProcessedEmail: jest.fn().mockResolvedValue([]),
+  stageRefundProcessedEmail: vi.fn().mockResolvedValue([]),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
 }));
 
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   reverseBookingUtilization: (...a: unknown[]) => mockReverseUtilization(...a),
 }));
 
-jest.mock("../../lib/payments/payouts/earning-status", () => ({
+vi.mock("../../lib/payments/payouts/earning-status", () => ({
   assertEarningStatusTransitionLegal: (...a: unknown[]) =>
     mockAssertEarningTransition(...a),
 }));
 
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+vi.mock("../../lib/payments/tax/tds-service", () => ({
   recordTdsReversal: (...a: unknown[]) => mockRecordTdsReversal(...a),
   // No org TDS withheld in these fixtures, so the clawback is the whole share.
-  recordOrgTdsReversal: jest.fn().mockResolvedValue(null),
+  recordOrgTdsReversal: vi.fn().mockResolvedValue(null),
 }));
 
 // Captured, not executed: the balance assertion below re-derives what the
 // ledger would enforce, so a drift ships as a red test instead of a red
 // production reconcile report.
-const mockMintConsumerCreditNote = jest.fn();
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
+const mockMintConsumerCreditNote = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
   mintConsumerCreditNote: (...a: unknown[]) => mockMintConsumerCreditNote(...a),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
 
@@ -171,11 +187,7 @@ import {
   refundBookingPayment,
   restoreSessionCredits,
 } from "../../lib/payments/operations/booking-refund";
-import {
-  CREDIT_FUNDED,
-  creditRailTxBase,
-  creditStillConsumed,
-} from "../fixtures/credit-rail-tx";
+import { CREDIT_FUNDED, creditStillConsumed } from "../fixtures/credit-rail-tx";
 
 const PAYMENT_ID = "pay-free-1";
 
@@ -210,7 +222,7 @@ function sum(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.refund.findFirst.mockResolvedValue(null);
   tx.refund.create.mockResolvedValue({ id: "refund-row-1" });
   // W1c — the earnings reversal now lands through the CAS `updateMany`;
@@ -577,7 +589,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       });
   });
 
-  it("nets PAID-out consultant earnings and reverses their TDS", async () => {
+  it("nets PAID-out expert earnings and reverses their TDS", async () => {
     tx.payment.findUniqueOrThrow.mockResolvedValue({
       ...freeCreditSettlement(),
       earnings: [
@@ -638,7 +650,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
           orgPayout: { status: "COMPLETED", clawbackInitiatedAt: null },
         },
       ],
-      // No consultant side — org-collaborator-only settlement.
+      // No expert side — org-collaborator-only settlement.
       earnings: [],
     });
     // The org rail writes through the shared CAS primitive, which uses
@@ -683,11 +695,15 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       status: "PAID",
     });
     // Clawback recorded on the COMPLETED payout — exactly once stamped.
-    const clawback = tx.organizationPayout.update.mock.calls.find(
+    const clawback = (
+      tx.organizationPayout.update.mock.calls as [
+        { data?: { clawbackAmountPaise?: unknown } },
+      ][]
+    ).find(
       ([arg]: [{ data?: { clawbackAmountPaise?: unknown } }]) =>
         !!arg.data?.clawbackAmountPaise,
     );
-    expect(clawback?.[0].data.clawbackAmountPaise).toEqual({
+    expect(clawback?.[0].data?.clawbackAmountPaise).toEqual({
       increment: 20_000,
     });
     expect(tx.orgAuditLog.create).toHaveBeenCalledWith(
@@ -708,10 +724,12 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
     expect(sum(postings, "DEBIT")).toBe(sum(postings, "CREDIT"));
     // #1582 C-P1-02c — the counter and the clawback journal are one write:
     // exactly one balanced `clawback:<refund>:<payout>:<share>` posting in the tx.
-    const clawbackPosts = mockPostLedgerTxn.mock.calls.filter(
-      ([, arg]: [unknown, { idempotencyKey: string }]) =>
-        arg.idempotencyKey.startsWith("clawback:"),
-    );
+    const clawbackPosts = (
+      mockPostLedgerTxn.mock.calls as [
+        unknown,
+        { idempotencyKey: string; postings: Parameters<typeof sum>[0] },
+      ][]
+    ).filter(([, arg]) => arg.idempotencyKey.startsWith("clawback:"));
     expect(clawbackPosts).toHaveLength(1);
     expect(clawbackPosts[0][1].idempotencyKey).toBe(
       "clawback:refund-row-1:opayout-7:oe-1",
@@ -812,9 +830,9 @@ it("returns only missed, unmade sessions to a live credit seat", async () => {
   ).rejects.toMatchObject({ code: "AMOUNT_EXCEEDS_REFUNDABLE" });
 });
 
-// A cancelled credit-funded subscription gets back only its undelivered
+// A cancelled credit-funded mentorship gets back only its undelivered
 // sessions, at the credit over the plan's sessions; a live plan gets nothing.
-it("returns the undelivered sessions of a cancelled credit-funded subscription", async () => {
+it("returns the undelivered sessions of a cancelled credit-funded mentorship", async () => {
   const subPayment = {
     id: PAYMENT_ID,
     userId: "user-1",

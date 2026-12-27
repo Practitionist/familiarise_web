@@ -1,14 +1,15 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockJobFindFirst = jest.fn();
-const mockArtifactFindUnique = jest.fn();
-const mockAuditCreate = jest.fn();
-const mockRequireOrgAccess = jest.fn();
-const mockCreateSignedUrl = jest.fn();
+const mockJobFindFirst = vi.hoisted(() => vi.fn());
+const mockArtifactFindUnique = vi.hoisted(() => vi.fn());
+const mockAuditCreate = vi.hoisted(() => vi.fn());
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockCreateSignedUrl = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgDataExportJob: {
@@ -21,11 +22,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: (...args: unknown[]) => mockRequireOrgAccess(...args),
 }));
 
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   adminStorage: () => ({
     from: () => ({
       createSignedUrl: (...args: unknown[]) => mockCreateSignedUrl(...args),
@@ -61,7 +62,7 @@ function downloadExport() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireOrgAccess.mockResolvedValue({
     member: { id: "membership-1", role: "OWNER" },
   });
@@ -75,7 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("data export download route", () => {
@@ -115,11 +116,11 @@ describe("data export download route", () => {
 
   it("calculates the signing lifetime after the artifact lookup", async () => {
     const now = Date.parse("2026-10-26T12:00:00Z");
-    jest.useFakeTimers({ now });
+    vi.useFakeTimers({ now });
     const expiry = new Date(now + 75_000);
     mockJobFindFirst.mockResolvedValueOnce({ ...readyJob, expiresAt: expiry });
     mockArtifactFindUnique.mockImplementationOnce(async () => {
-      jest.advanceTimersByTime(45_000);
+      vi.advanceTimersByTime(45_000);
       return { ...ownedArtifact, expiresAt: expiry };
     });
 
@@ -136,7 +137,7 @@ describe("data export download route", () => {
     "refuses the URL when the artifact expires during %s",
     async (slowStep) => {
       const now = Date.parse("2026-10-26T12:00:00Z");
-      jest.useFakeTimers({ now });
+      vi.useFakeTimers({ now });
       const expiry = new Date(now + 1_500);
       mockJobFindFirst.mockResolvedValueOnce({
         ...readyJob,
@@ -148,7 +149,7 @@ describe("data export download route", () => {
       });
       if (slowStep === "signing") {
         mockCreateSignedUrl.mockImplementationOnce(async () => {
-          jest.advanceTimersByTime(2_000);
+          vi.advanceTimersByTime(2_000);
           return {
             data: { signedUrl: "https://storage.example/signed" },
             error: null,
@@ -156,7 +157,7 @@ describe("data export download route", () => {
         });
       } else {
         mockAuditCreate.mockImplementationOnce(async () => {
-          jest.advanceTimersByTime(2_000);
+          vi.advanceTimersByTime(2_000);
           return {};
         });
       }

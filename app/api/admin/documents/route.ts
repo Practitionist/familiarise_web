@@ -5,10 +5,10 @@
  *
  * Support had no way to see documents at all: a ticket about a rejected
  * upload ("why was my document turned down?") could not be investigated
- * without asking the consultant directly. This surfaces the document, its
+ * without asking the expert directly. This surfaces the document, its
  * review status, the reviewer's notes, and which appointment it belongs to.
  *
- * Deliberately read-only. Reviewing is the consultant's judgement call about
+ * Deliberately read-only. Reviewing is the expert's judgement call about
  * their own session, not an operator's, so there is no PATCH here — the
  * back-office observes the review, it does not perform it.
  *

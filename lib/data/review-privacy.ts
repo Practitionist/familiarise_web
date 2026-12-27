@@ -22,7 +22,7 @@ interface AnonymisableReview {
    */
   learnerProfileId?: string;
   /**
-   * Provenance. Harmless to a stranger, decisive to the reviewed consultant:
+   * Provenance. Harmless to a stranger, decisive to the reviewed expert:
    * they know their own appointment ids, so this names the reviewer to the one
    * party the flag exists to withhold them from.
    */
@@ -40,7 +40,7 @@ interface AnonymisableReview {
 /**
  * What a sanitised row actually is. The old signature returned `T`, which was a
  * lie: the anonymous branch sets `learnerProfile` to null, so a caller whose
- * `T` declares that relation non-nullable — `consultant-detail.ts` includes it
+ * `T` declares that relation non-nullable — `expert-detail.ts` includes it
  * with `user` — was handed a type promising a profile that is not there, and
  * `review.learnerProfile.user.name` type-checked its way to a runtime crash.
  * Widening it makes the null explicit and forces every reader to handle it.

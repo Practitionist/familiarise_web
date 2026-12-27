@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * A plan material is staged, never written to `documents` by the browser; a
  * create or a replace checks the staged bytes, copies them to a key minted at
  * commit time and points the row at that key, and a replace deletes the
  * previous key only after its swap is won.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   handleDeleteMaterial,
   handleMaterialUploadUrl,
@@ -22,20 +23,20 @@ import {
 } from "../fixtures/fake-object-storage";
 
 type Row = Record<string, unknown> & { id: string; storagePath: string };
-const mockRows: Row[] = [];
-const mockLog: string[] = [];
+const mockRows: Row[] = vi.hoisted(() => []);
+const mockLog: string[] = vi.hoisted(() => []);
 const mockHooks: {
   beforeTransaction: (() => Promise<void>) | null;
   failTransaction: boolean;
   erasedAtStart: boolean;
   /** The transaction keeps its writes and then throws, as a lost commit acknowledgement does. */
   failAfterCommit: boolean;
-} = {
+} = vi.hoisted(() => ({
   beforeTransaction: null,
   failTransaction: false,
   erasedAtStart: false,
   failAfterCommit: false,
-};
+}));
 
 function mockFind(where: Record<string, unknown>): Row | null {
   return mockRows.find((r) => matchesWhere(r, where)) ?? null;
@@ -44,17 +45,17 @@ function mockById(id: string): Row | null {
   return mockRows.find((r) => r.id === id) ?? null;
 }
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const plan = {
     id: "plan-1",
     expertProfile: { id: "expert-profile", userId: "expert" },
     organizationId: null,
   };
   const planMaterial = {
-    findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
+    findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
       mockFind(where),
     ),
-    findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
       const row = mockById(where.id);
       return row
         ? {
@@ -67,22 +68,24 @@ jest.mock("@/lib/prisma", () => {
           }
         : null;
     }),
-    findUniqueOrThrow: jest.fn(async ({ where }: { where: { id: string } }) => {
+    findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => {
       const row = mockById(where.id);
       if (!row) throw new Error("not found");
       return row;
     }),
-    count: jest.fn(
+    count: vi.fn(
       async ({ where }: { where: Record<string, unknown> }) =>
         mockRows.filter((r) => matchesWhere(r, where)).length,
     ),
-    aggregate: jest.fn(async () => ({ _max: { order: mockRows.length - 1 } })),
-    create: jest.fn(async ({ data }: { data: Row }) => {
+    aggregate: vi.fn(async function () {
+      return { _max: { order: mockRows.length - 1 } };
+    }),
+    create: vi.fn(async ({ data }: { data: Row }) => {
       mockLog.push("create");
       mockRows.push({ ...data });
       return data;
     }),
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -96,23 +99,25 @@ jest.mock("@/lib/prisma", () => {
         return { count: hit.length };
       },
     ),
-    delete: jest.fn(async ({ where }: { where: { id: string } }) => {
+    delete: vi.fn(async ({ where }: { where: { id: string } }) => {
       const i = mockRows.findIndex((r) => r.id === where.id);
       return mockRows.splice(i, 1)[0];
     }),
   };
   const db: Record<string, unknown> = {
-    consultationPlan: { findFirst: jest.fn(async () => plan) },
+    consultationPlan: { findFirst: vi.fn(async () => plan) },
     planMaterial,
-    $executeRaw: jest.fn(async () => 1),
+    $executeRaw: vi.fn(async () => 1),
     user: {
-      findUnique: jest.fn(async () => ({
-        erasedAt: mockHooks.erasedAtStart ? new Date(0) : null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          erasedAt: mockHooks.erasedAtStart ? new Date(0) : null,
+        };
+      }),
     },
     // The committer's share lock finds a live user.
-    $queryRaw: jest.fn(async () => [{ id: "expert" }]),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
+    $queryRaw: vi.fn(async () => [{ id: "expert" }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => {
       await mockHooks.beforeTransaction?.();
       if (mockHooks.failTransaction) throw new Error("connection reset");
       const result = await fn(db);
@@ -125,32 +130,41 @@ jest.mock("@/lib/prisma", () => {
   };
   return { __esModule: true, default: db };
 });
-jest.mock("@/lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "expert" } })),
+vi.mock("@/lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "expert" } };
+  }),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => {
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async () => {
     throw new Error("Unexpected org access");
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentCommitLimiter: {},
   documentUploadLimiter: {},
 }));
-jest.mock(
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("@/lib/supabase", () => ({
-  deletePlanMaterial: (path: string) =>
-    jest
-      .requireActual("../fixtures/fake-object-storage")
-      .fakeStorageCore.deleteAsset("documents", path),
+vi.mock("@/lib/supabase", () => ({
+  deletePlanMaterial: async (path: string) =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore.deleteAsset("documents", path),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 const config: PlanMaterialsConfig = {
@@ -203,7 +217,7 @@ async function committed(): Promise<Row> {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fakeStorage.reset();
   mockRows.length = 0;
   mockLog.length = 0;
@@ -211,9 +225,9 @@ beforeEach(() => {
   mockHooks.failTransaction = false;
   mockHooks.erasedAtStart = false;
   mockHooks.failAfterCommit = false;
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("signs the upload into upload-staging, never into documents", async () => {
   const grant = await upload();
@@ -276,7 +290,7 @@ describe("create", () => {
     const grant = await upload();
     await create(grant);
     fakeStorage.calls.length = 0;
-    jest.mocked(globalThis.fetch).mockClear();
+    vi.mocked(globalThis.fetch, { deep: true }).mockClear();
     const res = await create(grant);
     expect(res.status).toBe(200);
     expect((await res.json()).data.id).toBe(mockRows[0]!.id);
@@ -289,7 +303,7 @@ describe("create", () => {
     await create(grant);
     fakeStorage.put("upload-staging", `documents/${grant}`, PDF_BYTES);
     fakeStorage.calls.length = 0;
-    jest.mocked(globalThis.fetch).mockClear();
+    vi.mocked(globalThis.fetch, { deep: true }).mockClear();
     mockHooks.erasedAtStart = true;
     const res = await create(grant);
     expect(res.status).toBe(403);

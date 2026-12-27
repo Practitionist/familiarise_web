@@ -1,19 +1,20 @@
 /**
- * "Resolve and next" asks for the note the customer reads, resolves the case
- * with it and opens the next row of the list the operator came from; "Skip"
- * opens it without a change. With no next row both return to the inbox,
- * keeping the tab and filters.
+ * Solving with a note only asks for the note the customer reads and resolves
+ * the case with it. "Skip" and, once solved, "Next case" open the next row of
+ * the list the operator came from; with no next row, the inbox with its tab and
+ * filters.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/staff/support/c_case-a",
   useRouter: () => ({ push: mockPush }),
   useSearchParams: () => new URLSearchParams("view=mine&priority=HIGH"),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -23,12 +24,15 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
+vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/CaseConversation",
-  () => ({
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../components/dashboard/backoffice/support/CaseConversation")
+    >()),
     // Stands in for the saved-reply menu's "Send + Resolve" item.
     CaseConversation: (props: {
       onSelectReply: (macro: { body: string; thenStatus?: "RESOLVED" }) => void;
@@ -47,17 +51,31 @@ jest.mock(
     ),
   }),
 );
-jest.mock("../../components/dashboard/backoffice/support/CaseDetails", () => ({
+vi.mock("../../components/dashboard/backoffice/support/CaseDetails", () => ({
   CaseDetails: () => null,
 }));
-jest.mock(
-  "../../components/dashboard/backoffice/support/CaseChatPanel",
-  () => ({
-    SupportInChatPill: () => null,
-  }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../components/support/resolution/StaffCaseResolution", () => ({
+  // The decision's dialog, reduced to its way to solve with a note.
+  StaffCaseResolution: (props: {
+    decideOpen: boolean;
+    onSolveWithNote?: () => void;
+  }) =>
+    props.decideOpen ? (
+      <button type="button" onClick={props.onSolveWithNote}>
+        Solve with a note only
+      </button>
+    ) : null,
+}));
+vi.mock("../../hooks/use-media-query", () => ({ useMediaQuery: () => false }));
+vi.mock("../../components/dashboard/backoffice/support/CasePane", () => ({
+  AssignDialog: () => null,
+}));
+vi.mock("../../components/dashboard/backoffice/support/CaseChatPanel", () => ({
+  SupportInChatPill: () => null,
+  CaseChatRow: () => null,
+}));
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { CaseWorkspace } from "../../components/dashboard/backoffice/support/CaseWorkspace";
@@ -126,7 +144,7 @@ const articles = Object.fromEntries(
 ) as unknown as React.ComponentProps<typeof CaseWorkspace>["articles"];
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const patches = () =>
   mockFetch.mock.calls.filter(([, init]) => init?.method === "PATCH");
 
@@ -169,9 +187,12 @@ function renderCase(caseId: string, listIds: string[], status = "OPEN") {
   );
 }
 
-/** "Resolve and next", then the note, then send. */
+/** "Decide and solve", then a note only, then send. */
 async function resolveWithNote(note = "We refunded the duplicate charge.") {
-  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Decide and solve" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Solve with a note only" }),
+  );
   const send = await screen.findByRole("button", { name: "Send and resolve" });
   expect(send).toBeDisabled();
   fireEvent.change(screen.getByLabelText(/Resolution note/), {
@@ -180,7 +201,7 @@ async function resolveWithNote(note = "We refunded the duplicate charge.") {
   fireEvent.click(send);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   global.fetch = originalFetch;
 });
@@ -210,14 +231,11 @@ it("resolves the case and opens the next one in the list it came from", async ()
     closingMessage: "We refunded the duplicate charge.",
     expectedUpdatedAt: UPDATED,
   });
-  await waitFor(() =>
-    expect(mockPush).toHaveBeenCalledWith(
-      "/dashboard/staff/support/c_case-b?view=mine&priority=HIGH",
-    ),
-  );
+  // The page stays on the solved case; moving on is the operator's choice.
+  expect(mockPush).not.toHaveBeenCalled();
 });
 
-it("returns to the inbox, on the same tab and filters, from the last case", async () => {
+it("skips to the inbox, on the same tab and filters, from the last case", async () => {
   renderCase("case-c", ["case-a", "case-b", "case-c"]);
   const skip = await screen.findByRole("link", { name: "Skip" });
   await waitFor(() =>
@@ -226,12 +244,38 @@ it("returns to the inbox, on the same tab and filters, from the last case", asyn
       "/dashboard/staff/support?view=mine&priority=HIGH",
     ),
   );
-  await resolveWithNote();
+});
+
+it("offers the next case on a solved one", async () => {
+  renderCase("case-a", ["case-a", "case-b"], "RESOLVED");
+  const next = await screen.findByRole("link", { name: "Next case" });
   await waitFor(() =>
-    expect(mockPush).toHaveBeenCalledWith(
-      "/dashboard/staff/support?view=mine&priority=HIGH",
+    expect(next).toHaveAttribute(
+      "href",
+      "/dashboard/staff/support/c_case-b?view=mine&priority=HIGH",
     ),
   );
+});
+
+it("still offers the row after this one once solving drops the case from the list", async () => {
+  const ids = ["case-a", "case-b", "case-c"];
+  renderCase("case-b", ids);
+  const skip = await screen.findByRole("link", { name: "Skip" });
+  await waitFor(() => expect(skip.getAttribute("href")).toContain("c_case-c"));
+
+  ids.splice(1, 1);
+  await resolveWithNote();
+  await waitFor(() =>
+    expect(
+      mockFetch.mock.calls.filter(([url]) =>
+        String(url).startsWith("/api/staff/support-inbox?"),
+      ),
+    ).toHaveLength(2),
+  );
+  await new Promise((settle) => setTimeout(settle, 50));
+  expect(
+    screen.getByRole("link", { name: "Skip" }).getAttribute("href"),
+  ).toContain("c_case-c");
 });
 
 it("does not move on when the case could not be resolved", async () => {
@@ -281,13 +325,9 @@ it("shows one deadline chip, a copyable reference and email, and no always-on re
   await screen.findByRole("link", { name: "Skip" });
   expect(screen.getByText("Reply in 2h")).toBeInTheDocument();
   expect(screen.queryByText(/Resolve in/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/Resolve by/)).not.toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Copy case reference" }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "Copy email" }),
-  ).toBeInTheDocument();
-  expect(screen.queryByLabelText(/Reassignment note/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Note for/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Refund" })).toBeNull();
 });

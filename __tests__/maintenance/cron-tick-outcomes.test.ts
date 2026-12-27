@@ -1,40 +1,14 @@
-/** @jest-environment node */
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
+/** @vitest-environment node */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dueTargets, isFirstDueTickOfHour } from "../../lib/cron/schedule";
+import * as cronTick from "../../netlify/functions/cron-tick.mjs";
 import { NO_SCHEDULING_AGES } from "../fixtures/scheduling-ages-idle";
 
 type Ticker = typeof import("../../netlify/functions/cron-tick.mjs");
 
 function load(fetchImpl: typeof fetch): Ticker {
-  const source = fs.readFileSync(
-    path.join(__dirname, "../../netlify/functions/cron-tick.mts"),
-    "utf8",
-  );
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const mod = { exports: {} };
-  vm.runInNewContext(outputText, {
-    module: mod,
-    exports: mod.exports,
-    require,
-    process,
-    setTimeout,
-    clearTimeout,
-    AbortController,
-    Response,
-    URL,
-    Date,
-    console,
-    fetch: fetchImpl,
-  });
-  return Object.assign(Object.create(null), mod.exports);
+  vi.stubGlobal("fetch", fetchImpl);
+  return cronTick;
 }
 
 describe("ticker execution outcomes", () => {
@@ -46,17 +20,18 @@ describe("ticker execution outcomes", () => {
       CRON_TICK_BASE_URL: "https://app.test",
       NEXT_PUBLIC_SENTRY_DSN: "https://key@sentry.test/1",
     };
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2026-10-22T06:00:00Z"));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-22T06:00:00Z"));
   });
   afterEach(() => {
     process.env = originalEnv;
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("does not classify a partial failure as healthy even on an ordinary target", () => {
-    const ticker = load(jest.fn());
+    const ticker = load(vi.fn());
     expect(
       ticker.bucketFor(207, false, "release-earnings", "partial_failure"),
     ).toBe("failed");
@@ -67,12 +42,12 @@ describe("ticker execution outcomes", () => {
 
   it("preserves partial payout failure even with a success header", () => {
     expect(
-      load(jest.fn()).bucketFor(207, false, "process-payouts", "success"),
+      load(vi.fn()).bucketFor(207, false, "process-payouts", "success"),
     ).toBe("failed");
   });
 
   it("separates background admission from completed targets and never admits an ordinary 202", async () => {
-    const fetchImpl = jest.fn(
+    const fetchImpl = vi.fn(
       async (input: string | URL | Request) =>
         new Response("{}", {
           status: String(input).includes("recording-transfer-background")
@@ -90,8 +65,8 @@ describe("ticker execution outcomes", () => {
   });
 
   it("reports rejected check-ins without re-firing completed targets", async () => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
-    const fetchImpl = jest.fn(async (input: string | URL | Request) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       return url.includes("sentry.test")
         ? new Response("rejected", { status: 403 })
@@ -112,8 +87,8 @@ describe("ticker execution outcomes", () => {
   });
 
   it("stands down on any deploy context other than production", async () => {
-    const fetchImpl = jest.fn(async () => new Response("{}"));
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    const fetchImpl = vi.fn(async () => new Response("{}"));
+    vi.spyOn(console, "log").mockImplementation(() => {});
     const res = await load(fetchImpl).default(
       new Request("https://tick.test"),
       { deploy: { context: "branch-deploy", id: "d1" } },
@@ -128,7 +103,7 @@ describe("ticker execution outcomes", () => {
   it("serves the intended slot when delivered up to a minute early or four minutes late", async () => {
     const claimedSlots: string[] = [];
     const ticker = load(
-      jest.fn(async (input: string | URL | Request) => {
+      vi.fn(async (input: string | URL | Request) => {
         const url = new URL(String(input));
         if (url.pathname === "/api/health/jobs/tick") {
           claimedSlots.push(url.searchParams.get("slot") ?? "");
@@ -137,13 +112,13 @@ describe("ticker execution outcomes", () => {
         return new Response("{}");
       }),
     );
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
     for (const at of [
       "2026-10-22T06:04:20Z",
       "2026-10-22T06:05:02Z",
       "2026-10-22T06:08:50Z",
     ]) {
-      jest.setSystemTime(new Date(at));
+      vi.setSystemTime(new Date(at));
       const body = await (
         await ticker.default(new Request("https://tick.test"))
       ).json();
@@ -159,13 +134,13 @@ describe("ticker execution outcomes", () => {
   it("sends its host and deploy with the claim, so the slot row says who claimed it", async () => {
     const claims: URL[] = [];
     const ticker = load(
-      jest.fn(async (input: string | URL | Request) => {
+      vi.fn(async (input: string | URL | Request) => {
         const url = new URL(String(input));
         if (url.pathname === "/api/health/jobs/tick") claims.push(url);
         return new Response(JSON.stringify({ claim: "duplicate" }));
       }),
     );
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
     await ticker.default(new Request("https://tick.test"), {
       deploy: { context: "production", id: "deploy-42" },
     });
@@ -191,7 +166,7 @@ describe("ticker execution outcomes", () => {
     const reports: unknown[] = [];
     const ticker = (finish: () => Response) =>
       load(
-        jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
           const url = new URL(String(input));
           if (url.pathname === "/api/health/jobs/tick") {
             if (init?.method === "PATCH") {
@@ -205,7 +180,7 @@ describe("ticker execution outcomes", () => {
           });
         }),
       );
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
     const sampled = await (
       await ticker(
         () =>
@@ -247,18 +222,21 @@ describe("ticker execution outcomes", () => {
       rescheduleProposals: _unread,
       ...withoutTwo
     } = ages;
-    const partial = await (
-      await ticker(
-        () =>
-          new Response(
-            JSON.stringify({
-              recorded: true,
-              pendingAges: withoutTwo,
-              sampledAt: "2026-10-22T06:00:03.000Z",
-            }),
-          ),
-      ).default(new Request("https://tick.test"))
-    ).json();
+    // Parsed here: `Response.json()` builds objects in another VM realm, which strict equality rejects.
+    const partial = JSON.parse(
+      await (
+        await ticker(
+          () =>
+            new Response(
+              JSON.stringify({
+                recorded: true,
+                pendingAges: withoutTwo,
+                sampledAt: "2026-10-22T06:00:03.000Z",
+              }),
+            ),
+        ).default(new Request("https://tick.test"))
+      ).text(),
+    );
     expect(partial.oldestPendingAgeS).toStrictEqual(withoutTwo);
     expect(partial.pendingAgesSampledAt).toBe("2026-10-22T06:00:03.000Z");
   });
@@ -267,7 +245,7 @@ describe("ticker execution outcomes", () => {
     const calls: string[] = [];
     let answerHistory: () => void = () => {};
     const ticker = load(
-      jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input));
         if (url.pathname === "/api/health/jobs/tick") {
           calls.push(init?.method ?? "POST");
@@ -291,16 +269,16 @@ describe("ticker execution outcomes", () => {
         });
       }),
     );
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
     const tick = ticker.default(new Request("https://tick.test"));
-    await jest.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
     expect(calls).toEqual(["POST", "PATCH", "history"]);
     answerHistory();
     await tick;
   });
 
   it("stands down on an already-claimed slot and retries a connection failure once", async () => {
-    const duplicate = jest.fn(async (input: string | URL | Request) =>
+    const duplicate = vi.fn(async (input: string | URL | Request) =>
       String(input).includes("/api/health/jobs/tick")
         ? new Response(JSON.stringify({ claim: "duplicate" }))
         : new Response("{}"),
@@ -315,7 +293,7 @@ describe("ticker execution outcomes", () => {
       (name) => name !== "transfer-recordings",
     );
     let dropped = false;
-    const flaky = jest.fn(async (input: string | URL | Request) => {
+    const flaky = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes(`/api/cleanup/${target}`) && !dropped) {
         dropped = true;
@@ -325,7 +303,7 @@ describe("ticker execution outcomes", () => {
         status: url.includes("-background") ? 202 : 200,
       });
     });
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
     const body = await (
       await load(flaky).default(new Request("https://tick.test"))
     ).json();
@@ -339,7 +317,7 @@ describe("ticker execution outcomes", () => {
     const dispatched: string[] = [];
     const ticker = (claim: () => Response) =>
       load(
-        jest.fn(async (input: string | URL | Request) => {
+        vi.fn(async (input: string | URL | Request) => {
           const url = new URL(String(input));
           if (url.pathname === "/api/health/jobs/tick") return claim();
           if (
@@ -353,7 +331,7 @@ describe("ticker execution outcomes", () => {
           });
         }),
       );
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
     const skipping = await (
       await ticker(
         () =>
@@ -386,7 +364,7 @@ describe("ticker execution outcomes", () => {
       UPSTASH_REDIS_REST_TOKEN: "tok",
     };
     const dispatched: string[] = [];
-    const fetchImpl = jest.fn(async (input: string | URL | Request) => {
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input));
       if (url.host === "redis.test") {
         return new Response(JSON.stringify({ error: "ERR" }), { status: 502 });
@@ -398,8 +376,8 @@ describe("ticker execution outcomes", () => {
         status: url.pathname.includes("-background") ? 202 : 200,
       });
     });
-    jest.spyOn(console, "log").mockImplementation(() => {});
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const body = await (
       await load(fetchImpl).default(new Request("https://tick.test"))
@@ -423,12 +401,12 @@ describe("ticker execution outcomes", () => {
       UPSTASH_REDIS_REST_URL: "https://redis.test",
       UPSTASH_REDIS_REST_TOKEN: "tok",
     };
-    const fetchImpl = jest.fn(async (input: string | URL | Request) =>
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
       String(input).includes("redis.test")
         ? new Response(JSON.stringify({ result: "paused-prelaunch" }))
         : new Response("{}"),
     );
-    jest.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
 
     const body = await (
       await load(fetchImpl).default(new Request("https://tick.test"))
@@ -444,7 +422,7 @@ describe("ticker execution outcomes", () => {
 
   it("keeps the first failure when the retry meets the crashed call's lease", async () => {
     // A repeat tick of the hour, so the failure skips the Sentry alert path.
-    jest.setSystemTime(new Date("2026-10-22T06:30:00Z"));
+    vi.setSystemTime(new Date("2026-10-22T06:30:00Z"));
     const now = new Date();
     const target = dueTargets(now).find(
       (name) =>
@@ -452,7 +430,7 @@ describe("ticker execution outcomes", () => {
     );
     expect(target).toBeDefined();
     let calls = 0;
-    const crashed = jest.fn(async (input: string | URL | Request) => {
+    const crashed = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes(`/api/cleanup/${target}`)) {
         calls += 1;
@@ -463,9 +441,9 @@ describe("ticker execution outcomes", () => {
         status: url.includes("-background") ? 202 : 200,
       });
     });
-    jest.spyOn(console, "log").mockImplementation(() => {});
-    jest.spyOn(console, "warn").mockImplementation(() => {});
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const body = await (
       await load(crashed).default(new Request("https://tick.test"))
     ).json();
@@ -485,8 +463,8 @@ describe("ticker execution outcomes", () => {
     });
 
     it("logs the status of a rejected summary without the token", async () => {
-      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-      const fetchImpl = jest.fn(async (input: string | URL | Request) =>
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchImpl = vi.fn(async (input: string | URL | Request) =>
         String(input).includes("betterstack.test")
           ? new Response("bad token", { status: 401 })
           : new Response("{}", {
@@ -507,11 +485,11 @@ describe("ticker execution outcomes", () => {
     });
 
     it("emits an error summary when CRON_SECRET is missing", async () => {
-      jest.spyOn(console, "error").mockImplementation(() => {});
-      jest.useRealTimers();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.useRealTimers();
       delete process.env.CRON_SECRET;
       delete process.env.NEXT_PUBLIC_SENTRY_DSN;
-      const fetchImpl = jest.fn(
+      const fetchImpl = vi.fn(
         async (_input: string | URL | Request, _init?: RequestInit) =>
           new Response("{}", { status: 202 }),
       );

@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { ScreenedRecipientEmails } from "@/lib/email/send-to-recipients";
 import type { PreparedBell } from "@/lib/novu";
 import type { Tx } from "@/lib/prisma";
@@ -16,12 +17,12 @@ export async function stagedBellTransactionIds(
   bell: PreparedBell,
   emailType: string,
 ): Promise<string[]> {
-  const createManyAndReturn = jest.fn(
+  const createManyAndReturn = vi.fn(
     async (_args: { data: { transactionId: string }[] }) => [],
   );
   const tx = {
     notificationOutbox: { createManyAndReturn },
-    emailOutbox: { createManyAndReturn: jest.fn(async () => []) },
+    emailOutbox: { createManyAndReturn: vi.fn(async () => []) },
   } as unknown as Tx;
   await stage(tx, {
     bells: [bell],

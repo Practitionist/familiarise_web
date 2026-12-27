@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the reconciler lifts only its own drift FREEZE, and only while the event its snapshot saw is still the latest.
 
+import { beforeEach, expect, it, vi } from "vitest";
 type Event = {
   id: string;
   correlationId: string;
@@ -11,13 +12,14 @@ type Event = {
   context: Record<string, unknown>;
   createdAt: number;
 };
-let events: Event[] = [];
-const created: Array<{ data: Record<string, unknown> }> = [];
+let events: Event[] = vi.hoisted(() => []);
+const created: Array<{ data: Record<string, unknown> }> = vi.hoisted(() => []);
 
-const latestFirst = (rows: Event[]) =>
-  [...rows].sort((a, b) => b.createdAt - a.createdAt);
+const latestFirst = vi.hoisted(
+  () => (rows: Event[]) => [...rows].sort((a, b) => b.createdAt - a.createdAt),
+);
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const systemEvent = {
     findMany: async ({
       where,
@@ -66,7 +68,7 @@ const freeze = (id: string, ba: string, at: number, source?: string) => ({
 /** What the reconcile snapshot hands the release: its view of each account's drift freeze. */
 async function snapshot(ids: string[]) {
   const seen = await latestDriftFreezeIds(
-    jest.requireMock("../../lib/prisma").default,
+    (await import("../../lib/prisma")).default,
     ids,
   );
   return ids.map((id) => ({

@@ -4,6 +4,7 @@
  * receipt in the loaded messages, so a stale param or an unrelated chat shows
  * nothing. It re-derives from the channel-state context on every render.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
@@ -19,10 +20,10 @@ let channelState: {
   messages?: Receipt[];
 };
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams,
 }));
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChannelStateContext: () => channelState,
 }));
 

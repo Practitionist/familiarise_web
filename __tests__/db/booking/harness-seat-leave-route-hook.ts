@@ -1,4 +1,4 @@
-/** Says when a door reached the appointment lock; dependency-free so a `jest.mock` factory can require it. */
+/** Says when a door reached the appointment lock; dependency-free so a `vi.mock` factory can import it. */
 let waiter: (() => void) | null = null;
 
 /** Called by the mocked `withAppointmentLock` as a door reaches the lock. */

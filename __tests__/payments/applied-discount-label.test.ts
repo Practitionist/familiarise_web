@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { appliedDiscountLabel } from "@/app/checkout/plans/math";
 
 const fmt = (paise: number) => `₹${(paise / 100).toFixed(2)}`;

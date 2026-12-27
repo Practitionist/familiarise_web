@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,20 +8,21 @@
  * and a mirror that stays unreadable is still reported once.
  */
 
-const mockMget = jest.fn();
-const mockPostgresState = jest.fn();
-const mockCapture = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockMget = vi.hoisted(() => vi.fn());
+const mockPostgresState = vi.hoisted(() => vi.fn());
+const mockCapture = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   maintenanceRedis: { mget: (...args: unknown[]) => mockMget(...args) },
 }));
-jest.mock("../../lib/maintenance", () => ({
+vi.mock("../../lib/maintenance", () => ({
   __esModule: true,
   getMaintenanceState: () => mockPostgresState(),
-  publishMaintenanceMirror: jest.fn(),
+  publishMaintenanceMirror: vi.fn(),
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
+vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: (...args: unknown[]) => mockCapture(...args),
 }));
 
@@ -35,7 +36,7 @@ const timeout = () =>
 
 describe("the maintenance mirror read on a cold instance", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     resetMaintenancePhaseCacheForTesting();
     mockPostgresState.mockResolvedValue({
       phase: "OFF",
@@ -43,11 +44,11 @@ describe("the maintenance mirror read on a cold instance", () => {
       estimatedEnd: null,
       bypassSecret: null,
     });
-    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("answers from a second attempt after one timeout, without a report", async () => {

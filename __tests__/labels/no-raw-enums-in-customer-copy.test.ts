@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * map in `lib/labels/*` is the way to name a value.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -183,7 +184,7 @@ describe("customer-facing copy never prints a raw enum", () => {
 });
 
 describe("the checkout details", () => {
-  const ADAPTERS = ["consultation", "subscription", "webinar", "class"];
+  const ADAPTERS = ["consultation", "mentorship", "webinar", "class"];
   const read = (kind: string) =>
     fs.readFileSync(
       path.join(ROOT, `app/checkout/plans/adapters/use-${kind}-checkout.tsx`),
@@ -201,7 +202,7 @@ describe("the checkout details", () => {
   );
 
   it("prints email support through its label", () => {
-    expect(read("subscription")).toContain("PLAN_EMAIL_SUPPORT_LABEL[");
+    expect(read("mentorship")).toContain("PLAN_EMAIL_SUPPORT_LABEL[");
   });
 
   it("labels every plan level and email support tier", () => {

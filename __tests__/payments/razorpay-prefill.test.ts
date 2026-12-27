@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  * leading digit, 10-15 digits total.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   buildRazorpayPrefill,
   normalizeRazorpayContact,

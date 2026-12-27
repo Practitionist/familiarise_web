@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { cancelClassExtraSession } from "@/lib/booking/class-extra-session";
 import {
   answerClassMove,
-  hostedClassOrRefusal,
+  extraParentOrRefusal,
 } from "@/lib/booking/class-move-route";
+import { cancelExtraSession } from "@/lib/booking/extra-session-doors";
 
 /**
  * POST — the host cancels an extra session that has not started. Its place is
@@ -17,7 +17,7 @@ export async function POST(
   { params }: { params: Promise<{ appointmentId: string; extraId: string }> },
 ) {
   const { appointmentId, extraId } = await params;
-  const gate = await hostedClassOrRefusal(appointmentId);
+  const gate = await extraParentOrRefusal(appointmentId);
   if ("refusal" in gate) return gate.refusal;
   if (!z.string().uuid().safeParse(extraId).success) {
     return NextResponse.json(
@@ -30,13 +30,13 @@ export async function POST(
     {
       appointmentId,
       userId,
-      op: "class-extra-cancel",
+      op: "extra-session-cancel",
       failed: "Couldn't cancel the extra session. Try again in a moment.",
     },
     async () =>
       NextResponse.json(
-        await cancelClassExtraSession({
-          hosted: gate.hosted,
+        await cancelExtraSession({
+          parent: gate.parent,
           extraId,
           actorUserId: userId,
         }),

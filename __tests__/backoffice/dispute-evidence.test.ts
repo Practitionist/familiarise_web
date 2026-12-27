@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** What a dispute page lists as evidence, read from the stored object, and the links into Razorpay. */
 
+import { describe, expect, it } from "vitest";
 import { readDisputeEvidence } from "../../lib/backoffice/dispute-evidence";
 import {
   razorpayDisputeUrl,
@@ -114,7 +115,7 @@ describe("Razorpay dashboard links", () => {
   });
 
   it.each([null, undefined, "", "order_Q1w2e3", "mock_pay_1", "pay_../x"])(
-    "draws no payment link for %p",
+    "draws no payment link for %j",
     (id) => {
       expect(razorpayPaymentUrl(id)).toBeNull();
     },

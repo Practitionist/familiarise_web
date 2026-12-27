@@ -2,9 +2,10 @@
  * Shared `lib/auth-helpers`, `lib/auth-server`, `lib/rate-limit`, Sentry and
  * observability-report doubles for the join-loading recording tests. The
  * caller and session live in `mockAuthState` so each test file's
- * `jest.mock` call stays a one-line `requireActual` of the matching export.
+ * `vi.mock` call stays a one-line `importActual` of the matching export.
  */
 
+import { vi } from "vitest";
 import { NextResponse } from "next/server";
 
 export type MockCaller = {
@@ -21,27 +22,33 @@ export const mockAuthState: {
 
 export const routeAuthModule = {
   __esModule: true,
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: mockAuthState.caller },
-  })),
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: mockAuthState.caller },
-  })),
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "m1", role: "ADMIN", organizationId: "org1", userId: "u1" },
-    org: { id: "org1", canSponsor: true, status: "ACTIVE" },
-    error: undefined,
-  })),
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: mockAuthState.caller },
+    };
+  }),
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: mockAuthState.caller },
+    };
+  }),
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "m1", role: "ADMIN", organizationId: "org1", userId: "u1" },
+      org: { id: "org1", canSponsor: true, status: "ACTIVE" },
+      error: undefined,
+    };
+  }),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
   checkOwnership: (
     session: { user: MockCaller },
     resourceOwnerId: string | null | undefined,
-    profileType: "consultant" | "consultee" | "staff" | "admin",
+    profileType: "expert" | "learner" | "staff" | "admin",
   ) => {
     if (!resourceOwnerId) return false;
     const key = {
-      consultant: "expertProfileId",
-      consultee: "learnerProfileId",
+      expert: "expertProfileId",
+      learner: "learnerProfileId",
       staff: "staffProfileId",
       admin: "adminProfileId",
     }[profileType] as keyof MockCaller;
@@ -52,14 +59,14 @@ export const routeAuthModule = {
 };
 
 export const authServerModule = {
-  getSession: jest.fn(async () =>
+  getSession: vi.fn(async () =>
     mockAuthState.sessionUser ? { user: mockAuthState.sessionUser } : null,
   ),
 };
 
 export const rateLimitModule = {
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   calendarLimiter: {},
   eventMutationLimiter: {},
   moneyOpsLimiter: {},
@@ -70,12 +77,12 @@ export const rateLimitModule = {
 };
 
 export const sentryModule = {
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  getCurrentScope: () => ({ captureMessage: jest.fn() }),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  getCurrentScope: () => ({ captureMessage: vi.fn() }),
   getClient: () => null,
 };
 
 export const reportModule = {
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 };

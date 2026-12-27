@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,25 +8,26 @@
  * The handler is mocked here; the rows it writes are the database tier's.
  */
 
-const mockReadCheckpoint = jest.fn();
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockReadCheckpoint = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    refund: { findMany: jest.fn(), findUnique: jest.fn() },
-    payment: { findMany: jest.fn() },
-    parkedCaptureRefund: { findMany: jest.fn(async () => []) },
+    refund: { findMany: vi.fn(), findUnique: vi.fn() },
+    payment: { findMany: vi.fn() },
+    parkedCaptureRefund: { findMany: vi.fn(async () => []) },
   },
 }));
 
-const mockList = jest.fn();
-const mockFetchPayment = jest.fn();
-const mockFetchRefund = jest.fn();
-let mockHasClient = true;
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const mockList = vi.hoisted(() => vi.fn());
+const mockFetchPayment = vi.hoisted(() => vi.fn());
+const mockFetchRefund = vi.hoisted(() => vi.fn());
+let mockHasClient = vi.hoisted(() => true);
+vi.mock("../../lib/payments/core/razorpay", () => ({
   listRazorpayRefundsCreatedBetween: (...a: unknown[]) => mockList(...a),
   fetchRazorpayRefundEntity: (...a: unknown[]) => mockFetchRefund(...a),
   getRazorpayClient: () =>
@@ -39,32 +40,35 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 class MockDeferSignal {
   constructor(readonly reason: string) {}
 }
-const mockHandleRefundCreated = jest.fn();
-jest.mock("../../app/api/webhooks/utils", () => ({
+const mockHandleRefundCreated = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/utils", () => ({
   DeferSignal: MockDeferSignal,
   handleRefundCreated: (...a: unknown[]) => mockHandleRefundCreated(...a),
 }));
 
-const mockStanding = jest.fn();
-jest.mock("../../lib/observability/standing-finding", () => ({
+const mockStanding = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: async (args: unknown, report?: () => void) => {
     mockStanding(args);
     report?.();
     return true;
   },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
+  reportSentryMessage: vi.fn(),
 }));
 
+import { reportSentryMessage } from "../../lib/observability/report";
 import prisma from "../../lib/prisma";
 import { GatewayCurrencyError } from "../../lib/payments/validation/currency-guards";
 import { discoverGatewayRefunds } from "../../lib/payments/discovery/refund-discovery";
 
 interface DiscoveryPrismaMock {
-  refund: { findMany: jest.Mock; findUnique: jest.Mock };
-  payment: { findMany: jest.Mock };
+  refund: { findMany: Mock; findUnique: Mock };
+  payment: { findMany: Mock };
 }
 const db = prisma as unknown as DiscoveryPrismaMock;
 
@@ -122,7 +126,7 @@ const positionOf = (run: { checkpoint?: string }) =>
   };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockHasClient = true;
   mockReadCheckpoint.mockResolvedValue(null);
   mockList.mockResolvedValue([]);
@@ -252,6 +256,65 @@ describe("what reaches the refund webhook's handler", () => {
       since: NOW_S,
       window: null,
       cutRuns: 0,
+    });
+  });
+
+  describe("what Sentry hears", () => {
+    const sent = () =>
+      vi.mocked(reportSentryMessage).mock.calls.map(([, opts]) => opts?.op);
+    /** A remembered refund that has reached its 7-day limit still unexplained. */
+    const expiring = (over: Record<string, unknown> = {}) => {
+      const created = NOW_S - 7 * DAY_S - 60;
+      mockReadCheckpoint.mockResolvedValue(
+        JSON.stringify({
+          since: NOW_S - 900,
+          window: null,
+          cutRuns: 0,
+          deferred: [
+            { id: "rfnd_old", createdAt: created, triedAt: created, ...over },
+          ],
+        }),
+      );
+      mockList.mockResolvedValue([listed("rfnd_new")]);
+      mockHandleRefundCreated.mockResolvedValue(deferral());
+    };
+    const withKey = async (key: string) => {
+      vi.stubEnv("RAZORPAY_KEY_ID", key);
+      await discoverGatewayRefunds(never, NOW);
+      vi.unstubAllEnvs();
+    };
+
+    it("hears nothing of an unexplained refund with a test key, though each is recorded", async () => {
+      expiring();
+      await withKey("rzp_test_1");
+      expect(mockStanding.mock.calls.map(([args]) => args.key)).toEqual([
+        "reconcile-pending-refunds:discovery-unknown-payment",
+        "reconcile-pending-refunds:discovery-not-held",
+      ]);
+      expect(sent()).toEqual([]);
+    });
+
+    it("hears of both with a live key, the given-up ones as one issue", async () => {
+      expiring();
+      await withKey("rzp_live_1");
+      expect(sent()).toEqual([
+        "refund-discovery.unknown-payment",
+        "refund-discovery.not-held",
+      ]);
+      expect(vi.mocked(reportSentryMessage).mock.calls[1][1]).toMatchObject({
+        level: "error",
+        fingerprint: ["refund-discovery", "not-held"],
+      });
+    });
+
+    it("hears of a hand-over that kept failing whatever the key", async () => {
+      expiring({ failures: 2 });
+      await withKey("rzp_test_1");
+      expect(sent()).toEqual(["refund-discovery.not-held"]);
+      // Its own key, so an id already recorded as waiting cannot silence it.
+      expect(mockStanding.mock.calls.map(([args]) => args.key)).toContain(
+        "reconcile-pending-refunds:discovery-not-held-failed",
+      );
     });
   });
 
@@ -1307,7 +1370,7 @@ describe("the window and its position", () => {
     expect(third).toMatchObject({ notHeld: 1 });
     expect(mockStanding).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        key: "reconcile-pending-refunds:discovery-not-held",
+        key: "reconcile-pending-refunds:discovery-not-held-failed",
         ids: ["rfnd_bad"],
         message: expect.stringContaining("Hand-over kept failing: rfnd_bad"),
       }),

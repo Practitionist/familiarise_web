@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The migration-history gate and the migrate-status gate, pinned to Prisma 7.10.1's real output. */
 
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -650,8 +651,12 @@ describe("history", () => {
         'CREATE UNIQUE INDEX "gone_key" ON "t" ("a") NULLS NOT DISTINCT;',
       ),
       wrap('DROP INDEX "gone_key";'),
+      wrap(
+        'CREATE UNIQUE INDEX "old_key" ON "t" ("b") NULLS NOT DISTINCT;',
+        'ALTER INDEX "old_key" RENAME TO "new_key";',
+      ),
     ]);
-    expect([...owned]).toEqual(["kept_key"]);
+    expect([...owned]).toEqual(["kept_key", "new_key"]);
     const plan = `-- DropIndex\nDROP INDEX "kept_key";\n\n-- DropIndex\nDROP INDEX "other_key";\n`;
     expect(unexpectedDiff(plan, owned)).toEqual(['DROP INDEX "other_key"']);
     expect(unexpectedDiff("-- This is an empty migration.", owned)).toEqual([]);

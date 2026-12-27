@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * version is "Updated" until the buyer downloads it, names never follow a
  * replacement, and a file removed after purchase is listed with its date.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   buyerFileView,

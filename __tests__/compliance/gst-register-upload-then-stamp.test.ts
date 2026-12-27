@@ -1,28 +1,35 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The GST outward register heals at most `limit` payments, one transaction
  * each, uploads the CSV to a path fixed by the period, and stamps
  * `gstr1ExportedAt` only after that upload succeeds.
  */
 
-const order: string[] = [];
-const mockUpload = jest.fn(
-  async (_a: { storagePath: string; body?: Buffer }) => {
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const order: string[] = vi.hoisted(() => []);
+const mockUpload = vi.hoisted(() =>
+  vi.fn(async (_a: { storagePath: string; body?: Buffer }) => {
     order.push("upload");
-  },
+  }),
 );
-jest.mock("../../lib/storage/private-finance-object", () => ({
+vi.mock("../../lib/storage/private-finance-object", () => ({
   uploadPrivateFinanceObject: (a: { storagePath: string; body?: Buffer }) =>
     mockUpload(a),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 // The export refuses to write without the platform's own supplier identity;
 // here it is configured, so the run proceeds.
-jest.mock("../../lib/pdf/supplier", () => ({
-  ...jest.requireActual("../../lib/pdf/supplier"),
+vi.mock("../../lib/pdf/supplier", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/pdf/supplier")>(
+    "../../lib/pdf/supplier",
+  )),
   platformSupplierForJob: () => ({
     name: "Practitionist (OPC) Private Limited",
     gstin: "06AAFCF1234Q1ZN",
@@ -31,41 +38,47 @@ jest.mock("../../lib/pdf/supplier", () => ({
     email: "billing@familiarise.test",
   }),
 }));
-const mockMint = jest.fn(async () => ({ consumerInvoiceId: "ci" }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
+const mockMint = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { consumerInvoiceId: "ci" };
+  }),
+);
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
   CONSUMER_INVOICEABLE_PAYMENT_WHERE: { billableToOrgInvoiceId: null },
   mintConsumerInvoice: () => mockMint(),
 }));
 
-const stamp = () =>
-  jest.fn(async () => {
-    order.push("stamp");
-    return { count: 0 };
-  });
-const db = {
+const stamp = vi.hoisted(
+  () => () =>
+    vi.fn(async () => {
+      order.push("stamp");
+      return { count: 0 };
+    }),
+);
+const db = vi.hoisted(() => ({
   payment: {
-    findMany: jest.fn(async () => [{ id: "p1" }, { id: "p2" }]),
+    findMany: vi.fn(async () => [{ id: "p1" }, { id: "p2" }]),
   },
-  consumerInvoice: { findMany: jest.fn(async () => []), updateMany: stamp() },
+  consumerInvoice: { findMany: vi.fn(async () => []), updateMany: stamp() },
   organizationInvoice: {
-    findMany: jest.fn(async () => []),
+    findMany: vi.fn(async () => []),
     updateMany: stamp(),
   },
   consumerCreditNote: {
-    findMany: jest.fn(async () => []),
-    count: jest.fn(async () => 0),
+    findMany: vi.fn(async () => []),
+    count: vi.fn(async () => 0),
     updateMany: stamp(),
   },
   creditNote: {
-    findMany: jest.fn(async () => []),
-    count: jest.fn(async () => 0),
+    findMany: vi.fn(async () => []),
+    count: vi.fn(async () => 0),
     updateMany: stamp(),
   },
-  $transaction: jest.fn(async (arg: unknown): Promise<unknown> =>
+  $transaction: vi.fn(async (arg: unknown): Promise<unknown> =>
     typeof arg === "function" ? arg(db) : Promise.all(arg as unknown[]),
   ),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -75,12 +88,12 @@ jest.mock("../../lib/prisma", () => ({
 import { runGstOutwardRegisterExport } from "@/jobs/compliance/gst-outward-register-export";
 
 beforeEach(() => {
-  jest.useFakeTimers().setSystemTime(new Date("2026-11-02T04:45:00Z"));
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.clearAllMocks();
+  vi.useFakeTimers().setSystemTime(new Date("2026-11-02T04:45:00Z"));
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.clearAllMocks();
   order.length = 0;
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("bounds the healer, uploads the period CSV, then stamps", async () => {
   const result = await runGstOutwardRegisterExport({ limit: 2 });

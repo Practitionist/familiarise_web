@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,60 +8,83 @@
  * follows the hold-window rule, and a dispute release leaves a ban hold in place.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { moderationAction: { update: jest.fn(async () => ({})) } },
+  default: {
+    moderationAction: {
+      update: vi.fn(async function () {
+        return {};
+      }),
+    },
+  },
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
-  getStreamChatClient: jest.fn(() => ({
-    revokeUserToken: jest.fn(async () => undefined),
-    deactivateUser: jest.fn(async () => undefined),
-  })),
-  withStreamCircuitBreaker: jest.fn(async (op: () => Promise<unknown>) => op()),
-  isExpectedStreamError: jest.fn(() => false),
+  getStreamChatClient: vi.fn(function () {
+    return {
+      revokeUserToken: vi.fn(async () => undefined),
+      deactivateUser: vi.fn(async () => undefined),
+    };
+  }),
+  withStreamCircuitBreaker: vi.fn(async (op: () => Promise<unknown>) => op()),
+  isExpectedStreamError: vi.fn(() => false),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyModerationWarning: jest.fn(async () => ({ success: true })),
-  notifyAccountSuspended: jest.fn(async () => ({ success: true })),
-  notifyAccountBanned: jest.fn(async () => ({ success: true })),
-  notifyVerificationStatusChanged: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/novu", () => ({
+  notifyModerationWarning: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountSuspended: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountBanned: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyVerificationStatusChanged: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 5_000 },
-  sendAccountSuspendedEmail: jest.fn(async () => ({
-    sent: 0,
-    skipped: 1,
-    failed: 0,
-  })),
-  sendAccountBannedEmail: jest.fn(async () => ({
-    sent: 0,
-    skipped: 1,
-    failed: 0,
-  })),
+  sendAccountSuspendedEmail: vi.fn(async function () {
+    return {
+      sent: 0,
+      skipped: 1,
+      failed: 0,
+    };
+  }),
+  sendAccountBannedEmail: vi.fn(async function () {
+    return {
+      sent: 0,
+      skipped: 1,
+      failed: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/moderation/cancel-user-engagements", () => ({
+vi.mock("../../lib/moderation/cancel-user-engagements", () => ({
   __esModule: true,
-  cancelFutureEngagementsForUser: jest.fn(async () => ({
-    engagementsCancelled: 0,
-    attendeeRemovals: 0,
-    refundsIssued: 0,
-    refundedPaise: 0,
-    failures: [],
-    remaining: [],
-  })),
+  cancelFutureEngagementsForUser: vi.fn(async function () {
+    return {
+      engagementsCancelled: 0,
+      attendeeRemovals: 0,
+      refundsIssued: 0,
+      refundedPaise: 0,
+      failures: [],
+      remaining: [],
+    };
+  }),
 }));
-jest.mock("../../lib/stream/collaborator-access", () => ({
-  driveCollaboratorRevocation: jest.fn(async () => null),
+vi.mock("../../lib/stream/collaborator-access", () => ({
+  driveCollaboratorRevocation: vi.fn(async () => null),
 }));
 
 import { EarningStatus, EarningsHoldReason } from "@prisma/client";
@@ -115,15 +138,23 @@ function earning(
 
 function storeWith(rows: Row[]) {
   const store = createEarningsHoldStore<Row>();
-  store.consultant.push(...rows);
+  store.expert.push(...rows);
   const tx = {
     ...store.db,
     user: {
-      update: jest.fn(async () => ({})),
-      findUnique: jest.fn(async () => ({ expertProfile: { id: "cp-1" } })),
+      update: vi.fn(async function () {
+        return {};
+      }),
+      findUnique: vi.fn(async function () {
+        return { expertProfile: { id: "cp-1" } };
+      }),
     },
-    session: { deleteMany: jest.fn(async () => ({ count: 1 })) },
-    collaborator: { findMany: jest.fn(async () => []) },
+    session: {
+      deleteMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    collaborator: { findMany: vi.fn(async () => []) },
   };
   return { store, tx: tx as never };
 }
@@ -131,7 +162,7 @@ function storeWith(rows: Row[]) {
 const byId = (
   store: ReturnType<typeof createEarningsHoldStore<Row>>,
   id: string,
-) => store.consultant.find((e) => e.id === id)!;
+) => store.expert.find((e) => e.id === id)!;
 
 describe("a ban hold records the row's prior status", () => {
   it("freezes every holdable row under one MODERATION hold, keeping each prior", async () => {
@@ -144,7 +175,7 @@ describe("a ban hold records the row's prior status", () => {
     const result = await applyTransactionalEffects(tx, banInput);
 
     expect(result.earningsHeld).toBe(3);
-    expect(store.consultant.map((r) => [r.status, r.preHoldStatus])).toEqual([
+    expect(store.expert.map((r) => [r.status, r.preHoldStatus])).toEqual([
       [HELD, EarningStatus.READY],
       [HELD, EarningStatus.PENDING],
       [HELD, EarningStatus.PENDING_TRUST],
@@ -160,7 +191,7 @@ describe("a ban hold records the row's prior status", () => {
     const { store, tx } = storeWith([
       earning("e-disputed", EarningStatus.READY),
     ]);
-    await placeEarningsHolds(store.db as never, "consultant", ["e-disputed"], {
+    await placeEarningsHolds(store.db as never, "expert", ["e-disputed"], {
       reason: EarningsHoldReason.DISPUTE,
       sourceRef: "disp-row-1",
     });
@@ -177,15 +208,10 @@ describe("a ban hold records the row's prior status", () => {
     ]);
 
     // Releasing the dispute leaves the ban's hold, so the money stays frozen.
-    await releaseEarningsHolds(
-      store.db as never,
-      "consultant",
-      ["e-disputed"],
-      {
-        reasons: [EarningsHoldReason.DISPUTE],
-        sourceRef: "disp-row-1",
-      },
-    );
+    await releaseEarningsHolds(store.db as never, "expert", ["e-disputed"], {
+      reasons: [EarningsHoldReason.DISPUTE],
+      sourceRef: "disp-row-1",
+    });
     expect(byId(store, "e-disputed").status).toBe(HELD);
     expect(store.activeReasons("e-disputed")).toEqual(["MODERATION"]);
   });
@@ -195,7 +221,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
   async function opsHeld(rows: Row[]) {
     const ctx = storeWith(rows);
     for (const r of rows) {
-      await placeEarningsHolds(ctx.store.db as never, "consultant", [r.id], {
+      await placeEarningsHolds(ctx.store.db as never, "expert", [r.id], {
         reason: EarningsHoldReason.OPERATOR,
         sourceRef: `ops-${r.id}`,
       });
@@ -217,7 +243,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
 
       const out = await releaseHeldEarnings(tx, "e1", "review clean", "adm-1");
 
-      expect(out).toEqual({ side: "consultant", status: to });
+      expect(out).toEqual({ side: "expert", status: to });
       expect(byId(store, "e1")).toMatchObject({
         status: to,
         preHoldStatus: null,
@@ -232,7 +258,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
       earning("waiting-row", HELD, { holdUntilAt: notYet }),
     ]);
     for (const id of ["matured-row", "waiting-row"]) {
-      await placeEarningsHolds(store.db as never, "consultant", [id], {
+      await placeEarningsHolds(store.db as never, "expert", [id], {
         reason: EarningsHoldReason.OPERATOR,
         sourceRef: "seed",
       });
@@ -241,7 +267,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
     await releaseHeldEarnings(tx, "matured-row", "lifted", "adm-1");
     await releaseHeldEarnings(tx, "waiting-row", "lifted", "adm-1");
 
-    expect(store.consultant.map((s) => s.status)).toEqual([
+    expect(store.expert.map((s) => s.status)).toEqual([
       EarningStatus.PENDING,
       EarningStatus.PENDING,
     ]);

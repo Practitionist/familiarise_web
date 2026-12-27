@@ -1,8 +1,9 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
 }));
 
@@ -37,7 +38,7 @@ function threads(sensitivePersonal: number) {
 }
 
 function renderTriage(sensitivePersonal: number) {
-  global.fetch = jest.fn(async (url: string) => {
+  global.fetch = vi.fn(async (url: string) => {
     const body = String(url).includes("support-threads")
       ? threads(sensitivePersonal)
       : { data: null };

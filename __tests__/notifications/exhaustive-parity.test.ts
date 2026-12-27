@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NotificationOutboxKind } from "@prisma/client";
@@ -24,10 +25,10 @@ import {
   type DocumentAndRecordingEmailKind,
 } from "@/emails/booking/DocumentAndRecordingEmail";
 import {
-  TrialAndSubscriptionEmail,
-  trialAndSubscriptionSubject,
-  type TrialAndSubscriptionEmailKind,
-} from "@/emails/booking/TrialAndSubscriptionEmail";
+  TrialAndMentorshipEmail,
+  trialAndMentorshipSubject,
+  type TrialAndMentorshipEmailKind,
+} from "@/emails/booking/TrialAndMentorshipEmail";
 import {
   OrgContractAndSeatEmail,
   orgContractAndSeatSubject,
@@ -70,37 +71,39 @@ import {
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 
-const mockStageBell = jest.fn<Promise<StagedTrigger>, [unknown, unknown]>();
-const mockNotifyAccountSecurityNotice = jest.fn();
-const mockNotifyModerationWarning = jest.fn();
-const mockNotifyAccountSuspended = jest.fn();
-const mockNotifyAccountBanned = jest.fn();
-const mockNotifyVerificationStatusChanged = jest.fn();
-const mockFlushNotificationsAfter = jest.fn();
-const mockStageAccountModerationEmail = jest.fn();
-const mockStageModerationReportOutcomeEmail = jest.fn();
-const mockStageVerificationDecidedEmail = jest.fn();
-const mockSendSecurityNoticeEmail = jest.fn();
+const mockStageBell = vi.hoisted(() =>
+  vi.fn<(...args: [unknown, unknown]) => Promise<StagedTrigger>>(),
+);
+const mockNotifyAccountSecurityNotice = vi.hoisted(() => vi.fn());
+const mockNotifyModerationWarning = vi.hoisted(() => vi.fn());
+const mockNotifyAccountSuspended = vi.hoisted(() => vi.fn());
+const mockNotifyAccountBanned = vi.hoisted(() => vi.fn());
+const mockNotifyVerificationStatusChanged = vi.hoisted(() => vi.fn());
+const mockFlushNotificationsAfter = vi.hoisted(() => vi.fn());
+const mockStageAccountModerationEmail = vi.hoisted(() => vi.fn());
+const mockStageModerationReportOutcomeEmail = vi.hoisted(() => vi.fn());
+const mockStageVerificationDecidedEmail = vi.hoisted(() => vi.fn());
+const mockSendSecurityNoticeEmail = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportFlowOutcome: {
-      create: jest.fn().mockResolvedValue({ id: "outcome-1" }),
+      create: vi.fn().mockResolvedValue({ id: "outcome-1" }),
     },
   },
 }));
 
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (tx: unknown, input: unknown) => mockStageBell(tx, input),
 }));
 
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (bundle: unknown, label: string) =>
     mockFlushNotificationsAfter(bundle, label),
 }));
 
-jest.mock("../../lib/novu/service", () => ({
+vi.mock("../../lib/novu/service", () => ({
   notifyAccountSecurityNotice: (...args: unknown[]) =>
     mockNotifyAccountSecurityNotice(...args),
   notifyModerationWarning: (...args: unknown[]) =>
@@ -112,7 +115,7 @@ jest.mock("../../lib/novu/service", () => ({
     mockNotifyVerificationStatusChanged(...args),
 }));
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   notifyModerationWarning: (...args: unknown[]) =>
     mockNotifyModerationWarning(...args),
   notifyAccountSuspended: (...args: unknown[]) =>
@@ -124,61 +127,63 @@ jest.mock("../../lib/novu", () => ({
     mockNotifyAccountSecurityNotice(...args),
 }));
 
-jest.mock("../../lib/email/senders/people", () => ({
+vi.mock("../../lib/email/senders/people", () => ({
   stageAccountModerationEmail: (...args: unknown[]) =>
     mockStageAccountModerationEmail(...args),
   stageModerationReportOutcomeEmail: (...args: unknown[]) =>
     mockStageModerationReportOutcomeEmail(...args),
 }));
 
-jest.mock("../../lib/email/senders/onboarding", () => ({
+vi.mock("../../lib/email/senders/onboarding", () => ({
   stageVerificationDecidedEmail: (...args: unknown[]) =>
     mockStageVerificationDecidedEmail(...args),
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   sendSecurityNoticeEmail: (...args: unknown[]) =>
     mockSendSecurityNoticeEmail(...args),
 }));
 
-jest.mock("../../lib/moderation/cancel-user-engagements", () => ({
-  cancelFutureEngagementsForUser: jest.fn().mockResolvedValue({
+vi.mock("../../lib/moderation/cancel-user-engagements", () => ({
+  cancelFutureEngagementsForUser: vi.fn().mockResolvedValue({
     cancelled: 2,
     refunded: 0,
     errors: [],
   }),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  getStreamChatClient: jest.fn().mockReturnValue({
-    revokeUserToken: jest.fn().mockResolvedValue(undefined),
-    deleteMessage: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: vi.fn().mockReturnValue({
+    revokeUserToken: vi.fn().mockResolvedValue(undefined),
+    deleteMessage: vi.fn().mockResolvedValue(undefined),
   }),
-  isExpectedStreamError: jest.fn().mockReturnValue(false),
+  isExpectedStreamError: vi.fn().mockReturnValue(false),
   withStreamCircuitBreaker: async (fn: () => Promise<unknown>) => fn(),
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    mockStageBell.mockImplementation(async (_tx, input) => ({
-      id: "outbox-row-1",
-      kind: NotificationOutboxKind.SINGLE,
-      workflowId:
-        typeof input === "object" && input !== null && "workflowId" in input
-          ? String(input.workflowId)
-          : "unknown",
-      transactionId: "tx-1",
-      recipients: ["user-1"],
-      payload: {},
-      attempts: 0,
-      status: "PENDING",
-      notBeforeAt: null,
-    }));
+    vi.clearAllMocks();
+    mockStageBell.mockImplementation(async function (_tx, input) {
+      return {
+        id: "outbox-row-1",
+        kind: NotificationOutboxKind.SINGLE,
+        workflowId:
+          typeof input === "object" && input !== null && "workflowId" in input
+            ? String(input.workflowId)
+            : "unknown",
+        transactionId: "tx-1",
+        recipients: ["user-1"],
+        payload: {},
+        attempts: 0,
+        status: "PENDING",
+        notBeforeAt: null,
+      };
+    });
     mockStageAccountModerationEmail.mockResolvedValue([
       { id: "fe-mod-1", emailType: "MODERATION_WARNING" },
     ]);
@@ -271,7 +276,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
   });
 
   describe("1. Novu 16-Family Consolidation & Workflow Registry", () => {
-    it("maintains exactly 16 workflow families within Novu's 20-workflow plan cap", () => {
+    it("maintains exactly 16 workflow families, two of them without an opt-out", () => {
       expect(FAMILIES).toHaveLength(16);
       const uniqueIds = new Set(FAMILIES.map((f) => f.id));
       expect(uniqueIds.size).toBe(16);
@@ -359,7 +364,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
             kind,
             recipientName: "Meera",
             planTitle: "System Design Cohort",
-            consultantName: "Dr. Rao",
+            expertName: "Dr. Rao",
             startsAtText: "Mon, 12 Oct, 7:00 PM IST",
             amountText: "INR 2,500",
             recordingUrl: "https://familiarisenow.com/recording",
@@ -370,7 +375,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
       }
     });
 
-    it("renders all 8 DocumentAndRecordingEmail and 6 TrialAndSubscriptionEmail kinds", () => {
+    it("renders all 8 DocumentAndRecordingEmail and 6 TrialAndMentorshipEmail kinds", () => {
       const docKinds: DocumentAndRecordingEmailKind[] = [
         "DOCUMENT_UPLOADED",
         "DOCUMENT_REVIEWED",
@@ -403,26 +408,26 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
         expect(html).toContain(subject);
       }
 
-      const trialKinds: TrialAndSubscriptionEmailKind[] = [
+      const trialKinds: TrialAndMentorshipEmailKind[] = [
         "TRIAL_COMPLETED",
         "TRIAL_CANCELLED",
-        "SUBSCRIPTION_STARTED",
-        "SUBSCRIPTION_RENEWED",
+        "MENTORSHIP_STARTED",
+        "MENTORSHIP_RENEWED",
       ];
       for (const kind of trialKinds) {
-        const subject = trialAndSubscriptionSubject({
+        const subject = trialAndMentorshipSubject({
           kind,
           planTitle: "Backend Mentorship",
-          consultantName: "Vikram",
-          consulteeName: "Rohan",
+          expertName: "Vikram",
+          learnerName: "Rohan",
         });
         const html = renderToStaticMarkup(
-          React.createElement(TrialAndSubscriptionEmail, {
+          React.createElement(TrialAndMentorshipEmail, {
             kind,
             recipientName: "Diya",
             planTitle: "Backend Mentorship",
-            consultantName: "Vikram",
-            consulteeName: "Rohan",
+            expertName: "Vikram",
+            learnerName: "Rohan",
             startsAtText: "Fri, 16 Oct, 6:00 PM IST",
             nextBatch: 4,
             remainingSessions: 8,
@@ -685,27 +690,27 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
     it("stages moderation content removal & report outcome across BOTH bell and email inside tx", async () => {
       const mockTx = {
         user: {
-          update: jest.fn().mockResolvedValue({}),
-          findUnique: jest.fn().mockResolvedValue(null),
+          update: vi.fn().mockResolvedValue({}),
+          findUnique: vi.fn().mockResolvedValue(null),
         },
         session: {
-          deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+          deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         expertReview: {
-          findUnique: jest.fn().mockResolvedValue(null),
-          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+          findUnique: vi.fn().mockResolvedValue(null),
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
         supportTicket: {
-          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
         moderationAction: {
-          count: jest.fn().mockResolvedValue(1),
+          count: vi.fn().mockResolvedValue(1),
         },
         expertProfile: {
-          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-          updateManyAndReturn: jest.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          updateManyAndReturn: vi.fn().mockResolvedValue([]),
         },
-        collaborator: { findMany: jest.fn().mockResolvedValue([]) },
+        collaborator: { findMany: vi.fn().mockResolvedValue([]) },
       };
 
       const txSummary = await applyTransactionalEffects(mockTx as never, {
@@ -916,7 +921,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
       const txError = new Error("serialization conflict");
       const failingTx = {
         supportFlowOutcome: {
-          create: jest.fn().mockRejectedValue(txError),
+          create: vi.fn().mockRejectedValue(txError),
         },
       };
 

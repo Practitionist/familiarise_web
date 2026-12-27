@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * #1554 — a subscription's "N of M" on the detail page counts LIVE calls,
- * the same rule the consultee list's group card applies. A dead row (one the
+ * a mentorship's "N of M" on the detail page counts LIVE calls,
+ * the same rule the learner list's group card applies. A dead row (one the
  * reschedule released, or a cancelled one) is not a session the buyer is
  * owed, so it belongs in neither the numerator nor the denominator.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
@@ -62,13 +63,13 @@ const detail = {
 } as unknown as TAppointmentDetail;
 
 it("counts live calls only, the same way the list's group card does", () => {
-  const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
+  const { vm } = mapAppointmentDetail(detail, "learner", NOW);
   expect(vm.group).toEqual({ total: 4, completed: 2 });
 });
 
 // #1766 — with the plan and the frozen entitlement present the programme is
 // the entitlement, so a fresh request reads "0 of 12" instead of vanishing.
-it("reads the entitlement for a fresh subscription: 0 of 12", () => {
+it("reads the entitlement for a fresh mentorship: 0 of 12", () => {
   const base = detail.appointment.mentorship as NonNullable<
     TAppointmentDetail["appointment"]["mentorship"]
   >;
@@ -93,6 +94,6 @@ it("reads the entitlement for a fresh subscription: 0 of 12", () => {
       },
     },
   } as unknown as TAppointmentDetail;
-  const { vm } = mapAppointmentDetail(fresh, "consultee", NOW);
+  const { vm } = mapAppointmentDetail(fresh, "learner", NOW);
   expect(vm.group).toEqual({ total: 12, completed: 0 });
 });

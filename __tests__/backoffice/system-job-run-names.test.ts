@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,7 +9,8 @@
  * once.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { jobLines } from "@/lib/backoffice/job-health";
 import { buildJobRunMetrics } from "@/lib/backoffice/job-run-metrics";

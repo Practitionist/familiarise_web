@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * Plan weeks are cut in the plan's scheduling zone (Asia/Kolkata by default),
  * so a session at 01:30 IST on Sunday or Monday belongs to that IST week, not
  * to the UTC week of the instant.
  */
+import { expect, it } from "vitest";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 
 const IST = ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE;

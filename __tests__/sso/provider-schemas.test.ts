@@ -3,6 +3,7 @@
  * OIDC-only, so anything other than an OIDC registration must be refused.
  */
 
+import { describe, expect, test } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import {

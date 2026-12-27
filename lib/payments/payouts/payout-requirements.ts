@@ -1,13 +1,13 @@
 /**
- * What a consultant still has to give us before money can reach them, as one
+ * What an expert still has to give us before money can reach them, as one
  * pure derivation (#1675 PR-Y2). The Earnings banner, the Get-paid page's step
  * list and the Home needs-you row all read THIS, so the three surfaces cannot
  * disagree about what is missing.
  *
  * The shape borrows Stripe Connect's vocabulary: `currentlyDue` is what stands
- * between the consultant and their next payout, `eventuallyDue` is what we will
+ * between the expert and their next payout, `eventuallyDue` is what we will
  * need at some point but nothing waits on today. A GSTIN is only ever
- * eventually due — most consultants are below the registration threshold.
+ * eventually due — most experts are below the registration threshold.
  *
  * Prisma-free on purpose: the inputs are structural so the client can import
  * the labels without dragging the database client into the bundle.
@@ -74,26 +74,45 @@ export function payoutAccountChangedAt(
     : null;
 }
 
-/** An org payout above this also needs a Familiarise admin's co-approval. */
+/** Above this, an org payout also needs a Familiarise admin's co-approval. It is added to approved payouts not paid yet, at any age, and those paid in the window below. */
 export const ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE = 5_000_000;
+export const ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** So does one minted within this long after its payout account changed. */
 export const ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Which organisation payouts need that co-approval, in words: "above ₹50,000, or created within 7 days …". */
-export const ORG_PAYOUT_PLATFORM_APPROVAL_RULE = `above ${formatCurrencyAmountDroppingZeroFraction(ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE, "INR")}, or created within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to its payout account`;
+/** The rule's amount and window as people read them. */
+export const ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE =
+  formatCurrencyAmountDroppingZeroFraction(
+    ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE,
+    "INR",
+  );
+export const ORG_PAYOUT_PLATFORM_APPROVAL_DAYS =
+  ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS / 86_400_000;
 
-export function orgPayoutNeedsPlatformApproval(
+/** Which organisation payouts need that co-approval, in words that follow "An organisation payout". */
+export const ORG_PAYOUT_PLATFORM_APPROVAL_RULE = `that takes the organisation above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE}, counting approved payouts not paid yet and those paid in the last ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days, or was created within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to its payout account`;
+
+/** Why a payout needs the co-approval; `recentPaise` is what the organisation's other payouts already add up to. */
+export type OrgPayoutPlatformReview =
+  { why: "amount"; recentPaise: number } | { why: "account-changed" };
+
+/** Null when the organisation's own approval is enough. `recentPaise` comes from `recentOrgPayoutPaise`. */
+export function orgPayoutPlatformReview(
   payout: { amountPaise: number; createdAt: Date },
   account: PayoutAccountHoldInput | null,
-): boolean {
-  if (payout.amountPaise > ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE) {
-    return true;
+  recentPaise: number,
+): OrgPayoutPlatformReview | null {
+  if (
+    payout.amountPaise + recentPaise >
+    ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE
+  ) {
+    return { why: "amount", recentPaise };
   }
   const changedAt = account ? payoutAccountChangedAt(account) : null;
-  return (
-    changedAt !== null &&
+  return changedAt !== null &&
     payout.createdAt.getTime() - changedAt < ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS
-  );
+    ? { why: "account-changed" }
+    : null;
 }
 
 /** Why mint must skip this default account right now, or null when it may pay it. */
@@ -243,7 +262,7 @@ export interface PayoutRequirementsInput {
     taxEntityType: string | null;
   } | null;
   defaultAccount: DefaultAccountState | null;
-  /** ConsultantEarnings rows of any status — the signal that money exists. */
+  /** ExpertEarnings rows of any status — the signal that money exists. */
   earningsCount: number;
   isIndianResident: boolean;
   livePayoutsEnabled: boolean;
@@ -256,9 +275,9 @@ export interface PayoutRequirements {
   blocked: boolean;
 }
 
-export function payoutSettingsHref(consultantProfileId: string): string {
+export function payoutSettingsHref(expertProfileId: string): string {
   // The hub section itself.
-  return `/dashboard/consultant/${encodeURIComponent(consultantProfileId)}/settings/get-paid`;
+  return `/dashboard/expert/${encodeURIComponent(expertProfileId)}/settings/get-paid`;
 }
 
 const REQUIREMENT_LABEL: Record<RequirementCode, string> = {
@@ -307,12 +326,12 @@ function accountRequirement(
 
 function requirement(
   code: RequirementCode,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Requirement {
   return {
     code,
     label: REQUIREMENT_LABEL[code],
-    href: `${payoutSettingsHref(consultantProfileId)}#${REQUIREMENT_ANCHOR[code]}`,
+    href: `${payoutSettingsHref(expertProfileId)}#${REQUIREMENT_ANCHOR[code]}`,
   };
 }
 
@@ -353,7 +372,7 @@ export function payoutRequirements(
   input: PayoutRequirementsInput,
 ): PayoutRequirements {
   const {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     taxInfo,
     defaultAccount,
     earningsCount,
@@ -370,11 +389,11 @@ export function payoutRequirements(
   const eventuallyDue: Requirement[] = [];
   for (const code of missing) {
     (hasEarnings ? currentlyDue : eventuallyDue).push(
-      requirement(code, consultantProfileId),
+      requirement(code, expertProfileId),
     );
   }
   if (isIndianResident && !taxInfo?.gstin) {
-    eventuallyDue.push(requirement("GSTIN", consultantProfileId));
+    eventuallyDue.push(requirement("GSTIN", expertProfileId));
   }
 
   return {
@@ -408,7 +427,7 @@ const UNVERIFIED_REASON: Record<
 
 /**
  * The first failing gate, or null when a payout can go out. The order is the
- * order the batch job would refuse in, so the consultant is told the thing that
+ * order the batch job would refuse in, so the expert is told the thing that
  * actually stops the money rather than the first thing we happened to check.
  */
 export function payoutEligibilityReason(

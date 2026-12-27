@@ -16,7 +16,7 @@ If the brief does not say that the owner asked for this run, stop and report tha
 
 ## What you may touch
 
-- Read anything. Run read-only commands: `git diff`, `git log`, `git show`, `gh pr view`, `gh api` reads, `grep`, and a targeted `npx jest <file> --coverage=false` to confirm a suspicion, through `scripts/dev/heavy.sh --` (`.claude/skills/workflow/references/model-orchestration.md` section 6b).
+- Read anything. Run read-only commands: `git diff`, `git log`, `git show`, `gh pr view`, `gh api` reads, `grep`, and a targeted `npx vitest run <file>` to confirm a suspicion, through `scripts/dev/heavy.sh --` (`.claude/skills/workflow/references/model-orchestration.md` section 6b).
 - Write one file: the report at the path the brief names (plus, only when the brief asks for threads, one body file per thread under `temp/`). Create no other file, edit nothing, commit nothing, push nothing.
 - Post inline review threads on the pull request only when the brief asks (see Output).
 

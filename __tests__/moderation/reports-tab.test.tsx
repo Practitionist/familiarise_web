@@ -3,6 +3,7 @@
  * order the route sends (longest waiting first). Its filters live in the URL,
  * a row opens the report's own page, and j, k and Enter walk the rows.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -13,8 +14,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/moderation",
   useRouter: () => ({ push: mockPush }),
   useSearchParams: () => {
@@ -28,13 +29,13 @@ jest.mock("next/navigation", () => ({
     return new URLSearchParams(search);
   },
 }));
-jest.mock("../../lib/navigation/history", () => ({
+vi.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -43,7 +44,7 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
 
@@ -57,7 +58,7 @@ import {
 } from "../fixtures/moderation-reports";
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const reportUrls = () =>
   mockFetch.mock.calls
     .map(([url]) => String(url))
@@ -82,7 +83,7 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-const rows = () => within(screen.getByRole("table")).getAllByRole("row");
+const rows = () => screen.getAllByRole("listitem");
 
 it("opens on the pending reports the badge counts, with no other filter and no Clear", async () => {
   renderTab("", [listReport()]);
@@ -100,7 +101,7 @@ it("opens on the pending reports the badge counts, with no other filter and no C
   expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
 });
 
-it("shows the rows in the order the route sends them: what, who reported, reason, reports, age and status", async () => {
+it("shows the rows in the order the route sends them: what, why, how many, against whom, by whom and how long", async () => {
   renderTab("", [
     listReport(),
     listReport({
@@ -112,33 +113,29 @@ it("shows the rows in the order the route sends them: what, who reported, reason
     }),
   ]);
   await screen.findAllByText("Review of Asha Rao · 1★");
-  const [head, first, second] = rows();
-  expect(
-    within(head)
-      .getAllByRole("columnheader")
-      .map((cell) => cell.textContent),
-  ).toEqual(["Reported", "Reported by", "Reason", "Reports", "Age", "Status"]);
+  const [first, second] = rows();
   expect(first).toHaveTextContent("Review of Asha Rao · 1★");
   expect(first).toHaveTextContent("Spam or unverified claim");
-  expect(first).toHaveTextContent("Asha Rao");
+  expect(first).toHaveTextContent("3 reports");
+  expect(first).toHaveTextContent("Against ");
+  expect(first).toHaveTextContent("reported by");
+  expect(first).toHaveTextContent(/waited/);
   expect(second).toHaveTextContent("Profile of Kiran Shah");
-  expect(within(first).getAllByRole("cell")[3]).toHaveTextContent("3");
+  expect(second).toHaveTextContent("1 report");
 });
 
-it("a row carries two badges, its type and its status, and no chip per booking signal", async () => {
+it("a row in the open queue carries no status badge and no chip per booking signal", async () => {
   renderTab("", [
     listReport({
       targetUser: { ...listReport().targetUser, banned: true },
     }),
   ]);
   await screen.findAllByText("Review of Asha Rao · 1★");
-  const [, row] = rows();
-  for (const chip of ["Refund", "Open support", "Dispute"]) {
+  const [row] = rows();
+  for (const chip of ["Refund", "Open support", "Dispute", "Pending"]) {
     expect(within(row).queryByText(chip)).toBeNull();
   }
-  expect(within(row).getByText("Review")).toBeInTheDocument();
-  expect(within(row).getByText("Pending")).toBeInTheDocument();
-  // The ban is words on the target line, not a third badge.
+  // The ban is words on the target line.
   expect(row).toHaveTextContent("Banned");
 });
 
@@ -148,16 +145,16 @@ it("links each row to the report's own page, carrying the list's filters", async
   const asked = new URLSearchParams(reportUrls().at(-1)?.split("?")[1]);
   expect(asked.get("type")).toBe("REVIEW");
   expect(asked.get("search")).toBe("late");
-  const [, row] = rows();
+  const [row] = rows();
   expect(within(row).getByRole("link")).toHaveAttribute(
     "href",
     `/dashboard/admin/moderation/reports/${REPORT_ID}?q=late&type=REVIEW`,
   );
 });
 
-it("says all caught up when the open queue is empty", async () => {
+it("says nothing is reported when the open queue is empty", async () => {
   renderTab("", []);
-  expect(await screen.findByText("All caught up")).toBeInTheDocument();
+  expect(await screen.findByText("Nothing is reported")).toBeInTheDocument();
   expect(screen.queryByText("Nothing matches these filters")).toBeNull();
 });
 
@@ -167,7 +164,7 @@ it("says nothing matches when a filter empties the list, and Clear returns to th
     await screen.findByText("Nothing matches these filters"),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-  expect(await screen.findByText("All caught up")).toBeInTheDocument();
+  expect(await screen.findByText("Nothing is reported")).toBeInTheDocument();
   expect(window.location.search).toBe("");
   const asked = new URLSearchParams(reportUrls().at(-1)?.split("?")[1]);
   expect(asked.get("status")).toBe("PENDING");
@@ -201,11 +198,11 @@ it("j and k move through the rows and Enter opens the one they are on", async ()
   fireEvent.keyDown(document.body, { key: "j" });
   fireEvent.keyDown(document.body, { key: "j" });
   await waitFor(() =>
-    expect(rows()[2]).toHaveAttribute("data-state", "selected"),
+    expect(rows()[1]).toHaveAttribute("aria-current", "true"),
   );
   fireEvent.keyDown(document.body, { key: "k" });
   await waitFor(() =>
-    expect(rows()[1]).toHaveAttribute("data-state", "selected"),
+    expect(rows()[0]).toHaveAttribute("aria-current", "true"),
   );
   fireEvent.keyDown(document.body, { key: "Enter" });
   expect(mockPush).toHaveBeenCalledWith(

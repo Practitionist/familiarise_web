@@ -27,7 +27,7 @@ export async function requireSignedIn(): Promise<
 export function planOwnedByUser<P>(
   plan: P | null,
   input: {
-    noun: "consultation plan" | "subscription plan";
+    noun: "consultation plan" | "mentorship plan";
     verb: "update" | "delete";
     userId: string;
     ownerUserId: (plan: P) => string;
@@ -63,7 +63,7 @@ export function planOwnedByUser<P>(
  * found, owned by the caller. `planId` resolves from the route's params.
  */
 export async function openPlanEdit<P>(input: {
-  noun: "consultation plan" | "subscription plan";
+  noun: "consultation plan" | "mentorship plan";
   verb: "update" | "delete";
   planId: Promise<string>;
   load: (planId: string) => Promise<P | null>;

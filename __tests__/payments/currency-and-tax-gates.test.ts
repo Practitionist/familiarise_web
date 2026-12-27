@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,6 +11,7 @@
  *    that is not INR are refused.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import {
   assertInrSettlement,
   toSettlementCurrency,
@@ -21,12 +22,14 @@ import {
 // client lookup and ahead of `orders.create`. Asserting that the spy was never
 // called is the whole point — a guard placed after the SDK call would still
 // throw and would still pass a naive "it throws" test.
-const ordersCreate = jest.fn();
-jest.mock("razorpay", () => ({
+const ordersCreate = vi.hoisted(() => vi.fn());
+vi.mock("razorpay", () => ({
   __esModule: true,
-  default: jest.fn().mockImplementation(() => ({
-    orders: { create: (...args: unknown[]) => ordersCreate(...args) },
-  })),
+  default: vi.fn().mockImplementation(function () {
+    return {
+      orders: { create: (...args: unknown[]) => ordersCreate(...args) },
+    };
+  }),
 }));
 import { assertGatewayUsable } from "../../lib/payments/validation/gateway-guards";
 import {
@@ -44,20 +47,22 @@ import { REGISTERED_OFFICE } from "../../lib/company";
 // The mint's fail-closed branch is the only I/O-bearing path pinned here; the
 // supplier config, the system-event write and Sentry are all stubbed so the
 // assertion is about the decision, not the plumbing.
-jest.mock("../../lib/pdf/supplier", () => ({
-  ...jest.requireActual("../../lib/pdf/supplier"),
-  getPlatformSupplier: jest.fn(),
+vi.mock("../../lib/pdf/supplier", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/pdf/supplier")>(
+    "../../lib/pdf/supplier",
+  )),
+  getPlatformSupplier: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
   };
 });
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 import { reportSentryMessage } from "../../lib/observability/report";
 
@@ -68,7 +73,7 @@ describe("a vendor currency code is checked against INR", () => {
   });
 
   it.each(["USD", "GBP", "", "XYZ"])(
-    "refuses %p so the webhook dead-letters",
+    "refuses %j so the webhook dead-letters",
     (code) => {
       expect(() => toSettlementCurrency(code)).toThrow(/Unsupported currency/);
     },
@@ -259,40 +264,48 @@ describe("the supplier's own state", () => {
 
 describe("a payment with no declared state", () => {
   it("is invoiced on the buyer's profile state, recorded as PROFILE_ON_RECORD", async () => {
-    (getPlatformSupplier as jest.Mock).mockReturnValue({
+    (getPlatformSupplier as Mock).mockReturnValue({
       name: "Practitionist (OPC) Private Limited",
       gstin: "06AABCU9603R1ZM",
       address: "Gurgaon, Haryana",
     });
-    const create = jest.fn(async () => ({ id: "inv_1" }));
+    const create = vi.fn(async function () {
+      return { id: "inv_1" };
+    });
     const tx = {
-      consumerInvoice: { findUnique: jest.fn(async () => null), create },
-      platformInvoiceCounter: { upsert: jest.fn(async () => ({ nextSeq: 2 })) },
+      consumerInvoice: { findUnique: vi.fn(async () => null), create },
+      platformInvoiceCounter: {
+        upsert: vi.fn(async function () {
+          return { nextSeq: 2 };
+        }),
+      },
       payment: {
-        findUnique: jest.fn(async () => ({
-          id: "pay_profile",
-          amountPaise: 118_000,
-          taxAmountPaise: 18_000,
-          currency: "INR",
-          paymentStatus: "SUCCEEDED",
-          deletedAt: null,
-          gstRegime: "REGISTERED",
-          consumerStateCode: null,
-          billableToOrgInvoiceId: null,
-          createdAt: new Date("2026-08-10T06:00:00Z"),
-          userId: "usr_1",
-          legs: [{ source: "CARD" }],
-          creditUsages: [],
-          refunds: [],
-          user: {
-            id: "usr_1",
-            name: "A Buyer",
-            email: "buyer@example.com",
-            address: null,
-            city: null,
-            learnerProfile: { billingStateCode: "27" },
-          },
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "pay_profile",
+            amountPaise: 118_000,
+            taxAmountPaise: 18_000,
+            currency: "INR",
+            paymentStatus: "SUCCEEDED",
+            deletedAt: null,
+            gstRegime: "REGISTERED",
+            consumerStateCode: null,
+            billableToOrgInvoiceId: null,
+            createdAt: new Date("2026-08-10T06:00:00Z"),
+            userId: "usr_1",
+            legs: [{ source: "CARD" }],
+            creditUsages: [],
+            refunds: [],
+            user: {
+              id: "usr_1",
+              name: "A Buyer",
+              email: "buyer@example.com",
+              address: null,
+              city: null,
+              learnerProfile: { billingStateCode: "27" },
+            },
+          };
+        }),
       },
     } as unknown as Parameters<typeof mintConsumerInvoice>[0];
 
@@ -313,24 +326,30 @@ describe("a payment with no declared state", () => {
 
 describe("a capture whose payment was refunded before the invoice", () => {
   it("mints nothing and takes no number, because the refund could get no credit note", async () => {
-    (getPlatformSupplier as jest.Mock).mockReturnValue({
+    (getPlatformSupplier as Mock).mockReturnValue({
       name: "Familiarise",
       gstin: "29AABCU9603R1ZM",
       address: "Bengaluru, Karnataka",
     });
-    const create = jest.fn(async () => ({ id: "inv_1" }));
-    const counter = jest.fn(async () => ({ nextSeq: 2 }));
-    const paymentFind = jest.fn(async () => ({
-      id: "pay_refunded",
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-      billableToOrgInvoiceId: null,
-      legs: [{ source: "CARD" }],
-      creditUsages: [],
-      refunds: [{ id: "rf_1" }],
-    }));
+    const create = vi.fn(async function () {
+      return { id: "inv_1" };
+    });
+    const counter = vi.fn(async function () {
+      return { nextSeq: 2 };
+    });
+    const paymentFind = vi.fn(async function () {
+      return {
+        id: "pay_refunded",
+        paymentStatus: "SUCCEEDED",
+        deletedAt: null,
+        billableToOrgInvoiceId: null,
+        legs: [{ source: "CARD" }],
+        creditUsages: [],
+        refunds: [{ id: "rf_1" }],
+      };
+    });
     const tx = {
-      consumerInvoice: { findUnique: jest.fn(async () => null), create },
+      consumerInvoice: { findUnique: vi.fn(async () => null), create },
       platformInvoiceCounter: { upsert: counter },
       payment: { findUnique: paymentFind },
     } as unknown as Parameters<typeof mintConsumerInvoice>[0];
@@ -358,8 +377,8 @@ describe("a capture whose payment was refunded before the invoice", () => {
  */
 describe("the mint gate stays out of Sentry", () => {
   it("two mints with no supplier → no invoice and no Sentry message", async () => {
-    (getPlatformSupplier as jest.Mock).mockReturnValue(null);
-    const create = jest.fn();
+    (getPlatformSupplier as Mock).mockReturnValue(null);
+    const create = vi.fn();
     const paymentRow = {
       id: "pay_unconfigured",
       amountPaise: 118_000,
@@ -386,10 +405,10 @@ describe("the mint gate stays out of Sentry", () => {
     };
     const tx = {
       consumerInvoice: {
-        findUnique: jest.fn().mockResolvedValue(null),
+        findUnique: vi.fn().mockResolvedValue(null),
         create,
       },
-      payment: { findUnique: jest.fn().mockResolvedValue(paymentRow) },
+      payment: { findUnique: vi.fn().mockResolvedValue(paymentRow) },
     } as unknown as Parameters<typeof mintConsumerInvoice>[0];
 
     const first = await mintConsumerInvoice(tx, {

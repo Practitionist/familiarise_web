@@ -3,6 +3,7 @@
  * interval with a hidden-tab pause.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
 import { createAvailabilityPoller } from "@/lib/scheduling/availabilityPolling";
@@ -22,15 +23,15 @@ describe("requestsFreshnessBadge", () => {
 });
 
 describe("poller with a custom interval", () => {
-  beforeEach(() => jest.useFakeTimers());
+  beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
-    jest.clearAllTimers();
-    jest.useRealTimers();
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   it("ticks at the 45 s interval, not the poller's 60 s default, and never while hidden", async () => {
     let visibility: DocumentVisibilityState = "visible";
-    const fetch = jest.fn(() => Promise.resolve());
+    const fetch = vi.fn(() => Promise.resolve());
     const poller = createAvailabilityPoller({
       isEnabled: () => true,
       visibilityState: () => visibility,
@@ -43,16 +44,16 @@ describe("poller with a custom interval", () => {
     // Async advances flush the fetch continuation that re-arms the next
     // tick, so the hidden branch below cancels a real pending poll.
     poller.arm();
-    await jest.advanceTimersByTimeAsync(CUSTOM_INTERVAL_MS - 1);
+    await vi.advanceTimersByTimeAsync(CUSTOM_INTERVAL_MS - 1);
     expect(fetch).not.toHaveBeenCalled();
-    await jest.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(jest.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(1);
 
     visibility = "hidden";
     poller.onVisibilityChange();
-    expect(jest.getTimerCount()).toBe(0);
-    await jest.advanceTimersByTimeAsync(CUSTOM_INTERVAL_MS * 3);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(CUSTOM_INTERVAL_MS * 3);
     expect(fetch).toHaveBeenCalledTimes(1);
 
     poller.dispose();

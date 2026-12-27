@@ -44,10 +44,10 @@ const statusContent: Record<
     iconColor: string;
   }
 > = {
-  // PENDING_VERIFICATION is ACTIONABLE: the consultant still has to
+  // PENDING_VERIFICATION is ACTIONABLE: the expert still has to
   // complete/submit their verification from Settings. The old passive
   // "Awaiting Verification" copy contradicted the Settings page (which
-  // says "Submit for Verification") and stranded new consultants.
+  // says "Submit for Verification") and stranded new experts.
   PENDING_VERIFICATION: {
     icon: Clock,
     title: "Complete your verification",
@@ -84,7 +84,7 @@ export function VerificationPendingOverlay({
 }: VerificationPendingOverlayProps) {
   const [showDetails, setShowDetails] = useState(false);
 
-  // Don't show overlay for verified consultants
+  // Don't show overlay for verified experts
   if (status === "VERIFIED") {
     return null;
   }
@@ -258,11 +258,11 @@ export function VerificationPendingOverlay({
  *
  * Gating policy (product decision, dashboard redesign): the waiting states
  * (PENDING_VERIFICATION / UNDER_REVIEW) must NOT wall off the dashboard —
- * an unverified consultant can't take bookings anyway, so the pages are
+ * an unverified expert can't take bookings anyway, so the pages are
  * harmless empty states and walling them just hides the product. Only
  * REJECTED keeps the full-screen `VerificationPendingOverlay` (with the
  * reviewer feedback threaded in) because it demands an action before the
- * consultant can operate.
+ * expert can operate.
  */
 export function VerificationBanner({
   status,

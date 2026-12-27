@@ -60,15 +60,15 @@ async function run() {
     process.exit(0);
   }
 
-  const consultantUserId = webinar.webinarPlan.expertProfile?.userId;
+  const expertUserId = webinar.webinarPlan.expertProfile?.userId;
   const enrolledUserIds = new Set<string>(
     webinar.appointment.participants.map((seat) => seat.userId),
   );
   const currentParticipants = countWebinarParticipants(webinar.appointment, [
-    consultantUserId || "",
+    expertUserId || "",
   ]);
 
-  // Stormers: consultees not already enrolled.
+  // Stormers: learners not already enrolled.
   const stormers = await prisma.user.findMany({
     where: {
       role: "USER",
@@ -79,7 +79,7 @@ async function run() {
     take: STORM_SIZE,
   });
   if (stormers.length < STORM_SIZE) {
-    console.log("⏭️  SKIP — not enough unenrolled consultees in seed data");
+    console.log("⏭️  SKIP — not enough unenrolled learners in seed data");
     process.exit(0);
   }
 
@@ -150,7 +150,7 @@ async function run() {
       },
     });
     const afterCount = countWebinarParticipants(after.appointment, [
-      consultantUserId || "",
+      expertUserId || "",
     ]);
     check(
       "participants never exceed maxParticipants",

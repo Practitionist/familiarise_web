@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // An invoice's dates are India calendar dates: one issued at 23:33 UTC on
@@ -8,9 +8,18 @@
 // whose profile zone is Los Angeles (where it is still 19 Oct), and is filed
 // with the IRP as 20/10/2026.
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 type Node = unknown;
-const mockPdfDocs: Node[] = [];
-jest.mock("@react-pdf/renderer", () => ({
+const mockPdfDocs: Node[] = vi.hoisted(() => []);
+vi.mock("@react-pdf/renderer", () => ({
   Document: "Document",
   Page: "Page",
   View: "View",
@@ -23,32 +32,37 @@ jest.mock("@react-pdf/renderer", () => ({
     return new Uint8Array([37, 80, 68, 70]);
   },
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn() },
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn() },
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    invoiceLineItem: { findMany: vi.fn(async () => []) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     organizationInvoice: {
-      count: jest.fn(),
-      findMany: jest.fn(),
-      findFirst: jest.fn(),
-      update: jest.fn(),
+      count: vi.fn(),
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
     },
-    creditNote: { findFirst: jest.fn() },
-    consumerInvoice: { findUnique: jest.fn(), update: jest.fn() },
-    consumerCreditNote: { findFirst: jest.fn(), update: jest.fn() },
-    orgAuditLog: { create: jest.fn() },
-    user: { findMany: jest.fn() },
-    orgMembership: { findMany: jest.fn() },
+    creditNote: { findFirst: vi.fn() },
+    consumerInvoice: { findUnique: vi.fn(), update: vi.fn() },
+    consumerCreditNote: { findFirst: vi.fn(), update: vi.fn() },
+    orgAuditLog: { create: vi.fn() },
+    user: { findMany: vi.fn() },
+    orgMembership: { findMany: vi.fn() },
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: async () => ({
     error: null,
     member: { id: "m-owner", role: "OWNER" },
@@ -56,20 +70,20 @@ jest.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ error: "unused" }),
   isPrivileged: () => false,
 }));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "buyer-1", role: "USER" } }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   moneyOpsLimiter: {},
 }));
-jest.mock("@/lib/pdf/storage", () => ({
+vi.mock("@/lib/pdf/storage", () => ({
   pdfStoragePathFor: () => "org/inv.pdf",
   consumerPdfStoragePathFor: () => "buyer/inv.pdf",
   uploadInvoicePdf: async () => undefined,
   createInvoicePdfSignedUrl: async () => "https://storage.test/signed.pdf",
 }));
-jest.mock("@/lib/pdf/supplier", () => {
+vi.mock("@/lib/pdf/supplier", () => {
   const supplier = () => ({
     name: "Practitionist (OPC) Private Limited",
     gstin: "06ABCDE1234F1Z5",
@@ -83,26 +97,26 @@ jest.mock("@/lib/pdf/supplier", () => {
     platformSupplierForJob: supplier,
   };
 });
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   outstandingPaiseByInvoice: async () => new Map(),
   invoiceOutstandingPaise: async () => 118_000,
 }));
-const mockRenderedEmails: Node[] = [];
-jest.mock("@/lib/email/render", () => ({
+const mockRenderedEmails: Node[] = vi.hoisted(() => []);
+vi.mock("@/lib/email/render", () => ({
   renderEmail: async (element: Node) => {
     mockRenderedEmails.push(element);
     return { html: "<p></p>", text: "" };
   },
 }));
-jest.mock("@/lib/email/deliver", () => ({
-  deliver: jest.fn(),
-  stage: jest.fn(),
-  attempt: jest.fn(),
-  stageRenderFailure: jest.fn(),
+vi.mock("@/lib/email/deliver", () => ({
+  deliver: vi.fn(),
+  stage: vi.fn(),
+  attempt: vi.fn(),
+  stageRenderFailure: vi.fn(),
 }));
-const mockBellPayloads: Record<string, unknown>[] = [];
-jest.mock("@/lib/novu/service", () => ({
-  triggerWorkflow: jest.fn(),
+const mockBellPayloads: Record<string, unknown>[] = vi.hoisted(() => []);
+vi.mock("@/lib/novu/service", () => ({
+  triggerWorkflow: vi.fn(),
   triggerForMultiple: async (
     _id: string,
     _users: string[],
@@ -120,22 +134,18 @@ jest.mock("@/lib/novu/service", () => ({
     return [];
   },
 }));
-jest.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("invoice=inv-1"),
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/dashboard/organization/org-1/billing",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
-// Radix portals render nothing on a server pass; the drawer's body is what is pinned.
-jest.mock("@/components/ui/sheet", () => {
-  const Pass = ({ children }: { children?: unknown }) => <>{children}</>;
-  return {
-    Sheet: Pass,
-    SheetContent: Pass,
-    SheetHeader: Pass,
-    SheetTitle: Pass,
-    SheetDescription: Pass,
-  };
-});
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+  useOrgRole: () => ({ can: () => false, orgName: "Wipro Limited" }),
+  useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
+}));
 
+import type { ReactNode } from "react";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -152,8 +162,11 @@ import { GET as consumerCreditNotePdf } from "@/app/api/payments/[paymentId]/cre
 import {
   fetchInvoiceDetail,
   fetchInvoices,
+  invoiceKey,
+  invoicesKey,
 } from "@/app/dashboard/organization/[orgId]/billing/billing-api";
 import { InvoicesPanel } from "@/app/dashboard/organization/[orgId]/billing/InvoicesPanel";
+import { InvoicePage } from "@/app/dashboard/organization/[orgId]/billing/invoices/[invoiceId]/InvoicePage";
 import {
   prepareOrgBillingEmail,
   prepareOrgInvoiceOverdueEmail,
@@ -162,16 +175,16 @@ import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { runIrpUploader } from "@/jobs/compliance/irp-uploader";
 import { buildIrpPayload } from "@/lib/compliance/irp-payload";
 
-const db = jest.mocked(prisma, { shallow: false }) as unknown as {
+const db = vi.mocked(prisma, { deep: true }) as unknown as {
   organizationInvoice: Record<
     "count" | "findMany" | "findFirst" | "update",
-    jest.Mock
+    Mock
   >;
-  creditNote: { findFirst: jest.Mock };
-  consumerInvoice: { findUnique: jest.Mock };
-  consumerCreditNote: { findFirst: jest.Mock };
-  user: { findMany: jest.Mock };
-  orgMembership: { findMany: jest.Mock };
+  creditNote: { findFirst: Mock };
+  consumerInvoice: { findUnique: Mock };
+  consumerCreditNote: { findFirst: Mock };
+  user: { findMany: Mock };
+  orgMembership: { findMany: Mock };
 };
 
 // 23:33 UTC on 19 Oct is 05:03 IST on 20 Oct and 16:33 PDT on 19 Oct.
@@ -183,7 +196,7 @@ const VIEWER_ZONE = "America/Los_Angeles";
 /** Locale date APIs without a zone print in UTC, as on Netlify. */
 function utcServer() {
   const original = Date.prototype.toLocaleDateString;
-  jest.spyOn(Date.prototype, "toLocaleDateString").mockImplementation(function (
+  vi.spyOn(Date.prototype, "toLocaleDateString").mockImplementation(function (
     this: Date,
     locales,
     options,
@@ -393,7 +406,7 @@ beforeEach(() => {
   db.orgMembership.findMany.mockResolvedValue([{ userId: "owner-1" }]);
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const req = (url = "http://localhost/x") => new NextRequest(url);
 
@@ -451,54 +464,62 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
     );
   });
 
-  it("on the Billing list and drawer for a Los Angeles profile", async () => {
-    const routes: Record<string, () => Promise<Response>> = {
-      "/api/organizations/org-1/billing-account/invoices?perPage=50": () =>
-        listInvoices(req("http://localhost/x?perPage=50"), {
-          params: Promise.resolve({ orgId: "org-1" }),
-        }),
-      "/api/organizations/org-1/billing-account/invoices/inv-1": () =>
-        invoiceDetail(req(), {
-          params: Promise.resolve({ orgId: "org-1", invoiceId: "inv-1" }),
-        }),
-    };
-    jest
-      .spyOn(global, "fetch")
-      .mockImplementation(async (url) => routes[String(url)]());
-
+  it("on the Billing list and the invoice's page for a Los Angeles profile", async () => {
+    vi.spyOn(global, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/inv-1")
+        ? invoiceDetail(req(), {
+            params: Promise.resolve({ orgId: "org-1", invoiceId: "inv-1" }),
+          })
+        : listInvoices(req(`http://localhost${String(url)}`), {
+            params: Promise.resolve({ orgId: "org-1" }),
+          }),
+    );
+    const firstPage = { page: 1, state: null, year: null };
     const client = new QueryClient();
     client.setQueryData(
-      ["org-billing-invoices", "org-1"],
-      await fetchInvoices("org-1"),
+      [...invoicesKey("org-1"), firstPage],
+      await fetchInvoices("org-1", firstPage),
     );
     client.setQueryData(
-      ["org-invoice-detail", "org-1", "inv-1"],
+      invoiceKey("org-1", "inv-1"),
       await fetchInvoiceDetail("org-1", "inv-1"),
     );
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <DisplayZoneProvider zone={VIEWER_ZONE}>
-          <InvoicesPanel
-            orgId="org-1"
-            summary={{
-              data: undefined,
-              isPending: true,
-              isError: false,
-              refetch: () => undefined,
-            }}
-            canPay={false}
-            moneyMoveBlocked={false}
-            moneyMoveReason=""
-          />
-        </DisplayZoneProvider>
-      </QueryClientProvider>,
+    const textOf = (page: ReactNode) =>
+      renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <DisplayZoneProvider zone={VIEWER_ZONE}>{page}</DisplayZoneProvider>
+        </QueryClientProvider>,
+      )
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+    const list = textOf(
+      <InvoicesPanel
+        orgId="org-1"
+        summary={{
+          walletFrozen: false,
+          dunningSuspended: false,
+          fundingSource: "INVOICE",
+          monthToDate: { net: 0, paymentCount: 0 },
+          outstanding: { amount: 118_000, invoiceCount: 1 },
+          nextToPay: null,
+          creditLimitPaise: null,
+          creditUsedPaise: null,
+          pendingCharges: null,
+          walletLeftPaise: 0,
+          memberPaid: false,
+          invoiceAddressProblem: null,
+          licenseContract: null,
+        }}
+        canPay={false}
+      />,
     );
-    const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    const page = textOf(<InvoicePage orgId="org-1" invoiceId="inv-1" />);
 
-    expect(text).toContain("Issued (IST) 20 Oct 2026");
-    expect(text).toContain("Due (IST) 19 Nov 2026");
-    expect(text).toContain("WIPRO-CN-2026-0001 · 20 Oct 2026 (IST)");
-    expect(text).not.toMatch(/19 Oct|18 Nov/);
+    expect(list).toContain("due 19 November");
+    expect(page).toContain("Sent 20 October 2026");
+    expect(page).toContain("Due 19 November 2026");
+    expect(page).toContain("on 20 October 2026");
+    expect(`${list} ${page}`).not.toMatch(/19 October|18 November/);
   });
 
   it("in the CSV export", async () => {
@@ -606,7 +627,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
       ]);
       db.organizationInvoice.update.mockClear();
       let filed: { DocDtls: { Dt: string } } | undefined;
-      jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+      vi.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
         filed = JSON.parse(String(init?.body));
         return new Response(
           JSON.stringify({

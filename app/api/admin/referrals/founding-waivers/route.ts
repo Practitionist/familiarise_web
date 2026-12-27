@@ -80,14 +80,14 @@ export const POST = withOpsAction(
       });
       if (!profile) {
         throw new OpsRefusal(
-          "CONSULTANT_NOT_FOUND",
-          "Consultant profile not found.",
+          "EXPERT_NOT_FOUND",
+          "Expert profile not found.",
           404,
         );
       }
       if (profile.verificationStatus !== "VERIFIED") {
         throw new OpsRefusal(
-          "CONSULTANT_NOT_VERIFIED",
+          "EXPERT_NOT_VERIFIED",
           "Only verified experts can receive a founding waiver.",
           409,
         );
@@ -128,11 +128,11 @@ export const POST = withOpsAction(
         });
 
       return {
-        target: { kind: "ConsultantFeeWaiver", id: waiver.id },
+        target: { kind: "ExpertFeeWaiver", id: waiver.id },
         status: 201,
         response: { waiver, granted: granted + 1, cap: cfg.foundingExpertCap },
         after: {
-          consultantProfileId: waiver.expertProfileId,
+          expertProfileId: waiver.expertProfileId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,
           expiresAt: waiver.expiresAt.toISOString(),

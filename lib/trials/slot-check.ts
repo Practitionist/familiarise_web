@@ -2,17 +2,17 @@
  * The one answer to "may a trial sit at this time": inside the expert's
  * published availability and free on both calendars, read on the caller's
  * transaction so the check and the write commit together. The buyer's pick,
- * the consultant's accept and a trial reschedule all ask it.
+ * the expert's accept and a trial reschedule all ask it.
  */
 import type { Tx } from "@/lib/prisma";
-import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
+import { learnerHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   findUncoveredAtom,
   loadPublishedCoverage,
   windowAtoms,
 } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 
@@ -21,8 +21,8 @@ export type TrialWindowRefusal = "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN";
 
 export interface TrialWindow {
   expertProfileId: string;
-  consultantUserId: string;
-  consulteeUserId: string;
+  expertUserId: string;
+  learnerUserId: string;
   startsAt: Date;
   endsAt: Date;
   /** Appointments whose own rows must not count as a conflict (the trial being moved). */
@@ -32,12 +32,12 @@ export interface TrialWindow {
 /**
  * Whether both participants are free for the window, under checkout's own
  * predicates: every occupying row the host hosts, attends or co-hosts, and the
- * consultee's calendar including dual-role and lapsed seats.
+ * learner's calendar including dual-role and lapsed seats.
  */
 export async function validateSlotAvailability(
   db: Tx,
   seller: { expertProfileId: string; userId: string },
-  consulteeUserId: string,
+  learnerUserId: string,
   startTime: Date,
   endTime: Date,
   selfHoldAppointmentIds: string[],
@@ -48,7 +48,7 @@ export async function validateSlotAvailability(
       ...(selfHoldAppointmentIds.length > 0
         ? { appointmentId: { notIn: selfHoldAppointmentIds } }
         : {}),
-      appointment: buildConsultantOccupancyWhere(
+      appointment: buildExpertOccupancyWhere(
         seller.expertProfileId,
         seller.userId,
         new Date(),
@@ -60,8 +60,8 @@ export async function validateSlotAvailability(
   });
   if (overlapping) return false;
 
-  return !(await consulteeHasOverlappingSession(db, {
-    userId: consulteeUserId,
+  return !(await learnerHasOverlappingSession(db, {
+    userId: learnerUserId,
     startsAt: startTime,
     endsAt: endTime,
     selfHoldAppointmentIds,
@@ -96,9 +96,9 @@ export async function trialWindowRefusal(
     db,
     {
       expertProfileId: window.expertProfileId,
-      userId: window.consultantUserId,
+      userId: window.expertUserId,
     },
-    window.consulteeUserId,
+    window.learnerUserId,
     window.startsAt,
     window.endsAt,
     window.selfHoldAppointmentIds,

@@ -1,13 +1,17 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /** Paging the disputes list keeps the old rows on screen, dimmed, until the next page lands. */
 
+import { expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { DisputesPanel } from "../../app/dashboard/organization/[orgId]/disputes/DisputesPanel";
+
+const PAGE_ONE = /page one row/;
+const PAGE_TWO = /page two row/;
 
 function dispute(id: string, reason: string) {
   return {
@@ -35,7 +39,7 @@ function body(rows: ReturnType<typeof dispute>[], offset: number) {
 
 it("keeps page one's rows visible and busy while page two loads", async () => {
   let releasePageTwo: () => void = () => {};
-  global.fetch = jest.fn((url: string) => {
+  global.fetch = vi.fn((url: string) => {
     if (url.includes("offset=25")) {
       return new Promise((resolve) => {
         releasePageTwo = () =>
@@ -56,17 +60,17 @@ it("keeps page one's rows visible and busy while page two loads", async () => {
       <DisputesPanel orgId="org1" />
     </QueryClientProvider>,
   );
-  await screen.findAllByText("PAGE_ONE_ROW");
+  await screen.findAllByText(PAGE_ONE);
 
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
   await waitFor(() =>
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull(),
   );
-  expect(screen.getAllByText("PAGE_ONE_ROW").length).toBeGreaterThan(0);
+  expect(screen.getAllByText(PAGE_ONE).length).toBeGreaterThan(0);
 
   releasePageTwo();
-  await screen.findAllByText("PAGE_TWO_ROW");
-  expect(screen.queryByText("PAGE_ONE_ROW")).toBeNull();
+  await screen.findAllByText(PAGE_TWO);
+  expect(screen.queryByText(PAGE_ONE)).toBeNull();
   expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 });

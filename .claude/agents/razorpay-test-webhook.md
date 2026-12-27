@@ -1,6 +1,6 @@
 ---
 name: razorpay-test-webhook
-description: Tests this repo's Razorpay webhook handler (POST /api/webhooks/razorpay) locally or via Jest by sending realistic signed payloads for orders, payments, refunds, disputes, payouts, and fund account validations.
+description: Tests this repo's Razorpay webhook handler (POST /api/webhooks/razorpay) locally or via Vitest by sending realistic signed payloads for orders, payments, refunds, disputes, payouts, and fund account validations.
 tools: Glob, Grep, Read, Bash, BashOutput, TodoWrite
 model: sonnet
 effort: medium
@@ -21,9 +21,9 @@ You are a FULLY AUTONOMOUS webhook testing specialist for this repo's `POST /api
 
 ## Step 1: Detect Test Mode (Unit/Integration vs Live Local Server)
 
-1. **Always run the Jest webhook dispatch & schema tests first** (works even when no local HTTP server is running):
+1. **Always run the Vitest webhook dispatch & schema tests first** (works even when no local HTTP server is running):
    ```bash
-   npx jest __tests__/enterprise/webhook-dispatch-gaps.test.ts --coverage=false
+   npx vitest run __tests__/enterprise/webhook-dispatch-gaps.test.ts
    ```
 2. **Check if a local Next.js server is listening on port 3000** and whether `RAZORPAY_WEBHOOK_SECRET` is configured in `.env.local` or `.env` (never print the secret value).
    - The webhook endpoint in this repo is **`POST /api/webhooks/razorpay`** (`app/api/webhooks/razorpay/route.ts`).
@@ -280,7 +280,7 @@ Test the events this repo actually handles (NOT `subscription.*`, which are unus
         "currency": "INR",
         "results": {
           "account_status": "active",
-          "registered_name": "TEST CONSULTANT"
+          "registered_name": "TEST EXPERT"
         },
         "created_at": 1710000050,
         "utr": "407012345678"
@@ -299,4 +299,4 @@ Send a request with `x-razorpay-signature: invalid_signature` and verify `POST /
 
 ## Step 3: Report Pass/Fail Summary
 
-Compile the results from Jest and any live `curl` probes into a clear pass/fail table, noting HTTP status codes, body-derived deduplication behavior, and any schema or handler errors.
+Compile the results from Vitest and any live `curl` probes into a clear pass/fail table, noting HTTP status codes, body-derived deduplication behavior, and any schema or handler errors.

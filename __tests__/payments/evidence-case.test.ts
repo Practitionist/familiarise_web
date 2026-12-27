@@ -1,6 +1,7 @@
 /**
  * The cheque case's prefilled text and the masked account label it names, byte for byte.
  */
+import { expect, it } from "vitest";
 import {
   chequeCaseDefaults,
   maskedAccountLabel,

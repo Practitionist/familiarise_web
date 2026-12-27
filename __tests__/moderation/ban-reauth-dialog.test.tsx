@@ -2,6 +2,7 @@
  * A ban with an old sign-in, through the real "Confirm it's you" dialog on top of the open
  * ban dialog: signing in sends the same ban again, and closing it changes nothing.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -11,12 +12,12 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/moderation/reports/x",
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -25,11 +26,11 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   authClient: {},
   useSession: () => ({ data: { user: { id: "op-1", role: "ADMIN" } } }),
 }));
@@ -59,7 +60,7 @@ let bans: unknown[] = [];
 beforeEach(() => {
   signedIn = false;
   bans = [];
-  global.fetch = jest.fn(async (input: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
     if (url === "/api/user/reauthenticate") {
       signedIn = true;
@@ -95,11 +96,10 @@ async function sendBan() {
     </QueryClientProvider>,
   );
   await screen.findByRole("radiogroup", { name: "Decision" });
-  fireEvent.click(screen.getByRole("radio", { name: /^Suspend or ban/ }));
-  type(
-    screen.getByRole("textbox", { name: "Reason" }),
-    "Threatened the expert",
+  fireEvent.click(
+    screen.getByRole("radio", { name: /^Suspend or ban the author/ }),
   );
+  type(screen.getByRole("textbox", { name: "Why" }), "Threatened the expert");
   fireEvent.click(screen.getByRole("button", { name: "Decide" }));
   const ban = within(await screen.findByRole("dialog"));
   fireEvent.click(ban.getByRole("radio", { name: /^Ban/ }));

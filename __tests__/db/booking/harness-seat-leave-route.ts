@@ -7,28 +7,49 @@
  * the actors, the DELETE, what a release writes, and the two waits a leave can
  * meet: the event's appointment lock and a row another connection holds.
  */
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
+import { vi, type Mock } from "vitest";
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).authAsSessionUser(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).rateLimitOff(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedSeatAccess: jest.fn(async () => undefined),
-  persistSeatRevocation: jest.fn(async () => undefined),
-  persistSeatRevocationInTx: jest.requireActual(
-    "../../../lib/stream/access-revocation",
+vi.mock("../../../lib/stream/access-revocation", async () => ({
+  revokeEndedSeatAccess: vi.fn(async () => undefined),
+  persistSeatRevocation: vi.fn(async () => undefined),
+  persistSeatRevocationInTx: (
+    await vi.importActual<
+      typeof import("../../../lib/stream/access-revocation")
+    >("../../../lib/stream/access-revocation")
   ).persistSeatRevocationInTx,
 }));
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
-  const hook = jest.requireActual("./harness-seat-leave-route-hook");
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
+  const hook = await vi.importActual<
+    typeof import("./harness-seat-leave-route-hook")
+  >("./harness-seat-leave-route-hook");
   return {
     ...actual,
-    withAppointmentLock: (...args: unknown[]) => {
+    withAppointmentLock: (
+      ...args: Parameters<typeof actual.withAppointmentLock>
+    ) => {
       hook.reachedLock();
       return actual.withAppointmentLock(...args);
     },
@@ -55,7 +76,7 @@ import { seedUser } from "../seed";
 
 export const DAY_MS = 24 * HOUR_MS;
 
-/** Freezes the clock at `at`; pair with `jest.useRealTimers()` after each test. */
+/** Freezes the clock at `at`; pair with `vi.useRealTimers()` after each test. */
 export const atClock = (at: Date | number) =>
   freezeDateAt(new Date(at).toISOString());
 
@@ -69,7 +90,7 @@ export const asLearner = (userId: string) => ({
 
 export const asHost = (host: SeededHost) => ({
   id: host.userId,
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: host.expertProfileId,
   learnerProfileId: null,
   name: "Host",
@@ -160,9 +181,10 @@ export async function seatAfter(appointmentId: string, userId: string) {
 
 /** Items a released seat left for a person, of every kind, and the refunds the door was asked for. */
 export async function leftForAPerson(paymentId: string) {
-  const door = jest.requireMock(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: jest.Mock };
+  const door =
+    (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+      refundBookingPayment: Mock;
+    };
   return {
     items: await prisma.systemEvent.count({
       where: {
@@ -175,7 +197,7 @@ export async function leftForAPerson(paymentId: string) {
       },
     }),
     refundCalls: door.refundBookingPayment.mock.calls.filter(
-      ([args]: [{ paymentId: string }]) => args.paymentId === paymentId,
+      ([args]) => args.paymentId === paymentId,
     ).length,
   };
 }
@@ -199,7 +221,7 @@ export async function waitOnAppointmentLockAcross(
   await reached;
   // At least one refused acquire: the door is waiting behind the held lock.
   await new Promise((resolve) => setTimeout(resolve, 400));
-  jest.setSystemTime(after);
+  vi.setSystemTime(after);
   await unlockAppointment(held);
   return pending;
 }
@@ -240,7 +262,7 @@ export async function waitOnRowAcross(
   await isLocked;
   const pending = send();
   await untilLockWaiter();
-  jest.setSystemTime(after);
+  vi.setSystemTime(after);
   release();
   await holder;
   return pending;

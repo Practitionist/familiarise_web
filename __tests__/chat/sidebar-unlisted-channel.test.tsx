@@ -2,6 +2,7 @@
  * A message in a channel outside the loaded page is fetched and listed first,
  * once; load-more pages never repeat a channel the list already holds.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import type { Channel } from "stream-chat";
@@ -18,16 +19,16 @@ function team(id: string, name: string) {
     initialized: true,
     countUnread: () => 0,
     on: () => ({ unsubscribe: () => undefined }),
-    watch: jest.fn(() => Promise.resolve()),
+    watch: vi.fn(() => Promise.resolve()),
   };
 }
 
-const registry = new Map<string, ReturnType<typeof team>>();
-const handlers = new Set<Handler>();
-const mockClient = {
+const registry = vi.hoisted(() => new Map<string, ReturnType<typeof team>>());
+const handlers = vi.hoisted(() => new Set<Handler>());
+const mockClient = vi.hoisted(() => ({
   userID: "me",
-  queryChannels: jest.fn(),
-  channel: jest.fn((type: string, id: string) => {
+  queryChannels: vi.fn(),
+  channel: vi.fn((type: string, id: string) => {
     const existing = registry.get(`${type}:${id}`);
     if (existing) return existing;
     const created = team(id, `Channel ${id}`);
@@ -40,41 +41,43 @@ const mockClient = {
     return { unsubscribe: () => undefined };
   },
   off: (handler: Handler) => handlers.delete(handler),
-};
+}));
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
     client: mockClient,
-    setActiveChannel: jest.fn(),
+    setActiveChannel: vi.fn(),
   }),
 }));
-jest.mock("../../components/chat/ChatPaneContext", () => ({
-  useChatPane: () => ({ openConversation: jest.fn() }),
+vi.mock("../../components/chat/ChatPaneContext", () => ({
+  useChatPane: () => ({ openConversation: vi.fn() }),
 }));
-let mockScope: { kind: string; orgId?: string } = { kind: "personal" };
-jest.mock("../../hooks/useOrgScope", () => ({
+let mockScope: { kind: string; orgId?: string } = vi.hoisted(() => ({
+  kind: "personal",
+}));
+vi.mock("../../hooks/useOrgScope", () => ({
   useOrgScope: () => ({ scope: mockScope }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { role: "LEARNER" } } }),
 }));
-jest.mock("../../components/dashboard/ServerUserId", () => ({
+vi.mock("../../components/dashboard/ServerUserId", () => ({
   useServerSessionFacts: () => ({ role: "LEARNER" }),
 }));
-jest.mock("next/navigation", () => ({ useSearchParams: () => null }));
-jest.mock("../../components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("next/navigation", () => ({ useSearchParams: () => null }));
+vi.mock("../../components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../components/chat/ChannelSearch", () => ({
+vi.mock("../../components/chat/ChannelSearch", () => ({
   ChannelSearch: () => null,
 }));
-jest.mock("../../components/chat/CreateChannelDialog", () => ({
+vi.mock("../../components/chat/CreateChannelDialog", () => ({
   CreateChannelDialog: () => null,
 }));
-jest.mock("../../components/chat/NewMessageDialog", () => ({
+vi.mock("../../components/chat/NewMessageDialog", () => ({
   NewMessageDialog: () => null,
 }));
-jest.mock("../../components/chat/DebugDialog", () => ({
+vi.mock("../../components/chat/DebugDialog", () => ({
   DebugDialog: () => null,
 }));
 

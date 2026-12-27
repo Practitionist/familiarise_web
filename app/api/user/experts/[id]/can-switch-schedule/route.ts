@@ -1,0 +1,72 @@
+import * as Sentry from "@sentry/nextjs";
+import prisma from "@/lib/prisma";
+import { NextRequest, NextResponse } from "next/server";
+import { checkActiveAppointments } from "@/lib/booking/active-appointments";
+
+import { getSession } from "@/lib/auth-server";
+/**
+ * Check if an expert can switch their schedule type.
+ * Returns canSwitch: false if there are active/pending appointments.
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const session = await getSession();
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id: expertId } = await params;
+
+    // Verify the expert exists
+    const expert = await prisma.expertProfile.findUnique({
+      where: { id: expertId },
+      select: { id: true, userId: true, scheduleType: true },
+    });
+
+    if (!expert) {
+      return NextResponse.json({ error: "Expert not found" }, { status: 404 });
+    }
+    // Only the owner may read their booking-load pre-flight; the count leaks
+    // how busy an expert is.
+    if (expert.userId !== session.user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    // Check for active appointments using shared utility
+    const activeAppointments = await checkActiveAppointments(
+      expertId,
+      prisma,
+      "scheduleSwitch",
+    );
+
+    if (activeAppointments.hasActive) {
+      return NextResponse.json({
+        canSwitch: false,
+        reason: `Cannot switch schedule type while you have active appointments`,
+        details: activeAppointments.details,
+        breakdown: {
+          ...activeAppointments.breakdown,
+          total: activeAppointments.total,
+        },
+      });
+    }
+
+    return NextResponse.json({
+      canSwitch: true,
+      currentScheduleType: expert.scheduleType,
+    });
+  } catch (error) {
+    Sentry.captureException(
+      error instanceof Error ? error : new Error(String(error)),
+      { tags: { subsystem: "user" } },
+    );
+    console.error("Error checking schedule switch eligibility:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 },
+    );
+  }
+}

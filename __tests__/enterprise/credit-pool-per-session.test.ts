@@ -1,29 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * A CREDIT_POOL subscription meters every allocation batch per session, each
+ * A CREDIT_POOL mentorship meters every allocation batch per session, each
  * over-cap batch carries its own OverageEvent, and a re-bought seat's refund
  * reverses only that sale. Runs the real metering, settlement and reversal
  * code against an in-memory stand-in for the rows they touch.
  */
 
-import { recordSubscriptionAllocationCap } from "@/lib/booking/allocation/commit/subscription-cap";
+import { describe, expect, it, vi } from "vitest";
+import { recordMentorshipAllocationCap } from "@/lib/booking/allocation/commit/mentorship-cap";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgProgramOverageDue: jest.fn(),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgProgramOverageDue: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  walletDebit: jest.fn(),
-  walletCredit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  walletDebit: vi.fn(),
+  walletCredit: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn(),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn(),
 }));
 
 type Step = { increment?: number; decrement?: number };
@@ -114,9 +115,9 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       s.meter[k] = stepped(s.meter[k], data[k]);
   };
 
-  // The parent payment's one consultant earning, waiting out its hold.
+  // The parent payment's one expert earning, waiting out its hold.
   const holds = createEarningsHoldStore();
-  holds.consultant.push({
+  holds.expert.push({
     id: "ce-1",
     paymentId: "pay-1",
     status: "PENDING",
@@ -127,43 +128,53 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   const tx = txDouble({
     ...holds.db,
     mentorship: {
-      findUnique: jest.fn(async () => ({
-        id: "sub-1",
-        mentorshipPlanId: "plan-1",
-        sessionsTotal: 12,
-        mentorshipPlan: { totalSessions: 12, pricePaise: 1_200_000 },
-        appointment: {
-          payments: [orgPayment],
-          occurrences: s.live.map((id) => ({ id })),
-        },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "sub-1",
+          mentorshipPlanId: "plan-1",
+          sessionsTotal: 12,
+          mentorshipPlan: { totalSessions: 12, pricePaise: 1_200_000 },
+          appointment: {
+            payments: [orgPayment],
+            occurrences: s.live.map((id) => ({ id })),
+          },
+        };
+      }),
     },
     orgMembership: {
-      findUnique: jest.fn(async () => ({ id: "mem-1", status: "ACTIVE" })),
+      findUnique: vi.fn(async function () {
+        return { id: "mem-1", status: "ACTIVE" };
+      }),
     },
-    program: { findFirst: jest.fn(async () => configs) },
+    program: { findFirst: vi.fn(async () => configs) },
     programAssignment: {
-      findFirst: jest.fn(async () => ({
-        id: "asg-1",
-        program: { type: program.type, ...configs },
-      })),
-      findUniqueOrThrow: jest.fn(async () => ({
-        programId: "prog-1",
-        orgMembershipId: "mem-1",
-        ...s.meter,
-        program: { type: program.type, ...configs },
-      })),
-      findUnique: jest.fn(async () => ({
-        periodStart: new Date(0),
-        rolledFromAssignment: null,
-      })),
-      update: jest.fn(
+      findFirst: vi.fn(async function () {
+        return {
+          id: "asg-1",
+          program: { type: program.type, ...configs },
+        };
+      }),
+      findUniqueOrThrow: vi.fn(async function () {
+        return {
+          programId: "prog-1",
+          orgMembershipId: "mem-1",
+          ...s.meter,
+          program: { type: program.type, ...configs },
+        };
+      }),
+      findUnique: vi.fn(async function () {
+        return {
+          periodStart: new Date(0),
+          rolledFromAssignment: null,
+        };
+      }),
+      update: vi.fn(
         async ({ data }: { data: Partial<Record<keyof Meter, Step>> }) => {
           apply(data);
           return { ...s.meter };
         },
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -180,23 +191,22 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       ),
     },
     bookingUtilization: {
-      findUnique: jest.fn(
-        async ({ where }: { where: { paymentId: string } }) =>
-          s.util && s.util.paymentId === where.paymentId
-            ? {
-                ...s.util,
-                programAssignmentId: "asg-1",
-                programAssignment: {
-                  orgMembershipId: "mem-1",
-                  program: { type: program.type },
-                },
-              }
-            : null,
+      findUnique: vi.fn(async ({ where }: { where: { paymentId: string } }) =>
+        s.util && s.util.paymentId === where.paymentId
+          ? {
+              ...s.util,
+              programAssignmentId: "asg-1",
+              programAssignment: {
+                orgMembershipId: "mem-1",
+                program: { type: program.type },
+              },
+            }
+          : null,
       ),
-      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) =>
+      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) =>
         Object.assign(s.util ?? {}, data),
       ),
-      upsert: jest.fn(
+      upsert: vi.fn(
         async ({
           create,
           update,
@@ -234,7 +244,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       ),
     },
     usageLedgerEntry: {
-      create: jest.fn(
+      create: vi.fn(
         async ({ data }: { data: Omit<LedgerRow, "id" | "createdAt"> }) => {
           seq += 1;
           const row = { id: `ule-${seq}`, createdAt: new Date(seq), ...data };
@@ -242,7 +252,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
           return row;
         },
       ),
-      aggregate: jest.fn(
+      aggregate: vi.fn(
         async ({
           where,
         }: {
@@ -272,7 +282,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
           };
         },
       ),
-      findMany: jest.fn(async ({ where }: { where: { paymentId: string } }) =>
+      findMany: vi.fn(async ({ where }: { where: { paymentId: string } }) =>
         s.ledger
           .filter((r) => r.paymentId === where.paymentId)
           .sort(
@@ -283,17 +293,19 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       ),
     },
     overageEvent: {
-      aggregate: jest.fn(async () => ({
-        _sum: {
-          basePaise: s.events
-            .filter((e) => !["REVERSED", "FAILED"].includes(e.chargeStatus))
-            .reduce((a, e) => a + e.basePaise, 0),
-          surchargePaise: 0,
-        },
-      })),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: {
+            basePaise: s.events
+              .filter((e) => !["REVERSED", "FAILED"].includes(e.chargeStatus))
+              .reduce((a, e) => a + e.basePaise, 0),
+            surchargePaise: 0,
+          },
+        };
+      }),
       // (bookingUtilizationId, batchKey) is unique. A keyless write stands in
       // for the single-column unique this replaces, so base code collides.
-      create: jest.fn(
+      create: vi.fn(
         async ({ data }: { data: Event & { batchKey?: string | null } }) => {
           const key = data.batchKey ?? null;
           if (
@@ -308,25 +320,31 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
           return { id: `ev-${s.events.length}` };
         },
       ),
-      updateMany: jest.fn(async () => ({ count: 0 })),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
     payment: {
-      findUnique: jest.fn(async () => ({
-        billableToOrgInvoiceId: null,
-        buyerCountry: "IN",
-        consumerStateCode: null,
-        isInternational: false,
-        billingAccountId: "ba-1",
-      })),
-      create: jest.fn(async ({ data }: { data: { paymentIntent: string } }) => {
+      findUnique: vi.fn(async function () {
+        return {
+          billableToOrgInvoiceId: null,
+          buyerCountry: "IN",
+          consumerStateCode: null,
+          isInternational: false,
+          billingAccountId: "ba-1",
+        };
+      }),
+      create: vi.fn(async ({ data }: { data: { paymentIntent: string } }) => {
         if (s.intents.has(data.paymentIntent)) throw uniqueViolation();
         s.intents.add(data.paymentIntent);
         return { id: `side-${s.intents.size}` };
       }),
-      update: jest.fn(async () => ({})),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
     paymentLeg: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({
           where,
         }: {
@@ -336,19 +354,21 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
             ? { amountPaise: orgPayment.amountPaise }
             : null,
       ),
-      update: jest.fn(async () => ({})),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
   });
 
   /** One allocation batch; `replace` re-places the whole plan with these sessions. */
   const allocate = (ids: string[], replace = false) => {
     s.live = replace ? [...ids] : [...s.live, ...ids];
-    return recordSubscriptionAllocationCap(tx, "sub-1", "consultee-1", ids);
+    return recordMentorshipAllocationCap(tx, "sub-1", "learner-1", ids);
   };
   return { s, tx, allocate, holds };
 }
 
-describe("a CREDIT_POOL subscription meters each batch per session", () => {
+describe("a CREDIT_POOL mentorship meters each batch per session", () => {
   it("meters one session on the first allocation and passes a per-session cap", async () => {
     const w = world(
       {
@@ -440,7 +460,7 @@ describe("a LICENSED_SEAT subscription that charges the member", () => {
     expect(w.s.intents.size).toBe(2);
     // The parent's earning waits on the unpaid member charges: one OVERAGE
     // hold keyed on the parent, however many batches went over the cap.
-    expect(w.holds.consultant[0]).toMatchObject({
+    expect(w.holds.expert[0]).toMatchObject({
       status: "HELD",
       preHoldStatus: "PENDING",
     });

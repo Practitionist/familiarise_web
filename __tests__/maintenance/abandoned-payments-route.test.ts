@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,17 +8,34 @@
  * same clock.
  */
 
-jest.mock("@sentry/nextjs", () =>
-  jest.requireActual("../fixtures/cleanup-door-mocks").quietSentry(),
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/cleanup-door-mocks")>(
+      "../fixtures/cleanup-door-mocks",
+    )
+  ).quietSentry(),
 );
-jest.mock("../../lib/maintenance-cron", () =>
-  jest.requireActual("../fixtures/cleanup-door-mocks").noMaintenance(),
+vi.mock("../../lib/maintenance-cron", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/cleanup-door-mocks")>(
+      "../fixtures/cleanup-door-mocks",
+    )
+  ).noMaintenance(),
 );
 
-jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
-  cleanupAbandonedPayments: jest.fn(),
-  cleanupExpiredApprovalPendingPayments: jest.fn(),
-  remindApprovalPaymentsDue: jest.fn(),
+vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
+  cleanupAbandonedPayments: vi.fn(),
+  cleanupExpiredApprovalPendingPayments: vi.fn(),
+  remindApprovalPaymentsDue: vi.fn(),
 }));
 
 import type { NextRequest } from "next/server";
@@ -34,7 +51,7 @@ const passes = [
   cleanupAbandonedPayments,
   cleanupExpiredApprovalPendingPayments,
   remindApprovalPaymentsDue,
-] as unknown as jest.Mock[];
+] as unknown as Mock[];
 const SECRET = "test-cron-secret";
 
 function request(query: string): NextRequest {
@@ -49,7 +66,7 @@ describe("POST /api/cleanup/abandoned-payments", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env = { ...OLD_ENV, CRON_SECRET: SECRET };
     for (const pass of passes) {
       pass.mockResolvedValue({

@@ -1,4 +1,5 @@
 /** A platform incident on the database tier, declared and walked to completion through the real enumerator. */
+import { afterAll, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";

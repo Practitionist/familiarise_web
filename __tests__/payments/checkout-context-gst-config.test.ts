@@ -1,25 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a malformed PLATFORM_GSTIN answers the checkout context read with the
 // typed 503 GST_CONFIG_INVALID and never reaches Sentry.
 
-const mockCapture = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+import { afterEach, expect, it, vi } from "vitest";
+const mockCapture = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => mockCapture(...a),
 }));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "user_1" } }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   checkoutContextLimiter: {},
 }));
-jest.mock("@/lib/referrals/service", () => ({
+vi.mock("@/lib/referrals/service", () => ({
   getUserCredits: async () => ({ totalAvailable: 0 }),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { GET } from "@/app/api/checkout/context/route";
 

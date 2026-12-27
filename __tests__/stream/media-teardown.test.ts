@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,7 +12,8 @@
  * silently skipped the rest. These pin that it cannot happen again.
  */
 
-jest.mock("@stream-io/video-react-sdk", () => ({
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@stream-io/video-react-sdk", () => ({
   __esModule: true,
   CallingState: {
     UNKNOWN: "unknown",
@@ -35,12 +36,12 @@ import {
   stopLocalTracks,
 } from "@/lib/stream/media-teardown";
 
-type FakeTrack = { stop: jest.Mock };
+type FakeTrack = { stop: Mock };
 
-function fakeDevice(opts: { disable?: jest.Mock; tracks?: FakeTrack[] } = {}) {
-  const tracks = opts.tracks ?? [{ stop: jest.fn() }];
+function fakeDevice(opts: { disable?: Mock; tracks?: FakeTrack[] } = {}) {
+  const tracks = opts.tracks ?? [{ stop: vi.fn() }];
   return {
-    disable: opts.disable ?? jest.fn().mockResolvedValue(undefined),
+    disable: opts.disable ?? vi.fn().mockResolvedValue(undefined),
     state: { mediaStream: { getTracks: () => tracks } },
     tracks,
   };
@@ -52,13 +53,13 @@ function fakeCall(
     microphone?: ReturnType<typeof fakeDevice>;
     screenShare?: ReturnType<typeof fakeDevice>;
     callingState?: string;
-    leave?: jest.Mock;
+    leave?: Mock;
   } = {},
 ) {
   const camera = overrides.camera ?? fakeDevice();
   const microphone = overrides.microphone ?? fakeDevice();
   const screenShare = overrides.screenShare ?? fakeDevice();
-  const leave = overrides.leave ?? jest.fn().mockResolvedValue(undefined);
+  const leave = overrides.leave ?? vi.fn().mockResolvedValue(undefined);
   return {
     camera,
     microphone,
@@ -82,7 +83,7 @@ describe("releaseLocalMedia", () => {
 
   it("releases the microphone even when the camera refuses to release", async () => {
     const camera = fakeDevice({
-      disable: jest.fn().mockRejectedValue(new Error("camera busy")),
+      disable: vi.fn().mockRejectedValue(new Error("camera busy")),
     });
     const call = fakeCall({ camera });
 
@@ -103,9 +104,9 @@ describe("releaseLocalMedia", () => {
   });
 
   it("stops any track a manager left live", async () => {
-    const stray = { stop: jest.fn() };
+    const stray = { stop: vi.fn() };
     const camera = fakeDevice({
-      disable: jest.fn().mockResolvedValue(undefined),
+      disable: vi.fn().mockResolvedValue(undefined),
       tracks: [stray],
     });
     await releaseLocalMedia(asCall(fakeCall({ camera })));
@@ -129,7 +130,7 @@ describe("leaveCallAndReleaseMedia", () => {
 
   it("still releases the hardware when leaving fails", async () => {
     const call = fakeCall({
-      leave: jest.fn().mockRejectedValue(new Error("offline")),
+      leave: vi.fn().mockRejectedValue(new Error("offline")),
     });
 
     await expect(

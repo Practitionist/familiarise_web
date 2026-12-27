@@ -37,7 +37,7 @@ const EVERY_ROW: AppointmentAccess = { seats: "all", payments: "all" };
  */
 async function appointmentAccess(
   userId: string,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
   learnerProfileId: string | null | undefined,
   appointmentId: string,
 ): Promise<AppointmentAccess | null> {
@@ -91,13 +91,12 @@ async function appointmentAccess(
 
   if (appointment.participants.length > 0) return EVERY_ROW;
   const request = appointment.consultation ?? appointment.mentorship;
-  const requestPlanConsultantId =
+  const requestPlanExpertId =
     appointment.consultation?.consultationPlan.expertProfileId ??
     appointment.mentorship?.mentorshipPlan.expertProfileId;
   if (
     request &&
-    ((!!consultantProfileId &&
-      requestPlanConsultantId === consultantProfileId) ||
+    ((!!expertProfileId && requestPlanExpertId === expertProfileId) ||
       (!!learnerProfileId && request.requestedById === learnerProfileId))
   )
     return EVERY_ROW;

@@ -4,6 +4,7 @@
  * pending until a later run delivers it, and a 503 and a 401 in the gateway's
  * text are two kinds. Disposable CI database only.
  */
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "../../lib/prisma";
@@ -42,8 +43,8 @@ beforeEach(() => {
   script.length = 0;
   seen.length = 0;
   resetSentryBudgetState();
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 const accepted = () => seen.filter((s) => s.status === 200).length;

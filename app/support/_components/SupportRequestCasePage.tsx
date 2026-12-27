@@ -57,7 +57,7 @@ export async function SupportRequestCasePage({
   );
 }
 
-/** The personal trees' request page body: consultee and consultant alike. */
+/** The personal trees' request page body: learner and expert alike. */
 export function PersonalSupportRequestPage({
   tree,
   profileId,
@@ -65,7 +65,7 @@ export function PersonalSupportRequestPage({
   intent,
   occurrence,
 }: Readonly<{
-  tree: "consultee" | "consultant";
+  tree: "learner" | "expert";
   profileId: string;
   caseKey: string;
   intent?: string | string[];
@@ -77,8 +77,8 @@ export function PersonalSupportRequestPage({
       caseKey={caseKey}
       supportHref={`${base}/support`}
       appointmentsBase={`${base}/appointments`}
-      // Payment pages exist only in the consultee tree.
-      paymentsBase={tree === "consultee" ? `${base}/payments` : undefined}
+      // Payment pages exist only in the learner tree.
+      paymentsBase={tree === "learner" ? `${base}/payments` : undefined}
       intent={intent}
       occurrence={occurrence}
     />

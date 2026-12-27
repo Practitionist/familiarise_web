@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,38 +9,43 @@
  * batch order, and null when eligible.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertEarnings: { aggregate: jest.fn() },
-    payoutAccount: { findFirst: jest.fn() },
-    expertTaxInfo: { findUnique: jest.fn() },
+    expertEarnings: { aggregate: vi.fn() },
+    payoutAccount: { findFirst: vi.fn() },
+    expertTaxInfo: { findUnique: vi.fn() },
   },
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(),
-  releaseLock: jest.fn(),
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn(),
-  isRedisCircuitOpen: jest.fn().mockReturnValue(false),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(),
+  releaseLock: vi.fn(),
+  isMockRedis: vi.fn().mockReturnValue(false),
+  checkRedisHealth: vi.fn(),
+  isRedisCircuitOpen: vi.fn().mockReturnValue(false),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn(),
-  getFYDateRange: jest.fn(),
-  getIndianFinancialYear: jest.fn(),
-  recordTDSDeduction: jest.fn(),
+vi.mock("../../lib/payments/tax/tds-service", () => ({
+  getCurrentFYCumulativePayments: vi.fn(),
+  getFYDateRange: vi.fn(),
+  getIndianFinancialYear: vi.fn(),
+  recordTDSDeduction: vi.fn(),
   TDS_THRESHOLD_PAISE: 5_000_000,
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyPayoutProcessed: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
-  outstandingClawbackPaise: jest.fn().mockResolvedValue(0),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
+  outstandingClawbackPaise: vi.fn().mockResolvedValue(0),
 }));
 
 import prisma from "@/lib/prisma";
@@ -161,9 +166,7 @@ describe("Y2-0 payoutRequirements", () => {
       "GSTIN",
     ]);
     for (const r of out.eventuallyDue) {
-      expect(r.href).toMatch(
-        /^\/dashboard\/consultant\/cp-1\/settings\/get-paid#/,
-      );
+      expect(r.href).toMatch(/^\/dashboard\/expert\/cp-1\/settings\/get-paid#/);
     }
   });
 });
@@ -210,9 +213,9 @@ describe("Y2-1 payoutEligibilityReason", () => {
   });
 
   it("checkPayoutEligibility relays the reason and null when eligible", async () => {
-    const aggregate = prisma.expertEarnings.aggregate as jest.Mock;
-    const findFirst = prisma.payoutAccount.findFirst as jest.Mock;
-    const findUnique = prisma.expertTaxInfo.findUnique as jest.Mock;
+    const aggregate = prisma.expertEarnings.aggregate as Mock;
+    const findFirst = prisma.payoutAccount.findFirst as Mock;
+    const findUnique = prisma.expertTaxInfo.findUnique as Mock;
     aggregate.mockResolvedValue({
       _sum: {
         expertSharePaise: BigInt(PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT),

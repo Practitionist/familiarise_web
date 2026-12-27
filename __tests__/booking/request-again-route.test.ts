@@ -1,17 +1,18 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The request-again route parses the booking id before acting and answers in the shape the control parses.
 
-const mockClose = jest.fn();
-jest.mock("../../lib/booking/request-again", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockClose = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/request-again", () => ({
   closeOrderForRequestAgain: (...args: unknown[]) => mockClose(...args),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: { id: "user-1" } } }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));

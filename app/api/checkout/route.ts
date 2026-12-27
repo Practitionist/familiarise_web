@@ -16,7 +16,7 @@ import {
   EventCheckoutLockUnavailableError,
   BookingLockUnavailableError,
   EventCheckoutBusyError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   EventFullError,
 } from "@/utils/appointmentlock";
 import { WalletFrozenError } from "@/lib/payments/wallet-freeze";
@@ -213,7 +213,7 @@ export async function POST(req: NextRequest) {
       replayFingerprint &&
       (isSlotTaken(error) ||
         error instanceof EventCheckoutBusyError ||
-        error instanceof ConsulteeBookingBusyError)
+        error instanceof LearnerBookingBusyError)
     ) {
       const replay = await replayByIdempotencyKey(
         replayUserId,
@@ -287,7 +287,7 @@ export async function POST(req: NextRequest) {
     // retryAfter so the client can auto-retry once instead of dead-ending.
     if (
       error instanceof EventCheckoutBusyError ||
-      error instanceof ConsulteeBookingBusyError
+      error instanceof LearnerBookingBusyError
     ) {
       countCheckoutConflict(error.code);
       return NextResponse.json(
@@ -302,7 +302,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // #1169 PR 1 — the slot/consultee booking locks fail closed the same way;
+    // The slot/learner booking locks fail closed the same way;
     // without this branch classifyError mislabelled the outage as a 500.
     if (error instanceof BookingLockUnavailableError) {
       return NextResponse.json(

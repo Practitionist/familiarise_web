@@ -1,23 +1,32 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockArtifactFindMany = jest.fn();
-const mockArtifactUpdateMany = jest.fn();
-const mockArtifactDeleteMany = jest.fn();
-const mockJobFindFirst = jest.fn();
-const mockJobUpdateMany = jest.fn();
-const mockArtifactCreate = jest.fn();
-const mockAuditCreate = jest.fn();
-const mockMembershipFindUnique = jest.fn();
-const mockInfo = jest.fn();
-const mockRemoveObjects = jest.fn();
-const mockRecordSystemError = jest.fn();
-const mockStageReadyEmail = jest.fn();
-const mockAttemptStaged = jest.fn();
-const mockStageReadyNotification = jest.fn();
-const mockAttemptNotification = jest.fn();
-const mockStorageUpload = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockArtifactFindMany = vi.hoisted(() => vi.fn());
+const mockArtifactUpdateMany = vi.hoisted(() => vi.fn());
+const mockArtifactDeleteMany = vi.hoisted(() => vi.fn());
+const mockJobFindFirst = vi.hoisted(() => vi.fn());
+const mockJobUpdateMany = vi.hoisted(() => vi.fn());
+const mockArtifactCreate = vi.hoisted(() => vi.fn());
+const mockAuditCreate = vi.hoisted(() => vi.fn());
+const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
+const mockInfo = vi.hoisted(() => vi.fn());
+const mockStorageRemove = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+const mockStageReadyEmail = vi.hoisted(() => vi.fn());
+const mockAttemptStaged = vi.hoisted(() => vi.fn());
+const mockStageReadyNotification = vi.hoisted(() => vi.fn());
+const mockAttemptNotification = vi.hoisted(() => vi.fn());
+const mockStorageUpload = vi.hoisted(() => vi.fn());
+const mockGetBucket = vi.hoisted(() => vi.fn());
+const mockCreateBucket = vi.hoisted(() => vi.fn());
+const mockUpdateBucket = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => {
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://storage.test";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-test";
+});
+
+vi.mock("../../lib/prisma", () => {
   const db = {
     orgDataExportArtifact: {
       findMany: (...args: unknown[]) => mockArtifactFindMany(...args),
@@ -50,48 +59,46 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
-jest.mock("../../lib/supabase-storage-core", () => ({
-  adminStorage: () => ({
-    from: () => ({ info: (...args: unknown[]) => mockInfo(...args) }),
-  }),
-  removeObjects: (...args: unknown[]) => mockRemoveObjects(...args),
-}));
-
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemError: (...args: unknown[]) => mockRecordSystemError(...args),
 }));
 
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   checkConsentBatch: async () => new Set<string>(),
 }));
 
-jest.mock("../../lib/email/senders/money", () => ({
+vi.mock("../../lib/email/senders/money", () => ({
   stageOrgOperationalEmail: (...args: unknown[]) =>
     mockStageReadyEmail(...args),
 }));
 
-jest.mock("../../lib/email/send-to-recipients", () => ({
+vi.mock("../../lib/email/send-to-recipients", () => ({
   attemptStaged: (...args: unknown[]) => mockAttemptStaged(...args),
 }));
 
-jest.mock("../../lib/novu/org-workflows", () => ({
+vi.mock("../../lib/novu/org-workflows", () => ({
   notifyOrgDataExportReady: (...args: unknown[]) =>
     mockStageReadyNotification(...args),
 }));
 
-jest.mock("../../lib/novu/outbox", () => ({
+vi.mock("../../lib/novu/outbox", () => ({
   attemptTrigger: (...args: unknown[]) => mockAttemptNotification(...args),
 }));
 
-jest.mock("@supabase/supabase-js", () => ({
+vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
-      from: () => ({
+      getBucket: (...args: unknown[]) => mockGetBucket(...args),
+      createBucket: (...args: unknown[]) => mockCreateBucket(...args),
+      updateBucket: (...args: unknown[]) => mockUpdateBucket(...args),
+      from: (bucket: string) => ({
+        remove: (paths: string[]) => mockStorageRemove(bucket, paths),
+        info: (...args: unknown[]) => mockInfo(...args),
         upload: (...args: unknown[]) => mockStorageUpload(...args),
       }),
     },
@@ -111,8 +118,15 @@ const artifact = {
   lastDeleteAttemptedAt: null,
 };
 
+const privateBucket = {
+  public: false,
+  file_size_limit: 50 * 1024 * 1024,
+  allowed_mime_types: ["application/json"],
+};
+const missingBucket = { data: null, error: { message: "Bucket not found" } };
+
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockArtifactFindMany.mockResolvedValue([artifact]);
   mockArtifactUpdateMany.mockResolvedValue({ count: 1 });
   mockArtifactDeleteMany.mockResolvedValue({ count: 1 });
@@ -126,7 +140,13 @@ beforeEach(() => {
   mockStageReadyNotification.mockResolvedValue([]);
   mockAttemptNotification.mockResolvedValue({ success: true });
   mockStorageUpload.mockResolvedValue({ error: null });
-  mockRemoveObjects.mockResolvedValue(true);
+  mockGetBucket.mockResolvedValue({ data: privateBucket, error: null });
+  mockCreateBucket.mockResolvedValue({ error: null });
+  mockUpdateBucket.mockResolvedValue({ error: null });
+  mockStorageRemove.mockResolvedValue({
+    data: [{ name: artifact.storagePath }],
+    error: null,
+  });
   mockInfo.mockResolvedValue({ data: null, error: { code: "NoSuchKey" } });
 });
 
@@ -139,7 +159,7 @@ describe("export artifact expiry", () => {
 
     const result = await processDataExports();
 
-    expect(mockRemoveObjects).toHaveBeenCalledWith(artifact.bucket, [
+    expect(mockStorageRemove).toHaveBeenCalledWith(artifact.bucket, [
       artifact.storagePath,
     ]);
     expect(mockInfo).toHaveBeenCalledWith(artifact.storagePath);
@@ -196,7 +216,7 @@ describe("export artifact expiry", () => {
     expect(result).toMatchObject({ picked: 0, superseded: 1 });
     expect(mockArtifactUpdateMany).not.toHaveBeenCalled();
     expect(mockArtifactCreate).not.toHaveBeenCalled();
-    expect(mockRemoveObjects).not.toHaveBeenCalled();
+    expect(mockStorageRemove).not.toHaveBeenCalled();
     expect(mockStorageUpload).not.toHaveBeenCalled();
   });
 
@@ -274,7 +294,7 @@ describe("export artifact expiry", () => {
       "recipient@example.test Bearer provider-token ?token=export-token";
     mockAttemptStaged.mockRejectedValue(new Error(privateDetail));
     mockAttemptNotification.mockRejectedValue(new Error(privateDetail));
-    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
       const result = await processDataExports();
@@ -351,4 +371,78 @@ describe("export artifact expiry", () => {
     expect(mockStageReadyNotification).not.toHaveBeenCalled();
     expect(mockRecordSystemError).not.toHaveBeenCalled();
   });
+});
+
+describe("export bucket provisioning", () => {
+  // A fresh module graph per case: a bucket once seen is remembered per process.
+  async function runExport() {
+    vi.resetModules();
+    mockArtifactFindMany.mockResolvedValue([]);
+    mockJobFindFirst.mockResolvedValue({
+      id: "export-3",
+      status: "PENDING",
+      startedAt: null,
+      organizationId: "org-1",
+      requestedByOrgMembershipId: "membership-1",
+      kind: "PEOPLE",
+    });
+    mockJobUpdateMany.mockResolvedValue({ count: 1 });
+    mockArtifactUpdateMany.mockResolvedValue({ count: 1 });
+    mockMembershipFindUnique.mockResolvedValue({
+      status: "ACTIVE",
+      role: "OWNER",
+      userId: "user-1",
+    });
+    const job = await import("../../scripts/cleanup/process-data-exports");
+    return job.processDataExports();
+  }
+
+  it("creates a missing bucket as private before the upload", async () => {
+    mockGetBucket.mockResolvedValue(missingBucket);
+
+    const result = await runExport();
+
+    expect(mockCreateBucket).toHaveBeenCalledWith("org-exports", {
+      public: false,
+      fileSizeLimit: 50 * 1024 * 1024,
+      allowedMimeTypes: ["application/json"],
+    });
+    expect(mockCreateBucket.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStorageUpload.mock.invocationCallOrder[0],
+    );
+    expect(result).toMatchObject({ succeeded: 1, success: true });
+  });
+
+  it.each([
+    [
+      "cannot be created",
+      () => {
+        mockGetBucket.mockResolvedValue(missingBucket);
+        mockCreateBucket.mockResolvedValue({ error: { message: "denied" } });
+      },
+    ],
+    [
+      "is public and cannot be made private",
+      () => {
+        mockGetBucket.mockResolvedValue({
+          data: { ...privateBucket, public: true },
+          error: null,
+        });
+        mockUpdateBucket.mockResolvedValue({ error: { message: "denied" } });
+      },
+    ],
+  ])(
+    "uploads nothing and fails the job when the bucket %s",
+    async (_, arrange) => {
+      arrange();
+
+      const result = await runExport();
+
+      expect(mockStorageUpload).not.toHaveBeenCalled();
+      expect(mockJobUpdateMany.mock.calls.at(-1)?.[0].data.status).toBe(
+        "FAILED",
+      );
+      expect(result).toMatchObject({ failed: 1, success: false });
+    },
+  );
 });

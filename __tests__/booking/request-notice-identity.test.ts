@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A new request's bell is keyed to its request: a retry that stages the same
  * request again maps to the same outbox row, and another request does not.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { stageNewRequestNotices } from "@/lib/booking/request-notices";
 import { stagedBellTransactionIds } from "../fixtures/staged-bell-ids";

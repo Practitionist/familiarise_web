@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,14 +12,15 @@
  * to at the instant they were opened, and no first-reply figure counts them.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 
-const mockCases: Row[] = [];
-const mockCaseReads: Row[] = [];
-const mockEvents: Row[] = [];
-const mockOperators: Row[] = [];
-const mockDeflection = jest.fn();
+const mockCases: Row[] = vi.hoisted(() => []);
+const mockCaseReads: Row[] = vi.hoisted(() => []);
+const mockEvents: Row[] = vi.hoisted(() => []);
+const mockOperators: Row[] = vi.hoisted(() => []);
+const mockDeflection = vi.hoisted(() => vi.fn());
 
 function mockFieldMatches(value: unknown, cond: unknown): boolean {
   if (cond === null) return value === null;
@@ -36,10 +37,13 @@ function mockFieldMatches(value: unknown, cond: unknown): boolean {
   return (!rule.gte || value >= rule.gte) && (!rule.lt || value < rule.lt);
 }
 
-const mockMatches = (row: Row, where: Where = {}) =>
-  Object.entries(where).every(([field, cond]) =>
-    mockFieldMatches(row[field], cond),
-  );
+const mockMatches = vi.hoisted(
+  () =>
+    (row: Row, where: Where = {}) =>
+      Object.entries(where).every(([field, cond]) =>
+        mockFieldMatches(row[field], cond),
+      ),
+);
 
 function mockOrdered(rows: Row[], orderBy: Array<Record<string, string>>) {
   const fields = orderBy.map((entry) => Object.keys(entry)[0]);
@@ -72,14 +76,18 @@ async function mockRead<T>(answer: () => T): Promise<T> {
   return answer();
 }
 
-const mockFindMany = (rows: Row[]) => (args: FindManyArgs) =>
-  mockRead(() => {
-    const matched = rows.filter((row) => mockMatches(row, args.where));
-    const ordered = args.orderBy ? mockOrdered(matched, args.orderBy) : matched;
-    return args.take === undefined ? ordered : ordered.slice(0, args.take);
-  });
+const mockFindMany = vi.hoisted(
+  () => (rows: Row[]) => (args: FindManyArgs) =>
+    mockRead(() => {
+      const matched = rows.filter((row) => mockMatches(row, args.where));
+      const ordered = args.orderBy
+        ? mockOrdered(matched, args.orderBy)
+        : matched;
+      return args.take === undefined ? ordered : ordered.slice(0, args.take);
+    }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
@@ -96,7 +104,7 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/support/deflection", () => ({
+vi.mock("../../lib/support/deflection", () => ({
   deflectionSince: (since: Date) => mockDeflection(since),
 }));
 

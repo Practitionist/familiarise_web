@@ -4,20 +4,21 @@
  * one, and the public readers strike the earlier price through. Two edits from
  * one earlier price cannot both commit.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const mockSession = { expertProfileId: "" };
-jest.mock("server-only", () => ({}));
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+const mockSession = vi.hoisted(() => ({ expertProfileId: "" }));
+vi.mock("server-only", () => ({}));
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache: <T>(fn: T) => fn,
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
       user: {
@@ -36,7 +37,7 @@ import { seedHost } from "./booking/harness";
 import { POST as publishRoute } from "../../app/api/digital-products/[productId]/publish/route";
 import { writeListingEditTx } from "../../lib/digital-products/price-history";
 import {
-  getConsultantDigitalProducts,
+  getExpertDigitalProducts,
   getPublicDigitalProductBySlug,
   listPublicDigitalProducts,
 } from "../../lib/data/digital-products-public";
@@ -134,7 +135,7 @@ it("strikes the publication price through on the cards and the page after a cut"
     550_000, 200_000,
   ]);
 
-  const [card] = await getConsultantDigitalProducts(product.expertProfileId);
+  const [card] = await getExpertDigitalProducts(product.expertProfileId);
   const cutAt = (await history(product.id))[1].effectiveFrom.getTime();
   expect(card).toMatchObject({
     id: product.id,
@@ -212,7 +213,7 @@ it("shows a product published before price history no earlier price until its re
       writeListingEditTx(tx, product.id, { pricePaise }, new Date()),
     );
   const shown = async () => {
-    const [card] = await getConsultantDigitalProducts(product.expertProfileId);
+    const [card] = await getExpertDigitalProducts(product.expertProfileId);
     const page = await getPublicDigitalProductBySlug(product.slug);
     return [card.struckPricePaise, page?.struckPricePaise];
   };

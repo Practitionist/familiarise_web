@@ -1,10 +1,10 @@
 /**
- * Who may act on a booking as its consultant: one predicate for every route
+ * Who may act on a booking as its expert: one predicate for every route
  * that asks, because it is an authorization decision. A trial's owner is here
  * for its reschedule; the timings page opens no trial.
  *
  * Collaborators count only for webinars and classes. Consultation and
- * subscription plans have no collaborator relation on this read, and widening
+ * mentorship plans have no collaborator relation on this read, and widening
  * the set here would grant access the other surfaces do not.
  */
 

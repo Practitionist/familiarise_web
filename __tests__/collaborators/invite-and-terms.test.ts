@@ -1,28 +1,35 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Inviting an expert and editing a pending invitation's terms, through the
 // real service over a small in-memory team.
 
-const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
-const mockFlush = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("@/lib/collaborators/notifications", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockStageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+const mockFlush = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...args: unknown[]) => mockFlush(...args),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/stream/access-revocation", () => ({
-  persistCollaboratorRevocationInTx: jest.fn(),
-  revokeCollaboratorAccess: jest.fn(),
+vi.mock("@/lib/stream/access-revocation", () => ({
+  persistCollaboratorRevocationInTx: vi.fn(),
+  revokeCollaboratorAccess: vi.fn(),
 }));
-jest.mock("@/lib/booking/host-slot-batch", () => ({
+vi.mock("@/lib/booking/host-slot-batch", () => ({
   HostTimeHeldError: class HostTimeHeldError extends Error {},
-  hostBatchEntries: jest.fn(),
-  withHostSlotBatch: jest.fn(),
+  hostBatchEntries: vi.fn(),
+  withHostSlotBatch: vi.fn(),
 }));
 
 type Row = {
@@ -45,7 +52,7 @@ type Query = { where: Where };
 const DAY_MS = 86_400_000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
-const eligible = () => ({
+const eligible = vi.hoisted(() => () => ({
   deletedAt: null as Date | null,
   verificationStatus: "VERIFIED",
   taxInfo: { isIndianResident: true } as { isIndianResident: boolean } | null,
@@ -55,9 +62,9 @@ const eligible = () => ({
     banExpires: null as Date | null,
     erasedAt: null as Date | null,
   },
-});
+}));
 
-const world = {
+const world = vi.hoisted(() => ({
   plan: { archivedAt: null as Date | null, expertProfileId: "cp-host" } as {
     archivedAt: Date | null;
     expertProfileId: string | null;
@@ -65,7 +72,7 @@ const world = {
   invitee: eligible() as ReturnType<typeof eligible> | null,
   seat: null as { id: string } | null,
   rows: [] as Row[],
-};
+}));
 
 const row = (over: Partial<Row>): Row => ({
   id: "c-1",
@@ -95,32 +102,34 @@ function matches(r: Row, where: Where): boolean {
   );
 }
 
-const mockLock = jest.fn(
-  async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1,
+const mockLock = vi.hoisted(() =>
+  vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1),
 );
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
   $queryRaw: mockLock,
   $executeRaw: mockLock,
-  webinarPlan: { findUnique: jest.fn(async () => world.plan) },
-  expertProfile: { findUnique: jest.fn(async () => world.invitee) },
-  appointmentParticipant: { findFirst: jest.fn(async () => world.seat) },
+  webinarPlan: { findUnique: vi.fn(async () => world.plan) },
+  expertProfile: { findUnique: vi.fn(async () => world.invitee) },
+  appointmentParticipant: { findFirst: vi.fn(async () => world.seat) },
   collaborator: {
-    findMany: jest.fn(async ({ where }: Query) =>
+    findMany: vi.fn(async ({ where }: Query) =>
       world.rows.filter((r) => matches(r, where)),
     ),
-    findFirst: jest.fn(
+    findFirst: vi.fn(
       async ({ where }: Query) =>
         world.rows.find((r) => matches(r, where)) ?? null,
     ),
-    findUniqueOrThrow: jest.fn(async ({ where }: Query) =>
+    findUniqueOrThrow: vi.fn(async ({ where }: Query) =>
       world.rows.find((r) => matches(r, where)),
     ),
-    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-      id: "c-new",
-      ...data,
-    })),
-    update: jest.fn(),
-    updateMany: jest.fn(
+    create: vi.fn(async function ({ data }: { data: Record<string, unknown> }) {
+      return {
+        id: "c-new",
+        ...data,
+      };
+    }),
+    update: vi.fn(),
+    updateMany: vi.fn(
       async ({ where, data }: Query & { data: Partial<Row> }) => {
         const hit = world.rows.filter((r) => matches(r, where));
         hit.forEach((r) => Object.assign(r, data));
@@ -128,8 +137,8 @@ const mockTx = {
       },
     ),
   },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: unknown) => unknown) => run(mockTx),
@@ -159,7 +168,7 @@ const edit = (terms: {
 /** The global order of every statement the transaction ran. */
 const statementOrder = () =>
   [mockLock, ...Object.values(mockTx).flatMap((m) => Object.values(m))].flatMap(
-    (fn) => (jest.isMockFunction(fn) ? fn.mock.invocationCallOrder : []),
+    (fn) => (vi.isMockFunction(fn) ? fn.mock.invocationCallOrder : []),
   );
 
 beforeEach(() => {
@@ -374,11 +383,11 @@ describe("inviting a collaborator", () => {
     ],
   ])(
     "refuses with %s (case %#)",
-    async (code, arrange, over, consultantProfileId) => {
+    async (code, arrange, over, expertProfileId) => {
       arrange();
-      await expect(
-        invite({ ...over, expertProfileId: consultantProfileId }),
-      ).rejects.toMatchObject({ code });
+      await expect(invite({ ...over, expertProfileId })).rejects.toMatchObject({
+        code,
+      });
       expect(mockTx.collaborator.create).not.toHaveBeenCalled();
     },
   );

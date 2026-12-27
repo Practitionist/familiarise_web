@@ -1,5 +1,5 @@
 /**
- * Stage the "new consultant application" bells for every ADMIN/STAFF user
+ * Stage the "new expert application" bells for every ADMIN/STAFF user
  * (outbox rows only) and hand back what `after()` should attempt. Shared by
  * the settings submit, the resubmit and the onboarding completion so the
  * three fire the same notice to the same roster.
@@ -7,7 +7,7 @@
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { PlatformRole } from "@prisma/client";
-import { notifyNewConsultantApplication, type StagedTrigger } from "@/lib/novu";
+import { notifyNewExpertApplication, type StagedTrigger } from "@/lib/novu";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { getAppUrl } from "@/lib/url";
 
@@ -54,7 +54,7 @@ export async function stageNewApplicationBells(
     }
     const groups = await Promise.all(
       Array.from(byQueue, ([queue, ids]) =>
-        notifyNewConsultantApplication(
+        notifyNewExpertApplication(
           ids,
           {
             applicantName: user?.name ?? "Unknown",

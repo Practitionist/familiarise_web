@@ -23,7 +23,7 @@ export const SEED_PAYOUT_STATUS_WEIGHTS = [
 ];
 
 /**
- * #1757 — the journal a COMPLETED consultant payout must carry (`payout:<id>`,
+ * the journal a COMPLETED expert payout must carry (`payout:<id>`,
  * the shape handlePayoutWebhook posts): Dr EXPERT_PAYABLE / Cr CASH. Seeded
  * payouts withhold no TDS, so cash equals the gross payable.
  */
@@ -67,9 +67,9 @@ function getPayoutMethod(): PayoutMethod {
 }
 
 /**
- * Group earnings by consultant
+ * Group earnings by expert
  */
-function groupEarningsByConsultant(
+function groupEarningsByExpert(
   earnings: Array<{
     id: string;
     expertProfileId: string;
@@ -110,9 +110,9 @@ export async function createPayouts(): Promise<void> {
     return;
   }
 
-  // Group earnings by consultant
-  const earningsByConsultant = groupEarningsByConsultant(paidEarnings);
-  console.log(`Grouped into ${earningsByConsultant.size} consultant payouts`);
+  // Group earnings by expert
+  const earningsByExpert = groupEarningsByExpert(paidEarnings);
+  console.log(`Grouped into ${earningsByExpert.size} expert payouts`);
 
   // Get admin users for approvedBy field
   const adminUsers = await prisma.user.findMany({
@@ -128,9 +128,9 @@ export async function createPayouts(): Promise<void> {
   let payoutsCreated = 0;
   let earningsLinked = 0;
 
-  // Create a payout for each consultant with PAID earnings
-  const consultantEntries = Array.from(earningsByConsultant.entries());
-  for (const [consultantProfileId, earnings] of consultantEntries) {
+  // Create a payout for each expert with PAID earnings
+  const expertEntries = Array.from(earningsByExpert.entries());
+  for (const [expertProfileId, earnings] of expertEntries) {
     try {
       // Calculate total amount for this payout
       const totalAmount = earnings.reduce(
@@ -178,7 +178,7 @@ export async function createPayouts(): Promise<void> {
       await prisma.$transaction(async (tx) => {
         const row = await tx.expertPayout.create({
           data: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             provider,
             providerPayoutId: null,
             amountPaise: totalAmount,
@@ -208,7 +208,7 @@ export async function createPayouts(): Promise<void> {
             kind: "PAYOUT",
             payoutId: row.id,
             postings: buildSeedPayoutPostings({
-              expertProfileId: consultantProfileId,
+              expertProfileId,
               amountPaise: totalAmount,
             }),
           });
@@ -224,7 +224,7 @@ export async function createPayouts(): Promise<void> {
       }
     } catch (error) {
       console.error(
-        `Failed to create payout for consultant ${consultantProfileId}:`,
+        `Failed to create payout for expert ${expertProfileId}:`,
         error,
       );
     }

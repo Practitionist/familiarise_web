@@ -3,6 +3,7 @@
  * word nothing is written and no audit row exists; what each dialog says it will cancel or refund is read
  * from the same rows the action works on, an organisation-funded seat and a co-presented event included.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -19,25 +20,45 @@ import { refundOnRowsEachTest } from "../booking/harness-refunds";
 import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("../booking/harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).opsAdminAuthMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("../booking/harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
-jest.mock("../../../lib/maintenance-cron", () => ({
-  ...jest.requireActual("../../../lib/maintenance-cron"),
+vi.mock("../../../lib/maintenance-cron", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/maintenance-cron")>(
+    "../../../lib/maintenance-cron",
+  )),
   readMaintenancePhase: async () => "OFF",
 }));
 

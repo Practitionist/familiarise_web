@@ -4,6 +4,7 @@
  * reversals of an appeal (a review, a reply or a rating put back) were shown.
  */
 
+import { describe, expect, it } from "vitest";
 import { ModerationActionType } from "@prisma/client";
 
 import {

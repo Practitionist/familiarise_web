@@ -2,7 +2,7 @@
  * Test: Approve vs Decline Race on a Pending Consultation (#836)
  * Category: 07 - Real API booking races (#837 scenario 11)
  *
- * A consultant approves while the same request is concurrently declined
+ * An expert approves while the same request is concurrently declined
  * (two tabs / two staff members). Serial approve-then-reject is a legal
  * interleaving ({200,200}); the invariant is the final state: every 2xx is
  * exactly one recorded transition, the chain is legal, and nothing doubles.

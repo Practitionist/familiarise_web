@@ -37,6 +37,11 @@ import {
   withdrawExpertPlans,
   type WithdrawnPlans,
 } from "@/lib/enterprise/expert-plans";
+import {
+  suspendTeamPlacesInTx,
+  takeBackRoomAccess,
+  type SuspendedPlace,
+} from "@/lib/collaborators/ending";
 import { assertHostsNoSessions } from "@/lib/enterprise/hosted-sessions";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -68,6 +73,11 @@ import {
   PersonaSchema,
   memberRoleLabel,
 } from "@/lib/labels/org-labels";
+import {
+  MEMBER_EXPERT_SELECT,
+  memberExpertOf,
+} from "@/lib/data/org-members-query";
+import { readMemberPlaces } from "@/lib/data/org-member-places";
 
 const MemberStatusSchema = z.enum([
   "PENDING",
@@ -125,7 +135,7 @@ export async function GET(
         select: { id: true, name: true, email: true, image: true },
       },
       learnerProfile: { select: { id: true } },
-      expertProfile: { select: { id: true } },
+      expertProfile: { select: MEMBER_EXPERT_SELECT },
     },
   });
   if (!membership) {
@@ -144,15 +154,19 @@ export async function GET(
   // member list already hides them without `payouts.read`, and the detail
   // now matches it (MANAGER and SUPPORT read members, not their pay).
   const canSeePay = isSelf || hasOrgPermission(access.member, "payouts.read");
-  return NextResponse.json({
-    membership: canSeePay
-      ? membership
-      : {
-          ...membership,
-          payoutRecipient: undefined,
-          rateCardOverrideId: undefined,
-        },
-  });
+  const shaped = {
+    ...membership,
+    expertProfile: memberExpertOf(membership.expertProfile),
+    ...(!canSeePay && {
+      payoutRecipient: undefined,
+      rateCardOverrideId: undefined,
+    }),
+  };
+  // Another person's places are the seat roster: `programs.read` only.
+  const programs = hasOrgPermission(access.member, "programs.read")
+    ? await readMemberPlaces(membership.id)
+    : undefined;
+  return NextResponse.json({ membership: shaped, programs });
 }
 
 type MemberPatch = z.infer<typeof PatchBodySchema>;
@@ -400,12 +414,14 @@ async function applyRoleAndStatusTransitions(
 ): Promise<{
   personaEffects: PersonaEffectResult | null;
   ended: EndedSessions[];
+  suspendedPlaces: SuspendedPlace[];
   withdrawn: WithdrawnPlans | null;
   plansChanged: boolean;
 }> {
   const { current, patch, actor, orgId, memberId } = args;
   let personaEffects: PersonaEffectResult | null = null;
   let ended: EndedSessions[] = [];
+  let suspendedPlaces: SuspendedPlace[] = [];
 
   if (args.roleChanged) {
     const to = nextGrant(patch, current);
@@ -439,6 +455,7 @@ async function applyRoleAndStatusTransitions(
         orgId,
         current.userId,
       ));
+      suspendedPlaces = await suspendTeamPlacesInTx(tx, orgId, current.userId);
     }
   }
 
@@ -446,6 +463,7 @@ async function applyRoleAndStatusTransitions(
   return {
     personaEffects,
     ended,
+    suspendedPlaces,
     withdrawn,
     plansChanged: withdrawn !== null || restored > 0,
   };
@@ -538,6 +556,7 @@ export async function PATCH(
   let stagedRoleEmail: StagedOnboardingEmail | null = null;
   let stagedRoleBells: StagedTrigger[] = [];
   let stagedSessionEnds: EndedSessions[] = [];
+  let stagedPlaces: SuspendedPlace[] = [];
   let plansChangedOf: string | null = null;
 
   try {
@@ -547,6 +566,7 @@ export async function PATCH(
           stagedRoleEmail = null;
           stagedRoleBells = [];
           stagedSessionEnds = [];
+          stagedPlaces = [];
           plansChangedOf = null;
           const current = await tx.orgMembership.findFirst({
             where: { id: memberId, organizationId: orgId },
@@ -580,6 +600,7 @@ export async function PATCH(
           });
 
           stagedSessionEnds = transitions.ended;
+          stagedPlaces = transitions.suspendedPlaces;
           plansChangedOf = transitions.plansChanged
             ? current.expertProfileId
             : null;
@@ -669,6 +690,7 @@ export async function PATCH(
       ),
     );
     await stampSessionEnds(stagedSessionEnds);
+    await takeBackRoomAccess(stagedPlaces);
     if (plansChangedOf) {
       await purgePlanSurfaces({
         expertProfileId: plansChangedOf,

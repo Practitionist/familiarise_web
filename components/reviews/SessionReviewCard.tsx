@@ -15,8 +15,8 @@ import { fetchReviewableSessions } from "./reviewable-sessions";
 
 export function SessionReviewCard({
   appointmentId,
-  consultantName,
-}: Readonly<{ appointmentId: string; consultantName: string | null }>) {
+  expertName,
+}: Readonly<{ appointmentId: string; expertName: string | null }>) {
   const queryKey = ["reviewable-session", appointmentId] as const;
   const { data, isError, isLoading, refetch } = useQuery({
     queryKey,
@@ -61,7 +61,7 @@ export function SessionReviewCard({
     >
       <ReviewComposer
         appointmentId={session.appointmentId}
-        consultantName={consultantName ?? session.consultantName}
+        expertName={expertName ?? session.expertName}
         contextLine={session.title}
         existing={session.existingReview}
         profileIsPublic={session.profileIsPublic}
@@ -69,7 +69,7 @@ export function SessionReviewCard({
         invalidateKeys={[
           queryKey,
           ["reviewable-sessions"],
-          ["reviewable-for-consultant"],
+          ["reviewable-for-expert"],
         ]}
       />
     </section>

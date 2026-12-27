@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,21 +14,22 @@
  *  - the appointment is tombstoned, never deleted, and its slots go with it
  *  - a paid trial refunds through the shared policy engine
  *  - a free trial mints no refund at all
- *  - consultant-initiated cancellation uses the consultant tier, not the
- *    time-based one the consultee gets
+ *  - expert-initiated cancellation uses the expert tier, not the
+ *    time-based one the learner gets
  *  - a gateway failure leaves the cancellation standing rather than throwing
  */
 
-const mockSlotUpdateMany = jest.fn();
-const mockSlotUpdateManyAndReturn = jest.fn();
-const mockAppointmentUpdateMany = jest.fn();
-const mockAppointmentDelete = jest.fn();
-const mockAppointmentFindUnique = jest.fn();
-const mockPaymentFindFirst = jest.fn();
-const mockRefundPayment = jest.fn();
-const mockCaptureException = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockSlotUpdateMany = vi.hoisted(() => vi.fn());
+const mockSlotUpdateManyAndReturn = vi.hoisted(() => vi.fn());
+const mockAppointmentUpdateMany = vi.hoisted(() => vi.fn());
+const mockAppointmentDelete = vi.hoisted(() => vi.fn());
+const mockAppointmentFindUnique = vi.hoisted(() => vi.fn());
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+const mockRefundPayment = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // No dispute on these payments waits for its figure.
@@ -37,15 +38,15 @@ jest.mock("../../lib/prisma", () => ({
       fn({
         appointmentOccurrence: {
           updateMany: (...a: unknown[]) => mockSlotUpdateMany(...a),
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
           updateManyAndReturn: (...a: unknown[]) =>
             mockSlotUpdateManyAndReturn(...a),
         },
         bookingStatusHistory: {
-          create: jest.fn().mockResolvedValue({}),
+          create: vi.fn().mockResolvedValue({}),
         },
         appointmentParticipant: {
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         appointment: {
           updateMany: (...a: unknown[]) => mockAppointmentUpdateMany(...a),
@@ -85,8 +86,8 @@ jest.mock("../../lib/prisma", () => ({
     rescheduleRequest: { findMany: async () => [] },
     payment: {
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUnique: jest.fn().mockResolvedValue({
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({
         id: "pay-1",
         paymentIntent: "pi_test",
         amountPaise: BigInt(100000),
@@ -97,18 +98,19 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundPayment(...a),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   findDedupedRefund: async () => null,
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  captureMessage: undefined,
   captureException: (...a: unknown[]) => mockCaptureException(...a),
 }));
 
@@ -127,13 +129,13 @@ async function settleTrial(args: {
   appointmentId: string | null;
   paymentId: string | null;
   initiatedByUserId: string;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
 }) {
   const quote = await quoteTrialRefund(args);
   const owed = trialRefundOwed({
     trialId: args.trialId,
     quote,
-    side: args.isConsultantInitiated ? "consultant" : "consultee",
+    side: args.isExpertInitiated ? "expert" : "learner",
   });
   return refundCancelledTrial({
     trialId: args.trialId,
@@ -164,7 +166,7 @@ function appointmentStartingInHours(hours: number) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSlotUpdateMany.mockResolvedValue({ count: 1 });
   mockSlotUpdateManyAndReturn.mockResolvedValue([
     { id: "s1", appointmentId: APPOINTMENT_ID },
@@ -223,7 +225,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockRefundPayment).toHaveBeenCalledWith(
@@ -249,7 +251,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result?.refundPct).toBe(100);
@@ -267,42 +269,42 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: null,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result).toBeNull();
     expect(mockRefundPayment).not.toHaveBeenCalled();
   });
 
-  it("gives the consultant tier when the consultant cancels, however late", async () => {
+  it("gives the expert tier when the expert cancels, however late", async () => {
     mockPaymentFindFirst.mockResolvedValue(paidTrial);
-    // One hour out — a consultee cancelling this late gets nothing back.
+    // One hour out — a learner cancelling this late gets nothing back.
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });
 
-    const consultee = await settleTrial({
+    const learner = await settleTrial({
       trialId: TRIAL_ID,
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockPaymentFindFirst.mockResolvedValue(paidTrial);
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });
 
-    const consultant = await settleTrial({
+    const expert = await settleTrial({
       trialId: TRIAL_ID,
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
     });
 
     // The learner is not penalised for a decision that wasn't theirs.
-    expect(consultant!.refundPct).toBeGreaterThan(consultee!.refundPct);
+    expect(expert!.refundPct).toBeGreaterThan(learner!.refundPct);
   });
 
   it("clamps to what is still refundable", async () => {
@@ -322,7 +324,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
     });
 
     expect(mockRefundPayment).toHaveBeenCalledWith(
@@ -342,7 +344,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result?.failed).toBe(true);
@@ -363,7 +365,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: null,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockPaymentFindFirst).toHaveBeenCalledWith(

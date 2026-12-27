@@ -5,6 +5,7 @@
  * counts once; an unrecorded refund parks the seat with one operator row. A
  * webinar seat is still refunded its whole balance.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import "./harness-admin-refund-route";
 import prisma from "../../../lib/prisma";
 import { seedUser } from "../seed";
@@ -21,11 +22,15 @@ import {
   sessionCancelledAndOwed,
 } from "./harness-release-doors";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 const UNIT = SHAPE.price / SHAPE.sessions;

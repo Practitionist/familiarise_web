@@ -30,8 +30,8 @@ export const CreateReviewSchema = z.object({
     .nullable()
     .optional(),
   /**
-   * #705 — the session being reviewed. The consultant and the consultee are
-   * DERIVED from it server-side: a body that names its own consultantProfileId
+   * #705 — the session being reviewed. The expert and the learner are
+   * DERIVED from it server-side: a body that names its own expertProfileId
    * is a body that can review someone the author never met, and the old
    * eligibility check only asked whether SOME completed booking existed
    * between the pair.

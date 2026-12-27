@@ -90,7 +90,6 @@ export function isReachableOrgFundingPath(
 }
 
 export type OverageRefusalCode =
-  | "CHARGE_MEMBER_NEEDS_EARNINGS_HOLD"
   | "WALLET_CHARGE_ORG_RETIRED"
   | "LICENSE_OVERAGE_UNSUPPORTED"
   | "OVERAGE_SURCHARGE_UNSUPPORTED";
@@ -100,10 +99,6 @@ export interface OverageRefusal {
   field: "overageBehavior" | "overageSurchargeBps";
   message: string;
 }
-
-export const CHARGE_MEMBER_NEEDS_EARNINGS_HOLD =
-  "Charging members for bookings past the programme cap is not available yet: the member pays after the session, so the consultant would be paid for money that may never arrive. " +
-  "Choose CHARGE_ORG to bill the organisation for the over-cap portion, or BLOCK to stop over-cap bookings.";
 
 /**
  * Evaluates overage configuration for hard backend refusals.
@@ -299,7 +294,7 @@ export function getPermutationGuidance(params: {
       code: "SPLIT_TENDER_CHARGE_MEMBER",
       title: "Split-tender member overage co-pay",
       message:
-        "The organization covers the in-cap portion while the member pays the over-cap marginal amount on their personal card. Consultant and organization earnings remain held until the member's card payment succeeds.",
+        "The organization covers the in-cap portion while the member pays the over-cap marginal amount on their personal card. Expert and organization earnings remain held until the member's card payment succeeds.",
       recommendation:
         "Ensure members are informed that bookings exceeding their program allowance require a personal card co-payment.",
       requiresConfirmation: false,

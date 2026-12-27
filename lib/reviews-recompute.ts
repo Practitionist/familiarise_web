@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import { recomputeConsultantRating, type ScoringTx } from "@/lib/reviews";
+import { recomputeExpertRating, type ScoringTx } from "@/lib/reviews";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 
 /**
@@ -24,8 +24,8 @@ type StoredScore = Record<keyof typeof SCORE_COLUMNS, number | null>;
 
 // Runs the REAL scoring function against a capturing transaction and returns
 // the profile write it would make; plan writes are swallowed, not compared.
-async function previewConsultantRating(
-  consultantProfileId: string,
+async function previewExpertRating(
+  expertProfileId: string,
   now: Date,
 ): Promise<StoredScore> {
   let captured: StoredScore | null = null;
@@ -41,7 +41,7 @@ async function previewConsultantRating(
     },
     $executeRaw: (async () => 0) as unknown as ScoringTx["$executeRaw"],
   };
-  await recomputeConsultantRating(capturingTx, consultantProfileId, now);
+  await recomputeExpertRating(capturingTx, expertProfileId, now);
   if (!captured) throw new Error("preview captured no write");
   return captured;
 }
@@ -59,7 +59,7 @@ export type RecomputeAllResult = {
   timestamp: string;
 };
 
-export async function recomputeAllConsultantRatings(
+export async function recomputeAllExpertRatings(
   options: {
     dryRun?: boolean;
     now?: Date;
@@ -80,17 +80,16 @@ export async function recomputeAllConsultantRatings(
   for (const { id, ...stored } of profiles) {
     try {
       if (dryRun) {
-        const preview = await previewConsultantRating(id, now);
+        const preview = await previewExpertRating(id, now);
         if (differs(preview, stored as StoredScore)) wouldChange += 1;
         continue;
       }
       // Serializable + retry, matching the mutation paths: a review landing
       // mid-run must not lose-update the average this writes.
       await withSerializableRetry(() =>
-        prisma.$transaction(
-          async (tx) => recomputeConsultantRating(tx, id, now),
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        ),
+        prisma.$transaction(async (tx) => recomputeExpertRating(tx, id, now), {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        }),
       );
       recomputed += 1;
     } catch (error) {

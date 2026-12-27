@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,13 @@
  * Payment by CAS on the status they read; a lost race throws, so the capture
  * rolls back whole and its redelivery settles from fresh state.
  */
+import { expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
 
 import {
@@ -22,11 +23,15 @@ import {
 import type { Tx } from "@/lib/prisma";
 
 function fakeTx(count: number) {
-  const updateMany = jest.fn(async () => ({ count }));
-  const findUniqueOrThrow = jest.fn(async () => ({
-    id: "pay-1",
-    paymentStatus: "SUCCEEDED",
-  }));
+  const updateMany = vi.fn(async function () {
+    return { count };
+  });
+  const findUniqueOrThrow = vi.fn(async function () {
+    return {
+      id: "pay-1",
+      paymentStatus: "SUCCEEDED",
+    };
+  });
   return {
     tx: { payment: { updateMany, findUniqueOrThrow } } as unknown as Tx,
     updateMany,

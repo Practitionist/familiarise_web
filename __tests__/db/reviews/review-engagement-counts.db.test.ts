@@ -4,12 +4,13 @@
  * a free or refunded one stays published with its tag. A host's group review is
  * not copied onto a co-presenter, and the data migration removes the copies that exist.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
-import { recomputeConsultantRating } from "../../../lib/reviews";
+import { recomputeExpertRating } from "../../../lib/reviews";
 import {
   publicReviewSelect,
   sanitisePublicReviews,
@@ -36,7 +37,7 @@ const MIGRATION = readFileSync(
 );
 
 async function scoreOf(tx: Tx, expertId: string) {
-  await recomputeConsultantRating(tx, expertId, NOW);
+  await recomputeExpertRating(tx, expertId, NOW);
   return tx.expertProfile.findUniqueOrThrow({
     where: { id: expertId },
     select: { publishedRating: true, ratedReviewerCount: true },
@@ -195,7 +196,7 @@ describe("a group review rates the event and its host only", () => {
         await pay(tx, who.userId, event.appointmentId, paid);
         await groupReview(tx, formerHostId, event, who.id);
       }
-      await recomputeConsultantRating(tx, formerHostId, NOW);
+      await recomputeExpertRating(tx, formerHostId, NOW);
       const scored = await tx.expertProfile.findUniqueOrThrow({
         where: { id: formerHostId },
         select: { ratedReviewerCount: true },
@@ -230,7 +231,7 @@ describe("a group review rates the event and its host only", () => {
       const who = await learner(tx);
       await pay(tx, who.userId, event.appointmentId, paid);
       await groupReview(tx, hostId, event, who.id);
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       return tx.expertReview.count({ where: { expertProfileId: presenterId } });
     });
     expect(onPresenter).toBe(0);

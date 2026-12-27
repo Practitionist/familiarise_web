@@ -116,7 +116,7 @@ export function isCollaboratorChannel(channelId: string | undefined): boolean {
 
 /**
  * Infer Stream channel type from channel ID prefix.
- * DM (all three forms), collaborator, consultation, and subscription channels
+ * DM (all three forms), collaborator, consultation, and mentorship channels
  * use "messaging". Event channels (webinar, class) use "team".
  *
  * The `team` return is a FALLBACK, not a match — an unrecognised prefix lands

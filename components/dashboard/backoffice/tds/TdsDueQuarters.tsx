@@ -1,14 +1,20 @@
 "use client";
 
+import {
+  plural,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ErrorState } from "@/components/dashboard/ErrorState";
 import {
   QUARTER_LABELS,
   tdsQuarterSchema,
   type TdsDueQuarter,
 } from "@/lib/backoffice/tds-schemas";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
 import type { FilingPeriod } from "./RecordFilingDialog";
 
@@ -24,44 +30,9 @@ export function periodLabel(period: FilingPeriod): string {
   return `FY ${period.financialYear} ${label}`;
 }
 
-function DueQuarter({
-  due,
-  onView,
-  onRecord,
-}: Readonly<{
-  due: TdsDueQuarter;
-  onView: (period: FilingPeriod) => void;
-  /** Absent for a viewer who may not record a filing. */
-  onRecord?: (period: FilingPeriod) => void;
-}>) {
-  const records = due.recordCount === 1 ? "record" : "records";
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-2 py-2">
-      <p className="text-sm">
-        <span className="font-medium">{periodLabel(due)}</span>
-        <span className="text-muted-foreground">
-          {" "}
-          · {formatCurrencyAmount(due.tdsPaise, "INR")} withheld in{" "}
-          {due.recordCount} {records} not filed
-        </span>
-      </p>
-      <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => onView(due)}>
-          View quarter
-        </Button>
-        {onRecord && (
-          <Button size="sm" onClick={() => onRecord(due)}>
-            Record filing
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}
-
 /**
  * What is waiting to be filed: every quarter that has ended and still holds
- * withholding with no filing recorded, oldest first.
+ * tax held back with no filing recorded, oldest first.
  */
 export function TdsDueQuarters({
   quarters,
@@ -76,39 +47,45 @@ export function TdsDueQuarters({
   isError: boolean;
   onRetry: () => void;
   onView: (period: FilingPeriod) => void;
+  /** Absent for a viewer who may not record a filing. */
   onRecord?: (period: FilingPeriod) => void;
 }>) {
-  if (isLoading) return <Skeleton className="h-10 w-full" />;
-  if (isError || !quarters) {
-    return (
-      <ErrorState
-        title="Couldn't load the quarters waiting to be filed"
-        onRetry={onRetry}
-      />
-    );
-  }
-  if (quarters.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No closed quarter is waiting to be filed.
-      </p>
-    );
-  }
+  const due = quarters ?? [];
   return (
-    <section aria-labelledby="tds-due-heading">
-      <h2 id="tds-due-heading" className="text-sm font-medium">
-        Not yet filed
-      </h2>
-      <ul className="divide-y">
-        {quarters.map((due) => (
-          <DueQuarter
-            key={periodKey(due)}
-            due={due}
-            onView={onView}
-            onRecord={onRecord}
-          />
-        ))}
-      </ul>
-    </section>
+    <ListPanel
+      title="Not filed yet"
+      loading={isLoading}
+      failed={isError || (!isLoading && !quarters)}
+      onRetry={onRetry}
+      errorTitle="The quarters still to be filed could not be loaded"
+      isEmpty={due.length === 0}
+      empty={
+        <EmptyState
+          title="Every finished quarter is filed"
+          description="A quarter shows here once it ends with tax we held back and have not filed."
+        />
+      }
+    >
+      {due.map((quarter) => (
+        <ListRow
+          roomy
+          key={periodKey(quarter)}
+          title={periodLabel(quarter)}
+          detail={`${rupees(quarter.tdsPaise)} held back, in ${plural(quarter.recordCount, "record")} not filed`}
+          actions={
+            <>
+              <Button variant="ghost" onClick={() => onView(quarter)}>
+                Look at it
+              </Button>
+              {onRecord && (
+                <Button variant="outline" onClick={() => onRecord(quarter)}>
+                  Say it’s filed
+                </Button>
+              )}
+            </>
+          }
+        />
+      ))}
+    </ListPanel>
   );
 }

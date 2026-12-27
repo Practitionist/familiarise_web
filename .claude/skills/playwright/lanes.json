@@ -1,0 +1,26 @@
+{
+  "issue": 3860,
+  "since": "2026-12-23",
+  "lanes": [
+    {
+      "id": "sign-up",
+      "title": "sign up as a learner and finish onboarding",
+      "priority": "P0",
+      "worker": "sonnet-high",
+      "notes": "Sign-up asks for an emailed code, which lib/auth.ts stores hashed, so a test cannot read it. If no honest way exists, start from a verified account that has not onboarded, and cover onboarding only."
+    },
+    {
+      "id": "reschedule",
+      "title": "a learner moves a free booking to another time",
+      "priority": "P0",
+      "worker": "sonnet-high"
+    },
+    {
+      "id": "class-seat",
+      "title": "a learner joins a free class and sees its sessions",
+      "priority": "P1",
+      "worker": "sonnet-high",
+      "notes": "Needs a free class in the fixture."
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import { classifySessionOutcome } from "@/lib/booking/session-outcome";
 
 // #1569 D1 — the void rule's table; minutes are offsets from 10:00.

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,6 +15,7 @@
  *     (the conditional UPDATE matches 0 rows)
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import {
   adjustActiveSeatCount,
   SeatCountUnderflowError,
@@ -23,11 +24,11 @@ import {
 type SubLookup = { id: string; activeSeatCount: number };
 
 type MockTx = {
-  program: { findUnique: jest.Mock };
+  program: { findUnique: Mock };
   billingSubscription: {
-    findUniqueOrThrow: jest.Mock;
-    update: jest.Mock;
-    updateMany: jest.Mock;
+    findUniqueOrThrow: Mock;
+    update: Mock;
+    updateMany: Mock;
   };
 };
 
@@ -41,7 +42,7 @@ function makeTx(opts: {
 }): MockTx {
   return {
     program: {
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         type: opts.programType,
         contract: {
           subscription: opts.subscription,
@@ -51,13 +52,13 @@ function makeTx(opts: {
     // #776 — seat-count writer now uses the ORM (atomic update / conditional
     // updateMany) instead of raw SQL.
     billingSubscription: {
-      findUniqueOrThrow: jest.fn().mockResolvedValue({
+      findUniqueOrThrow: vi.fn().mockResolvedValue({
         activeSeatCount: opts.postValue ?? 0,
       }),
-      update: jest.fn().mockResolvedValue({
+      update: vi.fn().mockResolvedValue({
         activeSeatCount: opts.postValue ?? 0,
       }),
-      updateMany: jest.fn().mockResolvedValue({ count: opts.updateRows ?? 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: opts.updateRows ?? 1 }),
     },
   };
 }
@@ -150,11 +151,11 @@ describe("adjustActiveSeatCount — BillingSubscription.activeSeatCount writer",
 
   it("missing program no-ops (caller passed a stale id)", async () => {
     const tx: MockTx = {
-      program: { findUnique: jest.fn().mockResolvedValue(null) },
+      program: { findUnique: vi.fn().mockResolvedValue(null) },
       billingSubscription: {
-        findUniqueOrThrow: jest.fn(),
-        update: jest.fn(),
-        updateMany: jest.fn(),
+        findUniqueOrThrow: vi.fn(),
+        update: vi.fn(),
+        updateMany: vi.fn(),
       },
     };
     const result = await adjustActiveSeatCount(tx as never, {

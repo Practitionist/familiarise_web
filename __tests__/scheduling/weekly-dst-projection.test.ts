@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,14 +7,15 @@
  * materialised from the row's local columns in its own IANA zone.
  */
 
+import { afterAll, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import fc from "fast-check";
 import { formatInTimeZone } from "date-fns-tz";
 import type { DayOfWeek } from "@prisma/client";
 
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 
 import { captureThrottled } from "../../lib/observability/throttled-capture";
@@ -305,7 +306,9 @@ describe("rows without local columns", () => {
       "Asia/Kolkata",
     ]);
     expect(captureThrottled).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(captureThrottled).mock.calls[0][2].extra).toMatchObject({
+    expect(
+      vi.mocked(captureThrottled, { deep: true }).mock.calls[0][2].extra,
+    ).toMatchObject({
       refusedCount: 2,
     });
   });
@@ -391,11 +394,11 @@ describe("property: every occurrence lands on the row's own wall clock", () => {
 describe("no reader projects through the frozen offset", () => {
   const WRITERS = new Set([
     "app/api/scheduling/availability/weekly/zone/route.ts",
-    "app/api/user/consultants/[id]/route.ts",
+    "app/api/user/experts/[id]/route.ts",
     "lib/scheduling/weeklyUtcOffset.ts",
     "prisma/seedFiles/5a-create-availability-windows.ts",
     "prisma/seedFiles/validation/impossible-cases.ts",
-    "schemas/consultant-settings.ts",
+    "schemas/expert-settings.ts",
     "utils/onboarding-server.ts",
     "utils/scheduling-engine/mergeAdjacentWeeklyRows.ts",
   ]);

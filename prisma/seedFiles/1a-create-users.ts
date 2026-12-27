@@ -60,11 +60,11 @@ export type UserWithProfiles = User & {
 
 // User distribution - configurable via SEED_MODE environment variable.
 // Staff and admin counts are zero unless `SEED_WITH_STAFF=true`.
-const NUM_CONSULTANTS = config.volumes.users.consultants;
-const NUM_CONSULTEES = config.volumes.users.consultees;
+const NUM_EXPERTS = config.volumes.users.experts;
+const NUM_LEARNERS = config.volumes.users.learners;
 const NUM_STAFF = config.withStaff ? config.volumes.users.staff : 0;
 const NUM_ADMINS = config.withStaff ? config.volumes.users.admins : 0;
-const NUM_USERS = NUM_CONSULTANTS + NUM_CONSULTEES + NUM_STAFF + NUM_ADMINS;
+const NUM_USERS = NUM_EXPERTS + NUM_LEARNERS + NUM_STAFF + NUM_ADMINS;
 
 /** Which profile a seeded user gets; the platform role follows from it. */
 type SeedUserKind = "EXPERT" | "LEARNER" | "STAFF" | "ADMIN";
@@ -375,7 +375,7 @@ async function createDomainsSubdomainsTags() {
   }
 }
 
-async function createConsultantProfileData() {
+async function createExpertProfileData() {
   // Get all domains with their subdomains and tags
   const allDomains = await prisma.expertiseDomain.findMany({
     include: {
@@ -445,7 +445,7 @@ async function createConsultantProfileData() {
       ScheduleType.CUSTOM,
     ]),
 
-    // Consultant profile fields
+    // Expert profile fields
     headline: generateHeadline(domain.name),
     websiteUrl: faker.datatype.boolean({ probability: 0.6 })
       ? faker.internet.url()
@@ -468,7 +468,7 @@ async function createConsultantProfileData() {
     verificationStatus,
     // `learnersHelpedCount` is deliberately NOT set here. It used to be
     // `experience * faker.number.int({min:5,max:20})`, which made every
-    // consultant's public "mentees helped" a random integer frozen at seed
+    // expert's public "mentees helped" a random integer frozen at seed
     // time. It is now DERIVED from delivered sessions by
     // `recomputeMenteesHelped` (lib/profiles/mentees-helped.ts), which the
     // hourly auto-complete pass calls and the seed calls once here, after the
@@ -478,7 +478,7 @@ async function createConsultantProfileData() {
   };
 }
 
-function createConsulteeProfileData() {
+function createLearnerProfileData() {
   const careerStage = faker.helpers.arrayElement(CAREER_STAGES);
   const budgetPreference = faker.helpers.arrayElement(BUDGET_PREFERENCES);
 
@@ -547,8 +547,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   await createDomainsSubdomainsTags();
 
   const users: UserWithProfiles[] = [];
-  let consultantIndex = 0;
-  let consulteeIndex = 0;
+  let expertIndex = 0;
+  let learnerIndex = 0;
   let staffIndex = 0;
   let adminIndex = 0;
 
@@ -561,8 +561,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   );
 
   console.log(`Creating ${NUM_USERS} users...`);
-  console.log(`  - ${NUM_CONSULTANTS} consultants`);
-  console.log(`  - ${NUM_CONSULTEES} consultees`);
+  console.log(`  - ${NUM_EXPERTS} experts`);
+  console.log(`  - ${NUM_LEARNERS} learners`);
   console.log(`  - ${NUM_STAFF} staff members`);
   console.log(`  - ${NUM_ADMINS} admins`);
   if (NUM_ADMINS === 0) {
@@ -582,12 +582,12 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     // throws rather than falling through to a privileged role.
     // The seed kind picks the profile; personas are never a platform role.
     let userRole: SeedUserKind;
-    if (consultantIndex < NUM_CONSULTANTS) {
+    if (expertIndex < NUM_EXPERTS) {
       userRole = "EXPERT";
-      consultantIndex++;
-    } else if (consulteeIndex < NUM_CONSULTEES) {
+      expertIndex++;
+    } else if (learnerIndex < NUM_LEARNERS) {
       userRole = "LEARNER";
-      consulteeIndex++;
+      learnerIndex++;
     } else if (staffIndex < NUM_STAFF) {
       userRole = "STAFF";
       staffIndex++;
@@ -603,8 +603,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     }
 
     const roleOrdinal = {
-      EXPERT: consultantIndex,
-      LEARNER: consulteeIndex,
+      EXPERT: expertIndex,
+      LEARNER: learnerIndex,
       STAFF: staffIndex,
       ADMIN: adminIndex,
     }[userRole];
@@ -674,15 +674,15 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
       // Add role-specific profile
       if (userRole === "EXPERT") {
-        const consultantData = await createConsultantProfileData();
+        const expertData = await createExpertProfileData();
         // Remove the domainName property before passing to Prisma
-        const { domainName, ...consultantProfileData } = consultantData;
+        const { domainName, ...expertProfileData } = expertData;
         userData.expertProfile = {
-          create: consultantProfileData,
+          create: expertProfileData,
         };
       } else if (userRole === "LEARNER") {
         userData.learnerProfile = {
-          create: createConsulteeProfileData(),
+          create: createLearnerProfileData(),
         };
       } else if (userRole === "STAFF") {
         userData.twoFactorEnabled = !isQaOperatorEmail(userData.email);
@@ -718,10 +718,10 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         },
       });
 
-      // For consultees, add a WorkExperience or Education record at User level
+      // For learners, add a WorkExperience or Education record at User level
       if (userRole === "LEARNER") {
-        const consulteeStage = user.learnerProfile?.careerStage;
-        if (consulteeStage === "STUDENT") {
+        const learnerStage = user.learnerProfile?.careerStage;
+        if (learnerStage === "STUDENT") {
           await prisma.education.create({
             data: {
               userId: user.id,

@@ -8,6 +8,7 @@
  * unrelated obligation does not reduce the leave. Real participant DELETE,
  * real Postgres.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import {

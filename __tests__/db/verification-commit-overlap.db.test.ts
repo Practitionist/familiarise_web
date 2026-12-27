@@ -1,18 +1,22 @@
 /** Two overlapping commits of one verification upload write one row; real Postgres, disposable CI database only. */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { commitVerificationUpload } from "../../lib/verification/document-upload";
 import { seedUser } from "./seed";
 
-let arrived = 0;
-let releaseBoth: () => void = () => undefined;
-const bothArrived = new Promise<void>((resolve) => {
-  releaseBoth = resolve;
-});
+let arrived = vi.hoisted(() => 0);
+let releaseBoth: () => void = vi.hoisted(() => () => undefined);
+const bothArrived = vi.hoisted(
+  () =>
+    new Promise<void>((resolve) => {
+      releaseBoth = resolve;
+    }),
+);
 
 // Both commits pass the byte check together, so neither sees the other's row before its transaction.
-jest.mock("../../lib/documents/storage-verify", () => ({
-  verifyDirectUploadedObject: jest.fn(async () => {
+vi.mock("../../lib/documents/storage-verify", () => ({
+  verifyDirectUploadedObject: vi.fn(async () => {
     arrived += 1;
     if (arrived === 2) releaseBoth();
     await bothArrived;
@@ -26,8 +30,8 @@ jest.mock("../../lib/documents/storage-verify", () => ({
 }));
 
 // Each commit claims and publishes its own fresh copies; storage itself is never reached.
-const mockDiscarded: string[] = [];
-jest.mock("../../lib/supabase-storage-core", () => ({
+const mockDiscarded: string[] = vi.hoisted(() => []);
+vi.mock("../../lib/supabase-storage-core", () => ({
   supabaseAdmin: {
     storage: {
       from: () => ({
@@ -46,7 +50,7 @@ jest.mock("../../lib/supabase-storage-core", () => ({
 }));
 
 it("answers the second commit with the first commit's row and deletes the other copy", async () => {
-  const { userId } = await seedUser("USER", "consultant");
+  const { userId } = await seedUser("USER", "expert");
   const storagePath = `verification/${userId}/${randomUUID()}.pdf`;
   const input = {
     originalName: "degree.pdf",

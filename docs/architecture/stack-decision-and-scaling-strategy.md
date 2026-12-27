@@ -60,8 +60,8 @@ The current stack has enabled a single developer (with part-time help) to build:
 - **60+ database models** with a 2000+ line Prisma schema
 - **214 API routes** covering all business logic
 - **102 page components** across 4 user role dashboards
-- **4 user roles:** Consultant, Consultee, Staff, Admin
-- **4 service types:** Consultations, Subscriptions, Webinars, Classes
+- **4 user roles:** Expert, Learner, Staff, Admin
+- **4 service types:** Consultations, Mentorships, Webinars, Classes
 - **One payment gateway pair** (Razorpay for collections, RazorpayX for payouts), INR settlement
 - **Integrated video/chat** via Stream.io (not Zoom links — a key differentiator)
 - **Document review system**
@@ -493,5 +493,5 @@ The platform runs in production on **Netlify Pro** (with Netlify Edge Functions,
 
 ## Deprecated & Superseded Approaches
 
-- **A multi-gateway payments layer.** Earlier versions of this page described Stripe next to Razorpay and "4 payment gateways". Stripe was removed from the code on 2026-10-04 and the other labels are schema-only; see [the gateway decision](../decisions/2026-11-09-payment-gateways-one-rail.md).
+- **A multi-gateway payments layer.** Earlier versions of this page described Stripe next to Razorpay and "4 payment gateways". Stripe was removed from the code on 2026-10-04 and the other labels are schema-only; see [the gateway decision](../finance/10-money-in/04-razorpay-gateway-and-currency.md#why-razorpay-and-razorpayx-only).
 - **A competitor stack comparison.** An earlier edition compared our stack with a named competitor's. That positioning is not engineering rationale and now lives in Notion (Familiarise / Strategy and Competition / Market, Positioning & Initial Wedge).

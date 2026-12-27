@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,29 +18,29 @@
  * __tests__/booking-algorithm/authorization.test.ts.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgMembership: {
-      findFirst: jest.fn(),
-      count: jest.fn(),
-      update: jest.fn(),
+      findFirst: vi.fn(),
+      count: vi.fn(),
+      update: vi.fn(),
     },
     user: {
-      update: jest.fn().mockResolvedValue({ id: "u-victim" }),
+      update: vi.fn().mockResolvedValue({ id: "u-victim" }),
     },
     orgAuditLog: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
     },
-    $transaction: jest.fn(),
-    $disconnect: jest.fn(),
+    $transaction: vi.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => {
+vi.mock("../../lib/auth-helpers", () => {
   // Inline the role-rank comparator so the test doesn't need to import
-  // the real module (which transitively pulls in better-auth ESM and
-  // breaks jest's CJS loader). Keep the rank list in sync with
+  // the real module (which transitively pulls in better-auth). Keep the rank list in sync with
   // lib/auth-helpers.ts — the ordering OWNER > MAINTAINER > MANAGER >
   // SUPPORT > MEMBER is a documented invariant from
   // docs/enterprise/00-foundations/04-roles-and-permissions.md.
@@ -52,7 +52,7 @@ jest.mock("../../lib/auth-helpers", () => {
     MEMBER: 1,
   };
   return {
-    requireOrgAccess: jest.fn(),
+    requireOrgAccess: vi.fn(),
     orgRoleSatisfies: (caller: string, minimum: string) =>
       (RANK[caller] ?? 0) >= (RANK[minimum] ?? 0),
   };
@@ -65,15 +65,15 @@ import { PATCH } from "@/app/api/organizations/[orgId]/members/[memberId]/route"
 
 const mockedPrisma = prisma as unknown as {
   orgMembership: {
-    findFirst: jest.Mock;
-    count: jest.Mock;
-    update: jest.Mock;
+    findFirst: Mock;
+    count: Mock;
+    update: Mock;
   };
-  user: { update: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  $transaction: jest.Mock;
+  user: { update: Mock };
+  orgAuditLog: { create: Mock };
+  $transaction: Mock;
 };
-const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
+const mockedRequireOrgAccess = requireOrgAccess as Mock;
 
 function ownerAccess() {
   return {
@@ -106,14 +106,14 @@ function wireTxShim() {
     const tx = {
       orgMembership: mockedPrisma.orgMembership,
       orgAuditLog: mockedPrisma.orgAuditLog,
-      chatChannelDirtyMark: { createMany: jest.fn() },
-      notificationOutbox: { upsert: jest.fn().mockResolvedValue(null) },
+      chatChannelDirtyMark: { createMany: vi.fn() },
+      notificationOutbox: { upsert: vi.fn().mockResolvedValue(null) },
       user: {
         ...mockedPrisma.user,
         // #1700 — the membership-changed email is staged inside this
         // transaction and resolves its recipients through `tx`. No
         // recipients keeps the pin on the anti-lockout rule alone.
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
     return (fn as (tx: unknown) => unknown)(tx);

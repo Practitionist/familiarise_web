@@ -288,22 +288,22 @@ export const userEdgeCases = {
   },
 
   /**
-   * Brand new consultant with no reviews
+   * Brand new expert with no reviews
    */
-  newConsultant: {
-    name: "new_consultant_no_reviews",
-    description: "New consultant with 0 reviews and no rating",
+  newExpert: {
+    name: "new_expert_no_reviews",
+    description: "New expert with 0 reviews and no rating",
     getRating: () => null,
     getReviewCount: () => 0,
     getExperience: () => 0.5, // 6 months
   },
 
   /**
-   * Highly experienced consultant (max experience)
+   * Highly experienced expert (max experience)
    */
-  veteranConsultant: {
-    name: "veteran_consultant",
-    description: "Consultant with maximum experience (25 years)",
+  veteranExpert: {
+    name: "veteran_expert",
+    description: "Expert with maximum experience (25 years)",
     getExperience: () => 25,
     getRating: () => 5.0,
     getTotalMenteesHelped: () => 500,
@@ -316,31 +316,31 @@ export const userEdgeCases = {
 
 export const userCornerCases = {
   /**
-   * User who is both consultant and consultee
+   * User who is both expert and learner
    * Note: This requires special handling as the schema may not support it directly
    */
   dualRole: {
-    name: "consultant_and_consultee",
-    description: "User who operates as both consultant and consultee",
+    name: "expert_and_learner",
+    description: "User who operates as both expert and learner",
     note: "Requires two separate user accounts with same contact info",
   },
 
   /**
-   * Consultant with all 4 plan types
+   * Expert with all 4 plan types
    */
   allPlanTypes: {
-    name: "all_plan_types_consultant",
-    description: "Consultant offering all 4 plan types",
+    name: "all_plan_types_expert",
+    description: "Expert offering all 4 plan types",
     getPlanTypes: () =>
-      ["consultation", "subscription", "webinar", "class"] as const,
+      ["consultation", "mentorship", "webinar", "class"] as const,
   },
 
   /**
-   * Consultant with only 1 plan type
+   * Expert with only 1 plan type
    */
   singlePlanType: {
-    name: "single_plan_type_consultant",
-    description: "Consultant offering only 1 plan type",
+    name: "single_plan_type_expert",
+    description: "Expert offering only 1 plan type",
     getPlanTypes: () => ["consultation"] as const,
   },
 
@@ -359,13 +359,13 @@ export const userCornerCases = {
 // MENTORSHIP EDGE CASES
 // =============================================================================
 
-export const subscriptionEdgeCases = {
+export const mentorshipEdgeCases = {
   /**
-   * Maximum duration subscription (6 months)
+   * Maximum duration mentorship (6 months)
    */
   maxDuration: {
     name: "max_duration_subscription",
-    description: "Subscription at maximum duration (6 months)",
+    description: "Mentorship at maximum duration (6 months)",
     getDurationMonths: () => 6,
   },
 
@@ -374,16 +374,16 @@ export const subscriptionEdgeCases = {
    */
   maxCallsPerWeek: {
     name: "max_calls_subscription",
-    description: "Subscription with maximum calls per week (7)",
+    description: "Mentorship with maximum calls per week (7)",
     getCallsPerWeek: () => 7,
   },
 
   /**
-   * Minimum subscription (1 month, 1 call/week)
+   * Minimum mentorship (1 month, 1 call/week)
    */
-  minimumSubscription: {
+  minimumMentorship: {
     name: "min_subscription",
-    description: "Minimum subscription configuration",
+    description: "Minimum mentorship configuration",
     getDurationMonths: () => 1,
     getCallsPerWeek: () => 1,
   },
@@ -399,7 +399,7 @@ export const availabilityEdgeCases = {
    */
   fullDay: {
     name: "full_day_availability",
-    description: "Consultant available all day (12 hours)",
+    description: "Expert available all day (12 hours)",
     getStartHour: () => 9,
     getEndHour: () => 21,
   },
@@ -409,7 +409,7 @@ export const availabilityEdgeCases = {
    */
   minimalAvailability: {
     name: "minimal_availability",
-    description: "Consultant with only 1 hour availability",
+    description: "Expert with only 1 hour availability",
     getDurationHours: () => 1,
   },
 
@@ -418,7 +418,7 @@ export const availabilityEdgeCases = {
    */
   weekendOnly: {
     name: "weekend_only_availability",
-    description: "Consultant available only on weekends",
+    description: "Expert available only on weekends",
     getDaysOfWeek: () => ["SATURDAY", "SUNDAY"] as const,
   },
 };
@@ -491,8 +491,8 @@ export const testCaseSummary = {
     edgeCases: Object.keys(userEdgeCases),
     cornerCases: Object.keys(userCornerCases),
   },
-  subscriptions: {
-    edgeCases: Object.keys(subscriptionEdgeCases),
+  mentorships: {
+    edgeCases: Object.keys(mentorshipEdgeCases),
   },
   availability: {
     edgeCases: Object.keys(availabilityEdgeCases),

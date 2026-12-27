@@ -1,25 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The admin and compliance writes read their body through readJsonBody: junk is 400 MALFORMED_JSON. */
-jest.mock("@/lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "u-op", role: "ADMIN" } },
-  })),
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "u-1", role: "LEARNER" } },
-  })),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "u-op", role: "ADMIN" } },
+    };
+  }),
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "u-1", role: "LEARNER" } },
+    };
+  }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   spamLimiter: {},
 }));
 // The maintenance door writes only on the production deploy; this checks the body read after it.
-jest.mock("@/lib/production-state", () => ({
+vi.mock("@/lib/production-state", () => ({
   mayWriteProductionState: () => true,
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => {
+vi.mock("@/lib/cron/with-cron-lock", () => {
   class CronLockHeldError extends Error {}
   class CronLockUnavailableError extends Error {}
   return {
@@ -32,11 +37,11 @@ jest.mock("@/lib/cron/with-cron-lock", () => {
     ) => run(),
   };
 });
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/redis", () => ({ __esModule: true, default: {}, redis: {} }));
-jest.mock("@/lib/betterstack", () => ({
-  createIncident: jest.fn(),
-  resolveIncident: jest.fn(),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/redis", () => ({ __esModule: true, default: {}, redis: {} }));
+vi.mock("@/lib/betterstack", () => ({
+  createIncident: vi.fn(),
+  resolveIncident: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";

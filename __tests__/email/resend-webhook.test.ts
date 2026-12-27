@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,21 +9,24 @@
  * withdraws its consent), and a Transient bounce only stores the event.
  */
 
-const mockVerify = jest.fn();
-const mockEventCreate = jest.fn();
-const mockSuppressionUpsert = jest.fn();
-const mockNewsletterUpdateMany = jest.fn();
-const mockNewsletterLock = jest.fn();
-const mockConsentUpdateMany = jest.fn();
-const mockRecordSystemErrorSafe = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockVerify = vi.hoisted(() => vi.fn());
+const mockEventCreate = vi.hoisted(() => vi.fn());
+const mockSuppressionUpsert = vi.hoisted(() => vi.fn());
+const mockNewsletterUpdateMany = vi.hoisted(() => vi.fn());
+const mockNewsletterLock = vi.hoisted(() => vi.fn());
+const mockConsentUpdateMany = vi.hoisted(() => vi.fn());
+const mockRecordSystemErrorSafe = vi.hoisted(() => vi.fn());
 
-jest.mock("resend", () => ({
-  Resend: jest.fn().mockImplementation(() => ({
-    webhooks: { verify: (...args: unknown[]) => mockVerify(...args) },
-  })),
+vi.mock("resend", () => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
+      webhooks: { verify: (...args: unknown[]) => mockVerify(...args) },
+    };
+  }),
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
     emailEvent: { create: (...args: unknown[]) => mockEventCreate(...args) },
     // No event here is about an erasure's completion notice.
@@ -44,21 +47,19 @@ jest.mock("../../lib/prisma", () => {
     __esModule: true,
     default: {
       ...tx,
-      $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) =>
-        fn(tx),
-      ),
+      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     },
   };
 });
 
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...args: unknown[]) =>
     mockRecordSystemErrorSafe(...args),
 }));
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -102,7 +103,7 @@ beforeEach(() => {
   mockConsentUpdateMany.mockResolvedValue({ count: 1 });
   mockRecordSystemErrorSafe.mockResolvedValue(undefined);
 });
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 describe("POST /api/webhooks/resend", () => {
   it("answers 401 and stores nothing when the signature does not verify", async () => {

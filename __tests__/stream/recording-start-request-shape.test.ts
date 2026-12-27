@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,26 +10,34 @@
  * "default" was refused and no recording has been startable since 2026-08-15.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/stream-logger", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-const startRecording = jest.fn(async (_req?: Record<string, unknown>) => ({
-  duration: "1ms",
-}));
-jest.mock("../../lib/stream-client", () => ({
+const startRecording = vi.hoisted(() =>
+  vi.fn(async function (_req?: Record<string, unknown>) {
+    return {
+      duration: "1ms",
+    };
+  }),
+);
+vi.mock("../../lib/stream-client", () => ({
   getStreamVideoClient: () => ({
     video: { call: () => ({ startRecording }) },
   }),
   withStreamCircuitBreaker: (op: () => unknown) => op(),
 }));
+
+// Loaded up front so that transforming the module graph does not count against a test's timeout.
+import "../../lib/stream/recording-service";
 
 describe("RecordingService.startRecording", () => {
   it("starts a composite recording, a type Stream actually accepts", async () => {
@@ -43,8 +51,7 @@ describe("RecordingService.startRecording", () => {
     expect(result).toEqual({ success: true });
     expect(startRecording).toHaveBeenCalledTimes(1);
     const arg = startRecording.mock.calls[0]?.[0] as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     expect(arg?.recording_type).toBe("composite");
   });
 });

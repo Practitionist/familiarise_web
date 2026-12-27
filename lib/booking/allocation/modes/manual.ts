@@ -1,5 +1,5 @@
-// MANUAL mode: the consultant's chosen times, under the same lock envelope as
-// AUTO (one consultant-wide key, then the consultee, then the slot batch).
+// MANUAL mode: the expert's chosen times, under the same lock envelope as
+// AUTO (one expert-wide key, then the learner, then the slot batch).
 
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -15,9 +15,9 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  lockConsulteeBooking,
-  renewConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  renewLearnerBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
   type SlotBatchGrant,
   type ApprovalLock,
@@ -44,9 +44,8 @@ import {
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
 import {
-  getConsulteeUserId,
-  getEventRelationField,
-  getConsultantProfileId,
+  getLearnerUserId,
+  getExpertProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
   updateEventStatus,
@@ -104,7 +103,7 @@ import {
 /**
  * MANUAL ALLOCATION: Validate and allocate user-selected slots
  *
- * IMPORTANT: This method allows consultants to manually select specific slots
+ * IMPORTANT: This method allows experts to manually select specific slots
  * for appointments, bypassing the auto-allocation algorithm.
  *
  * VALIDATION REQUIREMENTS:
@@ -114,12 +113,12 @@ import {
  *
  * 2. All slots must pass universal validation:
  *    - In the future (not past dates)
- *    - Match consultant's availability schedule
+ *    - Match expert's availability schedule
  *    - No conflicts with existing appointments
  *
  * 3. Event-specific rules apply:
  *    - Consultations: Consecutive slots (may cross midnight)
- *    - Subscriptions: Weekly limits enforced
+ *    - Mentorships: Weekly limits enforced
  *    - Webinars: Consecutive slots required
  *    - Classes: Session grouping validated
  */
@@ -136,7 +135,7 @@ export async function manualAllocate(
    */
   excludeRescheduleRequestId?: string,
   /**
-   * The consultant explicitly accepting the selected times as-is: skips
+   * The expert explicitly accepting the selected times as-is: skips
    * ONLY the availability-window check. Conflicts, caps, scheduling period
    * and future-time all still apply.
    */
@@ -164,18 +163,18 @@ export async function manualAllocate(
   );
   if (replay) return replay;
 
-  // Pre-fetch consultantProfileId for lock key (lightweight, outside transaction)
-  const consultantProfileId = await getConsultantProfileId(eventType, eventId);
-  if (!consultantProfileId) {
+  // Pre-fetch expertProfileId for lock key (lightweight, outside transaction)
+  const expertProfileId = await getExpertProfileId(eventType, eventId);
+  if (!expertProfileId) {
     return {
       success: false,
-      error: `${eventType} not found or has no consultant`,
+      error: `${eventType} not found or has no expert`,
       errorCode: "NOT_FOUND",
       httpStatus: 400,
     };
   }
 
-  // One consultant-wide key for every mode and event, so two allocations for
+  // One expert-wide key for every mode and event, so two allocations for
   // the same expert never both clear a count (weekly cap) the other has not
   // committed; the slot batch below serialises the times themselves.
   // #1697 item 3 — the loser's fast exit. Mirrors checkout's EventFullError
@@ -184,29 +183,24 @@ export async function manualAllocate(
   // last-seat race pay one read for their 409 instead of a lock, a
   // validation and a transaction. Advisory only: a clean answer proves
   // nothing (the in-txn re-check and the constraint stay authoritative).
-  await probeConfirmedOverlap(
-    consultantProfileId,
-    eventType,
-    eventId,
-    slotStrings,
-  );
+  await probeConfirmedOverlap(expertProfileId, eventType, eventId, slotStrings);
 
   // One deadline for this run: every lock wait, the search and the write end by it.
   const deadline = allocationDeadline(txOptions.deadline);
   const lock = await lockAutoAllocate(
-    consultantProfileId,
+    expertProfileId,
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
-  // Lock order: consultant → consultee → slot batch. The consultee key (one
+  // Lock order: expert → learner → slot batch. The learner key (one
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is not refused while the
   // expert's picks are read and validated; the in-transaction recheck reads
-  // the consultee's calendar under it.
-  let consulteeLock: ApprovalLock | null = null;
+  // the learner's calendar under it.
+  let learnerLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
   try {
-    const consulteeLockUserId = await getConsulteeUserId(eventType, eventId);
+    const learnerLockUserId = await getLearnerUserId(eventType, eventId);
 
     // #837 TOCTOU — the pre-lock replay check can miss a concurrent first
     // submit that stamped its key while we waited on the lock. Re-check now
@@ -223,7 +217,7 @@ export async function manualAllocate(
 
     // Multi-tab guard: a fresh dialog allocation must 409 if another
     // session already allocated this event (re-checked in-txn below).
-    // #1766 — a subscription decides after its rows are read (see below).
+    // a mentorship decides after its rows are read (see below).
     if (mustBeUnscheduled(eventType, initialAllocation)) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
     }
@@ -236,14 +230,8 @@ export async function manualAllocate(
       throw new AllocationNotFoundError(`${eventType} not found`);
     }
 
-    const {
-      consultant,
-      config,
-      consulteeUserId,
-      organizationId,
-      planId,
-      settled,
-    } = eventData;
+    const { expert, config, learnerUserId, organizationId, planId, settled } =
+      eventData;
     if (eventData.checkoutInProgress) throw checkoutInProgressError();
 
     // Convert to Date objects with validation
@@ -294,7 +282,7 @@ export async function manualAllocate(
     }
 
     // Detect reschedule scenario: check for existing tentative slots
-    const relationField = getEventRelationField(eventType);
+    const relationField = eventType;
     const existingAppointments: AppointmentWithSlots[] =
       await prisma.appointment.findMany({
         where: {
@@ -337,7 +325,7 @@ export async function manualAllocate(
       topUp,
       { config, slotsPerCall, pickedAtoms: slots.length },
     );
-    if (initialAllocation && eventType === "subscription" && !isTopUp) {
+    if (initialAllocation && eventType === "mentorship" && !isTopUp) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
     }
 
@@ -371,7 +359,7 @@ export async function manualAllocate(
     const newSlots = slots.filter((slot) => !held.has(slot.getTime()));
 
     // #1065 — a hand-placed allocation answers a stated preference just as an
-    // auto one does (it does not READ the preference — the consultant chose
+    // auto one does (it does not READ the preference — the expert chose
     // the times — but it consumes the request all the same). Captured before
     // the write txn deletes these rows.
     const releasedOccurrenceIds = releasedOccurrenceIdsOf(existingAppointments);
@@ -482,17 +470,17 @@ export async function manualAllocate(
       eventType,
       eventId,
       slots,
-      consultant,
+      expert,
       config,
       appointmentIdsToExclude,
-      // #676 AE-1 — also check the consultee's calendar
+      // #676 AE-1 — also check the learner's calendar
       {
-        consulteeUserId,
+        learnerUserId,
         excludeOccurrenceIds: occurrenceIdsToExclude,
-        // Co-host arm: the consultant's own ACCEPTED seats occupy too.
-        expertProfileId: consultantProfileId,
+        // Co-host arm: the expert's own ACCEPTED seats occupy too.
+        expertProfileId,
         leadTimeMs,
-        // The consultant explicitly accepting these times as-is.
+        // The expert explicitly accepting these times as-is.
         overrideAvailabilityWindow: override,
         heldSlotStarts,
       },
@@ -514,32 +502,27 @@ export async function manualAllocate(
     }
     if (txOptions.checkOnly) return { success: true, appointments: [] };
 
-    if (consulteeLockUserId) {
-      consulteeLock = await lockConsulteeBooking(
-        consulteeLockUserId,
+    if (learnerLockUserId) {
+      learnerLock = await lockLearnerBooking(
+        learnerLockUserId,
         ALLOCATION_GRANT_TTL_MS,
         allocatorLockWait(deadline),
       );
     }
-    // Lock order: consultant → consultee → slot batch over every busy profile.
+    // Lock order: expert → learner → slot batch over every busy profile.
     // Picked times never wait: a held one is a typed 409 naming the times.
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      expertProfileId: consultantProfileId,
-      consulteeUserId,
+      expertProfileId,
+      learnerUserId,
     });
     slotGrant = await lockPickedSlots(slots, batchProfiles);
 
     // SHORT write-only transaction (see autoAllocate for the rationale).
     return await bookingTransaction(
       async (tx) => {
-        await lockAllocationTimesInTx(
-          tx,
-          slots,
-          batchProfiles,
-          consulteeUserId,
-        );
+        await lockAllocationTimesInTx(tx, slots, batchProfiles, learnerUserId);
         // #1692 — per-event serialisation first (see autoAllocate).
         const lockedReplay = await guardAllocationInTx(
           tx,
@@ -569,18 +552,18 @@ export async function manualAllocate(
           tx,
         ).revalidateConflicts(
           slots,
-          consultant.userId,
+          expert.userId,
           appointmentIdsToExclude,
-          consulteeUserId,
+          learnerUserId,
           occurrenceIdsToExclude,
-          consultantProfileId,
+          expertProfileId,
         );
         if (!recheck.isValid) {
           throw slotTakenRefusal(recheck.errors);
         }
-        // The consultant's explicit override waives availability, here as out of tx.
+        // The expert's explicit override waives availability, here as out of tx.
         if (!override) {
-          await assertSlotsStillPublished(tx, consultantProfileId, newSlots);
+          await assertSlotsStillPublished(tx, expertProfileId, newSlots);
         }
 
         // AE-2 (#784) — a webinar/class co-host is not a slot participant, so
@@ -594,7 +577,7 @@ export async function manualAllocate(
           ownAppointmentIds,
         );
         // The batch holds every co-host, so a lone host has no one to re-read.
-        if (batchProfiles.some((id) => id !== consultantProfileId)) {
+        if (batchProfiles.some((id) => id !== expertProfileId)) {
           await assertInsideCohostHours(tx, cohostHours);
         }
 
@@ -647,8 +630,8 @@ export async function manualAllocate(
           eventType,
           eventId,
           slots,
-          consultant.userId,
-          consulteeUserId,
+          expert.userId,
+          learnerUserId,
           config,
           organizationId,
           reusableAppointmentId, // #898 — REUSE preserved 1:1 appointment
@@ -669,7 +652,7 @@ export async function manualAllocate(
             tx,
             appointments,
             enrolledUserIds,
-            consultant.userId,
+            expert.userId,
             organizationId,
           );
         }
@@ -694,7 +677,7 @@ export async function manualAllocate(
           excludeRescheduleRequestId,
         );
         await txOptions.inTx?.(tx, {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           freedWindows: isReschedule ? freedWindows : [],
           placed: appointments.flatMap((a) => a.occurrences ?? []),
         });
@@ -722,14 +705,14 @@ export async function manualAllocate(
         budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
+          await renewLearnerBooking(learnerLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },
     );
   } finally {
     if (slotGrant) await unlockSlotInterval(slotGrant);
-    if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) await unlockLearnerBooking(learnerLock);
     await unlockAutoAllocate(lock);
   }
 }

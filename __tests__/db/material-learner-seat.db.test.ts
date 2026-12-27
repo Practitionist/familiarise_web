@@ -4,6 +4,7 @@
  * previous owner's host row or a former co-host's collaborator row; erasure's
  * "a learner can still read" predicate agrees on each of those rows.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../lib/prisma";
 import {
   NO_LEARNER_ENTITLED,

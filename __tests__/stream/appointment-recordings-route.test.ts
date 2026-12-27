@@ -1,22 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A host's recordings stay readable when the upload facts beside them cannot be read. */
 
-const mockView = jest.fn();
-const mockSlots = jest.fn();
-const mockReport = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockView = vi.hoisted(() => vi.fn());
+const mockSlots = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "host-1" } }),
 }));
-jest.mock("@/lib/stream/recording-slots", () => ({
+vi.mock("@/lib/stream/recording-slots", () => ({
   loadRecordingView: (...a: unknown[]) => mockView(...a),
 }));
-jest.mock("@/lib/stream/recording-upload", () => ({
+vi.mock("@/lib/stream/recording-upload", () => ({
   loadUploadSlots: (...a: unknown[]) => mockSlots(...a),
 }));
-jest.mock("@/lib/observability/report", () => ({
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReport(...a),
 }));
 
@@ -24,7 +25,7 @@ import { GET } from "@/app/api/appointments/[appointmentId]/recordings/route";
 
 const params = { params: Promise.resolve({ appointmentId: "apt-1" }) };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("GET /api/appointments/[appointmentId]/recordings", () => {
   it("answers the host's recordings without upload controls when the upload lookup fails", async () => {

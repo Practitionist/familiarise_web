@@ -5,7 +5,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { listDateFilterSchema } from "@/schemas/list-date-filter";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import type { Scope } from "@/lib/api/scope/parse";
@@ -47,7 +47,7 @@ function ownProfileFilter(
     }
   | Refusal {
   if (isPrivileged(user.role)) return { ok: true, ...asked };
-  const { learnerProfileId, expertProfileId: consultantProfileId } = asked;
+  const { learnerProfileId, expertProfileId } = asked;
   if (learnerProfileId && user.learnerProfileId !== learnerProfileId) {
     return {
       ok: false,
@@ -56,13 +56,13 @@ function ownProfileFilter(
       ),
     };
   }
-  if (consultantProfileId && user.expertProfileId !== consultantProfileId) {
+  if (expertProfileId && user.expertProfileId !== expertProfileId) {
     return {
       ok: false,
       response: forbiddenResponse(`You can only view your own ${noun}`),
     };
   }
-  if (learnerProfileId || consultantProfileId) return { ok: true, ...asked };
+  if (learnerProfileId || expertProfileId) return { ok: true, ...asked };
   // User has no profile (e.g. incomplete onboarding) — must not reach the unfiltered query.
   if (!user.learnerProfileId && !user.expertProfileId) {
     return {
@@ -76,7 +76,7 @@ function ownProfileFilter(
     ? {
         ok: true,
         learnerProfileId: user.learnerProfileId,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       }
     : {
         ok: true,
@@ -204,7 +204,7 @@ export function occurrenceBetween(
 /** The host a learner sees on their own list: the public scalars and the host's contact. */
 export const HOST_WITH_CONTACT = {
   select: {
-    ...consultantPublicScalars,
+    ...expertPublicScalars,
     user: { select: { id: true, name: true, email: true, image: true } },
   },
 } as const;

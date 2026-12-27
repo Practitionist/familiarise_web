@@ -9,9 +9,9 @@ import {
 } from "@/emails/components/styles";
 
 export interface UnplacedWeeksEmailProps {
-  consultantName: string;
+  expertName: string;
   weeks: {
-    consulteeName: string;
+    learnerName: string;
     planTitle: string;
     number: number;
     count: number;
@@ -24,25 +24,25 @@ export interface UnplacedWeeksEmailProps {
 
 /** The daily plan-week reminder: every plan still owing sessions this week. */
 export default function UnplacedWeeksEmail({
-  consultantName,
+  expertName,
   weeks,
   unsubscribeUrl,
 }: UnplacedWeeksEmailProps) {
   const title =
     weeks.length === 1
-      ? `${weeks[0].consulteeName}'s week ${weeks[0].number} needs session times`
+      ? `${weeks[0].learnerName}'s week ${weeks[0].number} needs session times`
       : `${weeks.length} plans need session times this week`;
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
-      <Text style={paragraph}>Hi {consultantName},</Text>
+      <Text style={paragraph}>Hi {expertName},</Text>
       <Text style={paragraph}>
         One tap places them in your open hours, or pick the times yourself.
       </Text>
       {weeks.map((week) => (
         <Section key={week.url} style={buttonContainer}>
           <Text style={paragraph}>
-            <strong>{week.consulteeName}</strong> · {week.planTitle} · week{" "}
+            <strong>{week.learnerName}</strong> · {week.planTitle} · week{" "}
             {week.number} of {week.count} ({week.range}) ·{" "}
             {week.sessions === 1 ? "1 session" : `${week.sessions} sessions`} to
             schedule

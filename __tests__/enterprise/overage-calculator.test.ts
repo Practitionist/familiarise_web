@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * the cap tests; this pins the pure math the whole feature rests on.
  */
 
+import { describe, expect, it } from "vitest";
 import { computeOverage } from "@/lib/payments/billing/overage";
 
 describe("computeOverage — LICENSED_SEAT pass-through", () => {

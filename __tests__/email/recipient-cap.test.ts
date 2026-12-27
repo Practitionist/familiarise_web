@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { describe, expect, it, vi } from "vitest";
 import { overRecipientCap } from "@/lib/email/recipient-cap";
 
 describe("overRecipientCap", () => {
   it("caps the sixth grievance receipt to one address and logs it once", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       for (let i = 0; i < 5; i++) {
         expect(

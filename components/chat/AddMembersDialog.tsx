@@ -19,7 +19,7 @@ import { Loader2Icon, SearchIcon, UserPlusIcon, XIcon } from "lucide-react";
 import { useChatContext } from "stream-chat-react";
 import { useOrgScope } from "@/hooks/useOrgScope";
 import { scopeOrgId } from "@/lib/api/scope/parse";
-import type { ConsulteeSearchResult } from "@/schemas/stream-search";
+import type { LearnerSearchResult } from "@/schemas/stream-search";
 
 interface AddMembersDialogProps {
   open: boolean;
@@ -35,7 +35,7 @@ export const AddMembersDialog = ({
   onMembersAdded,
 }: AddMembersDialogProps) => {
   const [searchTerm, setSearchTerm] = useState("");
-  const [consultees, setConsultees] = useState<ConsulteeSearchResult[]>([]);
+  const [learners, setLearners] = useState<LearnerSearchResult[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isSearching, setIsSearching] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
@@ -53,7 +53,7 @@ export const AddMembersDialog = ({
   useEffect(() => {
     if (!open) {
       setSearchTerm("");
-      setConsultees([]);
+      setLearners([]);
       setSelectedIds(new Set());
       setHasSearched(false);
     }
@@ -62,12 +62,12 @@ export const AddMembersDialog = ({
   /**
    * Same latest-wins guard and cancellation as `ChannelSearch`, for the same
    * reason: this had a hand-rolled `setTimeout`, no `AbortController` and an
-   * unconditional `setConsultees(...)`, so whichever response landed last won
+   * unconditional `setLearners(...)`, so whichever response landed last won
    * regardless of which term it answered. Modelled on
    * `hooks/scheduling/useCalendarData.ts`.
    *
    * Unlike ChannelSearch there is deliberately NO minimum-length guard. An
-   * empty term is a real query here — it lists everyone the consultant may add
+   * empty term is a real query here — it lists everyone the expert may add
    * — and gating it would leave the dialog blank until you typed.
    */
   const requestIdRef = useRef(0);
@@ -78,7 +78,7 @@ export const AddMembersDialog = ({
   // which re-ran the debounce effect continuously and re-armed the timer.
   const excludeParam = existingMemberIds.join(",");
 
-  const searchConsultees = useCallback(
+  const searchLearners = useCallback(
     async (term: string, exclude: string) => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -100,27 +100,27 @@ export const AddMembersDialog = ({
           // containing `&`, `+`, `#` or a space truncated or corrupted the
           // exclusion set, and people already in the channel reappeared as
           // addable.
-          `/api/stream/search-consultees?term=${encodeURIComponent(term)}&exclude=${encodeURIComponent(exclude)}${orgQueryParam}`,
+          `/api/stream/search-learners?term=${encodeURIComponent(term)}&exclude=${encodeURIComponent(exclude)}${orgQueryParam}`,
           { signal: controller.signal },
         );
 
         if (!response.ok) {
-          throw new Error("Failed to search consultees");
+          throw new Error("Failed to search learners");
         }
 
         const data = await response.json();
         if (requestId !== requestIdRef.current) return;
-        setConsultees(data.consultees || []);
+        setLearners(data.learners || []);
       } catch (error) {
         // Our own cancellation, not a failure — and surfacing it as a toast
         // would fire one per keystroke.
         if (error instanceof DOMException && error.name === "AbortError")
           return;
         if (requestId !== requestIdRef.current) return;
-        console.error("Error searching consultees:", error);
+        console.error("Error searching learners:", error);
         toast({
           title: "Couldn't search learners",
-          description: "Failed to search consultees",
+          description: "Failed to search learners",
           variant: "destructive",
         });
       } finally {
@@ -130,7 +130,7 @@ export const AddMembersDialog = ({
     [toast, activeOrgId],
   );
 
-  const debouncedSearch = useDebouncedCallback(searchConsultees, 300);
+  const debouncedSearch = useDebouncedCallback(searchLearners, 300);
 
   useEffect(() => {
     if (!open) return;
@@ -199,13 +199,13 @@ export const AddMembersDialog = ({
   };
 
   const getRelationshipLabel = (
-    type: ConsulteeSearchResult["relationshipType"],
+    type: LearnerSearchResult["relationshipType"],
   ) => {
     switch (type) {
       case "consultation":
         return "Consultation";
-      case "subscription":
-        return "Subscription";
+      case "mentorship":
+        return "Mentorship";
       case "webinar":
         return "Webinar";
       case "class":
@@ -215,7 +215,7 @@ export const AddMembersDialog = ({
     }
   };
 
-  const selectedConsultees = consultees.filter((c) => selectedIds.has(c.id));
+  const selectedLearners = learners.filter((c) => selectedIds.has(c.id));
 
   return (
     <ResponsiveModal open={open} onOpenChange={onOpenChange}>
@@ -226,7 +226,7 @@ export const AddMembersDialog = ({
             Add Members
           </ResponsiveModalTitle>
           <ResponsiveModalDescription>
-            Search and select consultees to add to this channel.
+            Search and select learners to add to this channel.
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
 
@@ -248,16 +248,16 @@ export const AddMembersDialog = ({
             <span className="text-xs text-muted-foreground w-full mb-1">
               Selected ({selectedIds.size}):
             </span>
-            {selectedConsultees.map((consultee) => (
+            {selectedLearners.map((learner) => (
               <span
-                key={consultee.id}
+                key={learner.id}
                 className="inline-flex items-center gap-1 px-2 py-1 bg-secondary text-secondary-foreground rounded-full text-sm"
               >
-                {consultee.name || consultee.email}
+                {learner.name || learner.email}
                 <button
                   type="button"
-                  onClick={() => removeSelection(consultee.id)}
-                  aria-label={`Remove ${consultee.name || consultee.email} from the selection`}
+                  onClick={() => removeSelection(learner.id)}
+                  aria-label={`Remove ${learner.name || learner.email} from the selection`}
                   title="Remove from selection"
                   className="hover:bg-accent rounded-full p-0.5"
                 >
@@ -277,40 +277,40 @@ export const AddMembersDialog = ({
                 Searching...
               </span>
             </div>
-          ) : consultees.length === 0 ? (
+          ) : learners.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground text-sm">
               {hasSearched
-                ? "No consultees found. Try a different search term."
-                : "Type to search for consultees"}
+                ? "No learners found. Try a different search term."
+                : "Type to search for learners"}
             </div>
           ) : (
             <div className="divide-y">
-              {consultees.map((consultee) => {
-                const isSelected = selectedIds.has(consultee.id);
+              {learners.map((learner) => {
+                const isSelected = selectedIds.has(learner.id);
                 return (
                   <label
-                    key={consultee.id}
+                    key={learner.id}
                     className={`flex items-center gap-3 p-3 cursor-pointer hover:bg-muted ${
                       isSelected ? "bg-accent" : ""
                     }`}
                   >
                     <Checkbox
                       checked={isSelected}
-                      onCheckedChange={() => toggleSelection(consultee.id)}
+                      onCheckedChange={() => toggleSelection(learner.id)}
                     />
                     {/* Avatar */}
                     <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center overflow-hidden flex-shrink-0">
-                      {consultee.image ? (
+                      {learner.image ? (
                         <Image
-                          src={consultee.image}
-                          alt={consultee.name || ""}
+                          src={learner.image}
+                          alt={learner.name || ""}
                           width={32}
                           height={32}
                           className="w-full h-full object-cover"
                         />
                       ) : (
                         <span className="text-sm font-medium text-muted-foreground">
-                          {(consultee.name || consultee.email || "?")
+                          {(learner.name || learner.email || "?")
                             .charAt(0)
                             .toUpperCase()}
                         </span>
@@ -319,10 +319,10 @@ export const AddMembersDialog = ({
                     {/* Name and relationship */}
                     <div className="flex-1 min-w-0">
                       <div className="font-medium text-foreground truncate">
-                        {consultee.name || "Unknown"}
+                        {learner.name || "Unknown"}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {getRelationshipLabel(consultee.relationshipType)}
+                        {getRelationshipLabel(learner.relationshipType)}
                       </div>
                     </div>
                   </label>

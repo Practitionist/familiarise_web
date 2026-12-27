@@ -1,79 +1,82 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/feature-flags", () => ({
+vi.mock("../../lib/feature-flags", () => ({
   ENABLE_HOST_ORGS: true,
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
-  hasUnappliedReceipt: jest.fn(async () => false),
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+  hasUnappliedReceipt: vi.fn(async () => false),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
-  withSerializableRetry: jest.fn(async (fn: () => Promise<unknown>) => fn()),
+vi.mock("../../lib/db/serializable-retry", () => ({
+  withSerializableRetry: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
-jest.mock("../../lib/stream-client", () => ({
-  getStreamChatClient: jest.fn(),
-  getStreamVideoClient: jest.fn(),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: vi.fn(),
+  getStreamVideoClient: vi.fn(),
   isExpectedStreamError: () => false,
 }));
-jest.mock("../../lib/stream/event-channel-service", () => ({
-  removeUserFromEventChannel: jest.fn(),
+vi.mock("../../lib/stream/event-channel-service", () => ({
+  removeUserFromEventChannel: vi.fn(),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyCollaboratorInvited: jest.fn(),
-  notifyCollaboratorAccepted: jest.fn(),
-  notifyCollaboratorDeclined: jest.fn(),
-  notifyCollaboratorRemoved: jest.fn(),
-  notifyCollaboratorWithdrawn: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyCollaboratorInvited: vi.fn(),
+  notifyCollaboratorAccepted: vi.fn(),
+  notifyCollaboratorDeclined: vi.fn(),
+  notifyCollaboratorRemoved: vi.fn(),
+  notifyCollaboratorWithdrawn: vi.fn(),
 }));
-jest.mock("../../lib/email/senders/collaborators", () => ({
-  sendCollaboratorInvitedEmail: jest.fn(),
-  sendCollaboratorAcceptedEmail: jest.fn(),
-  sendCollaboratorDeclinedEmail: jest.fn(),
-  sendCollaboratorRemovedEmail: jest.fn(),
-  sendCollaboratorWithdrawnEmail: jest.fn(),
+vi.mock("../../lib/email/senders/collaborators", () => ({
+  sendCollaboratorInvitedEmail: vi.fn(),
+  sendCollaboratorAcceptedEmail: vi.fn(),
+  sendCollaboratorDeclinedEmail: vi.fn(),
+  sendCollaboratorRemovedEmail: vi.fn(),
+  sendCollaboratorWithdrawnEmail: vi.fn(),
 }));
-jest.mock(
-  "../../utils/organization-roles",
-  () => ({ hasOrgPermission: jest.fn(() => false) }),
-  { virtual: true },
-);
+vi.mock("../../utils/organization-roles", () => ({
+  hasOrgPermission: vi.fn(() => false),
+}));
 
-const mockPostLedgerTxn = jest.fn(async (_tx: unknown, _input: unknown) => ({
-  id: "journal-1",
-}));
-jest.mock("../../lib/payments/ledger/post", () => ({
+const mockPostLedgerTxn = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, _input: unknown) {
+    return {
+      id: "journal-1",
+    };
+  }),
+);
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (txArg: unknown, input: unknown) =>
     mockPostLedgerTxn(txArg, input),
 }));
 
-const mockSettleB2cPlatformFeePaise = jest.fn();
-const mockPlanB2cPlatformFeePaise = jest.fn();
-jest.mock("../../lib/payments/pricing/platform-fee", () => ({
+const mockSettleB2cPlatformFeePaise = vi.hoisted(() => vi.fn());
+const mockPlanB2cPlatformFeePaise = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/pricing/platform-fee", () => ({
   settleB2cPlatformFeePaise: (...args: unknown[]) =>
     mockSettleB2cPlatformFeePaise(...args),
   planB2cPlatformFeePaise: (...args: unknown[]) =>
     mockPlanB2cPlatformFeePaise(...args),
 }));
 
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  computeHoldUntil: jest.fn(() => new Date("2026-10-15T00:00:00Z")),
-  holdHoursFor: jest.fn(() => 24),
-  withNewExpertHold: jest.fn(
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  computeHoldUntil: vi.fn(() => new Date("2026-10-15T00:00:00Z")),
+  holdHoursFor: vi.fn(() => 24),
+  withNewExpertHold: vi.fn(
     async (_db: unknown, _id: unknown, at: unknown) => at,
   ),
-  lastLiveOccurrenceEnd: jest.fn(async () => new Date("2026-10-14T00:00:00Z")),
+  lastLiveOccurrenceEnd: vi.fn(async () => new Date("2026-10-14T00:00:00Z")),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
@@ -126,8 +129,8 @@ function useFlatB2cFeeBps(bps: number) {
 }
 
 /** Routes the suite's fee double to the real fee module. */
-function useRealFeeModule() {
-  const real = jest.requireActual<
+async function useRealFeeModule() {
+  const real = await vi.importActual<
     typeof import("../../lib/payments/pricing/platform-fee")
   >("../../lib/payments/pricing/platform-fee");
   mockSettleB2cPlatformFeePaise.mockImplementation(
@@ -190,24 +193,22 @@ interface EarningsHarnessOptions {
 }
 
 function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
-  const createdConsultantRows: MockEarningRow[] = [];
+  const createdExpertRows: MockEarningRow[] = [];
   const createdOrgRows: MockOrgEarningRow[] = [];
 
   const tx = {
     expertEarnings: {
-      findFirst: jest.fn(async () => null),
-      create: jest.fn(
-        async ({ data }: { data: Omit<MockEarningRow, "id"> }) => {
-          const row = { id: `ce-${createdConsultantRows.length + 1}`, ...data };
-          createdConsultantRows.push(row);
-          return row;
-        },
-      ),
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: Omit<MockEarningRow, "id"> }) => {
+        const row = { id: `ce-${createdExpertRows.length + 1}`, ...data };
+        createdExpertRows.push(row);
+        return row;
+      }),
     },
-    supportCase: { findMany: jest.fn(async () => []) },
+    supportCase: { findMany: vi.fn(async () => []) },
     organizationEarnings: {
-      findFirst: jest.fn(async () => null),
-      create: jest.fn(
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(
         async ({ data }: { data: Omit<MockOrgEarningRow, "id"> }) => {
           const row = { id: `oe-${createdOrgRows.length + 1}`, ...data };
           createdOrgRows.push(row);
@@ -216,20 +217,20 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
       ),
     },
     collaborator: {
-      findMany: jest.fn(async () => options.collaborators ?? []),
+      findMany: vi.fn(async () => options.collaborators ?? []),
     },
     ...(options.webinarOwner
       ? {
           webinarPlan: {
-            findUnique: jest.fn(async () => options.webinarOwner),
+            findUnique: vi.fn(async () => options.webinarOwner),
           },
         }
       : {}),
     ...(options.classOwner
-      ? { classPlan: { findUnique: jest.fn(async () => options.classOwner) } }
+      ? { classPlan: { findUnique: vi.fn(async () => options.classOwner) } }
       : {}),
     orgMembership: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({
           where,
         }: {
@@ -239,7 +240,7 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
       ),
     },
     rateCard: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({
           where,
         }: {
@@ -248,29 +249,33 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
           options.rateCardResolver ? options.rateCardResolver(where) : null,
       ),
     },
-    contract: { findFirst: jest.fn(async () => null) },
+    contract: { findFirst: vi.fn(async () => null) },
     paymentLeg: {
-      findMany: jest.fn(async () => options.paymentLegs ?? []),
-      findUnique: jest.fn(async () => null),
+      findMany: vi.fn(async () => options.paymentLegs ?? []),
+      findUnique: vi.fn(async () => null),
     },
-    overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    overageEvent: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
     ...(options.billingAccount
       ? {
           billingAccount: {
-            findUnique: jest.fn(async () => options.billingAccount),
+            findUnique: vi.fn(async () => options.billingAccount),
           },
         }
       : {}),
     ...(options.organization
       ? {
           organization: {
-            findUnique: jest.fn(async () => options.organization),
+            findUnique: vi.fn(async () => options.organization),
           },
         }
       : {}),
   };
 
-  return { tx: tx as never, createdConsultantRows, createdOrgRows };
+  return { tx: tx as never, createdExpertRows, createdOrgRows };
 }
 
 function makeSplitPayment(opts: {
@@ -326,14 +331,14 @@ function expectBalancedJournalWithDebits(expectedDebits: number) {
 
 describe("multi-party collaborator revenue splitting & settlement invariants", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("1. Solo host + solo collaborators: splits pre-fee grossSlice, deducts single 20% fee per party, and assigns residual paise & bps to OWNER", async () => {
     useFlatB2cFeeBps(2000);
 
-    const { tx, createdConsultantRows, createdOrgRows } =
-      createEarningsTestHarness({
+    const { tx, createdExpertRows, createdOrgRows } = createEarningsTestHarness(
+      {
         collaborators: [
           makeCollaboratorRow({
             id: "collab-1",
@@ -343,7 +348,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
           }),
         ],
         webinarOwner: { expertProfileId: "cp-host", organizationId: null },
-      });
+      },
+    );
 
     const ownerEarningId = await createEarningsFromPayment({
       payment: makeSplitPayment({
@@ -360,12 +366,10 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
 
     expect(ownerEarningId).toBe("ce-1");
     expect(createdOrgRows).toHaveLength(0);
-    expect(createdConsultantRows).toHaveLength(2);
+    expect(createdExpertRows).toHaveLength(2);
 
-    const ownerRow = createdConsultantRows.find((r) => r.role === "OWNER")!;
-    const collabRow = createdConsultantRows.find(
-      (r) => r.role === "COLLABORATOR",
-    )!;
+    const ownerRow = createdExpertRows.find((r) => r.role === "OWNER")!;
+    const collabRow = createdExpertRows.find((r) => r.role === "COLLABORATOR")!;
 
     // Pre-fee gross slices sum to exact payment grossAmountPaise (10_003)
     expect(collabRow.grossAmountPaise).toBe(3333);
@@ -382,12 +386,9 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expect(collabRow.expertSharePaise).toBe(2667);
 
     // The new-expert hold is judged per payee, not from the owner alone.
-    const { withNewExpertHold } = jest.requireMock(
-      "../../lib/payments/payouts/earnings-hold",
-    );
-    const payees = (withNewExpertHold as jest.Mock).mock.calls.map(
-      ([, cp]) => cp,
-    );
+    const { withNewExpertHold } =
+      await import("../../lib/payments/payouts/earnings-hold");
+    const payees = (withNewExpertHold as Mock).mock.calls.map(([, cp]) => cp);
     expect(payees).toEqual(expect.arrayContaining(["cp-host", "cp-collab"]));
 
     expectBalancedJournalWithDebits(10_003);
@@ -399,8 +400,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       "cp-collab-org": { orgId: "org-collab", rateCardId: "rc-collab" },
     };
 
-    const { tx, createdConsultantRows, createdOrgRows } =
-      createEarningsTestHarness({
+    const { tx, createdExpertRows, createdOrgRows } = createEarningsTestHarness(
+      {
         collaborators: [
           makeCollaboratorRow({
             id: "collab-org",
@@ -430,7 +431,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
           where.id === "rc-host" || where.organizationId === "org-host"
             ? makeRateCard("rc-host", 1500, 1000)
             : makeRateCard("rc-collab", 1200, 800),
-      });
+      },
+    );
 
     await createEarningsFromPayment({
       payment: makeSplitPayment({
@@ -446,10 +448,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       tx,
     });
 
-    const ownerRow = createdConsultantRows.find((r) => r.role === "OWNER")!;
-    const collabRow = createdConsultantRows.find(
-      (r) => r.role === "COLLABORATOR",
-    )!;
+    const ownerRow = createdExpertRows.find((r) => r.role === "OWNER")!;
+    const collabRow = createdExpertRows.find((r) => r.role === "COLLABORATOR")!;
     expect(ownerRow).toMatchObject({
       grossAmountPaise: 70_000,
       platformFeePaise: 10_500,
@@ -469,11 +469,11 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expectBalancedJournalWithDebits(100_000);
   });
 
-  it("3. Ownerless org catalog plan (consultantProfileId: null, organizationId: org_1) with accepted collaborator: settles owner share into OrganizationEarnings + ORG_PAYABLE", async () => {
+  it("3. Ownerless org catalog plan (expertProfileId: null, organizationId: org_1) with accepted collaborator: settles owner share into OrganizationEarnings + ORG_PAYABLE", async () => {
     useFlatB2cFeeBps(2000);
 
-    const { tx, createdConsultantRows, createdOrgRows } =
-      createEarningsTestHarness({
+    const { tx, createdExpertRows, createdOrgRows } = createEarningsTestHarness(
+      {
         collaborators: [
           makeCollaboratorRow({
             id: "collab-guest",
@@ -485,7 +485,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         webinarOwner: { expertProfileId: null, organizationId: "org_1" },
         organization: { id: "org_1", status: "ACTIVE", canHost: true },
         rateCardResolver: () => makeRateCard("rc-org-default", 1000, 9000),
-      });
+      },
+    );
 
     const ownerId = await createEarningsFromPayment({
       payment: makeSplitPayment({
@@ -502,8 +503,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     });
 
     expect(ownerId).toBeNull();
-    expect(createdConsultantRows).toHaveLength(1);
-    expect(createdConsultantRows[0]).toMatchObject({
+    expect(createdExpertRows).toHaveLength(1);
+    expect(createdExpertRows[0]).toMatchObject({
       expertProfileId: "cp-guest",
       role: "COLLABORATOR",
       grossAmountPaise: 30_000,
@@ -526,9 +527,9 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
   });
 
   it("4. Sponsored seat: an organisation pays for a ₹10,000 class seat and each party still pays the stamped 20% fee on their own slice", async () => {
-    useRealFeeModule();
+    await useRealFeeModule();
 
-    const { tx, createdConsultantRows } = createEarningsTestHarness({
+    const { tx, createdExpertRows } = createEarningsTestHarness({
       collaborators: [
         makeCollaboratorRow({
           id: "collab-b2b",
@@ -560,15 +561,15 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       tx,
     });
 
-    expect(createdConsultantRows).toHaveLength(2);
-    expect(createdConsultantRows[0]).toMatchObject({
+    expect(createdExpertRows).toHaveLength(2);
+    expect(createdExpertRows[0]).toMatchObject({
       expertProfileId: "cp-host-b2b",
       role: "OWNER",
       grossAmountPaise: 800_000,
       platformFeePaise: 160_000,
       expertSharePaise: 640_000,
     });
-    expect(createdConsultantRows[1]).toMatchObject({
+    expect(createdExpertRows[1]).toMatchObject({
       expertProfileId: "cp-collab-b2b",
       role: "COLLABORATOR",
       grossAmountPaise: 200_000,

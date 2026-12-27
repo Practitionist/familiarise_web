@@ -1,16 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A Backlog queue's "How to fix" opens a section that exists: each link's
  * anchor is a heading of the money runbooks.
  */
+import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const mockEmpty = { findMany: async () => [], count: async () => 0 };
-jest.mock("@/lib/prisma", () => ({
+const mockEmpty = vi.hoisted(() => ({
+  findMany: async () => [],
+  count: async () => 0,
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},

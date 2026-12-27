@@ -112,7 +112,7 @@ Verify:
 
 1. Read the contexts of `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` with the command above: neither lists `all`.
 2. In the Upstash console, `familiarise-e2e` shows a budget.
-3. Send a few requests to `dev.familiarisenow.com/api/user/consultants`. An `rl:search:*` key appears in `familiarise-e2e` and none in the production database, whose key count does not move. Command-count graphs trail by about two minutes and production has steady job traffic, so key placement is the cleaner signal.
+3. Send a few requests to `dev.familiarisenow.com/api/user/experts`. An `rl:search:*` key appears in `familiarise-e2e` and none in the production database, whose key count does not move. Command-count graphs trail by about two minutes and production has steady job traffic, so key placement is the cleaner signal.
 4. `/api/health` reports Redis ok on both production and `dev`.
 
 ### 3.3 Netlify environment hygiene

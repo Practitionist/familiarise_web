@@ -1,45 +1,51 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Eye, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import {
+  Figures,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import { pagedListFilters } from "@/components/dashboard/shared/paged-list-filters";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import type { ResponsiveColumn } from "@/components/ui/responsive-table";
-import { countLabel } from "@/lib/ui/count-label";
-import { humanizeEnum } from "@/lib/ui/tone";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatPerson } from "@/lib/backoffice/person";
+import { OperatorTime } from "@/lib/time/operator-time";
 
 import { CreditDetailDialog, ReverseCreditDialog } from "./CreditDialogs";
-import { IssueGoodwillCreditDialog } from "./IssueGoodwillCreditDialog";
-import { ReferralPerson, ReferralsListCard } from "./ReferralsListCard";
+import { GiveCreditDialog } from "./GiveCreditDialog";
 import {
+  CREDIT_SOURCE_LABEL,
   CREDIT_SOURCES,
+  CREDITS_QUERY_KEY,
   REFERRAL_PAGE_SIZE,
   deriveCreditState,
   fetchReferralList,
-  fmtDate,
   type ReferralCreditItem,
 } from "./referral-shared";
 
 const ALL = "ALL";
 
 const SOURCE_OPTIONS = [
-  { value: ALL, label: "All sources" },
-  ...CREDIT_SOURCES.map((s) => ({ value: s, label: humanizeEnum(s) })),
+  { value: ALL, label: "Any reason" },
+  ...CREDIT_SOURCES.map((s) => ({ value: s, label: CREDIT_SOURCE_LABEL[s] })),
 ];
 
 const STATUS_OPTIONS = [
-  { value: ALL, label: "All statuses" },
-  { value: "PENDING", label: "Pending" },
-  { value: "ACTIVE", label: "Available" },
+  { value: ALL, label: "All credit" },
+  { value: "ACTIVE", label: "Ready to spend" },
+  { value: "PENDING", label: "Not ready yet" },
   { value: "EXHAUSTED", label: "Used up" },
   { value: "EXPIRED", label: "Expired" },
-  { value: "REVERSED", label: "Void" },
+  { value: "REVERSED", label: "Taken back" },
 ];
 
 function fetchReferralCredits(params: {
@@ -50,234 +56,164 @@ function fetchReferralCredits(params: {
 }) {
   const sp = new URLSearchParams();
   if (params.q.trim()) sp.set("q", params.q.trim());
-  if (params.source && params.source !== ALL) sp.set("source", params.source);
-  if (params.status && params.status !== ALL) sp.set("status", params.status);
+  if (params.source !== ALL) sp.set("source", params.source);
+  if (params.status !== ALL) sp.set("status", params.status);
   sp.set("page", String(params.page));
   sp.set("limit", String(REFERRAL_PAGE_SIZE));
   return fetchReferralList<ReferralCreditItem>(
     "/api/admin/referrals/credits",
     sp,
-    "Failed to load referral credits",
+    "Credit could not be loaded",
   );
 }
 
-const money = (paise: number, currency: string) =>
-  formatCurrencyAmount(paise, currency);
-
-const REFERRAL_CREDIT_COLUMNS: ResponsiveColumn<ReferralCreditItem>[] = [
-  {
-    key: "user",
-    header: "User",
-    primary: true,
-    cell: (c) => <ReferralPerson person={c.user} />,
-  },
-  {
-    key: "source",
-    header: "Source",
-    cell: (c) => (
-      <div className="space-y-0.5">
-        <Badge variant="outline" className="text-[11px] font-normal">
-          {humanizeEnum(c.source)}
-        </Badge>
-        {c.user.referralCode && (
-          <p className="font-mono text-[11px] text-muted-foreground">
-            Code: {c.user.referralCode.customCode || c.user.referralCode.code}
-          </p>
+/** Why they hold it, since when and until when, and how much is spent. */
+function CreditFacts({ credit }: Readonly<{ credit: ReferralCreditItem }>) {
+  const code = credit.user.referralCode;
+  return (
+    <>
+      <span className="block">
+        {CREDIT_SOURCE_LABEL[credit.source]} · given{" "}
+        <OperatorTime value={credit.createdAt} kind="date" /> ·{" "}
+        {credit.expiresAt ? (
+          <>
+            until <OperatorTime value={credit.expiresAt} kind="date" />
+          </>
+        ) : (
+          "no end date"
         )}
-      </div>
-    ),
-  },
-  {
-    key: "amount",
-    header: "Granted",
-    className: "text-right",
-    headClassName: "text-right",
-    cell: (c) => (
-      <span className="font-medium tabular-nums">
-        {money(c.amountPaise, c.currency)}
       </span>
-    ),
-  },
-  {
-    key: "used",
-    header: "Used",
-    className: "text-right",
-    headClassName: "text-right",
-    cell: (c) => (
-      <span className="tabular-nums text-muted-foreground">
-        {money(c.usedAmountPaise, c.currency)}
+      <span className="block">
+        {rupees(credit.usedAmountPaise)} of {rupees(credit.amountPaise)} spent
+        {code && ` · code ${code.customCode || code.code}`}
       </span>
-    ),
-  },
-  {
-    key: "remaining",
-    header: "Remaining",
-    className: "text-right",
-    headClassName: "text-right",
-    cell: (c) => (
-      <span className="font-semibold tabular-nums">
-        {money(c.remainingAmountPaise, c.currency)}
-      </span>
-    ),
-  },
-  {
-    key: "state",
-    header: "State",
-    cell: (c) => <StatusBadge {...deriveCreditState(c)} />,
-  },
-  {
-    key: "expiresAt",
-    header: "Expires",
-    cell: (c) => (
-      <span className="text-xs text-muted-foreground">
-        {c.expiresAt ? fmtDate(c.expiresAt) : "No expiry"}
-      </span>
-    ),
-  },
-  {
-    key: "createdAt",
-    header: "Issued",
-    cell: (c) => (
-      <span className="text-xs text-muted-foreground">
-        {fmtDate(c.createdAt)}
-      </span>
-    ),
-  },
-];
-
-/** Row actions built outside render, so the table never remounts them. */
-function creditActions(
-  canManage: boolean,
-  onInspect: (credit: ReferralCreditItem) => void,
-  onReverse: (credit: ReferralCreditItem) => void,
-) {
-  return function CreditActions(c: ReferralCreditItem) {
-    const canReverse =
-      canManage && c.remainingAmountPaise > 0 && c.reversedAt === null;
-    return (
-      <div className="flex items-center justify-end gap-1">
-        <Button size="sm" variant="ghost" onClick={() => onInspect(c)}>
-          <Eye className="mr-1 h-3.5 w-3.5" /> Inspect
-        </Button>
-        {canReverse && (
-          <Button size="sm" variant="outline" onClick={() => onReverse(c)}>
-            <RotateCcw className="mr-1 h-3.5 w-3.5" /> Reverse
-          </Button>
-        )}
-      </div>
-    );
-  };
+    </>
+  );
 }
 
-/** Referral credits by person, source and state; an admin issues a goodwill credit or reverses an unused one. */
+/** Credit by person, reason and state; an admin gives some or takes back what is unspent. */
 export function CreditsTab() {
   const { can } = useBackofficeCapability();
   const canManage = can("referrals.manage");
   const [q, setQ] = useState("");
-  const [sourceFilter, setSourceFilter] = useState(ALL);
-  const [statusFilter, setStatusFilter] = useState(ALL);
+  const [source, setSource] = useState(ALL);
+  const [status, setStatus] = useState(ALL);
   const [page, setPage] = useState(1);
-  const [issueOpen, setIssueOpen] = useState(false);
-  const [detailTarget, setDetailTarget] = useState<ReferralCreditItem | null>(
-    null,
-  );
-  const [reverseTarget, setReverseTarget] = useState<ReferralCreditItem | null>(
-    null,
-  );
-  const rowActions = useMemo(
-    () => creditActions(canManage, setDetailTarget, setReverseTarget),
-    [canManage],
-  );
+  const [giving, setGiving] = useState(false);
+  const [looking, setLooking] = useState<ReferralCreditItem | null>(null);
+  const [reversing, setReversing] = useState<ReferralCreditItem | null>(null);
 
-  const creditsQuery = useQuery({
-    queryKey: [
-      "admin-referral-credits",
-      { q, source: sourceFilter, status: statusFilter, page },
-    ],
-    queryFn: () =>
-      fetchReferralCredits({
-        q,
-        source: sourceFilter,
-        status: statusFilter,
-        page,
-      }),
+  const query = useQuery({
+    queryKey: [...CREDITS_QUERY_KEY, { q, source, status, page }],
+    queryFn: () => fetchReferralCredits({ q, source, status, page }),
+    placeholderData: keepPreviousData,
   });
-
-  const total = creditsQuery.data?.total ?? 0;
-  const creditCountLabel = countLabel(
-    { loading: creditsQuery.isLoading, failed: creditsQuery.isError },
-    total,
-    () => `${total} ${total === 1 ? "credit" : "credits"}`,
-    "Credits couldn't be loaded",
-  );
+  const filters = pagedListFilters({
+    search: {
+      label: "Search credit",
+      placeholder: "Name, email or referral code",
+      value: q,
+      onChange: setQ,
+    },
+    selects: [
+      {
+        key: "source",
+        label: "Why they have it",
+        value: source,
+        onChange: setSource,
+        options: SOURCE_OPTIONS,
+      },
+      {
+        key: "status",
+        label: "State",
+        value: status,
+        onChange: setStatus,
+        options: STATUS_OPTIONS,
+      },
+    ],
+    setPage,
+    allValue: ALL,
+  });
+  const credits = query.data?.data ?? [];
 
   return (
     <>
-      <ReferralsListCard<ReferralCreditItem>
-        title={creditCountLabel}
-        description="Credit each person holds from a referral, a promotion or a goodwill grant."
-        actionLabel={canManage ? "Issue goodwill credit" : undefined}
-        onAction={() => setIssueOpen(true)}
-        filters={pagedListFilters({
-          search: {
-            label: "Search by email, name, or referral code",
-            placeholder: "Email, name, referral code or ID",
-            value: q,
-            onChange: setQ,
-          },
-          selects: [
-            {
-              key: "source",
-              label: "Filter by source",
-              value: sourceFilter,
-              onChange: setSourceFilter,
-              options: SOURCE_OPTIONS,
-            },
-            {
-              key: "status",
-              label: "Filter by status",
-              value: statusFilter,
-              onChange: setStatusFilter,
-              options: STATUS_OPTIONS,
-            },
-          ],
-          setPage,
-          allValue: ALL,
-        })}
-        isLoading={creditsQuery.isLoading}
-        error={
-          creditsQuery.isError && !creditsQuery.data ? creditsQuery.error : null
+      <ListPanel
+        title="Credit"
+        action={
+          canManage && (
+            <Button
+              variant="outline"
+              className="min-h-10"
+              onClick={() => setGiving(true)}
+            >
+              Give credit
+            </Button>
+          )
         }
-        onRetry={() => void creditsQuery.refetch()}
-        emptyTitle="No referral credits yet"
-        columns={REFERRAL_CREDIT_COLUMNS}
-        rows={creditsQuery.data?.data ?? []}
-        rowActions={rowActions}
-        page={page}
-        total={total}
-        onPageChange={setPage}
-      />
-
-      {canManage && (
-        <IssueGoodwillCreditDialog
-          open={issueOpen}
-          onOpenChange={setIssueOpen}
-        />
+        filters={<FilterBar {...filters} />}
+        loading={query.isLoading}
+        failed={query.isError && !query.data}
+        onRetry={() => void query.refetch()}
+        errorTitle="Credit could not be loaded"
+        isEmpty={credits.length === 0}
+        empty={
+          filters.canClear ? (
+            <NoResults onClear={filters.onClear} />
+          ) : (
+            <EmptyState
+              title="Nobody has credit yet"
+              description="It shows here when a referral pays out, or when we give some."
+            />
+          )
+        }
+        stale={query.isPlaceholderData}
+        pagination={{
+          page,
+          pageSize: REFERRAL_PAGE_SIZE,
+          total: query.data?.total ?? 0,
+          onPageChange: setPage,
+        }}
+      >
+        {credits.map((credit) => (
+          <ListRow
+            roomy
+            key={credit.id}
+            title={formatPerson(credit.user).primary}
+            detail={<CreditFacts credit={credit} />}
+            meta={
+              <Figures amount={rupees(credit.remainingAmountPaise)} hint="left">
+                <StatusBadge {...deriveCreditState(credit)} />
+              </Figures>
+            }
+            actions={
+              <>
+                <Button variant="ghost" onClick={() => setLooking(credit)}>
+                  See all
+                </Button>
+                {canManage &&
+                  credit.remainingAmountPaise > 0 &&
+                  credit.reversedAt === null && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setReversing(credit)}
+                    >
+                      Take back
+                    </Button>
+                  )}
+              </>
+            }
+          />
+        ))}
+      </ListPanel>
+      {giving && <GiveCreditDialog onClose={() => setGiving(false)} />}
+      {looking && (
+        <CreditDetailDialog credit={looking} onClose={() => setLooking(null)} />
       )}
-
-      {detailTarget && (
-        <CreditDetailDialog
-          credit={detailTarget}
-          open
-          onOpenChange={(v) => !v && setDetailTarget(null)}
-        />
-      )}
-
-      {reverseTarget && canManage && (
+      {reversing && (
         <ReverseCreditDialog
-          credit={reverseTarget}
-          open
-          onOpenChange={(v) => !v && setReverseTarget(null)}
+          credit={reversing}
+          onClose={() => setReversing(null)}
         />
       )}
     </>

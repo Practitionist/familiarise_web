@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { HydrationBoundary } from "@tanstack/react-query";
 
 import {
@@ -28,6 +28,7 @@ import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 import { DigitalProductLibrary } from "./DigitalProductLibrary";
+import { LibrarySkeleton } from "./LibrarySkeleton";
 import { LibraryTabNav } from "./LibraryTabNav";
 import { OrgLibrary } from "./OrgLibrary";
 import { PersonalLibrary } from "./PersonalLibrary";
@@ -42,7 +43,7 @@ export type LibraryHolder =
       buyerId: string | null;
       /** The learner side whose attended sessions are listed. */
       learner: {
-        consulteeId: string;
+        learnerId: string;
         /** The session user, who reads as the profile's owner. */
         readerId: string;
         /** An inspecting operator's list is read by the route, not seeded. */
@@ -66,9 +67,9 @@ const DESCRIPTION: Record<
     purchases:
       "Files you bought or claimed. Downloads never expire, and you always get the latest version.",
     recordings:
-      "Your sessions' recordings, by booking. A session your run missed shows a catch-up from another run.",
+      "Your sessions' recordings, by booking. A catch-up fills in for a session not recorded.",
     documents:
-      "Files you shared with your experts, their replies, and plan materials. Open a booking to upload or ask for changes.",
+      "Files you and your experts shared, by booking. Open a booking to upload or reply.",
   },
   org: {
     recordings:
@@ -144,7 +145,7 @@ async function LibraryPanel({
   const [seed, zone] = await Promise.all([
     seedLibraryPage({
       name: `${tab}:learner`,
-      queryKey: libraryKeys.personal(tab, "consultee", learner.consulteeId),
+      queryKey: libraryKeys.personal(tab, "learner", learner.learnerId),
       searchParams,
       skip: learner.skipSeed,
       read: () =>
@@ -161,8 +162,8 @@ async function LibraryPanel({
       <HydrationBoundary state={seed}>
         <PersonalLibrary
           key={tab}
-          tree="consultee"
-          profileId={learner.consulteeId}
+          tree="learner"
+          profileId={learner.learnerId}
           artifact={tab}
         />
       </HydrationBoundary>
@@ -184,17 +185,25 @@ export function LibraryPage({
   tabs,
   owner,
   searchParams,
+  note,
 }: Readonly<{
   title: string;
-  /** The Library route, e.g. `/dashboard/consultee/<id>/library`. */
+  /** The Library route, e.g. `/dashboard/learner/<id>/library`. */
   basePath: string;
   tabs: readonly [LibraryTab, ...LibraryTab[]];
   owner: LibraryHolder;
   searchParams: SearchParams;
+  /** A line above the list. */
+  note?: ReactNode;
 }>) {
   const active = resolveLibraryTab(searchParams.tab, tabs);
   const panel = (
-    <Suspense key={active} fallback={<PanelSkeleton />}>
+    <Suspense
+      key={active}
+      fallback={
+        active === "purchases" ? <PanelSkeleton /> : <LibrarySkeleton />
+      }
+    >
       <LibraryPanel owner={owner} tab={active} searchParams={searchParams} />
     </Suspense>
   );
@@ -205,6 +214,7 @@ export function LibraryPage({
         description={DESCRIPTION[owner.kind][active]}
       />
       <DashboardContent>
+        {note}
         {tabs.length > 1 ? (
           <LibraryTabNav
             title={title}

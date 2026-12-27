@@ -1,54 +1,80 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockSession = { user: { id: "", role: "USER" } };
-const mockContexts = jest.fn();
+const mockSession = vi.hoisted(() => ({ user: { id: "", role: "USER" } }));
+const mockContexts = vi.hoisted(() => vi.fn());
 
-jest.mock(
+vi.mock(
   "@/lib/prisma",
-  () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).prismaModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/stream-client",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").streamClientModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).streamClientModule,
 );
-jest.mock("@/lib/stream/chat-channel/desired-state", () =>
-  jest.requireActual("../fixtures/chat-channel-harness").desiredStateModule(),
+vi.mock("@/lib/stream/chat-channel/desired-state", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+      "../fixtures/chat-channel-harness",
+    )
+  ).desiredStateModule(),
 );
-jest.mock(
+vi.mock(
   "@/actions/stream/chat/user.action",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .userAction,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.userAction,
 );
-jest.mock(
+vi.mock(
   "@/lib/stream/system-message",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .systemMessage,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.systemMessage,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/run-failures",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .runFailures,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.runFailures,
 );
-jest.mock("@/lib/auth-helpers", () => ({
-  ...jest.requireActual("../fixtures/chat-channel-harness").sideModules
-    .authHelpers,
+vi.mock("@/lib/auth-helpers", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+      "../fixtures/chat-channel-harness",
+    )
+  ).sideModules.authHelpers,
   requireApiAuth: async () => ({ session: mockSession }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   streamApiLimiter: {},
 }));
-jest.mock("@/lib/stream/dm-eligibility", () => ({
+vi.mock("@/lib/stream/dm-eligibility", () => ({
   pairBookingContexts: (...a: unknown[]) => mockContexts(...a),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { POST } from "@/app/api/stream/channels/open/route";
 import { openChannelBodySchema } from "@/schemas/stream-channels";
@@ -242,6 +268,51 @@ describe("POST /api/stream/channels/open", () => {
 
     expect(res.status).toBe(403);
     expect(channel.addMembers).not.toHaveBeenCalledWith([C]);
+  });
+
+  it.each([
+    ["staff who were not in it are added and leave one row", C, "STAFF", 1],
+    ["staff already in it leave none", A, "STAFF", 0],
+    ["its own co-host leaves none", C, "USER", 0],
+  ])("opening a team chat: %s", async (_case, userId, role, rows) => {
+    as(userId, role);
+    const channel = fakeChannel(
+      "messaging:collab-webinar-p1",
+      {},
+      { [A]: "channel_moderator" },
+    );
+    const state = desired({
+      required: new Map([[B, "moderator" as const]]),
+      permitted: new Set(role === "USER" ? [C] : []),
+    });
+    world(
+      [record("collab-webinar-p1", { kind: "PLAN_TEAM", webinarPlanId: "p1" })],
+      { "collab-webinar-p1": state },
+      [channel],
+    );
+    fakes.desired.mockImplementation(
+      async (asked: { id: string }[]) =>
+        new Map(asked.map((r) => [r.id, state])),
+    );
+    fakes.staff.mockResolvedValue([{ id: A }]);
+
+    expect((await post({ kind: "collab", webinarPlanId: "p1" })).status).toBe(
+      200,
+    );
+
+    expect(fakes.opsLog).toHaveBeenCalledTimes(rows);
+    if (rows > 0) {
+      expect(fakes.opsLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actorUserId: C,
+            actorRole: "STAFF",
+            action: "chat.team.join",
+            targetId: "collab-webinar-p1",
+          }),
+        }),
+      );
+    }
   });
 
   it("does not open a cancelled or deleted event's chat", async () => {

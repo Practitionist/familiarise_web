@@ -2,11 +2,12 @@
  * An extra session's room, on real rows through the real provisioning: a class's extra is a
  * class room with the class's sold capacity, a mentorship's extra a 1:1 room.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -22,30 +23,34 @@ interface CreatedCall {
   custom: Record<string, unknown>;
   members: { user_id: string }[];
 }
-const mockCreated: CreatedCall[] = [];
-jest.mock("../../../lib/stream-client", () => ({
+const mockCreated: CreatedCall[] = vi.hoisted(() => []);
+vi.mock("../../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
   streamHttpStatus: () => null,
   streamErrorCode: () => null,
+  getStreamChatClient: () => ({ upsertUser: async () => ({}) }),
   getStreamVideoClient: () => ({
     video: {
       call: () => ({
         getOrCreate: async ({ data }: { data: CreatedCall }) => {
           mockCreated.push(data);
+          return { members: data.members };
         },
       }),
     },
   }),
 }));
-const mockCaller: { user: Record<string, unknown> | null } = { user: null };
-jest.mock("../../../lib/auth-server", () => ({
+const mockCaller: { user: Record<string, unknown> | null } = vi.hoisted(() => ({
+  user: null,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => (mockCaller.user ? { user: mockCaller.user } : null),
 }));
-jest.mock("../../../lib/maintenance", () => ({
+vi.mock("../../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF" }),
 }));
-jest.mock("../../../actions/stream/chat/user.action", () => ({
+vi.mock("../../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
 }));
 
@@ -111,10 +116,10 @@ it("opens a class room for an extra of a class, capped by the class's seats", as
 
 it("opens a 1:1 room for an extra of a mentorship, with its learner", async () => {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
   const mentorship = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

@@ -54,6 +54,11 @@ const CI_LEAN_BUILD = process.env.CI_LEAN_BUILD === "true";
 const SKIP_BUILD_CHECKS =
   (process.env.NETLIFY === "true" || CI_LEAN_BUILD) && !STRICT_BUILD;
 
+// Netlify previews, branch deploys and the lean build have nowhere to upload source maps.
+const SKIP_SOURCE_MAPS =
+  CI_LEAN_BUILD ||
+  (process.env.NETLIFY === "true" && process.env.CONTEXT !== "production");
+
 /**
  * CSP violations go straight to Sentry's security-report endpoint, derived
  * from the DSN (`https://<key>@<host>/<project>` →
@@ -311,6 +316,9 @@ const nextConfig = {
         }
       : {}),
     webpackMemoryOptimizations: true,
+    // Turbopack builds server source maps even when none are uploaded, at about 2.5 GB of
+    // build memory, so Sentry's `sourcemaps.disable` alone does not save it.
+    ...(SKIP_SOURCE_MAPS ? { turbopackSourceMaps: false } : {}),
     // Disables NextNodeServer's cold-start `unstable_preloadEntries()` and
     // `preloadAppDocument()` loops (`next/dist/server/next-server.js`).
     //
@@ -507,6 +515,48 @@ const nextConfig = {
         : false,
   },
 
+  async redirects() {
+    return [
+      {
+        source: "/use-cases/mentorship",
+        destination: "/mentorship",
+        permanent: true,
+      },
+      // Old bookmarks named the inner view `tab`, which is `show` now; these come first.
+      ...[
+        ["recordings", "all", "appointments?tab=recordings&show=all"],
+        [
+          "newsletter",
+          "subscribers",
+          "announcements?tab=newsletter&show=subscribers",
+        ],
+      ].map(([from, tab, to]) => ({
+        source: `/dashboard/:tree(admin|staff)/${from}`,
+        has: [{ type: "query", key: "tab", value: tab }],
+        destination: `/dashboard/:tree/${to}`,
+        permanent: false,
+      })),
+      // Back-office pages that are now a tab of, or a page under, another one.
+      // Query strings carry over.
+      ...[
+        ["recordings", "appointments?tab=recordings"],
+        ["newsletter", "announcements?tab=newsletter"],
+        ["video-config", "maintenance?tab=calls"],
+        ["metrics", "support/figures"],
+      ].map(([from, to]) => ({
+        source: `/dashboard/:tree(admin|staff)/${from}`,
+        destination: `/dashboard/:tree/${to}`,
+        permanent: false,
+      })),
+      // Data permissions is a tab of the Activity log. Query strings carry over.
+      {
+        source: "/dashboard/organization/:orgId/consent",
+        destination: "/dashboard/organization/:orgId/audit/consent",
+        permanent: true,
+      },
+    ];
+  },
+
   async headers() {
     const inlinePreviewHeaders = [
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
@@ -593,13 +643,8 @@ export default withSentryConfig(withBundleAnalyzer(nextConfig), {
   // container RSS — not heap — is the constraint. The widened client upload
   // holds the full client source-map set in memory during the finalize phase;
   // CI/dev keeps it for stack-trace quality, Netlify skips it for survival.
-  // Skip generating hidden-source-map buffers on non-production Netlify previews to stay under the 8 GB container RSS cap.
   sourcemaps: {
-    // Production builds with Turbopack, whose maps fit the 8 GB Netlify builder (webpack's did not).
-    // Previews, branch deploys and CI's lean build skip them: they are never uploaded there.
-    disable:
-      CI_LEAN_BUILD ||
-      (process.env.NETLIFY === "true" && process.env.CONTEXT !== "production"),
+    disable: SKIP_SOURCE_MAPS,
   },
   widenClientFileUpload: process.env.NETLIFY !== "true" && !CI_LEAN_BUILD,
   // A CI PR build is never deployed, so it must not create or finalize a

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,35 +8,46 @@
  * both write the OpsActionLog row in the transaction and email the OWNERs after.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-const sendSsoProviderDecisionEmail = jest.fn(async (_a: unknown) => ({}));
-jest.mock("../../lib/email", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+const sendSsoProviderDecisionEmail = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return {};
+  }),
+);
+vi.mock("../../lib/email", () => ({
   sendSsoProviderDecisionEmail: (a: unknown) => sendSsoProviderDecisionEmail(a),
 }));
-const scheduled: Array<() => unknown> = [];
-jest.mock("../../lib/api/after-safe", () => ({
+const scheduled: Array<() => unknown> = vi.hoisted(() => []);
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (task: () => unknown) => scheduled.push(task),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
 
-const tx = {
+const tx = vi.hoisted(() => ({
   ssoProvider: {
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
-    count: jest.fn(),
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
+    count: vi.fn(),
   },
-  orgDomainClaim: { findMany: jest.fn() },
-  organizationSSOSettings: { findUnique: jest.fn() },
-  opsActionLog: { create: jest.fn(async () => ({ id: "row" })) },
-};
-jest.mock("../../lib/prisma", () => ({
+  orgDomainClaim: { findMany: vi.fn() },
+  organizationSSOSettings: { findUnique: vi.fn() },
+  opsActionLog: {
+    create: vi.fn(async function () {
+      return { id: "row" };
+    }),
+  },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
@@ -63,7 +74,7 @@ const PROVIDER = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   scheduled.length = 0;
   tx.ssoProvider.findFirst.mockResolvedValue({
     ...PROVIDER,

@@ -32,10 +32,10 @@ import type { OpenIncidentRemedySchema } from "@/schemas/appointments";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
-  lockConsulteeBooking,
+  lockLearnerBooking,
   lockSlotBatch,
   requestLockBudget,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
   withAppointmentLock,
 } from "@/utils/appointmentlock";
@@ -255,7 +255,7 @@ async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
     },
     undefined,
     {
-      consulteeUserId: ctx.userId,
+      learnerUserId: ctx.userId,
       expertProfileId: ctx.expertProfileId,
     },
   );
@@ -440,8 +440,8 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
         ...variant,
         appointmentId,
         appointmentType,
-        consultantName: booking.expert.name ?? "Consultant",
-        consulteeName: booking.learnerName ?? "Participant",
+        expertName: booking.expert.name ?? "Expert",
+        learnerName: booking.learnerName ?? "Participant",
         planTitle: planTitleOrSessionLabel(booking.title, appointmentType),
         dashboardUrl,
       },
@@ -509,20 +509,20 @@ export async function rebookIncidentRemedy(args: {
   const slotProfileIds = [ctx.expertProfileId, buyerProfile?.id].filter(
     (id, i, all): id is string => !!id && all.indexOf(id) === i,
   );
-  // Global lock order: appointment, then consultee, then one all-or-nothing slot batch.
+  // Global lock order: appointment, then learner, then one all-or-nothing slot batch.
   // One deadline for all three tiers: a wait on one is not available to the next.
   const lockBudget = requestLockBudget();
   const committed = await withAppointmentLock(
     voided.appointmentId,
     async () => {
-      const consulteeLock = await lockConsulteeBooking(
+      const learnerLock = await lockLearnerBooking(
         args.userId,
         undefined,
         lockBudget,
       );
       try {
-        const slotEntries = slotProfileIds.map((consultantProfileId) => ({
-          expertProfileId: consultantProfileId,
+        const slotEntries = slotProfileIds.map((expertProfileId) => ({
+          expertProfileId,
           startsAt: ctx.startsAt,
           endsAt: ctx.endsAt,
         }));
@@ -569,7 +569,7 @@ export async function rebookIncidentRemedy(args: {
           await unlockSlotInterval(slotLocks);
         }
       } finally {
-        await unlockConsulteeBooking(consulteeLock);
+        await unlockLearnerBooking(learnerLock);
       }
     },
     lockBudget,
@@ -590,7 +590,6 @@ export async function bringIncidentRefundForward(args: {
   remedyId: string;
   userId: string;
 }): Promise<{ incidentId: string; dueAt: string; refunded: boolean }> {
-  const now = new Date();
   const remedy = await readRemedy(args.remedyId);
   if (remedy?.userId !== args.userId) throw notFound();
   if (remedy.kind !== "REFUND_AT_DUE") {
@@ -599,13 +598,15 @@ export async function bringIncidentRefundForward(args: {
       "This session's remedy is not a refund that can be brought forward.",
     );
   }
+  const now = new Date();
   const { count } = await prisma.incidentRemedy.updateMany({
     where: {
       id: remedy.id,
       userId: args.userId,
       kind: "REFUND_AT_DUE",
       doneAt: null,
-      dueAt: { gt: now },
+      // The due time as read, so a request that waited behind another moves nothing.
+      dueAt: { equals: remedy.dueAt, gt: now },
     },
     data: { dueAt: now },
   });

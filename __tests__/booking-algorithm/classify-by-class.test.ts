@@ -5,41 +5,42 @@
  * an error whose message merely mentions a "lock" is not contention.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/no-open-dispute";
 import "./setup";
 
 // appointmentlock pulls @upstash/redis (ESM-only uncrypto); only its error
 // classes are under test.
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {},
   withCircuitBreaker: (fn: () => unknown) => fn(),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
-const mockReportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
 }));
-const mockFlushNotificationsAfter = jest.fn();
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+const mockFlushNotificationsAfter = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...args: unknown[]) =>
     mockFlushNotificationsAfter(...args),
 }));
-const mockNotifyOverageDue = jest.fn();
-jest.mock("../../lib/payments/billing/overage-settlement", () => ({
+const mockNotifyOverageDue = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/billing/overage-settlement", () => ({
   notifyOverageDueAfterCommit: (...args: unknown[]) =>
     mockNotifyOverageDue(...args),
 }));
-const mockAutoAllocate = jest.fn();
-jest.mock("../../lib/booking/allocation/modes/auto", () => ({
+const mockAutoAllocate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/allocation/modes/auto", () => ({
   autoAllocate: (...args: unknown[]) => mockAutoAllocate(...args),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-    appointment: { findFirst: jest.fn().mockResolvedValue(null) },
+    appointmentOccurrence: { count: vi.fn().mockResolvedValue(0) },
+    appointment: { findFirst: vi.fn().mockResolvedValue(null) },
   },
 }));
 
@@ -49,7 +50,7 @@ import {
   AppointmentBusyError,
   AutoAllocateBusyError,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   LockContentionError,
 } from "@/utils/appointmentlock";
 import { SearchTimeoutError } from "@/utils/scheduling-engine/errors";
@@ -80,7 +81,7 @@ describe("classifyError — by class, not substring", () => {
 
   it.each([
     ["auto-allocate busy", new AutoAllocateBusyError()],
-    ["consultee busy", new ConsulteeBookingBusyError()],
+    ["learner busy", new LearnerBookingBusyError()],
     ["appointment busy", new AppointmentBusyError("appt-1")],
     ["raw contention", new LockContentionError("slot-booking:x", 3)],
   ])("maps %s to 409 LOCK_CONTENTION", (_label, error) => {
@@ -122,7 +123,7 @@ describe("allocate() — outage reporting and copy", () => {
   });
 
   it.each([
-    ["the learner's calendar", new ConsulteeBookingBusyError(), /learner's/],
+    ["the learner's calendar", new LearnerBookingBusyError(), /learner's/],
     ["this booking", new AppointmentBusyError("appt-1"), /this booking/],
   ])("says %s is what is busy", async (_what, error, copy) => {
     mockAutoAllocate.mockRejectedValue(error);
@@ -180,7 +181,7 @@ describe("allocate() — outage reporting and copy", () => {
   );
 
   it("never tells the expert about 'your account' when the client's key is busy", async () => {
-    mockAutoAllocate.mockRejectedValue(new ConsulteeBookingBusyError());
+    mockAutoAllocate.mockRejectedValue(new LearnerBookingBusyError());
     const result = await allocate({
       eventType: "consultation",
       eventId: "c-1",

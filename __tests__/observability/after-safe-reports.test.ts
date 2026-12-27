@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * `lib/api/after-safe` — the shared `after()` wrapper.
  *
@@ -14,24 +14,21 @@
 
 /**
  * `next/server`'s `after` throws outside a request scope, which is how this
- * module's fallback path is reached in practice (scripts, jest, cron twins).
+ * module's fallback path is reached in practice (scripts, tests, cron twins).
  * Flipped per test rather than mocked out, so both branches stay honest.
  */
-let afterThrows = false;
+import { beforeEach, describe, expect, it, vi } from "vitest";
+let afterThrows = vi.hoisted(() => false);
 
-jest.mock("next/server", () => ({
+vi.mock("next/server", () => ({
   after: (cb: () => unknown) => {
     if (afterThrows) throw new Error("no request scope");
     void cb();
   },
 }));
 
-const reportSentryError = jest.fn();
-// Relative specifier, not the `@/` alias: jest.config.ts leaves
-// `moduleNameMapper` commented out, and `nextJest` resolves the alias for
-// imports but not for the string inside a `jest.mock` factory. This is the
-// same idiom `__tests__/lib/client-failure.test.ts` uses.
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
 }));
@@ -39,7 +36,7 @@ jest.mock("../../lib/observability/report", () => ({
 import { scheduleAfter } from "@/lib/api/after-safe";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   afterThrows = false;
 });
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,12 +8,13 @@
  * no document is refused before any call.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   contestDispute,
   RazorpayDisputeError,
 } from "../../lib/payments/core/razorpay-disputes";
 
-const fetchMock = jest.fn(
+const fetchMock = vi.fn(
   async (_url: string, init: RequestInit) =>
     new Response(
       JSON.stringify({

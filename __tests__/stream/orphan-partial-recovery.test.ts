@@ -1,24 +1,29 @@
-/** @jest-environment node */
-const mockFindMany = jest.fn();
-const mockSync = jest.fn();
-const mockCheckpoint = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockSync = vi.hoisted(() => vi.fn());
+const mockCheckpoint = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
-      count: jest.fn().mockResolvedValue(0),
+      count: vi.fn().mockResolvedValue(0),
     },
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   readJobCheckpoint: () => mockCheckpoint(),
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
 }));
-jest.mock("../../lib/stream/recording-service", () => ({
+vi.mock("../../lib/stream/recording-service", () => ({
   RecordingService: {
     syncSessionRecordings: (...args: unknown[]) => mockSync(...args),
   },
@@ -31,12 +36,12 @@ const session = (id: string, partial = false) => ({
   recordings: partial ? [{ id: "existing" }] : [],
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCheckpoint.mockResolvedValue(null);
   mockFindMany.mockResolvedValue([]);
   mockSync.mockResolvedValue({ ok: true });
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("takes a snapshot containing both zero-row and partially delivered sessions before recovery", async () => {
   mockFindMany.mockResolvedValue([session("a"), session("b", true)]);
@@ -115,7 +120,7 @@ it("treats swallowed provider failure as failure and still examines the next ses
 
 it("stops starting work at its time budget and leaves unstarted rows before the next cursor", async () => {
   let now = Date.now();
-  jest.spyOn(Date, "now").mockImplementation(() => now);
+  vi.spyOn(Date, "now").mockImplementation(() => now);
   mockFindMany.mockResolvedValue([session("a"), session("b")]);
   mockSync.mockImplementation(async () => {
     now += 6 * 60_000;

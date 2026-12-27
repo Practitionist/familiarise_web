@@ -4,11 +4,12 @@
  * so that batch's retry still replays it; a wrapper with no key takes the new one.
  */
 
+import { expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  recomputeEarningsHold: jest.fn(async () => undefined),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: vi.fn(async () => undefined),
 }));
 
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
@@ -24,7 +25,7 @@ function wrapperWorld(stampedKey: string | null) {
     allocationIdempotencyKey: stampedKey,
     occurrences: [] as Record<string, unknown>[],
   };
-  const updateMany = jest.fn(
+  const updateMany = vi.fn(
     async ({
       where,
       data,
@@ -38,7 +39,7 @@ function wrapperWorld(stampedKey: string | null) {
       return { count: 1 };
     },
   );
-  const update = jest.fn(
+  const update = vi.fn(
     async ({
       data,
     }: {

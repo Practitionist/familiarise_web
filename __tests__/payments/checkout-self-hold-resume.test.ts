@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,41 +23,40 @@
  * helper decides coverage from the run's first start and last end.
  */
 
-// Boundary mocks. `lib/payments/checkout` transitively imports the
-// auth stack through the payouts barrel, which is ESM-only under this Jest
-// transform; none of it is reached by the availability helper, which is handed
-// its own transaction client.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+// Boundary mocks. `lib/payments/checkout` transitively imports the auth stack through the payouts
+// barrel; none of it is reached by the availability helper, which is handed its own tx client.
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
+  createEarningsFromPayment: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/index", () => ({
+vi.mock("../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(),
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   CHECKOUT_WAIT_RETRY_CONFIG: { retryCount: 5 },
   CHECKOUT_LOCK_TTL_MS: {},
   EventFullError: class extends Error {},
-  lockSlotBooking: jest.fn(),
-  unlockSlotBooking: jest.fn(),
-  lockEventCheckout: jest.fn(),
-  unlockEventCheckout: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
-  extendLock: jest.fn(),
-  extendSlotInterval: jest.fn(),
+  lockSlotBooking: vi.fn(),
+  unlockSlotBooking: vi.fn(),
+  lockEventCheckout: vi.fn(),
+  unlockEventCheckout: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
+  extendLock: vi.fn(),
+  extendSlotInterval: vi.fn(),
 }));
 
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
   PURPOSE_CODES: { SESSION_BOOKING: "SESSION_BOOKING" },
 }));
 
@@ -69,7 +68,7 @@ const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 const BUYER = "buyer-user-1";
-const CONSULTANT = "consultant-user-1";
+const EXPERT = "expert-user-1";
 const PLAN = "plan-1";
 
 /** The held window: 48 h out, one hour long, stored as two 30-minute atoms. */
@@ -131,7 +130,7 @@ interface SelfHoldWhere {
 /**
  * Evaluate one term of the blocking queries' `AND` array against a held slot.
  * Only the terms this suite can discriminate are modelled; the relation terms
- * (consultant membership, occupancy, the live-payment join) are true for the
+ * (expert membership, occupancy, the live-payment join) are true for the
  * single fixture hold by construction.
  */
 function termMatches(slot: HeldSlot, term: SlotWhereTerm): boolean {
@@ -204,7 +203,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
       tx,
       checkoutInput(WINDOW_START, WINDOW_END),
       BUYER,
-      CONSULTANT,
+      EXPERT,
     );
 
     expect(result.selfHoldAppointmentIds).toEqual([HOLD_APPOINTMENT_ID]);
@@ -216,7 +215,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(WINDOW_START, WINDOW_END),
         "other-buyer",
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });
@@ -227,7 +226,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(WINDOW_START, WINDOW_END, "CARD"),
         BUYER,
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });
@@ -240,7 +239,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(shifted, new Date(shifted.getTime() + HOUR_MS)),
         BUYER,
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });

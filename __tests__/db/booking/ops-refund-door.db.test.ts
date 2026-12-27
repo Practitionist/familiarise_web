@@ -4,6 +4,7 @@
  * and a disputed payment are refused before the refund writer runs; a
  * refundable one opens. A refund key replays only on the payment it was spent on.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -17,26 +18,40 @@ import {
   type SeededWebinar,
 } from "./harness-seats";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyBudgetMock(),
 );
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).renderedEmailMock(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -48,7 +63,7 @@ import { findDedupedRefund } from "../../../lib/payments/operations/refund";
 beforeAll(async () => {
   opsAdmin.id = (await seedUser("ADMIN")).userId;
 });
-beforeEach(() => refundDoor.refundBookingPayment.mockClear());
+beforeEach(() => void refundDoor.refundBookingPayment.mockClear());
 
 /** What the panel's link opens: a full refund through the issue door. */
 const issue = (paymentId: string, idempotencyKey: string = randomUUID()) =>

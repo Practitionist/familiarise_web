@@ -2,14 +2,19 @@
  * A plan session an incident refunds in cash, on real Postgres: once the plan reopens it can no longer be booked,
  * and no verdict gives it back while its refund is owed or sent. A ₹6,000 plan of four ₹1,500 sessions, past its end.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 import prisma from "../../../lib/prisma";
@@ -17,7 +22,7 @@ import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes
 import { planRefundBasis } from "../../../lib/booking/plan-refund";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { learnerCancels } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { declareOver } from "./harness-incident";
@@ -38,7 +43,7 @@ refundOnRowsEachTest();
 const DAY_MS = 24 * HOUR_MS;
 
 const rules = async (occurrenceId: string, outcome: "HOST_ABSENT" | "HELD") => {
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
   await overturnSessionOutcome({
     occurrenceId,
     outcome,

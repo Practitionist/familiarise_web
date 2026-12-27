@@ -5,50 +5,51 @@
  * for everyone keeps the ended screen and its rejoin.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Listener = (event: { reason: number }) => void;
-const listeners = new Map<string, Listener>();
+const listeners = vi.hoisted(() => new Map<string, Listener>());
 const ENDED = 1;
 const KICKED = 3;
-const push = jest.fn();
-let sessionUser: Record<string, unknown> | null = null;
-let callingState = "left";
+const push = vi.hoisted(() => vi.fn());
+let sessionUser: Record<string, unknown> | null = vi.hoisted(() => null);
+let callingState = vi.hoisted(() => "left");
 let endedAt: Date | undefined;
-let isCallLive = true;
-let canMuteUsers = false;
+let isCallLive = vi.hoisted(() => true);
+let canMuteUsers = vi.hoisted(() => false);
 let callSettings: Record<string, unknown> | undefined;
-const custom: Record<string, unknown> = {
+const custom: Record<string, unknown> = vi.hoisted(() => ({
   hostUserIds: ["owner", "co-host"],
   consultantUserId: "owner",
-  consulteeUserId: "guest",
+  learnerUserId: "guest",
   sessionStartsAt: "2026-09-12T17:54:26.718Z",
   sessionEndsAt: "2026-09-12T18:54:26.718Z",
   appointmentType: "WEBINAR",
-};
-const call = {
+}));
+const call = vi.hoisted(() => ({
   id: "slot-A",
-  setDisconnectionTimeout: jest.fn(),
-  setIncomingVideoEnabled: jest.fn(),
-  setPreferredIncomingVideoResolution: jest.fn(),
-  on: jest.fn((event: string, listener: Listener) => {
+  setDisconnectionTimeout: vi.fn(),
+  setIncomingVideoEnabled: vi.fn(),
+  setPreferredIncomingVideoResolution: vi.fn(),
+  on: vi.fn((event: string, listener: Listener) => {
     listeners.set(event, listener);
     return () => {};
   }),
   state: { recording: false },
-};
+}));
 
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: sessionUser ? { user: sessionUser } : null }),
 }));
-jest.mock("../../lib/stream/media-teardown", () => ({
+vi.mock("../../lib/stream/media-teardown", () => ({
   leaveCallAndReleaseMedia: () => Promise.resolve(),
 }));
-jest.mock("@stream-io/video-react-sdk", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
+vi.mock("@stream-io/video-react-sdk", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
   const stub = (testId: string) => () =>
     React.createElement("div", { "data-testid": testId });
   return {
@@ -90,17 +91,15 @@ jest.mock("@stream-io/video-react-sdk", () => {
     }),
     SpeakerLayout: stub("speaker-layout"),
     PaginatedGridLayout: stub("grid-layout"),
-    CallParticipantsList: stub("participants-list"),
-    CallStatsButton: stub("stats"),
     SpeakingWhileMutedNotification: ({
       children,
     }: {
       children: React.ReactNode;
     }) => React.createElement(React.Fragment, null, children),
-    ToggleAudioPublishingButton: stub("mic"),
-    ToggleVideoPublishingButton: stub("camera"),
-    ReactionsButton: stub("reactions"),
-    ScreenShareButton: stub("screen-share"),
+    DefaultReactionsMenu: stub("reactions"),
+    defaultReactions: [],
+    CallStats: stub("stats"),
+    hasAudio: () => false,
   };
 });
 
@@ -120,7 +119,7 @@ beforeEach(() => {
   canMuteUsers = false;
   callSettings = undefined;
   custom.appointmentType = "WEBINAR";
-  global.fetch = jest.fn(() =>
+  global.fetch = vi.fn(() =>
     Promise.resolve({ ok: false, status: 404 }),
   ) as unknown as typeof fetch;
   host = document.createElement("div");
@@ -152,7 +151,7 @@ async function closeWith(reason: number) {
 
 describe("the room of someone taken out of a session", () => {
   beforeEach(() => {
-    sessionUser = { id: "co-host", role: "CONSULTANT" };
+    sessionUser = { id: "co-host", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
   });
@@ -161,17 +160,17 @@ describe("the room of someone taken out of a session", () => {
     await closeWith(KICKED);
 
     expect(host.textContent).toContain("You were removed from this session.");
-    expect(host.textContent).toContain("Return to Home");
-    expect(host.textContent).not.toMatch(/rejoin/i);
-    expect(host.textContent).not.toContain("The call has ended");
+    expect(host.textContent).toContain("Back to your dashboard");
+    expect(host.textContent).not.toMatch(/rejoin|join again|reopen/i);
+    expect(host.textContent).not.toContain("This session has ended.");
     expect(host.querySelector('[data-testid="speaker-layout"]')).toBeNull();
   });
 
-  it("keeps the ended screen and its rejoin when the call ended for everyone", async () => {
+  it("keeps the ended screen and its way back when the call ended for everyone", async () => {
     await closeWith(ENDED);
 
-    expect(host.textContent).toContain("The call has ended");
-    expect(host.textContent).toContain("Try to Rejoin");
+    expect(host.textContent).toContain("This session has ended.");
+    expect(host.textContent).toContain("Reopen the room");
     expect(host.textContent).not.toContain("removed");
   });
 });

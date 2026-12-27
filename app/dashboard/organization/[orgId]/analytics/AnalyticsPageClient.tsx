@@ -1,626 +1,338 @@
 "use client";
 
+/** Reports: what was booked and spent, how sessions were rated, and who is here. */
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
-import type { FundingSource, OrgRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
+import { z } from "zod";
+
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { LinkRow } from "@/components/dashboard/LinkRow";
+import {
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { Button } from "@/components/ui/button";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
+import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
 
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
-import {
-  DashboardHeader,
-  DashboardContent,
-} from "@/components/dashboard/PageScaffold";
-import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
-import { Section } from "@/components/dashboard/Section";
-import { ErrorState } from "@/components/dashboard/ErrorState";
-import { Button } from "@/components/ui/button";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
-import { walletReasonLabel } from "@/lib/labels/money-labels";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { MonthBars } from "./MonthBars";
+import { reportCsv, type MonthPoint, type ProgramUse } from "./report-csv";
 
-interface MonthlySeriesPoint {
-  month: string;
-  spendPaise: number;
-  engagementsCount: number;
-  overagePaise: number;
-  activeLearners: number;
+interface OrgReport {
+  members: { byRole: { role: OrgRole; count: number }[] };
+  monthlySeries?: MonthPoint[];
+  programBreakdown?: ProgramUse[];
 }
 
-interface ProgramBreakdownRow {
-  programId: string;
-  name: string;
-  subType: string;
-  utilizedPaise: number;
-  engagementsUsed: number;
-  overageCount: number;
-  overagePaise?: number;
-}
-
-interface FeedbackConsultantRow {
-  expertProfileId: string;
-  name: string | null;
-  average: number | null;
-  responses: number | null;
-  respondents: number | null;
-}
-
-interface OrgFeedbackSummary {
-  data: {
-    averageRating: number | null;
-    totalResponses: number | null;
-    respondents: number | null;
-    averageRating30d: number | null;
-    responses30d: number | null;
-    respondents30d: number | null;
-    minRespondents: number;
-    byConsultant: FeedbackConsultantRow[];
-    consultantsSuppressed: number;
-  };
-}
-
-// Types — match GET /api/organizations/[orgId]/analytics. Money sections are
-// null for viewers without `billing.read` (#1527, redacted server-side).
-interface OrgAnalytics {
-  capabilities: {
-    canSponsor: boolean;
-    canHost: boolean;
-    fundingSource: FundingSource | null;
-    currency: string | null;
-  };
-  members: {
-    total: number;
-    active: number;
-    byRole: Array<{ role: OrgRole; count: number }>;
-  };
-  programs: {
-    total: number;
-    active: number;
-    activeAssignments: number;
-  };
-  monthlySeries?: MonthlySeriesPoint[];
-  programBreakdown?: ProgramBreakdownRow[];
-  wallet: {
-    balancePaise: number;
-    recent: Array<{ reason: string; count: number; deltaPaise: number }>;
-  } | null;
-  invoices: {
-    outstandingCount: number;
-    outstandingPaise: number;
-    pastDueCount: number;
-    paidLast30dCount: number;
-    paidLast30dPaise: number;
-  } | null;
-  earnings: Array<{
-    status: string;
-    count: number;
-    orgSharePaise: number;
-    refundedPaise: number;
-  }> | null;
-}
-
-type RoleRow = { role: OrgRole; count: number };
-type WalletRow = NonNullable<OrgAnalytics["wallet"]>["recent"][number];
-
-const MONTH_FORMATTER = new Intl.DateTimeFormat("en-IN", {
-  month: "short",
-  year: "2-digit",
-  timeZone: "UTC",
+const Quality = z.object({
+  data: z.object({
+    averageRating: z.number().nullable(),
+    totalResponses: z.number().nullable(),
+    respondents: z.number().nullable(),
+    averageRating30d: z.number().nullable(),
+    minRespondents: z.number(),
+    byExpert: z.array(
+      z.object({
+        expertProfileId: z.string(),
+        name: z.string().nullable(),
+        average: z.number().nullable(),
+        respondents: z.number().nullable(),
+      }),
+    ),
+    expertsSuppressed: z.number(),
+  }),
 });
 
-function formatMonthLabel(ym: string): string {
-  const [y, m] = ym.split("-").map(Number);
-  if (!y || !m) return ym;
-  return MONTH_FORMATTER.format(new Date(Date.UTC(y, m - 1, 1)));
-}
-
-async function fetchAnalytics(orgId: string): Promise<OrgAnalytics> {
-  const res = await fetch(`/api/organizations/${orgId}/analytics`);
-  if (!res.ok) throw new Error("Failed to load analytics");
+async function read(url: string): Promise<unknown> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
   return res.json();
 }
 
-async function fetchFeedbackSummary(
-  orgId: string,
-): Promise<OrgFeedbackSummary> {
-  const res = await fetch(`/api/organizations/${orgId}/feedback-summary`);
-  if (!res.ok) throw new Error("Failed to load feedback summary");
-  return res.json();
-}
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 
-function escapeCsvCell(value: string): string {
-  const isNumeric = /^[+-]?\d+(\.\d+)?$/.test(value.trim());
-  const neutralized =
-    !isNumeric && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return `"${neutralized.replaceAll('"', '""')}"`;
-}
-
-function downloadUtilizationCsv(
-  orgId: string,
-  monthlySeries: MonthlySeriesPoint[],
-  programBreakdown: ProgramBreakdownRow[],
-  seesMoney: boolean,
-) {
-  const lines: string[] = [
-    seesMoney
-      ? "Section,NameOrMonth,Model,Engagements,OveragesOrActiveLearners,SpendINR,OverageINR"
-      : "Section,NameOrMonth,Model,Engagements,OveragesOrActiveLearners",
+/** ₹92k, ₹1.5L: a figure that fits above a bar. */
+function compact(paise: number): string {
+  const value = paise / 100;
+  const units: [number, string][] = [
+    [10_000_000, "Cr"],
+    [100_000, "L"],
+    [1000, "k"],
   ];
-  for (const pt of monthlySeries) {
-    const safeMonth = escapeCsvCell(pt.month);
-    lines.push(
-      seesMoney
-        ? `Monthly,${safeMonth},,${pt.engagementsCount},${pt.activeLearners},${(pt.spendPaise / 100).toFixed(2)},${(pt.overagePaise / 100).toFixed(2)}`
-        : `Monthly,${safeMonth},,${pt.engagementsCount},${pt.activeLearners}`,
-    );
-  }
-  for (const row of programBreakdown) {
-    const safeName = escapeCsvCell(row.name);
-    const safeSubType = escapeCsvCell(row.subType);
-    const overageInr = ((row.overagePaise ?? 0) / 100).toFixed(2);
-    lines.push(
-      seesMoney
-        ? `Program,${safeName},${safeSubType},${row.engagementsUsed},${row.overageCount},${(row.utilizedPaise / 100).toFixed(2)},${overageInr}`
-        : `Program,${safeName},${safeSubType},${row.engagementsUsed},${row.overageCount}`,
-    );
-  }
-  const blob = new Blob([lines.join("\n")], {
-    type: "text/csv;charset=utf-8;",
-  });
-  const url = URL.createObjectURL(blob);
+  const unit = units.find(([size]) => value >= size);
+  if (!unit) return `₹${Math.round(value)}`;
+  return `₹${Number((value / unit[0]).toFixed(1))}${unit[1]}`;
+}
+
+function download(orgId: string, csv: string) {
+  const url = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+  );
   const a = document.createElement("a");
   a.href = url;
-  a.download = `org-${orgId}-utilization.csv`;
+  a.download = `org-${orgId}-report.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
 
-const feedbackConsultantColumns: ResponsiveColumn<FeedbackConsultantRow>[] = [
-  {
-    key: "name",
-    header: "Expert",
-    primary: true,
-    cell: (r) => <span className="font-medium">{r.name ?? "Expert"}</span>,
-  },
-  {
-    key: "average",
-    header: "Average CSAT",
-    className: "tabular-nums",
-    cell: (r) => (r.average !== null ? `${r.average.toFixed(1)} / 5.0` : "—"),
-  },
-  {
-    key: "respondents",
-    header: "Respondents",
-    className: "tabular-nums",
-    cell: (r) => r.respondents?.toLocaleString("en-IN") ?? "—",
-  },
-  {
-    key: "responses",
-    header: "Rated calls",
-    className: "tabular-nums",
-    cell: (r) => r.responses?.toLocaleString("en-IN") ?? "—",
-  },
-];
-
-const roleColumns: ResponsiveColumn<RoleRow>[] = [
-  {
-    key: "role",
-    header: "Role",
-    primary: true,
-    cell: (r) => MEMBER_ROLE_LABEL[r.role],
-  },
-  {
-    key: "count",
-    header: "Active members",
-    className: "tabular-nums",
-    cell: (r) => r.count,
-  },
-];
-
-function walletColumns(currency: string): ResponsiveColumn<WalletRow>[] {
-  return [
-    {
-      key: "reason",
-      header: "Type",
-      primary: true,
-      cell: (r) => walletReasonLabel(r.reason),
-    },
-    {
-      key: "count",
-      header: "Entries",
-      className: "tabular-nums",
-      cell: (r) => r.count,
-    },
-    {
-      key: "delta",
-      header: "Net",
-      className: "tabular-nums",
-      cell: (r) => formatCurrencyAmount(r.deltaPaise, currency),
-    },
-  ];
-}
-
-function programBreakdownColumns(
-  currency: string,
-  seesMoney: boolean,
-): ResponsiveColumn<ProgramBreakdownRow>[] {
-  const cols: ResponsiveColumn<ProgramBreakdownRow>[] = [
-    {
-      key: "name",
-      header: "Program",
-      primary: true,
-      cell: (r) => <span className="font-medium">{r.name}</span>,
-    },
-    {
-      key: "subType",
-      header: "Model",
-      cell: (r) => (
-        <span className="text-muted-foreground">
-          {r.subType === "CREDIT_POOL" ? "Credit Pool" : "Licensed Seat"}
-        </span>
-      ),
-    },
-    {
-      key: "engagementsUsed",
-      header: "Engagements used",
-      className: "tabular-nums",
-      cell: (r) => r.engagementsUsed.toLocaleString("en-IN"),
-    },
-    {
-      key: "overageCount",
-      header: "Overages",
-      className: "tabular-nums",
-      cell: (r) => r.overageCount.toLocaleString("en-IN"),
-    },
-  ];
-
-  if (seesMoney) {
-    cols.push({
-      key: "utilizedPaise",
-      header: "Utilized spend",
-      className: "tabular-nums",
-      cell: (r) => formatCurrencyAmount(r.utilizedPaise, currency),
-    });
+function Ratings({ orgId }: Readonly<{ orgId: string }>) {
+  const quality = useQuery({
+    queryKey: ["org-feedback-summary", orgId],
+    queryFn: async () =>
+      Quality.parse(await read(`/api/organizations/${orgId}/feedback-summary`)),
+  });
+  const s = quality.data?.data;
+  if (!s) {
+    return (
+      <Panel title="How members rate their sessions">
+        {quality.isError ? (
+          <ErrorState
+            title="We couldn’t load the ratings"
+            description="The rest of this page loaded. Try again to see them."
+            onRetry={() => void quality.refetch()}
+          />
+        ) : (
+          <PanelSkeleton />
+        )}
+      </Panel>
+    );
   }
-
-  return cols;
+  return (
+    <>
+      <Panel title="How members rate their sessions" padded>
+        {s.averageRating === null ? (
+          <p className="text-sm text-muted-foreground">
+            An average shows once {s.minRespondents} different people have rated
+            a session, so nobody can be singled out.
+          </p>
+        ) : (
+          <>
+            <p className="text-3xl font-semibold tabular-nums">
+              {s.averageRating.toFixed(1)}{" "}
+              <span className="text-base font-normal text-muted-foreground">
+                out of 5
+              </span>
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              From {plural(s.respondents ?? 0, "person", "people")} and{" "}
+              {plural(s.totalResponses ?? 0, "rated session")}.
+              {s.averageRating30d !== null &&
+                ` In the last 30 days: ${s.averageRating30d.toFixed(1)}.`}
+            </p>
+          </>
+        )}
+      </Panel>
+      {(s.byExpert.length > 0 || s.expertsSuppressed > 0) && (
+        <Panel title="By expert">
+          <PanelRows>
+            {s.byExpert.map((expert) => (
+              <PanelRow
+                key={expert.expertProfileId}
+                title={expert.name ?? "Expert"}
+                detail={
+                  expert.respondents === null
+                    ? `Shows once ${s.minRespondents} people have rated`
+                    : plural(expert.respondents, "person", "people")
+                }
+                status={
+                  expert.average !== null && (
+                    <span className="text-sm font-semibold tabular-nums">
+                      {expert.average.toFixed(1)}
+                    </span>
+                  )
+                }
+              />
+            ))}
+            {s.expertsSuppressed > 0 && (
+              <PanelRow
+                title={plural(s.expertsSuppressed, "more expert")}
+                detail="Too few ratings to show. We wait for enough that nobody can be singled out."
+              />
+            )}
+          </PanelRows>
+        </Panel>
+      )}
+    </>
+  );
 }
 
-function MonthlyTrendChart({
-  series,
-  currency,
+function Programs({
+  orgId,
+  programs,
   seesMoney,
+  opens,
 }: Readonly<{
-  series: MonthlySeriesPoint[];
-  currency: string;
+  orgId: string;
+  programs: ProgramUse[];
   seesMoney: boolean;
+  opens: boolean;
 }>) {
-  if (series.length === 0) return null;
-
-  const maxSpend = Math.max(1, ...series.map((s) => s.spendPaise));
-  const maxEngagements = Math.max(1, ...series.map((s) => s.engagementsCount));
-
   return (
-    <div className="rounded-lg border bg-card p-4 space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {series.map((pt) => {
-          const primaryRatio = seesMoney
-            ? Math.round((pt.spendPaise / maxSpend) * 100)
-            : Math.round((pt.engagementsCount / maxEngagements) * 100);
-          const barHeightPct = Math.max(
-            pt.spendPaise > 0 || pt.engagementsCount > 0 ? 8 : 2,
-            primaryRatio,
-          );
-          return (
-            <div
-              key={pt.month}
-              className="flex flex-col justify-between rounded-md border bg-muted/20 p-3"
-            >
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">
-                  {formatMonthLabel(pt.month)}
-                </span>
-                <span>{pt.activeLearners} active</span>
-              </div>
-
-              <div className="my-3 flex h-24 items-end gap-1.5 rounded bg-muted/40 p-2">
-                <div
-                  className="w-full rounded-t bg-primary/80 transition-all"
-                  style={{ height: `${barHeightPct}%` }}
-                  title={
-                    seesMoney
-                      ? `${formatCurrencyAmount(pt.spendPaise, currency)} (${pt.engagementsCount} engagements)`
-                      : `${pt.engagementsCount} engagements`
-                  }
-                />
-              </div>
-
-              <div className="space-y-0.5 text-xs">
-                {seesMoney && (
-                  <p className="font-semibold tabular-nums">
-                    {formatCurrencyAmount(pt.spendPaise, currency)}
-                  </p>
-                )}
-                <p className="text-muted-foreground tabular-nums">
-                  {pt.engagementsCount}{" "}
-                  {pt.engagementsCount === 1 ? "engagement" : "engagements"}
-                </p>
-                {seesMoney && pt.overagePaise > 0 && (
-                  <p className="text-[11px] text-amber-700 dark:text-amber-400 tabular-nums">
-                    +{formatCurrencyAmount(pt.overagePaise, currency)} overage
-                  </p>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <Panel title="Programs" count={programs.length}>
+      {programs.length === 0 ? (
+        <EmptyState
+          className="px-5"
+          title="No programs yet"
+          description="What each program was used for shows here."
+        />
+      ) : (
+        <PanelRows>
+          {programs.map((p) => {
+            const detail = [
+              plural(p.engagementsUsed, "session"),
+              p.overageCount > 0 && `${p.overageCount} past the limit`,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const spent = seesMoney && (
+              <span className="text-sm font-semibold tabular-nums">
+                {rupees(p.utilizedPaise)}
+              </span>
+            );
+            return opens ? (
+              <LinkRow
+                key={p.programId}
+                href={`/dashboard/organization/${orgId}/programs/${p.programId}`}
+                title={p.name}
+                detail={detail}
+              >
+                {spent}
+              </LinkRow>
+            ) : (
+              <PanelRow
+                key={p.programId}
+                title={p.name}
+                detail={detail}
+                status={spent}
+              />
+            );
+          })}
+        </PanelRows>
+      )}
+    </Panel>
   );
 }
 
-function MoneyStats({ data }: Readonly<{ data: OrgAnalytics }>) {
-  const currency = data.capabilities.currency ?? "INR";
-  const paidEarnings =
-    data.earnings?.find((e) => e.status === "PAID")?.orgSharePaise ?? 0;
-  const refundedEarnings = (data.earnings ?? []).reduce(
-    (sum, e) => sum + e.refundedPaise,
-    0,
-  );
-  const hasEarnings = (data.earnings?.length ?? 0) > 0;
-  if (!data.wallet && !data.invoices && !hasEarnings) return null;
-  return (
-    <StatRow columns={3}>
-      {data.wallet && (
-        <Stat
-          label="Wallet balance"
-          value={formatCurrencyAmount(data.wallet.balancePaise, currency)}
-        />
-      )}
-      {data.invoices && (
-        <>
-          <Stat
-            label="Outstanding invoices"
-            value={data.invoices.outstandingCount}
-            hint={formatCurrencyAmount(
-              data.invoices.outstandingPaise,
-              currency,
-            )}
-            tone={data.invoices.pastDueCount > 0 ? "critical" : "neutral"}
-          />
-          <Stat
-            label="Paid in the last 30 days"
-            value={data.invoices.paidLast30dCount}
-            hint={formatCurrencyAmount(
-              data.invoices.paidLast30dPaise,
-              currency,
-            )}
-          />
-        </>
-      )}
-      {hasEarnings && (
-        <Stat
-          label="Earnings paid out (before TDS)"
-          value={formatCurrencyAmount(paidEarnings, currency)}
-          hint={
-            refundedEarnings > 0
-              ? `${formatCurrencyAmount(refundedEarnings, currency)} refunded`
-              : undefined
-          }
-        />
-      )}
-    </StatRow>
-  );
-}
-
-/**
- * Org Analytics: membership, 6-month utilization trends, per-program
- * breakdown, and privacy-safe session quality cohorts.
- */
-export function AnalyticsPageClient({ orgId }: { orgId: string }) {
-  const { can } = useOrgRole(orgId);
+export function AnalyticsPageClient({ orgId }: Readonly<{ orgId: string }>) {
+  const { can, canSponsor, orgName } = useOrgRole(orgId);
   const { allowed } = useRequireOrgAccess(orgId, {
     permission: "operations.read",
   });
-  const canReadQuality = can("quality.read");
-  const { data, isLoading, isError, refetch } = useQuery({
+  const report = useQuery({
     queryKey: ["org-analytics", orgId],
-    queryFn: () => fetchAnalytics(orgId),
+    queryFn: async () =>
+      (await read(`/api/organizations/${orgId}/analytics`)) as OrgReport,
     enabled: allowed,
-  });
-  const feedbackQuery = useQuery({
-    queryKey: ["org-feedback-summary", orgId],
-    queryFn: () => fetchFeedbackSummary(orgId),
-    enabled: allowed && canReadQuality,
   });
 
   if (!allowed) return null;
 
   const seesMoney = can("billing.read");
-  const monthlySeries = data?.monthlySeries ?? [];
-  const programBreakdown = data?.programBreakdown ?? [];
+  const data = report.data;
+  const months = data?.monthlySeries ?? [];
+  const programs = data?.programBreakdown ?? [];
+  const nothing =
+    programs.length === 0 && months.every((m) => m.engagementsCount === 0);
 
-  const header = (
-    <DashboardHeader
-      title="Analytics"
-      description="Membership, programs and, for finance roles, money at a glance."
-      actions={
-        data ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              downloadUtilizationCsv(
-                orgId,
-                monthlySeries,
-                programBreakdown,
-                seesMoney,
-              )
-            }
-          >
-            <Download className="mr-1.5 h-4 w-4" />
-            Export Utilization CSV
-          </Button>
-        ) : undefined
-      }
-    />
-  );
-
-  if (isError && !data) {
+  const body = () => {
+    if (report.isError && !data) {
+      return (
+        <ErrorState
+          title="We couldn’t load the report"
+          description="This isn’t an empty report. Check your connection and try again."
+          onRetry={() => void report.refetch()}
+        />
+      );
+    }
+    if (!data) return <PanelSkeleton />;
     return (
       <>
-        {header}
-        <DashboardContent>
-          <ErrorState
-            title="Couldn't load analytics"
-            onRetry={() => void refetch()}
-          />
-        </DashboardContent>
+        {canSponsor && nothing && (
+          <Panel>
+            <EmptyState
+              className="px-5"
+              title="Nothing to report yet"
+              description="Sessions and spending on your programs show here once there are some."
+            />
+          </Panel>
+        )}
+        {canSponsor && !nothing && (
+          <>
+            <Panel title="Sessions booked on programs" padded>
+              <MonthBars
+                label="Sessions booked each month"
+                points={months.map((m) => ({
+                  month: m.month,
+                  value: m.engagementsCount,
+                }))}
+              />
+            </Panel>
+            {seesMoney && (
+              <Panel title="Spending on programs" padded>
+                <MonthBars
+                  label="Spending each month"
+                  points={months.map((m) => ({
+                    month: m.month,
+                    value: m.spendPaise,
+                  }))}
+                  short={compact}
+                  full={rupees}
+                />
+              </Panel>
+            )}
+            <Programs
+              orgId={orgId}
+              programs={programs}
+              seesMoney={seesMoney}
+              opens={can("programs.read")}
+            />
+          </>
+        )}
+        {can("quality.read") && <Ratings orgId={orgId} />}
+        <Panel title="Who’s here">
+          <PanelRows>
+            {data.members.byRole.map((r) => (
+              <PanelRow
+                key={r.role}
+                title={MEMBER_ROLE_LABEL[r.role]}
+                status={
+                  <span className="text-sm font-semibold tabular-nums">
+                    {r.count.toLocaleString("en-IN")}
+                  </span>
+                }
+              />
+            ))}
+          </PanelRows>
+        </Panel>
       </>
     );
-  }
-
-  if (isLoading || !data) {
-    return (
-      <>
-        {header}
-        <DashboardContent>
-          <StatRow columns={3}>
-            <StatSkeleton />
-            <StatSkeleton />
-            <StatSkeleton />
-          </StatRow>
-        </DashboardContent>
-      </>
-    );
-  }
-
-  const currency = data.capabilities.currency ?? "INR";
-  const quality = feedbackQuery.data?.data;
+  };
 
   return (
     <>
-      {header}
-      <DashboardContent>
-        <StatRow columns={3}>
-          <Stat
-            label="Members"
-            value={data.members.total}
-            hint={`${data.members.active} active`}
-          />
-          <Stat
-            label="Active programs"
-            value={data.programs.active}
-            hint={`${data.programs.total} total`}
-          />
-          <Stat
-            label="Active assignments"
-            value={data.programs.activeAssignments}
-          />
-        </StatRow>
-        {seesMoney && <MoneyStats data={data} />}
-        {canReadQuality && feedbackQuery.isError && !quality && (
-          <Section title="Session quality (anonymized CSAT)">
-            <ErrorState
-              title="Couldn't load session quality"
-              description="The rest of this page loaded. Retry to see member ratings."
-              onRetry={() => void feedbackQuery.refetch()}
-            />
-          </Section>
-        )}
-        {canReadQuality && quality && (
-          <Section
-            title="Session quality (anonymized CSAT)"
-            description={`Aggregated member ratings across completed sessions. Cohorts with fewer than ${quality.minRespondents} unique respondents are suppressed to protect employee anonymity.`}
-          >
-            {quality.averageRating === null ? (
-              <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
-                Session quality metrics will appear once at least{" "}
-                <strong>{quality.minRespondents}</strong> unique members have
-                submitted session ratings.
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <StatRow columns={3}>
-                  <Stat
-                    label="All-time average rating"
-                    value={`${quality.averageRating.toFixed(1)} / 5.0`}
-                    hint={`${quality.respondents ?? 0} respondents · ${quality.totalResponses ?? 0} rated calls`}
-                  />
-                  <Stat
-                    label="Last 30 days"
-                    value={
-                      quality.averageRating30d !== null
-                        ? `${quality.averageRating30d.toFixed(1)} / 5.0`
-                        : "Suppressed"
-                    }
-                    hint={
-                      quality.averageRating30d !== null
-                        ? `${quality.respondents30d ?? 0} respondents`
-                        : `Requires ≥${quality.minRespondents} respondents in both windows`
-                    }
-                  />
-                  <Stat
-                    label="Suppressed expert cohorts"
-                    value={quality.consultantsSuppressed}
-                    hint="Cohorts below respondent floor"
-                  />
-                </StatRow>
-                {quality.byConsultant.length > 0 && (
-                  <ResponsiveTable<FeedbackConsultantRow>
-                    columns={feedbackConsultantColumns}
-                    rows={quality.byConsultant}
-                    getRowId={(r) => r.expertProfileId}
-                  />
-                )}
-              </div>
-            )}
-          </Section>
-        )}
-        {monthlySeries.length > 0 && (
-          <Section
-            title={
-              seesMoney
-                ? "Monthly spend & utilization (last 6 months)"
-                : "Monthly utilization (last 6 months)"
-            }
-          >
-            <MonthlyTrendChart
-              series={monthlySeries}
-              currency={currency}
-              seesMoney={seesMoney}
-            />
-          </Section>
-        )}
-        <Section title="Program utilization breakdown">
-          <ResponsiveTable<ProgramBreakdownRow>
-            columns={programBreakdownColumns(currency, seesMoney)}
-            rows={programBreakdown}
-            getRowId={(r) => r.programId}
-            empty="No programs configured yet."
-          />
-        </Section>
-        <Section title="Members by role">
-          <ResponsiveTable<RoleRow>
-            columns={roleColumns}
-            rows={data.members.byRole}
-            getRowId={(r) => r.role}
-            empty="No active members yet."
-          />
-        </Section>
-        {seesMoney && data.wallet && data.wallet.recent.length > 0 && (
-          <Section title="Wallet activity, last 30 days">
-            <ResponsiveTable<WalletRow>
-              columns={walletColumns(currency)}
-              rows={data.wallet.recent}
-              getRowId={(r) => r.reason}
-            />
-          </Section>
-        )}
-      </DashboardContent>
+      <DashboardHeader
+        title="Reports"
+        description={`How ${orgName} uses Familiarise, over the last six months.`}
+        actions={
+          data && (
+            <Button
+              variant="outline"
+              className="min-h-10"
+              onClick={() =>
+                download(orgId, reportCsv(months, programs, seesMoney))
+              }
+            >
+              Download CSV
+            </Button>
+          )
+        }
+      />
+      <DashboardContent>{body()}</DashboardContent>
     </>
   );
 }

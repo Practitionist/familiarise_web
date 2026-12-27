@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,31 +7,42 @@
  * is paid: a domestic PENDING order with none must declare one, by CAS.
  */
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "user-1" } })),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "user-1" } };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   cancelPendingLimiter: {},
 }));
-jest.mock("../../lib/payments/operations/cancel-pending", () => ({
-  cancelPendingCheckout: jest.fn(),
+vi.mock("../../lib/payments/operations/cancel-pending", () => ({
+  cancelPendingCheckout: vi.fn(),
 }));
-jest.mock("../../lib/booking/approve-request", () => ({
-  mintApprovalPaymentAfterCommit: jest.fn(),
+vi.mock("../../lib/booking/approve-request", () => ({
+  mintApprovalPaymentAfterCommit: vi.fn(),
 }));
-jest.mock("../../lib/trials/pay-link", () => ({
-  remintTrialPayLink: jest.fn(),
+vi.mock("../../lib/trials/pay-link", () => ({
+  remintTrialPayLink: vi.fn(),
 }));
 
-const paymentUpdateMany = jest.fn(async () => ({ count: 1 }));
-const profileUpdateMany = jest.fn(async () => ({ count: 1 }));
-const txFindPayment = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const paymentUpdateMany = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 1 };
+  }),
+);
+const profileUpdateMany = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 1 };
+  }),
+);
+const txFindPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findUnique: jest.fn() },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+    payment: { findUnique: vi.fn() },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         payment: { updateMany: paymentUpdateMany, findUnique: txFindPayment },
         learnerProfile: { updateMany: profileUpdateMany },
@@ -45,7 +56,7 @@ import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { PATCH } from "../../app/api/checkout/pending/[paymentId]/route";
 
-const findPayment = prisma.payment.findUnique as jest.Mock;
+const findPayment = prisma.payment.findUnique as Mock;
 
 function pendingOrder(extra: Record<string, unknown> = {}) {
   return {
@@ -68,7 +79,7 @@ function patch(body: unknown) {
   );
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("PATCH /api/checkout/pending/[paymentId] (buyer state)", () => {
   it("refuses a domestic order with no state when none is sent", async () => {

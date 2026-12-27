@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * INR only, so a body that still sends `currencyDisplayCode` is refused.
  */
 
-const mockProfileUpdate = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockProfileUpdate = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgWorkspaceProfile: {
@@ -17,13 +18,13 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u1", orgWorkspaceProfileId: "ows1" } },
   }),
 }));
-jest.mock("../../lib/data/org-workspace", () => ({
-  getWorkspaceSettings: jest.fn(),
+vi.mock("../../lib/data/org-workspace", () => ({
+  getWorkspaceSettings: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";

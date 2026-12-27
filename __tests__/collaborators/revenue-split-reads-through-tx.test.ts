@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,12 +9,13 @@
  * caller hands over, and the team is the one on the plan at the time given.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    collaborator: { findMany: jest.fn() },
-    webinarPlan: { findUnique: jest.fn() },
-    classPlan: { findUnique: jest.fn() },
+    collaborator: { findMany: vi.fn() },
+    webinarPlan: { findUnique: vi.fn() },
+    classPlan: { findUnique: vi.fn() },
   },
 }));
 
@@ -27,7 +28,7 @@ const WEBINAR = { planType: "webinar", planId: "plan-1" } as const;
 function makeTx(shareBps: number[] = [3000]) {
   return {
     collaborator: {
-      findMany: jest.fn().mockResolvedValue(
+      findMany: vi.fn().mockResolvedValue(
         shareBps.map((revenueShareBps, i) => ({
           id: `row-${i + 1}`,
           expertProfileId: `collab-${i + 1}`,
@@ -39,9 +40,9 @@ function makeTx(shareBps: number[] = [3000]) {
       ),
     },
     webinarPlan: {
-      findUnique: jest.fn().mockResolvedValue({ expertProfileId: "owner" }),
+      findUnique: vi.fn().mockResolvedValue({ expertProfileId: "owner" }),
     },
-    classPlan: { findUnique: jest.fn() },
+    classPlan: { findUnique: vi.fn() },
   };
 }
 

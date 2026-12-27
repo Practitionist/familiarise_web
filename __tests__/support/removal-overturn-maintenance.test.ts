@@ -1,36 +1,43 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Overturning a conduct removal drives its owed refund after commit, so it waits
 // out DEGRADED, OFFLINE and an unreadable phase; every other decision does not.
 
-const mockPhase = jest.fn<Promise<string | null>, unknown[]>();
-jest.mock("../../lib/maintenance-cron", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockPhase = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+);
+vi.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: (...args: unknown[]) => mockPhase(...args),
 }));
 
-jest.mock("next/cache", () => ({
-  ...jest.requireActual<typeof import("next/cache")>("next/cache"),
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", async () => ({
+  ...(await vi.importActual<typeof import("next/cache")>("next/cache")),
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-const mockSettle = jest.fn(async () => undefined);
-jest.mock("../../lib/support/conduct-removal-case", () => ({
-  ...jest.requireActual<
+const mockSettle = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../lib/support/conduct-removal-case", async () => ({
+  ...(await vi.importActual<
     typeof import("../../lib/support/conduct-removal-case")
-  >("../../lib/support/conduct-removal-case"),
+  >("../../lib/support/conduct-removal-case")),
   settleDecidedRemoval: () => mockSettle(),
 }));
 
-const mockCase = {
+const mockCase = vi.hoisted(() => ({
   id: "case-1",
   category: "CONDUCT_REMOVAL" as string | null,
   appealOfDecisionId: null,
-};
-const mockTransaction = jest.fn(async () => ({ decisionId: "dec-1" }));
-jest.mock("../../lib/prisma", () => ({
+}));
+const mockTransaction = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { decisionId: "dec-1" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: { findUnique: async () => mockCase },
@@ -55,7 +62,7 @@ const decide = (outcome: "OVERTURNED" | "UPHELD"): CaseAction => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCase.category = "CONDUCT_REMOVAL";
   mockPhase.mockResolvedValue("OFF");
 });

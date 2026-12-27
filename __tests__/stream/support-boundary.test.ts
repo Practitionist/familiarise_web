@@ -1,12 +1,15 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockChannel = {
-  updatePartial: jest.fn(async () => ({})),
-  watch: jest.fn(),
-};
-const mockChat = { channel: jest.fn(() => mockChannel) };
+import { beforeEach, expect, it, vi } from "vitest";
+const mockChannel = vi.hoisted(() => ({
+  updatePartial: vi.fn(async function () {
+    return {};
+  }),
+  watch: vi.fn(),
+}));
+const mockChat = vi.hoisted(() => ({ channel: vi.fn(() => mockChannel) }));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
   getStreamChatClient: () => mockChat,
   withStreamCircuitBreaker: (op: () => Promise<unknown>) => op(),
@@ -15,12 +18,14 @@ jest.mock("../../lib/stream-client", () => ({
   streamErrorCode: () => null,
 }));
 
-const mockLive: { current: { id: string } | null } = { current: null };
-jest.mock("../../lib/prisma", () => ({
+const mockLive: { current: { id: string } | null } = vi.hoisted(() => ({
+  current: null,
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCaseChatAccess: {
-      findFirst: jest.fn(async () => mockLive.current),
+      findFirst: vi.fn(async () => mockLive.current),
     },
   },
 }));
@@ -40,7 +45,7 @@ const REVOKED = [
 ];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLive.current = null;
 });
 

@@ -9,14 +9,14 @@ import {
 
 /** Null until loaded, and on failure: the preview then shows no welcome discount and no credits. */
 export function useReferralPricing(
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): ReferralPricing | null {
   const { data } = useQuery({
-    queryKey: ["checkout-referral-pricing", consultantProfileId],
-    enabled: !!consultantProfileId,
+    queryKey: ["checkout-referral-pricing", expertProfileId],
+    enabled: !!expertProfileId,
     queryFn: async () => {
       const res = await fetch(
-        `/api/checkout/referral-pricing?expertProfileId=${encodeURIComponent(consultantProfileId ?? "")}`,
+        `/api/checkout/referral-pricing?expertProfileId=${encodeURIComponent(expertProfileId ?? "")}`,
         { cache: "no-store" },
       );
       if (!res.ok) throw new Error("Failed to load referral pricing");

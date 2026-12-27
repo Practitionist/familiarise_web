@@ -29,7 +29,10 @@ import {
   sanitizeAuditDescription,
   sanitizeAuditDetails,
 } from "@/lib/enterprise/audit-sanitize";
-import { auditRowScope } from "@/lib/enterprise/audit-visibility";
+import {
+  auditActorWhere,
+  auditRowScope,
+} from "@/lib/enterprise/audit-visibility";
 import { isId } from "@/schemas/common/id";
 
 type AuditExportRow = {
@@ -118,9 +121,7 @@ export async function GET(
     AND: [rowScope],
     ...(q.categories.length > 0 ? { category: { in: q.categories } } : {}),
     ...(q.actions.length > 0 ? { action: { in: q.actions } } : {}),
-    ...(q.actorOrgMembershipId
-      ? { actorOrgMembershipId: q.actorOrgMembershipId }
-      : {}),
+    ...(q.actorOrgMembershipId ? auditActorWhere(q.actorOrgMembershipId) : {}),
     ...(q.from || q.to
       ? {
           createdAt: {
@@ -143,7 +144,7 @@ export async function GET(
       actorOrgMembershipId: access.member.id,
       category: "SETTINGS",
       action: AUDIT_ACTIONS.SETTINGS.AUDIT_LOG_EXPORTED,
-      description: `Audit log exported (${totalCount} rows)`,
+      description: `Activity log exported (${totalCount} rows)`,
       details: {
         filters: {
           categories: q.categories,

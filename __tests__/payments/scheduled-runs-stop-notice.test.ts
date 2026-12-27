@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,45 +7,48 @@
  * organisation side met the stop says so, and a stopped disbursement run that leaves only
  * organisation payouts held is parked with their count, while an empty queue stays quiet.
  */
-const mockSlice = jest.fn();
-const mockOrgBatches = jest.fn();
-const mockProcessApproved = jest.fn();
-const mockProcessOrg = jest.fn();
-const mockRetries = jest.fn();
-const mockControls = { payoutsStopped: false };
-const mockCounts = { expert: 0, org: 0 };
+import { beforeEach, expect, it, vi } from "vitest";
+const mockSlice = vi.hoisted(() => vi.fn());
+const mockOrgBatches = vi.hoisted(() => vi.fn());
+const mockProcessApproved = vi.hoisted(() => vi.fn());
+const mockProcessOrg = vi.hoisted(() => vi.fn());
+const mockRetries = vi.hoisted(() => vi.fn());
+const mockControls = vi.hoisted(() => ({ payoutsStopped: false }));
+const mockCounts = vi.hoisted(() => ({ expert: 0, org: 0 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertPayout: { count: async () => mockCounts.expert },
     organizationPayout: { count: async () => mockCounts.org },
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (
     _name: string,
     _opts: unknown,
     fn: (ctx: { signal: AbortSignal }) => unknown,
   ) => fn({ signal: new AbortController().signal }),
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../lib/payments/payouts/payout-service", () => ({
+vi.mock("../../lib/payments/payouts/payout-service", () => ({
   APPROVED_PAYOUT_WHERE: {},
   REQUEST_PAYOUT_RUN_BOUNDS: {},
   createPayoutBatchSlice: (...a: unknown[]) => mockSlice(...a),
   mintTransientRetries: (...a: unknown[]) => mockRetries(...a),
   processApprovedPayouts: (...a: unknown[]) => mockProcessApproved(...a),
 }));
-jest.mock("../../lib/payments/payouts/org-payout-service", () => ({
+vi.mock("../../lib/payments/payouts/org-payout-service", () => ({
   createOrgPayoutBatches: (...a: unknown[]) => mockOrgBatches(...a),
   processPendingOrgPayouts: (...a: unknown[]) => mockProcessOrg(...a),
   pendingOrgPayoutWhere: () => ({}),
 }));
-jest.mock("../../lib/payments/payouts/payout-controls", () => ({
+vi.mock("../../lib/payments/payouts/payout-controls", () => ({
   readPayoutControls: async () => ({ ...mockControls }),
 }));
 
@@ -69,7 +72,7 @@ const orgBatch = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockControls.payoutsStopped = false;
   mockCounts.expert = 0;
   mockCounts.org = 0;

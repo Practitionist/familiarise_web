@@ -36,7 +36,7 @@ const ROLE_REQUIREMENTS: Record<
   string,
   { workExp: number; education: number; certifications: number }
 > = {
-  CONSULTANT: { workExp: 1, education: 1, certifications: 1 },
+  EXPERT: { workExp: 1, education: 1, certifications: 1 },
   LEARNER: { workExp: 0, education: 1, certifications: 0 },
   STAFF: { workExp: 0, education: 0, certifications: 0 },
   ADMIN: { workExp: 0, education: 0, certifications: 0 },

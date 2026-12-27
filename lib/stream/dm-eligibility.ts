@@ -38,14 +38,14 @@ export class DmNotPermittedError extends Error {
   }
 }
 
-function eventHostOrPresenterPlanFilter(consultantProfileId: string) {
+function eventHostOrPresenterPlanFilter(expertProfileId: string) {
   return {
     OR: [
-      { expertProfileId: consultantProfileId },
+      { expertProfileId },
       {
         collaborators: {
           some: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             status: "ACCEPTED" as const,
             tier: "PRESENTER" as const,
             expertProfile: { deletedAt: null },
@@ -81,15 +81,15 @@ export async function canDirectMessage(
 
   if (!a || !b) return false;
 
-  const [hasConsultation, hasSubscription, hasWebinar, hasClass] =
+  const [hasConsultation, hasMentorship, hasWebinar, hasClass] =
     await Promise.all([
       hasConsultationLink(a, b),
-      hasSubscriptionLink(a, b),
+      hasMentorshipLink(a, b),
       hasWebinarLink(a, b, userIdA, userIdB),
       hasClassLink(a, b, userIdA, userIdB),
     ]);
 
-  return hasConsultation || hasSubscription || hasWebinar || hasClass;
+  return hasConsultation || hasMentorship || hasWebinar || hasClass;
 }
 
 export async function assertCanDirectMessage(
@@ -234,11 +234,9 @@ export async function pairBookingContexts(
   const eventDirections = buildEventDirections(a, b, userIdA, userIdB);
   if (directions.length === 0 && eventDirections.length === 0) return empty;
 
-  const [[consultations, subscriptions], [webinars, classes]] =
-    await Promise.all([
-      fetchDirectBookings(directions),
-      fetchGroupBookings(eventDirections),
-    ]);
+  const [[consultations, mentorships], [webinars, classes]] = await Promise.all(
+    [fetchDirectBookings(directions), fetchGroupBookings(eventDirections)],
+  );
 
   let personalAllowed = false;
   const organizations = new Set<string>();
@@ -247,7 +245,7 @@ export async function pairBookingContexts(
     else personalAllowed = true;
   };
 
-  for (const row of [...(consultations ?? []), ...(subscriptions ?? [])]) {
+  for (const row of [...(consultations ?? []), ...(mentorships ?? [])]) {
     recordOrg(bookingOrgId(row));
   }
   for (const w of webinars ?? []) {
@@ -403,19 +401,14 @@ function resolveDirectBookingTitle(
   status: string,
   planTitle: string | undefined,
   fallbackTitle: string,
-  consultantUserId: string | undefined,
-  consulteeUserId: string | undefined,
+  expertUserId: string | undefined,
+  learnerUserId: string | undefined,
   userId: string,
   counterpartyUserId: string,
 ): string | null {
   if (!ELIGIBLE_STATUS_SET.has(status)) return null;
   if (
-    !isMatchingUserPair(
-      userId,
-      counterpartyUserId,
-      consultantUserId,
-      consulteeUserId,
-    )
+    !isMatchingUserPair(userId, counterpartyUserId, expertUserId, learnerUserId)
   ) {
     return null;
   }
@@ -470,7 +463,7 @@ export function resolveVerifiedBookingContextTitle(
     return resolveDirectBookingTitle(
       appt.mentorship.status,
       appt.mentorship.mentorshipPlan?.title,
-      "Subscription",
+      "Mentorship",
       appt.mentorship.mentorshipPlan?.expertProfile?.userId,
       appt.mentorship.requestedBy?.userId,
       userId,
@@ -574,7 +567,7 @@ async function hasConsultationLink(
   return found !== null;
 }
 
-async function hasSubscriptionLink(
+async function hasMentorshipLink(
   a: ProfilePair,
   b: ProfilePair,
 ): Promise<boolean> {

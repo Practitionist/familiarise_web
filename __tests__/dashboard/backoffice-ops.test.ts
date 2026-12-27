@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("../../lib/auth-client", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -186,12 +187,12 @@ describe("deriveCreditState", () => {
 
   it("derives PENDING, VESTED, EXPIRED, and VOID states, labelled in words", () => {
     expect(deriveCreditState(makeCredit({ state: "PENDING" }))).toEqual({
-      label: "Pending",
+      label: "Not ready yet",
       status: "PENDING",
       tone: "warning",
     });
     expect(deriveCreditState(makeCredit({ state: "VESTED" }))).toEqual({
-      label: "Available",
+      label: "Ready to spend",
       status: "VESTED",
       tone: "success",
     });
@@ -201,14 +202,14 @@ describe("deriveCreditState", () => {
       tone: "warning",
     });
     expect(deriveCreditState(makeCredit({ state: "VOID" }))).toEqual({
-      label: "Void",
+      label: "Taken back",
       status: "VOID",
       tone: "critical",
     });
     expect(
       deriveCreditState(makeCredit({ reversedAt: "2026-02-01T00:00:00.000Z" })),
     ).toEqual({
-      label: "Void",
+      label: "Taken back",
       status: "VOID",
       tone: "critical",
     });

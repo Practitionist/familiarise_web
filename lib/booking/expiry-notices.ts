@@ -13,8 +13,8 @@ import type { Tx } from "@/lib/prisma";
 interface EndedRequestFields {
   /** Whose bookings list the notice links when there is no booking to open; null is the learner's own. */
   organizationId: string | null;
-  consultantName: string;
-  consulteeName: string;
+  expertName: string;
+  learnerName: string;
   planTitle: string;
   appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   startsAt: Date | null;
@@ -35,14 +35,14 @@ export type EndedBooking =
 type EndedRequestNotice = EndedRequestFields & EndedBooking;
 
 /**
- * #1703 D2 — the consultee's notice when a request expires without them:
+ * the learner's notice when a request expires without them:
  * the 24 h pay-link lapsed, or the expert never answered within 48 h. Bell
  * and email ride their outboxes, so a re-run cannot ring twice (the bell's
  * transactionId is derived from this payload; the email dedupes on content).
  */
 export interface RequestExpiredNotice extends EndedRequestFields {
   appointmentId: string;
-  consulteeUserId: string;
+  learnerUserId: string;
 }
 
 export const PAY_LINK_LAPSED_REASON =
@@ -51,22 +51,22 @@ export const PAY_LINK_LAPSED_REASON =
 export const UNANSWERED_REQUEST_REASON =
   "The expert did not respond within 48 hours, so the request expired. No payment was taken.";
 
-// #1589 N-P0-03 — the paid-but-never-scheduled subscription; the refund rides
+// N-P0-03 — the paid-but-never-scheduled mentorship; the refund rides
 // the same sweep through the booking refund front door.
-export const UNSCHEDULED_SUBSCRIPTION_REASON =
+export const UNSCHEDULED_MENTORSHIP_REASON =
   "The expert did not schedule any sessions within 30 days, so the mentorship expired. Your payment is being refunded.";
 
 /** Never throws: an expiry that already committed must not fail on a notice. */
-export async function notifyConsulteeRequestExpired(
+export async function notifyLearnerRequestExpired(
   notice: RequestExpiredNotice,
 ): Promise<void> {
   try {
     await notifyAppointmentCancelled(
-      [notice.consulteeUserId],
+      [notice.learnerUserId],
       bellPayload(notice),
     );
     await sendAppointmentCancelledEmail(
-      emailArgs(notice, [notice.consulteeUserId], [notice.consulteeUserId]),
+      emailArgs(notice, [notice.learnerUserId], [notice.learnerUserId]),
       EMAIL_BUDGET_MS.JOB,
     );
   } catch (error) {
@@ -87,13 +87,13 @@ export interface StagedRequestExpiredNotice {
  * transaction, so it commits with the state change: once committed, the
  * outbox drain delivers it even if the inline attempt never runs.
  */
-export async function stageConsulteeRequestExpired(
+export async function stageLearnerRequestExpired(
   tx: Tx,
   notice: RequestExpiredNotice,
 ): Promise<StagedRequestExpiredNotice> {
   return stageRequestEndedNotice(tx, notice, {
-    recipients: [notice.consulteeUserId],
-    attendeeUserIds: [notice.consulteeUserId],
+    recipients: [notice.learnerUserId],
+    attendeeUserIds: [notice.learnerUserId],
   });
 }
 
@@ -156,8 +156,8 @@ function bellPayload(notice: EndedRequestNotice) {
     ...notificationScope(notice.organizationId),
     ...noticeLink(notice),
     appointmentType: notice.appointmentType,
-    consultantName: notice.consultantName,
-    consulteeName: notice.consulteeName,
+    expertName: notice.expertName,
+    learnerName: notice.learnerName,
     planTitle: notice.planTitle,
     ...(notice.startsAt ? { dateTime: notice.startsAt.toISOString() } : {}),
     cancelledBy: "system" as const,

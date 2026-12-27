@@ -13,11 +13,11 @@ import {
  * (an uncapped `take` lets one request scan the whole table; no caller asks
  * for more than the default 10) and the visibility filter. The public list
  * never surfaces ORG_ONLY plans nor drafts, except to the owner's planner
- * (the only `consultantId` caller); a failed session read degrades to the
+ * (the only `expertId` caller); a failed session read degrades to the
  * public list, never a 500.
  */
 export async function readOneOnOnePlanList(searchParams: URLSearchParams) {
-  const consultantId = searchParams.get("consultantId");
+  const expertId = searchParams.get("expertId");
   const page = Math.max(
     1,
     Number.parseInt(searchParams.get("page") || "1") || 1,
@@ -26,25 +26,25 @@ export async function readOneOnOnePlanList(searchParams: URLSearchParams) {
     50,
     Math.max(1, Number.parseInt(searchParams.get("limit") || "10") || 10),
   );
-  const viewer = consultantId
+  const viewer = expertId
     ? await getSession().catch((error: unknown) => {
         Sentry.captureException(error, { tags: { subsystem: "plans" } });
         return null;
       })
     : null;
   return {
-    consultantId,
+    expertId,
     page,
     limit,
     skip: (page - 1) * limit,
-    where: oneOnOnePlanListWhere(consultantId, viewer?.user?.expertProfileId),
+    where: oneOnOnePlanListWhere(expertId, viewer?.user?.expertProfileId),
   };
 }
 
 /** The 200 of a 1:1 plan list: the page, its totals, and the CDN cache headers of the public marketplace list. */
 export function oneOnOnePlanListResponse(
   data: unknown[],
-  list: { consultantId: string | null; page: number; limit: number },
+  list: { expertId: string | null; page: number; limit: number },
   total: number,
 ) {
   return NextResponse.json(
@@ -59,7 +59,7 @@ export function oneOnOnePlanListResponse(
     },
     {
       status: 200,
-      headers: oneOnOnePlanListCacheHeaders(list.consultantId),
+      headers: oneOnOnePlanListCacheHeaders(list.expertId),
     },
   );
 }
@@ -84,13 +84,13 @@ export async function openOneOnOnePlanCreate(request: NextRequest) {
 
   const read = await readJsonBody(request);
   if (read.error) return { ok: false as const, response: read.error };
-  const { expertProfileId: consultantProfileId, ...planData } = read.body;
+  const { expertProfileId, ...planData } = read.body;
 
-  if (!consultantProfileId) {
+  if (!expertProfileId) {
     return {
       ok: false as const,
       response: NextResponse.json(
-        { error: "Consultant profile ID is required" },
+        { error: "Expert profile ID is required" },
         { status: 400 },
       ),
     };
@@ -98,7 +98,7 @@ export async function openOneOnOnePlanCreate(request: NextRequest) {
 
   // The user must own the profile the plan is created for.
   const owned = await prisma.expertProfile.findFirst({
-    where: { id: consultantProfileId, userId: session.user.id },
+    where: { id: expertProfileId, userId: session.user.id },
   });
   if (!owned) {
     return {
@@ -106,11 +106,11 @@ export async function openOneOnOnePlanCreate(request: NextRequest) {
       response: NextResponse.json(
         {
           error:
-            "You do not have permission to create plans for this consultant profile",
+            "You do not have permission to create plans for this expert profile",
         },
         { status: 403 },
       ),
     };
   }
-  return { ok: true as const, expertProfileId: consultantProfileId, planData };
+  return { ok: true as const, expertProfileId, planData };
 }

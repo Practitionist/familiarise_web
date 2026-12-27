@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,15 +14,16 @@
  * renders them identically invites the wrong decision.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportFlowOutcome: {
-      create: jest.fn(),
-      groupBy: jest.fn(),
-      findMany: jest.fn(),
+      create: vi.fn(),
+      groupBy: vi.fn(),
+      findMany: vi.fn(),
     },
-    supportCase: { findMany: jest.fn() },
+    supportCase: { findMany: vi.fn() },
   },
 }));
 
@@ -32,15 +33,15 @@ import { deflectionSince, recordFlowOutcome } from "@/lib/support/deflection";
 
 const mockPrisma = prisma as unknown as {
   supportFlowOutcome: {
-    create: jest.Mock;
-    groupBy: jest.Mock;
-    findMany: jest.Mock;
+    create: Mock;
+    groupBy: Mock;
+    findMany: Mock;
   };
-  supportCase: { findMany: jest.Mock };
+  supportCase: { findMany: Mock };
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPrisma.supportFlowOutcome.create.mockResolvedValue({ id: "out-1" });
   mockPrisma.supportFlowOutcome.findMany.mockResolvedValue([]);
   mockPrisma.supportCase.findMany.mockResolvedValue([]);
@@ -75,7 +76,7 @@ describe("recording an outcome", () => {
     mockPrisma.supportFlowOutcome.create.mockRejectedValue(
       new Error("db down"),
     );
-    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
       recordFlowOutcome({
         scope: "APPOINTMENT",
@@ -91,7 +92,7 @@ describe("recording an outcome", () => {
   it("shares the caller's transaction when given one, so it can be rolled back", async () => {
     const tx = {
       supportFlowOutcome: {
-        create: jest.fn().mockResolvedValue({ id: "out-tx" }),
+        create: vi.fn().mockResolvedValue({ id: "out-tx" }),
       },
     };
     await recordFlowOutcome(

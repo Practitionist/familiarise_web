@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an earning whose booking has a session reading LEARNER_ABSENT stays
@@ -7,14 +7,21 @@
 // idle probe and a sponsor's trust-park release. A plan is held whole: every
 // dated tranche and the host organisation's earning wait for the one verdict.
 
-jest.mock("../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("../fixtures/earnings-release-world").cronLockModule(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).cronLockModule(),
 );
 
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/earnings-release-world")
-    .earningsPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).earningsPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -38,7 +45,7 @@ function seed(
   status: "PENDING" | "PENDING_TRUST",
   opts: { confirmedAt?: Date | null; mentorshipId?: string | null } = {},
 ) {
-  const subscriptionId = opts.mentorshipId ?? null;
+  const mentorshipId = opts.mentorshipId ?? null;
   const occurrence: Row = {
     id: "occ_1",
     deletedAt: null,
@@ -50,7 +57,7 @@ function seed(
     voidedAt: null,
     seatsSettledAt: null,
     meeting: { endedReason: "SESSION_TIMEOUT" },
-    appointment: { mentorshipId: subscriptionId },
+    appointment: { mentorshipId },
   };
   const payment: Row = {
     id: "pay_1",
@@ -59,12 +66,12 @@ function seed(
     appointmentId: "apt_1",
     refunds: [],
     refundOwedKey: null,
-    appointment: { mentorshipId: subscriptionId, occurrences: [occurrence] },
+    appointment: { mentorshipId, occurrences: [occurrence] },
   };
   seedEarnings({ expertEarnings, organizationEarnings }, status, payment);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("keeps both arms PENDING while the verdict is unconfirmed", async () => {
   seed("PENDING");

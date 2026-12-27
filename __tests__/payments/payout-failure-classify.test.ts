@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { classifyPayoutFailure } from "@/lib/payments/payouts/payout-failure-class";
 
 const failed = (code: string | null, source: string | null = null) =>

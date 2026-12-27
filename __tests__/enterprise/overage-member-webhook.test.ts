@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,20 +13,21 @@
  * credit is posted: the cash is parked and auto-refunded after commit.
  */
 
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const tx = {
     payment: {
-      findUnique: jest.fn(),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      count: jest.fn().mockResolvedValue(1),
+      findUnique: vi.fn(),
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      count: vi.fn().mockResolvedValue(1),
     },
-    paymentLeg: { updateMany: jest.fn() },
+    paymentLeg: { updateMany: vi.fn() },
     overageEvent: {
-      findFirst: jest.fn().mockResolvedValue({ basePaise: 100_000 }),
-      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue({ basePaise: 100_000 }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    systemEvent: { findFirst: jest.fn().mockResolvedValue(null) },
+    systemEvent: { findFirst: vi.fn().mockResolvedValue(null) },
   };
   return {
     __esModule: true,
@@ -36,26 +37,28 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerInvoiceBestEffort: jest.fn().mockResolvedValue({}),
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerInvoiceBestEffort: vi.fn().mockResolvedValue({}),
 }));
-const mockRefund = jest.fn().mockResolvedValue({ status: "SUCCEEDED" });
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const mockRefund = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ status: "SUCCEEDED" }),
+);
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefund(...a),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn(),
+vi.mock("../../lib/payments/billing/overage-transitions", () => ({
+  transitionOverage: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/overage-base-carve", () => ({
-  restoreOverageBaseCarve: jest.fn().mockResolvedValue("restored"),
-  recarveOverageBase: jest.fn().mockResolvedValue("recarved"),
-  releaseOverageHeldParentEarnings: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
+  restoreOverageBaseCarve: vi.fn().mockResolvedValue("restored"),
+  recarveOverageBase: vi.fn().mockResolvedValue("recarved"),
+  releaseOverageHeldParentEarnings: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
@@ -72,18 +75,18 @@ const tx = (
   prisma as unknown as {
     __tx: {
       payment: {
-        findUnique: jest.Mock;
-        updateMany: jest.Mock;
-        count: jest.Mock;
+        findUnique: Mock;
+        updateMany: Mock;
+        count: Mock;
       };
-      paymentLeg: { updateMany: jest.Mock };
-      overageEvent: { findMany: jest.Mock };
+      paymentLeg: { updateMany: Mock };
+      overageEvent: { findMany: Mock };
     };
   }
 ).__tx;
-const mockTransition = transitionOverage as jest.Mock;
-const mockPost = postLedgerTxn as jest.Mock;
-const mockSystemError = recordSystemError as jest.Mock;
+const mockTransition = transitionOverage as Mock;
+const mockPost = postLedgerTxn as Mock;
+const mockSystemError = recordSystemError as Mock;
 
 const side = {
   id: "side1",
@@ -95,7 +98,7 @@ const side = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.payment.updateMany.mockResolvedValue({ count: 1 });
 });
 

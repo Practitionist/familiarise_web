@@ -1,17 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Erasure retires an erased creator's files and keeps only the buyer rows a Payment holds. */
-const mockKeys = new Set<string>();
-const deleteKey = async ({ key }: { key: string }) => {
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
+const mockKeys = vi.hoisted(() => new Set<string>());
+const deleteKey = vi.hoisted(() => async ({ key }: { key: string }) => {
   mockKeys.delete(key);
   return { success: true };
-};
-const r2Delete = jest.fn(deleteKey);
+});
+const r2Delete = vi.hoisted(() => vi.fn(deleteKey));
 type ListArgs = { prefix: string; maxKeys: number; startAfter?: string };
-const r2List = jest.fn(
-  async ({ prefix, maxKeys, startAfter = "" }: ListArgs) => {
+const r2List = vi.hoisted(() =>
+  vi.fn(async ({ prefix, maxKeys, startAfter = "" }: ListArgs) => {
     const found = [...mockKeys]
       .filter((key) => key.startsWith(prefix) && key > startAfter)
       .sort((a, b) => (a < b ? -1 : 1));
@@ -19,15 +28,17 @@ const r2List = jest.fn(
       keys: found.slice(0, maxKeys),
       truncated: found.length > maxKeys,
     };
-  },
+  }),
 );
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
+vi.mock("../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/storage/r2-client")>(
+    "../../lib/storage/r2-client",
+  )),
   deleteR2Object: (opts: { key: string }) => r2Delete(opts),
   listR2Keys: (opts: ListArgs) => r2List(opts),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import {
@@ -36,19 +47,23 @@ import {
 } from "../../lib/digital-products/erasure";
 import type { Db, Tx } from "../../lib/prisma";
 
-const updateMany = jest.fn(async () => ({ count: 1 }));
-const deleteMany = jest.fn(async () => ({ count: 1 }));
+const updateMany = vi.fn(async function () {
+  return { count: 1 };
+});
+const deleteMany = vi.fn(async function () {
+  return { count: 1 };
+});
 const db = {
-  digitalProduct: { updateMany, findMany: jest.fn(async () => [{ id: "p" }]) },
+  digitalProduct: { updateMany, findMany: vi.fn(async () => [{ id: "p" }]) },
   digitalProductAsset: {
     updateMany,
-    findMany: jest.fn(async () => []),
-    count: jest.fn(async () => 0),
+    findMany: vi.fn(async () => []),
+    count: vi.fn(async () => 0),
   },
   digitalProductDownload: { deleteMany },
   digitalProductPurchase: { deleteMany },
   digitalProductReport: { updateMany },
-  digitalProductReview: { findMany: jest.fn(async () => []) },
+  digitalProductReview: { findMany: vi.fn(async () => []) },
 };
 
 const now = new Date();
@@ -56,7 +71,7 @@ const purge = (userId = "u1") =>
   purgeErasedCreatorFiles(db as unknown as Db, userId, now);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockKeys.clear();
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
@@ -129,9 +144,11 @@ it.each([["a refusal"], ["an error"]])(
 );
 
 describe("when R2 says the bucket does not exist", () => {
-  let fetched: jest.SpyInstance;
-  beforeEach(() => {
-    const { listR2Keys } = jest.requireActual("../../lib/storage/r2-client");
+  let fetched: MockInstance;
+  beforeEach(async () => {
+    const { listR2Keys } = await vi.importActual<
+      typeof import("../../lib/storage/r2-client")
+    >("../../lib/storage/r2-client");
     for (const [name, value] of Object.entries({
       R2_S3_ENDPOINT: "https://r2.test",
       R2_BUCKET: "recordings",
@@ -140,7 +157,7 @@ describe("when R2 says the bucket does not exist", () => {
     })) {
       process.env[name] = value;
     }
-    fetched = jest.spyOn(globalThis, "fetch").mockImplementation(
+    fetched = vi.spyOn(globalThis, "fetch").mockImplementation(
       async () =>
         new Response("<Error><Code>NoSuchBucket</Code></Error>", {
           status: 404,
@@ -193,11 +210,11 @@ it.each([
   },
 );
 
-it("never reaches an organisation's products: every product filter is on the consultant owner", async () => {
+it("never reaches an organisation's products: every product filter is on the expert owner", async () => {
   await scrubDigitalProductsTx(db as unknown as Tx, "u_member", now);
   await purge("u_member");
 
-  // An organisation's product has no consultantProfile, so no filter below can match it.
+  // An organisation's product has no expertProfile, so no filter below can match it.
   const ownProducts = { expertProfile: { userId: "u_member" } };
   expect(db.digitalProduct.findMany).toHaveBeenCalledWith(
     expect.objectContaining({

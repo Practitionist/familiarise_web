@@ -4,6 +4,7 @@
  * stays pending, the wallet and ledger are untouched, and no INR gateway fee
  * is posted.
  */
+import { expect, it } from "vitest";
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

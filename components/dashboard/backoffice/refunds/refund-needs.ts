@@ -51,7 +51,7 @@ export const refundNeedsSchema = z.object({
         .nullish(),
       /** Record refs (plan, refund) kept out of the message. */
       details: z.string().nullish(),
-      /** An ended credit plan: ops may answer that no credit is owed. */
+      /** A queued partial credit return: ops may answer that no credit is owed. */
       creditPlan: z.boolean().optional(),
       /** Who paid, and for which booking. */
       target: targetRefSchema.nullable().optional(),
@@ -141,5 +141,5 @@ export function refundActionLabel(item: RefundNeed): string | null {
   // A settled top-up only waits for its hold release.
   if (item.kind === "owed-already-held" && typeof item.amountPaise !== "number")
     return null;
-  return CASH_REFUND_KINDS.has(item.kind) ? "Issue refund" : "Return credits";
+  return CASH_REFUND_KINDS.has(item.kind) ? "Refund it" : "Give sessions back";
 }

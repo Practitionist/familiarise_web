@@ -4,6 +4,7 @@
  * A writer that adds its own number, or a grid that paints free what its
  * writer refuses, fails here.
  */
+import { describe, expect, it } from "vitest";
 import { MINIMUM_BOOKING_LEAD_TIME_MS } from "@/lib/payments/constants";
 import { readFileSync } from "fs";
 import { join } from "path";

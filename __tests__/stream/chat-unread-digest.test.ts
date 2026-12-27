@@ -1,18 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const claims = new Set<string>();
-const mockStageBell = jest.fn();
-const mockStagePrepared = jest.fn();
-const mockFlush = jest.fn();
-const mockFindUnique = jest.fn();
-const mockFindMany = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const claims = vi.hoisted(() => new Set<string>());
+const mockStageBell = vi.hoisted(() => vi.fn());
+const mockStagePrepared = vi.hoisted(() => vi.fn());
+const mockFlush = vi.hoisted(() => vi.fn());
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
     idempotencyRecord: {
-      create: jest.fn(
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -34,32 +35,38 @@ jest.mock("../../lib/prisma", () => {
         findMany: (...a: unknown[]) => mockFindMany(...a),
       },
       appointmentOccurrence: {
-        findFirst: jest.fn(async () => ({
-          startsAt: new Date("2026-11-12T11:30:00Z"),
-          appointment: { organizationId: null },
-        })),
+        findFirst: vi.fn(async function () {
+          return {
+            startsAt: new Date("2026-11-12T11:30:00Z"),
+            appointment: { organizationId: null },
+          };
+        }),
       },
       $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
     },
   };
 });
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (...a: unknown[]) => mockStageBell(...a),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...a: unknown[]) => mockFlush(...a),
 }));
-// @react-email/render needs --experimental-vm-modules under Jest; static markup is the same tree.
-jest.mock("../../lib/email/render", () => ({
+// Static markup stands in for @react-email/render; it is the same tree.
+vi.mock("../../lib/email/render", () => ({
   renderEmail: async (el: import("react").ReactElement) => {
-    const html = jest
-      .requireActual("react-dom/server")
-      .renderToStaticMarkup(el);
+    const html = (
+      await vi.importActual<typeof import("react-dom/server")>(
+        "react-dom/server",
+      )
+    ).renderToStaticMarkup(el);
     return { html, text: html.replace(/<[^>]+>/g, " ") };
   },
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  ...jest.requireActual("../../lib/email/send-to-recipients"),
+vi.mock("../../lib/email/send-to-recipients", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/email/send-to-recipients")
+  >("../../lib/email/send-to-recipients")),
   stagePreparedEmails: (...a: unknown[]) => mockStagePrepared(...a),
 }));
 
@@ -126,7 +133,7 @@ function liveUser(over: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   claims.clear();
   mockFindUnique.mockResolvedValue(liveUser());
   mockStageBell.mockResolvedValue({ id: "bell" });

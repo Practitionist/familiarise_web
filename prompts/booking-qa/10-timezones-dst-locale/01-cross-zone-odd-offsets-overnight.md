@@ -34,7 +34,7 @@ FROM "EmailOutbox" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY 
 **Steps:**
 
 1. Run R-01. Record each persona's `timezone`. Any persona not matching `_shared/personas-and-fixtures.md` §1: change it in **Settings → Account** (the zone select), not SQL. Record each change for restore at the end of the folder.
-2. As H3, create through the editor: consultation 60 min, ₹500, published (`qa-TZ-01a`); subscription weeks plan 8 weeks × 2/week × 60 min, priced, published (`qa-TZ-01b`).
+2. As H3, create through the editor: consultation 60 min, ₹500, published (`qa-TZ-01a`); mentorship weeks plan 8 weeks × 2/week × 60 min, priced, published (`qa-TZ-01b`).
 3. As H4, create a consultation 30 min, free, published (`qa-TZ-01c`).
 4. R-02 for H3 and H4.
 
@@ -96,12 +96,12 @@ FROM "EmailOutbox" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY 
 **Steps:**
 
 1. As DR (Sydney), book H1's free 30-min consultation for Fri D+4 20:00 IST. The dialog shows it on **Saturday** at 1:30 am.
-2. Read DR's consultee surfaces. DR is dual-role (verify by R-01): switch to the consultant dashboard and check whether the booking appears there as "Booked as a client" and in the correct zone.
+2. Read DR's learner surfaces. DR is dual-role (verify by R-01): switch to the expert dashboard and check whether the booking appears there as "Booked as a client" and in the correct zone.
 3. N-1, N-2.
 
 **Expect:** `startsAt = (D+4) 14:30:00Z` = Fri 20:00 IST = Sat 01:30 AEDT. DR sees Saturday 1:30 am everywhere; email "Sat, … at 1:30 AM GMT+11". H1 sees Friday 8:00 pm.
 
-**Probe further:** "GMT+11" for Sydney instead of "AEDT": report **COPY** (P3) if it reads oddly to an Australian user. Does DR's consultant Home count this session under "today" on Friday or Saturday?
+**Probe further:** "GMT+11" for Sydney instead of "AEDT": report **COPY** (P3) if it reads oddly to an Australian user. Does DR's expert Home count this session under "today" on Friday or Saturday?
 
 ## TZ-05 — New York host, IST buyer: the last hour of the host's Friday is the buyer's Saturday night `[local]`
 
@@ -172,7 +172,7 @@ FROM "EmailOutbox" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY 
 
 **Why it matters:** a buyer sees two different days and is told they're the same day.
 
-**Needs:** a subscription of B3 (LA) on H1's weeks plan with sessions scheduled (reuse a 04 fixture where B3 is the buyer, or buy one `[local]` and let H1 auto-schedule week 1).
+**Needs:** a mentorship of B3 (LA) on H1's weeks plan with sessions scheduled (reuse a 04 fixture where B3 is the buyer, or buy one `[local]` and let H1 auto-schedule week 1).
 
 **Steps:**
 
@@ -182,7 +182,7 @@ FROM "EmailOutbox" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY 
 
 **Expect:**
 
-- Refused: per-day cap in the host's scheduling zone (`Subscription.schedulingTimezone = Asia/Kolkata`). Record the code and copy.
+- Refused: per-day cap in the host's scheduling zone (`Mentorship.schedulingTimezone = Asia/Kolkata`). Record the code and copy.
 - For a viewer whose zone differs, `limitBucketNote` appends " Days are counted in Asia/Kolkata: this day is <Mon date>, <span> on your clock."
 
 **Probe further:**
@@ -193,11 +193,11 @@ FROM "EmailOutbox" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY 
 
 ## TZ-10 — Plan-week edges seen from another zone
 
-**Needs:** TZ-09's subscription.
+**Needs:** TZ-09's mentorship.
 
 **Steps:**
 
-1. As H1 and as B3, read the context chip "Week N of W" and any week range on the allocate page, reschedule page and the subscription detail.
+1. As H1 and as B3, read the context chip "Week N of W" and any week range on the allocate page, reschedule page and the mentorship detail.
 2. Compute the plan weeks with this SQL (plan weeks are whole host-zone days from the purchase day, `lib/booking/entitlement.ts`):
 
 ```sql
@@ -238,7 +238,7 @@ WHERE s.id = :sid AND o."deletedAt" IS NULL ORDER BY 1;
 
 **Expect:** the org list formats session dates with `timeZone: "Asia/Kolkata"` regardless of viewer (code comment: "Fixed IST, matching the member view and the compensation page").
 
-**Probe further:** OS in London sees IST times with no "IST" label. Report **FALSE-INFO** (P2) if no label says the column is IST. The same booking on OS's personal consultee view (if any) uses London. Note `PayerRequestsView` "Requested" dates use `toLocaleDateString()` (browser zone and browser locale): compare.
+**Probe further:** OS in London sees IST times with no "IST" label. Report **FALSE-INFO** (P2) if no label says the column is IST. The same booking on OS's personal learner view (if any) uses London. Note `PayerRequestsView` "Requested" dates use `toLocaleDateString()` (browser zone and browser locale): compare.
 
 ## TZ-13 — Staff and admin views carry no zone
 

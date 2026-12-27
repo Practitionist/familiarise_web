@@ -1,18 +1,18 @@
 /**
- * Resolves the scheduling timezone stamped onto a Subscription or Class at
+ * Resolves the scheduling timezone stamped onto a Mentorship or Class at
  * creation time.
  *
  * #1076 — the column has always existed with a `Asia/Kolkata` default and no
  * writer, so every per-day/per-week cap on the platform bucketed against
- * Indian calendar days no matter where the consultant was. A cap is a
- * statement about the *consultant's* workload, so it has to bucket on the
- * consultant's day boundaries.
+ * Indian calendar days no matter where the expert was. A cap is a
+ * statement about the *expert's* workload, so it has to bucket on the
+ * expert's day boundaries.
  *
- * The source is `User.timezone` on the owning consultant rather than
+ * The source is `User.timezone` on the owning expert rather than
  * `AvailabilityWindowWeekly.timezone`: the latter is nullable, deliberately
  * left unwritten until the post-MVP DST work (#872), and is per-availability-
  * row, so several rows could disagree with no rule for picking between them.
- * `User.timezone` is one value per consultant and is actually written today,
+ * `User.timezone` is one value per expert and is actually written today,
  * by onboarding and by the profile editor.
  */
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
@@ -30,14 +30,14 @@ export function isValidIanaTimezone(timezone: string): boolean {
 }
 
 /**
- * The consultant's zone when it is recorded and real, otherwise the platform
- * default — an unset or invalid zone leaves that consultant's behaviour
+ * The expert's zone when it is recorded and real, otherwise the platform
+ * default — an unset or invalid zone leaves that expert's behaviour
  * exactly as it is today.
  */
 export function resolveSchedulingTimezone(
-  consultantTimezone: string | null | undefined,
+  expertTimezone: string | null | undefined,
 ): string {
-  const timezone = consultantTimezone?.trim();
+  const timezone = expertTimezone?.trim();
   if (!timezone || !isValidIanaTimezone(timezone)) {
     return ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE;
   }

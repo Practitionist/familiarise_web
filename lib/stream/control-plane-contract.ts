@@ -216,8 +216,8 @@ export const READ_CALL = "read-call";
 export const END_CALL = "end-call";
 
 /**
- * Roles that hold no grant on `default`: the join route admits a person as
- * `call_member` or `co_presenter` before the client reads the call.
+ * Roles that hold no grant on `default`: the join route admits a person under a
+ * call role (`callRoleFor`) before the client reads the call.
  */
 export const NON_MEMBER_CALL_ROLES = ["user", "guest"];
 
@@ -288,9 +288,9 @@ export function additiveDefaultCallTypeGrants(
 }
 
 /**
- * Grants the live app keeps until the server assigns `host` and `viewer` and every call a
- * person created has ended: a call's creator mutes through them. Delete this list, and the
- * split below, once `ensure-call-type-grants.ts` has removed them from Stream.
+ * Grants the live app keeps until every call a person created has ended: its creator mutes
+ * through them. Delete this list, and the split below, once `ensure-call-type-grants.ts` has
+ * removed them from Stream.
  */
 const PLANNED_GRANT_REMOVALS = new Set([
   `${CALL_MEMBER_ROLE}:join-call-any-team`,
@@ -365,8 +365,8 @@ export const CHANNEL_CREATOR_REVOKED_GRANTS = [
 export const CHAT_USER_REQUIRED_GRANTS = ["delete-reaction-owner"];
 
 /**
- * A channel moderator moderates messages; members, bans, slow mode, settings and
- * freezes stay with the server.
+ * A channel moderator deletes any message but edits only its own (through `user`);
+ * members, bans, slow mode, settings and freezes stay with the server.
  */
 export const CHANNEL_MODERATOR_REVOKED_GRANTS = [
   "ban-channel-member",
@@ -374,6 +374,7 @@ export const CHANNEL_MODERATOR_REVOKED_GRANTS = [
   "update-channel-cooldown",
   "update-channel-frozen",
   "update-channel-members",
+  "update-message",
 ];
 
 /**
@@ -406,6 +407,33 @@ export function intendedChatTypeGrants(
     );
   }
   return grants;
+}
+
+/** Stream refuses (code 142) an edit or delete this many seconds after sending. */
+export const TARGET_CHAT_MESSAGE_WINDOWS = {
+  message_edit_window: 900,
+  message_delete_window: 900,
+} as const;
+
+export interface ChatMessageWindowsLike {
+  message_edit_window?: number;
+  message_delete_window?: number;
+}
+
+export const CHAT_MESSAGE_WINDOW_FIELDS = [
+  "message_edit_window",
+  "message_delete_window",
+] as const;
+
+/** Finding keys for the edit and delete windows of each chat type in use. */
+export function chatMessageWindowFindings(
+  configs: Record<string, ChatMessageWindowsLike | undefined>,
+): string[] {
+  return CHAT_TYPES_IN_USE.flatMap((type) =>
+    CHAT_MESSAGE_WINDOW_FIELDS.filter(
+      (field) => configs[type]?.[field] !== TARGET_CHAT_MESSAGE_WINDOWS[field],
+    ).map((field) => `channel_type:${type}:${field}`),
+  );
 }
 
 /** Built-in chat types the app never creates or reads. */

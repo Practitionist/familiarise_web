@@ -10,16 +10,16 @@ export function usePlanFeasibility(
   planId: string,
   startsAt: string | null,
   {
-    renewsSubscriptionId,
+    renewsMentorshipId,
     enabled = true,
-  }: { renewsSubscriptionId?: string; enabled?: boolean } = {},
+  }: { renewsMentorshipId?: string; enabled?: boolean } = {},
 ): PlanFeasibility | null {
   const { data } = useQuery({
     queryKey: [
       "plan-feasibility",
       planId,
       startsAt,
-      renewsSubscriptionId ?? null,
+      renewsMentorshipId ?? null,
     ],
     enabled: enabled && Boolean(planId && startsAt),
     staleTime: 60_000,
@@ -27,13 +27,13 @@ export function usePlanFeasibility(
     queryFn: async () => {
       const query = new URLSearchParams();
       if (startsAt) query.set("startsAt", startsAt);
-      if (renewsSubscriptionId) {
-        query.set("renewsSubscriptionId", renewsSubscriptionId);
+      if (renewsMentorshipId) {
+        query.set("renewsMentorshipId", renewsMentorshipId);
       }
       const params = query.toString();
       const qs = params ? `?${params}` : "";
       const response = await fetch(
-        `/api/plans/subscriptions/${planId}/feasibility${qs}`,
+        `/api/plans/mentorships/${planId}/feasibility${qs}`,
       );
       if (!response.ok) return null;
       return planFeasibilitySchema.parse(await response.json());

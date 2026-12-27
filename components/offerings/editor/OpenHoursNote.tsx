@@ -14,7 +14,7 @@ const OpenHoursSchema = z.object({
 
 /** What the hours mean for this offering; null when there is nothing to say. */
 function noteFor(
-  type: "consultation" | "subscription",
+  type: "consultation" | "mentorship",
   { hasHours, sessionsAWeek }: z.infer<typeof OpenHoursSchema>,
 ): { text: string; link: string; warns: boolean } | null {
   if (!hasHours) {
@@ -45,16 +45,16 @@ function noteFor(
 /** The expert's own open hours, said beside a 1:1 offering's session length. */
 export function OpenHoursNote({
   type,
-  consultantId,
-}: Readonly<{ type: "consultation" | "subscription"; consultantId: string }>) {
+  expertId,
+}: Readonly<{ type: "consultation" | "mentorship"; expertId: string }>) {
   const hours = useWatch({
     name:
       type === "consultation" ? "durationInHours" : "sessionDurationInHours",
   });
   const sessionMinutes = Math.round(Number(hours) * 60);
-  const base = `/dashboard/consultant/${encodeURIComponent(consultantId)}`;
+  const base = `/dashboard/expert/${encodeURIComponent(expertId)}`;
   const { data } = useQuery({
-    queryKey: ["open-hours", consultantId, sessionMinutes],
+    queryKey: ["open-hours", expertId, sessionMinutes],
     queryFn: async () =>
       OpenHoursSchema.parse(
         await requireJsonResponse(

@@ -1,26 +1,29 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "viewer", role: "LEARNER" } },
-  })),
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "viewer", role: "LEARNER" } },
+    };
+  }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    moderationReport: { findMany: jest.fn(), count: jest.fn(async () => 1) },
-    moderationAction: { findMany: jest.fn(), count: jest.fn(async () => 1) },
+    moderationReport: { findMany: vi.fn(), count: vi.fn(async () => 1) },
+    moderationAction: { findMany: vi.fn(), count: vi.fn(async () => 1) },
   },
 }));
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { GET } from "../../app/api/user/reports/route";
-const reports = prisma.moderationReport.findMany as jest.Mock;
-const actions = prisma.moderationAction.findMany as jest.Mock;
+const reports = prisma.moderationReport.findMany as Mock;
+const actions = prisma.moderationAction.findMany as Mock;
 const get = (query = "") =>
   GET(new NextRequest(`https://test/api/user/reports${query}`));
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   reports.mockResolvedValue([
     {
       id: "report-1",

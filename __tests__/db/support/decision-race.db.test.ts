@@ -1,4 +1,5 @@
 /** DECIDE races and clientActionId replays through performCaseAction on real Postgres. */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { isUniqueViolation } from "../../../lib/db/pg-errors";

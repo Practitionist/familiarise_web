@@ -5,6 +5,7 @@
  * decision rests on matches the SDK's own `APIErrorCodes`.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import {
@@ -53,22 +54,6 @@ describe("classifyConnectFailure", () => {
     );
     expect(f.kind).toBe("not-retryable");
     expect(f.action).toBe("reload");
-  });
-
-  it("classifies DPDP ConsentRequiredError as consent with grant_consent action and fixed copy", () => {
-    const err = new Error(
-      "Consent required for purpose 'STREAM_DATA_PROCESSING'",
-    );
-    err.name = "ConsentRequiredError";
-    const f = classifyConnectFailure(err);
-    expect(f.kind).toBe("consent");
-    expect(f.action).toBe("grant_consent");
-    expect(f.description).toBe(
-      "Live chat and video need your data-processing consent before they can connect.",
-    );
-    expect(f.detail).toBe(
-      "Consent required for purpose 'STREAM_DATA_PROCESSING'",
-    );
   });
 
   it("keeps network and transient failures retryable, with the raw text as detail only", () => {

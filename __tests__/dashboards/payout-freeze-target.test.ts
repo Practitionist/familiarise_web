@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   PERSONAL_FREEZE_URL,
   orgFreezeUrl,
@@ -17,7 +18,7 @@ describe("parseFreezeTarget", () => {
     expect(orgFreezeUrl("org_01J-abc")).toBe(
       "/api/organizations/org_01J-abc/payout-account/freeze",
     );
-    expect(PERSONAL_FREEZE_URL).toBe("/api/consultant/payout-accounts/freeze");
+    expect(PERSONAL_FREEZE_URL).toBe("/api/expert/payout-accounts/freeze");
   });
 
   it.each(["", "abc/../x", "a b", "%2e", "."])(

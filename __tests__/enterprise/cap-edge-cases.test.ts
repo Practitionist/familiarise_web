@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,6 +20,7 @@
  *     mistakenly pass a refund amount here.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import {
   recordBookingUtilization,
   ProgramAssignmentLimitError,
@@ -27,17 +28,17 @@ import {
 
 type MockTx = {
   programAssignment: {
-    findUniqueOrThrow: jest.Mock;
-    update: jest.Mock;
-    updateMany: jest.Mock;
+    findUniqueOrThrow: Mock;
+    update: Mock;
+    updateMany: Mock;
   };
   bookingUtilization: {
-    upsert: jest.Mock;
-    findUnique: jest.Mock;
+    upsert: Mock;
+    findUnique: Mock;
   };
   usageLedgerEntry: {
-    create: jest.Mock;
-    aggregate: jest.Mock;
+    create: Mock;
+    aggregate: Mock;
   };
 };
 
@@ -49,7 +50,7 @@ function makeTx(opts: {
 }): MockTx {
   return {
     programAssignment: {
-      findUniqueOrThrow: jest.fn().mockResolvedValue({
+      findUniqueOrThrow: vi.fn().mockResolvedValue({
         programId: "prog-1",
         orgMembershipId: "mem-1",
         program: {
@@ -60,19 +61,19 @@ function makeTx(opts: {
         },
       }),
       // CHARGE_* / unlimited path: resolves to the post-increment row.
-      update: jest.fn().mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
+      update: vi.fn().mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
       // BLOCK path: count===0 ⇒ cap exceeded → throws.
-      updateMany: jest
+      updateMany: vi
         .fn()
         .mockResolvedValue({ count: opts.blockUpdateRows ?? 1 }),
     },
     bookingUtilization: {
-      upsert: jest.fn().mockResolvedValue({}),
-      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     usageLedgerEntry: {
-      create: jest.fn().mockResolvedValue({}),
-      aggregate: jest
+      create: vi.fn().mockResolvedValue({}),
+      aggregate: vi
         .fn()
         .mockResolvedValue({ _sum: { engagementsConsumed: 0 } }),
     },
@@ -168,7 +169,7 @@ describe("cap edge cases — degenerate inputs", () => {
 
   it("appointmentIds=[] with engagementsConsumed=0: no-op (caller decided nothing changed)", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       appointmentIds: ["x"],
     });
     const result = await recordBookingUtilization(tx as never, {

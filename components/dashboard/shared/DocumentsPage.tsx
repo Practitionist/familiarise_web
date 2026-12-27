@@ -4,11 +4,11 @@
  * Platform-wide document review log — shared by the admin and staff trees.
  *
  * The back-office had no document surface at all, so a ticket like "why was
- * my document rejected?" couldn't be answered without asking the consultant.
+ * my document rejected?" couldn't be answered without asking the expert.
  * This shows the document, its review status, the reviewer's notes, and the
  * appointment (and org, when there is one) it belongs to.
  *
- * Read-only by design. Whether a document passes is the consultant's call
+ * Read-only by design. Whether a document passes is the expert's call
  * about their own session; the back-office needs to *see* that decision to
  * explain it, not to overturn it.
  */

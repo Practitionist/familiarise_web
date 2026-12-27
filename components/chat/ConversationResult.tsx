@@ -6,10 +6,10 @@ import { UserIcon } from "lucide-react";
 import type { AppointmentSearchResult } from "@/schemas/stream-search";
 
 /**
- * One row per conversation: a consultation and a subscription with the same
+ * One row per conversation: a consultation and a mentorship with the same
  * person collapse into a single entry, because they are a single channel.
  * A pair has one DM thread per funding context, so the badges
- * "Consultation & Subscription" describe two reasons to be in one thread, not
+ * "Consultation & Mentorship" describe two reasons to be in one thread, not
  * two threads.
  */
 export type GroupedConversation = {
@@ -18,7 +18,7 @@ export type GroupedConversation = {
   counterpartyUserId?: string;
   organizationId?: string | null;
   hasConsultation: boolean;
-  hasSubscription: boolean;
+  hasMentorship: boolean;
   channelId: string;
   /**
    * The plan titles behind this row, deduplicated.
@@ -47,7 +47,7 @@ export function mergeConversationRow(
   const existing = byChannel.get(result.channelId);
   if (existing) {
     existing.hasConsultation ||= result.type === "consultation";
-    existing.hasSubscription ||= result.type === "subscription";
+    existing.hasMentorship ||= result.type === "mentorship";
     if (!existing.planTitles.includes(result.name)) {
       existing.planTitles.push(result.name);
     }
@@ -67,7 +67,7 @@ export function mergeConversationRow(
     counterpartyUserId: result.counterpartyUserId,
     organizationId: result.organizationId,
     hasConsultation: result.type === "consultation",
-    hasSubscription: result.type === "subscription",
+    hasMentorship: result.type === "mentorship",
     channelId: result.channelId,
     planTitles: [result.name],
     startsAt: result.startsAt,
@@ -81,16 +81,16 @@ export function groupConversations(
 ): GroupedConversation[] {
   const byChannel = new Map<string, GroupedConversation>();
   for (const result of results) {
-    if (result.type === "consultation" || result.type === "subscription") {
+    if (result.type === "consultation" || result.type === "mentorship") {
       mergeConversationRow(byChannel, result);
     }
   }
   return Array.from(byChannel.values());
 }
 
-function kindLabel({ hasConsultation, hasSubscription }: GroupedConversation) {
-  if (hasConsultation && hasSubscription) return "Consultation & Subscription";
-  return hasConsultation ? "Consultation" : "Subscription";
+function kindLabel({ hasConsultation, hasMentorship }: GroupedConversation) {
+  if (hasConsultation && hasMentorship) return "Consultation & Mentorship";
+  return hasConsultation ? "Consultation" : "Mentorship";
 }
 
 /** A person you can open a conversation with: who, why they matched, and when you next meet. */

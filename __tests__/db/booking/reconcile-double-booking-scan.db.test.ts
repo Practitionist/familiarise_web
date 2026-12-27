@@ -4,13 +4,14 @@
  * pay-link has lapsed no longer hold their time, so a booking made over either
  * is not a finding; a live unpaid hold over a confirmed session still is.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -22,7 +23,7 @@ async function findingsFor(host: SeededHost) {
   const result = await reconcileOccurrenceAvailability();
   expect(result.errors).toEqual([]);
   return result.doubleBookings.filter(
-    (finding) => finding.consultantId === host.userId,
+    (finding) => finding.expertId === host.userId,
   );
 }
 
@@ -78,7 +79,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       { status: "APPROVED", isTentative: false },
     );
@@ -94,7 +95,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -107,9 +108,9 @@ describe("reconcile double-booking scan × freed host time", () => {
       },
     );
     await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       { status: "APPROVED", isTentative: false },
     );
@@ -121,9 +122,9 @@ describe("reconcile double-booking scan × freed host time", () => {
     const host = await seedHost();
     const startsAt = futureAt(14, 10);
     const confirmed = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       { status: "APPROVED", isTentative: false },
     );
@@ -131,7 +132,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     const held = await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       {
         status: "APPROVED_PENDING_PAYMENT",

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,13 +12,14 @@
  * never a throw out of `subscribe()` after the row was written.
  */
 
-const mockUpsert = jest.fn();
-const mockFindUnique = jest.fn();
-const mockClaim = jest.fn().mockResolvedValue({ count: 1 });
-const mockQueuedConfirmations = jest.fn().mockResolvedValue(0);
-const mockSendConfirm = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockUpsert = vi.hoisted(() => vi.fn());
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockClaim = vi.hoisted(() => vi.fn().mockResolvedValue({ count: 1 }));
+const mockQueuedConfirmations = vi.hoisted(() => vi.fn().mockResolvedValue(0));
+const mockSendConfirm = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     newsletterMailingListMember: {
@@ -32,27 +33,27 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   sendNewsletterConfirmEmail: (...args: unknown[]) => mockSendConfirm(...args),
 }));
 
-const mockCaptureMessage = jest.fn();
-const mockCaptureException = jest.fn();
+const mockCaptureMessage = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
 
-jest.mock("../../lib/auth/link-signing", () => ({
+vi.mock("../../lib/auth/link-signing", () => ({
   canSignLinks: () => true,
   deriveAuthKey: () => Buffer.from("test-key"),
 }));
-jest.mock("../../lib/newsletter/tokens", () => ({
-  verifyConfirmToken: jest.fn(),
-  verifyUnsubscribeToken: jest.fn(),
+vi.mock("../../lib/newsletter/tokens", () => ({
+  verifyConfirmToken: vi.fn(),
+  verifyUnsubscribeToken: vi.fn(),
 }));
 
 import { SIGNUP_COOLDOWN_MS, subscribe } from "../../lib/newsletter/service";
@@ -61,7 +62,7 @@ const input = { email: "Reader@Example.com ", source: "FOOTER" as never };
 
 describe("subscribe — confirmation send failure", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockFindUnique.mockResolvedValue(null);
     mockUpsert.mockResolvedValue({});
   });
@@ -128,7 +129,7 @@ describe("subscribe — confirmation send failure", () => {
 
 describe("subscribe — linking the signed-in account", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockFindUnique.mockResolvedValue(null);
     mockUpsert.mockResolvedValue({});
     mockSendConfirm.mockResolvedValue({ success: true, data: {} });
@@ -174,7 +175,7 @@ describe("subscribe — linking the signed-in account", () => {
 
 describe("subscribe — the signup cooldown", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockFindUnique.mockResolvedValue({ status: "PENDING" });
     mockUpsert.mockResolvedValue({});
     mockSendConfirm.mockResolvedValue({ success: true, data: {} });

@@ -1,29 +1,30 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextResponse, type NextRequest } from "next/server";
 import type { AdminRunRequest } from "@prisma/client";
 
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   adminRunRequest: {
-    findFirst: jest.fn(),
-    findMany: jest.fn(),
-    updateMany: jest.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn(),
+    updateMany: vi.fn(),
   },
-  opsActionLog: { updateMany: jest.fn() },
-  systemJobExecution: { findFirst: jest.fn() },
+  opsActionLog: { updateMany: vi.fn() },
+  systemJobExecution: { findFirst: vi.fn() },
   $transaction: (fn: (tx: unknown) => unknown) => fn(mockDb),
-};
-const mockInvoke = jest.fn();
+}));
+const mockInvoke = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("@/lib/cron/cleanup-registry", () => ({
+vi.mock("@/lib/cron/cleanup-registry", () => ({
   getCleanupJobHandlers: () => ({ invoke: mockInvoke }),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
@@ -65,7 +66,7 @@ function outcome(runOutcome: string, status = 200) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb.adminRunRequest.updateMany.mockResolvedValue({ count: 1 });
   mockDb.systemJobExecution.findFirst.mockResolvedValue(null);
 });

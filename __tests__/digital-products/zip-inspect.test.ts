@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { expect, it } from "vitest";
 import { crc32, deflateRawSync } from "node:zlib";
 import { inspectZip } from "@/lib/digital-products/zip-inspect";
 import { checkFileSignature } from "@/lib/digital-products/file-signature";

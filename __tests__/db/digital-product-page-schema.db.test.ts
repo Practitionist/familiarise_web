@@ -3,10 +3,11 @@
  * the sidecar CHECKs, the one-review keys, and what a deleted section or a
  * deleted free claim leaves behind.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
-import { seedConsultee, seedHost } from "./booking/harness";
+import { seedLearner, seedHost } from "./booking/harness";
 
 async function seedProduct() {
   const host = await seedHost();
@@ -39,7 +40,7 @@ function seedClaim(productId: string, buyerId: string) {
 
 async function seedReviewable() {
   const product = await seedProduct();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const purchase = await seedClaim(product.id, buyer.userId);
   return {
     productId: product.id,
@@ -143,7 +144,7 @@ describe("digital product reviews", () => {
   it("takes only the reviewer's own purchase of the reviewed product", async () => {
     const mine = await seedReviewable();
     // Each mismatch names a fresh, unreviewed purchase, so only the purchase rule can refuse it.
-    const otherBuyer = await seedConsultee();
+    const otherBuyer = await seedLearner();
     const sameProductOtherBuyer = await seedClaim(
       mine.productId,
       otherBuyer.userId,

@@ -4,6 +4,7 @@
  * granted. Inside the 24-hour lead by then, or past the proposal's deadline, it
  * is refused and the trial keeps its time; a wait that crosses neither moves it.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "pg";
 import prisma from "../../../lib/prisma";
 import { trialProposalAtoms } from "../../../lib/trials/proposal-atoms";
@@ -14,48 +15,47 @@ import {
   seedScheduledFreeTrial,
 } from "./harness-host";
 
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+const sessionUser = vi.hoisted(() => ({
+  current: null as null | Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as respond } from "../../../app/api/appointments/[appointmentId]/reschedule/respond/route";
 
 /** Only the application's clock is moved; timers and the database's clock stay real. */
-const ONLY_DATE: Parameters<typeof jest.useFakeTimers>[0] = {
-  doNotFake: [
-    "hrtime",
-    "nextTick",
-    "performance",
-    "queueMicrotask",
-    "requestAnimationFrame",
-    "cancelAnimationFrame",
-    "requestIdleCallback",
-    "cancelIdleCallback",
-    "setImmediate",
-    "clearImmediate",
-    "setInterval",
-    "clearInterval",
-    "setTimeout",
-    "clearTimeout",
-  ],
+const ONLY_DATE: Parameters<typeof vi.useFakeTimers>[0] = {
+  toFake: ["Date"],
 };
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 /**
@@ -67,7 +67,7 @@ async function trialWithOpenProposal(newStart: Date) {
     await seedScheduledFreeTrial("Trial move plan");
   sessionUser.current = {
     id: host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     learnerProfileId: null,
     expertProfileId: host.expertProfileId,
     name: "Expert",
@@ -108,7 +108,7 @@ async function acceptBehindHeldProposal(
   proposalId: string,
   clocks: { early: Date; granted: Date },
 ) {
-  jest.useFakeTimers({ ...ONLY_DATE, now: clocks.early });
+  vi.useFakeTimers({ ...ONLY_DATE, now: clocks.early });
   const holder = new Client({ connectionString: process.env.DATABASE_URL });
   await holder.connect();
   try {
@@ -131,7 +131,7 @@ async function acceptBehindHeldProposal(
       if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(waiting).toBe(true);
-    jest.setSystemTime(clocks.granted);
+    vi.setSystemTime(clocks.granted);
     await holder.query("COMMIT");
     const res = await sent;
     return {
@@ -139,7 +139,7 @@ async function acceptBehindHeldProposal(
       code: ((await res.json()) as { code?: string }).code ?? null,
     };
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
     await holder.end();
   }
 }

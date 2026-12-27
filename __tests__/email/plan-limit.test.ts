@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
 import { planLimitShape } from "@/lib/email/plan-limit-shape";
-import { planLimitRequest } from "@/components/dashboard/backoffice/system-health/EmailPlanLimitForm";
+import { planLimitRequest } from "@/components/dashboard/backoffice/system-health/EmailPanel";
 
 // The route's body schema, as `withOpsAction` builds it, strict.
 const routeBody = z

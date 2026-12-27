@@ -1,6 +1,7 @@
 /**
  * An empty curriculum blocks saving a class, so the editor says why.
  */
+import { expect, it } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { zodResolver } from "@hookform/resolvers/zod";

@@ -3,6 +3,7 @@
  * server does not confirm keeps the file, Retry after a reload verifies an
  * assembled file without asking for it, and a finished row is handed back to the list.
  */
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { ProductUploadItem } from "@/components/offerings/editor/ProductUploadItem";
@@ -36,7 +37,7 @@ function mockRoutes(
   answer: (method: string, url: string) => ReturnType<typeof json> | null,
 ) {
   sent.length = 0;
-  global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+  global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     sent.push(`${method} ${url}`);
     return answer(method, url) ?? json(sessionJson(status));
@@ -44,8 +45,8 @@ function mockRoutes(
 }
 
 const renderItem = () => {
-  const onDismiss = jest.fn();
-  const onFinished = jest.fn();
+  const onDismiss = vi.fn();
+  const onFinished = vi.fn();
   render(
     <ProductUploadItem
       productId="dp_1"

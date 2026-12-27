@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  * relaxation of it — that is what the first test pins.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   STATUTORY_ACK_HOURS,
   STATUTORY_RESOLUTION_DAYS,
@@ -236,7 +237,7 @@ describe("ticket reference", () => {
     // number on the very first day of a year.
     const tx = {
       supportCaseCounter: {
-        upsert: jest.fn().mockResolvedValue({ nextSeq: 2 }),
+        upsert: vi.fn().mockResolvedValue({ nextSeq: 2 }),
       },
     };
     return allocateTicketReference(tx as never, T0).then((ref) => {
@@ -253,7 +254,9 @@ describe("ticket reference", () => {
     let next = 1;
     const tx = {
       supportCaseCounter: {
-        upsert: jest.fn().mockImplementation(async () => ({ nextSeq: ++next })),
+        upsert: vi.fn().mockImplementation(async function () {
+          return { nextSeq: ++next };
+        }),
       },
     };
     const refs = await Promise.all(

@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A class series move, a make-up and a webinar move each refuse a time outside
  * a co-host's published hours, read in the transaction; nothing is written.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   at,
   buildWorld,
@@ -50,10 +51,10 @@ const refusedAt = (when: string) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   freezeDateAt("2026-12-21T08:00:00.000Z");
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe.each(cases)("$name, co-host on $hours hours", ({ move, hours }) => {
   it("takes a session that ends exactly when the co-host's window does", async () => {

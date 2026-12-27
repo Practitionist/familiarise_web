@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * returns it for the rates in force.
  */
 
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
 
-const mockActive = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockActive = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     platformFeeSchedule: {

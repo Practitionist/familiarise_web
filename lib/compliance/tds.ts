@@ -24,20 +24,20 @@
  * ───────────────────────────────────────────────────────────────────────────
  * #778 §E — CONSOLIDATION TARGET (v1; CA-gated)
  *
- * This is the single TDS engine of record. The parallel consultant pipeline
+ * This is the single TDS engine of record. The parallel expert pipeline
  * `lib/payments/tax/tds-service.ts` (194J/₹50K) is slated for deprecation —
- * see its header for the step-by-step plan. When consultant payouts route here:
- *   - `ConsultantTaxInfo.taxEntityType` (#778 §D; canonical since the
+ * see its header for the step-by-step plan. When expert payouts route here:
+ *   - `ExpertTaxInfo.taxEntityType` (#778 §D; canonical since the
  *     BLOCKER-0 dedup, #1230) selects the threshold/section for the
  *     residual 194J/194C cases (entity-type-aware withholding). Null until
- *     declared via /api/consultant/tax-info — reads as INELIGIBLE for the
+ *     declared via /api/expert/tax-info — reads as INELIGIBLE for the
  *     194-O ₹5L exemption (fail-closed).
  *   - Rate inputs move Float→integer bps (#781 §C) so storage is exact.
  *   - Emit a `TdsAdjustment` (#778 §D) on refund-driven reversals instead of a
  *     bare negative `TDSRecord`.
  *   - Confirm every withholding posts to the TDS_PAYABLE ledger account.
  *
- * Blocked on written CA confirmation of 194-O precedence for consultant
+ * Blocked on written CA confirmation of 194-O precedence for expert
  * payouts. Until then both engines run; default conservative.
  * ───────────────────────────────────────────────────────────────────────────
  */
@@ -223,7 +223,7 @@ export async function resolveEffectiveTdsRate(
 }
 
 /** What `computeTdsForPayout` needs from a payee: whether a PAN is on file. */
-export type TdsConsultantInput = {
+export type TdsExpertInput = {
   /**
    * The PAN is encrypted at rest and validated at collection; true means a
    * valid PAN is on file, so the section rate applies instead of the no-PAN rate.
@@ -256,16 +256,16 @@ function computeTdsPaiseFromBps(
 }
 
 /**
- * Compute TDS for a payout to a consultant. Pure function — no side
+ * Compute TDS for a payout to an expert. Pure function — no side
  * effects, no DB reads. Caller passes whether a PAN is on file
  * (and optionally a DB-resolved `ResolvedTdsRate` from `resolveEffectiveTdsRate`).
  */
 export function computeTdsForPayout(params: {
   grossAmountPaise: number;
-  consultant: TdsConsultantInput;
+  expert: TdsExpertInput;
   resolvedRate?: Pick<ResolvedTdsRate, "rateBps" | "noPanRateBps"> | null;
 }): TdsComputation {
-  const { grossAmountPaise, consultant, resolvedRate } = params;
+  const { grossAmountPaise, expert, resolvedRate } = params;
   const reasons: string[] = [];
 
   // --- 1. Section: every platform payout is 194-O.
@@ -275,7 +275,7 @@ export function computeTdsForPayout(params: {
   reasons.push(`section=${tdsSection} (platform default)`);
 
   // --- 2. PAN fallback: without a PAN on file the no-PAN rate wins.
-  if (consultant.panOnFile !== true) {
+  if (expert.panOnFile !== true) {
     const fallbackBps = resolvedRate?.noPanRateBps ?? NO_PAN_BPS_194O;
     const fallbackRate = fallbackBps / 10_000;
     const amt = computeTdsPaiseFromBps(grossAmountPaise, fallbackBps);

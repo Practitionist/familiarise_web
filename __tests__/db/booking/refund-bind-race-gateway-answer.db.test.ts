@@ -13,6 +13,7 @@
  *    for the webhook or the reconcile pass.
  * Each answer is replayed by its webhook, then swept twice.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -27,9 +28,15 @@ const mockGateway: {
   answer: GatewayStatus;
   refundId: string;
   before: () => Promise<void>;
-} = { answer: "SUCCEEDED", refundId: "", before: async () => undefined };
-jest.mock("../../../lib/payments/index", () => ({
-  ...jest.requireActual("../../../lib/payments/index"),
+} = vi.hoisted(() => ({
+  answer: "SUCCEEDED",
+  refundId: "",
+  before: async () => undefined,
+}));
+vi.mock("../../../lib/payments/index", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/payments/index")>(
+    "../../../lib/payments/index",
+  )),
   createRefund: async (params: { amount?: number }) => {
     await mockGateway.before();
     return {
@@ -42,14 +49,16 @@ jest.mock("../../../lib/payments/index", () => ({
 }));
 
 /** A crash between the retirement's commit and the late settle, once. */
-const mockCrash = { beforeSettle: false };
-jest.mock("../../../lib/payments/operations/refund-placeholder", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/operations/refund-placeholder",
-  );
+const mockCrash = vi.hoisted(() => ({ beforeSettle: false }));
+vi.mock("../../../lib/payments/operations/refund-placeholder", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/operations/refund-placeholder")
+  >("../../../lib/payments/operations/refund-placeholder");
   return {
     ...actual,
-    settleAdoptedLateSuccess: async (...args: unknown[]) => {
+    settleAdoptedLateSuccess: async (
+      ...args: Parameters<typeof actual.settleAdoptedLateSuccess>
+    ) => {
       if (mockCrash.beforeSettle) {
         mockCrash.beforeSettle = false;
         throw new Error("instance recycled");

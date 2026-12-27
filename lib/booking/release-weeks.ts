@@ -5,11 +5,11 @@
 
 import {
   planWeekNumber,
-  type SubscriptionEntitlementInput,
+  type MentorshipEntitlementInput,
 } from "@/lib/booking/entitlement";
 
 export type PlanWeekInput = Pick<
-  SubscriptionEntitlementInput,
+  MentorshipEntitlementInput,
   | "sessionsPerWeek"
   | "durationInMonths"
   | "schedulingPeriodStartsAt"

@@ -1,46 +1,53 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A typed refusal inside the approval transaction answers 409 without a Sentry capture; a fault still captures. */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 import { IllegalTransitionError } from "../../lib/enterprise/transitions";
 import { BookingRuleError } from "../../lib/booking/booking-rule-error";
 
-const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
-const thrown = { current: new Error("unset") as Error };
-const party = { expertProfile: { id: "cp-1", user: { id: "u-expert" } } };
-const requestRow = () => ({
+const ID = vi.hoisted(() => "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d");
+const thrown = vi.hoisted(() => ({ current: new Error("unset") as Error }));
+const party = vi.hoisted(() => ({
+  expertProfile: { id: "cp-1", user: { id: "u-expert" } },
+}));
+const requestRow = vi.hoisted(() => () => ({
   id: ID,
   requestedById: "cee-1",
   requestedBy: { id: "cee-1", userId: "u-learner", user: { id: "u-learner" } },
   consultationPlan: party,
-});
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: {
-      findUnique: jest.fn(async () => requestRow()),
-      findUniqueOrThrow: jest.fn(async () => requestRow()),
+      findUnique: vi.fn(async () => requestRow()),
+      findUniqueOrThrow: vi.fn(async () => requestRow()),
     },
-    $transaction: jest.fn(async () => {
+    $transaction: vi.fn(async () => {
       throw thrown.current;
     }),
   },
 }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest.requireActual("../fixtures/route-auth-mock").routeAuthMock(() => ({
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/route-auth-mock")>(
+      "../fixtures/route-auth-mock",
+    )
+  ).routeAuthMock(() => ({
     id: "u-expert",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   })),
 );
-const captureException = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => captureException(...a),
 }));
 

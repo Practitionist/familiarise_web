@@ -11,11 +11,24 @@ import { refundMetadataSchema } from "@/schemas/refund-metadata";
  */
 export const OWED_ALREADY_HELD_PREFIX = "owed-already-held:";
 
-/** A hand refund's metadata as recorded: the owed refund it settled first, and the held top-ups it paid. */
+/** A hand refund's metadata as recorded: the owed refund it settled first, the held top-ups it paid, and its part of a class session. */
 export const handRefundPaidSchema = refundMetadataSchema.pick({
   settledOwed: true,
   paysTopUps: true,
+  paysSession: true,
 });
+
+/** How much of a hand refund its record accounts for, whatever it paid. */
+export function handRecordedPaise(metadata: unknown): number {
+  const hand = handRefundPaidSchema.safeParse(metadata);
+  if (!hand.success) return 0;
+  const { settledOwed, paysTopUps = [], paysSession } = hand.data;
+  return (
+    (settledOwed?.settledPaise ?? 0) +
+    paysTopUps.reduce((sum, t) => sum + t.paise, 0) +
+    (paysSession?.paise ?? 0)
+  );
+}
 
 /** The door key a top-up was held for: the key of the refund that lost the owed marker. */
 export const topUpDoorKey = (ref: string, paymentId: string): string | null => {

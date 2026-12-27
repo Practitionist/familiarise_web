@@ -4,8 +4,9 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { closeCreditReturnWithoutCredit } from "@/lib/payments/operations/credit-plan-return";
 
 /**
- * "No credit owed" for a credit plan's queued partial return: nothing goes
- * back to the buyer, and the plan's held-back earnings start their hold.
+ * "No credit owed" for a plan's or an event seat's queued partial credit
+ * return: nothing goes back to the buyer, and the earnings it held back start
+ * their usual hold.
  */
 export const POST = withOpsAction(
   "refunds.manage",

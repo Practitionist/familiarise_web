@@ -1,19 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const claims = new Set<string>();
-const mockStagePrepared = jest.fn();
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const claims = vi.hoisted(() => new Set<string>());
+const mockStagePrepared = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const idempotencyRecord = {
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({ where }: { where: { scope: string; key: { in: string[] } } }) =>
         where.key.in
           .filter((key) => claims.has(`${where.scope}|${key}`))
           .map((key) => ({ userId: key.split(":").pop() })),
     ),
-    createManyAndReturn: jest.fn(
+    createManyAndReturn: vi.fn(
       async ({
         data,
       }: {
@@ -34,7 +35,7 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 
-jest.mock("../../lib/email/preferences", () => ({
+vi.mock("../../lib/email/preferences", () => ({
   loadEmailRecipients: async (userIds: string[]) =>
     userIds.map((userId) => ({
       userId,
@@ -46,8 +47,8 @@ jest.mock("../../lib/email/preferences", () => ({
     })),
 }));
 
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
   prepareRecipientEmails: async (args: {
     recipients: { email: string }[];
     emailType: string;
@@ -60,7 +61,7 @@ jest.mock("../../lib/email/send-to-recipients", () => ({
     failed: 0,
   }),
   stagePreparedEmails: (...args: unknown[]) => mockStagePrepared(...args),
-  sendToRecipients: jest.fn(),
+  sendToRecipients: vi.fn(),
 }));
 
 import { stageDocumentAndRecordingEmailOnce } from "../../lib/email/senders/booking";
@@ -71,12 +72,12 @@ const readyClaim = (recordingId: string) => ({
   ttlMs: 60_000,
 });
 
-const args = (userIds: string[]) => ({
+const args = vi.hoisted(() => (userIds: string[]) => ({
   entityId: "rec-1",
   userIds,
   kind: "RECORDING_READY" as const,
   dashboardUrl: "/dashboard/recordings",
-});
+}));
 
 describe("stageDocumentAndRecordingEmailOnce", () => {
   beforeEach(() => {
@@ -111,8 +112,8 @@ describe("stageDocumentAndRecordingEmailOnce", () => {
   });
 
   it("stages nothing for a recipient whose claim a concurrent run won", async () => {
-    const prisma = jest.requireMock("../../lib/prisma").default;
-    prisma.idempotencyRecord.findMany.mockResolvedValueOnce([]);
+    const prisma = (await import("../../lib/prisma")).default;
+    (prisma.idempotencyRecord.findMany as Mock).mockResolvedValueOnce([]);
     claims.add("stream.recording-ready|recording-ready:rec-1:u1");
 
     const staged = await stageDocumentAndRecordingEmailOnce(

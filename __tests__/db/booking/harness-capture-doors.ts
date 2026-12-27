@@ -3,40 +3,67 @@
  * edges those doors reach (the route's after(), the gateway, Novu, channels, auth, the rate limiter, consent and
  * the cron lock), then gives each door a driver, a controlled clock and what the buyer was charged.
  */
-jest.mock("next/server", () =>
-  jest.requireActual("./harness-webhook").afterCollectorMock(),
+import { vi, type Mock } from "vitest";
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () =>
-  jest.requireActual("./harness-webhook").razorpayClientMock(),
+vi.mock("../../../lib/payments/core/razorpay", async () =>
+  (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).razorpayClientMock(),
 );
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/auth-helpers", () => {
-  const edges = jest.requireActual("./harness-edges");
+vi.mock("../../../lib/auth-helpers", async () => {
+  const edges =
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges");
   return {
-    ...edges.authHelpersMock(),
-    requireBackofficeSurface: edges.opsAdminAuthMock().requireBackofficeSurface,
+    ...(await edges.authHelpersMock()),
+    requireBackofficeSurface: (
+      (await edges.opsAdminAuthMock()) as { requireBackofficeSurface: unknown }
+    ).requireBackofficeSurface,
   };
 });
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import * as bookingRefund from "../../../lib/payments/operations/booking-refund";
 import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
 import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
 import { POST as recover } from "../../../app/api/payments/[paymentId]/recover/route";
@@ -113,7 +140,7 @@ export function tenOClock() {
   const at = (minutesFromTen: number) => new Date(ten + minutesFromTen * MIN);
   return {
     at,
-    clockAt: (minutesFromTen: number) => jest.setSystemTime(at(minutesFromTen)),
+    clockAt: (minutesFromTen: number) => vi.setSystemTime(at(minutesFromTen)),
     placeNowAt: (minutesFromTen: number) => {
       ten = Math.floor(Date.now() / MIN) * MIN - minutesFromTen * MIN;
     },
@@ -135,9 +162,7 @@ export function atTheDoors<T extends SeatHold>(
 /** Gateway refunds the confirmation pipeline asked for on this order. */
 const refundCalls = (seat: SeatHold) =>
   (
-    jest.requireMock("../../../lib/payments/operations/booking-refund") as {
-      refundBookingPayment: jest.Mock;
-    }
+    bookingRefund as unknown as { refundBookingPayment: Mock }
   ).refundBookingPayment.mock.calls.filter(
     ([args]) => args?.paymentId === seat.order.id,
   ).length;

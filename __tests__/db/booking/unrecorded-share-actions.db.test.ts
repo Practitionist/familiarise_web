@@ -5,6 +5,7 @@
  * sends the ₹4,000 still owed under the row's own key, once however often it is
  * clicked; "Nothing owed" sends nothing. Either closes the row.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -28,7 +29,7 @@ import {
   UNIT,
 } from "./harness-guard-races";
 
-realWriterEachTest();
+await realWriterEachTest();
 
 /** A refund an operator sent with no record of what it paid for. */
 const plainRefund = (paymentId: string, paise: number) =>
@@ -223,7 +224,7 @@ describe("a released seat's refund left to a person", () => {
         where: { id: paymentId },
         data: { paymentIntent: intentOf(paymentIntent) },
       });
-      const { refundBookingPayment } = jest.requireActual<
+      const { refundBookingPayment } = await vi.importActual<
         typeof import("../../../lib/payments/operations/booking-refund")
       >("../../../lib/payments/operations/booking-refund");
       refundDoor.refundBookingPayment.mockImplementationOnce(

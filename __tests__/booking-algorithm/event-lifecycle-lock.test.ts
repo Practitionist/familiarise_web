@@ -3,14 +3,17 @@
  * make-up): renewable per Serializable attempt, and refused with copy meant
  * for the host rather than for a buyer.
  */
-jest.mock("../../lib/redis", () => {
-  const { MockRedis } = jest.requireActual("../../lib/redis-mock");
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/redis", async () => {
+  const { MockRedis } = await vi.importActual<
+    typeof import("../../lib/redis-mock")
+  >("../../lib/redis-mock");
   const client = new MockRedis();
   return {
     __esModule: true,
     default: client,
-    withCircuitBreaker: jest.fn(async (fn: () => unknown) => fn()),
-    checkRedisHealth: jest.fn(async () => true),
+    withCircuitBreaker: vi.fn(async (fn: () => unknown) => fn()),
+    checkRedisHealth: vi.fn(async () => true),
     __test: { client },
   };
 });
@@ -25,7 +28,9 @@ import {
 import type { MockRedis } from "../../lib/redis-mock";
 
 const { client } = (
-  jest.requireMock("../../lib/redis") as { __test: { client: MockRedis } }
+  (await import("../../lib/redis")) as unknown as {
+    __test: { client: MockRedis };
+  }
 ).__test;
 const KEY = "event-checkout:WEBINAR:web-1";
 

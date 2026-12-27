@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * CGST s.34(2): a credit note reduces output tax only until 30 November after
  * the supply's financial year. Past that, the note is commercial — base only,
  * every tax head zero.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/payments/billing/credit-note-numbering", () => ({
-  generateConsumerCreditNoteNumber: jest.fn().mockResolvedValue({
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/payments/billing/credit-note-numbering", () => ({
+  generateConsumerCreditNoteNumber: vi.fn().mockResolvedValue({
     creditNoteNumber: "FAM-CN-2026-0001",
     fiscalYear: 2026,
   }),
@@ -29,15 +30,15 @@ it("ends the window on 30 November IST after the supply's financial year", () =>
 });
 
 it("mints a zero-tax commercial credit note for a supply past the cutoff", async () => {
-  const create = jest.fn().mockResolvedValue({ id: "ccn_1" });
+  const create = vi.fn().mockResolvedValue({ id: "ccn_1" });
   const tx = txDouble({
     consumerCreditNote: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      aggregate: jest.fn().mockResolvedValue({ _sum: { totalPaise: null } }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { totalPaise: null } }),
       create,
     },
     consumerInvoice: {
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         id: "ci_1",
         suppliedAt: new Date("2024-05-01T00:00:00Z"),
         taxableValuePaise: 100_000,
@@ -47,7 +48,7 @@ it("mints a zero-tax commercial credit note for a supply past the cutoff", async
         totalPaise: 118_000,
       }),
     },
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   });
 
   await mintConsumerCreditNote(tx, {

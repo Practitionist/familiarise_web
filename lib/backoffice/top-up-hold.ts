@@ -2,16 +2,12 @@
  * Releases one held top-up's OPERATOR hold, and only that hold: another
  * top-up's hold on the same earnings stays. Refused until the top-up is paid,
  * while another top-up on the payment is still unpaid, and while a refund or a
- * dispute on the payment is still open. A top-up a released seat's share
- * already counts is settled inside that share, in the share's transaction; a
+ * dispute on the payment is still open. What a released seat's figure already
+ * includes of a top-up is settled inside it, in the seat's transaction; a
  * top-up recorded before a lost dispute's figure comes off by that figure.
  */
 
-import {
-  EarningsHoldReason,
-  EarningStatus,
-  RefundStatus,
-} from "@prisma/client";
+import { RefundStatus } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import {
@@ -20,8 +16,11 @@ import {
 } from "@/lib/enterprise/system-events";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
-import { releaseEarningsHolds } from "@/lib/payments/payouts/earnings-holds";
-import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
+import { releasePaymentHolds } from "@/lib/payments/payouts/payment-hold";
+import {
+  OWED_ALREADY_HELD_PREFIX,
+  topUpDoorKey,
+} from "@/lib/payments/operations/top-up-record";
 import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import { OpsRefusal } from "./ops-refusal-error";
 import {
@@ -30,19 +29,29 @@ import {
 } from "@/lib/payments/operations/top-up-attribution";
 import { topUpStatuses } from "./needs-human";
 
+/** A released seat whose share or person's row counts some of its payment's held top-ups. */
+export type SettlingSeat = {
+  paymentId: string;
+  cause: string;
+  /** What the seat's figure includes of each held top-up, in the order given. */
+  includes: (held: readonly HeldTopUp[]) => number[];
+};
+
+/** A held top-up as a seat's figure reads it: the key of the refund it was held for, and what it still owes. */
+export type HeldTopUp = { doorKey: string; unpaidPaise: number };
+
 /**
- * In the transaction that records released seats' shares: every held top-up
- * on a seat's payment whose door key `counts` (a unit the share already
- * includes) is settled inside the share, once, so it offers no refund of its
- * own; its hold is then released wherever its release door would release it.
- * The decision reads the obligation itself, never the balance, which reads as
- * nothing while a lost dispute's figure is awaited. A fixed number of reads,
- * whatever the number of seats.
+ * In the transaction that sizes released seats: the part of every held top-up
+ * on a seat's payment that the seat's own figure `includes` is settled inside
+ * it, once, so it offers no refund of its own; the rest stays owed under the
+ * top-up, with its hold. A hold is released only wherever its release door
+ * would release it. The decision reads the obligation itself, never the
+ * balance, which reads as nothing while a lost dispute's figure is awaited. A
+ * fixed number of reads, whatever the number of seats.
  */
 export async function settleTopUpsIntoSeatSharesTx(
   tx: Tx,
-  seats: readonly { paymentId: string; cause: string }[],
-  counts: (doorKey: string, paymentId: string) => boolean,
+  seats: readonly SettlingSeat[],
 ): Promise<void> {
   if (seats.length === 0) return;
   const statuses = [
@@ -55,25 +64,27 @@ export async function settleTopUpsIntoSeatSharesTx(
   ];
   const events: Parameters<typeof recordSystemEventsTx>[1][number][] = [];
   const settled: string[] = [];
-  for (const { paymentId, cause } of seats) {
-    const prefix = `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`;
-    for (const s of statuses) {
-      if (!s.ref.startsWith(prefix)) continue;
-      const doorKey = s.ref.slice(prefix.length);
-      if (s.unpaid <= 0 || !counts(doorKey, paymentId)) continue;
+  for (const { paymentId, cause, includes } of seats) {
+    const held = statuses.flatMap((s) => {
+      const doorKey = topUpDoorKey(s.ref, paymentId);
+      return doorKey !== null && s.unpaid > 0
+        ? [{ ref: s.ref, doorKey, unpaidPaise: s.unpaid }]
+        : [];
+    });
+    if (held.length === 0) continue;
+    const included = includes(held);
+    for (const [i, { ref, doorKey, unpaidPaise }] of held.entries()) {
+      const settledPaise = included[i];
+      if (settledPaise <= 0) continue;
+      const leftPaise = unpaidPaise - settledPaise;
       events.push({
         category: "PAYMENT",
         severity: "INFO",
-        message: `The ${rupees(s.unpaid)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${cause}), so it is not refunded again`,
-        context: {
-          paymentId,
-          ref: s.ref,
-          settledPaise: s.unpaid,
-          cause,
-        },
-        correlationId: `${TOP_UP_SETTLED_PREFIX}${s.ref}`,
+        message: `${rupees(settledPaise)} of the ${rupees(unpaidPaise)} held for ${doorKey} on payment ${paymentId} is inside the seat's refund (${cause}), so it is not refunded again; ${rupees(leftPaise)} is left to refund on its own`,
+        context: { paymentId, ref, settledPaise, leftPaise, cause },
+        correlationId: `${TOP_UP_SETTLED_PREFIX}${ref}`,
       });
-      settled.push(s.ref);
+      settled.push(ref);
     }
   }
   if (events.length === 0) return;
@@ -118,34 +129,7 @@ async function releaseSettledTopUpHoldsTx(
   const claimed = new Set([...pending, ...disputed].map((r) => r.paymentId));
   const free = ready.filter((ref) => !claimed.has(paymentOf(ref)));
   if (free.length === 0) return;
-  const where = {
-    paymentId: { in: [...new Set(free.map(paymentOf))] },
-    status: EarningStatus.HELD,
-  };
-  const consultant = await tx.expertEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  const org = await tx.organizationEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  // A top-up's hold sits only on its own payment's earnings, so one match over every ref releases each where its door would.
-  const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs: free };
-  await releaseEarningsHolds(
-    tx,
-    "consultant",
-    consultant.map((r) => r.id),
-    match,
-    { releasedById: null },
-  );
-  await releaseEarningsHolds(
-    tx,
-    "org",
-    org.map((r) => r.id),
-    match,
-    { releasedById: null },
-  );
+  await releasePaymentHolds(tx, free.map(paymentOf), free, null);
 }
 
 /** Why a top-up's hold may not be released yet, from its status alone; null when it may. */
@@ -254,40 +238,12 @@ export async function releaseTopUpHold(
       "This payment has a refund or dispute still open — release once it settles.",
     );
   }
-  const where = { paymentId, status: EarningStatus.HELD };
-  const consultant = await tx.expertEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  const org = await tx.organizationEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  const match = {
-    reasons: [EarningsHoldReason.OPERATOR],
-    sourceRef: correlationId,
-  };
-  const opts = { releasedById: actorUserId };
-  const released = [
-    ...(
-      await releaseEarningsHolds(
-        tx,
-        "consultant",
-        consultant.map((r) => r.id),
-        match,
-        opts,
-      )
-    ).released,
-    ...(
-      await releaseEarningsHolds(
-        tx,
-        "org",
-        org.map((r) => r.id),
-        match,
-        opts,
-      )
-    ).released,
-  ];
+  const released = await releasePaymentHolds(
+    tx,
+    [paymentId],
+    [correlationId],
+    actorUserId,
+  );
   if (released.length === 0) {
     throw new OpsRefusal(
       "HOLD_ALREADY_RELEASED",

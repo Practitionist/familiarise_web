@@ -7,32 +7,41 @@
  * added. The real-SDK timing proof is in serverless-sentry-flush-sdk.test.ts.
  */
 
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 type Listener = (event: { type?: string }) => void;
 const listeners = new Map<string, Listener[]>();
-let fakeClient: { on: jest.Mock } | undefined;
+let fakeClient: { on: Mock } | undefined;
 const makeClient = () => ({
-  on: jest.fn((hook: string, listener: Listener) => {
+  on: vi.fn((hook: string, listener: Listener) => {
     listeners.set(hook, [...(listeners.get(hook) ?? []), listener]);
     return () => undefined;
   }),
 });
-const flush = jest.fn(async (_timeoutMs?: number) => true);
-jest.mock("@sentry/nextjs", () => ({
+const flush = vi.hoisted(() => vi.fn(async (_timeoutMs?: number) => true));
+vi.mock("@sentry/nextjs", () => ({
   flush: (timeoutMs?: number) => flush(timeoutMs),
   getClient: () => fakeClient,
 }));
-const after = jest.fn();
-jest.mock("next/server", () => ({
+const after = vi.hoisted(() => vi.fn());
+vi.mock("next/server", () => ({
   after: (task: () => Promise<void>) => after(task),
 }));
-jest.mock("../../sentry.shared.config", () => ({ initSentry: jest.fn() }));
+vi.mock("../../sentry.shared.config", () => ({ initSentry: vi.fn() }));
 
 import { scheduleSentryFlush } from "../../lib/observability/serverless-flush";
 
 const ORIGINAL_NETLIFY = process.env.NETLIFY;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   listeners.clear();
   fakeClient = makeClient();
 });
@@ -46,9 +55,10 @@ afterAll(() => {
 async function loadServerRuntime(netlify: string | undefined): Promise<void> {
   if (netlify === undefined) delete process.env.NETLIFY;
   else process.env.NETLIFY = netlify;
-  await jest.isolateModulesAsync(async () => {
+  await vi.resetModules();
+  await (async () => {
     await import("../../sentry.server.config");
-  });
+  })();
 }
 
 function emitPreprocess(event: { type?: string }): void {
@@ -97,7 +107,7 @@ describe("scheduleSentryFlush", () => {
   });
 
   it("never rejects when the flush times out or throws", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     after.mockImplementation(() => {
       throw new Error("no request scope");
     });
@@ -145,7 +155,7 @@ describe("the server runtime on Netlify flushes after every server event", () =>
   });
 
   it("the listener never throws when no request scope exists", async () => {
-    jest.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     after.mockImplementationOnce(() => {
       throw new Error("after() called outside a request scope");
     });

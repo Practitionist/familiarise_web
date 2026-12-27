@@ -1,7 +1,7 @@
 import type { AppointmentStatus, Prisma, TrialStatus } from "@prisma/client";
 
 import { BOOKING_HISTORY_ENTITIES } from "@/lib/booking/history-entities";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import type { PrismaLike } from "@/lib/prisma";
 import { documentDates, type DocumentDates } from "./document-dates";
 
@@ -206,7 +206,7 @@ export function toDocumentBooking(
       expert: expert.person,
       partyErased: learner.erased || expert.erased,
       learnerErased: learner.erased,
-      activeUntil: subscriptionPlanEnd(s),
+      activeUntil: mentorshipPlanEnd(s),
     };
   } else if (row.trial) {
     const t = row.trial;

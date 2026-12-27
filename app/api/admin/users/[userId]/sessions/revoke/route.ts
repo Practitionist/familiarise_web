@@ -12,7 +12,7 @@ import { stampSessionEnds } from "@/lib/auth/session-access-log";
 
 /**
  * POST /api/admin/users/[userId]/sessions/revoke — end a user's
- * sessions on their behalf (#1856, ADR 35).
+ * sessions on their behalf; see docs/authentication/architecture.md.
  *
  * `users.moderate` (ADMIN_ONLY, deliberately): ending someone else's
  * sessions is a destructive act on their account. Staff get visibility

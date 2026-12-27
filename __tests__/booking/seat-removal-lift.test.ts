@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,53 +9,58 @@
  * send parses through the routes' own schemas.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (fn: () => unknown) => fn(),
 }));
-const mockStale = { value: false };
-jest.mock("../../lib/auth/step-up", () => ({
+const mockStale = vi.hoisted(() => ({ value: false }));
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () =>
     mockStale.value
-      ? jest
-          .requireActual<typeof import("next/server")>("next/server")
-          .NextResponse.json({ code: "STEP_UP_REQUIRED" }, { status: 403 })
+      ? NextResponse.json({ code: "STEP_UP_REQUIRED" }, { status: 403 })
       : null,
 }));
-const mockViewer = { id: "staff-1", role: "STAFF" };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockViewer = vi.hoisted(() => ({ id: "staff-1", role: "STAFF" }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async (surface: BackofficeSurface) =>
-    jest
-      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
-        "../../lib/auth/backoffice-permissions",
-      )
-      .hasBackofficePermission(mockViewer.role as PlatformRole, surface)
+    (
+      await vi.importActual<
+        typeof import("../../lib/auth/backoffice-permissions")
+      >("../../lib/auth/backoffice-permissions")
+    ).hasBackofficePermission(mockViewer.role as PlatformRole, surface)
       ? { session: { user: { ...mockViewer } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         },
 }));
-const mockSyncBlock = jest.fn(async () => undefined);
-const mockPersistBlock = jest.fn(async () => new Date("2026-11-18T10:00:00Z"));
-jest.mock("../../lib/stream/access-revocation", () => ({
+const mockSyncBlock = vi.hoisted(() => vi.fn(async () => undefined));
+const mockPersistBlock = vi.hoisted(() =>
+  vi.fn(async () => new Date("2026-11-18T10:00:00Z")),
+);
+vi.mock("../../lib/stream/access-revocation", () => ({
   persistConductBlockInTx: () => mockPersistBlock(),
   syncConductCallBlock: () => mockSyncBlock(),
 }));
-const mockStageBell = jest.fn(async (_tx: unknown, args: unknown) => ({
-  id: "bell-1",
-  args,
-}));
-jest.mock("../../lib/novu/stage-bell", () => ({
+const mockStageBell = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, args: unknown) {
+    return {
+      id: "bell-1",
+      args,
+    };
+  }),
+);
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (tx: unknown, args: unknown) => mockStageBell(tx, args),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 /**
@@ -72,9 +77,9 @@ const mockDb = {
   eventPricePaise: 0,
   history: [] as { entityId: string; reason: string }[],
 };
-const mockCas = jest.fn();
-const mockSeatLookup = jest.fn();
-const mockHistory = jest.fn();
+const mockCas = vi.fn();
+const mockSeatLookup = vi.fn();
+const mockHistory = vi.fn();
 const mockOpsRows: unknown[] = [];
 function mockTx() {
   return {
@@ -161,14 +166,14 @@ function mockTx() {
     },
   };
 }
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(mockTx()),
   },
 }));
 
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import type { PlatformRole } from "@prisma/client";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -198,7 +203,7 @@ const post = (body: unknown) =>
 const REASON = "Learner apologised; host agreed to let them back";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   Object.assign(mockDb, {
     marked: true,
     oneToOne: false,
@@ -227,7 +232,7 @@ describe("the staff lift door", () => {
   });
 
   it("refuses a role without the surface and a stale session, writing nothing", async () => {
-    mockViewer.role = "CONSULTANT";
+    mockViewer.role = "EXPERT";
     expect((await post({ userId: "u-1", reason: REASON })).status).toBe(403);
     mockViewer.role = "STAFF";
     mockStale.value = true;

@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * "Today" and "Tomorrow" are counted in the viewer's zone, not the runtime's:
  * a 05:30 IST session read at 03:30 IST is today in India and tomorrow in UTC.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -42,10 +43,10 @@ describe("the list row and the Next card's chip", () => {
   const now = new Date("2026-11-19T13:30:00.000Z");
   const session = new Date("2026-11-27T05:30:00.000Z");
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("count the same days for one session", () => {
-    jest.spyOn(Date, "now").mockReturnValue(now.getTime());
+    vi.spyOn(Date, "now").mockReturnValue(now.getTime());
     const chip = renderToStaticMarkup(
       createElement(DisplayZoneProvider, {
         zone: "Asia/Kolkata",
@@ -62,7 +63,7 @@ describe("the list row and the Next card's chip", () => {
     // 00:15 EDT to 23:30 EST on Sun 1 Nov 2026 in New York: one calendar day, 24 h 15 min.
     const fallBackNow = new Date("2026-11-01T04:15:00.000Z");
     const sameDay = new Date("2026-11-02T04:30:00.000Z");
-    jest.spyOn(Date, "now").mockReturnValue(fallBackNow.getTime());
+    vi.spyOn(Date, "now").mockReturnValue(fallBackNow.getTime());
     const chip = renderToStaticMarkup(
       createElement(DisplayZoneProvider, {
         zone: "America/New_York",
@@ -79,7 +80,7 @@ describe("the list row and the Next card's chip", () => {
     // Sat 7 Mar 23:55 EST to Mon 9 Mar 00:05 EDT 2026 in New York: two dates, 23 h 10 min.
     const springNow = new Date("2026-03-08T04:55:00.000Z");
     const twoDatesOn = new Date("2026-03-09T04:05:00.000Z");
-    jest.spyOn(Date, "now").mockReturnValue(springNow.getTime());
+    vi.spyOn(Date, "now").mockReturnValue(springNow.getTime());
     const chip = renderToStaticMarkup(
       createElement(DisplayZoneProvider, {
         zone: "America/New_York",

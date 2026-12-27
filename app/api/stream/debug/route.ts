@@ -164,8 +164,8 @@ export async function GET(req: NextRequest) {
         id: user.id,
         name: user.name,
         role: user.role,
-        isConsultant: !!user.expertProfileId,
-        isConsultee: !!user.learnerProfileId,
+        isExpert: !!user.expertProfileId,
+        isLearner: !!user.learnerProfileId,
       },
       stream: {
         channelCount: channels.length,
@@ -179,7 +179,7 @@ export async function GET(req: NextRequest) {
       },
       database: {
         consultations: eventCounts[0],
-        subscriptions: eventCounts[1],
+        mentorships: eventCounts[1],
         webinars: eventCounts[2],
         classes: eventCounts[3],
       },

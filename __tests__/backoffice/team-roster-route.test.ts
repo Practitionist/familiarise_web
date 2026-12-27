@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,33 +8,34 @@
  * there are, and the action counts scoped as the audit log scopes its rows.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const mockDb = {
-  user: { findMany: jest.fn() },
-  session: { groupBy: jest.fn() },
-  supportCase: { groupBy: jest.fn() },
-  opsActionLog: { groupBy: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+const mockDb = vi.hoisted(() => ({
+  user: { findMany: vi.fn() },
+  session: { groupBy: vi.fn() },
+  supportCase: { groupBy: vi.fn() },
+  opsActionLog: { groupBy: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("../../lib/auth", () => ({ __esModule: true, auth: { api: {} } }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/auth", () => ({ __esModule: true, auth: { api: {} } }));
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   staffCreateLimiter: {},
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
 
-const mockViewer = { id: "op-admin", role: "ADMIN" };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockViewer = vi.hoisted(() => ({ id: "op-admin", role: "ADMIN" }));
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
 }));
@@ -66,8 +67,8 @@ async function roster() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers({ now: NOW, doNotFake: ["nextTick"] });
+  vi.clearAllMocks();
+  vi.useFakeTimers({ now: NOW, toNotFake: ["nextTick"] });
   mockViewer.id = "op-admin";
   mockViewer.role = "ADMIN";
   mockDb.user.findMany.mockResolvedValue([
@@ -84,7 +85,7 @@ beforeEach(() => {
     { actorUserId: "op-staff", _count: { _all: 2 } },
   ]);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("counts open cases and recent actions with one grouped read each", async () => {
   const body = await roster();

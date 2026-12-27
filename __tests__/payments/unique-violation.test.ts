@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Classic P2002 carries `meta.target`; Prisma 7's pg adapter carries 23505 in `driverAdapterError`.
+import { expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
 
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";

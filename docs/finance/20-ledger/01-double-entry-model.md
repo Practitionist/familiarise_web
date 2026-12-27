@@ -1,98 +1,141 @@
 ---
 title: The double-entry model
 type: explanation
-audience: engineers who need the money model before reading any posting
+audience: engineers who change a money path
 status: live
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-24
 ---
 
 # The double-entry model
 
-Every movement of money on the platform is recorded as one balanced transaction in a single journal, and every balance is a sum over that journal. This page explains the model: what a transaction is, why amounts are integer paise, which numbers are caches rather than truth, and what the database refuses to store. The accounts themselves are in [chart of accounts](02-chart-of-accounts.md) and the exact lines each flow posts are in [postings](04-postings.md).
+Every movement of money is one balanced transaction in one journal, and every balance is a sum over that journal. The accounts are in [the chart of accounts](02-chart-of-accounts.md) and the lines of each event are in [postings](04-postings.md).
 
-## 1. Four rules that never bend
+## 1. The rows
 
-1. **Money is integer paise.** There are no floats anywhere in a money path. ₹1 is 100 paise, so ₹1,180 is `118000`. Splits are basis points (bps, one hundredth of a percent, 10,000 bps = 100 %), and a split must sum to its whole as an integer equality: `platformBps + orgBps + consultantBps = 10000`. Every money column is `BigInt` in Postgres, and `lib/prisma.ts` converts each of them to a plain `number` at the client boundary, so application code and JSON never see a `bigint`. That is safe up to `Number.MAX_SAFE_INTEGER` paise, about ₹90 lakh crore. The one read shape the extension cannot convert is an aggregate (`_sum`, `groupBy`), so every aggregation goes through `sumPaise` (`lib/payments/utils/money.ts`), which throws if a total leaves the safe range, and proportional arithmetic goes through `prorate`, which multiplies in `BigInt` so the intermediate product cannot overflow. `scripts/ci/check-money-columns.ts` rejects a new `Int` money column, and `__tests__/lib/prisma-money-extension.vt.test.ts` fails if a `BigInt` column is missing from the boundary map.
-2. **Every cash event is one balanced transaction.** A `LedgerTransaction` owns two or more `LedgerEntry` rows, each a positive `amountPaise` with a `direction` of `DEBIT` or `CREDIT`, and the debits equal the credits. `postLedgerTxn` (`lib/payments/ledger/post.ts`) refuses an unbalanced set before writing, and the deferred constraint trigger `ledger_txn_balanced` refuses it again at `COMMIT` (`prisma/sql/ledger-triggers.sql`). The trigger proves only balance. It does not prove that every business event was posted, or that a cache agrees with the journal; the reconciler covers those ([integrity and reconciliation](06-integrity-and-reconciliation.md)).
-3. **The journal is append-only.** `ledger_entry_immutable` and `ledger_transaction_immutable` are `BEFORE UPDATE OR DELETE` triggers that raise, and `ledger_entry_amount_positive` requires `amountPaise > 0`. A wrong posting is corrected by a counter-transaction, never an edit.
-4. **Balances are derived.** "How much do we owe this expert?" is `Σ debit − Σ credit` over that account's entries (`ledgerBalancePaise`), not a stored column. For a credit-normal account, which is every liability and revenue, the amount owed is the negative of that signed figure.
-
-## 2. The three things in the journal
-
-| Thing               | Role                                                                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `LedgerAccount`     | A bucket, scoped to the platform, an organisation or a consultant. Its id is its scope: `<kind>\|<org or _>\|<expertProfileId or _>\|INR`.       |
-| `LedgerTransaction` | One balanced event. `idempotencyKey` is unique and names the flow (`booking:<paymentId>`), and `kind` is the typed `LedgerTransactionKind` enum. |
-| `LedgerEntry`       | One line: an account, a direction and a positive amount. `LedgerEntry.transactionId` is `onDelete: Restrict`.                                    |
-
-Two ledgers exist, not one. The money journal above records cash. `UsageLedgerEntry` is a separate single-entry log that counts engagements a member has consumed against a programme cap; it answers a different question and has its own immutability trigger.
+Look for where the idempotency key sits and where the amounts sit.
 
 ```mermaid
-flowchart LR
-  E["cash event<br/>(capture, refund, payout, top-up)"] --> P["build postings<br/>account, direction, paise"]
-  P --> C{"every amount a<br/>positive integer?"}
-  C -- no --> X1["throw, nothing written"]
-  C -- yes --> D{"debits = credits?"}
-  D -- no --> X2["LedgerImbalanceError"]
-  D -- yes --> K{"idempotencyKey<br/>already posted?"}
-  K -- yes --> Q{"same kind, links and<br/>per-account totals?"}
-  Q -- yes --> N["return created: false<br/>(no-op)"]
-  Q -- no --> X3["LedgerReplayConflictError"]
-  K -- no --> W["upsert accounts, insert<br/>transaction and entries"]
-  W --> T["COMMIT: ledger_txn_balanced<br/>re-checks the sum"]
+erDiagram
+  accTitle: Journal tables
+  accDescr: A transaction has two or more entries, and each entry moves one account in one direction.
+  LedgerTransaction ||--|{ LedgerEntry : has
+  LedgerAccount ||--o{ LedgerEntry : takes
+  LedgerTransaction {
+    string idempotencyKey UK
+    enum kind
+    uuid paymentId
+    uuid invoiceId
+    uuid payoutId
+  }
+  LedgerEntry {
+    enum direction
+    bigint amountPaise
+  }
+  LedgerAccount {
+    string id PK
+    enum kind
+    uuid organizationId
+    uuid expertProfileId
+  }
 ```
 
-## 3. Derived, but with checked caches
+`UsageLedgerEntry` is a separate, single-entry log of engagements used against a programme cap. It records no cash.
 
-Always deriving would make the wallet overdraft guard impossible, because two bookings must not both spend the last rupee, and the cheapest correct primitive for that is a conditional `UPDATE … WHERE walletBalance >= amount`. So `BillingAccount.walletBalancePaise` is a stored cache of the organisation's `WALLET` account. The journal is the truth, the cache is what the hot path reads and decrements, and the scheduled reconciler compares them in bounded, resumable pages and raises `WALLET_BALANCE_DRIFT` on any difference. A difference is an incident, never something to patch by hand. The database adds a floor: `billing_account_wallet_nonnegative`.
+## 2. What the database refuses
 
-The same contract holds wherever a column mirrors a journal figure. Earnings amounts are caches the reconciler checks against the booking journal (`EARNINGS_LEDGER_DRIFT`), and the programme counters `ProgramAssignment.engagementsUsed` and `consumedPaise` are re-derived from `UsageLedgerEntry` (`PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT`, `CREDIT_POOL_CONSUMED_DRIFT`). A per-account stored balance was rejected on purpose, because one row updated by every booking would force every concurrent confirmation platform-wide to queue behind the last one under Serializable isolation.
+All but the last two come from `prisma/migrations/0_baseline_06_ledger_guards`.
 
-## 4. INR only
+| Rule                                                | Enforcer                                                 |
+| --------------------------------------------------- | -------------------------------------------------------- |
+| Debits equal credits at `COMMIT`                    | `ledger_txn_balanced`, a deferred constraint trigger     |
+| An amount is above zero                             | `ledger_entry_amount_positive`                           |
+| A posted line or header is never updated or deleted | `ledger_entry_immutable`, `ledger_transaction_immutable` |
+| One transaction per key                             | the unique index on `LedgerTransaction.idempotencyKey`   |
+| An account or header with entries is not deleted    | the `ON DELETE RESTRICT` foreign keys                    |
 
-Razorpay settles in INR and no conversion happens before posting. The account id always ends in `INR` (`SETTLEMENT_CURRENCY`), and no account row stores a currency (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`). See [gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md).
+A wrong posting is corrected by a new counter-transaction. The balance trigger proves balance only. Whether every event was posted, and whether a cached figure agrees, is checked by [the auditor](06-integrity-and-reconciliation.md).
 
-## 5. Idempotency per flow
+## 3. How a posting behaves
 
-Each flow derives its key from a stable upstream id, so an at-least-once webhook or a retried sweep collapses to one posting: `booking:<paymentId>`, `refund:<refundId>`, `topup:<orderId>`, `topup-refund:<gatewayRefundId>`, `payout:<payoutId>`. A booking and its refund are different events on the same payment, and per-flow keys let each post once. A repeat that asks for different lines under a posted key is refused with `LedgerReplayConflictError` rather than treated as a duplicate ([replay equality](06-integrity-and-reconciliation.md#journal-balance-and-replay-equality)). If two callers race, the loser's insert hits the unique index, aborts its transaction, and the retry finds the first posting. The full vocabulary of keys is in [postings](04-postings.md#1-the-journal-vocabulary).
+`postLedgerTxn` (`lib/payments/ledger/post.ts`) is the only writer of the journal. Look for the three ways out: written, no-op and refused.
 
-A booking of a ₹0-priced plan moves no money, so it posts no journal (a full discount or a credit-funded order still journals its `DISCOUNT` or `PLATFORM_PROMO` line): `postBookingLedgerJournal` skips the journal only when it has no lines **and** the payment charged nothing (`bookingNeedsJournal`); a paid booking that computes no lines still reaches `postLedgerTxn`, which refuses an empty journal. Its earnings rows are ₹0 caches with nothing to mirror, so the reconciler expects a `booking:<paymentId>` journal for earnings with `grossAmountPaise > 0` or a payment with `amount > 0` (`EARNINGS_WITHOUT_BOOKING_TXN`).
+```mermaid
+flowchart TB
+  accTitle: postLedgerTxn
+  accDescr: Invalid lines throw. A new key inserts accounts, header and entries. A posted key is a no-op when its content matches and a conflict when it does not.
+  A{"Lines present,<br/>positive integers,<br/>balanced?"}
+  K{"Key already<br/>posted?"}
+  S{"Same kind, links<br/>and totals per<br/>account?"}
+  W["Insert accounts,<br/>then header<br/>and entries"]
+  X["Throw,<br/>nothing written"]
+  N["created: false"]
+  C["LedgerReplayConflictError"]
+  R["Unique violation<br/>inside a transaction:<br/>caller rolls back"]
+  A -->|"no"| X
+  A -->|"yes"| K
+  K -->|"yes"| S
+  K -->|"no"| W
+  S -->|"yes"| N
+  S -->|"no"| C
+  W -->|"lost a race,<br/>base client"| S
+  W -->|"lost a race,<br/>in a transaction"| R
+```
 
-## Worked example
+- Missing accounts are inserted in one statement, in id order, skipping duplicates, so concurrent first postings converge on one row and lock in one order.
+- Pass the caller's `tx`, so the business write and the journal commit or roll back together.
+- Each flow derives its key from a stable upstream id, such as `booking:<paymentId>`, so a redelivered webhook or a retried sweep posts once.
+- A replay ignores line order, line splits and the description. A [conflict](06-integrity-and-reconciliation.md#journal-balance-and-replay-equality) needs a person.
 
-IIT Madras tops up its prepaid wallet with ₹5,00,000 by card. The capture posts one transaction, `topup:<razorpay order id>`:
+## 4. Balances and caches
 
-| Account                              | Direction |      Paise |       Rupees |
-| ------------------------------------ | --------- | ---------: | -----------: |
-| `GATEWAY_CLEARING`                   | DEBIT     | 50,000,000 | ₹5,00,000.00 |
-| `WALLET` (organisation `iit-madras`) | CREDIT    | 50,000,000 | ₹5,00,000.00 |
+`ledgerBalancePaise` returns `Σ DEBIT − Σ CREDIT`. For an asset, expense or contra-revenue account that is the balance. For a liability or revenue account the amount owed or earned is its negative.
 
-Debits equal credits, so `ledger_txn_balanced` passes. `WALLET` is a liability: the platform now owes IIT Madras ₹5,00,000 of spending power, and `BillingAccount.walletBalancePaise` rises by 50,000,000 in the same transaction. Later a ₹5,000 session with 18 % GST debits `WALLET` 590,000 and the cache falls by the same amount. If the two ever disagree, the reconciler reports `WALLET_BALANCE_DRIFT` and the wallet is frozen ([integrity and reconciliation](06-integrity-and-reconciliation.md)).
+No balance is stored per account, because every confirmation would then update the same few rows. The exception is `BillingAccount.walletBalancePaise`: two bookings must not both spend the last rupee, and the guard is a conditional update on a stored figure (floor: `billing_account_wallet_nonnegative`). The journal stays the truth and the auditor compares the two. Earnings amounts and programme usage counters are caches under the same rule.
 
-## 6. Five different money flows
+Every amount is a `BigInt` paise column, read as a `number` through `lib/prisma.ts`. Aggregates bypass that conversion, so they go through `sumPaise`, which throws outside the safe integer range, and proportions go through `prorate`, which multiplies in `BigInt` (`lib/payments/utils/money.ts`). The ledger is INR only, and no ledger row stores a [currency](../10-money-in/04-razorpay-gateway-and-currency.md).
 
-These are distinct and must not be conflated.
+## 5. Worked example
 
-- **Refund**: money back to the buyer for a booking. A `Refund` row plus the `refund:<refundId>` journal. See [refunds](../30-refunds-disputes/01-refunds.md).
-- **Payout**: money from the platform to a seller (a consultant or a host organisation), net of withholding. `ConsultantPayout` or `OrganizationPayout`, journals `payout:<id>` and `orgpayout:<id>`.
-- **Referral**: a platform-funded incentive, never a buyer payment. See [referral credits](07-referral-credits.md).
-- **Wallet credit**: an organisation's prepaid balance, owed back to the organisation, a liability on the `WALLET` account.
-- **Chargeback**: the bank pulling money back through the gateway, a `Dispute` and a `chargeback:<disputeId>` journal. See [chargebacks](../30-refunds-disputes/02-chargebacks.md).
+Charlotte pays ₹1,180.00 for Hannah's consultation, listed at ₹1,000.00. Follow Hannah's `EXPERT_PAYABLE` account.
+
+| When (IST, January 2027) | Journal                   | Line on the account | Signed balance | Owed to Hannah |
+| ------------------------ | ------------------------- | ------------------- | -------------: | -------------: |
+| Mon 11, 10:05            | `booking:<paymentId>`     | credit 80,000 paise |        −80,000 |        ₹800.00 |
+| Tue 12, 09:00            | `refund:<refundId>`, half | debit 40,000 paise  |        −40,000 |        ₹400.00 |
+| A later weekly batch     | `payout:<payoutId>`       | debit 40,000 paise  |              0 |          ₹0.00 |
+
+### Why one double-entry journal
+
+**Enforced by** `postLedgerTxn` and `ledger_txn_balanced`.
+
+Separate money logs can each be consistent and still disagree with each other, and nothing makes them agree. With one journal, "the books are wrong" is a question about one transaction, which the database answers at commit. The cost is a header and at least two entry rows for every event.
+
+| Considered                                    | Why not                                                                                 |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Three single-entry logs and a cross-check job | It finds a disagreement afterwards and cannot make agreement a property of the write    |
+| One signed-delta log with a running balance   | It cannot tie three accounts into one event, and nothing forces the parts to reach zero |
+| A stored, authoritative balance per account   | The balance and the log can drift apart, which is the same problem                      |
+
+**Look again when** the ledger must hold more than one currency, so that one equality of debits and credits is not enough.
+
+### Why integer paise and basis points
+
+**Enforced by** the `BigInt` columns, `scripts/ci/check-money-columns.ts` and the check `rate_card_bps_sum_is_whole`.
+
+A split must account for every paise. With shares in integer basis points (10,000 is the whole), "the shares sum to the whole" is an exact comparison. The cost is scaling rupees at every input and display.
+
+| Considered                                | Why not                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| Floating-point rupees                     | Binary floats cannot hold most decimals, so sums drift                             |
+| Postgres `numeric` with a JS decimal type | A `Decimal` object must be converted at every edge, and each edge can get it wrong |
+| Percentages as floats                     | `0.1 + 0.2` is not `0.3`, and `10` could mean 10 % or 0.1 %                        |
+
+**Look again when** money settles in a currency whose minor unit is not a hundredth.
 
 ## Where in code
 
-- `lib/payments/ledger/post.ts`: `postLedgerTxn`, `ledgerAccountId`, `ledgerBalancePaise`.
-- `prisma/sql/ledger-triggers.sql` and `prisma/sql/check-constraints.sql`: the database enforcers.
-- `lib/prisma.ts`, `lib/payments/utils/money.ts`: the paise boundary.
-- `scripts/reconcile/reconcile-ledgers.ts`: the reconciler.
-
-## Related
-
-- Decision records: [double entry over three logs](../../enterprise/70-design-decisions/01-double-entry-over-three-logs.md), [integer paise and basis points](../../enterprise/70-design-decisions/02-integer-paise-and-basis-points.md), [deterministic ledger account ids](../../enterprise/70-design-decisions/03-deterministic-ledger-account-ids.md).
-- [Chart of accounts](02-chart-of-accounts.md), [payment legs](03-payment-legs.md), [postings](04-postings.md).
+`lib/payments/ledger/post.ts`, `lib/payments/utils/money.ts`, `lib/prisma.ts`, `prisma/migrations/0_baseline_06_ledger_guards`
 
 ## Deprecated & Superseded Approaches
 
-Until 2026-11-05 a ₹0 booking called `postLedgerTxn` with an empty journal, which threw, so every ₹0 plan failed at checkout with a 500 and nothing was booked.
-
-Before the journal collapse the schema kept three single-entry, signed-delta logs: `FundingLedgerEntry`, `WalletEntry` and `SettlementLedgerEntry` with a `SettlementKind` enum. They could each be internally consistent while disagreeing with each other, and nothing forced them to agree. They were replaced by the one double-entry journal, and a reseed that reconciled with zero findings was the gate for deleting them. Treat any reference to those four names outside this note as stale. A maintained `LedgerAccountBalance` snapshot, folded on every posting and reconciled as `LEDGER_BALANCE_SNAPSHOT_DRIFT`, was removed because nothing on a request path read it and it made `CASH`, `PLATFORM_FEE` and `GST_PAYABLE` hot rows; its Prisma model and the fold are gone. An `OrganizationReimbursement` model was once listed beside refunds and payouts; it does not exist.
+Three signed-delta logs (`FundingLedgerEntry`, `WalletEntry`, `SettlementLedgerEntry` with `SettlementKind`) were replaced by the one journal; treat any use of those names as stale. A maintained `LedgerAccountBalance` snapshot was removed, because no request read it and it made a few accounts hot rows. Float share percentages on rate cards gave way to basis points.

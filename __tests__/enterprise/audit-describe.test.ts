@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,65 +8,72 @@
  * before the writers used prose as well as for current ones.
  */
 
-const ORG = "org-wipro";
-const MEMBER_A = "3a3ed839-6cc2-4117-a63a-d4ffe954a284";
-const MEMBER_B = "71580fce-2672-4e88-95e0-3258bb75170b";
-const CONTRACT = "af7844b6-4d8d-4b45-9e58-35f28e19f361";
-const PROGRAM = "90dbcbd0-553a-43d6-a225-2800cc5c7cdb";
-const SEAT = "4b2b90f1-d5c7-4ddd-b83a-bfc192f11668";
-const INVOICE_PAID = "02c5e4ca-5f1c-429a-b90e-30f30949de4a";
-const INVOICE_VOID = "42515ad7-7a00-4406-abaf-efc3944dfec6";
-const MEMBER_GONE = "23cf0e23-76ed-4576-8150-2aacc4788e7c";
-const USER_KAREN = "0193b2c4-cd57-743f-8b56-355ff02750a4";
-const USER_ERASED = "0193b2c4-0f42-7d4c-803d-df9f6de4c7dc";
+import { describe, expect, it, vi } from "vitest";
+const ORG = vi.hoisted(() => "org-wipro");
+const MEMBER_A = vi.hoisted(() => "3a3ed839-6cc2-4117-a63a-d4ffe954a284");
+const MEMBER_B = vi.hoisted(() => "71580fce-2672-4e88-95e0-3258bb75170b");
+const CONTRACT = vi.hoisted(() => "af7844b6-4d8d-4b45-9e58-35f28e19f361");
+const PROGRAM = vi.hoisted(() => "90dbcbd0-553a-43d6-a225-2800cc5c7cdb");
+const SEAT = vi.hoisted(() => "4b2b90f1-d5c7-4ddd-b83a-bfc192f11668");
+const INVOICE_PAID = vi.hoisted(() => "02c5e4ca-5f1c-429a-b90e-30f30949de4a");
+const INVOICE_VOID = vi.hoisted(() => "42515ad7-7a00-4406-abaf-efc3944dfec6");
+const MEMBER_GONE = vi.hoisted(() => "23cf0e23-76ed-4576-8150-2aacc4788e7c");
+const USER_KAREN = vi.hoisted(() => "0193b2c4-cd57-743f-8b56-355ff02750a4");
+const USER_ERASED = vi.hoisted(() => "0193b2c4-0f42-7d4c-803d-df9f6de4c7dc");
 
-const at = new Date("2026-11-01T10:00:00Z");
-const row = (
-  id: string,
-  category: string,
-  action: string,
-  description: string,
-  details: unknown,
-  targetOrgMembershipId: string | null = null,
-) => ({
-  id,
-  organizationId: ORG,
-  actorOrgMembershipId: null,
-  targetOrgMembershipId,
-  category,
-  action,
-  description,
-  details,
-  createdAt: at,
-});
+const at = vi.hoisted(() => new Date("2026-11-01T10:00:00Z"));
+const row = vi.hoisted(
+  () =>
+    (
+      id: string,
+      category: string,
+      action: string,
+      description: string,
+      details: unknown,
+      targetOrgMembershipId: string | null = null,
+    ) => ({
+      id,
+      organizationId: ORG,
+      actorOrgMembershipId: null,
+      targetOrgMembershipId,
+      category,
+      action,
+      description,
+      details,
+      createdAt: at,
+    }),
+);
 
 /** A billing snapshot pair; rows written before the paise rename name the limit `creditLimit`. */
-const billingRow = (
-  id: string,
-  key: "creditLimitPaise" | "creditLimit",
-  from: number | null,
-  to: number | null,
-) => {
-  const snapshot = (limit: number | null) => ({
-    currency: "INR",
-    [key]: limit,
-    fundingSource: "INVOICE",
-    minBalancePaise: null,
-  });
-  return row(
-    id,
-    "INVOICE",
-    "BILLING_ACCOUNT_UPDATED",
-    "BillingAccount updated",
-    {
-      from: snapshot(from),
-      to: snapshot(to),
+const billingRow = vi.hoisted(
+  () =>
+    (
+      id: string,
+      key: "creditLimitPaise" | "creditLimit",
+      from: number | null,
+      to: number | null,
+    ) => {
+      const snapshot = (limit: number | null) => ({
+        currency: "INR",
+        [key]: limit,
+        fundingSource: "INVOICE",
+        minBalancePaise: null,
+      });
+      return row(
+        id,
+        "INVOICE",
+        "BILLING_ACCOUNT_UPDATED",
+        "BillingAccount updated",
+        {
+          from: snapshot(from),
+          to: snapshot(to),
+        },
+      );
     },
-  );
-};
+);
 
 /** Stored rows as the shared database holds them. */
-const AUDIT_ROWS = [
+const AUDIT_ROWS = vi.hoisted(() => [
   row(
     "r1",
     "CONSENT",
@@ -147,7 +154,7 @@ const AUDIT_ROWS = [
     { role: "MEMBER", persona: "LEARNER", departmentLabel: null },
     MEMBER_GONE,
   ),
-];
+]);
 
 const EXPECTED = [
   "Consent granted for Aarav Anderson",
@@ -176,25 +183,30 @@ const RAW = [
 ];
 
 type Where = { where?: Record<string, unknown> };
-const idsIn = (args: Where): string[] => {
+const idsIn = vi.hoisted(() => (args: Where): string[] => {
   const id = args.where?.id;
   if (id && typeof id === "object" && "in" in id && Array.isArray(id.in)) {
     return id.in.filter((v): v is string => typeof v === "string");
   }
   return [];
-};
+});
 
-const PEOPLE = new Map([
-  [MEMBER_A, "Aarav Anderson"],
-  [MEMBER_B, "Ravi Kumar"],
-]);
+const PEOPLE = vi.hoisted(
+  () =>
+    new Map([
+      [MEMBER_A, "Aarav Anderson"],
+      [MEMBER_B, "Ravi Kumar"],
+    ]),
+);
 
 /** Users still in the organisation; an erased user is not returned. */
-const USERS = new Map([[USER_KAREN, "Karen Anderson"]]);
+const USERS = vi.hoisted(() => new Map([[USER_KAREN, "Karen Anderson"]]));
 
-const mockAuditFindMany = jest.fn(async (_args: unknown) => AUDIT_ROWS);
+const mockAuditFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: unknown) => AUDIT_ROWS),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgAuditLog: { findMany: (args: unknown) => mockAuditFindMany(args) },
@@ -260,12 +272,12 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const access = {
+const access = vi.hoisted(() => ({
   session: { user: { id: "u-owner", timezone: "Asia/Kolkata" } },
   member: { id: "m-owner", role: "OWNER" },
   org: { id: ORG },
-};
-jest.mock("../../lib/auth-helpers", () => ({
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: async () => access,
 }));
 

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { paymentDiscountBreakdown } from "@/lib/appointments/payment-display";
 
 const base = { originalAmountPaise: 100_000, hasDiscountCode: true };

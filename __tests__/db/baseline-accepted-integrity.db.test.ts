@@ -7,6 +7,7 @@
  * (`session_replication_role = replica`) and the table's NOT NULL columns
  * relaxed, so only the constraint under test can refuse the row.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { isCheckViolation, isUniqueViolation } from "../../lib/db/pg-errors";

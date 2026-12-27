@@ -125,6 +125,8 @@ function recordingAppointmentAccessOr(
 ): Prisma.AppointmentWhereInput[] {
   return [
     ...buildUserAppointmentAccessOr(userId),
+    // An extra session is listed to whoever its class or mentorship is.
+    { extraOf: { is: { OR: buildUserAppointmentAccessOr(userId) } } },
     {
       webinar: {
         webinarPlan: {

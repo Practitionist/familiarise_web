@@ -59,7 +59,7 @@ async function send(
   if (!res.ok) {
     throw new FileActionError(
       await friendlyErrorFromResponse(res, {
-        role: role === "expert" ? "consultant" : "consultee",
+        role: role === "expert" ? "expert" : "learner",
       }),
     );
   }
@@ -277,7 +277,7 @@ export function ThreadCard({
                     onClick={() =>
                       void downloadDocument(appointmentId, v.id, {
                         isUploader: (v.by === "learner") === learner,
-                        role: learner ? "consultee" : "consultant",
+                        role: learner ? "learner" : "expert",
                       })
                     }
                   >

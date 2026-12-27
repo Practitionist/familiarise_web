@@ -26,16 +26,13 @@ import {
   sharedAtoms,
   utcInterval,
 } from "../../utilities/interval-helpers.js";
-import {
-  generateConsultantId,
-  generateUserId,
-} from "../../utilities/fixtures.js";
+import { generateExpertId, generateUserId } from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 async function runTest() {
   const unaligned = utcInterval("10:15", "10:45");
   const aligned = utcInterval("10:30", "11:00");
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   const expectedUnalignedAtoms = [
     utcInterval("10:00", "10:30").start.toISOString(),
@@ -47,7 +44,7 @@ async function runTest() {
     category: "10-interval-lock-semantics",
     concurrentUsers: 2,
     slotTime: unaligned.start.toISOString(),
-    consultantId,
+    expertId,
     // 1 winner + 3 structural assertions; the loser is the conflict.
     expectedSuccesses: 4,
     expectedConflicts: 1,
@@ -56,7 +53,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Interval A (unaligned)": unaligned.label,
     "Interval B (aligned)": aligned.label,
     "A's Atoms": atomIsos(unaligned).join(", "),
@@ -70,13 +67,13 @@ async function runTest() {
   const results: BookingResult[] = await Promise.all([
     attemptIntervalLock({
       userId: generateUserId(1),
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: unaligned,
       barrier,
     }),
     attemptIntervalLock({
       userId: generateUserId(2),
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: aligned,
       barrier,
     }),

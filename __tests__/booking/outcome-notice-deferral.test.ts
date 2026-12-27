@@ -1,32 +1,38 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a negative verdict is written only together with its notices. When
 // an eligible recipient's email fails to render, the slot pass defers: no
 // verdict, no outcomeAt, so no report window; the next pass writes both.
 
-const transition = jest.fn(async (..._a: unknown[]) => 1);
-jest.mock("../../lib/booking/transitions", () => ({
+import { expect, it, vi } from "vitest";
+const transition = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => 1));
+vi.mock("../../lib/booking/transitions", () => ({
   transitionOccurrenceCompletion: (...a: unknown[]) => transition(...a),
 }));
-jest.mock("../../lib/meetings/settle-attendance", () => ({
-  ...jest.requireActual("../../lib/meetings/settle-attendance"),
-  settleOccurrenceAttendance: jest.fn(async () => ({
-    kind: "settled",
-    // The host leaves at 30 of 60 minutes: a cut-short session.
-    intervals: [
-      { userId: "host", joinedAt: at(0), leftAt: at(30) },
-      { userId: "learner", joinedAt: at(0), leftAt: at(60) },
-    ],
-  })),
+vi.mock("../../lib/meetings/settle-attendance", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/meetings/settle-attendance")
+  >("../../lib/meetings/settle-attendance")),
+  settleOccurrenceAttendance: vi.fn(async function () {
+    return {
+      kind: "settled",
+      // The host leaves at 30 of 60 minutes: a cut-short session.
+      intervals: [
+        { userId: "host", joinedAt: at(0), leftAt: at(30) },
+        { userId: "learner", joinedAt: at(0), leftAt: at(60) },
+      ],
+    };
+  }),
 }));
 // The learner reads email only: in-app is off, so no bell would reach them.
-jest.mock("../../lib/novu/policy", () => ({
-  bellRecipientZones: jest.fn(async () => new Map()),
+vi.mock("../../lib/novu/policy", () => ({
+  bellRecipientZones: vi.fn(async () => new Map()),
 }));
-jest.mock("../../lib/email/preferences", () => ({
-  loadEmailRecipients: jest.fn(async () => [
+vi.mock("../../lib/email/preferences", () => ({
+  EMAIL_PREFERENCE_SELECT: undefined,
+  loadEmailRecipients: vi.fn(async () => [
     {
       userId: "learner",
       category: "APPOINTMENTS",
@@ -38,52 +44,66 @@ jest.mock("../../lib/email/preferences", () => ({
     },
   ]),
 }));
-const renderEmail = jest.fn(async (..._a: unknown[]) => ({
-  html: "<p>notice</p>",
-  text: "notice",
-}));
-jest.mock("../../lib/email/render", () => ({
+const renderEmail = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      html: "<p>notice</p>",
+      text: "notice",
+    };
+  }),
+);
+vi.mock("../../lib/email/render", () => ({
   renderEmail: (...a: unknown[]) => renderEmail(...a),
 }));
-const captureException = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
   captureException: (...a: unknown[]) => captureException(...a),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-const emailRows = jest.fn(async ({ data }: { data: { recipient: string }[] }) =>
-  data.map((row, i) => ({ id: `fe-${i}`, recipient: row.recipient })),
+const emailRows = vi.hoisted(() =>
+  vi.fn(async ({ data }: { data: { recipient: string }[] }) =>
+    data.map((row, i) => ({ id: `fe-${i}`, recipient: row.recipient })),
+  ),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
-    appointment: { findUnique: jest.fn(async () => PARTIES) },
-    user: { findMany: jest.fn(async () => []) },
-    recording: { count: jest.fn(async () => 0) },
+    appointment: { findUnique: vi.fn(async () => PARTIES) },
+    user: { findMany: vi.fn(async () => []) },
+    recording: { count: vi.fn(async () => 0) },
     meeting: {
-      findUnique: jest.fn(async () => ({
-        endedAt: at(60),
-        endedReason: "CALL_ENDED",
-        streamCallId: "c",
-        attendanceSettledAt: null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          endedAt: at(60),
+          endedReason: "CALL_ENDED",
+          streamCallId: "c",
+          attendanceSettledAt: null,
+        };
+      }),
     },
-    appointmentParticipant: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    appointmentParticipant: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
     // The session's number, which a class seat's stored list is read against.
     appointmentOccurrence: {
-      findUnique: jest.fn(async () => ({ ordinal: 1 })),
+      findUnique: vi.fn(async function () {
+        return { ordinal: 1 };
+      }),
     },
-    notificationOutbox: { createManyAndReturn: jest.fn(async () => []) },
+    notificationOutbox: { createManyAndReturn: vi.fn(async () => []) },
     emailOutbox: {
       createManyAndReturn: (...a: unknown[]) =>
         emailRows(...(a as [{ data: { recipient: string }[] }])),
     },
-    emailSuppression: { findMany: jest.fn(async () => []) },
+    emailSuppression: { findMany: vi.fn(async () => []) },
   };
-  client.$executeRaw = jest.fn(async () => 1);
+  client.$executeRaw = vi.fn(async () => 1);
   // A raw read returns the stored label, not the enum value.
-  client.$queryRaw = jest.fn(async () => [
+  client.$queryRaw = vi.fn(async () => [
     {
       endedAt: at(60),
       endedReason: "call_ended",
@@ -91,7 +111,7 @@ jest.mock("../../lib/prisma", () => {
       settledAt: null,
     },
   ]);
-  client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  client.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
 });
 
@@ -104,7 +124,7 @@ function at(m: number) {
   return new Date(Date.UTC(2026, 10, 23, 10, 0) + m * 60_000);
 }
 
-const PARTIES = {
+const PARTIES = vi.hoisted(() => ({
   organizationId: null,
   consultation: null,
   mentorship: {
@@ -126,7 +146,7 @@ const PARTIES = {
     },
   ],
   payments: [],
-};
+}));
 
 const slot = {
   id: "occ-1",
@@ -154,7 +174,7 @@ const slot = {
 } as unknown as OutcomeSlot;
 
 it("an email-only learner's failed render defers the verdict, and the retry writes the verdict with that learner's email row", async () => {
-  const failures = { add: jest.fn(), flush: jest.fn() };
+  const failures = { add: vi.fn(), flush: vi.fn() };
   renderEmail.mockRejectedValueOnce(new Error("template threw"));
 
   const first = await decideSlotOutcome(slot, {

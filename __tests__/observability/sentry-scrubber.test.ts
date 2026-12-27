@@ -2,6 +2,7 @@
  * #1861 S4 — headers and nested-key redaction the Sentry event scrubber
  * applies on top of the existing beforeSend relabel/throttle.
  */
+import { describe, expect, test } from "vitest";
 import {
   scrubSentryBreadcrumb,
   scrubSentryEvent,

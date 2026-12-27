@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,82 +8,87 @@
  * removal still stands, paid or free, shown as a conduct removal.
  */
 
-const mockConduct = {
+import { expect, it, vi } from "vitest";
+const mockConduct = vi.hoisted(() => ({
   standing: true,
   type: "WEBINAR",
   // A free seat an organiser removed, on an event priced at `price` since.
   freeRemoved: false,
   price: 0,
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
-      findUnique: jest.fn(async () => ({
-        id: "appt-1",
-        appointmentType: mockConduct.type,
-        classId: null,
-        mentorshipId: null,
-        occurrences: [],
-        _count: { occurrences: 0 },
-        payments: [],
-        webinar: { webinarPlan: { pricePaise: mockConduct.price } },
-        class: null,
-        participants: [
-          ...(mockConduct.freeRemoved
-            ? [
-                {
-                  id: "part-free",
-                  user: { id: "u-free", name: "Daniel" },
-                  removedByUserId: "host-1",
-                  payment: {
-                    paymentIntent: "free_1",
-                    amountPaise: 0,
-                    originalAmountPaise: 0,
+      findUnique: vi.fn(async function () {
+        return {
+          id: "appt-1",
+          appointmentType: mockConduct.type,
+          classId: null,
+          mentorshipId: null,
+          occurrences: [],
+          _count: { occurrences: 0 },
+          payments: [],
+          webinar: { webinarPlan: { pricePaise: mockConduct.price } },
+          class: null,
+          participants: [
+            ...(mockConduct.freeRemoved
+              ? [
+                  {
+                    id: "part-free",
+                    user: { id: "u-free", name: "Daniel" },
+                    removedByUserId: "host-1",
+                    payment: {
+                      paymentIntent: "free_1",
+                      amountPaise: 0,
+                      originalAmountPaise: 0,
+                    },
                   },
-                },
-              ]
-            : []),
-          {
-            id: "part-paid",
-            user: { id: "u-paid", name: "Dev" },
-            removedByUserId: null,
-            payment: {
-              paymentIntent: "order_1",
-              amountPaise: 50_000,
-              originalAmountPaise: 50_000,
+                ]
+              : []),
+            {
+              id: "part-paid",
+              user: { id: "u-paid", name: "Dev" },
+              removedByUserId: null,
+              payment: {
+                paymentIntent: "order_1",
+                amountPaise: 50_000,
+                originalAmountPaise: 50_000,
+              },
             },
-          },
-          {
-            id: "part-left",
-            user: { id: "u-left", name: "Riya" },
-            removedByUserId: null,
-            payment: {
-              paymentIntent: "order_2",
-              amountPaise: 50_000,
-              originalAmountPaise: 50_000,
+            {
+              id: "part-left",
+              user: { id: "u-left", name: "Riya" },
+              removedByUserId: null,
+              payment: {
+                paymentIntent: "order_2",
+                amountPaise: 50_000,
+                originalAmountPaise: 50_000,
+              },
             },
-          },
-        ],
-      })),
+          ],
+        };
+      }),
     },
     bookingStatusHistory: {
-      findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
     },
     supportCase: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { requesterUserId: "u-paid", decisions: [] },
       ]),
-      findFirst: jest.fn(async () =>
+      findFirst: vi.fn(async () =>
         mockConduct.standing
           ? { id: "case-1", createdAt: new Date("2026-11-01T00:00:00Z") }
           : null,
       ),
     },
-    supportCaseDecision: { findFirst: jest.fn(async () => null) },
+    supportCaseDecision: { findFirst: vi.fn(async () => null) },
     appointmentParticipant: {
-      findUnique: jest.fn(async () => ({ id: "part-paid" })),
+      findUnique: vi.fn(async function () {
+        return { id: "part-paid" };
+      }),
     },
   },
 }));

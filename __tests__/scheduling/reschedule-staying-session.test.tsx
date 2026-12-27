@@ -3,6 +3,15 @@
  * not a time to pick: the server keeps it, so picking it could only be
  * refused. The sessions being moved stay pickable.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 
@@ -22,19 +31,19 @@ const NOW = Date.UTC(2026, 10, 18, 4, 30);
 const MOVING = Date.UTC(2026, 10, 24, 4, 30);
 const STAYING = Date.UTC(2026, 10, 26, 4, 30);
 
-const mockToast = jest.fn();
-const mockToggleSlot = jest.fn();
-let mockCalendarData: Record<string, unknown> = {};
+const mockToast = vi.hoisted(() => vi.fn());
+const mockToggleSlot = vi.hoisted(() => vi.fn());
+let mockCalendarData: Record<string, unknown> = vi.hoisted(() => ({}));
 
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-jest.mock("@/hooks/scheduling/useCalendarData", () => ({
+vi.mock("@/hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => mockCalendarData,
 }));
 
-jest.mock("@/hooks/scheduling/useScheduling", () => ({
+vi.mock("@/hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: (slots: CalendarInterval[]) => slots[0] ?? null,
   useEventSlotAllocation: () => ({
     selectedSlots: [],
@@ -44,12 +53,12 @@ jest.mock("@/hooks/scheduling/useScheduling", () => ({
     validationErrors: [],
     requiredSlots: 2,
     toggleSlot: mockToggleSlot,
-    clearSlots: jest.fn(),
-    removeSlots: jest.fn(),
-    manualAllocate: jest.fn(),
-    autoAllocate: jest.fn(),
+    clearSlots: vi.fn(),
+    removeSlots: vi.fn(),
+    manualAllocate: vi.fn(),
+    autoAllocate: vi.fn(),
     partialOffer: null,
-    dismissPartialOffer: jest.fn(),
+    dismissPartialOffer: vi.fn(),
     canAddSlot: () => true,
     slotLimits: { slotsPerSession: 2, maxSlots: 2, totalSessions: 1 },
   }),
@@ -104,7 +113,7 @@ function calendarData() {
     cell(STAYING + HOUR, "available"),
   ];
   return {
-    consultantDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
+    expertDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
     serverCells: new Map(cells.map((c) => [c.startMs, c])),
     cellsWindow: {
       startMs: Date.UTC(2026, 10, 21, 18, 30),
@@ -114,7 +123,7 @@ function calendarData() {
     eventSlots: [MOVING, MOVING + ATOM, STAYING, STAYING + ATOM].map(atom),
     eventTentativeSlots: [],
     eventOccurrences: OCCURRENCES,
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     leadMs: null,
     loading: false,
@@ -122,17 +131,17 @@ function calendarData() {
     error: null,
     eventSlotsFailed: false,
     availabilityFreshness: { freshness: "fresh", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchAvailability: jest.fn(() => Promise.resolve()),
-    refetchEventSlots: jest.fn(() => Promise.resolve()),
+    refetch: vi.fn(),
+    refetchAvailability: vi.fn(() => Promise.resolve()),
+    refetchEventSlots: vi.fn(() => Promise.resolve()),
   };
 }
 
 function renderReschedule() {
   return render(
     <UnifiedCalendar
-      consultantId="c1"
-      eventType="subscription"
+      expertId="c1"
+      eventType="mentorship"
       eventId="sub-1"
       sessionDurationInHours={1}
       mode="select"
@@ -152,9 +161,9 @@ function cellAt(container: HTMLElement, startMs: number): HTMLElement {
 }
 
 beforeAll(() => {
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: NOW,
-    doNotFake: [
+    toNotFake: [
       "queueMicrotask",
       "setImmediate",
       "nextTick",
@@ -169,7 +178,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 beforeEach(() => {

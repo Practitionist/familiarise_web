@@ -3,6 +3,7 @@
  * Postgres: the editor's own save runs against the create route, which schedules the
  * sessions on the delivering expert's calendar by the rules an expert's own create follows.
  */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../booking/harness-request-doors";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -16,16 +17,22 @@ import {
   type SeededOrg,
 } from "./harness-org";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("../booking/harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/api/after-safe", () => ({
+vi.mock("../../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
 
 import { POST as createWebinar } from "../../../app/api/bookings/webinars/crud-with-plan/route";
 import { POST as createClass } from "../../../app/api/bookings/classes/crud-with-plan/route";
 import { GET as listCatalog } from "../../../app/api/organizations/[orgId]/catalog/route";
+import { readOrgClassTimings } from "@/lib/data/manage-timings-target";
+import { ClassService } from "@/components/planner/services/events/class-service";
 import { OFFERING_ADAPTERS } from "../../../components/offerings/editor/adapters";
 
 const DOORS: Record<string, (req: NextRequest) => Promise<Response>> = {
@@ -83,6 +90,25 @@ async function publish(
   );
 }
 
+/** The create route still takes a first session from other callers than the form. */
+async function createDatedClass(
+  org: SeededOrg,
+  first: Date,
+  values: Record<string, unknown>,
+) {
+  sessionUser.current = { id: org.ownerUserId, role: "USER" };
+  const { schema, defaults } = OFFERING_ADAPTERS.class;
+  return ClassService.saveClass(
+    {
+      status: "SCHEDULED",
+      classPlan: schema.parse({ ...defaults, ...CONTENT, ...values }),
+    } as never,
+    org.host.expertProfileId,
+    first.toISOString(),
+    org.orgId,
+  );
+}
+
 const readyOrg = async () => {
   const org = await seedOrgWithExpert();
   await publishEveryHour(org.host);
@@ -134,6 +160,14 @@ const sessionsSelect = {
   },
 } as const;
 
+const givenSession = (org: SeededOrg) => ({
+  ordinal: 1,
+  startsAt: new Date(Date.now() - 48 * HOUR_MS),
+  endsAt: new Date(Date.now() - 47 * HOUR_MS),
+  expertProfileId: org.host.expertProfileId,
+  isTentative: false,
+});
+
 describe("an organisation creates an offering its expert delivers", () => {
   it("keeps a webinar's time, topics and outcomes, seats the expert, and the catalog calls it live", async () => {
     const org = await readyOrg();
@@ -177,30 +211,41 @@ describe("an organisation creates an offering its expert delivers", () => {
       details: {
         planId: plan.id,
         kind: "WEBINAR",
-        consultantProfileId: org.host.expertProfileId,
+        expertProfileId: org.host.expertProfileId,
       },
     });
-    const listed = await listCatalog(
-      new NextRequest("https://app.test/api/catalog"),
-      { params: Promise.resolve({ orgId: org.orgId }) },
-    );
-    expect(await listed.json()).toMatchObject({
+    const listed = () =>
+      listCatalog(new NextRequest("https://app.test/api/catalog"), {
+        params: Promise.resolve({ orgId: org.orgId }),
+      });
+    expect(await (await listed()).json()).toMatchObject({
       webinars: [
         {
           id: plan.id,
           webinars: [{ status: "SCHEDULED" }],
           _count: { topics: 1 },
+          facts: { state: "on-sale", nextAt: startsAt.toISOString() },
         },
       ],
     });
+
+    // Once it starts, checkout sells no more places, and the list says so.
+    await prisma.appointmentOccurrence.updateMany({
+      where: { appointment: { webinar: { webinarPlanId: plan.id } } },
+      data: {
+        startsAt: new Date(Date.now() - HOUR_MS / 2),
+        endsAt: new Date(Date.now() + HOUR_MS / 2),
+      },
+    });
+    expect(await (await listed()).json()).toMatchObject({
+      webinars: [{ facts: { state: "closed", groups: 1 } }],
+    });
   });
 
-  it("keeps a class's curriculum and places every session from its first one", async () => {
+  it("keeps a class's curriculum, and publishes it with no session: its times are set next", async () => {
     const org = await readyOrg();
-    const first = futureAt(3, 10);
 
     await publish("class", org, org.ownerUserId, {
-      schedulingStartDate: first.toISOString(),
       emailSupport: "PRIORITY",
       lateJoinUntilSession: 2,
       classContents: [
@@ -237,22 +282,59 @@ describe("an organisation creates an offering its expert delivers", () => {
           outcomes: ["Name each asset"],
         },
       ],
+      classes: [{ status: "SCHEDULED" }],
+    });
+    expect(plan.classes[0].appointment?.occurrences ?? []).toEqual([]);
+
+    const { id: classId } = await prisma.class.findFirstOrThrow({
+      where: { classPlan: { organizationId: org.orgId } },
+      select: { id: true },
+    });
+    const listed = () =>
+      listCatalog(
+        new NextRequest(
+          `http://localhost/api/organizations/${org.orgId}/catalog`,
+        ),
+        { params: Promise.resolve({ orgId: org.orgId }) },
+      );
+    expect(await (await listed()).json()).toMatchObject({
       classes: [
         {
-          status: "SCHEDULED",
-          appointment: {
-            participants: [{ userId: org.host.userId, role: "EXPERT" }],
-          },
+          classes: [{ id: classId, status: "SCHEDULED", sold: false }],
+          facts: { state: "untimed", nextAt: null },
         },
       ],
     });
-    expect(
-      plan.classes[0].appointment?.occurrences.map((o) => o.startsAt),
-    ).toEqual(
-      [0, 1, 2, 3].map(
-        (week) => new Date(first.getTime() + week * 7 * 24 * HOUR_MS),
-      ),
-    );
+    // One session given and more to place: between batches, not finished.
+    await prisma.class.update({
+      where: { id: classId },
+      data: {
+        schedulingPeriodStartsAt: new Date(Date.now() - 72 * HOUR_MS),
+        schedulingPeriodEndsAt: futureAt(30, 10),
+        appointment: {
+          upsert: {
+            create: {
+              appointmentType: "CLASS",
+              occurrences: { create: givenSession(org) },
+            },
+            update: { occurrences: { create: givenSession(org) } },
+          },
+        },
+      },
+    });
+    expect(await (await listed()).json()).toMatchObject({
+      classes: [{ facts: { state: "untimed", groups: 1 } }],
+    });
+    // The organisation's own page plans it; another organisation's finds nothing.
+    expect(await readOrgClassTimings(org.orgId, classId)).toMatchObject({
+      target: {
+        door: "timings",
+        liveSeats: 0,
+        planOwnerIds: [org.host.expertProfileId],
+      },
+    });
+    const other = await readyOrg();
+    expect(await readOrgClassTimings(other.orgId, classId)).toBeNull();
   });
 
   it("refuses a time the expert is booked at, and stores nothing", async () => {
@@ -277,8 +359,7 @@ describe("an organisation creates an offering its expert delivers", () => {
     });
 
     await expect(
-      publish("class", org, org.ownerUserId, {
-        schedulingStartDate: first.toISOString(),
+      createDatedClass(org, first, {
         classContents: [
           {
             title: "Assets",
@@ -291,7 +372,7 @@ describe("an organisation creates an offering its expert delivers", () => {
       status: 409,
       code: "HOST_OUTSIDE_HOURS",
       message: expect.stringMatching(
-        /^Database tier consultant's published hours don't cover .* 10:00 AM UTC\. Pick another time\.$/,
+        /^Database tier expert's published hours don't cover .* 10:00 AM UTC\. Pick another time\.$/,
       ),
     });
     expect(await plansOf(org)).toEqual([0, 0]);

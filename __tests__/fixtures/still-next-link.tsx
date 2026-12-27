@@ -1,6 +1,6 @@
 import React from "react";
 
-// A next/link stand-in for `jest.mock("next/link", ...)`: it runs the caller's
+// A next/link stand-in for `vi.mock("next/link", ...)`: it runs the caller's
 // onClick, then keeps the page still where the real Link would navigate. The
 // `prefetch` prop is not a DOM attribute; it shows as `data-prefetch`.
 function Link({

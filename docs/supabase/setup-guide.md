@@ -63,7 +63,7 @@ After creating the bucket, try uploading a document again. You should see:
 
 - ✅ Successful upload
 - ✅ Document appears in the documents list
-- ✅ File is stored in Supabase Storage under `documents/appointments/{appointmentId}/consultee-{consulteeId}/`
+- ✅ File is stored in Supabase Storage under `documents/appointments/{appointmentId}/consultee-{learnerId}/`
 
 ## Troubleshooting
 
@@ -90,10 +90,10 @@ Once working, your files will be organized like this:
 documents/
 ├── appointments/
 │   ├── appointment-id-1/
-│   │   ├── consultee-user-1/
+│   │   ├── learner-user-1/
 │   │   │   ├── 1704067200000_resume.pdf
 │   │   │   └── 1704067201000_cover_letter.docx
-│   │   └── consultee-user-2/
+│   │   └── learner-user-2/
 │   │       └── 1704067300000_portfolio.pdf
 │   └── appointment-id-2/
 └── ...
@@ -104,7 +104,7 @@ documents/
 - The `documents` bucket is **private** (`public: false`). No direct public URL access.
 - All file access uses signed URLs generated via `supabaseAdmin` (service role client) with `createSignedUrl()`.
 - The download proxy endpoint requires `SUPABASE_SERVICE_ROLE_KEY` and returns an explicit error if the key is missing.
-- Access control is handled at the application level (consultees can only upload to their appointments, consultants can only review their appointments)
+- Access control is handled at the application level (learners can only upload to their appointments, experts can only review their appointments)
 - Verification document uploads are limited to 10 per verification (server-side enforcement). Document submission validates ownership before connecting document IDs.
 - Files are organized by appointment and user to prevent unauthorized access
 - File types and sizes are validated both client-side and server-side

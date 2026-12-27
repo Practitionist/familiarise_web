@@ -15,7 +15,7 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  *     calendar occurrence). null = unlimited (was PREPAID_UNLIMITED).
  *     CONSULTATION/WEBINAR debit 1 at checkout; CLASS debits N at
  *     enrolment (one per class day); MENTORSHIP debits 1 per
- *     consultant allocation. Per-engagement *price* is governed by
+ *     expert allocation. Per-engagement *price* is governed by
  *     `priceCapPerEngagementPaise` (separate concern).
  *
  * CREDIT_POOL programs:
@@ -30,6 +30,8 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  */
 
 import type { ProgramAssignment, ProgramType } from "@prisma/client";
+import { billsPerPerson } from "@/lib/api/organizations/seat-count";
+import { istDayStart } from "@/lib/compliance/ist-period";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { voidReversedOverageAccruals } from "@/lib/payments/billing/overage-accrual-void";
 import { releaseOverageHeldParentEarnings } from "@/lib/payments/billing/overage-base-carve";
@@ -122,6 +124,58 @@ export class ProgramAssignmentOverlapError extends Error {
   }
 }
 
+/** The member's seat from this start date exists and is neither active nor cancelled. */
+export class ProgramSeatEndedError extends Error {
+  readonly httpStatus = 409;
+  constructor(public orgMembershipId: string) {
+    super(
+      "This member already had a seat from that start date, and it has ended or is paused. Choose another start date.",
+    );
+    this.name = "ProgramSeatEndedError";
+  }
+}
+
+/**
+ * Brings back these members' cancelled seats from the same start date, and returns who got
+ * one. The usage stays on the row, so a cancel never resets the cap, and the new end is
+ * never earlier than the day the seat was held until. On a per-person licence a started
+ * seat cancelled before today stays ended: brought back, the days since would be billed.
+ */
+export async function reviveCancelledSeats(
+  tx: Tx,
+  params: {
+    programId: string;
+    orgMembershipIds: string[];
+    periodStart: Date;
+    periodEnd: Date;
+  },
+): Promise<Set<string>> {
+  const today = istDayStart(new Date());
+  const leavesGap =
+    params.periodStart < today && (await billsPerPerson(tx, params.programId));
+  const revived = await tx.programAssignment.updateManyAndReturn({
+    where: {
+      programId: params.programId,
+      orgMembershipId: { in: params.orgMembershipIds },
+      periodStart: params.periodStart,
+      status: "CANCELLED",
+      periodEnd: { lte: params.periodEnd, ...(leavesGap && { gte: today }) },
+      rolledToAssignmentId: null,
+    },
+    data: { status: "ACTIVE", periodEnd: params.periodEnd },
+    select: { orgMembershipId: true },
+  });
+  return new Set(revived.map((seat) => seat.orgMembershipId));
+}
+
+/** Throws for the first seat a new assignment cannot stand on. */
+export function assertSeatsActive(
+  seats: { status: string; orgMembershipId: string }[],
+): void {
+  const ended = seats.find((seat) => seat.status !== "ACTIVE");
+  if (ended) throw new ProgramSeatEndedError(ended.orgMembershipId);
+}
+
 export async function claimProgramAssignment(
   tx: Tx,
   params: {
@@ -171,6 +225,13 @@ export async function claimProgramAssignment(
     ],
     skipDuplicates: true,
   });
+  const revived =
+    ins.count === 0
+      ? await reviveCancelledSeats(tx, {
+          ...params,
+          orgMembershipIds: [params.orgMembershipId],
+        })
+      : null;
   const assignment = await tx.programAssignment.findUniqueOrThrow({
     where: {
       programId_orgMembershipId_periodStart: {
@@ -180,7 +241,8 @@ export async function claimProgramAssignment(
       },
     },
   });
-  return { assignment, created: ins.count === 1 };
+  if (revived) assertSeatsActive([assignment]);
+  return { assignment, created: ins.count === 1 || revived?.size === 1 };
 }
 
 /**
@@ -199,9 +261,9 @@ export async function claimProgramAssignment(
  *   - CONSULTATION/WEBINAR: pass at checkout, always 1 (one Appointment).
  *   - CLASS: pass at checkout, equal to the count of distinct
  *     Appointments the learner is being enrolled in (slots are
- *     pre-allocated by the consultant; all appointments are known then).
+ *     pre-allocated by the expert; all appointments are known then).
  *   - MENTORSHIP: pass at slot-allocation time
- *     (`createAppointments` in lib/booking/allocation/commit), 1 per consultant
+ *     (`createAppointments` in lib/booking/allocation/commit), 1 per expert
  *     allocation — checkout creates only a placeholder appointment for
  *     MENTORSHIP and does NOT call this helper.
  *

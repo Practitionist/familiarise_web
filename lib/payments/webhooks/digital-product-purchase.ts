@@ -103,13 +103,13 @@ interface SettlingPurchase {
 }
 
 type SaleOwner =
-  | { kind: "consultant"; expertProfileId: string }
+  | { kind: "expert"; expertProfileId: string }
   | { kind: "organization"; organizationId: string };
 
 function saleOwnerOf(product: SettlingPurchase["product"]): SaleOwner | null {
   if (product.expertProfileId) {
     return {
-      kind: "consultant",
+      kind: "expert",
       expertProfileId: product.expertProfileId,
     };
   }
@@ -131,11 +131,11 @@ export class UnbookedProductSaleError extends Error {
  * Sequential, never Promise.all on tx: one connection serves the transaction.
  */
 async function saleIsBooked(tx: Tx, paymentId: string): Promise<boolean> {
-  const consultantRow = await tx.expertEarnings.findFirst({
+  const expertRow = await tx.expertEarnings.findFirst({
     where: { paymentId },
     select: { id: true },
   });
-  if (consultantRow) return true;
+  if (expertRow) return true;
   const orgRow = await tx.organizationEarnings.findFirst({
     where: { paymentId },
     select: { id: true },
@@ -344,7 +344,7 @@ async function settleProductSale(
       ...payment,
       appointment: {
         expertProfile:
-          owner.kind === "consultant" ? { id: owner.expertProfileId } : null,
+          owner.kind === "expert" ? { id: owner.expertProfileId } : null,
         organizationId:
           owner.kind === "organization" ? owner.organizationId : null,
         webinar: null,
@@ -360,7 +360,7 @@ async function settleProductSale(
   if (!(await saleIsBooked(tx, payment.id))) {
     throw new UnbookedProductSaleError(payment.id);
   }
-  if (owner.kind === "consultant") {
+  if (owner.kind === "expert") {
     await recordExpertCustomerRelationship(tx, {
       expertProfileId: owner.expertProfileId,
       buyerUserId: purchase.buyerId,

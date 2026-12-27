@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The seat trail the learner and the organiser both read: days in the reader's zone, labelled, and compact. */
+import { expect, it } from "vitest";
 import { seatTrailText } from "@/lib/booking/seat-trail-copy";
 import type { SeatTrailStep } from "@/lib/booking/seat-history";
 

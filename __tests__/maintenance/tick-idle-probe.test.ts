@@ -1,10 +1,12 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const create = jest.fn();
-const updateMany = jest.fn();
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() => vi.fn());
+const updateMany = vi.hoisted(() => vi.fn());
+const findUnique = vi.hoisted(() => vi.fn());
+const findFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
@@ -13,22 +15,23 @@ jest.mock("../../lib/prisma", () => ({
       create: (...a: unknown[]) => create(...a),
       updateMany: (...a: unknown[]) => updateMany(...a),
       findUnique: (...a: unknown[]) => findUnique(...a),
+      findFirst: (...a: unknown[]) => findFirst(...a),
     },
   },
 }));
-jest.mock("../../lib/cron/cleanup-route", () => ({
+vi.mock("../../lib/cron/cleanup-route", () => ({
   bearerMatches: (header: string | null, secret: string) =>
     header === `Bearer ${secret}`,
 }));
-jest.mock("../../lib/cron/cleanup-registry", () => ({
+vi.mock("../../lib/cron/cleanup-registry", () => ({
   CLEANUP_JOB_BUILDERS: {
     "maintenance-booking-remediation": {
-      idle: { hasWork: jest.fn(async () => false) },
+      idle: { hasWork: vi.fn(async () => false) },
     },
-    "release-earnings": { idle: { hasWork: jest.fn(async () => true) } },
+    "release-earnings": { idle: { hasWork: vi.fn(async () => true) } },
     "sync-payment-earnings": {
       idle: {
-        hasWork: jest.fn(async () => {
+        hasWork: vi.fn(async () => {
           throw new Error("statement timeout");
         }),
       },
@@ -36,11 +39,16 @@ jest.mock("../../lib/cron/cleanup-registry", () => ({
     "reconcile-ledgers": { idle: { alwaysRun: "aggregates" } },
   },
 }));
-jest.mock("@/lib/cron/scheduling-ages", () =>
-  jest.requireActual("../fixtures/scheduling-ages-idle"),
+vi.mock(
+  "@/lib/cron/scheduling-ages",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/scheduling-ages-idle")>(
+      "../fixtures/scheduling-ages-idle",
+    ),
 );
 
 import { PATCH, POST } from "../../app/api/health/jobs/tick/route";
+import { TARGETS } from "../../lib/cron/schedule";
 import { probeTick } from "../../lib/cron/idle-probe";
 import prisma from "../../lib/prisma";
 import { CLEANUP_JOB_BUILDERS } from "../../lib/cron/cleanup-registry";
@@ -48,7 +56,7 @@ import { CLEANUP_JOB_BUILDERS } from "../../lib/cron/cleanup-registry";
 const due = Object.keys(CLEANUP_JOB_BUILDERS);
 function probeOf(slug: string) {
   const idle = CLEANUP_JOB_BUILDERS[slug].idle;
-  return "hasWork" in idle ? jest.mocked(idle.hasWork) : null;
+  return "hasWork" in idle ? vi.mocked(idle.hasWork, { deep: true }) : null;
 }
 const call = (targets: string[], extra = "") =>
   POST(
@@ -59,9 +67,10 @@ const call = (targets: string[], extra = "") =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   create.mockReset().mockResolvedValue({ id: "tick" });
   updateMany.mockReset().mockResolvedValue({ count: 1 });
+  findFirst.mockReset().mockResolvedValue({ result: { appRelease: "sha-2" } });
   findUnique.mockReset().mockResolvedValue({
     result: {
       reason: "tick-claim",
@@ -71,7 +80,7 @@ beforeEach(() => {
     },
   });
   process.env.CRON_SECRET = "s3cret";
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 describe("tick claim idle probe", () => {
@@ -97,11 +106,11 @@ describe("tick claim idle probe", () => {
 
   it("records the host, both releases and the receipt skew on the claim row", async () => {
     process.env.BUILD_SHA = "app-sha";
-    jest.useFakeTimers({ now: new Date("2026-11-01T10:00:07Z") });
+    vi.useFakeTimers({ now: new Date("2026-11-01T10:00:07Z") });
     try {
       await call([], "&host=netlify&release=deploy-42");
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
       delete process.env.BUILD_SHA;
     }
     expect(create.mock.calls[0][0].data.result).toMatchObject({
@@ -112,6 +121,28 @@ describe("tick claim idle probe", () => {
       appRelease: "app-sha",
       receiptSkewMs: 7_000,
     });
+  });
+
+  it.each([
+    ["lists the targets on a release's first tick", "sha-1", true],
+    ["does not repeat the list on its later ticks", "sha-2", false],
+  ])("%s", async (_name, newestRelease, listed) => {
+    process.env.BUILD_SHA = "sha-2";
+    findFirst.mockResolvedValue({ result: { appRelease: newestRelease } });
+    try {
+      await call([]);
+    } finally {
+      delete process.env.BUILD_SHA;
+    }
+    expect(create.mock.calls[0][0].data.result.targets).toEqual(
+      listed ? TARGETS : undefined,
+    );
+  });
+
+  it("still claims the slot, listing the targets, when the newest tick cannot be read", async () => {
+    findFirst.mockRejectedValue(new Error("pool timeout"));
+    expect(await (await call([])).json()).toMatchObject({ claim: "owned" });
+    expect(create.mock.calls[0][0].data.result.targets).toEqual(TARGETS);
   });
 
   it("fails open: a throwing probe, an unknown name and an always-run job are dispatched", async () => {

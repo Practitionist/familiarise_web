@@ -51,7 +51,7 @@ export async function PUT() {
  * Sole-owner archive/restore (#1494). Class plan writes otherwise go through
  * crud-with-plan, but that route owns the full create/reschedule transaction;
  * a plain archivedAt toggle does not need that machinery and lives here next
- * to the DELETE it replaces for the sole-owner case. consultantProfile is
+ * to the DELETE it replaces for the sole-owner case. expertProfile is
  * nullable on this model (org-curated catalog plans may have no single
  * owner), so a null profile can never match a session user.
  */

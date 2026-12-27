@@ -26,8 +26,8 @@ import { requestHoldDeadline } from "@/lib/dashboard/money-state";
  * Consultation/Subscription statuses that count as "slot occupied"
  * These are active booking states where the slot should block future availability.
  *
- * - PENDING: User submitted, awaiting consultant approval (tentative hold)
- * - APPROVED: Consultant approved (confirmed)
+ * - PENDING: User submitted, awaiting expert approval (tentative hold)
+ * - APPROVED: Expert approved (confirmed)
  * - APPROVED_PENDING_PAYMENT: Approved but payment not yet completed
  */
 export const OCCUPIED_REQUEST_STATUSES: AppointmentStatus[] = [
@@ -83,78 +83,66 @@ export const NOT_DRAFT_EVENT = {
  * Build a Prisma OR clause for filtering appointments by occupied status.
  * Use this in any query that needs to determine slot occupancy/conflicts.
  *
- * @param consultantProfileId - Optional consultant profile ID to scope the query
+ * @param expertProfileId - Optional expert profile ID to scope the query
  * @returns Prisma OR clause array for appointment filtering
  */
 export function buildOccupiedAppointmentFilter(
-  consultantProfileId?: string,
+  expertProfileId?: string,
 ): Prisma.AppointmentWhereInput[] {
   const filters: Prisma.AppointmentWhereInput[] = [
     {
       consultation: {
-        ...(consultantProfileId
-          ? { consultationPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { consultationPlan: { expertProfileId } } : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
     },
     {
       mentorship: {
-        ...(consultantProfileId
-          ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { mentorshipPlan: { expertProfileId } } : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
     },
     {
       webinar: {
-        ...(consultantProfileId
-          ? { webinarPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { webinarPlan: { expertProfileId } } : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
     {
       class: {
-        ...(consultantProfileId
-          ? { classPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { classPlan: { expertProfileId } } : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
     {
       webinar: {
-        ...(consultantProfileId
-          ? { webinarPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { webinarPlan: { expertProfileId } } : {}),
         status: ScheduledEventStatus.DRAFT,
       },
       occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
     },
     {
       class: {
-        ...(consultantProfileId
-          ? { classPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { classPlan: { expertProfileId } } : {}),
         status: ScheduledEventStatus.DRAFT,
       },
       occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
     },
     // An extra holds its time through its own session: it may run after its class or mentorship has completed.
     {
-      ...(consultantProfileId
+      ...(expertProfileId
         ? {
             extraOf: {
               is: {
                 OR: [
                   {
                     class: {
-                      classPlan: { expertProfileId: consultantProfileId },
+                      classPlan: { expertProfileId },
                     },
                   },
                   {
                     mentorship: {
-                      mentorshipPlan: { expertProfileId: consultantProfileId },
+                      mentorshipPlan: { expertProfileId },
                     },
                   },
                 ],
@@ -168,22 +156,19 @@ export function buildOccupiedAppointmentFilter(
 
   // Add trial session filter.
   //
-  // AWAITING_PAYMENT occupies too: a paid trial's slot is reserved the moment
-  // the consultant accepts, and stays reserved while the learner pays. Counting
-  // only SCHEDULED would let someone else book the same slot during the payment
-  // window, and the capture webhook would then confirm a trial into a
-  // double-booked slot. The expiry job releases it by moving the trial to
-  // CANCELLED, which drops out of this filter automatically.
+  // AWAITING_PAYMENT occupies too: a paid trial holds the learner's picked time
+  // while its pay window is open. Past `paymentDueAt` buildDeadHoldFilter
+  // subtracts it; the expiry job only tidies the row.
   const OCCUPYING_TRIAL_STATUSES = [
     TrialStatus.SCHEDULED,
     TrialStatus.AWAITING_PAYMENT,
   ];
 
-  if (consultantProfileId) {
+  if (expertProfileId) {
     filters.push({
       trial: {
         is: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           status: { in: OCCUPYING_TRIAL_STATUSES },
         },
       },
@@ -202,75 +187,75 @@ export function buildOccupiedAppointmentFilter(
 }
 
 /**
- * Everything that occupies one consultant's calendar.
+ * Everything that occupies one expert's calendar.
  *
- * A consultant is busy for an active appointment when ANY of three things is
+ * An expert is busy for an active appointment when ANY of three things is
  * true: they are connected to one of its slots (they are attending it, in any
  * role), it is delivered under one of their own plans, or they hold an
  * ACCEPTED co-host seat on its webinar/class plan. All three arms are needed:
  *
  *   - Slot participation alone misses group events, whose slot rows connect
  *     registrants rather than the host.
- *   - Plan ownership alone misses every appointment where the consultant is
- *     themselves the consultee — booked with a DIFFERENT consultant, so no plan
+ *   - Plan ownership alone misses every appointment where the expert is
+ *     themselves the learner — booked with a DIFFERENT expert, so no plan
  *     of theirs is involved.
- *   - Both alone miss the appointments where the consultant is a co-host:
+ *   - Both alone miss the appointments where the expert is a co-host:
  *     co-hosts are NOT slot participants (only the plan owner is denormalized
  *     onto AppointmentOccurrence, AE-2 #784), so a co-hosted webinar painted
  *     green on the co-host's own grid while the time was physically committed.
  *
  * The availability grid used to ask only the second question while the
- * allocator asked only the first, so a consultant who was a consultee elsewhere
+ * allocator asked only the first, so an expert who was a learner elsewhere
  * saw a green cell that every allocation mode then rejected as booked. Both
  * sides now call this.
  */
-export function buildConsultantOccupancyWhere(
-  consultantProfileId: string | undefined,
-  consultantUserId: string,
+export function buildExpertOccupancyWhere(
+  expertProfileId: string | undefined,
+  expertUserId: string,
   now: Date,
 ): Prisma.AppointmentWhereInput {
-  const reachesConsultant: Prisma.AppointmentWhereInput[] = [
+  const reachesExpert: Prisma.AppointmentWhereInput[] = [
     {
-      // The consultant holds a seat (as consultee elsewhere) on an
+      // The expert holds a seat (as learner elsewhere) on an
       // appointment with a row that still holds its time; a lapsed seat hold
       // holds nothing.
-      participants: { some: timeHoldingParticipant(now, consultantUserId) },
+      participants: { some: timeHoldingParticipant(now, expertUserId) },
       occurrences: { some: OCCUPYING_OCCURRENCE_WHERE },
     },
   ];
 
-  if (consultantProfileId) {
-    reachesConsultant.push(
-      { OR: buildOccupiedAppointmentFilter(consultantProfileId) },
+  if (expertProfileId) {
+    reachesExpert.push(
+      { OR: buildOccupiedAppointmentFilter(expertProfileId) },
       // Co-host commitments (webinar/class plans with an ACCEPTED seat).
       // Occupying-state scoping rides the outer AND's
       // buildOccupiedAppointmentFilter(), same as the ownership arm.
-      { OR: buildCohostCommitmentFilter(consultantProfileId) },
+      { OR: buildCohostCommitmentFilter(expertProfileId) },
     );
   }
 
   return {
     AND: [
       { OR: buildOccupiedAppointmentFilter() },
-      { OR: reachesConsultant },
+      { OR: reachesExpert },
       { NOT: buildDeadHoldFilter(now) },
     ],
   };
 }
 
 /**
- * Webinar/class appointments where this consultant holds an ACCEPTED co-host
+ * Webinar/class appointments where this expert holds an ACCEPTED co-host
  * seat. Mirrors the collaborator arms of `commitmentClauses`
  * (`lib/collaborators/availability.ts`) without importing it — that module
  * owns a Prisma client instance, which must not leak into this shared filter
  * builder. Keep the two in sync: both mean "ACCEPTED on a webinar/class plan".
  */
 export function buildCohostCommitmentFilter(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Prisma.AppointmentWhereInput[] {
   const acceptedSeat = {
     some: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: CollaboratorStatus.ACCEPTED,
     },
   };
@@ -304,7 +289,11 @@ export const BEING_MOVED_COUNTS = {
   },
 } satisfies Prisma.AppointmentCountOutputTypeDefaultArgs;
 
-/** Everything isOccupiedByLiveAppointment reads off an appointment row. */
+/**
+ * What isOccupiedByLiveAppointment reads off an appointment row. Not the trial,
+ * which would cost a statement of its own: a read that spreads this subtracts
+ * `lapsedTrialHold` in its `where`.
+ */
 export const LIVE_OCCUPANCY_READ = {
   consultation: {
     select: { status: true, bookingSource: true, requestedAt: true },
@@ -330,17 +319,36 @@ export function requestHoldCutoff(
 }
 
 /**
+ * An unpaid trial past its pay deadline, which no longer holds its time. `not:
+ * null` is spelled out because a NULL comparison under the callers' NOT would
+ * drop a trial that has no deadline.
+ */
+export function lapsedTrialHold(now: Date) {
+  return {
+    trial: {
+      is: {
+        status: TrialStatus.AWAITING_PAYMENT,
+        paymentDueAt: { not: null, lt: now },
+      },
+    },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+  } satisfies Prisma.AppointmentWhereInput;
+}
+
+/**
  * The SQL twin of isOccupiedByLiveAppointment, for callers that filter in the
  * query. Subtracts the dead holds from the occupancy filter: an
  * APPROVED_PENDING_PAYMENT or DIRECT_CHECKOUT PENDING request whose every
- * payment is EXPIRED, FAILED or past its window, and an unanswered request
- * past its hold window. A booking being moved keeps its time: a reschedule
- * puts the parent back to PENDING while its released sessions still need
- * theirs. hold-expiry-predicate.test.ts asserts the twins agree.
+ * payment is EXPIRED, FAILED or past its window, an unanswered request past
+ * its hold window, and an unpaid trial past its `paymentDueAt`. A booking being
+ * moved keeps its time: a reschedule puts the parent back to PENDING while its
+ * released sessions still need theirs. hold-expiry-predicate.test.ts asserts
+ * the twins agree.
  *
  * Prisma subtlety: `every` is vacuously true on an appointment with no
  * payments, so `some: {}` is required alongside it — that is the SQL form of
- * the `payments.length > 0` guard in the JS predicate.
+ * the `payments.length > 0` guard in the JS predicate. A trial may have no
+ * payment row at all, so its own deadline decides (`lapsedTrialHold`).
  */
 export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
   const allPaymentsDead: Prisma.AppointmentWhereInput = {
@@ -402,6 +410,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
       },
       { consultation: unanswered("CONSULTATION"), ...notBeingMoved },
       { mentorship: unanswered("MENTORSHIP"), ...notBeingMoved },
+      lapsedTrialHold(now),
     ],
   };
 }
@@ -446,7 +455,7 @@ export function timeHoldingParticipant(
   };
 }
 
-/** A consultee seat that holds a place on a group event right now. */
+/** A learner seat that holds a place on a group event right now. */
 export function seatHoldingParticipant(
   now: Date,
 ): Prisma.AppointmentParticipantWhereInput {

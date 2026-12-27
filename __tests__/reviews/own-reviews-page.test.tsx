@@ -3,35 +3,36 @@
  * stops at the access check before any review is read, and the read is keyed by
  * that checked profile.
  */
-const mockAccess = jest.fn();
-const mockReadOwnReviews = jest.fn();
-jest.mock("@/lib/auth/personal-dashboard-access", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockAccess = vi.hoisted(() => vi.fn());
+const mockReadOwnReviews = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/personal-dashboard-access", () => ({
   requirePersonalProfileAccess: (...args: unknown[]) => mockAccess(...args),
 }));
-jest.mock("@/lib/own-reviews", () => ({
+vi.mock("@/lib/own-reviews", () => ({
   readOwnReviews: (...args: unknown[]) => mockReadOwnReviews(...args),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 import { render, screen } from "@testing-library/react";
-import { OwnReviewsList } from "@/app/dashboard/consultee/[consulteeId]/(features)/reviews/OwnReviewsList";
+import { OwnReviewsList } from "@/app/dashboard/learner/[learnerId]/(features)/reviews/OwnReviewsList";
 import { SESSION_REVIEW_ANCHOR } from "@/lib/dashboard/action-items";
-import ConsulteeReviewsPage from "@/app/dashboard/consultee/[consulteeId]/(features)/reviews/page";
+import LearnerReviewsPage from "@/app/dashboard/learner/[learnerId]/(features)/reviews/page";
 
 const MINE = "0190a000-0000-7000-8000-0000000000a1";
 const THEIRS = "0190a000-0000-7000-8000-0000000000b2";
-const open = (consulteeId: string) =>
-  ConsulteeReviewsPage({ params: Promise.resolve({ consulteeId }) });
+const open = (learnerId: string) =>
+  LearnerReviewsPage({ params: Promise.resolve({ learnerId }) });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("reads nothing for another learner's profile id", async () => {
   mockAccess.mockRejectedValue(new Error("NEXT_REDIRECT"));
   await expect(open(THEIRS)).rejects.toThrow("NEXT_REDIRECT");
-  expect(mockAccess).toHaveBeenCalledWith("consultee", THEIRS);
+  expect(mockAccess).toHaveBeenCalledWith("learner", THEIRS);
   expect(mockReadOwnReviews).not.toHaveBeenCalled();
 });
 
@@ -46,15 +47,17 @@ it("reads the viewer's own profile and lets them change their reviews", async ()
 it("opens Edit on the session's page at the review form that page renders", () => {
   const appointmentId = "0190a000-0000-7000-8000-0000000000c3";
   // The delete confirmation is a responsive modal; jsdom has no media queries.
-  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  }));
+  window.matchMedia = vi.fn().mockImplementation(function (query: string) {
+    return {
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  });
   render(
     <OwnReviewsList
-      appointmentsHref={`/dashboard/consultee/${MINE}/appointments`}
+      appointmentsHref={`/dashboard/learner/${MINE}/appointments`}
       canChange
       reviews={[
         {
@@ -79,6 +82,6 @@ it("opens Edit on the session's page at the review form that page renders", () =
   expect(SESSION_REVIEW_ANCHOR).toBe("review");
   expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
     "href",
-    `/dashboard/consultee/${MINE}/appointments/${appointmentId}#${SESSION_REVIEW_ANCHOR}`,
+    `/dashboard/learner/${MINE}/appointments/${appointmentId}#${SESSION_REVIEW_ANCHOR}`,
   );
 });

@@ -11,6 +11,7 @@ import {
   REJOIN_OPENING_REASONS,
 } from "@/lib/booking/seat-history";
 import { lastRemovalKind } from "@/lib/booking/seat-trail-copy";
+import { isCancellableBooking } from "@/lib/booking/transitions";
 import { isPriceFreePayment } from "@/lib/payments/funding-rail";
 import { REFUND_DOOR_SELECT, refundDoorRefusal } from "./refund-eligibility";
 import { CONDUCT_REMOVAL_CATEGORY } from "@/lib/support/case-topic";
@@ -38,8 +39,17 @@ export async function readBookingOps(
       classId: true,
       mentorshipId: true,
       _count: { select: PARKED_SESSIONS_COUNT },
-      webinar: { select: { webinarPlan: { select: { pricePaise: true } } } },
-      class: { select: { classPlan: { select: { pricePaise: true } } } },
+      consultation: { select: { status: true } },
+      mentorship: { select: { status: true } },
+      webinar: {
+        select: {
+          status: true,
+          webinarPlan: { select: { pricePaise: true } },
+        },
+      },
+      class: {
+        select: { status: true, classPlan: { select: { pricePaise: true } } },
+      },
       occurrences: {
         where: { deletedAt: null, isTentative: false },
         orderBy: { startsAt: "asc" },
@@ -113,6 +123,10 @@ export async function readBookingOps(
     type: appt.appointmentType,
     classId: appt.classId,
     mentorshipId: appt.mentorshipId,
+    cancellable: isCancellableBooking({
+      request: appt.consultation?.status ?? appt.mentorship?.status,
+      event: appt.webinar?.status ?? appt.class?.status,
+    }),
     sessions: appt.occurrences.map((o) => ({
       id: o.id,
       ordinal: o.ordinal,

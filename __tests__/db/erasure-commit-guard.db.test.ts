@@ -4,6 +4,7 @@
  * user's row waits for the scrub and is then refused, and two swaps of the
  * user's own row under the write lock queue instead of deadlocking.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../lib/prisma";
 import { lockUnerasedUserTx } from "../../lib/compliance/erasure/live-owner";
 import { seedHost } from "./booking/harness";

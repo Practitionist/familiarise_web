@@ -1,15 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a replay conflict on one key is one Sentry event per process, even when a caller
 // re-reports the error it catches on every attempt; the gateway fee race, a sanctioned outcome,
 // reports nothing at error level.
 
-let next = 0;
-const captureException = jest.fn((..._args: unknown[]) => `evt-${++next}`);
-const captureMessage = jest.fn((..._args: unknown[]) => `msg-${++next}`);
-jest.mock("@sentry/core", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+let next = vi.hoisted(() => 0);
+const captureException = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => `evt-${++next}`),
+);
+const captureMessage = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => `msg-${++next}`),
+);
+vi.mock("@sentry/core", () => ({
   captureException: (...args: unknown[]) => captureException(...args),
   captureMessage: (...args: unknown[]) => captureMessage(...args),
 }));
@@ -52,22 +57,22 @@ function capturesFor(key: string): { level: unknown }[] {
 beforeEach(() => {
   captureException.mockClear();
   captureMessage.mockClear();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
 
 it("a caller that re-reports the conflict on every attempt adds no event for its key", async () => {
   const key = "booking:pay_reported";
   const db = {
-    ledgerAccount: { createMany: jest.fn() },
+    ledgerAccount: { createMany: vi.fn() },
     ledgerTransaction: {
-      findUnique: jest.fn(async () =>
+      findUnique: vi.fn(async () =>
         storedJournal("BOOKING", [
           [ledgerAccountId(cash), "DEBIT", 1_000],
           [ledgerAccountId(fee), "CREDIT", 1_000],
         ]),
       ),
-      create: jest.fn(),
+      create: vi.fn(),
     },
   } as unknown as PrismaLike;
   const conflicting: PostLedgerTxnInput = {
@@ -99,7 +104,7 @@ it("a caller that re-reports the conflict on every attempt adds no event for its
 
 it("the gateway fee insert race reports nothing at error level", async () => {
   const key = "gatewayfee:pay_quiet";
-  const create = jest
+  const create = vi
     .fn()
     .mockRejectedValue(
       Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
@@ -110,9 +115,13 @@ it("the gateway fee insert race reports nothing at error level", async () => {
     [ledgerAccountId({ kind: "GATEWAY_CLEARING" }), "CREDIT", 2_360],
   ]);
   const db = {
-    ledgerAccount: { createMany: jest.fn(async () => ({ count: 0 })) },
+    ledgerAccount: {
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
     ledgerTransaction: {
-      findUnique: jest.fn(async () =>
+      findUnique: vi.fn(async () =>
         create.mock.calls.length > 0 ? winner : null,
       ),
       create,

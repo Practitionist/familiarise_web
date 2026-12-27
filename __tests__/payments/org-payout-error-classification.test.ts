@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * idempotency key; a fresh key would make RazorpayX pay the batch twice.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   RazorpayXHttpError,
   isDefinitiveGatewayRejection,

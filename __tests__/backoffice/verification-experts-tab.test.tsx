@@ -3,6 +3,7 @@
  * the order the route sends (longest waiting first). Its filters live in the
  * URL, a row opens the application's own page, and j, k and Enter walk the rows.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -13,8 +14,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/verification",
   useRouter: () => ({ push: mockPush }),
   useSearchParams: () => {
@@ -28,14 +29,14 @@ jest.mock("next/navigation", () => ({
     return new URLSearchParams(search);
   },
 }));
-jest.mock("../../lib/navigation/history", () => ({
+vi.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
-let mockManagesOrganizations = true;
-jest.mock(
+let mockManagesOrganizations = vi.hoisted(() => true);
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -46,10 +47,10 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/organizations/OrgVerificationQueue",
   () => ({ OrgVerificationQueue: () => <p>Organizations queue</p> }),
 );
@@ -66,7 +67,7 @@ import {
 } from "../fixtures/verification-applications";
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const listUrls = () =>
   mockFetch.mock.calls
     .map(([url]) => String(url))
@@ -114,7 +115,7 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-const rows = () => within(screen.getByRole("table")).getAllByRole("row");
+const rows = () => screen.getAllByRole("listitem");
 const older = application({
   submittedAt: "2026-11-01T09:00:00.000Z",
   documents: [pdf("doc-a", "Degree"), pdf("doc-b", "Licence")],
@@ -122,7 +123,7 @@ const older = application({
 const newer = application({
   id: NEXT_APPLICATION_ID,
   submittedAt: "2026-11-20T09:00:00.000Z",
-  consultant: { name: "Diya Shah", email: "diya@example.test" },
+  expert: { name: "Diya Shah", email: "diya@example.test" },
 });
 
 describe("the Experts tab", () => {
@@ -140,21 +141,15 @@ describe("the Experts tab", () => {
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
-  it("keeps the route's order, oldest first, with applicant, field, age, document count and status", async () => {
+  it("keeps the route's order, oldest first, with applicant, field, document count and wait", async () => {
     renderTab("", [older, newer]);
     await screen.findAllByText("Aarav Anderson");
-    const [head, first, second] = rows();
-    expect(
-      within(head)
-        .getAllByRole("columnheader")
-        .map((cell) => cell.textContent),
-    ).toEqual(["Applicant", "Applied as", "Submitted", "Documents", "Status"]);
+    const [first, second] = rows();
     expect(first).toHaveTextContent("Aarav Anderson");
     expect(first).toHaveTextContent("aarav@example.test");
     expect(first).toHaveTextContent("Careers");
-    expect(first).toHaveTextContent(/ago/);
-    expect(within(first).getAllByRole("cell")[3]).toHaveTextContent("2");
-    expect(first).toHaveTextContent("Pending review");
+    expect(first).toHaveTextContent("2 documents");
+    expect(first).toHaveTextContent(/waited/);
     expect(second).toHaveTextContent("Diya Shah");
   });
 
@@ -162,7 +157,7 @@ describe("the Experts tab", () => {
     renderTab("?status=NEEDS_INFO&q=aarav", [
       application({ status: "NEEDS_INFO" }),
     ]);
-    const link = within(await screen.findByRole("table")).getByRole("link", {
+    const link = await screen.findByRole("link", {
       name: /Aarav Anderson/,
     });
     expect(link).toHaveAttribute(
@@ -195,7 +190,7 @@ describe("the Experts tab", () => {
     let pending = Array.from({ length: 21 }, (_, i) =>
       application({
         id: `0191a1b2-0000-7000-8000-${String(i).padStart(12, "0")}`,
-        consultant: { name: `Applicant ${i + 1}` },
+        expert: { name: `Applicant ${i + 1}` },
       }),
     );
     window.history.replaceState(
@@ -238,7 +233,7 @@ describe("the Experts tab", () => {
 
   it("says all caught up on an empty queue, and offers Clear when a filter matched nothing", async () => {
     renderTab("", []);
-    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nobody is waiting")).toBeInTheDocument();
     window.history.replaceState(null, "", "/dashboard/admin/verification?q=zz");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect(
@@ -260,37 +255,39 @@ describe("the Verification page", () => {
     render(withQueries(<VerificationPageClient />));
   }
 
-  it("has an Experts and an Organizations tab, each with its queue's count, and no Documents tab", async () => {
+  const sections = () =>
+    within(screen.getByRole("navigation", { name: "Sections" }));
+
+  it("has an Experts and an Organisations tab, each with its queue's count, and no Documents tab", async () => {
     renderPage("");
     expect(
-      await screen.findByRole("tab", { name: "Experts (3)" }),
-    ).toHaveAttribute("aria-selected", "true");
+      await sections().findByRole("link", { name: /^Experts\s*3$/ }),
+    ).toHaveAttribute("aria-current", "page");
     expect(
-      screen.getByRole("tab", { name: "Organizations (1)" }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("tab")).toHaveLength(2);
-    expect(screen.queryByRole("tab", { name: /Documents/ })).toBeNull();
+      sections().getByRole("link", { name: /^Organisations\s*1$/ }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/admin/verification?tab=organizations",
+    );
+    expect(sections().getAllByRole("link")).toHaveLength(2);
     expect(screen.queryByText(/consultant/i)).toBeNull();
   });
 
-  it("opens the Organizations tab from the queue's link and starts Experts clean on the way back", async () => {
+  it("opens the Organisations tab from the queue's link", async () => {
     renderPage("?tab=organizations");
     expect(await screen.findByText("Organizations queue")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /^Experts/ }));
-    await waitFor(() => expect(window.location.search).toBe(""));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /^Organizations/ }));
-    await waitFor(() =>
-      expect(window.location.search).toBe("?tab=organizations"),
+    expect(sections().getByRole("link", { name: /^Experts/ })).toHaveAttribute(
+      "href",
+      "/dashboard/admin/verification",
     );
   });
 
-  it("hides the Organizations tab from a viewer who does not manage organizations", async () => {
+  it("hides the Organisations tab from a viewer who does not manage organisations", async () => {
     mockManagesOrganizations = false;
     renderPage("?tab=organizations");
-    expect(
-      await screen.findByRole("tab", { name: /^Experts/ }),
-    ).toHaveAttribute("aria-selected", "true");
-    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    // One tab is no tab bar.
+    await screen.findAllByText("Aarav Anderson");
+    expect(screen.queryByRole("navigation", { name: "Sections" })).toBeNull();
     expect(screen.queryByText("Organizations queue")).toBeNull();
   });
 });

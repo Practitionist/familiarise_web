@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * before the latest reduction, shown for 30 days after it, only when the
  * current publication spans that whole window and neither price is free.
  */
+import { expect, it } from "vitest";
 import { struckPricePaise } from "../../lib/digital-products/sale-price";
 
 const DAY = 86_400_000;

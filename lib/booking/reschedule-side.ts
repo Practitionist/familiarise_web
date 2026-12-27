@@ -43,12 +43,12 @@ function eventOf(appointment: SideAppointment) {
     return { type: "consultation" as const, id: appointment.consultationId };
   }
   if (appointment.mentorshipId) {
-    return { type: "subscription" as const, id: appointment.mentorshipId };
+    return { type: "mentorship" as const, id: appointment.mentorshipId };
   }
   return null;
 }
 
-export function consulteeUserIdOf(
+export function learnerUserIdOf(
   appointment: SideAppointment | null | undefined,
 ): string | undefined {
   return (
@@ -59,8 +59,8 @@ export function consulteeUserIdOf(
 }
 
 /**
- * Whether this caller acts for one side of a booking today: the consultee side
- * is the buyer or the paying org's admin; the consultant side is the expert or
+ * Whether this caller acts for one side of a booking today: the learner side
+ * is the buyer or the paying org's admin; the expert side is the expert or
  * a host-org operator, and for a trial only its own expert, under the same
  * organisation rule as every other booking.
  */
@@ -71,7 +71,7 @@ export async function actsForRescheduleSide(
 ): Promise<boolean> {
   if (!appointment) return false;
   if (side === "LEARNER") {
-    if (session.user.id === consulteeUserIdOf(appointment)) return true;
+    if (session.user.id === learnerUserIdOf(appointment)) return true;
     return isOrgAdminOfAppointment(session.user.id, appointment, "reschedule");
   }
   if (appointment.trial) {
@@ -88,7 +88,7 @@ export async function actsForRescheduleSide(
   const host = await resolveEventHostActor(session, event.type, event.id, {
     asParty: true,
   });
-  return host === "consultant" || host === "host-org";
+  return host === "expert" || host === "host-org";
 }
 
 /** The booking's learner is suspended in the organisation funding it, so moves nothing. */
@@ -97,7 +97,7 @@ export async function isSuspendedLearnerOf(
   userId: string,
 ): Promise<boolean> {
   return (
-    userId === consulteeUserIdOf(appointment) &&
+    userId === learnerUserIdOf(appointment) &&
     isSuspendedInFundingOrg(userId, appointment?.organizationId)
   );
 }

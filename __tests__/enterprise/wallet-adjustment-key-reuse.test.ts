@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an ops wallet adjustment key replayed with the same signed amount is a no-op, and one
 // replayed with any other amount is refused as WALLET_ADJUSTMENT_KEY_REUSED, through the real ledger poster.
 
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import {
@@ -42,18 +43,18 @@ const storedCredit = {
 function txWithStoredAdjustment() {
   return {
     billingAccount: {
-      findUniqueOrThrow: jest
+      findUniqueOrThrow: vi
         .fn()
         .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 700 }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    ledgerAccount: { createMany: jest.fn() },
+    ledgerAccount: { createMany: vi.fn() },
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue(storedCredit),
-      create: jest.fn(),
+      findUnique: vi.fn().mockResolvedValue(storedCredit),
+      create: vi.fn(),
     },
     ledgerEntry: {
-      findFirst: jest
+      findFirst: vi
         .fn()
         .mockResolvedValue({ direction: "CREDIT", amountPaise: 700 }),
     },
@@ -93,7 +94,7 @@ it.each([
 );
 
 it("reports a reused key as an expected refusal, not a fault", async () => {
-  jest.mocked(reportSentryError).mockClear();
+  vi.mocked(reportSentryError, { deep: true }).mockClear();
 
   // The poster reports each key once per process, so this case has its own.
   await expect(

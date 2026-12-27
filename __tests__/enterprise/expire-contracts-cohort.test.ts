@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Expiry must not take an autoRenew contract auto-renew has not reached yet:
  * both run in bounded slices in the same daily window.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { expiryCohortWhere } from "@/jobs/contracts/expire-contracts";
 

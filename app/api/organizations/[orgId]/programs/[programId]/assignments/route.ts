@@ -17,8 +17,11 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import {
+  assertSeatsActive,
   claimProgramAssignment,
   ProgramAssignmentOverlapError,
+  ProgramSeatEndedError,
+  reviveCancelledSeats,
 } from "@/lib/api/organizations/program-helpers";
 import {
   ASSIGNEE_SELECT,
@@ -29,6 +32,7 @@ import {
 import { adjustActiveSeatCount } from "@/lib/api/organizations/seat-count";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail as StagedEmail } from "@/lib/email/send-to-recipients";
@@ -282,7 +286,16 @@ async function assignBulkMembershipsInTx(
     })),
     skipDuplicates: true,
   });
-  const createdCount = ins.count;
+  const revived =
+    ins.count < targetMembershipIds.length
+      ? await reviveCancelledSeats(tx, {
+          programId,
+          orgMembershipIds: targetMembershipIds,
+          periodStart: body.periodStart,
+          periodEnd: body.periodEnd,
+        })
+      : new Set<string>();
+  const createdCount = ins.count + revived.size;
 
   const rows = await tx.programAssignment.findMany({
     where: {
@@ -291,6 +304,7 @@ async function assignBulkMembershipsInTx(
       periodStart: body.periodStart,
     },
   });
+  assertSeatsActive(rows);
   const rowByMembershipId = new Map(rows.map((r) => [r.orgMembershipId, r]));
   const createdAssignments = targetMembershipIds
     .map((id) => rowByMembershipId.get(id))
@@ -314,7 +328,9 @@ async function assignBulkMembershipsInTx(
   });
 
   const newlyCreatedAssignments = createdAssignments.filter(
-    (a) => !existingExactSet.has(a.orgMembershipId),
+    (a) =>
+      !existingExactSet.has(a.orgMembershipId) ||
+      revived.has(a.orgMembershipId),
   );
   const newlyAssignedTargets: Array<{ assignmentId: string; userId: string }> =
     [];
@@ -570,6 +586,26 @@ export async function POST(
         {
           error: err.message,
           code: "ASSIGNMENT_OVERLAP",
+          orgMembershipId: err.orgMembershipId,
+        },
+        { status: 409 },
+      );
+    }
+    // Two overlapping assignments at once: the constraint refuses the second.
+    if (isExclusionViolation(err)) {
+      return NextResponse.json(
+        {
+          error: "This member already has a seat in that period.",
+          code: "ASSIGNMENT_OVERLAP",
+        },
+        { status: 409 },
+      );
+    }
+    if (err instanceof ProgramSeatEndedError) {
+      return NextResponse.json(
+        {
+          error: err.message,
+          code: "ASSIGNMENT_NOT_ACTIVE",
           orgMembershipId: err.orgMembershipId,
         },
         { status: 409 },

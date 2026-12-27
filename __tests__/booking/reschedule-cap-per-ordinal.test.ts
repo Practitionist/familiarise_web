@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it, vi } from "vitest";
 import {
-  MAX_CONSULTEE_RESCHEDULES,
-  consulteeCapReached,
+  MAX_LEARNER_RESCHEDULES,
+  learnerCapReached,
   priorReschedules,
 } from "@/lib/booking/reschedule-caps";
 
@@ -19,7 +20,7 @@ type Row = {
 function fakeTx(rows: Row[]) {
   return {
     rescheduleRequest: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
         }: {
@@ -54,9 +55,9 @@ describe("reschedule caps per session", () => {
       fakeTx([row("a", "ACCEPTED", 1), row("b", "AUTO_ACCEPTED", 1)]),
       { appointmentId: "appt", role: "LEARNER" },
     );
-    expect(prior.byOrdinal.get(1)).toBe(MAX_CONSULTEE_RESCHEDULES);
-    expect(consulteeCapReached(prior, [1])).toBe(true);
-    expect(consulteeCapReached(prior, [2])).toBe(false);
+    expect(prior.byOrdinal.get(1)).toBe(MAX_LEARNER_RESCHEDULES);
+    expect(learnerCapReached(prior, [1])).toBe(true);
+    expect(learnerCapReached(prior, [2])).toBe(false);
   });
 
   it("forgives withdrawn requests and any request whose ending restored the booking", async () => {
@@ -69,7 +70,7 @@ describe("reschedule caps per session", () => {
       { appointmentId: "appt", role: "LEARNER" },
     );
     expect(prior.total).toBe(0);
-    expect(consulteeCapReached(prior, [1])).toBe(false);
+    expect(learnerCapReached(prior, [1])).toBe(false);
   });
 
   it("stays forgiven after the restored session is delivered or moved again", async () => {
@@ -92,6 +93,6 @@ describe("reschedule caps per session", () => {
       { appointmentId: "appt", role: "LEARNER" },
     );
     expect(prior.total).toBe(2);
-    expect(consulteeCapReached(prior, [1])).toBe(true);
+    expect(learnerCapReached(prior, [1])).toBe(true);
   });
 });

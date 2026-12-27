@@ -8,6 +8,10 @@ import {
   authorizeEventAccess,
 } from "@/lib/auth-helpers";
 import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  recordOperatorChange,
+  writeAsOwnerOrOperator,
+} from "@/lib/backoffice/shared-route-log";
 import { WebinarInstanceUpdateSchema } from "@/schemas/event-instance";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
@@ -116,37 +120,48 @@ export async function PUT(
       );
     }
 
-    // Only the owning consultant or ADMIN/STAFF can update a webinar instance
-    const webinarData = await prisma.webinar.update({
-      where: {
-        id: webinarId,
-        ...(isPrivileged(session.user.role)
-          ? {}
-          : {
-              webinarPlan: {
-                expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
-              },
-            }),
-      },
-      data: { feedbackSummary: parsed.data.feedbackSummary },
-      include: {
-        webinarPlan: {
-          include: {
-            topics: true,
-            expertProfile: PROFILE_WITH_USER_SELECT,
+    // Only the owning expert or ADMIN/STAFF can update a webinar instance
+    const webinarData = await writeAsOwnerOrOperator(
+      session.user,
+      (db) =>
+        db.webinar.update({
+          where: {
+            id: webinarId,
+            ...(isPrivileged(session.user.role)
+              ? {}
+              : {
+                  webinarPlan: {
+                    expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
+                  },
+                }),
           },
-        },
-        appointment: {
+          data: { feedbackSummary: parsed.data.feedbackSummary },
           include: {
-            occurrences: {
+            webinarPlan: {
               include: {
-                // Changed from learnerProfile to user
+                topics: true,
+                expertProfile: PROFILE_WITH_USER_SELECT,
+              },
+            },
+            appointment: {
+              include: {
+                occurrences: {
+                  include: {
+                    // Changed from learnerProfile to user
+                  },
+                },
               },
             },
           },
-        },
-      },
-    });
+        }),
+      () => ({
+        surface: "appointments.manage",
+        action: "webinar.update",
+        targetKind: "Webinar",
+        targetId: webinarId,
+        after: { fields: Object.keys(parsed.data) },
+      }),
+    );
 
     return NextResponse.json(
       { data: withPlanCurrency(webinarData) },
@@ -182,7 +197,7 @@ export async function DELETE(
   try {
     const { webinarId } = await params;
 
-    // Only the owning consultant or ADMIN/STAFF may delete an instance. The
+    // Only the owning expert or ADMIN/STAFF may delete an instance. The
     // same filter scopes the read and the delete, so a foreign id is a 404
     // rather than an existence oracle.
     const owned = {
@@ -240,6 +255,13 @@ export async function DELETE(
           where: { ...owned, ...UNTOUCHED_EVENT },
         });
         if (count === 0) throw new OfferingInUseError("WEBINAR");
+        await recordOperatorChange(tx, session.user, {
+          surface: "appointments.manage",
+          action: "webinar.delete",
+          targetKind: "Webinar",
+          targetId: webinarId,
+          before: { planId: row.webinarPlanId, status: row.status },
+        });
         return { row, ended };
       },
     );

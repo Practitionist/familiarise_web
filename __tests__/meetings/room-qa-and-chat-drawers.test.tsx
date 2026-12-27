@@ -1,5 +1,14 @@
-/** @jest-environment jsdom */
+/** @vitest-environment jsdom */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,7 +32,7 @@ describe("StageQaDrawer & StageChatDrawer", () => {
   let root: Root;
 
   beforeAll(() => {
-    window.HTMLElement.prototype.scrollIntoView = jest.fn();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
   beforeEach(() => {
@@ -69,8 +78,8 @@ describe("StageQaDrawer & StageChatDrawer", () => {
   ];
 
   it("sorts Q&A questions by upvote count, filters Open vs Answered, and preserves draft when answer save fails", async () => {
-    const onToggleUpvote = jest.fn().mockResolvedValue(undefined);
-    const onAnswerQuestion = jest
+    const onToggleUpvote = vi.fn().mockResolvedValue(undefined);
+    const onAnswerQuestion = vi
       .fn()
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
@@ -82,12 +91,12 @@ describe("StageQaDrawer & StageChatDrawer", () => {
           activeBanner={null}
           isHost={true}
           currentUserId="u_bob"
-          onAskQuestion={jest.fn().mockResolvedValue(true)}
+          onAskQuestion={vi.fn().mockResolvedValue(true)}
           onToggleUpvote={onToggleUpvote}
           onAnswerQuestion={onAnswerQuestion}
-          onReopenQuestion={jest.fn()}
-          onPinQuestion={jest.fn()}
-          onUnpinQuestion={jest.fn()}
+          onReopenQuestion={vi.fn()}
+          onPinQuestion={vi.fn()}
+          onUnpinQuestion={vi.fn()}
           isSubmitting={false}
         />,
       );
@@ -98,15 +107,15 @@ describe("StageQaDrawer & StageChatDrawer", () => {
     );
 
     const upvoteBtn = host.querySelector(
-      '[aria-label="Upvote question (1)"]',
+      '[aria-label="Ask this too, 1 so far"]',
     ) as HTMLButtonElement;
     act(() => {
       upvoteBtn.click();
     });
     expect(onToggleUpvote).toHaveBeenCalledWith("qa_1");
 
-    const openTab = Array.from(host.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Open (1)"),
+    const openTab = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "Open",
     )!;
     act(() => {
       openTab.click();
@@ -122,7 +131,7 @@ describe("StageQaDrawer & StageChatDrawer", () => {
     });
 
     const input = host.querySelector(
-      'input[placeholder="Write a concise reply..."]',
+      'input[placeholder="Write a short reply"]',
     ) as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(
       window.HTMLInputElement.prototype,
@@ -147,7 +156,7 @@ describe("StageQaDrawer & StageChatDrawer", () => {
     expect(
       (
         host.querySelector(
-          'input[placeholder="Write a concise reply..."]',
+          'input[placeholder="Write a short reply"]',
         ) as HTMLInputElement
       )?.value,
     ).toBe("Keyset seek on (createdAt, id).");
@@ -161,13 +170,13 @@ describe("StageQaDrawer & StageChatDrawer", () => {
         );
     });
     expect(
-      host.querySelector('input[placeholder="Write a concise reply..."]'),
+      host.querySelector('input[placeholder="Write a short reply"]'),
     ).toBeNull();
   });
 
   it("renders clickable links and toggles quick emoji reactions in StageChatDrawer", async () => {
-    const onToggleReaction = jest.fn().mockResolvedValue(undefined);
-    const onSendMessage = jest.fn().mockResolvedValue(true);
+    const onToggleReaction = vi.fn().mockResolvedValue(undefined);
+    const onSendMessage = vi.fn().mockResolvedValue(true);
     const messages: StageChatMessage[] = [
       {
         id: "chat_1",
@@ -216,10 +225,10 @@ describe("StageQaDrawer & StageChatDrawer", () => {
   it("hydrates room state via GET, handles live custom events, and exercises all action handlers", async () => {
     let customHandler:
       ((event: { custom?: Record<string, unknown> }) => void) | null = null;
-    const unsubscribe = jest.fn();
+    const unsubscribe = vi.fn();
     const mockCall = {
       id: "call_live_1",
-      on: jest.fn(
+      on: vi.fn(
         (
           _eventName: string,
           handler: (event: { custom?: Record<string, unknown> }) => void,
@@ -255,7 +264,7 @@ describe("StageQaDrawer & StageChatDrawer", () => {
       streamMessageId: null,
     };
 
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockImplementation(async (_url: string, init?: RequestInit) => {
         if (!init?.method || init.method === "GET") {

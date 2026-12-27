@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withExtraSessions } from "../../lib/booking/extra-sessions";
 
-const mockRemoveMembers = jest.fn();
-const mockRevocationQueryChannels = jest.fn();
-const mockReport = jest.fn();
-const mockIsDmContextEligible = jest.fn();
-const mockRevocationUpdateCallMembers = jest.fn();
-const mockRevocationGetCall = jest.fn();
-let mockStreamConfigured = true;
+const mockRemoveMembers = vi.hoisted(() => vi.fn());
+const mockRevocationQueryChannels = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+const mockIsDmContextEligible = vi.hoisted(() => vi.fn());
+const mockRevocationUpdateCallMembers = vi.hoisted(() => vi.fn());
+const mockRevocationGetCall = vi.hoisted(() => vi.fn());
+let mockStreamConfigured = vi.hoisted(() => true);
 
 type RetryRow = {
   id: string;
@@ -22,7 +23,7 @@ type RetryRow = {
   updatedAt: Date;
 };
 /** Seat intents as Postgres would hold them, for the drive's room cursor. */
-let retryRows: RetryRow[] = [];
+let retryRows: RetryRow[] = vi.hoisted(() => []);
 
 type ParticipantWhere = {
   paymentId?: string;
@@ -32,18 +33,19 @@ type ParticipantWhere = {
 };
 
 /** Seat rows by query: refunded seats by payment, admitted seats by status, else any seat held. */
-const seats = {
+const seats = vi.hoisted(() => ({
   refunded: [] as unknown[],
   admitted: [] as string[],
   holders: [] as string[],
-};
+}));
 
-const mockRevocationPrisma = {
+const mockRevocationPrisma = vi.hoisted(() => ({
   // A re-admitted seat's chat is marked for the chat reconciler in its own transaction.
-  chatChannelDirtyMark: { createMany: jest.fn() },
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  collaborator: { findMany: vi.fn(async () => []) },
   $transaction: (fn: (tx: unknown) => unknown) => fn(mockRevocationPrisma),
   streamRevocationOutbox: {
-    updateMany: jest.fn(async (args: unknown) => {
+    updateMany: vi.fn(async (args: unknown) => {
       const { where, data } = args as {
         where: { OR?: { id?: string; updatedAt?: Date }[] };
         data: { resumeAfter?: string | null };
@@ -64,8 +66,10 @@ const mockRevocationPrisma = {
       }
       return { count };
     }),
-    createMany: jest.fn(async (_args: unknown) => ({ count: 1 })),
-    findMany: jest.fn(async (args: unknown): Promise<unknown[]> => {
+    createMany: vi.fn(async function (_args: unknown) {
+      return { count: 1 };
+    }),
+    findMany: vi.fn(async (args: unknown): Promise<unknown[]> => {
       const { where } = args as {
         where: {
           kind: string;
@@ -93,26 +97,32 @@ const mockRevocationPrisma = {
     }),
   },
   refund: {
-    findUnique: jest.fn(async (): Promise<unknown> => ({ paymentId: "pay-1" })),
+    findUnique: vi.fn(async function (): Promise<unknown> {
+      return { paymentId: "pay-1" };
+    }),
   },
-  webinar: { findUnique: jest.fn(), findFirst: jest.fn() },
-  class: { findUnique: jest.fn(), findFirst: jest.fn() },
-  webinarPlan: { findUnique: jest.fn() },
-  classPlan: { findUnique: jest.fn() },
-  orgMembership: { findFirst: jest.fn() },
+  webinar: { findUnique: vi.fn(), findFirst: vi.fn() },
+  class: { findUnique: vi.fn(), findFirst: vi.fn() },
+  webinarPlan: { findUnique: vi.fn() },
+  classPlan: { findUnique: vi.fn() },
+  orgMembership: { findFirst: vi.fn(), count: vi.fn(async () => 0) },
+  // Nobody on these plans is suspended by their organisation.
+  expertProfile: { findMany: vi.fn(async () => []) },
   user: {
-    findMany: jest.fn(async (_args?: unknown): Promise<unknown[]> => []),
+    findMany: vi.fn(async (_args?: unknown): Promise<unknown[]> => []),
   },
-  appointment: { findUnique: jest.fn(async (): Promise<unknown> => null) },
+  appointment: { findUnique: vi.fn(async (): Promise<unknown> => null) },
   payment: {
-    findUnique: jest.fn(async (): Promise<unknown> => ({ userId: "payer-1" })),
+    findUnique: vi.fn(async function () {
+      return { userId: "payer-1" };
+    }),
   },
   meeting: {
-    findMany: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
-    findFirst: jest.fn(async (_args: unknown): Promise<unknown> => null),
+    findMany: vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+    findFirst: vi.fn(async (_args: unknown): Promise<unknown> => null),
   },
   appointmentParticipant: {
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({ where }: { where: ParticipantWhere }): Promise<unknown[]> => {
         if (where.paymentId) return seats.refunded;
         const asked = where.userId?.in ?? [];
@@ -123,13 +133,13 @@ const mockRevocationPrisma = {
       },
     ),
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockRevocationPrisma,
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     channel: (type: string, id: string) => ({
       removeMembers: (ids: string[]) => mockRemoveMembers(type, id, ids),
@@ -150,30 +160,31 @@ jest.mock("../../lib/stream-client", () => ({
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   isExpectedStreamError: () => false,
 }));
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUserToStream: jest.fn(),
-  upsertUsersToStream: jest.fn(),
+vi.mock("../../actions/stream/chat/user.action", () => ({
+  upsertUserToStream: vi.fn(),
+  upsertUsersToStream: vi.fn(),
 }));
-jest.mock("../../lib/stream/dm-eligibility", () => ({
+vi.mock("../../lib/stream/dm-eligibility", () => ({
   isDmContextEligible: (...args: unknown[]) => mockIsDmContextEligible(...args),
-  isDmChannelIdEligible: jest.fn(),
+  isDmChannelIdEligible: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));
-const mockRecordSystemEvent = jest.fn();
-jest.mock("../../lib/enterprise/system-events", () => ({
+const mockRecordSystemEvent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...args: unknown[]) => mockRecordSystemEvent(...args),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
-  readJobCheckpoint: jest.fn(async () => null),
+  readJobCheckpoint: vi.fn(async () => null),
 }));
 
 const plan = (hostUserId: string) => ({
+  id: "plan-1",
   organizationId: null,
   expertProfile: { userId: hostUserId },
   collaborators: [],
@@ -256,7 +267,7 @@ const webinarRoster = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStreamConfigured = true;
   seats.refunded = [];
   seats.admitted = [];
@@ -281,7 +292,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("revocation when a seat or booking ends", () => {
@@ -391,9 +402,11 @@ describe("revocation when a seat or booking ends", () => {
   it("counts a refused room as done only when Stream reports it ended", async () => {
     serveMeetings(meetings(2));
     mockRevocationUpdateCallMembers.mockRejectedValue(new Error("refused"));
-    mockRevocationGetCall.mockImplementation(async (id: string) => ({
-      call: { ended_at: id === "occurrence-0" ? new Date() : undefined },
-    }));
+    mockRevocationGetCall.mockImplementation(async function (id: string) {
+      return {
+        call: { ended_at: id === "occurrence-0" ? new Date() : undefined },
+      };
+    });
     const { revokeEndedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 
@@ -406,7 +419,7 @@ describe("revocation when a seat or booking ends", () => {
   it("stops at the request budget and leaves the persisted intent owed", async () => {
     serveMeetings(meetings(3));
     let now = 1_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     mockRevocationUpdateCallMembers.mockImplementation(async () => {
       now += 5_000;
       return {};
@@ -424,7 +437,7 @@ describe("revocation when a seat or booking ends", () => {
   });
 
   it("stops waiting on a hung Stream call once the budget is spent", async () => {
-    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
     mockRevocationUpdateCallMembers.mockImplementation(
       () => new Promise(() => undefined),
     );
@@ -432,24 +445,24 @@ describe("revocation when a seat or booking ends", () => {
       await import("../../lib/stream/access-revocation");
 
     const run = revokeEndedSeatAccess("appt-1", ["attendee-1"]);
-    await jest.advanceTimersByTimeAsync(8_001);
+    await vi.advanceTimersByTimeAsync(8_001);
     await run;
-    jest.useRealTimers();
+    vi.useRealTimers();
 
     expect(mockRevocationGetCall).not.toHaveBeenCalled();
     expect(settledCalls()).toHaveLength(0);
   });
 
   it("still removes the rooms when a hung chat call spends its half of the budget", async () => {
-    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
     mockRemoveMembers.mockImplementation(() => new Promise(() => undefined));
     const { revokeEndedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 
     const run = revokeEndedSeatAccess("appt-1", ["attendee-1"]);
-    await jest.advanceTimersByTimeAsync(4_001);
+    await vi.advanceTimersByTimeAsync(4_001);
     await run;
-    jest.useRealTimers();
+    vi.useRealTimers();
 
     expect(mockRevocationUpdateCallMembers).toHaveBeenCalledWith(
       "default",
@@ -480,8 +493,12 @@ describe("revocation when a seat or booking ends", () => {
   it("writes the seat intent through the ending transaction and settles that generation after", async () => {
     const tx = {
       streamRevocationOutbox: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        createMany: jest.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        createMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
     };
     const { persistSeatRevocationInTx, revokeEndedSeatAccess } =
@@ -945,7 +962,7 @@ describe("room progress across sweep attempts", () => {
     serveMeetings(meetings(7));
     retryRows = [openIntent(null)];
     let now = 1_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     // Each removal takes 5 s once Stream has it.
     mockRevocationUpdateCallMembers.mockImplementation(async () => {
       await Promise.resolve();
@@ -1053,10 +1070,14 @@ describe("room progress across sweep attempts", () => {
 describe("refund intent written inside the refund's transaction", () => {
   it("writes through the transaction client only, and the drive settles that generation without re-persisting", async () => {
     const tx = {
-      chatChannelDirtyMark: { createMany: jest.fn() },
+      chatChannelDirtyMark: { createMany: vi.fn() },
       streamRevocationOutbox: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        createMany: jest.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        createMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
     };
     const { persistRefundRevocationInTx } =
@@ -1273,7 +1294,7 @@ describe("a writer settles only the intent generation it wrote", () => {
       directSeatContext("SCHEDULED"),
     );
     let tick = 2_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => (tick += 1));
+    vi.spyOn(Date, "now").mockImplementation(() => (tick += 1));
     const { revokeRefundedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 
@@ -1319,7 +1340,7 @@ describe("a writer settles only the intent generation it wrote", () => {
       },
     );
     let tick = 3_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => (tick += 1));
+    vi.spyOn(Date, "now").mockImplementation(() => (tick += 1));
     const { revokeRefundedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 

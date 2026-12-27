@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,50 +7,67 @@
  * one operator audit row; the owner's own edit needs neither.
  */
 
-const STALE = new Date("2020-01-01T00:00:00Z");
-const caller = {
+import { beforeEach, expect, it, vi } from "vitest";
+const STALE = vi.hoisted(() => new Date("2020-01-01T00:00:00Z"));
+const caller = vi.hoisted(() => ({
   current: {
     user: { id: "u-admin", role: "ADMIN" },
     session: { createdAt: STALE },
   },
-};
-const mockUserUpdate = jest.fn(async () => ({ id: "u-learner" }));
-const mockOpsCreate = jest.fn(async () => ({ id: "ops-1" }));
-const mockPersist = jest.fn(async () => ({ removedCertificateFiles: [] }));
-const tx = {
+}));
+const mockUserUpdate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { id: "u-learner" };
+  }),
+);
+const mockOpsCreate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { id: "ops-1" };
+  }),
+);
+const mockPersist = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { removedCertificateFiles: [] };
+  }),
+);
+const tx = vi.hoisted(() => ({
   user: { update: mockUserUpdate },
   opsActionLog: { create: mockOpsCreate },
-};
+}));
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+vi.mock(
+  "../../lib/compliance/erasure/profile-files",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/profile-files-erasure-stub")
+    >("../fixtures/profile-files-erasure-stub"),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { update: (...a: unknown[]) => mockUserUpdate(...(a as [])) },
-    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    $transaction: jest.fn(async (run: (client: typeof tx) => unknown) =>
-      run(tx),
-    ),
+    expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({ session: caller.current })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return { session: caller.current };
+  }),
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/data/user-details", () => ({ getUserDetails: jest.fn() }));
-jest.mock("../../utils/onboarding-server", () => ({
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/data/user-details", () => ({ getUserDetails: vi.fn() }));
+vi.mock("../../utils/onboarding-server", () => ({
   persistProfessionalBackground: (...a: unknown[]) => mockPersist(...(a as [])),
 }));
-jest.mock("../../lib/profiles/certificate-file", () => ({
-  deleteRemovedCertificateFiles: jest.fn(async () => undefined),
+vi.mock("../../lib/profiles/certificate-file", () => ({
+  deleteRemovedCertificateFiles: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({}));
-jest.mock("../../lib/novu/subscriber", () => ({}));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+vi.mock("../../lib/compliance/erasure/scrub-user", () => ({}));
+vi.mock("../../lib/novu/subscriber", () => ({}));
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -66,7 +83,7 @@ const call = (method: "PUT" | "PATCH", body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   caller.current = {
     user: { id: "u-admin", role: "ADMIN" },
     session: { createdAt: STALE },

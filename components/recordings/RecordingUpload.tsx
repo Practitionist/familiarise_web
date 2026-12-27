@@ -103,7 +103,7 @@ export function RecordingUploadControl({
   const resumeInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [attested, setAttested] = useState(false);
-  const group = slot.regime === "ACKNOWLEDGE";
+  const group = slot.regime === "GROUP";
 
   const upload = useMultipartUpload({
     livePath: slot.liveUploadId ? recordingUploadPath(slot.liveUploadId) : null,
@@ -139,7 +139,7 @@ export function RecordingUploadControl({
           type="button"
           size="sm"
           variant="outline"
-          className="h-7"
+          className="h-10"
           onClick={() => setOpen(true)}
         >
           <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />
@@ -218,8 +218,8 @@ export function RecordingUploadControl({
             )}
             {!group && (
               <p className="text-xs text-muted-foreground">
-                The learner agreed to recording in the session lobby, so you can
-                add this session&apos;s recording.
+                The learner allowed this session to be recorded, so you can add
+                this session&apos;s recording.
               </p>
             )}
             <UploadDropzone

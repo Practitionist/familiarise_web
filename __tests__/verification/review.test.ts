@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 /**
  * The one review writer, on the audited door's transaction: reason codes on
@@ -7,41 +7,50 @@
  * profile flip. Every refusal is an OpsRefusal with its own status.
  */
 
-const tx = {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const tx = vi.hoisted(() => ({
   expertProfileVerification: {
-    findUnique: jest.fn(),
-    findFirst: jest.fn(),
-    count: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    count: vi.fn(),
+    updateMany: vi.fn(),
   },
-  profileVerificationDocument: { updateMany: jest.fn() },
-  expertProfile: { update: jest.fn(), findUnique: jest.fn() },
-};
+  profileVerificationDocument: { updateMany: vi.fn() },
+  expertProfile: { update: vi.fn(), findUnique: vi.fn() },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (t: unknown) => Promise<unknown>) => fn(tx),
   },
 }));
-jest.mock("../../lib/profiles/profile-completion", () => ({
+vi.mock("../../lib/profiles/profile-completion", () => ({
   __esModule: true,
-  recomputeProfileCompletion: jest.fn(async () => 50),
+  recomputeProfileCompletion: vi.fn(async () => 50),
 }));
-const mockNotify: jest.Mock = jest.fn(async () => ({
-  success: true,
-  staged: { id: "o1" },
-}));
-const mockStageEmail: jest.Mock = jest.fn(async () => ({
-  emailType: "VERIFICATION_DECIDED",
-  budgetMs: 5000,
-  list: [],
-}));
-jest.mock("../../lib/novu", () => ({
+const mockNotify: Mock = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      success: true,
+      staged: { id: "o1" },
+    };
+  }),
+);
+const mockStageEmail: Mock = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      emailType: "VERIFICATION_DECIDED",
+      budgetMs: 5000,
+      list: [],
+    };
+  }),
+);
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
   notifyVerificationStatusChanged: (...args: unknown[]) => mockNotify(...args),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   stageVerificationDecidedEmail: (...args: unknown[]) =>
     mockStageEmail(...args),
@@ -89,7 +98,7 @@ function primeOpenRequest(round = 0, documents = 1) {
 
 beforeEach(() => {
   for (const model of Object.values(tx)) {
-    for (const fn of Object.values(model)) (fn as jest.Mock).mockReset();
+    for (const fn of Object.values(model)) (fn as Mock).mockReset();
   }
 });
 

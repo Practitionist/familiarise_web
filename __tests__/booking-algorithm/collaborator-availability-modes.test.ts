@@ -8,6 +8,15 @@
  * the owner-scoped validators can see the clash.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -27,9 +36,9 @@ import { ScheduleType, DayOfWeek } from "@prisma/client";
 const MON_0900 = "2025-01-06T09:00:00.000Z";
 const MON_0930 = "2025-01-06T09:30:00.000Z";
 
-function makeConsultantProfile() {
+function makeExpertProfile() {
   return {
-    user: { id: "consultant-user-1", timezone: "UTC" },
+    user: { id: "expert-user-1", timezone: "UTC" },
     scheduleType: ScheduleType.WEEKLY,
     availabilityWindowsWeekly: [weeklyRow(DayOfWeek.MONDAY, 9, 11)],
     availabilityWindowsCustom: [],
@@ -42,11 +51,11 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
     classPlanId: "class-plan-1",
     classPlan: {
       id: "class-plan-1",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
       classContents: [],
     },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -62,9 +71,9 @@ function makeWebinarEvent(overrides: Record<string, unknown> = {}) {
     webinarPlanId: "webinar-plan-1",
     webinarPlan: {
       id: "webinar-plan-1",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInHours: 1,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
     },
     ...overrides,
   };
@@ -81,13 +90,15 @@ function openCoHost(mockTx: ReturnType<typeof groupAllocationTx>) {
   const hours = {
     expertProfile: {
       ...mockTx.expertProfile,
-      findUnique: jest.fn(async () => ({
-        scheduleType: ScheduleType.WEEKLY,
-        deletedAt: null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          scheduleType: ScheduleType.WEEKLY,
+          deletedAt: null,
+        };
+      }),
     },
     availabilityWindowWeekly: {
-      findMany: jest.fn(async () => [weeklyRow(DayOfWeek.MONDAY, 9, 11)]),
+      findMany: vi.fn(async () => [weeklyRow(DayOfWeek.MONDAY, 9, 11)]),
     },
   };
   Object.assign(mockTx, hours);
@@ -105,20 +116,20 @@ function busyCoHost(mockTx: ReturnType<typeof groupAllocationTx>) {
 let mockTx: ReturnType<typeof groupAllocationTx>;
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
 
   mockTx = groupAllocationTx();
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
 
-  const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+  const base = prisma as unknown as Record<string, Record<string, Mock>>;
   base.appointment = mockTx.appointment;
   // The slot batch's read and the transaction's reads see one team.
   base.collaborator = mockTx.collaborator;
   // Nothing is booked when the search looks.
-  base.appointmentOccurrence.findMany = jest.fn(async () => []);
+  base.appointmentOccurrence.findMany = vi.fn(async () => []);
   base.class.findUnique = mockTx.class.findUnique;
   base.webinar.findUnique = mockTx.webinar.findUnique;
   mockTx.class.findUnique.mockResolvedValue(makeClassEvent());
@@ -136,7 +147,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("AE-2 (#784) — a busy co-host blocks a class in every mode", () => {
@@ -265,16 +276,16 @@ describe("AE-2 — the webinar path is unchanged", () => {
 describe("AE-2 — non-collaborative event types skip the guard", () => {
   it("never reads collaborators for a consultation", async () => {
     (
-      prisma as unknown as Record<string, Record<string, jest.Mock>>
+      prisma as unknown as Record<string, Record<string, Mock>>
     ).consultation.findUnique = mockTx.consultation.findUnique;
     mockTx.consultation.findUnique.mockResolvedValue({
       id: "consult-1",
       consultationPlan: {
-        expertProfileId: "consultant-profile-1",
+        expertProfileId: "expert-profile-1",
         durationInHours: 1,
-        expertProfile: makeConsultantProfile(),
+        expertProfile: makeExpertProfile(),
       },
-      requestedBy: { user: { id: "consultee-1" } },
+      requestedBy: { user: { id: "learner-1" } },
       appointment: null,
     });
 

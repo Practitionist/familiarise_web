@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * action rather than connecting with the wrong identity. FAMILIARISE_WEB-4A
  */
 
+import { describe, expect, it } from "vitest";
 import { seedFromInitialTokens } from "@/lib/stream/seed-token-cache";
 
 const NOW = 1_700_000_000_000;

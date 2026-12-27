@@ -1,7 +1,7 @@
 /**
  * What an announcement is doing right now, from its three stored fields: the
- * active flag and the two dates. The banner read, the admin list's tabs and a
- * row's badge all use this file, so "Live" always means the banner is showing.
+ * active flag and the two dates. The banner read, the admin list's filter and a
+ * row's badge all use this file, so "Showing now" always means the banner is showing.
  * Client-safe: no Prisma client.
  */
 
@@ -22,9 +22,9 @@ export const ANNOUNCEMENT_STATE_BADGE: Record<
   AnnouncementState,
   { label: string; tone: Tone }
 > = {
-  live: { label: "Live", tone: "success" },
-  scheduled: { label: "Scheduled", tone: "info" },
-  draft: { label: "Draft", tone: "neutral" },
+  live: { label: "Showing now", tone: "success" },
+  scheduled: { label: "Planned", tone: "info" },
+  draft: { label: "Turned off", tone: "neutral" },
   ended: { label: "Ended", tone: "neutral" },
 };
 

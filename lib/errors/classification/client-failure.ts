@@ -3,7 +3,7 @@
  *
  * Every `catch` on a client interaction in this codebase used to end with
  * `error instanceof Error ? error.message : "Unknown error"`, which puts
- * whatever text happened to be thrown in front of a consultant. Two of those
+ * whatever text happened to be thrown in front of an expert. Two of those
  * are actively bad:
  *
  * - A stale-deploy chunk error. We ship, Netlify swaps the bundle, and an

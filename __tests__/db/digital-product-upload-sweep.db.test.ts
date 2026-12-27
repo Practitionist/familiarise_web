@@ -5,15 +5,18 @@
  * after the selection is not claimed, and an erased creator's SUPERSEDED file
  * keeps its row while its unfinished session goes.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const mockAborted: string[] = [];
-const mockDeleted: string[] = [];
+const mockAborted: string[] = vi.hoisted(() => []);
+const mockDeleted: string[] = vi.hoisted(() => []);
 /** Keys whose upload R2 completed: the object is there at the file's size. */
-const mockCompleted = new Set<string>();
+const mockCompleted = vi.hoisted(() => new Set<string>());
 /** Runs as the sweep's abort of this key reaches R2, after its first listing. */
-const mockBeforeAbort = new Map<string, () => Promise<unknown>>();
-jest.mock("../../lib/storage/r2-client", () => {
+const mockBeforeAbort = vi.hoisted(
+  () => new Map<string, () => Promise<unknown>>(),
+);
+vi.mock("../../lib/storage/r2-client", () => {
   class R2NoSuchUploadError extends Error {}
   return {
     R2NoSuchUploadError,
@@ -38,8 +41,8 @@ jest.mock("../../lib/storage/r2-client", () => {
       mockCompleted.has(o.key) ? { contentLength: 3 * 16 * 1024 * 1024 } : null,
   };
 });
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";

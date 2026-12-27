@@ -6,7 +6,7 @@ import type { Tx } from "@/lib/prisma";
  * payment (possibly days after the booking — earnings sit on a hold
  * period), it must apply the rate that was effective at the BOOKING
  * time, not the current rate card. Otherwise a retroactively-bumped
- * split would retroactively change what the consultant was owed for
+ * split would retroactively change what the expert was owed for
  * work already done, which is both unfair and audit-unfriendly.
  *
  * The schema expresses this via `RateCard.effectiveFrom` + `effectiveTo`:
@@ -15,7 +15,7 @@ import type { Tx } from "@/lib/prisma";
  * queries return the card that governed a given instant.
  *
  * Resolution order (most specific wins):
- *   1. `OrgMembership.rateCardOverride` — per-consultant override
+ *   1. `OrgMembership.rateCardOverride` — per-expert override
  *   2. Contract-scoped RateCard matching `plan` + time window
  *   3. Org-scoped RateCard matching `plan` + time window
  *   4. Org-scoped default RateCard (planType=null, planId=null) matching time window

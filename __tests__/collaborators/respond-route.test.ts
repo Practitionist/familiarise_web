@@ -1,22 +1,25 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // PATCH /api/collaborations/[id]/respond: the signed-in expert answers their
 // own invitation; an accept must name the terms they saw.
 
-const mockSession = jest.fn();
-const mockRespond = jest.fn();
-jest.mock("@/lib/auth-server", () => ({ getSession: () => mockSession() }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockSession = vi.hoisted(() => vi.fn());
+const mockRespond = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({ getSession: () => mockSession() }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/collaborators/notifications", () => ({}));
-jest.mock("@/lib/stream/collaborator-access", () => ({}));
-jest.mock("@/lib/stream/access-revocation", () => ({}));
-jest.mock("@/lib/collaborators/service", () => ({
-  ...jest.requireActual("@/lib/collaborators/service"),
+vi.mock("@/lib/collaborators/notifications", () => ({}));
+vi.mock("@/lib/stream/collaborator-access", () => ({}));
+vi.mock("@/lib/stream/access-revocation", () => ({}));
+vi.mock("@/lib/collaborators/service", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/collaborators/service")>(
+    "@/lib/collaborators/service",
+  )),
   respondToInvitation: (...args: unknown[]) => mockRespond(...args),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockWorld.db;
@@ -27,9 +30,12 @@ import { NextRequest } from "next/server";
 import { PATCH } from "@/app/api/collaborations/[id]/respond/route";
 import { CollaborationError } from "@/lib/collaborators/service";
 import { BookingLockUnavailableError } from "@/utils/appointmentlock";
-import { collaborationWorld } from "../fixtures/collaboration-world";
 
-const mockWorld = collaborationWorld();
+const mockWorld = await vi.hoisted(async () => {
+  const { collaborationWorld } =
+    await import("../fixtures/collaboration-world");
+  return collaborationWorld();
+});
 
 const signIn = (userId: string | null) =>
   mockSession.mockResolvedValue(userId ? { user: { id: userId } } : null);

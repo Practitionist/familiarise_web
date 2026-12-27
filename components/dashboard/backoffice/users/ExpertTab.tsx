@@ -1,27 +1,32 @@
 "use client";
 
 import type { ExpertVerificationStatus } from "@prisma/client";
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import {
+  Lines,
+  ListRow,
+  RecordLayout,
+  RowsLoading,
+} from "@/components/dashboard/backoffice/record-parts";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
+import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { formatPerson } from "@/lib/backoffice/person";
 import type { User360Expert } from "@/lib/backoffice/user-360-schemas";
 import { expertVerificationStatus } from "@/lib/labels/backoffice-labels";
+import { payoutStatusBadge } from "@/lib/labels/session-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
-  COLLABORATION_COLUMNS,
-  PAYOUT_COLUMNS,
-  VERIFICATION_COLUMNS,
-} from "./expert-tables";
+  COLLABORATION_STATUS,
+  getVerificationStatusBadge,
+} from "./expert-labels";
+import { ExpertDebtRow, FrozenPayouts } from "./ExpertMoney";
 import { ExpertPanSection } from "./ExpertPanSection";
-import { SectionTable } from "./SectionTable";
 import { expertEarningsHref, payoutHref } from "./user-360-links";
 import { useUser360Section } from "./useUser360Section";
 
@@ -33,14 +38,23 @@ const STRIKE_CAUSE: Record<
   string
 > = {
   EXPERT_CANCEL: "Cancelled a confirmed booking",
-  CONSULTANT_NO_SHOW: "Did not join a session",
+  EXPERT_NO_SHOW: "Did not join a session",
   EXPERT_SHORT_NOTICE_DROP: "Dropped a session at short notice",
 };
 
-/** A part of the tab whose read failed, beside the parts that loaded. */
-function PartFailed({ onRetry }: Readonly<{ onRetry: () => void }>) {
+const nothing = (words: string) => (
+  <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">{words}</p>
+);
+
+/** A part's content, or its failure line when its read came back null. */
+function partOrFailure<T>(
+  value: T | null,
+  onRetry: () => void,
+  render: (value: T) => ReactNode,
+): ReactNode {
+  if (value !== null) return render(value);
   return (
-    <p className="text-sm text-destructive">
+    <p className="px-4 py-3 text-sm text-destructive sm:px-5">
       This section could not load.{" "}
       <button type="button" className="underline" onClick={onRetry}>
         Retry
@@ -49,21 +63,12 @@ function PartFailed({ onRetry }: Readonly<{ onRetry: () => void }>) {
   );
 }
 
-/** A part's content, or its failure line when its read came back null. */
-function partOrFailure<T>(
-  value: T | null,
-  onRetry: () => void,
-  render: (value: T) => ReactNode,
-): ReactNode {
-  return value === null ? <PartFailed onRetry={onRetry} /> : render(value);
-}
-
 function Strikes({
   strikes,
 }: Readonly<{ strikes: NonNullable<User360Expert["strikes"]> }>) {
   const noun = strikes.count === 1 ? "strike" : "strikes";
   return (
-    <div className="space-y-3 text-sm">
+    <div className="space-y-3 px-4 py-3 text-sm sm:px-5">
       <p>
         {strikes.count} {noun} in the last {strikes.windowDays} days
         {strikes.count >= strikes.reviewAt ? ", needs review" : ""}
@@ -73,11 +78,14 @@ function Strikes({
           {strikes.recent.map((strike) => (
             <li
               key={`${strike.at}:${strike.cause}:${strike.sessionAt ?? ""}`}
-              className="flex flex-wrap items-baseline justify-between gap-2 py-2"
+              className="py-2"
             >
-              <span>
+              <span className="block">
                 {STRIKE_CAUSE[strike.cause]}
                 {strike.planTitle ? ` · ${strike.planTitle}` : ""}
+              </span>
+              <span className="block text-[13px] text-muted-foreground">
+                <OperatorTime value={strike.at} />
                 {strike.sessionAt && (
                   <>
                     {" · session "}
@@ -85,10 +93,6 @@ function Strikes({
                   </>
                 )}
               </span>
-              <OperatorTime
-                value={strike.at}
-                className="text-muted-foreground"
-              />
             </li>
           ))}
         </ul>
@@ -97,26 +101,33 @@ function Strikes({
   );
 }
 
+const strikesBody = (strikes: NonNullable<User360Expert["strikes"]>) => (
+  <Strikes strikes={strikes} />
+);
+
 /**
- * An expert's money and standing: earnings, the last five payouts, the
- * verification state and applications, the PAN, reliability strikes and
- * collaborations. A part that failed to load says so beside the rest.
+ * An expert's money and standing: what needs an operator, earnings, the last
+ * five payouts, applications and collaborations, with reliability and PAN
+ * beside them. A part that failed to load says so beside the rest.
  */
 export function ExpertTab({
   userId,
+  name,
   verification,
-}: Readonly<{ userId: string; verification: ExpertVerificationStatus }>) {
+}: Readonly<{
+  userId: string;
+  name: string;
+  verification: ExpertVerificationStatus;
+}>) {
   const { basePath, can } = useBackofficeCapability();
   const expert = useUser360Section(userId, "expert");
   const retry = () => void expert.refetch();
 
   if (expert.isPending) {
     return (
-      <output aria-busy="true" className="block space-y-4">
-        <span className="sr-only">Loading…</span>
-        <Skeleton className="h-28 rounded-xl" />
-        <Skeleton className="h-40 rounded-xl" />
-      </output>
+      <Panel>
+        <RowsLoading />
+      </Panel>
     );
   }
   if (expert.isError) return <ErrorState onRetry={retry} />;
@@ -124,119 +135,198 @@ export function ExpertTab({
   const data = expert.data;
   const canOpenPayouts = can("payouts.read");
   const canOpenApplications = can("users.verify");
-  const part = <T,>(value: T | null, render: (value: T) => ReactNode) =>
-    partOrFailure(value, retry, render);
-
+  const canPay = can("payouts.manage");
   return (
-    <div className="space-y-6">
-      <Section
-        title="Earnings"
-        variant="card"
-        actions={
-          can("payouts.manage") ? (
-            <Button size="sm" variant="outline" asChild>
-              <Link href={expertEarningsHref(basePath, data.expertProfileId)}>
-                Open earnings
-              </Link>
-            </Button>
+    <RecordLayout
+      side={
+        <>
+          <Panel title="How reliable">
+            {partOrFailure(data.strikes, retry, strikesBody)}
+          </Panel>
+          {data.panFailed && (
+            <Panel title="Tax">{partOrFailure(null, retry, () => null)}</Panel>
+          )}
+          {data.pan && (
+            <ExpertPanSection
+              userId={userId}
+              pan={data.pan}
+              canDecide={canPay}
+              onDone={retry}
+            />
+          )}
+        </>
+      }
+    >
+      <Panel
+        title="Their money"
+        action={
+          canPay ? (
+            <PanelLink
+              href={expertEarningsHref(basePath, data.expertProfileId)}
+            >
+              Open earnings
+            </PanelLink>
           ) : undefined
         }
       >
-        {part(data.earnings, (earnings) => (
-          <KeyValueList
+        <PanelRows>
+          {data.payoutsFrozen === null && (
+            <ListRow
+              title="Whether their payouts are frozen could not be checked"
+              actions={
+                <Button variant="outline" className="min-h-10" onClick={retry}>
+                  Try again
+                </Button>
+              }
+            />
+          )}
+          {data.payoutsFrozen && (
+            <FrozenPayouts
+              expertProfileId={data.expertProfileId}
+              name={name}
+              canLift={canPay}
+              onDone={retry}
+            />
+          )}
+          {canOpenPayouts && (
+            <ExpertDebtRow
+              expertProfileId={data.expertProfileId}
+              name={name}
+              canChange={canPay}
+            />
+          )}
+        </PanelRows>
+        {partOrFailure(data.earnings, retry, (earnings) => (
+          <Lines
             items={[
-              {
-                label: "Pending",
-                value: formatCurrencyAmount(
-                  earnings.pendingPaise,
-                  EARNINGS_CURRENCY,
-                ),
-                hint: "Earned and not yet paid out",
-              },
-              {
-                label: "Paid",
-                value: formatCurrencyAmount(
-                  earnings.paidPaise,
-                  EARNINGS_CURRENCY,
-                ),
-              },
+              [
+                "Waiting to be paid",
+                formatCurrencyAmount(earnings.pendingPaise, EARNINGS_CURRENCY),
+                "Earned and not yet paid out",
+              ],
+              [
+                "Paid so far",
+                formatCurrencyAmount(earnings.paidPaise, EARNINGS_CURRENCY),
+              ],
             ]}
           />
         ))}
-      </Section>
+      </Panel>
 
-      <Section title="Payouts" description="The last five.">
-        {part(data.payouts, (payouts) => (
-          <SectionTable
-            columns={PAYOUT_COLUMNS}
-            rows={payouts}
-            getRowId={(p) => p.id}
-            getRowHref={
-              canOpenPayouts ? (p) => payoutHref(basePath, p.id) : undefined
-            }
-            isLoading={false}
-            isError={false}
-            onRetry={retry}
-            emptyTitle="No payouts"
-          />
-        ))}
-      </Section>
+      <Panel title="Last payouts">
+        {partOrFailure(data.payouts, retry, (payouts) =>
+          payouts.length === 0 ? (
+            nothing("No payouts.")
+          ) : (
+            <PanelRows>
+              {payouts.map((payout) => (
+                <ListRow
+                  key={payout.id}
+                  href={
+                    canOpenPayouts ? payoutHref(basePath, payout.id) : undefined
+                  }
+                  title={formatCurrencyAmount(
+                    payout.amountPaise,
+                    payout.currency,
+                  )}
+                  detail={
+                    <>
+                      Created <OperatorTime value={payout.createdAt} /> · sent{" "}
+                      <OperatorTime
+                        value={payout.processedAt}
+                        fallback="not yet"
+                      />
+                    </>
+                  }
+                  meta={<StatusBadge {...payoutStatusBadge(payout.status)} />}
+                />
+              ))}
+            </PanelRows>
+          ),
+        )}
+      </Panel>
 
-      <Section
-        title="Verification"
-        actions={<StatusBadge {...expertVerificationStatus(verification)} />}
+      <Panel
+        title="Applications"
+        action={<StatusBadge {...expertVerificationStatus(verification)} />}
       >
-        {part(data.verifications, (verifications) => (
-          <SectionTable
-            columns={VERIFICATION_COLUMNS}
-            rows={verifications}
-            getRowId={(v) => v.id}
-            getRowHref={
-              canOpenApplications
-                ? (v) => `${basePath}/verification/${v.id}`
-                : undefined
-            }
-            isLoading={false}
-            isError={false}
-            onRetry={retry}
-            emptyTitle="No verification submitted"
-          />
-        ))}
-      </Section>
+        {partOrFailure(data.verifications, retry, (verifications) =>
+          verifications.length === 0 ? (
+            nothing("No verification submitted.")
+          ) : (
+            <PanelRows>
+              {verifications.map((v) => (
+                <ListRow
+                  key={v.id}
+                  href={
+                    canOpenApplications
+                      ? `${basePath}/verification/${v.id}`
+                      : undefined
+                  }
+                  title={getVerificationStatusBadge(v.status).label}
+                  detail={
+                    <>
+                      {v.documents}{" "}
+                      {v.documents === 1 ? "document" : "documents"} · sent{" "}
+                      <OperatorTime value={v.submittedAt} kind="date" /> ·
+                      reviewed{" "}
+                      <OperatorTime
+                        value={v.reviewedAt}
+                        kind="date"
+                        fallback="not yet"
+                      />
+                    </>
+                  }
+                />
+              ))}
+            </PanelRows>
+          ),
+        )}
+      </Panel>
 
-      {data.panFailed && (
-        <Section title="PAN" variant="card">
-          <PartFailed onRetry={retry} />
-        </Section>
-      )}
-      {data.pan && (
-        <ExpertPanSection
-          userId={userId}
-          pan={data.pan}
-          canDecide={can("payouts.manage")}
-          onDone={retry}
-        />
-      )}
-
-      <Section title="Reliability" variant="card">
-        {part(data.strikes, (strikes) => (
-          <Strikes strikes={strikes} />
-        ))}
-      </Section>
-
-      <Section title="Collaborations">
-        {part(data.collaborations, (collaborations) => (
-          <SectionTable
-            columns={COLLABORATION_COLUMNS}
-            rows={collaborations}
-            getRowId={(c) => c.id}
-            isLoading={false}
-            isError={false}
-            onRetry={retry}
-            emptyTitle="No collaborations"
-          />
-        ))}
-      </Section>
-    </div>
+      <Panel title="Collaborations">
+        {partOrFailure(data.collaborations, retry, (collaborations) =>
+          collaborations.length === 0 ? (
+            nothing("No collaborations.")
+          ) : (
+            <PanelRows>
+              {collaborations.map((c) => (
+                <ListRow
+                  key={c.id}
+                  title={c.planTitle}
+                  detail={
+                    <>
+                      <span className="block">
+                        {c.planType === "webinar" ? "Webinar" : "Class"}
+                        {c.organizationName
+                          ? ` · ${c.organizationName}`
+                          : ""} · {c.roleLabel} · {c.sharePercent}% share
+                      </span>
+                      <span className="block">
+                        Accepted{" "}
+                        <OperatorTime value={c.acceptedAt} kind="date" />
+                        {c.endedAt && (
+                          <>
+                            {" · ended "}
+                            <OperatorTime
+                              value={c.endedAt}
+                              kind="date"
+                            /> by{" "}
+                            {c.endedBy
+                              ? formatPerson({ ...c.endedBy, id: null }).primary
+                              : "the platform"}
+                          </>
+                        )}
+                      </span>
+                    </>
+                  }
+                  meta={<StatusBadge {...COLLABORATION_STATUS[c.status]} />}
+                />
+              ))}
+            </PanelRows>
+          ),
+        )}
+      </Panel>
+    </RecordLayout>
   );
 }

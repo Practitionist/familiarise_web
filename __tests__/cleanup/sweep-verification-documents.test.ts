@@ -1,50 +1,57 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The verification sweep's document arms: unlinked uploads after 7 days and a
 // decided verification's documents after 180 days, each row first under the
 // arm's own filter, then its object, which no other row names; at most one
 // Sentry event a run.
-const events: string[] = [];
-const deleteAsset = jest.fn(async (bucket: string, path: string) => {
-  events.push(`storage:${bucket}:${path}`);
-  return true;
-});
-jest.mock("@supabase/supabase-js", () => ({
-  createClient: jest.fn(() => ({
-    storage: {
-      from: () => {
-        throw new Error("Supabase reached in a test");
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const events: string[] = vi.hoisted(() => []);
+const deleteAsset = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    events.push(`storage:${bucket}:${path}`);
+    return true;
+  }),
+);
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: vi.fn(function () {
+    return {
+      storage: {
+        from: () => {
+          throw new Error("Supabase reached in a test");
+        },
       },
-    },
-  })),
+    };
+  }),
 }));
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   __esModule: true,
   supabaseAdmin: null,
   adminStorage: () => {
     throw new Error("Storage reached in a test");
   },
   deleteAsset: (bucket: string, path: string) => deleteAsset(bucket, path),
-  removeObjects: jest.fn(async () => {
+  removeObjects: vi.fn(async () => {
     throw new Error("removeObjects reached in a test");
   }),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, run: () => unknown) => run(),
 }));
-jest.mock("../../lib/email", () => ({
-  attemptOnboardingEmail: jest.fn(),
-  stageVerificationDecidedEmail: jest.fn(),
+vi.mock("../../lib/email", () => ({
+  attemptOnboardingEmail: vi.fn(),
+  stageVerificationDecidedEmail: vi.fn(),
 }));
-jest.mock("../../lib/novu", () => ({
-  attemptTrigger: jest.fn(),
-  notifyVerificationStatusChanged: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  attemptTrigger: vi.fn(),
+  notifyVerificationStatusChanged: vi.fn(),
 }));
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
@@ -52,32 +59,36 @@ type Where = Record<string, unknown>;
 const pages: Record<
   "unlinked" | "decided",
   { id: string; storagePath: string }[]
-> = { unlinked: [], decided: [] };
-const findMany = jest.fn(async (args: { where: Where }) => {
-  const isDecided = JSON.stringify(args.where).includes('"verification":');
-  return isDecided ? pages.decided.splice(0) : pages.unlinked.splice(0);
-});
+> = vi.hoisted(() => ({ unlinked: [], decided: [] }));
+const findMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: Where }) => {
+    const isDecided = JSON.stringify(args.where).includes('"verification":');
+    return isDecided ? pages.decided.splice(0) : pages.unlinked.splice(0);
+  }),
+);
 // Rows a submit or carry-over linked after the arm read them: the guarded delete misses.
-const moved = new Set<string>();
-const deleteMany = jest.fn(async (args: { where: { AND: Where[] } }) => {
-  const id = (args.where.AND[1] as { id: string }).id;
-  if (moved.has(id)) return { count: 0 };
-  events.push(`row:${id}`);
-  return { count: 1 };
-});
-const count = jest.fn(async () => 0);
-const blog: Record<"files" | "declined", object[]> = {
+const moved = vi.hoisted(() => new Set<string>());
+const deleteMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: { AND: Where[] } }) => {
+    const id = (args.where.AND[1] as { id: string }).id;
+    if (moved.has(id)) return { count: 0 };
+    events.push(`row:${id}`);
+    return { count: 1 };
+  }),
+);
+const count = vi.hoisted(() => vi.fn(async () => 0));
+const blog: Record<"files" | "declined", object[]> = vi.hoisted(() => ({
   files: [],
   declined: [],
-};
-const deleteBlogRow = jest.fn(
-  async (_table: string, args: { where: { AND: Where[] } }) => {
+}));
+const deleteBlogRow = vi.hoisted(() =>
+  vi.fn(async (_table: string, args: { where: { AND: Where[] } }) => {
     events.push(`row:${(args.where.AND[1] as { id: string }).id}`);
     return { count: 1 };
-  },
+  }),
 );
-const verificationFindMany = jest.fn(async () => []);
-jest.mock("../../lib/prisma", () => ({
+const verificationFindMany = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     profileVerificationDocument: {
@@ -114,7 +125,7 @@ const NOW = new Date("2026-11-29T00:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   events.length = 0;
   pages.unlinked = [];
   pages.decided = [];
@@ -277,7 +288,7 @@ describe("sweepVerification's document arms", () => {
 
   it("stops starting documents at half the run's start budget and still runs the reminders and closures", async () => {
     let clock = 1_000_000;
-    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
     // Each storage call takes nine seconds: the first row spends the documents' eight.
     deleteAsset.mockImplementation(async (bucket: string, path: string) => {
       events.push(`storage:${bucket}:${path}`);

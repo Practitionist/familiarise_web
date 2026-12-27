@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Gender } from "@prisma/client";
 import { DateOfBirthSchema, UNDER_AGE_MESSAGE } from "@/lib/compliance/age";
 
+import { LastAdminError } from "@/lib/auth/operator-role";
 import { getSession } from "@/lib/auth-server";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { persistProfessionalBackground } from "@/utils/onboarding-server";
@@ -135,7 +136,7 @@ export async function PUT(
     const { session, adminEdit } = auth;
 
     // Never `role` or `email`, whatever the body says. A self-edit that set
-    // role made any consultee an ADMIN, and an email rewrite skips
+    // role made any learner an ADMIN, and an email rewrite skips
     // verification (an account-takeover primitive). Operator roles change on
     // the Team page; onboarding sets the role in its completion transaction.
     const read = await readJsonBody(req);
@@ -336,7 +337,7 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
       : "";
   return NextResponse.json(
     {
-      error: `Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
+      error: `Cannot delete account while you have active or upcoming consultations, mentorships, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
       counts: block.held,
     },
@@ -437,6 +438,16 @@ export async function DELETE(
     // A booking landed after the checks above: the scrub rolled back whole.
     if (error instanceof ErasureBlockedByBookingsError) {
       return bookingBlockResponse(error.block);
+    }
+    if (error instanceof LastAdminError) {
+      return NextResponse.json(
+        {
+          error:
+            "You are the only admin who can sign in, so your account can’t be deleted yet. Make someone else an admin on the Team page first, then delete it.",
+          code: "LAST_ADMIN",
+        },
+        { status: 409 },
+      );
     }
     console.error("Error deleting user:", error);
     Sentry.captureException(

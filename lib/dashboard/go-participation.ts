@@ -38,7 +38,14 @@ export async function readGoParticipation(
   userId: string,
   appointmentId: string,
 ): Promise<GoParticipation | null> {
-  const detail = await readAppointmentDetail(appointmentId);
+  // An extra session is opened from the side the viewer has on its class or mentorship.
+  const booking = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    select: { extraOfAppointmentId: true },
+  });
+  const detail = await readAppointmentDetail(
+    booking?.extraOfAppointmentId ?? appointmentId,
+  );
   if (!detail) return null;
   return {
     ...appointmentViewerSides(userId, detail),

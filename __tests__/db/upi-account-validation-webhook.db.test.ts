@@ -4,6 +4,7 @@
  * confirmed PAN name waits for a person, since a typed id proves no control) and leaves its stored event
  * processed with no error.
  */
+import { expect, it } from "vitest";
 import "./booking/harness-capture-doors";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";

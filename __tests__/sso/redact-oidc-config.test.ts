@@ -3,6 +3,7 @@
  * `redactOidcConfig`; the client secret must never come back.
  */
 
+import { describe, expect, test } from "vitest";
 import { redactOidcConfig } from "@/lib/sso/redact-oidc-config";
 
 describe("redactOidcConfig", () => {

@@ -24,7 +24,7 @@ import { timeRangeParts } from "@/lib/time/time-range";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -39,9 +39,36 @@ interface AppointmentRowProps {
   sponsoredLabel?: string | null;
   onOpen?: (vm: AppointmentVM) => void;
   highlighted?: boolean;
-  /** Consultant Requests URL: pre-confirmation rows link there (#1527). */
+  /** Expert Requests URL: pre-confirmation rows link there. */
   requestsHref?: string;
   registerRef?: (el: HTMLDivElement | null) => void;
+}
+
+/** The time a row or table cell shows, or the words that stand for one. */
+export function rowTime(vm: AppointmentVM, viewerZone: ViewerZone) {
+  // An open move keeps its session's time until answered; the chip says "Being moved".
+  const shownAt = listedAt(vm);
+  const endOfAnchor = shownAt
+    ? vm.occurrences.find(
+        (s) => s.startsAt.getTime() === shownAt.getTime() && s.endsAt,
+      )?.endsAt
+    : null;
+  // Labelled when the zone is not the viewer's own (a fallback zone), or the clocks repeat this time.
+  const hours =
+    shownAt && endOfAnchor
+      ? timeRangeParts(shownAt, endOfAnchor, viewerZone.zone, {
+          named: !viewerZone.own,
+        })
+      : null;
+  // A seat given back has no time of its own; its line says when it ended.
+  const noTimeLabel = vm.seatReleasedAt
+    ? null
+    : noSessionLabel(vm.needsActionReason);
+  const timeLabel = shownAt
+    ? (hours?.from ?? formatForViewer(shownAt, viewerZone, "h:mm a"))
+    : noTimeLabel;
+
+  return { at: shownAt, label: timeLabel, hours };
 }
 
 export function AppointmentRow({
@@ -65,23 +92,7 @@ export function AppointmentRow({
       ? null
       : getProximityLabel(vm.nextAt, viewerZone.zone);
 
-  // An open move keeps its session's time until answered; the chip says "Being moved".
-  const shownAt = listedAt(vm);
-  const endOfAnchor = shownAt
-    ? vm.occurrences.find(
-        (s) => s.startsAt.getTime() === shownAt.getTime() && s.endsAt,
-      )?.endsAt
-    : null;
-  // Labelled when the zone is not the viewer's own (a fallback zone), or the clocks repeat this time.
-  const hours =
-    shownAt && endOfAnchor
-      ? timeRangeParts(shownAt, endOfAnchor, viewerZone.zone, {
-          named: !viewerZone.own,
-        })
-      : null;
-  const timeLabel = shownAt
-    ? (hours?.from ?? formatForViewer(shownAt, viewerZone, "h:mm a"))
-    : noSessionLabel(vm.needsActionReason);
+  const { label: timeLabel, hours } = rowTime(vm, viewerZone);
 
   const open = onOpen ? () => onOpen(vm) : undefined;
   const opensRow = action.kind === "view" && !action.onClick && !action.href;
@@ -94,7 +105,7 @@ export function AppointmentRow({
       transition={{ duration: 0.15 }}
       ref={registerRef}
       className={cn(
-        "group relative flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-border bg-card p-3 sm:p-4 transition-all",
+        "group relative flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 rounded-xl border border-border bg-card p-3 sm:p-4 transition-all",
         open && "hover:border-foreground/20 hover:shadow-md",
         highlighted &&
           "ring-2 ring-primary ring-offset-2 ring-offset-background",
@@ -102,7 +113,7 @@ export function AppointmentRow({
       )}
     >
       {/* Identity */}
-      <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="flex items-center gap-3 min-w-0 flex-1 sm:basis-56">
         <CounterpartAvatar
           counterpart={vm.counterpart}
           className="h-10 w-10 shrink-0 border border-border"
@@ -169,7 +180,7 @@ export function AppointmentRow({
       </div>
 
       {/* Schedule + status + actions; on a phone the actions wrap under the time. */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-[52px] sm:pl-0">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-3 sm:gap-4 pl-[52px] sm:pl-0 sm:ml-auto">
         <div className="text-right shrink-0">
           <p className="text-sm font-medium text-foreground tabular-nums">
             {timeLabel}
@@ -192,7 +203,7 @@ export function AppointmentRow({
               aria-hidden
               className={cn(
                 buttonVariants({ variant: "outline", size: "sm" }),
-                "h-8 px-3 text-xs font-medium",
+                "h-10 px-3 text-xs font-medium sm:h-8",
               )}
             >
               <Eye className="mr-1.5 h-3.5 w-3.5" />

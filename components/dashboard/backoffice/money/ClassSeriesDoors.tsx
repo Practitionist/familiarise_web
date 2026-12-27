@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import type { ClassSeriesView } from "@/lib/backoffice/class-series-types";
 import { enumLabel, fundingRailLabel } from "@/lib/labels/money-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -12,8 +12,11 @@ import { useBackofficeCapability } from "@/components/dashboard/backoffice/Backo
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { DoorDialog, type Door } from "./DoorDialog";
 import { RefundDoorDialog, type RefundDoor } from "./RefundDoorDialog";
+import { SeriesCancelDoor } from "./PlatformCancelDoor";
 import { refundMissedSessionDoor } from "./settlement-doors";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
+
+const INVALIDATE = [["class-series"], ["booking-ops"]] as const;
 
 function seatLabel(s: ClassSeriesView["seats"][number]): string {
   const rail = s.rail ? fundingRailLabel(s.rail) : "Unpaid";
@@ -40,18 +43,18 @@ export function useClassSeries(classId: string, initial?: ClassSeriesView) {
 
 /**
  * The actions on one class series, on its own page. Staff cancel a session
- * for the host, grant a make-up, flag reliability and leave notes; admins also
+ * for the host within their refund limits, grant a make-up, flag reliability and leave notes; admins also
  * refund a learner in place of a make-up, cancel the whole series, refund a
- * missed session once its make-up window is over, and refund one seat: every
- * action that moves money.
+ * missed session once its make-up window is over, and refund one seat.
  */
 export function ClassSeriesDoors({
   classId,
   initial,
 }: Readonly<{ classId: string; initial?: ClassSeriesView }>) {
-  // Every door that moves money is `classSeries.money` (admin tree only).
+  // A door that refunds on its own is `classSeries.money` (admin tree only).
   const canMoveMoney = useBackofficeCapability().can("classSeries.money");
   const [door, setDoor] = useState<Door | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [refund, setRefund] = useState<{
     door: RefundDoor;
     paymentId: string;
@@ -62,14 +65,11 @@ export function ClassSeriesDoors({
   const v = view.data;
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-3xl space-y-6">
       {v && (
         <>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Series</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
+          <Panel title="The series" padded>
+            <div className="space-y-3 text-sm">
               <p>
                 {v.series.delivered} of {v.series.N} sessions delivered,{" "}
                 {v.series.remaining} still ahead, {v.series.misses} missed (
@@ -87,7 +87,7 @@ export function ClassSeriesDoors({
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  size="sm"
+                  className="min-h-10"
                   variant="outline"
                   onClick={() =>
                     setDoor({
@@ -109,13 +109,13 @@ export function ClassSeriesDoors({
                   {v.reliability.active ? "Clear flag" : "Apply flag"}
                 </Button>
                 <Button
-                  size="sm"
+                  className="min-h-10"
                   variant="outline"
                   onClick={() =>
                     setDoor({
                       url: `${base}/note`,
                       title: "Add a note",
-                      description: "The note is kept in the audit log.",
+                      description: "The note is kept in the activity log.",
                       confirm: "Save note",
                       success: () => "Note saved",
                     })
@@ -123,30 +123,18 @@ export function ClassSeriesDoors({
                 >
                   Add note
                 </Button>
-                {canMoveMoney && (
+                {canMoveMoney && v.cancellable && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="destructive"
-                    onClick={() =>
-                      setDoor({
-                        url: `${base}/cancel-series`,
-                        title: "Cancel the whole series",
-                        description:
-                          "Every seat is refunded for the sessions not delivered.",
-                        confirm: "Cancel series",
-                        success: () => "Series cancelled",
-                        typed: TYPED_CONFIRM_WORDS.cancel,
-                        warning:
-                          "Every remaining session is cancelled for every attendee, and each seat's refund is sent. A cancel cannot be undone.",
-                      })
-                    }
+                    onClick={() => setCancelOpen(true)}
                   >
                     Cancel whole series
                   </Button>
                 )}
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </Panel>
 
           <Section title="Upcoming sessions">
             {v.upcoming.map((o) => (
@@ -155,7 +143,7 @@ export function ClassSeriesDoors({
                 label={`#${o.ordinal} · ${formatOperatorInstant(o.startsAt)}`}
               >
                 <Button
-                  size="sm"
+                  className="min-h-10"
                   variant="outline"
                   onClick={() =>
                     setDoor({
@@ -165,6 +153,7 @@ export function ClassSeriesDoors({
                         "It counts as a host miss and must be made up within 14 days or refunded.",
                       confirm: "Cancel session",
                       body: { occurrenceId: o.id },
+                      cancelsSession: o.id,
                       success: () => "Session cancelled for the host",
                       typed: TYPED_CONFIRM_WORDS.cancel,
                       warning:
@@ -190,7 +179,7 @@ export function ClassSeriesDoors({
               >
                 {!o.makeUp && !o.seatsSettledAt && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="outline"
                     onClick={() =>
                       setDoor({
@@ -210,7 +199,7 @@ export function ClassSeriesDoors({
                 )}
                 {canMoveMoney && !o.seatsSettledAt && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="outline"
                     onClick={() => setDoor(refundMissedSessionDoor(o.id))}
                   >
@@ -229,7 +218,7 @@ export function ClassSeriesDoors({
                   .map((o) => (
                     <Button
                       key={o.id}
-                      size="sm"
+                      className="min-h-10"
                       variant="outline"
                       onClick={() =>
                         setDoor({
@@ -248,7 +237,7 @@ export function ClassSeriesDoors({
                   ))}
                 {canMoveMoney && s.paymentId && (
                   <Button
-                    size="sm"
+                    className="min-h-10"
                     variant="outline"
                     onClick={() =>
                       setRefund({
@@ -266,13 +255,22 @@ export function ClassSeriesDoors({
         </>
       )}
 
+      {v && (
+        <SeriesCancelDoor
+          classId={classId}
+          appointmentId={v.appointmentId}
+          open={cancelOpen}
+          invalidate={INVALIDATE}
+          onClose={() => setCancelOpen(false)}
+        />
+      )}
       {/* The two dialogs are siblings, so their closed keys differ. */}
       <DoorDialog
         key={
           door ? `${door.url}:${JSON.stringify(door.body ?? {})}` : "no-door"
         }
         door={door}
-        invalidate={[["class-series"], ["booking-ops"]]}
+        invalidate={INVALIDATE}
         onClose={() => setDoor(null)}
       />
       <RefundDoorDialog
@@ -290,18 +288,13 @@ function Section({
   children,
 }: Readonly<{ title: string; children: ReactNode[] }>) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {children.length > 0 ? (
-          <ul className="divide-y divide-border">{children}</ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">None.</p>
-        )}
-      </CardContent>
-    </Card>
+    <Panel title={title}>
+      {children.length > 0 ? (
+        <PanelRows>{children}</PanelRows>
+      ) : (
+        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">None.</p>
+      )}
+    </Panel>
   );
 }
 
@@ -310,8 +303,8 @@ function Row({
   children,
 }: Readonly<{ label: string; children?: ReactNode }>) {
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-      <span className="min-w-0 flex-1">{label}</span>
+    <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm sm:px-5">
+      <span className="min-w-0 flex-1 basis-60">{label}</span>
       <span className="flex flex-wrap gap-2">{children}</span>
     </li>
   );

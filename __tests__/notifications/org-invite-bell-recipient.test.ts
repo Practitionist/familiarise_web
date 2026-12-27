@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,13 @@
  * transaction fails as loudly as Postgres does; no account rings nobody.
  */
 
-const mockTrigger = jest.fn();
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/novu/service", () => ({
-  ...jest.requireActual("@/lib/novu/service"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockTrigger = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/novu/service", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/novu/service")>(
+    "@/lib/novu/service",
+  )),
   triggerWorkflow: (...a: unknown[]) => mockTrigger(...a),
 }));
 

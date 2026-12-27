@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * "Save picked times" on an unpaid request holds the times: the toast follows
  * the allocate route's `awaitingPayment` and `payExpiresAt`, read through the
  * real client service, and never says "confirmed" before the learner pays.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "./setup";
 
 import { AllocationAlgorithms } from "@/lib/scheduling/allocationAlgorithms";
@@ -14,18 +15,18 @@ import { makeConsecutiveTimeSlots } from "../fixtures/booking.mockData";
 
 // Before the fixtures' deadline and slots, so the allocator never refuses them as past.
 beforeEach(() => {
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: new Date("2030-06-10T00:00:00Z"),
-    advanceTimers: true,
+    shouldAdvanceTime: true,
   });
 });
 afterEach(() => {
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function respondWith(body: Record<string, unknown>) {
-  jest.spyOn(global, "fetch").mockResolvedValue(
+  vi.spyOn(global, "fetch").mockResolvedValue(
     new Response(JSON.stringify(body), {
       status: 200,
       headers: { "Content-Type": "application/json" },

@@ -18,7 +18,7 @@ import { Prisma } from "@prisma/client";
 
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import {
-  CONSULTANT_INITIATED_PCT,
+  EXPERT_INITIATED_PCT,
   PLATFORM_DEFAULT_TERMS,
   tiersFromBps,
   validateTierLadder,
@@ -87,7 +87,7 @@ export function termsFromPolicyRow(
     version: row.version,
     tiers: tiersFromBps(row.tiers),
     // An expert-side cancel always refunds in full, whatever an older row stored.
-    consultantInitiatedPct: CONSULTANT_INITIATED_PCT,
+    expertInitiatedPct: EXPERT_INITIATED_PCT,
   };
 }
 
@@ -121,7 +121,7 @@ export async function ensurePlatformCancellationPolicy(
         organizationId: null,
         version: 1,
         status: "ACTIVE",
-        expertInitiatedBps: CONSULTANT_INITIATED_PCT * 100,
+        expertInitiatedBps: EXPERT_INITIATED_PCT * 100,
         tiers: { create: PLATFORM_DEFAULT_TIER_ROWS },
       },
       select: { id: true },
@@ -214,7 +214,7 @@ export async function publishOrgCancellationPolicy(
       organizationId: params.organizationId,
       version: (current?.version ?? 0) + 1,
       status: "ACTIVE",
-      expertInitiatedBps: CONSULTANT_INITIATED_PCT * 100,
+      expertInitiatedBps: EXPERT_INITIATED_PCT * 100,
       policyText: params.policyText ?? null,
       publishedByUserId: params.publishedByUserId ?? null,
       tiers: {

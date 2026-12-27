@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Q10 (#1527): typed confirm starts at exactly ₹10,000, for both number and bigint paise. */
 
+import { describe, expect, it } from "vitest";
 import {
   TYPED_CONFIRM_THRESHOLD_PAISE,
   needsTypedConfirm,

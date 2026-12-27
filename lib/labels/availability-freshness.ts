@@ -11,7 +11,7 @@ import { AVAILABILITY_POLL_INTERVAL_MS } from "@/lib/scheduling/availabilityPoll
 /**
  * When the indicator starts saying anything. One poll interval is the point at
  * which "the last poll should have landed by now" stops being a reasonable
- * assumption, so below it the badge is noise the consultant learns to ignore.
+ * assumption, so below it the badge is noise the expert learns to ignore.
  * Two intervals is where a human notices a clock has stopped.
  */
 export const FRESHNESS_WARN_AFTER_MS = AVAILABILITY_POLL_INTERVAL_MS * 2;
@@ -57,7 +57,7 @@ export function ageText(msSinceFetch: number): string {
  * @param consecutiveFailures background polls that have failed in a row. Zero
  *   means healthy. A single failure is deliberately not enough to say anything:
  *   that is the transient blip the silent catch was designed for, and a badge
- *   that fires on it teaches the consultant to ignore the badge.
+ *   that fires on it teaches the expert to ignore the badge.
  */
 export function availabilityFreshness(
   fetchedAtMs: number,

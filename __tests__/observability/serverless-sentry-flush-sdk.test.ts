@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A direct `Sentry.captureException` on Netlify must reach the transport.
  *
@@ -10,13 +10,23 @@
  * deliver the event.
  */
 
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as Sentry from "@sentry/nextjs";
 
 type AfterTask = () => Promise<void>;
-let afterImpl: (task: AfterTask) => void = () => {
+let afterImpl: (task: AfterTask) => void = vi.hoisted(() => () => {
   throw new Error("`after` was called outside a request scope");
-};
-jest.mock("next/server", () => ({
+});
+vi.mock("next/server", () => ({
   after: (task: AfterTask) => afterImpl(task),
 }));
 

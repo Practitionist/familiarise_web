@@ -3,13 +3,13 @@
  *
  * Allows an authorized organization governance actor (`OWNER` or `MAINTAINER`,
  * holding `appointments.allocate.calendarRead`) to allocate calendar slots on
- * behalf of the organization for an org-funded 1:1 consultation or subscription
+ * behalf of the organization for an org-funded 1:1 consultation or mentorship
  * booking that is awaiting scheduling.
  *
  * Security & Integrity Guarantees:
  * - Requires active membership with `appointments.allocate.calendarRead`.
  * - Scopes the appointment lookup to `organizationId: orgId` (accepting either
- *   `Appointment.id` or the child `consultationId` / `subscriptionId` surfaced
+ *   `Appointment.id` or the child `consultationId` / `mentorshipId` surfaced
  *   in the Unscheduled queue).
  * - Verifies `isActForOrgBooking` and `isOrgFundedByOrg` so PERSONAL-rail
  *   bookings merely tagged with the organization cannot be mutated by org
@@ -158,7 +158,7 @@ export async function POST(
 
     const eventType = appointment.consultationId
       ? ("consultation" as const)
-      : ("subscription" as const);
+      : ("mentorship" as const);
     const eventId = (appointment.consultationId ?? appointment.mentorshipId)!;
     const mode = body.isAuto ? ("auto" as const) : ("manual" as const);
 
@@ -206,7 +206,7 @@ export async function POST(
     if (!result.success) {
       return NextResponse.json(
         {
-          error: result.error ?? "Could not allocate slots for this booking.",
+          error: result.error ?? "Could not set the times for this booking.",
           code: result.errorCode,
           placeableSessions: result.placeableSessions,
           requiredSessions: result.requiredSessions,
@@ -237,7 +237,7 @@ export async function POST(
       { tags: { subsystem: "enterprise", route: "org_appointment_allocate" } },
     );
     return NextResponse.json(
-      { error: "Failed to allocate slots for organization booking." },
+      { error: "Could not set the times for this booking." },
       { status: 500 },
     );
   }

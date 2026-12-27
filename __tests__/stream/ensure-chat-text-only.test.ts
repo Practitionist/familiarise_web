@@ -1,18 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import { getStreamChatClient } from "../../lib/stream-client";
 import { ensureChatTextOnly } from "../../scripts/stream/ensure-chat-text-only";
 
-jest.mock("node:fs", () => ({
-  mkdirSync: jest.fn(),
-  writeFileSync: jest.fn(),
+vi.mock("node:fs", () => ({
+  mkdirSync: vi.fn(),
+  writeFileSync: vi.fn(),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
-  getStreamChatClient: jest.fn(),
+  getStreamChatClient: vi.fn(),
 }));
 
 type ChannelTypeState = {
@@ -20,14 +21,14 @@ type ChannelTypeState = {
   grants: Record<string, string[]>;
 };
 
-const mockGetChannelType = jest.fn();
-const mockUpdateChannelType = jest.fn();
-const mockGetStreamChatClient = getStreamChatClient as jest.Mock;
+const mockGetChannelType = vi.fn();
+const mockUpdateChannelType = vi.fn();
+const mockGetStreamChatClient = getStreamChatClient as Mock;
 const state: Record<string, ChannelTypeState> = {};
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
   mockGetStreamChatClient.mockReturnValue({
     getChannelType: mockGetChannelType,
     updateChannelType: mockUpdateChannelType,

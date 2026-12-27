@@ -7,6 +7,7 @@
  * pays the remainder exactly once. A cancel whose inline drive dies after the
  * commit leaves only its own markers, which a later drive pays exactly once.
  */
+import { describe, expect, it, type Mock } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
@@ -29,9 +30,10 @@ import {
   refundOnRowsEachTest,
 } from "./harness-refunds";
 
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 const UNIT = SHAPE.price / SHAPE.sessions;
 const UNDELIVERED = UNIT * (SHAPE.sessions - SHAPE.delivered);

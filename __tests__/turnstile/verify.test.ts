@@ -1,5 +1,14 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { turnstileCaptcha } from "@/lib/auth/captcha";
 import {
   TURNSTILE_ALWAYS_FAIL_SECRET,
@@ -7,7 +16,7 @@ import {
   verifyTurnstileToken,
 } from "@/lib/turnstile";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const realFetch = global.fetch;
 beforeAll(() => {
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -15,7 +24,9 @@ beforeAll(() => {
 afterAll(() => {
   global.fetch = realFetch;
 });
-beforeEach(() => fetchMock.mockReset());
+beforeEach(() => {
+  fetchMock.mockReset();
+});
 
 const answer = (body: unknown, status = 200) =>
   fetchMock.mockResolvedValueOnce(
@@ -116,7 +127,7 @@ describe("turnstileVerifySecret", () => {
     [testSecret, realSite, "production", TURNSTILE_ALWAYS_FAIL_SECRET],
     [realSecret, testSite, "production", TURNSTILE_ALWAYS_FAIL_SECRET],
   ])(
-    "secret %p, site %p on %p verifies with %p",
+    "secret %j, site %j on %j verifies with %j",
     (secretKey, siteKey, sentryEnvironment, expected) => {
       expect(
         turnstileVerifySecret({ secretKey, siteKey, sentryEnvironment }),
@@ -125,7 +136,7 @@ describe("turnstileVerifySecret", () => {
   );
 
   it("is the secret the auth captcha plugin verifies with", () => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const keys = {
         secretKey: testSecret,

@@ -17,6 +17,7 @@ import {
   type CsvColumn,
 } from "@/lib/backoffice/csv-export";
 import { listDateRangeShape } from "@/lib/backoffice/list-date-range";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import { refundStatusDayWhere } from "@/lib/backoffice/money-list-filters";
 import type {
@@ -227,6 +228,8 @@ export async function GET(req: NextRequest) {
 
     // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
     if (format === "csv") {
+      const refused = refuseListExport(auth.session);
+      if (refused) return refused;
       const rows = await readRefunds(where, { take: CSV_EXPORT_ROW_CAP + 1 });
       const requesters = await refundRequesters(rows);
       await recordCsvExport({

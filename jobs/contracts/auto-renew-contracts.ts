@@ -2,22 +2,18 @@
  * #779 §A — Cron: auto-renew expiring contracts.
  *
  * Schedule: the ticker's daily window from 03:00 UTC, on a slot BEFORE
- * expire-contracts, and both select contracts ended by the window start.
- * Renewal must win the race with expiry: expire-contracts leaves an un-renewed
+ * advance-program-cycles and expire-contracts, which select by the same window
+ * start. Renewal must win the race with expiry: expire-contracts leaves an un-renewed
  * autoRenew contract alone for one day after it ends (`expiryCohortWhere`), and
  * this job flips a renewed contract to EXPIRED itself.
  *
  * Per contract due for renewal (status ACTIVE, autoRenew, effectiveTo<=now,
  * autoRenewedAt null):
  *   1. Claim by stamping autoRenewedAt (gate doubles as the distributed lock).
- *   2. Mint the RENEWAL successor (same org/billingAccount/terms; effectiveFrom
- *      = old effectiveTo; effectiveTo = +same duration; status ACTIVE;
- *      autoRenew carried).
- *   3. Set old.supersededByContractId/At + supersessionReason=RENEWAL and flip
- *      old → EXPIRED in the same tx. We expire it here (rather than leaving it
- *      ACTIVE for expire-contracts) because a contract that has been superseded
- *      is, by definition, no longer the governing term — leaving two ACTIVE
- *      contracts on one org would double-count billing.
+ *   2. Mint the RENEWAL successor as DRAFT (same org/billingAccount/terms;
+ *      effectiveFrom = old effectiveTo; effectiveTo = one term later).
+ *   3. Flip old → EXPIRED with the supersession link, then the successor →
+ *      ACTIVE: a billing account holds one ACTIVE contract at a time.
  *
  * Concurrency: candidates findMany (bounded) → per-row Serializable
  * $transaction → conditional updateMany claim (count===0 ⇒ skip) → side effects
@@ -31,8 +27,15 @@ import { formatAuditDate } from "@/lib/labels/org-labels";
 import { Prisma } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { createRunReport } from "@/lib/email/send-report";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
+import { transitionContract } from "@/lib/enterprise/transitions";
+import { renewedEnd, renewedStart } from "@/lib/enterprise/contract-term";
+import {
+  announceSettledLicence,
+  settleEndedTerm,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
@@ -71,7 +74,7 @@ async function stageAutoRenewedNotifications(
   stagedEmails: StagedEmail[];
 }> {
   const { organizationId, orgName, successorId, oldTo } = args;
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
+  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/contracts/${successorId}`;
   const operatorRows = tx.orgMembership?.findMany
     ? await tx.orgMembership.findMany({
         where: {
@@ -169,6 +172,7 @@ async function autoRenewContracts(opts: {
   signal: AbortSignal;
 }): Promise<RenewStats> {
   const failures = createRunFailureReporter("jobs");
+  const notices = createRunReport();
   const stats: RenewStats = { scanned: 0, renewed: 0, skipped: 0, failed: 0 };
   const now = new Date();
   const asOf = opts.windowStart ?? now;
@@ -197,10 +201,6 @@ async function autoRenewContracts(opts: {
     // effectiveTo is guaranteed non-null by the query filter.
     const oldFrom = c.effectiveFrom;
     const oldTo = c.effectiveTo as Date;
-    // Same duration: successor runs [oldTo, oldTo + (oldTo - oldFrom)].
-    const durationMs = oldTo.getTime() - oldFrom.getTime();
-    const newTo = new Date(oldTo.getTime() + durationMs);
-
     try {
       // #1132 follow-up — transient P2034 aborts now retry; persistent ones
       // keep the outer catch's skip semantics (next-day recovery).
@@ -214,12 +214,26 @@ async function autoRenewContracts(opts: {
             });
             if (claim.count === 0) return { renewed: false as const };
 
+            // Same term again: successor runs [oldTo, oldTo + one term].
+            const replaced = await tx.contract.findUnique({
+              where: { supersededByContractId: c.id },
+              select: {
+                effectiveFrom: true,
+                effectiveTo: true,
+                supersessionReason: true,
+              },
+            });
+            const newTo = renewedEnd(
+              { effectiveFrom: oldFrom, effectiveTo: oldTo },
+              replaced?.supersessionReason === "RENEWAL" ? replaced : null,
+            );
+
             const successor = await tx.contract.create({
               data: {
                 organizationId: c.organizationId,
                 billingAccountId: c.billingAccountId,
                 purchaseOrderId: c.purchaseOrderId,
-                status: "ACTIVE",
+                status: "DRAFT",
                 signedAt: now,
                 effectiveFrom: oldTo,
                 effectiveTo: newTo,
@@ -229,6 +243,48 @@ async function autoRenewContracts(opts: {
               },
             });
 
+            await transitionContract(tx, {
+              where: { id: c.id, supersededByContractId: null },
+              to: "EXPIRED",
+              data: {
+                supersededByContractId: successor.id,
+                supersededAt: now,
+                supersessionReason: "RENEWAL",
+              },
+            });
+            await transitionContract(tx, {
+              where: { id: successor.id },
+              to: "ACTIVE",
+            });
+
+            // The licence moves to the successor. The old term's days are
+            // invoiced first, on the old contract and before its places move;
+            // while they can't be, the clock carries on and they are billed later.
+            const oldSubscription = await tx.billingSubscription.findUnique({
+              where: { contractId: c.id },
+            });
+            let licence: SettledLicence | null = null;
+            if (oldSubscription) {
+              licence = await settleEndedTerm(tx, {
+                organizationId: c.organizationId,
+                sub: oldSubscription,
+                paymentTermsDays: c.paymentTermsDays,
+                end: oldTo,
+                ends: false,
+              });
+              await tx.billingSubscription.update({
+                where: { id: oldSubscription.id },
+                data: {
+                  contractId: successor.id,
+                  ...(licence?.moved && {
+                    startsAt: renewedStart(oldSubscription.startsAt, oldTo),
+                  }),
+                  endsAt: newTo,
+                  renewalReminderSentAt: null,
+                },
+              });
+            }
+
             // Re-point the old contract's programs to the successor — without
             // this, the cycle engine sees their contract as non-ACTIVE at the
             // next periodEnd and CLOSEs every assignment instead of rolling,
@@ -237,42 +293,6 @@ async function autoRenewContracts(opts: {
             await tx.program.updateMany({
               where: { contractId: c.id },
               data: { contractId: successor.id },
-            });
-
-            // E2E-audit P0 fix — LICENSE CONTINUITY on renewal. Carry the
-            // BillingSubscription onto the renewed term (same re-pointing the
-            // manual supersede route does); leaving it stranded froze seat
-            // counts and left the renewed term unlicensed. The billing clock
-            // restarts at the new term start; no row is deleted.
-            const oldSubscription = await tx.billingSubscription.findUnique({
-              where: { contractId: c.id },
-            });
-            if (oldSubscription) {
-              const subCycleEnd = nextPeriodEnd(oldTo, oldSubscription.cycle);
-              await tx.billingSubscription.update({
-                where: { id: oldSubscription.id },
-                data: {
-                  contractId: successor.id,
-                  currentCycleStart: oldTo,
-                  currentCycleEnd: subCycleEnd,
-                  nextInvoiceAt: subCycleEnd,
-                  startsAt: oldTo,
-                  endsAt: newTo,
-                  renewalReminderSentAt: null,
-                },
-              });
-            }
-
-            // Link supersession chain + retire the old contract. EXPIRED here
-            // (not left ACTIVE) so expire-contracts has nothing to do.
-            await tx.contract.update({
-              where: { id: c.id },
-              data: {
-                status: "EXPIRED",
-                supersededByContractId: successor.id,
-                supersededAt: now,
-                supersessionReason: "RENEWAL",
-              },
             });
 
             await tx.orgAuditLog.create({
@@ -311,7 +331,7 @@ async function autoRenewContracts(opts: {
             const { stagedBells, stagedEmails } =
               await stageAutoRenewedNotifications(tx, {
                 organizationId: c.organizationId,
-                orgName: c.organization?.name ?? "Organization",
+                orgName: c.organization.name,
                 successorId: successor.id,
                 oldTo,
               });
@@ -319,6 +339,7 @@ async function autoRenewContracts(opts: {
             return {
               renewed: true as const,
               successorId: successor.id,
+              licence,
               stagedBells,
               stagedEmails,
             };
@@ -334,6 +355,7 @@ async function autoRenewContracts(opts: {
           result.stagedBells,
           result.stagedEmails,
         );
+        await announceSettledLicence(c.organizationId, result.licence, notices);
       } else {
         stats.skipped += 1;
       }
@@ -354,5 +376,6 @@ async function autoRenewContracts(opts: {
   }
 
   failures.flush();
+  notices.flush();
   return stats;
 }

@@ -24,11 +24,11 @@ export function personaHomeHref(
 ): string | null {
   if (persona === "EXPERT") {
     return user.expertProfileId
-      ? `/dashboard/consultant/${user.expertProfileId}/home`
+      ? `/dashboard/expert/${user.expertProfileId}/home`
       : null;
   }
   return user.learnerProfileId
-    ? `/dashboard/consultee/${user.learnerProfileId}/home`
+    ? `/dashboard/learner/${user.learnerProfileId}/home`
     : null;
 }
 

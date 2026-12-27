@@ -1,5 +1,5 @@
 /**
- * Payout recovery on real Postgres. A staged consultant payout the gateway
+ * Payout recovery on real Postgres. A staged expert payout the gateway
  * never received is sent again in place and is parked for an operator at the
  * ceiling, who fails it or binds the gateway's payout id; a status read that proves nothing leaves the row and its
  * earnings where they are; an organisation payout follows the same retry and
@@ -7,35 +7,58 @@
  * was sent to and the next batch pays the expert's other account; and a
  * cancel leaves alone an open payout that was claimed before.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
-const listPayouts = jest.fn();
-const createPayout = jest.fn();
-const fetchPayout = jest.fn();
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
+const listPayouts = vi.hoisted(() => vi.fn());
+const createPayout = vi.hoisted(() => vi.fn());
+const fetchPayout = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/payouts/razorpay-payouts")
+  >("../../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
@@ -56,9 +79,9 @@ import {
   approvePayout,
   createPayoutBatch,
   handlePayoutWebhook,
-  markConsultantPayoutReversed,
+  markExpertPayoutReversed,
   processPayoutById,
-  resolveParkedConsultantPayout,
+  resolveParkedExpertPayout,
 } from "../../../lib/payments/payouts/payout-service";
 import {
   applyOrgGatewayStatus,
@@ -91,7 +114,7 @@ afterAll(() => {
   }
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mine = new Set();
   listPayouts.mockImplementation(async (q: { referenceId: string }) => {
     if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
@@ -103,7 +126,7 @@ openPayoutControlsForSuite();
 
 async function seedPayee() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const account = await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
@@ -136,11 +159,11 @@ async function seedCardPayment(userId: string) {
 }
 
 /** One READY earning of the expert on a fresh card payment. */
-async function seedReadyEarning(consultantProfileId: string, userId: string) {
+async function seedReadyEarning(expertProfileId: string, userId: string) {
   const payment = await seedCardPayment(userId);
   const row = await prisma.expertEarnings.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       paymentId: payment.id,
       grossAmountPaise: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
@@ -153,11 +176,11 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
 }
 
 /** Batches the expert's READY earnings into one payout; a first payout waits for a person, who approves it. */
-async function batch(consultantProfileId: string) {
-  const run = await createPayoutBatch([consultantProfileId]);
+async function batch(expertProfileId: string) {
+  const run = await createPayoutBatch([expertProfileId]);
   expect(run).toMatchObject({ minted: 1, failed: 0 });
   const minted = await prisma.expertPayout.findFirstOrThrow({
-    where: { expertProfileId: consultantProfileId, batchId: run.batchId },
+    where: { expertProfileId, batchId: run.batchId },
   });
   expect(minted).toMatchObject({
     status: "PENDING",
@@ -258,7 +281,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
 
   // An operator who confirms nothing was paid fails it and returns the earnings.
-  await resolveParkedConsultantPayout(payout.id, {
+  await resolveParkedExpertPayout(payout.id, {
     outcome: "NOT_PAID",
     reason: "RazorpayX statement shows no debit for this reference",
   });
@@ -309,7 +332,7 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
   });
 
   // The gateway still does not know the id, so the operator's "not paid" is applied.
-  await resolveParkedConsultantPayout(payout.id, {
+  await resolveParkedExpertPayout(payout.id, {
     outcome: "NOT_PAID",
     reason: "RazorpayX statement shows no debit for this reference",
   });
@@ -336,7 +359,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
   });
   expect(payout.payoutAccountId).toBe(account.id);
 
-  const reversed = await markConsultantPayoutReversed(
+  const reversed = await markExpertPayoutReversed(
     providerPayoutId,
     "beneficiary account closed",
   );
@@ -424,7 +447,7 @@ describe("the organisation rail", () => {
     status: "PROCESSING" | "COMPLETED";
     retryCount?: number;
   }) {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const org = await prisma.organization.create({
       data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
     });
@@ -636,7 +659,7 @@ describe("the first send's destination is recorded on the payout", () => {
     return gatewayPayoutId;
   };
 
-  describe("the consultant rail", () => {
+  describe("the expert rail", () => {
     async function sentAndParked() {
       const { host, buyer, account } = await seedPayee();
       const earning = await seedReadyEarning(
@@ -684,7 +707,7 @@ describe("the first send's destination is recorded on the payout", () => {
         s.account.razorpayFundAccId,
       );
 
-      await resolveParkedConsultantPayout(s.payoutId, {
+      await resolveParkedExpertPayout(s.payoutId, {
         outcome: "PAID",
         gatewayPayoutId,
         reason: "RazorpayX shows the transfer under this reference",
@@ -712,7 +735,7 @@ describe("the first send's destination is recorded on the payout", () => {
       const s = await sentAndParked();
       const elsewhere = transfer(s.payoutId, s.net, `fa_other_${randomUUID()}`);
       await expect(
-        resolveParkedConsultantPayout(s.payoutId, {
+        resolveParkedExpertPayout(s.payoutId, {
           outcome: "PAID",
           gatewayPayoutId: elsewhere,
           reason: "statement",
@@ -726,7 +749,7 @@ describe("the first send's destination is recorded on the payout", () => {
       });
       const original = transfer(s.payoutId, s.net, s.account.razorpayFundAccId);
       await expect(
-        resolveParkedConsultantPayout(s.payoutId, {
+        resolveParkedExpertPayout(s.payoutId, {
           outcome: "PAID",
           gatewayPayoutId: original,
           reason: "statement",
@@ -741,7 +764,7 @@ describe("the first send's destination is recorded on the payout", () => {
 
   describe("the organisation rail", () => {
     async function sentAndParked() {
-      const buyer = await seedConsultee();
+      const buyer = await seedLearner();
       const org = await prisma.organization.create({
         data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
         select: { id: true },

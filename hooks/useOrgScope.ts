@@ -31,9 +31,7 @@ import { useSession } from "@/lib/auth-client";
 import { useServerSessionFacts } from "@/components/dashboard/ServerUserId";
 
 export type Scope =
-  | { kind: "personal" }
-  | { kind: "org"; orgId: string }
-  | { kind: "all" };
+  { kind: "personal" } | { kind: "org"; orgId: string } | { kind: "all" };
 
 export interface UseOrgScopeResult {
   scope: Scope;
@@ -69,7 +67,7 @@ export interface UseOrgScopeOptions {
    *     items surface without a manual toggle.
    *   - "all" — land on the union view (personal + every org). Only
    *     safe on pages that hit `allowAllForOwner: true` routes (see
-   *     lib/api/scope/parse.ts) — e.g. the consultee appointments
+   *     lib/api/scope/parse.ts) — e.g. the learner appointments
    *     page, where seeing the full picture by default is the most
    *     useful landing state.
    *   - "personal" — B2C only, even for org members. For surfaces that
@@ -103,7 +101,7 @@ export function useOrgScope(options?: UseOrgScopeOptions): UseOrgScopeResult {
   // during SSR, so without this both values are empty there and the scope
   // always resolved to `personal` — while the server pages computed `all` for
   // org members / admins / staff. The scope segment is part of the query key
-  // (["consultee-events", id, scopeKey]), so every such user got a guaranteed
+  // (["learner-events", id, scopeKey]), so every such user got a guaranteed
   // hydration miss and then a second key flip once the session landed. The
   // appointments pages document this and work around it by prefetching only
   // "personal", which is why org members get no hydration on their busiest tab.

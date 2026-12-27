@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The only row this user holds on the event: their own row from when they were
  * a collaborator, still CONFIRMED and unpaid. Their collaboration has ended.
  */
-const staffRow = { userId: "u-ex", role: "COLLABORATOR" };
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const staffRow = vi.hoisted(() => ({ userId: "u-ex", role: "COLLABORATOR" }));
 
 type RowFilter = {
   role?: string | { not?: string; in?: string[] };
@@ -25,19 +26,19 @@ function selectsStaffRow(where: RowFilter | undefined): boolean {
   return (where.AND ?? []).every(selectsStaffRow);
 }
 
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   appointmentParticipant: {
-    findMany: jest.fn(async (args: { where: RowFilter }) =>
+    findMany: vi.fn(async (args: { where: RowFilter }) =>
       selectsStaffRow(args.where) ? [staffRow] : [],
     ),
   },
-  webinar: { findMany: jest.fn() },
-  meeting: { findMany: jest.fn(async () => []) },
-  user: { findMany: jest.fn(async () => []) },
-  organization: { findMany: jest.fn(async () => []) },
-  orgMembership: { findMany: jest.fn(async () => []) },
+  webinar: { findMany: vi.fn() },
+  meeting: { findMany: vi.fn(async () => []) },
+  user: { findMany: vi.fn(async () => []) },
+  organization: { findMany: vi.fn(async () => []) },
+  orgMembership: { findMany: vi.fn(async () => []) },
   appointment: {
-    findMany: jest.fn(
+    findMany: vi.fn(
       async (args: { where: { participants: { some: RowFilter } } }) =>
         selectsStaffRow(args.where.participants.some)
           ? [{ participants: [staffRow] }]
@@ -45,42 +46,44 @@ const mockDb = {
     ),
   },
   expertProfile: {
-    findUnique: jest.fn(async () => ({
-      userId: "u-host",
-      learnersHelpedCount: 0,
-      webinarPlans: [],
-      classPlans: [],
-    })),
-    update: jest.fn(),
+    findUnique: vi.fn(async function () {
+      return {
+        userId: "u-host",
+        learnersHelpedCount: 0,
+        webinarPlans: [],
+        classPlans: [],
+      };
+    }),
+    update: vi.fn(),
   },
-  consultation: { findMany: jest.fn(async () => []) },
-  mentorship: { findMany: jest.fn(async () => []) },
-  trial: { findMany: jest.fn(async () => []) },
-};
+  consultation: { findMany: vi.fn(async () => []) },
+  mentorship: { findMany: vi.fn(async () => []) },
+  trial: { findMany: vi.fn(async () => []) },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("../../lib/stream-client", () => ({
-  getStreamChatClient: jest.fn(),
-  getStreamVideoClient: jest.fn(),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: vi.fn(),
+  getStreamVideoClient: vi.fn(),
   isExpectedStreamError: () => false,
   withStreamCircuitBreaker: <T>(fn: () => Promise<T>) => fn(),
   StreamUnavailableError: class StreamUnavailableError extends Error {},
 }));
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUserToStream: jest.fn(),
-  upsertUsersToStream: jest.fn(),
+vi.mock("../../actions/stream/chat/user.action", () => ({
+  upsertUserToStream: vi.fn(),
+  upsertUsersToStream: vi.fn(),
 }));
 
 import { desiredChatChannelStates } from "../../lib/stream/chat-channel/desired-state";
 import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 import { recomputeMenteesHelped } from "../../lib/profiles/mentees-helped";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("a collaborator's own participant row, once the collaboration has ended", () => {
   it("does not make them a member of the event's chat", async () => {

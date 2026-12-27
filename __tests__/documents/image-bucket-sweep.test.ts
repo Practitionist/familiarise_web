@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,23 +11,26 @@
  * Staged uploads older than 24 hours are deleted without a reference lookup.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const SUPABASE = "https://proj.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
 
 const OLD = "2020-01-01T00:00:00Z";
 const YOUNG = new Date().toISOString();
-const bucketFiles: Record<string, Array<[string, string]>> = {};
-const missingBuckets = new Set<string>();
+const bucketFiles: Record<string, Array<[string, string]>> = vi.hoisted(
+  () => ({}),
+);
+const missingBuckets = vi.hoisted(() => new Set<string>());
 // A listing error other than a missing bucket, by bucket.
-const listingErrors: Record<string, Error> = {};
+const listingErrors: Record<string, Error> = vi.hoisted(() => ({}));
 // Nested listings: `bucket` -> folder path -> entries; a folder entry has no metadata.
 const bucketTrees: Record<
   string,
   Record<string, Array<{ name: string; created_at?: string; folder?: true }>>
-> = {};
+> = vi.hoisted(() => ({}));
 
-jest.mock("@supabase/supabase-js", () => ({
+vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
       from: (bucket: string) => ({
@@ -63,21 +66,25 @@ jest.mock("@supabase/supabase-js", () => ({
                         ),
                     error: null,
                   },
-        remove: jest.fn(async () => ({ data: [], error: null })),
+        remove: vi.fn(async function () {
+          return { data: [], error: null };
+        }),
       }),
     },
   }),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1,
 }));
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
 }));
-const mockRemoveObjects = jest.fn(async (..._a: unknown[]) => true);
-jest.mock("../../lib/supabase-storage-core", () => ({
+const mockRemoveObjects = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => true),
+);
+vi.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (...a: unknown[]) => mockRemoveObjects(...a),
 }));
 
@@ -86,43 +93,53 @@ const url = (bucket: string, path: string) =>
 const users: Array<{
   image: string | null;
   profileDisplayImage: string | null;
-}> = [];
+}> = vi.hoisted(() => []);
 const orgProfiles: Array<{ logo: string | null; bannerImage: string | null }> =
-  [];
+  vi.hoisted(() => []);
 const expertProfiles: Array<{
   coverImagePath: string | null;
   videoIntroPath: string | null;
-}> = [];
+}> = vi.hoisted(() => []);
 // Owners erasure has scrubbed, with the columns their own row still holds;
 // any other id is live or has no row.
 type OwnerColumns = Partial<Record<string, string>>;
-const mockErasedUsers = new Map<string, OwnerColumns>();
-const mockErasedProfiles = new Map<string, OwnerColumns>();
-const mockOwnerRead: { error: Error | null } = { error: null };
+const mockErasedUsers = vi.hoisted(() => new Map<string, OwnerColumns>());
+const mockErasedProfiles = vi.hoisted(() => new Map<string, OwnerColumns>());
+const mockOwnerRead: { error: Error | null } = vi.hoisted(() => ({
+  error: null,
+}));
 type OwnerRead = {
   where?: { id?: { in: string[] }; erasedAt?: unknown; user?: unknown };
 };
-const mockErasedOf = async (
-  owners: Map<string, OwnerColumns>,
-  columns: readonly string[],
-  args?: OwnerRead,
-) => {
-  if (mockOwnerRead.error) throw mockOwnerRead.error;
-  return (args?.where?.id?.in ?? []).flatMap((id) => {
-    const row = owners.get(id);
-    return row
-      ? [{ id, ...Object.fromEntries(columns.map((c) => [c, row[c] ?? null])) }]
-      : [];
-  });
-};
-jest.mock("../../lib/prisma", () => {
-  const none = { findMany: jest.fn(async () => []) };
+const mockErasedOf = vi.hoisted(
+  () =>
+    async (
+      owners: Map<string, OwnerColumns>,
+      columns: readonly string[],
+      args?: OwnerRead,
+    ) => {
+      if (mockOwnerRead.error) throw mockOwnerRead.error;
+      return (args?.where?.id?.in ?? []).flatMap((id) => {
+        const row = owners.get(id);
+        return row
+          ? [
+              {
+                id,
+                ...Object.fromEntries(columns.map((c) => [c, row[c] ?? null])),
+              },
+            ]
+          : [];
+      });
+    },
+);
+vi.mock("../../lib/prisma", () => {
+  const none = { findMany: vi.fn(async () => []) };
   return {
     __esModule: true,
     default: {
       appointmentDocument: {
-        findMany: jest.fn(async () => []),
-        updateMany: jest.fn(),
+        findMany: vi.fn(async () => []),
+        updateMany: vi.fn(),
       },
       planMaterial: none,
       profileVerificationDocument: none,
@@ -130,7 +147,7 @@ jest.mock("../../lib/prisma", () => {
       supportCaseAttachment: none,
       // The image owners.
       user: {
-        findMany: jest.fn(async (args?: OwnerRead) =>
+        findMany: vi.fn(async (args?: OwnerRead) =>
           args?.where?.erasedAt
             ? mockErasedOf(
                 mockErasedUsers,
@@ -145,9 +162,9 @@ jest.mock("../../lib/prisma", () => {
       consultationPlan: none,
       mentorshipPlan: none,
       digitalProduct: none,
-      orgBrandingProfile: { findMany: jest.fn(async () => orgProfiles) },
+      orgBrandingProfile: { findMany: vi.fn(async () => orgProfiles) },
       expertProfile: {
-        findMany: jest.fn(async (args?: OwnerRead) =>
+        findMany: vi.fn(async (args?: OwnerRead) =>
           args?.where?.user
             ? mockErasedOf(
                 mockErasedProfiles,
@@ -170,9 +187,9 @@ import {
 } from "../../scripts/cleanup/reconcile-document-storage";
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   for (const key of Object.keys(bucketFiles)) delete bucketFiles[key];
   missingBuckets.clear();
   for (const key of Object.keys(listingErrors)) delete listingErrors[key];
@@ -319,16 +336,15 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     new Date(Date.now() - m * 60_000).toISOString();
   const daysAgo = (d: number) =>
     new Date(Date.now() - d * 86_400_000).toISOString();
-  const ownerReads = (model: "user" | "expertProfile") =>
-    jest
-      .requireMock<{
-        default: Record<typeof model, { findMany: jest.Mock }>;
-      }>("../../lib/prisma")
-      .default[model].findMany.mock.calls.filter(
-        ([args]) =>
-          args?.where?.erasedAt !== undefined ||
-          args?.where?.user !== undefined,
-      );
+  const ownerReads = async (model: "user" | "expertProfile") =>
+    (
+      (await import("../../lib/prisma")) as unknown as {
+        default: Record<typeof model, { findMany: Mock }>;
+      }
+    ).default[model].findMany.mock.calls.filter(
+      ([args]) =>
+        args?.where?.erasedAt !== undefined || args?.where?.user !== undefined,
+    );
   /** Three avatars rows name, so the bucket is never refused for naming nothing. */
   function referencedAvatars(): Array<[string, string]> {
     const paths = [
@@ -366,7 +382,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
       }),
     );
     // One read resolves every owner folder in the listing, with that owner's own columns.
-    expect(ownerReads("user")).toEqual([
+    expect(await ownerReads("user")).toEqual([
       [
         {
           where: {
@@ -386,7 +402,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     ]);
   });
 
-  it("deletes a minutes-old intro video and cover copy of an erased consultant", async () => {
+  it("deletes a minutes-old intro video and cover copy of an erased expert", async () => {
     const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
     const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [
@@ -435,7 +451,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
         refused: null,
       }),
     );
-    expect(ownerReads("expertProfile")).toEqual([
+    expect(await ownerReads("expertProfile")).toEqual([
       [
         {
           where: {
@@ -511,7 +527,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
         refused: null,
       }),
     );
-    expect(ownerReads("user")).toEqual([
+    expect(await ownerReads("user")).toEqual([
       [
         {
           where: {
@@ -647,7 +663,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     );
   });
 
-  it("keeps an erased consultant's intro video its own row still names", async () => {
+  it("keeps an erased expert's intro video its own row still names", async () => {
     const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
     const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [
@@ -1100,8 +1116,8 @@ describe("reconcileDocumentStorage over upload-staging", () => {
         { name: "22222222-2222-4333-8444-555555555555.pdf", created_at: YOUNG },
       ],
       "documents/appointments": [{ name: "apt-1", folder: true }],
-      "documents/appointments/apt-1": [{ name: "consultee-p1", folder: true }],
-      "documents/appointments/apt-1/consultee-p1": [
+      "documents/appointments/apt-1": [{ name: "learner-p1", folder: true }],
+      "documents/appointments/apt-1/learner-p1": [
         { name: "33333333-2222-4333-8444-555555555555.pdf", created_at: OLD },
       ],
       "profile-images": [{ name: "avatars", folder: true }],
@@ -1113,7 +1129,7 @@ describe("reconcileDocumentStorage over upload-staging", () => {
       const result = await reconcileDocumentStorage();
       expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
         "documents/verification/0190a000-0000-7000-8000-000000000001/11111111-2222-4333-8444-555555555555.pdf",
-        "documents/appointments/apt-1/consultee-p1/33333333-2222-4333-8444-555555555555.pdf",
+        "documents/appointments/apt-1/learner-p1/33333333-2222-4333-8444-555555555555.pdf",
         "profile-images/avatars/44444444-2222-4333-8444-555555555555.png",
       ]);
       expect(result.uploadStaging).toEqual({
@@ -1151,9 +1167,11 @@ describe("reconcileDocumentStorage over upload-staging", () => {
       refused: null,
     });
     expect(result).not.toHaveProperty("erasureRepurge");
-    const userReads = jest.requireMock<{
-      default: { user: { findMany: jest.Mock } };
-    }>("../../lib/prisma").default.user.findMany.mock.calls;
+    const userReads = (
+      (await import("../../lib/prisma")) as unknown as {
+        default: { user: { findMany: Mock } };
+      }
+    ).default.user.findMany.mock.calls;
     expect(
       userReads.filter(([args]) => args?.where?.erasedAt !== undefined),
     ).toEqual([]);

@@ -1,20 +1,21 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /** The operator's consent step: role-neutral words, the policy it rests on, and a way out. */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { OperatorConsentGate } from "@/components/dashboard/backoffice/OperatorConsentGate";
 
-const mockSignOut = jest.fn();
-jest.mock("@/lib/auth/sign-out", () => ({
+const mockSignOut = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/sign-out", () => ({
   signOutEverywhere: () => mockSignOut(),
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 function renderGate() {
@@ -26,8 +27,8 @@ function renderGate() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  global.fetch = jest.fn();
+  vi.clearAllMocks();
+  global.fetch = vi.fn();
 });
 afterEach(cleanup);
 

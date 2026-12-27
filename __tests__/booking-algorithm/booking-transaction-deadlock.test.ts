@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,8 +8,9 @@
  * business error.
  */
 
-const mockTransaction = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockTransaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => mockTransaction(...a),
@@ -27,8 +28,10 @@ import {
 
 const deadlock = () => new Error("40P01: deadlock detected");
 
-beforeEach(() => mockTransaction.mockReset());
-afterEach(() => jest.restoreAllMocks());
+beforeEach(() => {
+  mockTransaction.mockReset();
+});
+afterEach(() => vi.restoreAllMocks());
 
 /** A request that has only just started: every attempt has its full share. */
 const fresh = () => ({ deadline: requestDeadline(), stage: "the write" });
@@ -36,7 +39,7 @@ const fresh = () => ({ deadline: requestDeadline(), stage: "the write" });
 const runsCallback = async (cb: (tx: unknown) => Promise<unknown>) => cb({});
 
 it("replays a deadlock victim once with the same callback", async () => {
-  const fn = jest.fn(async () => "committed");
+  const fn = vi.fn(async () => "committed");
   mockTransaction
     .mockRejectedValueOnce(deadlock())
     .mockImplementationOnce(runsCallback);
@@ -51,7 +54,7 @@ it("replays a deadlock victim once with the same callback", async () => {
 it("gives up after one replay", async () => {
   mockTransaction.mockRejectedValue(deadlock());
   await expect(
-    bookingTransaction(jest.fn(), { budget: fresh() }),
+    bookingTransaction(vi.fn(), { budget: fresh() }),
   ).rejects.toThrow(/deadlock/);
   expect(mockTransaction).toHaveBeenCalledTimes(2);
 });
@@ -61,7 +64,7 @@ it("never replays a business refusal", async () => {
     Object.assign(new Error("not cancellable"), { httpStatus: 409 }),
   );
   await expect(
-    bookingTransaction(jest.fn(), { budget: fresh() }),
+    bookingTransaction(vi.fn(), { budget: fresh() }),
   ).rejects.toThrow(/not cancellable/);
   expect(mockTransaction).toHaveBeenCalledTimes(1);
 });
@@ -69,7 +72,7 @@ it("never replays a business refusal", async () => {
 describe("the before-attempt hook", () => {
   it("runs ahead of every attempt: a deadlock thrown once runs it twice", async () => {
     const order: string[] = [];
-    const beforeAttempt = jest.fn(async () => {
+    const beforeAttempt = vi.fn(async () => {
       order.push("renew");
     });
     mockTransaction
@@ -83,7 +86,7 @@ describe("the before-attempt hook", () => {
       });
 
     await expect(
-      bookingTransaction(jest.fn(), { budget: fresh(), beforeAttempt }),
+      bookingTransaction(vi.fn(), { budget: fresh(), beforeAttempt }),
     ).resolves.toBe("committed");
     expect(beforeAttempt).toHaveBeenCalledTimes(2);
     expect(order).toEqual(["renew", "attempt", "renew", "attempt"]);
@@ -97,7 +100,7 @@ describe("the before-attempt hook", () => {
   it("a hook that throws stops the attempt before a transaction opens", async () => {
     const lost = Object.assign(new Error("lock lost"), { httpStatus: 409 });
     await expect(
-      bookingTransaction(jest.fn(), {
+      bookingTransaction(vi.fn(), {
         budget: fresh(),
         beforeAttempt: async () => {
           throw lost;
@@ -117,7 +120,7 @@ describe("under a request budget", () => {
   });
   beforeEach(() => {
     clock.now = T0;
-    jest.spyOn(Date, "now").mockImplementation(() => clock.now);
+    vi.spyOn(Date, "now").mockImplementation(() => clock.now);
   });
 
   it("each attempt gets only what is left: a replay at 18.4 s runs 3.1 s, not the first attempt's 15 s", async () => {
@@ -128,7 +131,7 @@ describe("under a request budget", () => {
         throw deadlock();
       })
       .mockImplementationOnce(runsCallback);
-    const fn = jest.fn(async () => "committed");
+    const fn = vi.fn(async () => "committed");
 
     await expect(bookingTransaction(fn, { budget: budget() })).resolves.toBe(
       "committed",
@@ -150,7 +153,7 @@ describe("under a request budget", () => {
     });
 
     await expect(
-      bookingTransaction(jest.fn(), { budget: budget() }),
+      bookingTransaction(vi.fn(), { budget: budget() }),
     ).rejects.toBeInstanceOf(RequestBudgetSpentError);
     expect(mockTransaction).toHaveBeenCalledTimes(1);
   });
@@ -158,7 +161,7 @@ describe("under a request budget", () => {
   it("no first attempt starts with under 2 s left", async () => {
     clock.now = T0 + 20_001;
     await expect(
-      bookingTransaction(jest.fn(), { budget: budget() }),
+      bookingTransaction(vi.fn(), { budget: budget() }),
     ).rejects.toBeInstanceOf(RequestBudgetSpentError);
     expect(mockTransaction).not.toHaveBeenCalled();
   });
@@ -184,7 +187,7 @@ describe("under a request budget", () => {
         return cb({});
       },
     );
-    const fn = jest.fn();
+    const fn = vi.fn();
 
     await expect(
       bookingTransaction(fn, { budget: budget() }),

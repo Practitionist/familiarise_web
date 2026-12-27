@@ -2,7 +2,7 @@
 
 > **Verified:** April 23, 2026 via Chrome DevTools live page interaction
 > **Exchange rate:** ₹90.7/$1 (Feb 2026 baseline — adjust for current rate)
-> **Current status:** Free tier on Redis. QStash is not used: scheduled work runs on the Netlify ticker ([no-broker decision](../decisions/2026-12-08-no-message-broker.md)).
+> **Current status:** Free tier on Redis. QStash is not used: scheduled work runs on the Netlify ticker ([no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker)).
 > **Products used:** Redis (rate limiting, maintenance mode and the fleet switch, short interactive mutexes)
 > **Products not used:** QStash, Vector DB, Workflow
 
@@ -68,7 +68,7 @@ Custom pricing. Includes:
 | Limiter                                           | Endpoint                                                         | Window   | Key       | Layer      |
 | ------------------------------------------------- | ---------------------------------------------------------------- | -------- | --------- | ---------- |
 | BetterAuth `rateLimit` (`lib/auth/rate-limit.ts`) | `/api/auth/*` (e.g. `/sign-in/email` 30/15 min, default 100/min) | per path | IP + path | BetterAuth |
-| `searchLimiter`                                   | GET `/api/user/consultants`                                      | 60/min   | IP        | Edge       |
+| `searchLimiter`                                   | GET `/api/user/experts`                                          | 60/min   | IP        | Edge       |
 | `eligibilityLimiter`                              | GET `/api/trials/check-eligibility`                              | 20/min   | IP        | Edge       |
 | `newsletterLimiter`                               | POST `/api/newsletter`                                           | 3/hr     | IP        | Edge       |
 | `availabilityLimiter`                             | GET `/api/scheduling/availability/[id]`                          | 30/min   | IP        | Edge       |
@@ -82,10 +82,10 @@ Custom pricing. Includes:
 
 ### Commands Per User Per Month (blended average: ~55–60 cmds/MAU)
 
-| User type                                  | Key actions                                                                      | Commands/month |
-| ------------------------------------------ | -------------------------------------------------------------------------------- | -------------- |
-| Active consultee (7 visits, 1–2 bookings)  | Browse (42) + availability (28) + login (2) + booking lock (5) + maintenance (2) | ~80 cmds       |
-| Active consultant (4–5 visits, no booking) | Browse (16) + logins (8) + maintenance (2)                                       | ~26 cmds       |
+| User type                               | Key actions                                                                      | Commands/month |
+| --------------------------------------- | -------------------------------------------------------------------------------- | -------------- |
+| Active learner (7 visits, 1–2 bookings) | Browse (42) + availability (28) + login (2) + booking lock (5) + maintenance (2) | ~80 cmds       |
+| Active expert (4–5 visits, no booking)  | Browse (16) + logins (8) + maintenance (2)                                       | ~26 cmds       |
 
 **Maintenance mode** (`getMaintenanceState()`): 2 Redis GETs per call, in-memory cached for 30 seconds per edge instance. Net Redis hits: ~1 per 10–20 middleware invocations.
 
@@ -135,7 +135,7 @@ Free tier's 256 MB data limit is never the binding constraint — the 500K comma
 
 Stay on PAYG until Fixed becomes cheaper. Crossover to Fixed 1GB is at ~165K MAU — unlikely before Series A.
 
-**Note:** If query caching is added (consultant profiles, availability, search results), the command budget per user increases significantly and these projections will need updating.
+**Note:** If query caching is added (expert profiles, availability, search results), the command budget per user increases significantly and these projections will need updating.
 
 ### Monitoring
 
@@ -151,7 +151,7 @@ Set a Redis alert at **400K commands/month (80% of free tier)** in the Upstash d
 
 ## 4. QStash Pricing
 
-QStash is the serverless message queue / HTTP scheduler. **Familiarise does not use it** (decision of 31 October 2026; see the [no-broker decision](../decisions/2026-12-08-no-message-broker.md)). The plan and usage tables below are a price reference for what it would cost to adopt it, using these hypothetical uses:
+QStash is the serverless message queue / HTTP scheduler. **Familiarise does not use it** (decision of 31 October 2026; see the [no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker)). The plan and usage tables below are a price reference for what it would cost to adopt it, using these hypothetical uses:
 
 - Scheduled cron jobs (payout batches, invoice generation, cleanup jobs, lifecycle events)
 - Delayed task execution (booking reminders, expiry triggers)
@@ -303,6 +303,6 @@ Only the Redis column is current spend. The QStash, Vector and Workflow columns 
 ## Related Documents
 
 - `docs/upstash/redis/locking/00_README.md` — Distributed locking implementation
-- `docs/stream/00-pricing-overview.md` — Stream.io pricing overview and cost cliff
-- `docs/stream/14-pricing-and-cost-model.md` — Stream.io full rate tables (verified Apr 2026)
+- `docs/stream/40-platform/05-costs-and-limits.md` — Stream.io pricing overview and cost cliff
+- `docs/stream/40-platform/05-costs-and-limits.md` — Stream.io full rate tables (verified Apr 2026)
 - Screenshots: `docs/upstash-redis-pricing-apr2026.png`, `docs/upstash-qstash-pricing-apr2026.png`

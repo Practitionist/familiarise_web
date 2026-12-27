@@ -10,7 +10,7 @@ import {
   ownOpenOrderHolds,
   type OpenOrderTarget,
 } from "@/lib/payments/checkout/order-reuse";
-import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
+import { resolveMentorshipCheckoutPeriod } from "@/lib/payments/checkout/renewal";
 
 const NOTHING_HELD = {
   paymentId: null,
@@ -40,16 +40,16 @@ async function ownOpenOrderTarget(
         },
       },
     });
-    const consultee = await tx.learnerProfile.findUnique({
+    const learner = await tx.learnerProfile.findUnique({
       where: { userId },
       select: { id: true },
     });
-    if (!plan || !consultee) return null;
+    if (!plan || !learner) return null;
     try {
-      period = await resolveSubscriptionCheckoutPeriod(tx, {
+      period = await resolveMentorshipCheckoutPeriod(tx, {
         schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
-        renewsSubscriptionId: input.renewsSubscriptionId,
-        learnerProfileId: consultee.id,
+        renewsMentorshipId: input.renewsMentorshipId,
+        learnerProfileId: learner.id,
         plan,
         schedulingTimezone: resolveSchedulingTimezone(
           plan.expertProfile?.user?.timezone,

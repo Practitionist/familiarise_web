@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * failing since its last finished run, or one past its freshness budget.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   humaniseJobName,
   isProblem,
@@ -47,6 +48,7 @@ const metric = (
 const job = (id: string, jobName = id): SystemJobRow => ({
   id,
   jobName,
+  category: "Payments",
   title: `Title of ${id}`,
   operatorDescription: null,
   schedule: "Every 15 minutes",

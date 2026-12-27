@@ -9,35 +9,52 @@
  *  - a late `payment.captured` webhook reads the payment's refunds at Razorpay and ends it the same way, never
  *    confirming it, and defers while Razorpay cannot answer.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
 import { refundedPaise } from "./harness-refunds";
 
 /** The gateway's refund call; everything else in the module stays real. */
-const mockCreateRefund = jest.fn(
-  async (params: { amount?: number; receipt?: string }) => ({
-    refundId: `rfnd_dbtier_${params.receipt}`,
-    amount: params.amount ?? 0,
-    currency: "INR",
-    status: "SUCCEEDED" as const,
+const mockCreateRefund = vi.hoisted(() =>
+  vi.fn(async function (params: { amount?: number; receipt?: string }) {
+    return {
+      refundId: `rfnd_dbtier_${params.receipt}`,
+      amount: params.amount ?? 0,
+      currency: "INR",
+      status: "SUCCEEDED" as const,
+    };
   }),
 );
-jest.mock("../../../lib/payments/index", () => ({
-  ...jest.requireActual("../../../lib/payments/index"),
+vi.mock("../../../lib/payments/index", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/payments/index")>(
+    "../../../lib/payments/index",
+  )),
   createRefund: (params: { amount?: number; receipt?: string }) =>
     mockCreateRefund(params),
 }));
 /** The abandoned sweep's order check: a refunded payment is not a live one. */
-const mockGatewayOrders = new Map<string, Array<Record<string, unknown>>>();
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+const mockGatewayOrders = vi.hoisted(
+  () => new Map<string, Array<Record<string, unknown>>>(),
+);
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
   cancelRazorpayOrder: async (orderId: string) =>
     (mockGatewayOrders.get(orderId) ?? []).some((p) =>
       ["authorized", "captured"].includes(String(p.status)),
@@ -45,25 +62,43 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
       ? "has_live_payment"
       : "no_live_payment",
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 /** Every Sentry message, with whether it was an expected one. */
-const mockSentryMessages: Array<{ message: string; expected: boolean }> = [];
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+const mockSentryMessages: Array<{ message: string; expected: boolean }> =
+  vi.hoisted(() => []);
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryMessage: (message: string, opts: { expected?: boolean }) => {
+    reportSentryMessage: (
+      message: string,
+      opts: Parameters<typeof actual.reportSentryMessage>[1],
+    ) => {
       mockSentryMessages.push({ message, expected: !!opts?.expected });
       return actual.reportSentryMessage(message, opts);
     },
@@ -92,7 +127,7 @@ const PAYMENT_REFUNDS = /\/v1\/payments\/([^/?]+)\/refunds/;
 const PAYMENT = /\/v1\/payments\/([^/?]+)$/;
 /** Razorpay cannot answer a payment read while this is on. */
 const mockGatewayDown = { on: false };
-const mockFetch = jest.fn(async (input: string | URL) => {
+const mockFetch = vi.fn(async (input: string | URL) => {
   const url = String(input);
   const payments = ORDER_PAYMENTS.exec(url)?.[1];
   if (payments) {
@@ -129,7 +164,7 @@ async function capturedCheckout(handRefund: number) {
   const request = await seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "PENDING",

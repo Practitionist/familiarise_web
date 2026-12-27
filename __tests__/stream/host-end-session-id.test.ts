@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A host's end records the session Stream names only if no newer join recorded one while Stream was asked. */
-const mockFindUnique = jest.fn();
-const mockUpdateMany = jest.fn();
-const mockCallGet = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockCallGet = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
@@ -16,15 +17,15 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
   getStreamVideoClient: () => ({
     video: { call: () => ({ get: (...a: unknown[]) => mockCallGet(...a) }) },
   }),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 import { recordMeetingEndedSynchronously } from "../../lib/stream/session-handlers";
@@ -33,7 +34,7 @@ const lastJoinedAt = new Date("2026-11-23T14:00:00Z");
 const endedAt = new Date("2026-11-23T21:56:00Z");
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindUnique.mockResolvedValue({
     id: "m-1",
     streamCallId: "occurrence-o-1",

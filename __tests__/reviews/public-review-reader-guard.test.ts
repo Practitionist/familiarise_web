@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * the reason it is not an expert-level public list. A new public reader fails
  * until it uses the predicate.
  */
+import { expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
@@ -32,8 +33,8 @@ const EXEMPT: Record<string, string> = {
   "app/api/user/reviews/route.ts": "the author's own review, before a write",
   "app/api/user/reviews/[id]/route.ts": "the author's own review, on delete",
   "app/api/user/reviews/[id]/reply/route.ts": "the reviewed expert's reply",
-  "app/api/user/consultees/route.ts": "admin only",
-  "app/api/user/consultees/[id]/route.ts": "the learner's own row, or an admin",
+  "app/api/user/learners/route.ts": "admin only",
+  "app/api/user/learners/[id]/route.ts": "the learner's own row, or an admin",
   "lib/backoffice/products-read.ts": "digital product reviews, staff only",
   "lib/compliance/erasure/account-removal.ts": "erasure",
   "lib/compliance/erasure/kept-records.ts": "erasure, digital product reviews",

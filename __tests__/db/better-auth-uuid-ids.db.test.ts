@@ -3,6 +3,7 @@
  * `@default(uuid(7))` fills it, and the ids it derives itself (single-use reservations and
  * one-time codes) are formatted as uuids.
  */
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { emailOTP } from "better-auth/plugins";

@@ -8,8 +8,8 @@
  * only thing that admits anyone to a call.
  *
  * Nothing in the app has ever assigned that role at CREATION time. The mint
- * stamped `host` on the consultant and `user` on everyone else — and `host` is
- * not even a role key on the live `default` type, so those consultants held no
+ * stamped `host` on the expert and `user` on everyone else — and `host` is
+ * not even a role key on the live `default` type, so those experts held no
  * grants at all. Only `POST /api/meetings/[meetingId]/join` assigns
  * `call_member`, and it does so one participant at a time, on their next join.
  *

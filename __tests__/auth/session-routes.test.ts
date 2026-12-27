@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,14 +13,15 @@
  *   itself out off the `currentSessionEnded` flag).
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
 }));
 
-const sessionFindMany = jest.fn();
-const sessionCount = jest.fn();
-const sessionDeleteMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const sessionFindMany = vi.hoisted(() => vi.fn());
+const sessionCount = vi.hoisted(() => vi.fn());
+const sessionDeleteMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     session: {
@@ -32,14 +33,14 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...a: unknown[]) => mockRequireApiAuth(...a),
 }));
 
-const mockApplyRateLimit = jest.fn();
-jest.mock("../../lib/rate-limit", () => ({
+const mockApplyRateLimit = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   applyRateLimit: (...a: unknown[]) => mockApplyRateLimit(...a),
   sessionMgmtUserLimiter: {},
@@ -64,7 +65,7 @@ const authedAs = (userId: string, sessionId: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockApplyRateLimit.mockResolvedValue(null);
   sessionCount.mockResolvedValue(1);
 });

@@ -7,7 +7,7 @@
 Rules for this file:
 
 - **Restore after every case.** H3 ends each case with exactly F-AV3 (Mon–Fri 09:00–17:00 New York); H4 with its S-05 custom rows; H1 with F-AV1. Run R-02 at the end of each case and paste it.
-- Hours have three writers: the availability page, which saves the whole form with `PUT /api/user/consultants/[cid]`; onboarding; and the profile-zone conversion, `POST /api/scheduling/availability/weekly/zone` (HM-09). The other routes under that prefix (`GET /api/scheduling/availability/weekly`, `…/weekly/[id]`, `…/custom/[id]`) only read; HM-07 checks that they refuse a write.
+- Hours have three writers: the availability page, which saves the whole form with `PUT /api/user/experts/[cid]`; onboarding; and the profile-zone conversion, `POST /api/scheduling/availability/weekly/zone` (HM-09). The other routes under that prefix (`GET /api/scheduling/availability/weekly`, `…/weekly/[id]`, `…/custom/[id]`) only read; HM-07 checks that they refuse a write.
 - The editor on the availability page is the same component the onboarding wizard's availability step mounts, so every editing behaviour here (named inputs, snap, validation, row order, copy) holds there too; only loading and saving differ. Both schedule types are shown and typed in one zone, the schedule's (the zone the weekly rows carry; with none, the account's zone), whatever zone the browser is in, and each prints a zone line naming it ("Times are in … and follow daylight saving automatically." under Weekly Recurring, "Dates and times are in …." under Custom Schedule). Switching schedule type keeps what was typed under the other type until the save; the unselected type shows "Only the selected schedule type is saved." and, if anything is typed there, how many slots or dates will be discarded.
 - The editor validates on every keystroke and marks a bad row red with an inline message. Rows stay in the order typed until the save. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move. A custom date is snapped with its zone's offset on that date (in Kathmandu :15/:45 are on the grid and :00/:30 move); weekly hours are snapped with the zone's offset on 1 January 1970.
 - Check the buyer side after each saved change: as B1 open `/explore/experts/[cid]` → Book Now on the affected day.
@@ -75,7 +75,7 @@ Rules for this file:
 
 - Inline messages: 1 "Slots cannot overlap"; 2 "Start and end time cannot be the same"; 3 "A slot can be at most 12 hours"; 4 "A slot must be at least 30 minutes" (the 15-minute row fails the length rule before the 30-minute step rule). Each red row's inputs carry `aria-invalid="true"` and are described by the message (inputs are named like "Monday start, slot 2").
 - Save on each: disabled, with "Fix the time marked in red before saving." beside it; no PUT. A week with no rows disables Save with "Add at least one available time before saving.". DB unchanged.
-- A time off the half-hour grid in the consultant's zone moves on entry, with one line under the row: "Moved to 09:30–10:30 so it starts on the half-hour booking grid.".
+- A time off the half-hour grid in the expert's zone moves on entry, with one line under the row: "Moved to 09:30–10:30 so it starts on the half-hour booking grid.".
 
 **Probe further:** the increment message still calls a window a "Session". Report as COPY. Try exactly 12:00 h (06:00–18:00): it must save (the bound is inclusive), then restore.
 
@@ -98,7 +98,7 @@ Rules for this file:
 - Step 3: the editor shows one row 09:00–19:00, not two.
 - The merge stops at 12 h: try Monday 09:00–17:00 plus 17:00–22:00 (13 h if merged). Expect two rows, not one 13-hour row (which would be refused and vanish from the form).
 
-**Probe further:** does the editor tell H3 that two rows became one? A silent merge that changes what the consultant typed is a MISSED-OPPORTUNITY only if it confuses: judge it.
+**Probe further:** does the editor tell H3 that two rows became one? A silent merge that changes what the expert typed is a MISSED-OPPORTUNITY only if it confuses: judge it.
 
 ## HM-05 — Removing every weekly row is refused
 
@@ -108,11 +108,11 @@ Rules for this file:
 
 **Expect:** 400 with code `EMPTY` and "Add at least one weekly availability window", shown in the error toast. DB unchanged. If the save succeeds, FAIL (P1) and restore F-AV3.
 
-**Probe further:** what should a consultant do who wants a week off? There's no blackout feature (custom rows are additive). Record whether the UI suggests "Turn off Taking new 1:1 bookings" (Settings → Booking) instead. MISSED-OPPORTUNITY if nothing points there.
+**Probe further:** what should an expert do who wants a week off? There's no blackout feature (custom rows are additive). Record whether the UI suggests "Turn off Taking new 1:1 bookings" (Settings → Booking) instead. MISSED-OPPORTUNITY if nothing points there.
 
 ## HM-06 — Custom schedule: multi-date rows, removing a date, past dates
 
-**Why it matters:** custom mode is the only path for H4 (Kathmandu) and for consultants with irregular dates; "blocking a day" means removing its row.
+**Why it matters:** custom mode is the only path for H4 (Kathmandu) and for experts with irregular dates; "blocking a day" means removing its row.
 
 **Setup:** H4 on its S-05 custom rows (D…D+5, 10:15–12:15 NPT).
 
@@ -153,7 +153,7 @@ Rules for this file:
 - 5: `200` with the row.
 - R-02 for H3 and for H4 is identical before and after.
 
-**Probe further:** edit one row in the editor and watch the network panel: the only write is `PUT /api/user/consultants/[cid]`. Record any other availability write you see.
+**Probe further:** edit one row in the editor and watch the network panel: the only write is `PUT /api/user/experts/[cid]`. Record any other availability write you see.
 
 ## HM-08 — Switching weekly ↔ custom is locked while appointments are active
 
@@ -169,14 +169,14 @@ Rules for this file:
 
 **Expect:**
 
-- UI: the radio won't switch; a destructive alert "Schedule Type Locked" with "You have active appointments that prevent schedule type changes. Please complete or cancel all pending appointments before switching schedule types." (or the server's reason). `GET /api/user/consultants/[cid]/can-switch-schedule` explains why.
+- UI: the radio won't switch; a destructive alert "Schedule Type Locked" with "You have active appointments that prevent schedule type changes. Please complete or cancel all pending appointments before switching schedule types." (or the server's reason). `GET /api/user/experts/[cid]/can-switch-schedule` explains why.
 - API: 400 with code `SCHEDULE_SWITCH_BLOCKED`. DB `scheduleType` still `WEEKLY`.
 
 **Probe further:** does the alert say *which* appointments block the switch, or link to them? MISSED-OPPORTUNITY if not. Dormant-mode rows: H1 may have old custom rows; they must not appear on B1's expert page (readers gate on `scheduleType`).
 
 ## HM-09 — Profile zone change: "Convert" re-anchors, "Keep" leaves the hours where they were
 
-**Why it matters:** a consultant who moves (or fixes a wrong zone) must not silently shift every published hour.
+**Why it matters:** an expert who moves (or fixes a wrong zone) must not silently shift every published hour.
 
 **Setup:** H3 on F-AV3 in America/New_York.
 
@@ -202,9 +202,9 @@ Rules for this file:
 
 **Probe further:** converting while a booking sits outside the new hours: the toast should add "N upcoming sessions now fall outside your published hours — they keep their time; reschedule or cancel from Appointments if needed." Try it only with a booking you own. Calling the zone route with a zone that isn't the profile zone must answer 409 `ZONE_NOT_PROFILE_ZONE` ("Save this timezone on your profile before converting to it").
 
-## HM-10 — Typed :15/:45 values snap forward in IST (and what the consultant is told)
+## HM-10 — Typed :15/:45 values snap forward in IST (and what the expert is told)
 
-**Why it matters:** the time input steps by 15 minutes, but only UTC :00/:30 can be sold. A silent shift changes what the consultant published.
+**Why it matters:** the time input steps by 15 minutes, but only UTC :00/:30 can be sold. A silent shift changes what the expert published.
 
 **Setup:** H1 on F-AV1 (IST). You add one Saturday row after the 10:00–14:00 row and remove it at the end.
 
@@ -223,7 +223,7 @@ Rules for this file:
 
 ## HM-11 — Shrinking hours under a live booking keeps the booking and says so `[local]`
 
-**Why it matters:** a consultant who narrows hours must not cancel or move paid sessions, and must be told which ones now sit outside.
+**Why it matters:** an expert who narrows hours must not cancel or move paid sessions, and must be told which ones now sit outside.
 
 **Setup:** F-BUSY (Tue D+1 18:00 IST, B3) on H1.
 
@@ -254,7 +254,7 @@ Rules for this file:
 2. Page 1: add Saturday 10:00–12:00, Save.
 3. Page 2 (stale): add Sunday 10:00–12:00, Save.
 
-**Expect:** the stale tab must not silently erase the newer Saturday row. Reading the code, the availability `PUT /api/user/consultants/[cid]` replaces the whole weekly set and has no version check (the 409 `SETTINGS_CHANGED` guard covers only the booking-settings fields: mode, pause, open-request cap). So the likely result is that page 2 wins and Saturday disappears. If so, report BUG P2 (lost update) with R-02 before and after. If page 2 is refused or told to reload, PASS and quote the copy.
+**Expect:** the stale tab must not silently erase the newer Saturday row. Reading the code, the availability `PUT /api/user/experts/[cid]` replaces the whole weekly set and has no version check (the 409 `SETTINGS_CHANGED` guard covers only the booking-settings fields: mode, pause, open-request cap). So the likely result is that page 2 wins and Saturday disappears. If so, report BUG P2 (lost update) with R-02 before and after. If page 2 is refused or told to reload, PASS and quote the copy.
 
 **Probe further:** repeat with the Settings → Booking page in two tabs (change "How people book you" in both): the second save should get 409 `SETTINGS_CHANGED` "Your booking settings were changed somewhere else. Reload to see the latest, then try again." Restore F-AV3 and H3's booking mode. Deep races belong to 09.
 

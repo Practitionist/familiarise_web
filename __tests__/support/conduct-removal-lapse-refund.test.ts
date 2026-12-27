@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,14 +10,17 @@
  */
 
 /** The marker the lapse stamps on the seat's payment, as `stampRefundOwed` writes it. */
-const mockStamp = jest.fn(
-  async (_args: {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockStamp = vi.hoisted(() =>
+  vi.fn(async function (_args: {
     where: { id: string };
     data: { refundOwedKey: string; refundOwedPaise: number | null };
-  }) => ({ count: 1 }),
+  }) {
+    return { count: 1 };
+  }),
 );
-const mockMessages: string[] = [];
-const mockSeat = {
+const mockMessages: string[] = vi.hoisted(() => []);
+const mockSeat = vi.hoisted(() => ({
   amount: 800_000,
   listPaise: 800_000,
   paymentIntent: "order_1",
@@ -26,53 +29,65 @@ const mockSeat = {
   removedAt: new Date(0),
   totalSessions: 8 as number | null,
   occurrences: [] as Record<string, unknown>[],
-};
+}));
 
-const mockTx = {
-  $queryRaw: jest.fn(async () => [{ id: "case-1" }]),
+const mockTx = vi.hoisted(() => ({
+  $queryRaw: vi.fn(async () => [{ id: "case-1" }]),
   supportCase: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUniqueOrThrow: jest.fn(async () => ({
-      appointmentId: "appt-1",
-      requesterUserId: "learner-1",
-      createdAt: mockSeat.removedAt,
-      statutoryDueAt: null,
-    })),
-    update: jest.fn(async () => ({ messageSeq: 1 })),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        appointmentId: "appt-1",
+        requesterUserId: "learner-1",
+        createdAt: mockSeat.removedAt,
+        statutoryDueAt: null,
+      };
+    }),
+    update: vi.fn(async function () {
+      return { messageSeq: 1 };
+    }),
   },
   supportCaseEvent: {
-    create: jest.fn(async () => ({})),
+    create: vi.fn(async function () {
+      return {};
+    }),
     // The order the removal ended, as its CREATED event records it.
-    findFirst: jest.fn(async () => ({
-      fromValue: `removal-order:${mockSeat.paymentIntent}`,
-    })),
+    findFirst: vi.fn(async function () {
+      return {
+        fromValue: `removal-order:${mockSeat.paymentIntent}`,
+      };
+    }),
   },
   supportCaseMessage: {
-    create: jest.fn(async (args: { data: { body: string } }) => {
+    create: vi.fn(async (args: { data: { body: string } }) => {
       mockMessages.push(args.data.body);
       return {};
     }),
   },
   payment: {
-    findFirst: jest.fn(async () => ({
-      id: "pay-1",
-      amountPaise: mockSeat.amount,
-      originalAmountPaise: mockSeat.listPaise,
-      paymentIntent: mockSeat.paymentIntent,
-      refundOwedKey: null,
-      createdAt: mockSeat.boughtAt,
-      refunds: [],
-      disputes: [],
-    })),
+    findFirst: vi.fn(async function () {
+      return {
+        id: "pay-1",
+        amountPaise: mockSeat.amount,
+        originalAmountPaise: mockSeat.listPaise,
+        paymentIntent: mockSeat.paymentIntent,
+        refundOwedKey: null,
+        createdAt: mockSeat.boughtAt,
+        refunds: [],
+        disputes: [],
+      };
+    }),
     updateMany: (args: Parameters<typeof mockStamp>[0]) => mockStamp(args),
     // No owed refund on the payment for the seat's sessions.
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       { id: "pay-1", refundOwedKey: null, refundOwedPaise: null },
     ]),
   },
   // The removed seat's row, read with every seat the share sizes.
   appointmentParticipant: {
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       {
         appointmentId: "appt-1",
         userId: "learner-1",
@@ -92,9 +107,9 @@ const mockTx = {
     ]),
   },
   // No dispute on the payment.
-  dispute: { findMany: jest.fn(async () => []) },
+  dispute: { findMany: vi.fn(async () => []) },
   appointment: {
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       {
         id: "appt-1",
         class:
@@ -105,39 +120,47 @@ const mockTx = {
     ]),
   },
   appointmentOccurrence: {
-    findMany: jest.fn(async () => mockSeat.occurrences),
+    findMany: vi.fn(async () => mockSeat.occurrences),
   },
-  refund: { findMany: jest.fn(async () => []) },
+  refund: { findMany: vi.fn(async () => []) },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  expertEarnings: { findMany: jest.fn(async () => []) },
-  organizationEarnings: { findMany: jest.fn(async () => []) },
+  expertEarnings: { findMany: vi.fn(async () => []) },
+  organizationEarnings: { findMany: vi.fn(async () => []) },
   systemEvent: {
-    create: jest.fn(async (_args: { data: unknown }) => ({})),
+    create: vi.fn(async function (_args: { data: unknown }) {
+      return {};
+    }),
     // No held top-up on the payment for the seat's share to settle.
-    findMany: jest.fn(async () => []),
+    findMany: vi.fn(async () => []),
   },
-};
+}));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    $queryRaw: jest.fn(async () => [{ id: "case-1" }]),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(mockTx)),
+    $queryRaw: vi.fn(async () => [{ id: "case-1" }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(mockTx)),
     // The drive after the commit clears the marker it refunded.
-    payment: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    payment: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
   },
   ALLOCATION_TX_MAX_WAIT_MS: 1000,
   ALLOCATION_TX_TIMEOUT_MS: 1000,
 }));
 // The refund door has its own suites; this one pins what the lapse stamps.
-jest.mock("@/lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(async (input: { amountPaise?: number }) => ({
-    refundId: "rf-1",
-    amountRefundedPaise: input.amountPaise ?? 0,
-  })),
+vi.mock("@/lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(async function (input: { amountPaise?: number }) {
+    return {
+      refundId: "rf-1",
+      amountRefundedPaise: input.amountPaise ?? 0,
+    };
+  }),
 }));
-jest.mock("@/lib/payments/operations/refund", () => ({
-  findDedupedRefund: jest.fn(async () => null),
+vi.mock("@/lib/payments/operations/refund", () => ({
+  findDedupedRefund: vi.fn(async () => null),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
@@ -199,7 +222,7 @@ async function lapse(opts: {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockMessages.length = 0;
 });
 

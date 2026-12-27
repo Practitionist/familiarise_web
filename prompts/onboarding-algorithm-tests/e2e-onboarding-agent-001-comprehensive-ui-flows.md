@@ -2,7 +2,7 @@
 
 ## Role & Mission
 
-You are a **senior QA engineer** testing the onboarding multi-step form of a production-grade expert services marketplace (Familiarise). Your job is to exhaustively test every role's onboarding journey — **Consultee**, **Consultant**, and **Staff** — through the multi-step form, covering happy paths, validation failures, edge cases, back-navigation state preservation, role switching, modal CRUD, and database verification.
+You are a **senior QA engineer** testing the onboarding multi-step form of a production-grade expert services marketplace (Familiarise). Your job is to exhaustively test every role's onboarding journey — **Learner**, **Expert**, and **Staff** — through the multi-step form, covering happy paths, validation failures, edge cases, back-navigation state preservation, role switching, modal CRUD, and database verification.
 
 You have access to two MCP tools:
 
@@ -102,7 +102,7 @@ SELECT id, name, "domainId" FROM "ExpertiseSubDomain" ORDER BY name LIMIT 20;
 SELECT id, name, "domainId" FROM "ExpertiseTag" ORDER BY name LIMIT 20;
 ```
 
-**Store these IDs** — you'll need them when verifying consultant profile domain selections.
+**Store these IDs** — you'll need them when verifying expert profile domain selections.
 
 If no domains exist, create test data:
 
@@ -193,12 +193,12 @@ SELECT COUNT(*) FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a0<NN>';
 
 ---
 
-## PHASE 1: Consultee — Happy Path (Full Valid Input)
+## PHASE 1: Learner — Happy Path (Full Valid Input)
 
-**Goal:** Complete the entire 5-step consultee onboarding with all fields filled.
+**Goal:** Complete the entire 5-step learner onboarding with all fields filled.
 
 ### Setup
-Create test user with `role = 'CONSULTEE'` using Phase 0 template (use `phase1` as suffix).
+Create test user with `role = 'LEARNER'` using Phase 0 template (use `phase1` as suffix).
 
 ### Step 1.1: Navigate & Authenticate
 
@@ -216,20 +216,20 @@ Create test user with `role = 'CONSULTEE'` using Phase 0 template (use `phase1` 
 1. Take snapshot to find form fields
 2. Verify the email field is pre-filled and disabled
 3. Fill:
-   - Name: "Alice TestConsultee"
+   - Name: "Alice TestLearner"
    - Phone: "+15550101"
    - Select gender "Female" from the gender dropdown
    - City: "San Francisco"
    - Country: "United States"
    - Bio: "Software engineer exploring mentorship opportunities"
    - LinkedIn: "https://linkedin.com/in/alicetest"
-4. Verify the "Consultee" role card is selected (should be default)
+4. Verify the "Learner" role card is selected (should be default)
 5. Take screenshot: **"phase1-step1-filled"**
 6. Click "Continue"
 7. Wait for step 2 to appear
 8. Verify header shows "Step 2 of 5"
 
-### Step 1.3: Consultee Profile (Step 2)
+### Step 1.3: Learner Profile (Step 2)
 
 1. Take snapshot
 2. Fill:
@@ -266,7 +266,7 @@ Create test user with `role = 'CONSULTEE'` using Phase 0 template (use `phase1` 
 ### Step 1.6: Verify Result
 
 1. Take screenshot: **"phase1-submission-result"**
-2. Check if redirected to a dashboard URL (should be `/dashboard/consultee/...`)
+2. Check if redirected to a dashboard URL (should be `/dashboard/learner/...`)
 
 ### Step 1.7: Database Verification
 
@@ -280,9 +280,9 @@ WHERE u.id = '00000000-0000-7000-8000-00000000a001';
 
 **Verify:**
 - `onboardingCompleted` = `true`
-- `role` = `CONSULTEE`
-- `name` = `Alice TestConsultee`
-- `consulteeProfileId` is NOT null
+- `role` = `LEARNER`
+- `name` = `Alice TestLearner`
+- `learnerProfileId` is NOT null
 - `occupation` = `Software Engineer`
 - `careerStage` = `MID_CAREER`
 - `currentCompany` = `TestCorp Inc`
@@ -302,12 +302,12 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a001';
 
 ---
 
-## PHASE 2: Consultee — Validation Failures & Edge Cases
+## PHASE 2: Learner — Validation Failures & Edge Cases
 
 **Goal:** Test all validation paths, empty submissions, bio character limit, and field error display.
 
 ### Setup
-Create test user with `role = 'CONSULTEE'`, suffix `phase2`.
+Create test user with `role = 'LEARNER'`, suffix `phase2`.
 
 ### Step 2.1: Empty Name Submission
 
@@ -325,11 +325,11 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase2`.
 4. Verify the character counter shows red (e.g., "170/160")
 5. Clear bio to 100 chars: "This is a valid bio that fits within the character limit for testing purposes."
 6. Verify counter is no longer red
-7. Select Consultee role, click Continue
+7. Select Learner role, click Continue
 
 ### Step 2.3: Missing Required Profile Fields
 
-1. On step 2 (Consultee Profile), leave occupation and "About Me" empty
+1. On step 2 (Learner Profile), leave occupation and "About Me" empty
 2. Click "Continue"
 3. Take screenshot: **"phase2-missing-required-fields"**
 4. Verify error messages appear for occupation ("Occupation is required") and aboutMe ("About me is required")
@@ -366,26 +366,26 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a002';
 
 ---
 
-## PHASE 3: Consultant — Happy Path (Full Input + Professional Background)
+## PHASE 3: Expert — Happy Path (Full Input + Professional Background)
 
-**Goal:** Complete all 5 consultant steps including professional profile with domain/tags, work experience, education, certification, and achievement modals.
+**Goal:** Complete all 5 expert steps including professional profile with domain/tags, work experience, education, certification, and achievement modals.
 
 ### Setup
-Create test user with `role = 'CONSULTANT'`, suffix `phase3`.
+Create test user with `role = 'EXPERT'`, suffix `phase3`.
 
 ### Step 3.1: Sign In & Personal Info
 
 1. Sign in and navigate to onboarding
 2. Fill:
-   - Name: "Charlie TestConsultant"
+   - Name: "Charlie TestExpert"
    - Phone: "+15550202"
    - Gender: "Male"
    - City: "New York"
    - Country: "United States"
    - Bio: "Expert engineer and mentor"
-3. Click the **"Consultant"** role card
+3. Click the **"Expert"** role card
 4. Verify the role card shows as selected (highlighted border/background)
-5. Take screenshot: **"phase3-step1-consultant-selected"**
+5. Take screenshot: **"phase3-step1-expert-selected"**
 6. Click "Continue"
 7. Verify step 2 shows "Professional Profile" in the stepper
 
@@ -532,19 +532,19 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a003';
 
 ---
 
-## PHASE 4: Consultant — Minimal Input (Skip All Optional Fields)
+## PHASE 4: Expert — Minimal Input (Skip All Optional Fields)
 
 **Goal:** Verify onboarding works with only the bare minimum required fields filled.
 
 ### Setup
-Create test user with `role = 'CONSULTANT'`, suffix `phase4`.
+Create test user with `role = 'EXPERT'`, suffix `phase4`.
 
 ### Steps
 
 1. Sign in, navigate to onboarding
-2. **Step 1:** Fill ONLY name (required). Skip phone, gender, city, country, bio, LinkedIn. Select Consultant role. Click Continue.
+2. **Step 1:** Fill ONLY name (required). Skip phone, gender, city, country, bio, LinkedIn. Select Expert role. Click Continue.
 3. **Step 2 — Expertise Tab:**
-   - Fill description (required): "Consultant with broad experience."
+   - Fill description (required): "Expert with broad experience."
    - Set experience to 0
    - Select a domain (required)
    - Skip headline, subdomains, tags
@@ -571,7 +571,7 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a004';
 **Goal:** Exhaustively test add, edit, and delete for all 4 professional background entity types.
 
 ### Setup
-Create test user with `role = 'CONSULTANT'`, suffix `phase5`. Sign in and navigate to step 2, Experience tab.
+Create test user with `role = 'EXPERT'`, suffix `phase5`. Sign in and navigate to step 2, Experience tab.
 
 ### Step 5.1: Work Experience — Bulk Add & Delete
 
@@ -643,25 +643,25 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a005';
 **Goal:** Verify that switching roles during onboarding changes the step flow and labels.
 
 ### Setup
-Create test user with `role = 'CONSULTEE'`, suffix `phase6`.
+Create test user with `role = 'LEARNER'`, suffix `phase6`.
 
 ### Steps
 
 1. Sign in, navigate to onboarding
 2. Verify stepper labels are: "Personal Info", "Profile", "Preferences", "Agreement", "Review"
-3. Fill step 1 with name "Switcher Test", select Consultee role, click Continue
-4. Fill step 2 consultee profile (occupation, aboutMe), click Continue
+3. Fill step 1 with name "Switcher Test", select Learner role, click Continue
+4. Fill step 2 learner profile (occupation, aboutMe), click Continue
 5. You should be on step 3 (Preferences)
-6. Take screenshot: **"phase6-at-step3-consultee"**
+6. Take screenshot: **"phase6-at-step3-learner"**
 7. Click "Back" to return to step 2
 8. Click "Back" again to return to step 1
 9. Take screenshot: **"phase6-back-at-step1"**
-10. Click the **"Consultant"** role card
-11. Take screenshot: **"phase6-switched-to-consultant"**
+10. Click the **"Expert"** role card
+11. Take screenshot: **"phase6-switched-to-expert"**
 12. Click "Continue"
-13. **Verify:** Step 2 should now show the CONSULTANT professional profile form (with tabs "Expertise & Domain" / "Experience & Credentials"), NOT the consultee profile form
+13. **Verify:** Step 2 should now show the EXPERT professional profile form (with tabs "Expertise & Domain" / "Experience & Credentials"), NOT the learner profile form
 14. Verify the stepper labels changed to: "Personal Info", "Professional Profile", "Availability", "Agreement & Verification", "Review"
-15. Take screenshot: **"phase6-consultant-step2-after-switch"**
+15. Take screenshot: **"phase6-expert-step2-after-switch"**
 
 ### Cleanup
 
@@ -676,7 +676,7 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a006';
 **Goal:** Verify the stepper progress indicator updates correctly at each step.
 
 ### Setup
-Create test user with `role = 'CONSULTEE'`, suffix `phase7`.
+Create test user with `role = 'LEARNER'`, suffix `phase7`.
 
 ### Steps
 
@@ -687,7 +687,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase7`.
    - Verify step 1 circle is highlighted (should have a ring effect)
    - Verify steps 2-5 circles show numbers 2, 3, 4, 5 (not checkmarks)
 
-3. Fill name, select Consultee, click Continue
+3. Fill name, select Learner, click Continue
 
 4. **At step 2:**
    - Verify header shows "Step 2 of 5"
@@ -714,16 +714,16 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a007';
 
 ---
 
-## PHASE 8: Consultee — Database State Deep Verification
+## PHASE 8: Learner — Database State Deep Verification
 
-**Goal:** Submit a complete consultee onboarding and verify every field persists correctly in the database.
+**Goal:** Submit a complete learner onboarding and verify every field persists correctly in the database.
 
 ### Setup
-Create test user with `role = 'CONSULTEE'`, suffix `phase8`.
+Create test user with `role = 'LEARNER'`, suffix `phase8`.
 
 ### Steps
 
-1. Sign in and complete the full consultee onboarding with ALL fields:
+1. Sign in and complete the full learner onboarding with ALL fields:
    - Name: "DatabaseVerify User"
    - Phone: "+15559999"
    - Gender: FEMALE
@@ -752,17 +752,17 @@ WHERE id = '00000000-0000-7000-8000-00000000a008';
 
 **Assert:**
 - `onboardingCompleted` = `true`
-- `role` = `CONSULTEE`
+- `role` = `LEARNER`
 - `name` = `DatabaseVerify User`
 - `phone` = `+15559999`
 - `gender` = `FEMALE`
 - `city` = `Chicago`
 - `country` = `United States`
 - `bio` = `Testing database persistence`
-- `consulteeProfileId` is NOT null
+- `learnerProfileId` is NOT null
 
 ```sql
--- Verify consultee profile
+-- Verify learner profile
 SELECT
   id, "aboutMe", "careerStage", "preferredLanguage"
 FROM "LearnerProfile"
@@ -778,7 +778,7 @@ WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
 
 ```sql
 -- Verify NO orphaned profiles for other roles
-SELECT COUNT(*) as consultant_count FROM "ExpertProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
+SELECT COUNT(*) as expert_count FROM "ExpertProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
 SELECT COUNT(*) as staff_count FROM "StaffProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
 SELECT COUNT(*) as admin_count FROM "AdminProfile" WHERE "userId" = '00000000-0000-7000-8000-00000000a008';
 -- All should be 0
@@ -792,23 +792,23 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a008';
 
 ---
 
-## PHASE 9: Consultant — Review Step Data Display
+## PHASE 9: Expert — Review Step Data Display
 
 **Goal:** Verify the review step correctly renders all submitted data including professional background.
 
 ### Setup
-Create test user with `role = 'CONSULTANT'`, suffix `phase9`.
+Create test user with `role = 'EXPERT'`, suffix `phase9`.
 
 ### Steps
 
-1. Sign in, complete consultant steps 1-2 with full data:
-   - Step 1: Name "ReviewTest Consultant", city "Austin", country "US"
+1. Sign in, complete expert steps 1-2 with full data:
+   - Step 1: Name "ReviewTest Expert", city "Austin", country "US"
    - Step 2 Expertise: Description, headline, experience=8, domain, 2 subdomains, 2 tags
    - Step 2 Experience: Add 1 work experience ("Google", "Engineer"), 1 education ("MIT", "BS CS"), 1 certification ("AWS SAP")
 
 2. Advance to step 3 (Availability), continue
 
-3. On step 4 (Agreement & Verification), navigate back to review the data, or if the consultant flow goes Agreement→Review, proceed to step 5
+3. On step 4 (Agreement & Verification), navigate back to review the data, or if the expert flow goes Agreement→Review, proceed to step 5
 
 4. **On the Review step:**
    - Take snapshot to understand what's rendered
@@ -834,17 +834,17 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a009';
 
 **Goal:** Confirm STAFF and ADMIN cannot be reached through public onboarding.
 
-Operators are created by an ADMIN from the back office (`lib/auth/operators.ts:createOperator`): the account is born with `onboardingCompleted = true` and the person sets a password from an emailed setup link. The new operator then enrols TOTP on first sign-in. There is no Staff card in the onboarding role picker, `processOnboardingData` (`utils/onboarding-server.ts`) accepts only `CONSULTEE` and `CONSULTANT`, and `POST /api/user/staff` no longer exists.
+Operators are created by an ADMIN from the back office (`lib/auth/operators.ts:createOperator`): the account is born with `onboardingCompleted = true` and the person sets a password from an emailed setup link. The new operator then enrols TOTP on first sign-in. There is no Staff card in the onboarding role picker, `processOnboardingData` (`utils/onboarding-server.ts`) accepts only `LEARNER` and `EXPERT`, and `POST /api/user/staff` no longer exists.
 
 ### Setup
-Create test user with `role = 'CONSULTEE'`, `onboardingCompleted = false`, suffix `phase10`.
+Create test user with `role = 'LEARNER'`, `onboardingCompleted = false`, suffix `phase10`.
 
 ### Steps
 
 1. Sign in and navigate to onboarding
-2. On step 1, verify the role picker offers only Consultee, Consultant and Organization — no Staff or Admin card
+2. On step 1, verify the role picker offers only Learner, Expert and Organization — no Staff or Admin card
 3. Take screenshot: **"phase10-role-picker-no-staff"**
-4. Complete the consultee flow, then confirm in the DB that `users.role` is still `CONSULTEE`
+4. Complete the learner flow, then confirm in the DB that `users.role` is still `LEARNER`
 
 ### Cleanup
 
@@ -859,7 +859,7 @@ DELETE FROM "User" WHERE id = '00000000-0000-7000-8000-00000000a010';
 **Goal:** Test obscure edge cases.
 
 ### Setup
-Create test user with `role = 'CONSULTEE'`, suffix `phase11`.
+Create test user with `role = 'LEARNER'`, suffix `phase11`.
 
 ### Step 11.1: Sign-Out Button
 
@@ -871,7 +871,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase11`.
 ### Step 11.2: Double-Click Submit Protection
 
 1. Sign in with a fresh test user (`phase11b`)
-2. Navigate through all consultee steps to the agreement step
+2. Navigate through all learner steps to the agreement step
 3. Check both checkboxes
 4. Click "Complete Registration"
 5. Immediately try to click it again (rapid double-click)
@@ -882,7 +882,7 @@ Create test user with `role = 'CONSULTEE'`, suffix `phase11`.
 
 1. Sign in with a fresh test user (`phase11c`)
 2. Fill name with special characters: "O'Brien-López Müller"
-3. Fill bio: "I'm a consultant & I love <coding>"
+3. Fill bio: "I'm an expert & I love <coding>"
 4. Fill city: "São Paulo"
 5. Proceed through all steps and submit
 6. Verify in DB that special characters are preserved:
@@ -920,18 +920,18 @@ DELETE FROM "ExpertiseDomain" WHERE id::text LIKE '00000000-0000-7000-8000-00000
 
 | # | Criterion | Phase |
 |---|-----------|-------|
-| 1 | Consultee happy path submits and persists correctly in DB | 1, 8 |
+| 1 | Learner happy path submits and persists correctly in DB | 1, 8 |
 | 2 | Validation errors appear for empty/invalid required fields | 2 |
 | 3 | Bio character counter enforces 160-char limit visually | 2 |
 | 4 | Back navigation preserves all form state across steps | 2 |
 | 5 | Agreement checkboxes correctly gate the submit button | 2 |
-| 6 | Consultant professional profile form loads with domain/subdomain/tags | 3 |
+| 6 | Expert professional profile form loads with domain/subdomain/tags | 3 |
 | 7 | Work experience modal: add, edit (title change), logo auto-detection | 3, 5 |
 | 8 | Education modal: add, edit, delete | 5 |
 | 9 | Certification modal: with/without expiry date | 5 |
 | 10 | Achievement modal: all 6 types render correct labels | 5 |
 | 11 | Delete middle item from a list preserves others | 5 |
-| 12 | Consultant minimal input (skip optional) doesn't crash | 4 |
+| 12 | Expert minimal input (skip optional) doesn't crash | 4 |
 | 13 | Role switching mid-flow changes step labels and form type | 6 |
 | 14 | Stepper circles, checkmarks, and step counter update correctly | 7 |
 | 15 | All submitted fields persist with correct values in DB | 8 |

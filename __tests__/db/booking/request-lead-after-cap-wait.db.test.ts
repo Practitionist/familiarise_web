@@ -4,6 +4,7 @@
  * inserts' foreign keys need) is decided again once every wait is over: past
  * the lead by then, it is refused and nothing is held or minted.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./harness-request-doors";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -12,21 +13,21 @@ import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import { publishEveryHour, seedBuyer } from "./harness-host";
 import { sessionUser } from "./harness-edges";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => {
+  createPaymentIntent: vi.fn(async () => {
     const id = `order_${globalThis.crypto.randomUUID()}`;
     return { id, client_secret: id };
   }),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
 
 import { createPaymentIntent } from "../../../lib/payments/index";
@@ -35,27 +36,12 @@ import { POST as requestForApproval } from "../../../app/api/scheduling/request-
 import { learnerSeat } from "../seed";
 
 /** Only the application's clock is moved; timers and the database's clock stay real. */
-const ONLY_DATE: Parameters<typeof jest.useFakeTimers>[0] = {
-  doNotFake: [
-    "hrtime",
-    "nextTick",
-    "performance",
-    "queueMicrotask",
-    "requestAnimationFrame",
-    "cancelAnimationFrame",
-    "requestIdleCallback",
-    "cancelIdleCallback",
-    "setImmediate",
-    "clearImmediate",
-    "setInterval",
-    "clearInterval",
-    "setTimeout",
-    "clearTimeout",
-  ],
+const ONLY_DATE: Parameters<typeof vi.useFakeTimers>[0] = {
+  toFake: ["Date"],
 };
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 /** The rows a request touches: the expert, the plan it is for, the learner, and the organisation it is tagged with. */
@@ -208,7 +194,7 @@ async function sendBehind<T>(
       if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(waiting).toBe(true);
-    jest.setSystemTime(grantedAt);
+    vi.setSystemTime(grantedAt);
     await hold.release(holder, parties);
     return await sent;
   } finally {
@@ -264,20 +250,20 @@ describe("a priced 1:1 request that waits", () => {
         where: { expertProfileId: host.expertProfileId },
         select: { id: true },
       });
-      const consultee: SeededConsultee = await seedConsultee();
-      sessionUser.current = { id: consultee.userId };
+      const learner: SeededLearner = await seedLearner();
+      sessionUser.current = { id: learner.userId };
       const organizationId = hold.sponsored
-        ? await seedSponsor(consultee.userId)
+        ? await seedSponsor(learner.userId)
         : null;
       const { startsAt, early, granted } = noonAndClocks();
-      jest.useFakeTimers({ ...ONLY_DATE, now: early });
+      vi.useFakeTimers({ ...ONLY_DATE, now: early });
 
       const res = await sendBehind(
         hold,
         {
           expertProfileId: host.expertProfileId,
           plan: { table: "ConsultationPlan", id: plan.id },
-          learner: consultee,
+          learner,
           organizationId,
         },
         granted,
@@ -308,7 +294,7 @@ describe("a priced 1:1 request that waits", () => {
           };
         },
       );
-      jest.useRealTimers();
+      vi.useRealTimers();
 
       expect({
         ...res,
@@ -316,7 +302,7 @@ describe("a priced 1:1 request that waits", () => {
           where: { consultationPlanId: plan.id },
         }),
         held: await heldOccurrences(host),
-        notices: await stagedNotices([host.userId, consultee.userId]),
+        notices: await stagedNotices([host.userId, learner.userId]),
       }).toEqual({
         status: 409,
         code: "REQUEST_TOO_SOON",
@@ -357,12 +343,12 @@ describe("a paid trial that waits", () => {
         expertProfileId: null,
         name: "Buyer",
       };
-      jest.mocked(createPaymentIntent).mockClear();
+      vi.mocked(createPaymentIntent, { deep: true }).mockClear();
       const organizationId = hold.sponsored
         ? await seedSponsor(buyer.userId)
         : null;
       const { startsAt, early, granted } = noonAndClocks();
-      jest.useFakeTimers({ ...ONLY_DATE, now: early });
+      vi.useFakeTimers({ ...ONLY_DATE, now: early });
 
       const res = await sendBehind(
         hold,
@@ -398,7 +384,7 @@ describe("a paid trial that waits", () => {
           };
         },
       );
-      jest.useRealTimers();
+      vi.useRealTimers();
 
       expect({
         ...res,
@@ -410,7 +396,8 @@ describe("a paid trial that waits", () => {
         payments: await prisma.payment.count({
           where: { userId: buyer.userId },
         }),
-        ordersMinted: jest.mocked(createPaymentIntent).mock.calls.length,
+        ordersMinted: vi.mocked(createPaymentIntent, { deep: true }).mock.calls
+          .length,
       }).toEqual({
         status: 409,
         code: "REQUEST_TOO_SOON",

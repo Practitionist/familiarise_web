@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,6 +11,7 @@
  * any org that had ever moved money. These pin the arithmetic that now fills it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   withRunningBalance,
   signedDeltaPaise,

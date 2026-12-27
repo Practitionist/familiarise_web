@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,7 +8,7 @@
  * ADR 20 classifies a member's rating of a session as CONTENT, and the aggregate
  * is the one exception that lets an organisation answer "is this expert worth
  * re-booking". The exception is only defensible if the aggregate is genuinely
- * anonymous, and once a per-consultant breakdown is published beside an org total,
+ * anonymous, and once a per-expert breakdown is published beside an org total,
  * subtraction is the attack: hide exactly one cohort and its value is the total
  * minus the published ones.
  *
@@ -18,6 +18,7 @@
  * are the same idea.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   ORG_QUALITY_MIN_RESPONDENTS,
   applyCohortSuppression,
@@ -42,7 +43,7 @@ describe("the cohort floor", () => {
   it("is the industry number, not the one we started with", () => {
     // Glint and Culture Amp both publish 5. Ours was 3, chosen when the rows were
     // one per booking rather than one per call — so one member rating three
-    // sessions of a single subscription used to clear it alone.
+    // sessions of a single mentorship used to clear it alone.
     expect(FLOOR).toBe(5);
   });
 

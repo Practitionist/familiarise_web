@@ -65,7 +65,7 @@ export async function recordParticipants(
   } = {},
 ): Promise<void> {
   if (entries.length === 0) return;
-  // Dedupe on userId: a consultant booking their own slot as consultee is
+  // Dedupe on userId: an expert booking their own slot as learner is
   // rejected upstream, but the join accepts one user once and so must we.
   const seen = new Set<string>();
   // The hold this write starts: a new seat, a staff row taken over, or a released seat bought again.
@@ -279,6 +279,13 @@ export function liveLearnerSeat(): Prisma.AppointmentParticipantWhereInput {
 export const NOT_COLLABORATOR_ROW = {
   role: { not: "COLLABORATOR" },
 } satisfies Prisma.AppointmentParticipantWhereInput;
+
+/** An account that may sign in: not erased, not banned, and past the end of any suspension. */
+export const accountInStanding = () =>
+  ({
+    erasedAt: null,
+    OR: [{ banned: false }, { banExpires: { lte: new Date() } }],
+  }) satisfies Prisma.UserWhereInput;
 
 /** Release one user's seat on the appointments `where` selects (#1554). */
 export async function releaseParticipant(

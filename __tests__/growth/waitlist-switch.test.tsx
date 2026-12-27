@@ -1,3 +1,4 @@
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useForm } from "react-hook-form";
 
@@ -5,7 +6,7 @@ import { Form, FormField, FormItem } from "@/components/ui/form";
 import { WaitingCountProvider } from "@/components/offerings/editor/waiting-count";
 import { WaitlistSwitch } from "@/components/offerings/editor/WaitlistSwitch";
 
-const onChange = jest.fn();
+const onChange = vi.fn();
 
 function Harness() {
   const form = useForm({ defaultValues: { waitlistEnabled: true } });
@@ -38,7 +39,9 @@ function renderWith(waiting: number | null) {
   );
 }
 
-beforeEach(() => onChange.mockClear());
+beforeEach(() => {
+  onChange.mockClear();
+});
 
 it("switches off straight away with nobody waiting", () => {
   renderWith(0);

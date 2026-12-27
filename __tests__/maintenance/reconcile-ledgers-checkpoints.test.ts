@@ -1,8 +1,9 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-const held = new Set<string>();
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const held = vi.hoisted(() => new Set<string>());
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
   withCronLock: async (
     name: string,
@@ -19,7 +20,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   },
 }));
 
-const models = [
+const models = vi.hoisted(() => [
   "billingAccount",
   "ledgerAccount",
   "ledgerEntry",
@@ -40,32 +41,41 @@ const models = [
   "organization",
   "referralCredit",
   "organizationInvoice",
-];
-const reads = Object.fromEntries(
-  models.map((name) => [
-    name,
-    {
-      findMany: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
-      groupBy: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
-      aggregate: jest.fn(async (_args: unknown) => ({
-        _sum: { remainingAmountPaise: 0 },
-      })),
-    },
-  ]),
+]);
+const reads = vi.hoisted(() =>
+  Object.fromEntries(
+    models.map((name) => [
+      name,
+      {
+        findMany: vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+        groupBy: vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+        aggregate: vi.fn(async function (_args: unknown) {
+          return {
+            _sum: { remainingAmountPaise: 0 },
+          };
+        }),
+      },
+    ]),
+  ),
 );
-const snapshot = { ...reads, $executeRaw: jest.fn(async () => 0) };
-const forbiddenGlobalReads = Object.fromEntries(
-  models.map((name) => [
-    name,
-    {
-      findMany: jest.fn(() => {
-        throw new Error(`global read: ${name}`);
-      }),
-      groupBy: jest.fn(() => {
-        throw new Error(`global read: ${name}`);
-      }),
-    },
-  ]),
+const snapshot = vi.hoisted(() => ({
+  ...reads,
+  $executeRaw: vi.fn(async () => 0),
+}));
+const forbiddenGlobalReads = vi.hoisted(() =>
+  Object.fromEntries(
+    models.map((name) => [
+      name,
+      {
+        findMany: vi.fn(() => {
+          throw new Error(`global read: ${name}`);
+        }),
+        groupBy: vi.fn(() => {
+          throw new Error(`global read: ${name}`);
+        }),
+      },
+    ]),
+  ),
 );
 type StoredReport = {
   id: string;
@@ -76,28 +86,28 @@ type StoredReport = {
   summary: unknown;
   findings: unknown;
 };
-let stored: StoredReport | null = null;
-const db = {
+let stored: StoredReport | null = vi.hoisted(() => null);
+const db = vi.hoisted(() => ({
   ...forbiddenGlobalReads,
   ledgerReconciliationReport: {
-    findFirst: jest.fn(async () => stored),
-    create: jest.fn(
+    findFirst: vi.fn(async () => stored),
+    create: vi.fn(
       async ({ data }: { data: Omit<StoredReport, "id" | "runAt"> }) => {
         stored = { ...data, id: "report-1", runAt: new Date() };
         return stored;
       },
     ),
-    update: jest.fn(async ({ data }: { data: Partial<StoredReport> }) => {
+    update: vi.fn(async ({ data }: { data: Partial<StoredReport> }) => {
       if (!stored) throw new Error("missing report");
       stored = { ...stored, ...data };
       return stored;
     }),
   },
-  $transaction: jest.fn(
-    async (run: (tx: typeof snapshot) => Promise<unknown>) => run(snapshot),
+  $transaction: vi.fn(async (run: (tx: typeof snapshot) => Promise<unknown>) =>
+    run(snapshot),
   ),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -107,9 +117,9 @@ jest.mock("../../lib/prisma", () => ({
 import { runReconcileLedgers } from "../../scripts/reconcile/reconcile-ledgers";
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2026-10-22T03:55:00Z"));
-  jest.clearAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-22T03:55:00Z"));
+  vi.clearAllMocks();
   held.clear();
   stored = null;
   db.$transaction.mockImplementation(async (run) => run(snapshot));
@@ -118,7 +128,7 @@ beforeEach(() => {
     delegate.groupBy.mockImplementation(async () => []);
   }
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 test("resumes all missing-journal payment pages and only completes after every comparison", async () => {
   const ids = Array.from(
@@ -128,7 +138,7 @@ test("resumes all missing-journal payment pages and only completes after every c
   reads.expertEarnings.groupBy.mockImplementation(async (args: unknown) => {
     const { _sum, where } = querySchema.parse(args);
     if (_sum) return [];
-    jest.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(7_000);
     return ids
       .filter((id) => !where?.paymentId?.gt || id > where.paymentId.gt)
       .slice(0, 100)
@@ -201,7 +211,7 @@ test("overage integrity honors the bounded page size and continues its historica
   reads.overageEvent.findMany.mockImplementation(async (args: unknown) => {
     const query = overageQuerySchema.parse(args);
     if (!query.where.OR) return [];
-    jest.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(7_000);
     return ids
       .filter((id) => !query.where.id || id > query.where.id.gt)
       .slice(0, query.take)
@@ -243,7 +253,7 @@ test("a failed wallet freeze retries the same page without duplicating drift evi
       walletBalancePaise: 100,
     },
   ]);
-  const onWalletDrift = jest
+  const onWalletDrift = vi
     .fn(async () => undefined)
     .mockRejectedValueOnce(new Error("freeze failed"));
   await expect(
@@ -373,7 +383,7 @@ test("a concurrent booking cannot mix cached counters with a later usage snapsho
       ...snapshot,
       programAssignment: {
         ...reads.programAssignment,
-        findMany: jest.fn(async () => {
+        findMany: vi.fn(async () => {
           liveCounter = 1;
           return [
             {
@@ -391,7 +401,7 @@ test("a concurrent booking cannot mix cached counters with a later usage snapsho
       },
       usageLedgerEntry: {
         ...reads.usageLedgerEntry,
-        groupBy: jest.fn(async () => [
+        groupBy: vi.fn(async () => [
           {
             programAssignmentId: "assignment-1",
             _sum: {
@@ -415,13 +425,13 @@ test("a concurrent booking cannot mix cached counters with a later usage snapsho
 
 test("records an interrupted comparison and resumes its checkpoint after the calendar day changes", async () => {
   reads.programAssignment.findMany.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(7_000);
     return [];
   });
   const first = await runReconcileLedgers({ scope: "full" });
   expect(first.summary.status).toBe("RUNNING");
   stored = { ...first, summary: { ...first.summary, executing: true } };
-  jest.setSystemTime(new Date("2026-10-23T12:00:00Z"));
+  vi.setSystemTime(new Date("2026-10-23T12:00:00Z"));
   const resumed = await runReconcileLedgers({ scope: "full" });
   expect(resumed.id).toBe(first.id);
   expect(resumed.summary).toMatchObject({
@@ -433,7 +443,7 @@ test("records an interrupted comparison and resumes its checkpoint after the cal
 
 test("a manual org audit stops at the slice budget and resumes its checkpoint", async () => {
   reads.billingAccount.findMany.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(7_000);
+    vi.advanceTimersByTime(7_000);
     return [];
   });
   const first = await runReconcileLedgers({
@@ -524,7 +534,7 @@ test("an exception expiring during a multi-day audit cannot excuse its final ver
   });
   try {
     reads.billingAccount.findMany.mockImplementationOnce(async () => {
-      jest.advanceTimersByTime(7_000);
+      vi.advanceTimersByTime(7_000);
       return [
         {
           id: "account-1",
@@ -539,7 +549,7 @@ test("an exception expiring during a multi-day audit cannot excuse its final ver
       status: "RUNNING",
       baselinedCount: 1,
     });
-    jest.setSystemTime(new Date("2026-10-24T03:55:00Z"));
+    vi.setSystemTime(new Date("2026-10-24T03:55:00Z"));
     const final = await runReconcileLedgers({ scope: "full" });
     expect(final.summary).toMatchObject({
       status: "COMPLETED",

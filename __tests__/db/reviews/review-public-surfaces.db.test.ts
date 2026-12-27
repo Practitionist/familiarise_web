@@ -5,9 +5,10 @@
  * reviews" holds only the reader's own, and a staff takedown stages one notice for
  * the reviewer in its own transaction while the author's withdrawal stages none.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-jest.mock("../../../lib/novu/client", () => ({
+vi.mock("../../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => false,
   getNovuClient: () => {
@@ -15,8 +16,12 @@ jest.mock("../../../lib/novu/client", () => ({
   },
 }));
 
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("../booking/harness-edges").renderedEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).renderedEmailMock(),
 );
 
 import type { Tx } from "../../../lib/prisma";

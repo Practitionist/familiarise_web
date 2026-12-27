@@ -13,7 +13,7 @@ import {
  *
  * Sibling of StreamChatScope — see that file for why these contexts no longer
  * wrap the entire dashboard. Video consumers (`useStreamVideoClient`, `useCall`)
- * are confined to `/meetings` plus the consultee appointments adapter.
+ * are confined to `/meetings` plus the learner appointments adapter.
  *
  * Renders children unwrapped until the client connects; the existing video
  * consumers already guard a null client.

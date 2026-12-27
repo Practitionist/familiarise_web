@@ -3,15 +3,16 @@
  * <date>" from its `holdUntilAt`, by `earnings-state.ts` and no inline rule.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("../../components/payouts/IndiaOnlyPayoutNotice", () => ({
+vi.mock("../../components/payouts/IndiaOnlyPayoutNotice", () => ({
   IndiaOnlyPayoutNotice: () => null,
 }));
 // The panel refetches only for the profile owner (the route is session-scoped).
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { expertProfileId: "c_1" } } }),
 }));
 
@@ -19,7 +20,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { EarningsSummaryPanel } from "../../app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSummaryPanel";
+import { EarningsSummaryPanel } from "../../app/dashboard/expert/[expertId]/(features)/earnings/EarningsSummaryPanel";
 
 const AT = "2026-09-19T12:00:00.000Z";
 
@@ -93,13 +94,15 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   // The Activity tab also reads its "When you get paid" schedule.
-  global.fetch = jest.fn(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      url.startsWith("/api/consultant/earnings/schedule")
-        ? { rows: [], livePayoutsEnabled: false }
-        : response,
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (url: string) {
+    return {
+      ok: true,
+      json: async () =>
+        url.startsWith("/api/expert/earnings/schedule")
+          ? { rows: [], livePayoutsEnabled: false }
+          : response,
+    };
+  }) as unknown as typeof fetch;
 });
 
 afterEach(() => {
@@ -115,7 +118,7 @@ it("renders the hold date on a PENDING row", async () => {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <EarningsSummaryPanel consultantId="c_1" view="activity" />
+        <EarningsSummaryPanel expertId="c_1" view="activity" />
       </QueryClientProvider>,
     );
   });

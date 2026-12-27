@@ -1,13 +1,14 @@
-/** @jest-environment node */
-const findMeetings = jest.fn();
-const countMeetings = jest.fn();
-const updateMeetings = jest.fn();
-const updateChannel = jest.fn();
-const stopRecording = jest.fn();
-const endCall = jest.fn();
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const findMeetings = vi.hoisted(() => vi.fn());
+const countMeetings = vi.hoisted(() => vi.fn());
+const updateMeetings = vi.hoisted(() => vi.fn());
+const updateChannel = vi.hoisted(() => vi.fn());
+const stopRecording = vi.hoisted(() => vi.fn());
+const endCall = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
@@ -20,23 +21,25 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("@stream-io/node-sdk", () => ({
-  StreamClient: jest.fn().mockImplementation(() => ({
-    video: {
-      call: () => ({
-        stopRecording: (...args: unknown[]) => stopRecording(...args),
-        end: () => endCall(),
-      }),
-    },
-    chat: {
-      channel: (_type: string, id: string) => ({
-        updateChannelPartial: (data: unknown) => updateChannel(id, data),
-      }),
-    },
-  })),
+vi.mock("@stream-io/node-sdk", () => ({
+  StreamClient: vi.fn().mockImplementation(function () {
+    return {
+      video: {
+        call: () => ({
+          stopRecording: (...args: unknown[]) => stopRecording(...args),
+          end: () => endCall(),
+        }),
+      },
+      chat: {
+        channel: (_type: string, id: string) => ({
+          updateChannelPartial: (data: unknown) => updateChannel(id, data),
+        }),
+      },
+    };
+  }),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
-  transitionOccurrenceCompletion: jest.fn(),
+vi.mock("../../lib/booking/transitions", () => ({
+  transitionOccurrenceCompletion: vi.fn(),
 }));
 import * as Sentry from "@sentry/nextjs";
 import {
@@ -48,7 +51,7 @@ const row = (id: string) => ({
   occurrence: { appointment: { webinarId: id, classId: null } },
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.NEXT_PUBLIC_STREAM_API_KEY = "test-key";
   process.env.STREAM_API_SECRET = "test-secret";
   countMeetings.mockResolvedValue(0);
@@ -203,7 +206,7 @@ it("queries bounded recovery work by exact maintenance window identity", async (
 it("leaves work queued when the request budget is spent before a vendor batch", async () => {
   findMeetings.mockResolvedValue([row("pending")]);
   countMeetings.mockResolvedValue(1);
-  const now = jest
+  const now = vi
     .spyOn(Date, "now")
     .mockReturnValueOnce(0)
     .mockReturnValue(13_000);

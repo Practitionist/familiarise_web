@@ -1,10 +1,11 @@
-/** @jest-environment node */
-const mockGuard = jest.fn();
-const mockUser = jest.fn();
-jest.mock("@/lib/meetings/route-guard", () => ({
+/** @vitest-environment node */
+import { expect, it, vi } from "vitest";
+const mockGuard = vi.hoisted(() => vi.fn());
+const mockUser = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/meetings/route-guard", () => ({
   guardMeetingRoute: (...args: unknown[]) => mockGuard(...args),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { user: { findUnique: (...args: unknown[]) => mockUser(...args) } },
 }));
@@ -17,12 +18,12 @@ it.each([
   [
     "host",
     { expertProfile: { id: "cp-1" }, learnerProfile: null },
-    "/dashboard/consultant/cp-1/support/requests/b_appt-1",
+    "/dashboard/expert/cp-1/support/requests/b_appt-1",
   ],
   [
     "participant",
     { expertProfile: null, learnerProfile: { id: "ce-1" } },
-    "/dashboard/consultee/ce-1/support/requests/b_appt-1",
+    "/dashboard/learner/ce-1/support/requests/b_appt-1",
   ],
 ])(
   "sends the %s to a booking support page that accepts booking keys",

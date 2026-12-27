@@ -1,33 +1,34 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Who manages an organisation's product, through the real routes and the real
  * `requireOrgAccess`: a catalog manager of the owning organisation reaches every
  * owner door; a member without `catalog.manage`, a manager of another
- * organisation, a consultant who is not a member and a platform operator do
+ * organisation, an expert who is not a member and a platform operator do
  * not (operators keep only their own doors, here the download bypass). The
  * organisation routes create a PUBLIC draft only while hosting organisations are
  * enabled and refuse a visibility in the body.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Actor = {
   id: string;
   role: "USER" | "ADMIN";
   expertProfileId: string | null;
 };
-const ACTORS: Record<string, Actor> = {
+const ACTORS: Record<string, Actor> = vi.hoisted(() => ({
   manager: { id: "u_mgr", role: "USER", expertProfileId: null },
   member: { id: "u_member", role: "USER", expertProfileId: null },
   otherOrg: { id: "u_other", role: "USER", expertProfileId: null },
-  consultant: { id: "u_cp", role: "USER", expertProfileId: "cp_x" },
+  expert: { id: "u_cp", role: "USER", expertProfileId: "cp_x" },
   operator: { id: "u_admin", role: "ADMIN", expertProfileId: null },
-};
+}));
 // null is a signed-out caller.
-let mockActor: Actor | null = ACTORS.manager;
+let mockActor: Actor | null = vi.hoisted(() => ACTORS.manager);
 
-jest.mock("../../lib/auth-session-lookup", () => ({
+vi.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () =>
     mockActor
@@ -37,36 +38,45 @@ jest.mock("../../lib/auth-session-lookup", () => ({
         }
       : { kind: "none" },
 }));
-jest.mock("next/cache", () => ({
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
   unstable_cache: <T>(fn: T) => fn,
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductDownloadLimiter: {},
   digitalProductUploadLimiter: {},
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({
+  listR2Keys: undefined,
   createR2PresignedGetUrl: () => "https://r2/signed",
 }));
-const mockAccess = { entitled: false, mimeType: "application/pdf" };
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/digital-products/delivery", () => ({
-  ...jest.requireActual("../../lib/digital-products/delivery"),
+const mockAccess = vi.hoisted(() => ({
+  entitled: false,
+  mimeType: "application/pdf",
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/digital-products/delivery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/digital-products/delivery")
+  >("../../lib/digital-products/delivery")),
   recordBuyerAccess: async () => mockAccess.entitled,
 }));
 
-const orgs: Record<string, { status: string; canHost: boolean }> = {
-  org_a: { status: "ACTIVE", canHost: true },
-  org_b: { status: "ACTIVE", canHost: true },
-};
-const memberships: Record<string, { status: string; role: string }> = {
-  "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
-  "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
-  "u_other|org_b": { status: "ACTIVE", role: "OWNER" },
-};
-const mockProduct = {
+const orgs: Record<string, { status: string; canHost: boolean }> = vi.hoisted(
+  () => ({
+    org_a: { status: "ACTIVE", canHost: true },
+    org_b: { status: "ACTIVE", canHost: true },
+  }),
+);
+const memberships: Record<string, { status: string; role: string }> =
+  vi.hoisted(() => ({
+    "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
+    "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
+    "u_other|org_b": { status: "ACTIVE", role: "OWNER" },
+  }));
+const mockProduct = vi.hoisted(() => ({
   id: "dp_org",
   expertProfileId: null,
   organizationId: "org_a",
@@ -86,9 +96,9 @@ const mockProduct = {
   takedownReason: null,
   publishedAt: null,
   archivedAt: null,
-};
-const mockCreated: Array<Record<string, unknown>> = [];
-const mockWrites: string[] = [];
+}));
+const mockCreated: Array<Record<string, unknown>> = vi.hoisted(() => []);
+const mockWrites: string[] = vi.hoisted(() => []);
 
 /** Evaluates the product `where` shapes these routes send against `mockProduct` and `orgs`. */
 function mockMatches(where: Record<string, unknown>): boolean {
@@ -130,7 +140,7 @@ function mockMatches(where: Record<string, unknown>): boolean {
   });
 }
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const product = {
     findUnique: async () => ({ ...mockProduct }),
     findUniqueOrThrow: async () => ({ ...mockProduct }),
@@ -305,7 +315,7 @@ describe("the owner doors of an organisation's product", () => {
   });
 
   it.each(
-    ["member", "otherOrg", "consultant", "operator"].flatMap((who) =>
+    ["member", "otherOrg", "expert", "operator"].flatMap((who) =>
       OWNER_DOORS.map(([name, call]) => [who, name, call] as const),
     ),
   )("%s is refused %s with 404 and nothing written", async (who, _n, call) => {
@@ -328,7 +338,7 @@ describe("the owner doors of an organisation's product", () => {
   );
 
   it.each(
-    [null, "member", "otherOrg", "consultant", "operator"].flatMap((who) =>
+    [null, "member", "otherOrg", "expert", "operator"].flatMap((who) =>
       WRITE_DOORS.map(([name, call]) => [who, name, call] as const),
     ),
   )(
@@ -375,7 +385,7 @@ describe("the owner view and the owner arm of download", () => {
       await getProduct(new Request("http://x"), params)
     ).json();
     expect(owner.data.buyerCount).toBe(0);
-    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+    for (const who of ["member", "otherOrg", "expert", "operator"]) {
       mockActor = ACTORS[who];
       const res = await getProduct(new Request("http://x"), params);
       // A draft is not public, so anyone but its manager is told it is not found.
@@ -401,7 +411,7 @@ describe("the owner view and the owner arm of download", () => {
         302,
       );
     }
-    for (const who of ["member", "otherOrg", "consultant"]) {
+    for (const who of ["member", "otherOrg", "expert"]) {
       mockActor = ACTORS[who];
       const res = await download(new Request("http://x"), fileParams);
       expect(res.status).toBe(403);
@@ -425,7 +435,7 @@ describe("the owner view and the owner arm of download", () => {
   it("the cover authoriser's check admits only a catalog manager", async () => {
     mockActor = ACTORS.manager;
     await expect(managesOrgProducts("org_a", "write")).resolves.toBe(true);
-    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+    for (const who of ["member", "otherOrg", "expert", "operator"]) {
       mockActor = ACTORS[who];
       await expect(managesOrgProducts("org_a", "write")).resolves.toBe(false);
     }
@@ -433,7 +443,7 @@ describe("the owner view and the owner arm of download", () => {
 });
 
 describe("the public answer of a published organisation product", () => {
-  const PUBLIC_VIEWERS = [null, "member", "otherOrg", "consultant", "operator"];
+  const PUBLIC_VIEWERS = [null, "member", "otherOrg", "expert", "operator"];
 
   it("is the public listing while its organisation may sell", async () => {
     mockProduct.status = "PUBLISHED";
@@ -543,7 +553,7 @@ describe("/api/organizations/[orgId]/digital-products", () => {
   });
 
   it("refuses everyone but a catalog manager, and the operator may only list", async () => {
-    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+    for (const who of ["member", "otherOrg", "expert", "operator"]) {
       mockActor = ACTORS[who];
       const res = await createOrgProduct(
         json({
@@ -557,7 +567,7 @@ describe("/api/organizations/[orgId]/digital-products", () => {
       expect(res.status).toBe(403);
     }
     expect(mockCreated).toEqual([]);
-    for (const who of ["member", "otherOrg", "consultant"]) {
+    for (const who of ["member", "otherOrg", "expert"]) {
       mockActor = ACTORS[who];
       expect(
         (await listOrgProducts(new Request("http://x"), orgParams)).status,

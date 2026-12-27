@@ -2,13 +2,16 @@
  * Approving a paid request confirms its held times only while neither calendar
  * has gained another occupying row there; the refusal is party-neutral.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "./setup";
 
-const mockRevalidate = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    revalidateConflicts: mockRevalidate,
-  })),
+const mockRevalidate = vi.hoisted(() => vi.fn());
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  ScheduleValidationService: vi.fn().mockImplementation(function () {
+    return {
+      revalidateConflicts: mockRevalidate,
+    };
+  }),
 }));
 
 import { assertHeldTimesStillFree } from "@/lib/booking/approve-recheck";

@@ -1,3 +1,4 @@
+import { expect, it } from "vitest";
 import { payoutFailureLine } from "@/lib/dashboard/payout-failure-words";
 
 const exhausted = {

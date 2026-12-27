@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { describe, expect, test } from "vitest";
 import { escalationBrief, extractBotPromises } from "@/lib/support/escalation";
 import { ALL_FLOWS } from "@/lib/support/flows";
 import { walkFlow } from "@/lib/support/flow-walk";

@@ -6,12 +6,17 @@
  * a later run writes nothing more. Every seat it is for, one funded by an organisation included, gets it
  * as required mail; an accepted co-presenter is never emailed.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
-jest.mock("../../../lib/email/deliver", () =>
-  jest.requireActual("./harness-edges").stageFaultMock(),
+vi.mock("../../../lib/email/deliver", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).stageFaultMock(),
 );
 import prisma from "../../../lib/prisma";
 import {

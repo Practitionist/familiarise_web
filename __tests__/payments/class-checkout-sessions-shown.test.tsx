@@ -2,7 +2,8 @@
  * The class checkout page sends the session numbers it shows, and reads the
  * offer again when checkout answers that they changed.
  */
-jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
 
 import * as React from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
@@ -73,12 +74,14 @@ const PLAN = {
   },
 };
 
-const fetchPlan = jest.fn(async () => ({
-  ok: true,
-  status: 200,
-  // A fresh copy per read, as a response body is.
-  json: async () => JSON.parse(JSON.stringify(PLAN)) as typeof PLAN,
-}));
+const fetchPlan = vi.fn(async function () {
+  return {
+    ok: true,
+    status: 200,
+    // A fresh copy per read, as a response body is.
+    json: async () => JSON.parse(JSON.stringify(PLAN)) as typeof PLAN,
+  };
+});
 
 async function openCheckout() {
   const queryClient = new QueryClient();
@@ -103,9 +106,9 @@ const shownDetails = (adapter: ReturnType<typeof useClassCheckout>) =>
 
 beforeEach(() => {
   // Only the clock is faked: the query and the hook keep their real timers.
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: OPENED_AT,
-    doNotFake: [
+    toNotFake: [
       "setTimeout",
       "clearTimeout",
       "setInterval",
@@ -124,7 +127,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("sends the session numbers its 'You are buying' row shows", async () => {
@@ -144,7 +147,7 @@ it("reads the offer again on CLASS_PRICE_CHANGED, shows the new sessions and pri
   const page = await openCheckout();
   expect(fetchPlan).toHaveBeenCalledTimes(1);
   // Session 2 starts while the page is open; the plan itself is unchanged.
-  jest.setSystemTime(OPENED_AT + 2 * HOUR);
+  vi.setSystemTime(OPENED_AT + 2 * HOUR);
 
   let toldBuyer: boolean | undefined;
   act(() => {

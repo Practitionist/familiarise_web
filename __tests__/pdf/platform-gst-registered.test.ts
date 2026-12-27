@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { afterEach, describe, expect, it } from "vitest";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 
 const OLD_GSTIN = process.env.PLATFORM_GSTIN;

@@ -1,9 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Who a signed-in user is to a plan's collaborations, and what each kind of
 // viewer is shown, through the real resolver and the real plan-team reader.
 
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { PrismaLike } from "@/lib/prisma";
 import { getPlanTeamForUser } from "@/lib/collaborators/queries";

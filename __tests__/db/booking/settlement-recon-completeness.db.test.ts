@@ -6,20 +6,21 @@
  * spent, and its payment and refund lines match the parked rows. The gateway
  * is a fake report keyed by IST day.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
 
 /** Report pages by `YYYY-M-D`, and settlement entity amounts by id. */
-const mockPagesByDay = new Map<string, unknown[]>();
-const mockSettlements = new Map<string, number>();
-jest.mock("../../../lib/payments/core/razorpay", () => ({
+const mockPagesByDay = vi.hoisted(() => new Map<string, unknown[]>());
+const mockSettlements = vi.hoisted(() => new Map<string, number>());
+vi.mock("../../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => ({
     settlements: {
@@ -128,7 +129,7 @@ it("posts a settlement journal only when its stored lines add up to the settleme
 
 it("matches an unresolved refund line again, in place, once the refund is on the books", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     "consultation",
@@ -188,7 +189,7 @@ describe("the capture fee: the first booking stands and the report line flags a 
 
   /** A captured payment the report's payment line matches by gateway id and amount. */
   async function capturedPayment(): Promise<string> {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
     await prisma.payment.create({
       data: {

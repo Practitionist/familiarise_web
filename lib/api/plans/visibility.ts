@@ -1,7 +1,7 @@
 /**
  * Shared visibility filter for plan-marketplace endpoints (#726).
  *
- * Org-owned plans (ConsultationPlan / SubscriptionPlan / WebinarPlan /
+ * Org-owned plans (ConsultationPlan / MentorshipPlan / WebinarPlan /
  * ClassPlan with `organizationId` set) carry an `OrgPlanVisibility`
  * enum that decides whether they're discoverable on `/explore/**` and
  * the public plan list APIs:
@@ -61,7 +61,7 @@ export function marketplaceVisibilityWhere() {
  *
  * This used to apply only to WebinarPlan and ClassPlan, because they were the
  * only models with an `archivedAt` column and Prisma rejects a filter naming a
- * column the model lacks. ConsultationPlan and SubscriptionPlan now carry it
+ * column the model lacks. ConsultationPlan and MentorshipPlan now carry it
  * too, so this is the correct filter for all four and
  * `marketplaceVisibilityWhere()` is the narrower one — use it only where
  * archived rows are deliberately in scope.
@@ -78,7 +78,7 @@ export function eventPlanDiscoverableWhere() {
 }
 
 /**
- * #1527 Q4 — the discovery filter for ConsultationPlan and SubscriptionPlan,
+ * the discovery filter for ConsultationPlan and MentorshipPlan,
  * the only plan models with a draft state. Webinar and class drafts live on
  * `Webinar.status` / `Class.status`, which is why `eventPlanDiscoverableWhere()`
  * stays unchanged for them.
@@ -91,17 +91,17 @@ export function oneOnOnePlanDiscoverableWhere() {
 }
 
 /**
- * #1527 Q4 — `where` for the 1:1 and subscription list GETs. The owner's
+ * `where` for the 1:1 and mentorship list GETs. The owner's
  * planner reads its own plans through them, so the owner keeps drafts and the
  * archived rows it restores from; every other viewer gets the discovery filter.
  */
 export function oneOnOnePlanListWhere(
-  consultantId: string | null,
-  viewerConsultantProfileId: string | null | undefined,
+  expertId: string | null,
+  viewerExpertProfileId: string | null | undefined,
 ) {
-  const isOwner = !!consultantId && consultantId === viewerConsultantProfileId;
+  const isOwner = !!expertId && expertId === viewerExpertProfileId;
   return {
-    ...(consultantId ? { expertProfileId: consultantId } : {}),
+    ...(expertId ? { expertProfileId: expertId } : {}),
     // Only the owner sees plans while their profile is unverified or deleted.
     ...(isOwner
       ? marketplaceVisibilityWhere()
@@ -112,18 +112,18 @@ export function oneOnOnePlanListWhere(
   };
 }
 
-/** Every query key the 1:1 and subscription list GETs read. */
-const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "consultantId"] as const;
+/** Every query key the 1:1 and mentorship list GETs read. */
+const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "expertId"] as const;
 
 /**
- * #1527 Q4 — a list filtered to one consultant may be the owner's view with
+ * a list filtered to one expert may be the owner's view with
  * drafts in it, so it is never shared. The unfiltered list is, keyed on every
  * query it reads so no page or filter is answered with another's entry.
  */
 export function oneOnOnePlanListCacheHeaders(
-  consultantId: string | null,
+  expertId: string | null,
 ): Record<string, string> {
-  return consultantId
+  return expertId
     ? { "Cache-Control": "private, no-store" }
     : publicCacheHeaders({
         sMaxAge: 60,
@@ -154,8 +154,8 @@ export function planSaleRefusal(plan: {
  *
  * A plan is viewable when it is not archived AND either it is publicly visible
  * or the viewer is an ACTIVE member of the org that owns it. OrgMembership is the
- * only thing that can widen it — being the authoring consultant is deliberately
- * NOT enough, because the consultant already reads their own plans through the
+ * only thing that can widen it — being the authoring expert is deliberately
+ * NOT enough, because the expert already reads their own plans through the
  * planner, which is org-internal by design.
  */
 export async function isPlanViewable(
@@ -164,11 +164,11 @@ export async function isPlanViewable(
     organizationId: string | null;
     archivedAt?: Date | null;
     /**
-     * The plan's authoring consultant. Present only where the caller loaded it;
+     * The plan's authoring expert. Present only where the caller loaded it;
      * absent keeps the previous behaviour exactly.
      */
     expertProfileId?: string | null;
-    /** #1527 Q4 — present on 1:1 and subscription plans only. */
+    /** present on 1:1 and mentorship plans only. */
     status?: OfferingPlanStatus | null;
     /** The owner's public facts; null for an ownerless webinar or class plan. */
     expertProfile: {
@@ -182,21 +182,21 @@ export async function isPlanViewable(
     organizationId: string;
   }) => Promise<boolean>,
   /**
-   * The viewer's own consultant profile, when they have one.
+   * The viewer's own expert profile, when they have one.
    *
    * This is the owner-preview arm: an author may open their own unpublished or
    * archived offering at its REAL detail URL, so "preview" is the actual page
    * rather than a second renderer that can drift from it. It deliberately does
    * NOT widen anything for anyone else — a non-owner still gets a 404.
    */
-  viewerConsultantProfileId?: string | null,
+  viewerExpertProfileId?: string | null,
 ): Promise<boolean> {
   if (!plan) return false;
 
   const isOwner =
-    !!viewerConsultantProfileId &&
+    !!viewerExpertProfileId &&
     !!plan.expertProfileId &&
-    plan.expertProfileId === viewerConsultantProfileId;
+    plan.expertProfileId === viewerExpertProfileId;
   if (isOwner) return true;
 
   // An unverified or deleted expert's plan, like a draft, is visible to its author only.

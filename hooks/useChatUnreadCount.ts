@@ -13,7 +13,7 @@ const apiKey = process.env.NEXT_PUBLIC_STREAM_API_KEY;
  * connect response, then every `message.new` / `notification.*` event that
  * carries it), so it covers every channel the user is in, not just the page
  * `ChatSidebar` has loaded. That total is global, though, and includes org-tagged
- * channels: a consultant who is also an org EXPERT must not see their personal
+ * channels: an expert who is also an org EXPERT must not see their personal
  * badge light up for an org conversation, so the unread of org-tagged channels
  * is subtracted (ADR 19 — org unread belongs to the org dashboard's own entry).
  *

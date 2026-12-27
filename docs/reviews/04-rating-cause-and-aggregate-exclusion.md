@@ -1,14 +1,14 @@
 # Rating cause and aggregate exclusion
 
-A low rating caused by our own video stack failing mid-session is a true statement about that session and a false statement about the consultant. This page describes the `RatingCause` taxonomy the private rating and the public review share, the split between what a rater claims and what staff adjudicate, and the difference between excluding a rating from the arithmetic and removing it.
+A low rating caused by our own video stack failing mid-session is a true statement about that session and a false statement about the expert. This page describes the `RatingCause` taxonomy the private rating and the public review share, the split between what a rater claims and what staff adjudicate, and the difference between excluding a rating from the arithmetic and removing it.
 
 ## Ratings protection, and the counter-example
 
-Uber publishes this as "ratings protection": it drops ratings attributed to traffic, navigation and co-rider behaviour, because a driver cannot control them. The same argument applies with more force here, where our own stack failing produces a one-star rating about us that lands permanently on a consultant. Urban Company is the counter-example. Category minimums of 4.5 to 4.7 against a platform mean of 4.83 leave a usable range of a third of a star, and it is now a labour dispute. If a rating can end someone's livelihood, they are owed an attribution filter.
+Uber publishes this as "ratings protection": it drops ratings attributed to traffic, navigation and co-rider behaviour, because a driver cannot control them. The same argument applies with more force here, where our own stack failing produces a one-star rating about us that lands permanently on an expert. Urban Company is the counter-example. Category minimums of 4.5 to 4.7 against a platform mean of 4.83 leave a usable range of a third of a star, and it is now a labour dispute. If a rating can end someone's livelihood, they are owed an attribution filter.
 
 ## The taxonomy
 
-`RatingCause` is one enum used by both `AppointmentFeedback.ratingCause` and `ConsultantReview.ratingCause`, so that one Stream outage does not read to an organisation as a bad consultant either. The table below lists its values.
+`RatingCause` is one enum used by both `AppointmentFeedback.ratingCause` and `ExpertReview.ratingCause`, so that one Stream outage does not read to an organisation as a bad expert either. The table below lists its values.
 
 | Value                | Meaning                                                          |
 | -------------------- | ---------------------------------------------------------------- |
@@ -19,19 +19,19 @@ Uber publishes this as "ratings protection": it drops ratings attributed to traf
 | `CONTENT`            | Materials, handouts, pre-reads: the content, not the delivery.   |
 | `OTHER`              | Anything else the rater wants to name.                           |
 
-`EXPERT` is a positive claim rather than a default. `NULL` means "not asked or not answered" and must stay distinguishable from it, so no surface may treat an absent cause as an accusation of the consultant.
+`EXPERT` is a positive claim rather than a default. `NULL` means "not asked or not answered" and must stay distinguishable from it, so no surface may treat an absent cause as an accusation of the expert.
 
 ## A claim is not an adjudication
 
-`ratingCause` records what the rater **says** drove a low score. `excludedFromAggregateAt` records the **adjudication**; who made it and why is the `ModerationAction` row (`REVIEW_EXCLUDED_FROM_AGGREGATE` or `FEEDBACK_EXCLUDED_FROM_AGGREGATE`) that names the content, not a column on it (#1562). The two are deliberately separate: if a self-reported cause removed a rating by itself, every consultant would coach clients to tick "platform issue". Only staff set the exclusion, because a self-served exclusion is a coaching vector.
+`ratingCause` records what the rater **says** drove a low score. `excludedFromAggregateAt` records the **adjudication**; who made it and why is the `ModerationAction` row (`REVIEW_EXCLUDED_FROM_AGGREGATE` or `FEEDBACK_EXCLUDED_FROM_AGGREGATE`) that names the content, not a column on it (#1562). The two are deliberately separate: if a self-reported cause removed a rating by itself, every expert would coach clients to tick "platform issue". Only staff set the exclusion, because a self-served exclusion is a coaching vector.
 
-Only rows with a `NULL` `excludedFromAggregateAt` enter either published score or the organisation's quality aggregate. `recomputeConsultantRating` and the organisation's `feedback-summary` both carry the predicate.
+Only rows with a `NULL` `excludedFromAggregateAt` enter either published score or the organisation's quality aggregate. `recomputeExpertRating` and the organisation's `feedback-summary` both carry the predicate.
 
 ## Excluded is not deleted, and is not hidden
 
 `excludedFromAggregateAt` is distinct from `deletedAt`. A rating excluded because our video stack failed is still a true statement about that session, so the review stays listed with its text; it simply stops arithmetically punishing the person who did not cause it. A deleted row disappears from every public read.
 
-The exclusion is disclosed, not concealed. `sanitisePublicReview` replaces the timestamp with a boolean `notCounted`, and the review card on the expert's profile renders the label "Not counted in rating" beside the date. The timestamp itself and the staff reason on the audit row never reach the wire, so a reader learns that the review is not in the score but not who decided or why. The label exists because a reader otherwise cannot tell why the score ignores a visible one-star review. The expert is told separately, by the "Not counted in rating" bell described below, which matters because excluding one of five reviews drops a consultant under the five-client publication gate.
+The exclusion is disclosed, not concealed. `sanitisePublicReview` replaces the timestamp with a boolean `notCounted`, and the review card on the expert's profile renders the label "Not counted in rating" beside the date. The timestamp itself and the staff reason on the audit row never reach the wire, so a reader learns that the review is not in the score but not who decided or why. The label exists because a reader otherwise cannot tell why the score ignores a visible one-star review. The expert is told separately, by the "Not counted in rating" bell described below, which matters because excluding one of five reviews drops an expert under the five-client publication gate.
 
 ## How a cause travels
 
@@ -58,7 +58,7 @@ sequenceDiagram
     S->>A: REVIEW_EXCLUDED_FROM_AGGREGATE
     A->>DB: CAS report PENDING/UNDER_REVIEW/ESCALATED to ACTION_TAKEN
     A->>DB: CAS review excludedFromAggregateAt IS NULL and deletedAt IS NULL
-    A->>DB: recompute consultant rating, ModerationAction row
+    A->>DB: recompute expert rating, ModerationAction row
     A->>DB: stage bell to the expert (REVIEW_EXCLUDED_FROM_RATING)
     A->>DB: stage outcome bell to the reporter, unless the reporter is the expert
     DB-->>A: commit
@@ -69,14 +69,14 @@ sequenceDiagram
 - **A second exclusion is a 409, not a second audit row.** The review update is conditional on `excludedFromAggregateAt IS NULL` and `deletedAt IS NULL`; zero rows throws a 409 and the transaction rolls back, so nothing is staged and the report does not flip.
 - **Feedback exclusion is bound to the reported review.** `FEEDBACK_EXCLUDED_FROM_AGGREGATE` needs a REVIEW report bound to an appointment, a `feedbackId`, and that feedback must belong to the same appointment and be authored by the reported review's author, so staff cannot exclude an unrelated rating. The write is conditional on `excludedFromAggregateAt IS NULL` and answers 409 when the row is already excluded.
 
-Only rows with a `NULL` `excludedFromAggregateAt` enter either published score or the organisation's quality aggregate. `recomputeConsultantRating` and the organisation's `feedback-summary` both carry the predicate.
+Only rows with a `NULL` `excludedFromAggregateAt` enter either published score or the organisation's quality aggregate. `recomputeExpertRating` and the organisation's `feedback-summary` both carry the predicate.
 
 ## Related
 
 - [05-moderation-and-reports.md](05-moderation-and-reports.md) — the report pipe, the gates and the references reporters receive.
 - [02-single-review-score.md](02-single-review-score.md) — the arithmetic the exclusion removes a row from.
 - [The org quality signal](../feedback/02-org-quality-signal.md) — the aggregate that honours the same predicate on the private rail.
-- [ADR 29](../enterprise/70-design-decisions/29-two-track-reputation-and-the-right-of-reply.md), "A low rating we caused does not count against the consultant".
+- [ADR 29](../enterprise/70-design-decisions/29-two-track-reputation-and-the-right-of-reply.md), "A low rating we caused does not count against the expert".
 
 ## Deprecated & Superseded Approaches
 

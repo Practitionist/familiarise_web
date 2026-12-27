@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the first fee journal booked for a capture stands. A later writer with other
 // figures (the webhook after the settlement job, or the loser of an insert race) posts nothing.
 
-jest.mock("@/lib/observability/report", () => ({
-  noteReportedFault: jest.fn(),
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("@/lib/observability/report", () => ({
+  noteReportedFault: vi.fn(),
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import {
@@ -44,10 +45,18 @@ const booked = {
   ],
 };
 
-function dbWith(findUnique: jest.Mock, create?: jest.Mock) {
-  const insert = create ?? jest.fn(async () => ({ id: "ltxn_new" }));
+function dbWith(findUnique: Mock, create?: Mock) {
+  const insert =
+    create ??
+    vi.fn(async function () {
+      return { id: "ltxn_new" };
+    });
   const db = {
-    ledgerAccount: { createMany: jest.fn(async () => ({ count: 0 })) },
+    ledgerAccount: {
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
     ledgerTransaction: { findUnique, create: insert },
   } as unknown as PrismaLike;
   return { db, create: insert };
@@ -57,17 +66,17 @@ const PAY = "pay_fee_1";
 
 /** Nothing is visible until this writer's insert loses; then the winner's journal is. */
 function racedDb(violation: Error) {
-  const create = jest.fn().mockRejectedValue(violation);
-  const findUnique = jest.fn(async () =>
+  const create = vi.fn().mockRejectedValue(violation);
+  const findUnique = vi.fn(async () =>
     create.mock.calls.length > 0 ? booked : null,
   );
   return dbWith(findUnique, create);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("posts the fee when none is booked", async () => {
-  const { db, create } = dbWith(jest.fn(async () => null));
+  const { db, create } = dbWith(vi.fn(async () => null));
 
   await expect(
     postGatewayFee(db, {
@@ -86,7 +95,7 @@ it.each([
 ])(
   "a fee already booked stands when a later writer holds %s: nothing is posted",
   async (_label, feePaise, taxPaise) => {
-    const findUnique = jest.fn(async () => booked);
+    const findUnique = vi.fn(async () => booked);
     const { db, create } = dbWith(findUnique);
 
     await expect(

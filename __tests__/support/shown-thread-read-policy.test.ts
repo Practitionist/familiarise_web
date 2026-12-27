@@ -1,11 +1,15 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Invariant: a booking's support page shows a case only to a viewer the case
 // read policy still admits. A person who filed an organisation-owned case reads
 // it while they hold that organisation's support permission, and not after.
 
-jest.mock("../../lib/prisma", () => {
-  const { memTable } = jest.requireActual("../fixtures/mem-db");
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", async () => {
+  const { memTable } =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   return {
     __esModule: true,
     default: {

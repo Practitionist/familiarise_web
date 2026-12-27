@@ -2,6 +2,7 @@
  * The card's rating badge and the product page's stars are each one image
  * named with the rating, so a screen reader reads the label, not the digits.
  */
+import { expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import {
@@ -30,7 +31,7 @@ it.each([
   [null, 1, "Not enough ratings yet · 1 review"],
   [null, 4, "Not enough ratings yet · 4 reviews"],
   [{ average: 4.6, count: 12 }, 12, "4.6 · 12 reviews"],
-])("sums up %p over %i reviews", (rating, reviews, line) => {
+])("sums up %j over %i reviews", (rating, reviews, line) => {
   expect(ratingSummaryText(rating, reviews)).toBe(line);
 });
 

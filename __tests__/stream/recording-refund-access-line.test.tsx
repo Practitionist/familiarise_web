@@ -2,15 +2,16 @@
  * A learner's recordings page says that a full refund of the booking ends
  * their access to its recordings; the host's page does not.
  */
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { recordingKeys } from "@/lib/documents/query-keys";
 import type { RecordingBookingView } from "@/lib/stream/recording-slots";
 
-jest.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/c_1/appointments/apt_1/recordings",
-  useRouter: () => ({ replace: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/learner/c_1/appointments/apt_1/recordings",
+  useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -29,6 +30,7 @@ function renderAs(viewerRole: RecordingBookingView["viewerRole"]) {
     audience: "one_to_one",
     sharedAcrossRuns: null,
     instanceId: null,
+    pageAppointmentId: "apt_1",
     expertName: "Ananya",
     learnerName: "Ravi",
     organizationName: null,

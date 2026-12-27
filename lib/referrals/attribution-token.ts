@@ -20,14 +20,14 @@ function viaKey(): Buffer | null {
     .digest();
 }
 
-function mac(key: Buffer, consultantProfileId: string, iat: string): string {
+function mac(key: Buffer, expertProfileId: string, iat: string): string {
   return createHmac("sha256", key)
-    .update(`${consultantProfileId}.${iat}`)
+    .update(`${expertProfileId}.${iat}`)
     .digest("base64url");
 }
 
 /**
- * The consultant profile the token was minted for, or null when it is malformed, forged,
+ * The expert profile the token was minted for, or null when it is malformed, forged,
  * older than the attribution window, or the secret is unusable. Never throws.
  */
 export function verifyExpertVia(
@@ -50,12 +50,12 @@ export function verifyExpertVia(
 
 /** The expert's public page with a freshly signed own-link token. */
 export function expertShareHref(
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date = new Date(),
 ): string {
   const key = viaKey();
   if (!key) throw new Error("BETTER_AUTH_SECRET is not set");
   const iat = String(Math.floor(now.getTime() / 1000));
-  const token = `${consultantProfileId}.${iat}.${mac(key, consultantProfileId, iat)}`;
-  return `/explore/experts/${encodeURIComponent(consultantProfileId)}?via=${encodeURIComponent(token)}`;
+  const token = `${expertProfileId}.${iat}.${mac(key, expertProfileId, iat)}`;
+  return `/explore/experts/${encodeURIComponent(expertProfileId)}?via=${encodeURIComponent(token)}`;
 }

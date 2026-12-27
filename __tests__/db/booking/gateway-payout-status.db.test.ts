@@ -4,6 +4,7 @@
  * stays when the row moved into its status), and `updatedAt`, which the payout jobs
  * age rows by, is never touched.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

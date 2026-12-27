@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,12 @@
  * ops credit return after the escalation (or no credit left) settles it.
  */
 
-const refunds: unknown[] = [];
-const closes: { correlationId: string; createdAt: Date }[] = [];
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const refunds: unknown[] = vi.hoisted(() => []);
+const closes: { correlationId: string; createdAt: Date }[] = vi.hoisted(
+  () => [],
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     refund: { findMany: async () => refunds },
@@ -20,7 +23,8 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-import { dropSettled } from "../../lib/backoffice/needs-human";
+import prisma from "../../lib/prisma";
+import { openCreditItems } from "../../lib/payments/operations/partial-credit";
 
 const escalatedAt = new Date("2026-09-25T10:00:00Z");
 const later = new Date("2026-09-25T11:00:00Z");
@@ -28,13 +32,13 @@ const item = { id: "evt_1", createdAt: escalatedAt, paymentId: "pay_1" };
 
 it("keeps the seat after an unrelated refund, drops it after an ops credit return", async () => {
   refunds.push({ paymentId: "pay_1", createdAt: later, metadata: null });
-  expect(await dropSettled([item])).toEqual([item]);
+  expect(await openCreditItems(prisma, [item])).toEqual([item]);
   refunds.push({
     paymentId: "pay_1",
     createdAt: later,
     metadata: { source: "free-credit-partial" },
   });
-  expect(await dropSettled([item])).toEqual([]);
+  expect(await openCreditItems(prisma, [item])).toEqual([]);
 });
 
 it("drops a credit plan an operator closed as no credit owed after its event", async () => {
@@ -45,10 +49,10 @@ it("drops a credit plan an operator closed as no credit owed after its event", a
     createdAt: new Date("2026-09-25T09:00:00Z"),
   });
   // A close older than this escalation does not answer it.
-  expect(await dropSettled([item])).toEqual([item]);
+  expect(await openCreditItems(prisma, [item])).toEqual([item]);
   closes.push({
     correlationId: "partial-credit-closed:pay_1",
     createdAt: later,
   });
-  expect(await dropSettled([item])).toEqual([]);
+  expect(await openCreditItems(prisma, [item])).toEqual([]);
 });

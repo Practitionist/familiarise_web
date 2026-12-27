@@ -3,10 +3,11 @@
  * booking with its link, and not even an Owner can confirm. The bodies are the
  * obligations route's and the removal's own, in the shape both share.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { timezone: "UTC" } } }),
 }));
 
@@ -41,7 +42,7 @@ const answer = (status: number, body: unknown) => ({
   json: async () => body,
   text: async () => JSON.stringify(body),
 });
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function open() {
   render(
@@ -50,7 +51,7 @@ function open() {
         orgId="org-1"
         member={member}
         canForce
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -59,18 +60,20 @@ function open() {
 beforeEach(() => {
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
-  window.matchMedia = jest.fn(() => ({
-    matches: true,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  })) as unknown as typeof window.matchMedia;
+  window.matchMedia = vi.fn(function () {
+    return {
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  }) as unknown as typeof window.matchMedia;
 });
 
 it("lists the bookings, links each to the page that cancels it, a trial included, and offers no way past them", async () => {
   fetchMock.mockResolvedValue(answer(200, { items: [], sessions: SESSIONS }));
   open();
 
-  await screen.findByRole("link", { name: "Career consultation" });
+  await screen.findByRole("link", { name: "Open Career consultation" });
   expect(
     screen.getAllByRole("link").map((link) => link.getAttribute("href")),
   ).toEqual([
@@ -78,10 +81,7 @@ it("lists the bookings, links each to the page that cancels it, a trial included
     "/dashboard/organization/org-1/appointments/appt-2",
   ]);
   expect(screen.queryByText(/support team/)).toBeNull();
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Remove member" })
-      .disabled,
-  ).toBe(true);
+  expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
 });
 
 it("shows the bookings a refusal names when one was made after the check", async () => {
@@ -96,11 +96,11 @@ it("shows the bookings a refusal names when one was made after the check", async
     );
   open();
   const confirm = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Remove member",
+    name: "Remove",
   });
   await waitFor(() => expect(confirm.disabled).toBe(false));
   fireEvent.click(confirm);
 
-  await screen.findByRole("link", { name: "Career consultation" });
-  expect(confirm.disabled).toBe(true);
+  await screen.findByRole("link", { name: "Open Career consultation" });
+  expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
 });

@@ -17,8 +17,8 @@ When a customer complains about a session, staff usually need the other side's a
 
 `evidenceRecipientsByAppointment()` in `lib/support/case-actions.ts` lists the eligible recipients for the case's booking:
 
-- consultant participants with status CONFIRMED or ATTENDED;
-- the plan's consultant (consultation, subscription, webinar or class plan);
+- expert participants with status CONFIRMED or ATTENDED;
+- the plan's expert (consultation, mentorship, webinar or class plan);
 - ACCEPTED collaborators with tier PRESENTER on webinar and class plans (crew never answers for a session);
 - ACTIVE OWNER, MAINTAINER, MANAGER and SUPPORT members of the host organization of a captured payment on the booking (`CAPTURED_PAYMENT_WHERE` in `lib/support/evidence-parties.ts`: SUCCEEDED and not deleted). A failed or abandoned payment makes no organization a party.
 

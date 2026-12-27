@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: stamping an owed-refund marker cancels every PENDING or APPROVED
@@ -9,6 +9,7 @@
 // before or carries a gateway id: it may have reached the gateway, so it keeps
 // its earnings and is reported.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   payoutsTable,
   prismaStub,
@@ -17,36 +18,48 @@ import {
   state,
 } from "../fixtures/money-race-world";
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", async () => ({
   __esModule: true,
-  default: jest.requireActual<typeof import("../fixtures/money-race-world")>(
-    "../fixtures/money-race-world",
+  default: (
+    await vi.importActual<typeof import("../fixtures/money-race-world")>(
+      "../fixtures/money-race-world",
+    )
   ).prismaStub,
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-  isRedisCircuitOpen: jest.fn().mockReturnValue(false),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn().mockResolvedValue("tok"),
+  releaseLock: vi.fn().mockResolvedValue(undefined),
+  isMockRedis: vi.fn().mockReturnValue(false),
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
+  isRedisCircuitOpen: vi.fn().mockReturnValue(false),
 }));
 // The clawback recovery reads and writes the ledger, which this suite does not model.
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
-  outstandingClawbackPaise: jest.fn().mockResolvedValue(0),
-  recoverClawbackOnPayout: jest.fn().mockResolvedValue(0),
-  releaseClawbackRecovery: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
+  outstandingClawbackPaise: vi.fn().mockResolvedValue(0),
+  recoverClawbackOnPayout: vi.fn().mockResolvedValue(0),
+  releaseClawbackRecovery: vi.fn().mockResolvedValue(undefined),
 }));
-const recordSystemEventSafe = jest.fn(async (_e: unknown) => undefined);
-jest.mock("../../lib/enterprise/system-events", () => ({
-  ...jest.requireActual("../../lib/enterprise/system-events"),
+const recordSystemEventSafe = vi.hoisted(() =>
+  vi.fn(async (_e: unknown) => undefined),
+);
+vi.mock("../../lib/enterprise/system-events", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/enterprise/system-events")
+  >("../../lib/enterprise/system-events")),
   recordSystemEventSafe: (e: unknown) => recordSystemEventSafe(e),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
 
 import {
@@ -67,7 +80,7 @@ const marker = (paymentId: string): RefundOwedMarker => ({
 /** The world's transaction client, with the roster stamp's one raw statement modelled. */
 const tx = {
   ...prismaStub,
-  $executeRaw: jest.fn(async () => {
+  $executeRaw: vi.fn(async () => {
     let stamped = 0;
     for (const p of state.payments) {
       if (p.id !== "pay-1" || p.refundOwedKey) continue;
@@ -89,12 +102,12 @@ async function batchTwoEarnings() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetRaceWorld();
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it.each([
   ["a door's stamp", () => stampRefundOwed(tx, marker("pay-1"))],
@@ -169,7 +182,7 @@ it.each([
     expect(recordSystemEventSafe).toHaveBeenCalledWith(
       expect.objectContaining({
         category: "PAYOUT",
-        context: expect.objectContaining({ consultantPayoutIds: ["po-1"] }),
+        context: expect.objectContaining({ expertPayoutIds: ["po-1"] }),
       }),
     );
   },

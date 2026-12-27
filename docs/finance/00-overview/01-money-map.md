@@ -1,206 +1,141 @@
 ---
 title: Money map
 type: explanation
-audience: engineers who have read the money HLD and want the system in diagrams
+audience: engineers who have read the money HLD and want the system on one page
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-24
 ---
 
 # Money map
 
-This page draws the money subsystem five ways: a consumer booking from click to books, a refund and a payout, an organisation funding its members, the layers that keep it all correct, and the four doors that lead to the single writer of a confirmed capture. Read [the money system HLD](../../start-here/02-money-system-hld.md) first for the narrative; this page goes deeper on each picture and names the code behind every box.
+Which part owns each money step, and the rules that hold across them. The long version is [the money system HLD](../../start-here/02-money-system-hld.md). Money runs inside one Next.js application, one Postgres database and one Redis instance, with no queue or broker: the rows record what is still owed, and scheduled jobs finish whatever did not complete.
 
-Everything drawn runs inside one Next.js application, one Postgres database and one Redis instance. There are no services, queues or brokers. The domain rows carry every pending obligation, and scheduled sweeps read those rows to finish work that did not complete, which is why the diagrams show sweeps rather than a message bus. The reasoning for this posture is in [ADR 14](../../enterprise/70-design-decisions/14-async-queue-posture.md), [ADR 22](../../enterprise/70-design-decisions/22-queue-posture-revisited-with-measurements.md) and [ADR 27](../../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md), and the single-writer rule is [ADR 21](../../enterprise/70-design-decisions/21-single-writer-for-payment-confirmation.md).
+## 1. The parts
 
-## 1. A consumer pays for a session
-
-The synchronous part is one Serializable database transaction taken under Redis locks. It writes the `Payment`, its legs and the tentative appointment hold together, so all three exist or none does. Razorpay then calls back, the webhook row is saved before the request is acknowledged, and `handlePaymentSuccess` confirms the capture. Its first phase is one Serializable transaction that moves the payment to `SUCCEEDED`, the appointment to confirmed, and writes earnings and the booking journal inside a savepoint; its second phase is best effort and sends emails, mints the tax invoice and creates the chat channel.
+Look for what crosses each boundary. Only Postgres holds money truth; Redis holds checkout and payout locks and rate limits.
 
 ```mermaid
 flowchart TB
-  U["Buyer (browser)"]
-  subgraph Sync["POST /api/checkout: one Serializable transaction under Redis locks"]
-    CO["Price: list, discount, 18 % GST, referral credits"]
-    PAY["Payment PENDING (amount = gateway charge)<br/>PaymentLegs sum to amount (database trigger)"]
-    APPT["Appointment tentative hold<br/>occurrence_no_confirmed_overlap"]
-  end
-  RZP[("Razorpay")]
-  subgraph Inbox["Webhook inbox: at least once, saved before the 200"]
-    WE["WebhookEvent<br/>eventId unique, claimedAt lease, deferCount"]
-  end
-  subgraph Writer["handlePaymentSuccess: the single writer"]
-    P1["Phase 1, Serializable:<br/>Payment SUCCEEDED, appointment confirmed,<br/>earnings and booking:paymentId journal"]
-    P2["Phase 2, best effort:<br/>emails, tax invoice, chat channel"]
-  end
-  subgraph Sweeps["State-as-outbox sweeps (Netlify ticker)"]
-    S1["sweep-stuck-webhook-events"]
-    S2["reconcile-orphaned-confirmations"]
-    S3["reconcile-payment-status"]
-    S4["abandoned-payments"]
-    S5["sync-payment-earnings"]
-  end
-  U --> CO --> PAY --> APPT
-  PAY -->|"INR order"| RZP
-  U -->|"pays"| RZP -->|"payment.captured"| WE --> P1 --> P2
-  WE -.->|"crashed or deferred"| S1 --> P1
-  P1 -.->|"confirmed, tentative slots remain"| S2
-  RZP <-.->|"status drift"| S3
-  PAY -.->|"never paid"| S4
-  P1 -.->|"journal or earnings missing"| S5
+  accTitle: Money system parts
+  accDescr: The buyer checks out on the app and pays Razorpay. The app creates orders and refunds there and receives webhooks and settlements. It keeps money rows in Postgres and locks in Redis, is driven by a ticker, and pays experts and host organisations through RazorpayX.
+  Buyer["Buyer or<br/>organisation admin"]
+  Ticker["Netlify ticker"]
+  App["Next.js<br/>API routes"]
+  RZP["Razorpay"]
+  Store[("Postgres: money rows<br/>Redis: locks")]
+  RZPX["RazorpayX"]
+  Payee["Payee's account"]
+  Buyer -->|"checkout"| App
+  Buyer -->|"card, UPI"| RZP
+  Ticker -->|"cleanup routes"| App
+  App <-->|"orders, refunds out<br/>webhooks, settlements in"| RZP
+  App --> Store
+  App <-->|"payouts out<br/>webhooks in"| RZPX
+  RZPX -->|"cash"| Payee
 ```
 
-Three guarantees follow. The buyer's money state is exact when Phase 1 commits, because payment and appointment change in one transaction. Side effects are eventually consistent and each has a named sweep. Every sweep is idempotent, so a sweep racing a webhook redelivery cannot post anything twice. Detail: [checkout and pricing](../10-money-in/01-checkout-and-pricing.md) and [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md).
+| Part                                                             | Read                                                                                                                                                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Price, locks, checkout commit                                    | [Checkout and pricing](../10-money-in/01-checkout-and-pricing.md), [holds, retries and deadlines](../10-money-in/06-holds-retries-and-deadlines.md)                            |
+| Capture, webhooks, paying after approval                         | [Capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md), [approval payments](../10-money-in/05-approval-payments.md)                                    |
+| Journal, payment legs, referral credits                          | [Double-entry model](../20-ledger/01-double-entry-model.md), [payment legs](../20-ledger/03-payment-legs.md), [referral credits](../20-ledger/07-referral-credits.md)          |
+| Money back                                                       | [Refunds, chargebacks and complaints](../30-refunds-disputes/README.md)                                                                                                        |
+| Earnings, payouts, TDS                                           | [How payouts work](../40-payouts/01-how-payouts-work.md)                                                                                                                       |
+| Organisation funding (wallet, licence, invoice accrual, overage) | [Funding rails](../50-b2b/01-funding-rails-and-permutations.md). These skip the card order; wallet top-ups, invoice payments and member overage are captured through Razorpay. |
+| Tax and operations                                               | [Tax explainer](../60-tax/01-tax-explainer.md), [scheduled jobs](../70-operations/01-scheduled-jobs.md)                                                                        |
 
-## 2. A refund and a payout
+## 2. One booking, in money
 
-A refund is two-phase: the `Refund` row reserves the amount, Razorpay is called outside any transaction with the refund id as its idempotency key, and the cascade (legs, earnings, tax documents, journal) runs only when the gateway confirms. A consultant payout releases earnings after the hold, batches them, and writes the withholding record only when the RazorpayX webhook says the money moved.
+Charlotte books a one-hour consultation with Hannah, an established expert, listed at ₹1,000.00. The example assumes the platform is GST-registered and the payment carries a 20 % platform fee.
 
-```mermaid
-flowchart LR
-  subgraph Refund["Refund: one front door"]
-    RQ["Quote: cancellation ladder in basis points"]
-    OWE["Payment.refundOwedKey stamped in the cancel commit"]
-    RR["Refund PENDING reserves the amount"]
-    RG["Razorpay refund<br/>X-Refund-Idempotency = Refund.id"]
-    RC["applyRefundCascade:<br/>legs, earnings, credit notes, refund:id journal"]
-    RS["reconcile-refunds / retry-auto-refunds"]
-  end
-  subgraph Payout["Consultant payout"]
-    REL["release-earnings after the hold period"]
-    PB["create-payout-batch: ConsultantPayout BATCHED"]
-    RX[("RazorpayX")]
-    PW["payout.processed webhook: COMPLETED<br/>payout:id journal, TDSRecord"]
-    TR["tds-return-draft each quarter"]
-  end
-  RQ --> OWE --> RR --> RG --> RC
-  RR -.->|"stuck"| RS --> RG
-  REL --> PB --> RX --> PW --> TR
-```
+| When (IST, January 2027) | What happens                                                                             | State afterwards                                |
+| ------------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Mon 11, 10:00            | Checkout creates the Razorpay order for ₹1,180.00 (118,000 paise), then commits the rows | `Payment` `PENDING` until 10:30, tentative slot |
+| Mon 11, 10:05            | Charlotte pays and the capture is confirmed                                              | `SUCCEEDED`, slot confirmed, earning `PENDING`  |
+| Sat 16, 11:00            | 48 hours have passed since the session of Thu 14 ended                                   | `release-earnings` moves the earning to `READY` |
+| A later weekly batch     | The payout is approved, sent and reported processed                                      | Earning `BATCHED`, then `PAID`; `payout:<id>`   |
 
-The refund path has one front door on purpose. Every rail that can return money, whether a cancellation, a removed seat, an incident or a support remedy, produces a `Refund` row through `refundBookingPayment`, so the reservation, the idempotency key and the credit note are never skipped. Detail: [refunds](../30-refunds-disputes/01-refunds.md), [consultant payouts](../40-payouts/03-consultant-payouts.md).
+The confirming transaction posts the journal `booking:<paymentId>`:
 
-## 3. An organisation funds its members
+| Account            | Debit                     | Credit                 |
+| ------------------ | ------------------------- | ---------------------- |
+| `GATEWAY_CLEARING` | ₹1,180.00 (118,000 paise) |                        |
+| `PLATFORM_FEE`     |                           | ₹200.00 (20,000 paise) |
+| `EXPERT_PAYABLE`   |                           | ₹800.00 (80,000 paise) |
+| `GST_PAYABLE`      |                           | ₹180.00 (18,000 paise) |
 
-The checkout, the price derivation, the tax calculation, the single writer and the journal are the same code as the consumer path. What changes is the funding leg: a wallet, a licence seat, an invoice accrual or an overage charge replaces the card, and for wallet and licence legs no gateway call happens. Accrued legs roll up into one organisation invoice per month, and organisations that sell on the platform receive their own payouts with their own withholding records.
+If the capture arrives after the job has marked the payment `EXPIRED`, nothing is confirmed: the money is recorded against `UNAPPLIED_RECEIPTS` and the ₹1,180.00 is refunded.
+
+## 3. One writer, several callers
+
+Only `handlePaymentSuccess` confirms a captured booking order. Look for how every caller ends there.
 
 ```mermaid
 flowchart TB
-  subgraph Org["Organisation"]
-    BA["BillingAccount<br/>rail WALLET or INVOICE, INR only"]
-    POOL["Programme: seats or credit pool, per member"]
-    OVR["Overage: BLOCK, CHARGE_MEMBER or CHARGE_ORG"]
-  end
-  subgraph Fund["Funding"]
-    TOP["Wallet top-up: Razorpay order, capture, WALLET journal"]
-    PO["PurchaseOrder draw-down"]
-  end
-  subgraph Book["Member books: same checkout"]
-    MC["PaymentLeg: WALLET, LICENSE or INVOICE_ACCRUAL<br/>Payment SUCCEEDED, no gateway call for these"]
-    SIDE["CHARGE_MEMBER side Payment<br/>member pays the overage by card: gateway capture"]
-    BLK["BLOCK: checkout refused past the cap"]
-  end
-  subgraph Bill["Monthly billing"]
-    ROLL["settle-invoice-accruals:<br/>INVOICE_ACCRUAL legs into one OrganizationInvoice"]
-    OPAY["Org pays by card or bank transfer: invoice PAID"]
-  end
-  subgraph Host["Host organisation revenue"]
-    OP["create-payout-batch for organisations: OrganizationPayout"]
-    OT["TDSRecord at COMPLETED"]
-  end
-  TOP --> BA
-  BA --> POOL --> OVR
-  POOL --> MC
-  OVR -->|"CHARGE_ORG"| MC
-  OVR -->|"CHARGE_MEMBER"| SIDE
-  OVR -->|"BLOCK"| BLK
-  MC --> ROLL --> OPAY
-  PO -.->|"gates"| ROLL
-  MC --> OP --> OT
+  accTitle: Callers of handlePaymentSuccess
+  accDescr: Webhooks, the two verify routes and the status sweep go through routeCapturedPayment. The closed-order refund, the admin recover door and the re-checks after a close reach handlePaymentSuccess without it.
+  Doors["Webhook,<br/>verify routes,<br/>status sweep"]
+  Route["routeCapturedPayment"]
+  Manual["Admin recover door,<br/>re-checks after<br/>a close"]
+  Other["Other rails'<br/>own handlers"]
+  Closed["refundClosedOrderCapture"]
+  W["handlePaymentSuccess"]
+  Doors --> Route
+  Route -->|"other order"| Other
+  Route -->|"booking order"| W
+  Route -->|"already refunded"| Closed
+  Doors -->|"sweep: closed order"| Closed
+  Closed --> W
+  Manual --> W
 ```
 
-Detail: [funding rails](../50-b2b/01-funding-rails-and-permutations.md), [wallet and top-ups](../50-b2b/02-wallet-and-top-ups.md), [invoices](../50-b2b/04-invoices-purchase-orders-and-dunning.md).
+- The status sweep is `reconcile-payment-status`, and the re-checks are those of Request again and of an unverified expert's closed sales. Other rails are top-ups, organisation invoices, overage and digital products.
+- The verify routes (`verify-signature`, `verify?sync=true`) read the payment from Razorpay first, because a client signature proves that the ids belong together, not that money moved.
+- `SUCCEEDED` means the money was captured, not that the booking was confirmed. A capture that cannot be applied is stamped for a refund or for a person in `Payment.description`.
+- The reason for one writer is in [ADR 21](../../enterprise/70-design-decisions/21-single-writer-for-payment-confirmation.md).
 
-## 4. Truth, audit, schedulers and reconciliation
+## 4. Rules that always hold
 
-The first three pictures mix four layers that are best seen apart. Money truth is strongly consistent and guarded by the database. The audit trail is append-only rows written in the same transactions, so it cannot disagree with the money. The schedulers are the only asynchronous machinery, and they only call HTTP routes that already exist. Reconciliation has four purposes, and every scheduled money job maps to one.
+| Rule                                                                                                         | Enforced by                                                                        |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Money is integer paise (`BigInt`), read as `number` in the app                                               | the schema and `lib/prisma.ts`                                                     |
+| Funding legs add up to `Payment.amountPaise`; referral-credit, licence and reversal legs are outside the sum | triggers `payment_legs_sum_to_amount`, `payment_amount_vs_legs`                    |
+| Every journal's debits equal its credits                                                                     | trigger `ledger_txn_balanced`                                                      |
+| Refunds issued plus chargebacks lost never exceed the payment                                                | trigger `payment_refunds_within_amount`, which still records a refund already paid |
+| One expert never has two confirmed sessions at the same time                                                 | constraint `occurrence_no_confirmed_overlap`                                       |
+| A status moves only from the status the writer read                                                          | conditional `updateMany` in the app                                                |
+| A wrong amount or a non-INR capture never confirms a booking                                                 | `handlePaymentSuccess`, `parkUnappliedCapture()`                                   |
+| A repeated delivery or journal write does its work once                                                      | unique `WebhookEvent.eventId` and `LedgerTransaction.idempotencyKey`               |
+| A payment that still owes money back funds no payout                                                         | `MONEY_OWED_PAYMENT` in `scripts/earnings/release-earnings.ts`                     |
+| Approved payouts are held, not sent, while `ENABLE_LIVE_PAYOUTS` is off                                      | `lib/payments/payouts/payout-service.ts`                                           |
 
-```mermaid
-flowchart LR
-  subgraph Truth["Money truth: one transaction"]
-    T1["Payment, Refund, Payout rows<br/>status moves only by CAS-in-WHERE"]
-    T2["Journal: LedgerTransaction and LedgerEntry<br/>walletBalancePaise is a reconciled cache"]
-    T3["Database guards: payment_legs_sum_to_amount,<br/>ledger_txn_balanced, payment_refunds_within_amount, CHECKs"]
-  end
-  subgraph Audit["Audit trail: append only"]
-    A1["OrgAuditLog"]
-    A2["SystemEvent, OpsActionLog"]
-    A3["SystemJobExecution: every run, its lease, its outcome"]
-    A4["WebhookEvent: raw inbound payload"]
-  end
-  subgraph Sched["Schedulers"]
-    N["Netlify scheduled function cron-tick.mts<br/>every 5 minutes, at most 9 due targets"]
-    R["/api/cleanup/slug<br/>Bearer CRON_SECRET, withCronLock lease in Postgres"]
-    G["GitHub Actions: CI and the cron heartbeat only"]
-  end
-  subgraph Recon["Reconciliation: four purposes"]
-    R1["database against gateway"]
-    R2["database against journal caches"]
-    R3["crash-gap re-drives"]
-    R4["time expiry"]
-  end
-  N --> R --> Recon --> Truth --> Audit
-  G --> R
-```
+## 5. Work that did not finish
 
-Before firing anything, a tick reads the fleet switch `ops:active_cron_platform` from Upstash (one second timeout, failing open), so a standby Netlify never double-fires jobs while another host is active. Mutual exclusion is a Postgres lease on `SystemJobExecution`, not Redis. Money reconcilers, payout batching and processing, invoice and contract lifecycle and the statutory exports all run on the ticker in bounded slices; the cadence of each is in `netlify/functions/cron-tick.mts` and [scheduled jobs](../70-operations/01-scheduled-jobs.md). The ledger auditor `reconcile-ledgers` is read-only and does not re-check anything a database constraint already guarantees ([integrity and reconciliation](../20-ledger/06-integrity-and-reconciliation.md)).
+Each gap has a job that reads the rows and completes it. Cadences are in [scheduled jobs](../70-operations/01-scheduled-jobs.md).
 
-## 5. Four doors, one writer
+| What is left                               | Job                                |
+| ------------------------------------------ | ---------------------------------- |
+| A stored webhook not processed             | `sweep-stuck-webhook-events`       |
+| Paid at Razorpay, still `PENDING` here     | `reconcile-payment-status`         |
+| `SUCCEEDED`, slots still tentative         | `reconcile-orphaned-confirmations` |
+| `SUCCEEDED`, no booking                    | `reconcile-orphaned-payments`      |
+| Unpaid past its window                     | `abandoned-payments`               |
+| Earnings and journal missing               | `sync-payment-earnings`            |
+| An owed automatic refund                   | `retry-auto-refunds`               |
+| A refund still `PENDING`, or unknown to us | `reconcile-refunds`                |
 
-A captured payment can be reported through four doors, and only one function is allowed to confirm it. The client verify door (the checkout modal's client return or an on-demand sync, drawn as two boxes), the Razorpay webhook and the `reconcile-payment-status` sweep each learn about a capture differently, yet all resolve to the same order-level facts and hand them to `routeCapturedPayment` (`app/api/webhooks/razorpay-dispatch.ts`), which calls `handlePaymentSuccess`. The fourth, the admin recover door, calls that function directly for a capture that failed metadata validation. The client verify door and the sweep fetch the payment from Razorpay first, because a client signature proves the ids belong together, not that money moved.
+`reconcile-ledgers` audits the journal against the rows; it moves no money but can freeze a drifted wallet ([integrity](../20-ledger/06-integrity-and-reconciliation.md)).
 
-```mermaid
-flowchart TD
-  C1["Client return<br/>POST /api/checkout/verify-signature"]
-  C2["On-demand sync<br/>GET /api/checkout/verify?sync=true"]
-  C3["Webhook<br/>POST /api/webhooks/razorpay"]
-  C4["reconcile-payment-status sweep"]
-  C5["Admin recover door<br/>POST /api/payments/paymentId/recover"]
-  ROUTE["routeCapturedPayment<br/>routes by notes.type, repeats the amount parity check"]
-  W["handlePaymentSuccess: the single writer"]
-  OUT["Payment SUCCEEDED, appointment confirmed (CAS-in-WHERE)<br/>earnings and booking journal in the same transaction"]
-  C1 -->|"fetches the payment first"| ROUTE
-  C2 -->|"fetches order and payments first"| ROUTE
-  C3 -->|"signature verified, WebhookEvent saved"| ROUTE
-  C4 -->|"polls orders still PENDING"| ROUTE
-  C5 -->|"recover: true"| W
-  ROUTE --> W --> OUT
-```
+## 6. When this design should change
 
-| Term                  | One-sentence definition                                                                                                                                                                                     |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook               | Razorpay's callback to `POST /api/webhooks/razorpay`, saved as a `WebhookEvent` row before the request is acknowledged so it can be re-driven without Razorpay resending it                                 |
-| Idempotency key       | A value that makes a repeated call do its work once: `x-razorpay-event-id` for a webhook, `Refund.id` for a gateway refund, `booking:<paymentId>` for a journal                                             |
-| CAS-in-WHERE          | Every status move puts the expected prior status inside the `UPDATE … WHERE`, so a second writer racing the first matches zero rows                                                                         |
-| Single writer         | `handlePaymentSuccess` confirms a gateway card capture; no-gateway rails and side payments have their own writers, listed in [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md) |
-| Payment legs          | `PaymentLeg` rows recording what funded a payment; non-reversal legs except referral credit and licence sum to `Payment.amountPaise`                                                                        |
-| Reconciled cache      | A stored figure such as `BillingAccount.walletBalancePaise` that the reconciler checks against the journal; never a second source of truth                                                                  |
-| State-as-outbox       | A sweep that finds rows whose side effect never landed and re-drives that effect, instead of a separate queue table                                                                                         |
-| Transient vs terminal | A transient failure is retried by the next tick; a terminal one (Razorpay answering that it has no record of an id) is recorded once with a reason and not retried                                          |
-
-## When this design should change
-
-A broker earns its place when a second independently deployed consumer needs the same events, when inbound webhooks sustain tens of events per second, or when the application leaves a serverless host and can run a consumer around the clock. None of those holds today. The first step if one does is an HTTP queue driving the same cleanup routes, not a streaming platform. Until then the cost of this design is readability, not correctness: a reader must know the sweeps exist, which is why [scheduled jobs](../70-operations/01-scheduled-jobs.md) lists them.
+There is no broker because the rows already carry each pending obligation ([why state in Postgres is the queue](../../jobs/05-outboxes-and-owed-work.md#4-why-state-in-postgres-is-the-queue)). Look again when a second independently deployed service needs the same events, when webhooks sustain tens of events a second, or when the app leaves serverless hosting and can run a consumer all day. The first step then is an HTTP queue driving the same cleanup routes, not a streaming platform. The cost is that a reader has to know the jobs exist.
 
 ## Where in code
 
-- `lib/payments/checkout/`, `lib/payments/webhooks/handlers.ts`, `app/api/webhooks/razorpay-dispatch.ts`.
-- `lib/payments/operations/booking-refund.ts` (`refundBookingPayment`), `lib/payments/operations/refund.ts`, `lib/payments/payouts/`.
-- `netlify/functions/cron-tick.mts`, `lib/cron/cleanup-registry.ts`, `lib/cron/with-cron-lock.ts`.
-
-## Related
-
-- [Glossary and status reference](02-glossary-and-status-reference.md), [double-entry model](../20-ledger/01-double-entry-model.md), [refunds, chargebacks and complaints](../30-refunds-disputes/README.md).
+- `lib/payments/checkout/`, `lib/payments/webhooks/handlers.ts`, `app/api/webhooks/razorpay-dispatch.ts`
+- `lib/payments/operations/`, `lib/payments/payouts/`, `lib/payments/ledger/post.ts`
+- `netlify/functions/cron-tick.mts`, `lib/cron/schedule.ts`, `lib/cron/cleanup-registry.ts`
 
 ## Deprecated & Superseded Approaches
 
-Earlier versions of these diagrams showed Stripe as a co-gateway, a GitHub Actions workflow as the backstop for the money sweeps, a `cascade-refund-earnings` sweep and per-sweep script paths under `scripts/payments/` that no longer exist, a "ten money routes" ticker, and a Redis cron lock. None of it matches the code: Razorpay is the only gateway, the refund cascade runs inline and is repaired by `reconcile-refunds`, the ticker carries dozens of targets and fires up to nine per tick, and mutual exclusion is a Postgres lease. A diagram annotation that earnings and the ledger were always written after the Phase 1 commit is superseded: they are attempted inside Phase 1 and deferred to Phase 2 only if that attempt fails. Delete any picture that still shows these.
+Delete any picture or code that still shows Stripe as a second gateway, GitHub Actions as a backstop for money jobs, a `cascade-refund-earnings` sweep, a Redis cron lock, or earnings and the journal always written after the confirming commit. They are written inside it, and after it only when that attempt fails.

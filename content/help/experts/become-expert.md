@@ -2,7 +2,7 @@
 title: How do I become an expert? What if verification is rejected?
 excerpt: Verification documents, review, and how to resubmit after rejection.
 updated: September 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - experts/availability-and-pricing
   - experts/reviews-feedback

@@ -26,7 +26,7 @@ export interface IncidentDigestItem {
   expertName: string | null;
   startsAt: Date;
   dueAt: Date;
-  /** A subscription's plan end, when the plan is still live. */
+  /** A mentorship's plan end, when the plan is still live. */
   planEndsAt: Date | null;
   /** The free session a 1:1 was already rebooked to. */
   rebookedStartsAt: Date | null;

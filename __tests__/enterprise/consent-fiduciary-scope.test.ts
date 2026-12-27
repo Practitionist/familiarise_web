@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,25 +8,28 @@
  * would reveal the member's membership and consent history there.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "fs";
 import { join, relative } from "path";
 import { NextRequest } from "next/server";
 
-const mockFindMany = jest.fn();
+const mockFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consentArtifact: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     orgAuditLog: { findMany: async () => [] },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    session: { user: { id: "user-op" } },
-    member: { id: "member-op", role: "OWNER" },
-    org: { id: "org-A" },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      session: { user: { id: "user-op" } },
+      member: { id: "member-op", role: "OWNER" },
+      org: { id: "org-A" },
+    };
+  }),
 }));
 
 import { GET } from "@/app/api/organizations/[orgId]/consent/route";

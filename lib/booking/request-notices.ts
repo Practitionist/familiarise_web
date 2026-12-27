@@ -31,18 +31,18 @@ export interface StagedRequestNotices {
 
 /** Reads and renders the notices before the transaction; writes nothing. */
 export async function prepareNewRequestNotices(args: {
-  consultantUserId: string;
-  consultantName: string;
-  consulteeName: string;
+  expertUserId: string;
+  expertName: string;
+  learnerName: string;
   planTitle: string;
   organizationId: string | null;
   startsAt: Date;
   respondBy: Date;
   reviewUrl: string;
 }): Promise<PreparedRequestNotices> {
-  const bells = await prepareNewBookingRequestBell(args.consultantUserId, {
+  const bells = await prepareNewBookingRequestBell(args.expertUserId, {
     ...notificationScope(args.organizationId),
-    consulteeName: args.consulteeName,
+    learnerName: args.learnerName,
     planTitle: args.planTitle,
     appointmentType: "CONSULTATION",
     requestedDateTime: args.startsAt.toISOString(),
@@ -51,9 +51,9 @@ export async function prepareNewRequestNotices(args: {
   const prepared = await prepareNewBookingRequestEmail({
     // The dedupe key is set when the rows are staged, once the request exists.
     requestId: "pending",
-    consultantUserId: args.consultantUserId,
-    consultantName: args.consultantName,
-    consulteeName: args.consulteeName,
+    expertUserId: args.expertUserId,
+    expertName: args.expertName,
+    learnerName: args.learnerName,
     planTitle: args.planTitle,
     appointmentType: "CONSULTATION",
     requestedAt: args.startsAt,

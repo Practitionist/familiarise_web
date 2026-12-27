@@ -31,7 +31,6 @@ import {
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
@@ -248,7 +247,7 @@ function allocationFailureCopy(
 }
 
 /**
- * Lock order: event checkout → appointment → auto-allocate → consultee → slot
+ * Lock order: event checkout → appointment → auto-allocate → learner → slot
  * batch. A webinar or class plans under its checkout key, so no seat is sold
  * mid-plan; an event that already has its booking wrapper is allocated under
  * that wrapper's appointment lock, so no cancel or reschedule interleaves. A
@@ -266,7 +265,7 @@ async function underAppointmentLock<T>(
   const underWrapper = async () => {
     const wrapper = await prisma.appointment.findFirst({
       where: {
-        [`${getEventRelationField(request.eventType)}Id`]: request.eventId,
+        [`${request.eventType}Id`]: request.eventId,
         deletedAt: null,
       } as Prisma.AppointmentWhereInput,
       select: { id: true },
@@ -298,7 +297,7 @@ async function underAppointmentLock<T>(
  * plan's first choice is durable), and released sessions awaiting a new time.
  */
 function releasedBefore(request: AllocationRequest): Promise<number> {
-  const relation = `${getEventRelationField(request.eventType)}Id`;
+  const relation = `${request.eventType}Id`;
   return prisma.appointmentOccurrence.count({
     where: {
       appointment: {
@@ -367,8 +366,8 @@ export async function dispatch(
         request.initialAllocation,
         request.expectedTentativeSlotCount,
         request.excludeRescheduleRequestId,
-        // The consultant explicitly accepting these times as-is. Gated to
-        // the event consultant by the route (canOverride) before dispatch.
+        // The expert explicitly accepting these times as-is. Gated to
+        // the event expert by the route (canOverride) before dispatch.
         request.override,
         request.allowPartial,
         request.topUp,

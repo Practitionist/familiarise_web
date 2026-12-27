@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * widening (e.g. letting COMPLETED come from CANCELLED) fails review here.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   OCCURRENCE_COMPLETION_ALLOWED_FROM,
   TRIAL_ALLOWED_FROM,
@@ -28,11 +29,11 @@ function slotTx(count: number, from: string = "SCHEDULED") {
     id: `slot_${i + 1}`,
     appointmentId: "apt_1",
   }));
-  const updateManyAndReturn = jest.fn().mockResolvedValue(ids);
-  const findMany = jest
+  const updateManyAndReturn = vi.fn().mockResolvedValue(ids);
+  const findMany = vi
     .fn()
     .mockResolvedValue(ids.map(({ id }) => ({ id, completionStatus: from })));
-  const create = jest.fn().mockResolvedValue({});
+  const create = vi.fn().mockResolvedValue({});
   return {
     tx: {
       appointmentOccurrence: { updateManyAndReturn, findMany },
@@ -45,9 +46,9 @@ function slotTx(count: number, from: string = "SCHEDULED") {
 }
 
 function trialTx(count: number, from: string = "SCHEDULED") {
-  const updateMany = jest.fn().mockResolvedValue({ count });
-  const findUnique = jest.fn().mockResolvedValue({ status: from });
-  const create = jest.fn().mockResolvedValue({});
+  const updateMany = vi.fn().mockResolvedValue({ count });
+  const findUnique = vi.fn().mockResolvedValue({ status: from });
+  const create = vi.fn().mockResolvedValue({});
   return {
     tx: {
       trial: { updateMany, findUnique },

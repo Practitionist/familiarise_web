@@ -4,14 +4,15 @@
  * Remind only until that instant. Withdraw stays in every case.
  */
 
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { afterEach, describe, expect, it, vi } from "vitest";
+const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findUnique: (...a: unknown[]) => findUnique(...a) },
   },
 }));
-jest.mock("../../lib/appointments/report-anomalies", () => ({
+vi.mock("../../lib/appointments/report-anomalies", () => ({
   bookingAnomalies: () => [],
   scheduleAnomalyReport: () => undefined,
 }));
@@ -129,14 +130,14 @@ const presentation = {
 const callout = (reminderExpiresAt: string | null) => {
   const actions: AwaitingPaymentActions = {
     reminderExpiresAt,
-    remind: jest.fn(),
-    withdraw: jest.fn(),
-    onChanged: jest.fn(),
+    remind: vi.fn(),
+    withdraw: vi.fn(),
+    onChanged: vi.fn(),
   };
   return (
     <NeedsYouCallout
       presentation={presentation}
-      names={{ payer: "Payer", consultant: "Expert" }}
+      names={{ payer: "Payer", expert: "Expert" }}
       heldCount={1}
       awaitingPayment={actions}
       pending={null}
@@ -150,15 +151,15 @@ const withdrawButton = () =>
   screen.queryByRole("button", { name: /withdraw approval/i });
 
 describe("NeedsYouCallout → Remind", () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("offers Remind while the order is live and drops it at the expiry", () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const expiry = new Date(Date.now() + HOUR).toISOString();
     render(callout(expiry));
     expect(remindButton()).not.toBeNull();
     act(() => {
-      jest.advanceTimersByTime(HOUR + 1);
+      vi.advanceTimersByTime(HOUR + 1);
     });
     expect(remindButton()).toBeNull();
     expect(withdrawButton()).not.toBeNull();
@@ -178,9 +179,9 @@ describe("NeedsYouCallout → the pay-link line", () => {
   const withDeadline = (deadline: Date, reminderExpiresAt: string | null) => {
     const actions: AwaitingPaymentActions = {
       reminderExpiresAt,
-      remind: jest.fn(),
-      withdraw: jest.fn(),
-      onChanged: jest.fn(),
+      remind: vi.fn(),
+      withdraw: vi.fn(),
+      onChanged: vi.fn(),
     };
     return (
       <NeedsYouCallout
@@ -190,7 +191,7 @@ describe("NeedsYouCallout → the pay-link line", () => {
             bookingState: { state: "AWAITING_PAYMENT" },
           } as unknown as BookingPresentation
         }
-        names={{ payer: "Payer", consultant: "Expert" }}
+        names={{ payer: "Payer", expert: "Expert" }}
         heldCount={1}
         awaitingPayment={actions}
         pending={null}
@@ -245,17 +246,17 @@ describe("NeedsYouCallout → each countdown names its deadline", () => {
           bookingState: { state: "AWAITING_PAYMENT" },
         } as unknown as BookingPresentation
       }
-      names={{ payer: "Payer", consultant: "Expert" }}
+      names={{ payer: "Payer", expert: "Expert" }}
       heldCount={heldCount}
       payFirst={payFirst}
       awaitingPayment={{
         reminderExpiresAt: null,
-        remind: jest.fn(),
-        withdraw: jest.fn(),
-        onChanged: jest.fn(),
+        remind: vi.fn(),
+        withdraw: vi.fn(),
+        onChanged: vi.fn(),
       }}
       pending={null}
-      onPay={jest.fn()}
+      onPay={vi.fn()}
       onHelp={() => undefined}
     />
   );

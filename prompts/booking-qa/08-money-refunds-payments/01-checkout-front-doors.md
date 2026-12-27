@@ -22,7 +22,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 - `Payment`: one row, `paymentStatus = SUCCEEDED`, `isMockPayment = true`, `capturedAt` null (a mock, free or organisation-funded payment is `SUCCEEDED` at creation; null reads as `createdAt`), `clientIdempotencyKey` not null, `amount` = what the checkout page showed as the total, `originalAmount` = list price before discounts, `taxAmount` recorded (write down whether ₹500 is GST-inclusive or GST is added on top), `platformFeeBps` set (record; default fee is 20 %).
 - MQ-1: exactly one `PaymentLeg` (`CARD`), exactly one `LedgerTransaction` with `idempotencyKey = 'booking:<paymentId>'`, one `ConsumerInvoice` whose `totalPaise = amount` and whose CGST+SGST or IGST split matches B1's state code.
-- `ConsultantEarnings`: one row, `status = PENDING`, `grossAmountPaise = originalAmount`, `platformFeePaise + consultantSharePaise = grossAmountPaise`, `refundedSharePaise = 0`, `holdUntil = max(capturedAt or createdAt, session end) + 48 h` (+3 days if H1 counts as a new expert: first paid earning younger than 30 days or lifetime share under ₹10,000; record which).
+- `ExpertEarnings`: one row, `status = PENDING`, `grossAmountPaise = originalAmount`, `platformFeePaise + expertSharePaise = grossAmountPaise`, `refundedSharePaise = 0`, `holdUntil = max(capturedAt or createdAt, session end) + 48 h` (+3 days if H1 counts as a new expert: first paid earning younger than 30 days or lifetime share under ₹10,000; record which).
 - No `Refund` row; `refundOwedKey` null.
 
 **Cross-check:** B1 Payments page lists one charge of the same amount with "View receipt"; H1 Earnings shows the booking under the bucket described as "Clears after your sessions and the hold"; staff `/dashboard/staff/payments/[paymentId]` shows the same amount, status and legs. Convert every timestamp to IST for B1 and H1.
@@ -37,15 +37,15 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Steps:** from B3's signed-in page, `evaluate_script` a `POST /api/checkout` with CO-01's body shape for S-08 at Thu D+3 18:00 IST (12:30Z), `isMockPayment: true` and a fresh `clientIdempotencyKey`.
 
-**Expect:** the response does **not** carry `isMockPayment: true` and contains a gateway order (`orderId` / `clientSecret`) instead. R-04: the payment is `PENDING`, `isMockPayment = false`, `expiresAt ≈ now + 30 min`. No `ConsultantEarnings`. Then release it with `DELETE /api/checkout/pending/[paymentId]` (the abandon door): payment `EXPIRED`, tentative occurrence released, R-05 zero rows.
+**Expect:** the response does **not** carry `isMockPayment: true` and contains a gateway order (`orderId` / `clientSecret`) instead. R-04: the payment is `PENDING`, `isMockPayment = false`, `expiresAt ≈ now + 30 min`. No `ExpertEarnings`. Then release it with `DELETE /api/checkout/pending/[paymentId]` (the abandon door): payment `EXPIRED`, tentative occurrence released, R-05 zero rows.
 
 **Cross-check:** H1's grid shows 18:00 Thu as free again after the release (and while PENDING, as held).
 
 **Probe further:** what does B3's Payments page show for the PENDING row and after the release: "Payment pending", nothing, or a failed charge? An abandoned checkout should not look like a failed payment.
 
-## MO-03 — A subscription purchase holds earnings for 7 days after the last session `[local]`
+## MO-03 — A mentorship purchase holds earnings for 7 days after the last session `[local]`
 
-**Why it matters:** subscription earnings release late on purpose; an early release pays out money a later prorated refund needs.
+**Why it matters:** mentorship earnings release late on purpose; an early release pays out money a later prorated refund needs.
 
 **Setup:** reuse SU-23's purchase (B1, H1 weeks plan) if it exists; otherwise buy it now with Mock Pay.
 
@@ -53,7 +53,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Expect:**
 
-- At purchase: one `Payment` `SUCCEEDED`; one placeholder `Appointment` linked to the `Subscription`; earnings `PENDING` with `holdUntil` anchored on capture (no occurrences yet) + 168 h, or null until sessions exist (record which).
+- At purchase: one `Payment` `SUCCEEDED`; one placeholder `Appointment` linked to the `Mentorship`; earnings `PENDING` with `holdUntil` anchored on capture (no occurrences yet) + 168 h, or null until sessions exist (record which).
 - After allocation: `holdUntil` moves to the **last live occurrence end** + 168 h (`computeHoldUntil`). Record the before and after values.
 
 **Cross-check:** H1 Earnings and the back-office Earnings tab of Payouts (as AD) show the same release date; convert to IST.
@@ -146,7 +146,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 2. R-04; re-read the `DiscountCode` row.
 3. Cancel with ≥ 24 h notice (preview first, then confirm).
 
-**Expect:** `Payment.discountCodeId` set; `originalAmount` = list; `amount` = list − discount plus tax as shown, where the discount is capped by the code's `maxDiscount` and by the platform-funded floor (`max(0, floor(list × fee bps / 10 000) − ceil(charge ceiling × 3.54 %))`, where the charge ceiling is the list price, plus GST when the platform is GST-registered; record which regime is in force). Worked on a ₹500 plan at the 20 % fee with a 37 % code and no lower `maxDiscount`: unregistered, the gateway estimate is ₹17.70 and the cap ₹82.30, so the charge is ₹417.70; registered, the ceiling is ₹590, the estimate ₹20.89 and the cap ₹79.11; `currentUses` +1 exactly once. The cancel quote and the `Refund.amountPaise` equal 100 % of `amount`, not `originalAmount`. Earnings: record whether `grossAmount` uses `originalAmount` (code: it does) and whether `consultantSharePaise` is cut by the discount; then report who bears the discount (platform or expert) and whether the earnings reversal on refund is proportional to what was refunded.
+**Expect:** `Payment.discountCodeId` set; `originalAmount` = list; `amount` = list − discount plus tax as shown, where the discount is capped by the code's `maxDiscount` and by the platform-funded floor (`max(0, floor(list × fee bps / 10 000) − ceil(charge ceiling × 3.54 %))`, where the charge ceiling is the list price, plus GST when the platform is GST-registered; record which regime is in force). Worked on a ₹500 plan at the 20 % fee with a 37 % code and no lower `maxDiscount`: unregistered, the gateway estimate is ₹17.70 and the cap ₹82.30, so the charge is ₹417.70; registered, the ceiling is ₹590, the estimate ₹20.89 and the cap ₹79.11; `currentUses` +1 exactly once. The cancel quote and the `Refund.amountPaise` equal 100 % of `amount`, not `originalAmount`. Earnings: record whether `grossAmount` uses `originalAmount` (code: it does) and whether `expertSharePaise` is cut by the discount; then report who bears the discount (platform or expert) and whether the earnings reversal on refund is proportional to what was refunded.
 
 **Probe further:** apply an expired or used-up code: a typed refusal with copy that names the problem. Apply the code, go back, change the time, return: is the discount still applied once? Does `currentUses` move when the checkout is abandoned?
 
@@ -208,4 +208,4 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Expect:** every line on the page maps to a column, and the total equals `amount`. The cancellation policy note on the page (`CancellationPolicyNote`) states the same tiers the quote uses (100 % at ≥ 24 h, 50 % from 2 h to 24 h, 0 % under 2 h; seats: full refund up to the event window, default 24 h).
 
-**Probe further:** list any total that rounds differently between page, receipt and DB. Is "incl. GST" or "+ GST" stated? Does the subscription page say what happens to money for sessions that can't be scheduled ("refunded" at plan end)?
+**Probe further:** list any total that rounds differently between page, receipt and DB. Is "incl. GST" or "+ GST" stated? Does the mentorship page say what happens to money for sessions that can't be scheduled ("refunded" at plan end)?

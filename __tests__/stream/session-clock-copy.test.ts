@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,16 +10,17 @@
  * elapsed, the second what was left of a four-hour booking.
  *
  * The fix is hierarchy and words, not arithmetic: what remains leads, because
- * that is what a consultant acts on, and anything that stays is labelled.
+ * that is what an expert acts on, and anything that stays is labelled.
  */
 
 // The module also carries React hooks that reach the Stream SDK and the auth
 // client; `readClock` itself is pure. Stubbed so the wording can be asserted
 // without dragging an ESM-only auth bundle through the transformer.
-jest.mock("@stream-io/video-react-sdk", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@stream-io/video-react-sdk", () => ({
   useCallStateHooks: () => ({}),
 }));
-jest.mock("../../lib/auth-client", () => ({ useSession: () => ({}) }));
+vi.mock("../../lib/auth-client", () => ({ useSession: () => ({}) }));
 
 import { readClock } from "../../app/meetings/[id]/session-info";
 

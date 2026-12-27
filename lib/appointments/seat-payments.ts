@@ -6,7 +6,7 @@
  *
  * `PaymentStatus` never reaches REFUNDED — refunds live on the Refund
  * relation — so the status a seat SHOWS is derived here from the succeeded
- * refunds the read carries, by the same rule the consultee Payments API uses.
+ * refunds the read carries, by the same rule the learner Payments API uses.
  */
 
 import type { PaymentStatus } from "@prisma/client";

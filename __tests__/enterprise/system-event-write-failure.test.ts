@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,25 +16,34 @@
  * operation and the error class go into the event.
  */
 
-const captureException = jest.fn();
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const captureException = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => captureException(...args),
-  captureMessage: jest.fn(),
-  withScope: jest.fn((cb: (scope: unknown) => void) =>
+  captureMessage: vi.fn(),
+  withScope: vi.fn((cb: (scope: unknown) => void) =>
     cb({
-      setTag: jest.fn(),
-      setContext: jest.fn(),
-      setExtra: jest.fn(),
-      setLevel: jest.fn(),
+      setTag: vi.fn(),
+      setContext: vi.fn(),
+      setExtra: vi.fn(),
+      setLevel: vi.fn(),
     }),
   ),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-jest.mock("../../lib/prisma", () => {
-  const client = { systemEvent: { create: jest.fn() } };
+vi.mock("../../lib/prisma", () => {
+  const client = { systemEvent: { create: vi.fn() } };
   return { __esModule: true, default: client };
 });
 
@@ -46,7 +55,7 @@ import {
   SYSTEM_EVENT_WRITE_FAILURE_MARKER,
 } from "../../lib/enterprise/system-events";
 
-const create = prisma.systemEvent.create as unknown as jest.Mock;
+const create = prisma.systemEvent.create as unknown as Mock;
 
 function sentEvents() {
   return captureException.mock.calls.map(([err, hint]) => ({
@@ -59,12 +68,12 @@ function sentEvents() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("system event write-failure reporting", () => {
@@ -135,9 +144,11 @@ describe("system event write-failure reporting", () => {
 
   describe("on a transaction client", () => {
     const failure = new Error("could not serialize access");
-    const tx = { systemEvent: { create: jest.fn() } };
+    const tx = { systemEvent: { create: vi.fn() } };
     const event = { category: "PAYMENT", message: "parked", db: tx as never };
-    beforeEach(() => tx.systemEvent.create.mockRejectedValue(failure));
+    beforeEach(() => {
+      tx.systemEvent.create.mockRejectedValue(failure);
+    });
 
     it("every writer rethrows a failed insert, so the transaction's owner sees it", async () => {
       await expect(recordSystemEvent(event)).rejects.toBe(failure);

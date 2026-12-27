@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,9 +16,12 @@
  * Razorpay order" is asserted on the real call graph.
  */
 
-type MockDelegate = Record<string, jest.Mock>;
-/** The buyer's own ConsultantProfile, when they are an expert too. */
-const mockBuyer = { profile: null as { id: string } | null };
+import { beforeEach, describe, expect, it, test, vi, type Mock } from "vitest";
+type MockDelegate = Record<string, Mock>;
+/** The buyer's own ExpertProfile, when they are an expert too. */
+const mockBuyer = vi.hoisted(() => ({
+  profile: null as { id: string } | null,
+}));
 let txClient: Record<string, MockDelegate>;
 
 /** The scalar slice of a Payment the reuse lookup filters on. */
@@ -43,23 +46,29 @@ type ReuseWhere = {
 };
 
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(
+    $transaction: vi.fn(
       // The expert-standing read under a share lock; no row reads as standing.
       // Non-enumerable, so assertions on the tx client itself are unchanged.
       async (fn: (tx: typeof txClient) => unknown, _opts?: unknown) =>
         fn(
           Object.defineProperty(txClient, "$queryRaw", {
-            value: jest.fn(async () => []),
+            value: vi.fn(async () => []),
             configurable: true,
           }),
         ),
@@ -68,24 +77,30 @@ jest.mock("../../lib/prisma", () => ({
       // #1220-triage — the reuse lookup fetches the newest scope-matching
       // candidates; window/amount gates run in-code and rejects get
       // superseded via updateMany.
-      findMany: jest.fn(async ({ where }: { where: ReuseWhere }) =>
+      findMany: vi.fn(async ({ where }: { where: ReuseWhere }) =>
         reuseState.rows.filter((row) => matchesReuseWhere(row, where)),
       ),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
       // #1695 — the post-mint abort tombstone is written on the global client.
-      create: jest.fn(async () => ({})),
+      create: vi.fn(async function () {
+        return {};
+      }),
       // A failed seat mint looks its pre-mint row up to release the seat.
-      findUnique: jest.fn(async () => null),
+      findUnique: vi.fn(async () => null),
     },
     // A dual-role buyer's own profile and the event's sessions (self atoms).
     expertProfile: {
-      findUnique: jest.fn(async () => mockBuyer.profile),
+      findUnique: vi.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {
-      findFirst: jest.fn(async () => ({
-        startsAt: new Date("2031-01-01T10:00:00.000Z"),
-      })),
-      findMany: jest.fn(async () => [
+      findFirst: vi.fn(async function () {
+        return {
+          startsAt: new Date("2031-01-01T10:00:00.000Z"),
+        };
+      }),
+      findMany: vi.fn(async () => [
         {
           startsAt: new Date("2031-01-01T10:00:00.000Z"),
           endsAt: new Date("2031-01-01T11:00:00.000Z"),
@@ -93,23 +108,27 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     webinar: {
-      findUnique: jest.fn(async () => webinarRow()),
+      findUnique: vi.fn(async () => webinarRow()),
     },
     // A plan checkout's pre-mint reads: the plan and the buyer's live plans.
-    mentorshipPlan: { findUnique: jest.fn(async () => null) },
-    mentorship: { findMany: jest.fn(async () => []) },
+    mentorshipPlan: { findUnique: vi.fn(async () => null) },
+    mentorship: { findMany: vi.fn(async () => []) },
   },
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).lockDoubles(),
   __esModule: true,
   LockContentionError: class extends Error {},
   EventCheckoutLockUnavailableError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
   EventFullError: class extends Error {},
   EventCheckoutBusyError: class extends Error {},
-  ConsulteeBookingBusyError: class extends Error {},
+  LearnerBookingBusyError: class extends Error {},
   SlotLockError: class extends Error {},
   CHECKOUT_LOCK_TTL_MS: {
     CONSULTATION: 60_000,
@@ -118,143 +137,164 @@ jest.mock("../../utils/appointmentlock", () => ({
     CLASS: 600_000,
   },
   CHECKOUT_WAIT_RETRY_CONFIG: { retryCount: 5 },
-  lockSlotBooking: jest.fn(async () => []),
-  lockSlotBatch: jest.fn(async () => [{ key: "slot-booking:cp-buyer:x" }]),
-  unlockSlotInterval: jest.fn(async () => undefined),
-  unlockSlotBooking: jest.fn(async () => undefined),
-  lockEventCheckout: jest.fn(async () => ({
-    key: "event-checkout",
-    value: "v",
-    ttl: 120000,
-    acquiredAt: Date.now(),
-    client: {},
-  })),
-  unlockEventCheckout: jest.fn(async () => undefined),
-  lockConsulteeBooking: jest.fn(async () => ({
-    key: "consultee-booking",
-    value: "v",
-    ttl: 150000,
-    acquiredAt: Date.now(),
-    client: {},
-  })),
-  unlockConsulteeBooking: jest.fn(async () => undefined),
-  extendLock: jest.fn(async () => true),
-  extendSlotInterval: jest.fn(async () => true),
-  slotGrantEntries: jest.fn(() => []),
+  lockSlotBooking: vi.fn(async () => []),
+  lockSlotBatch: vi.fn(async () => [{ key: "slot-booking:cp-buyer:x" }]),
+  unlockSlotInterval: vi.fn(async () => undefined),
+  unlockSlotBooking: vi.fn(async () => undefined),
+  lockEventCheckout: vi.fn(async function () {
+    return {
+      key: "event-checkout",
+      value: "v",
+      ttl: 120000,
+      acquiredAt: Date.now(),
+      client: {},
+    };
+  }),
+  unlockEventCheckout: vi.fn(async () => undefined),
+  lockLearnerBooking: vi.fn(async function () {
+    return {
+      key: "learner-booking",
+      value: "v",
+      ttl: 150000,
+      acquiredAt: Date.now(),
+      client: {},
+    };
+  }),
+  unlockLearnerBooking: vi.fn(async () => undefined),
+  extendLock: vi.fn(async () => true),
+  extendSlotInterval: vi.fn(async () => true),
+  slotGrantEntries: vi.fn(() => []),
   // A plan checkout's per-expert sales key.
   RequestCapBusyError: class extends Error {},
-  lockRequestCap: jest.fn(async () => ({ key: "request-cap:cp-1" })),
-  unlockRequestCap: jest.fn(async () => undefined),
+  lockRequestCap: vi.fn(async function () {
+    return { key: "request-cap:cp-1" };
+  }),
+  unlockRequestCap: vi.fn(async () => undefined),
 }));
 
-jest.mock("../../lib/payments/index", () => ({
+vi.mock("../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(),
 }));
-jest.mock("../../lib/booking/pending-payment-expiry", () => ({
+vi.mock("../../lib/booking/pending-payment-expiry", async () => ({
   __esModule: true,
-  ...jest.requireActual("../../lib/booking/pending-payment-expiry"),
-  cancelGatewayOrders: jest.fn(async () => undefined),
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/pending-payment-expiry")
+  >("../../lib/booking/pending-payment-expiry")),
+  cancelGatewayOrders: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
   __esModule: true,
-  ensureConsulteeProfile: jest.fn(),
+  ensureLearnerProfile: vi.fn(),
 }));
-jest.mock("../../lib/events/capacity", () => ({
+vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
-  getClassCapacity: jest.fn(() => ({ isFull: false })),
-  getWebinarCapacity: jest.fn(() => ({ isFull: false })),
+  getClassCapacity: vi.fn(function () {
+    return { isFull: false };
+  }),
+  getWebinarCapacity: vi.fn(function () {
+    return { isFull: false };
+  }),
 }));
-jest.mock("../../lib/payments/tax/tax-engine", () => ({
+vi.mock("../../lib/payments/tax/tax-engine", () => ({
+  CONSUMER_TAX_COUNTRY: undefined,
   __esModule: true,
-  determineTax: jest.fn(() => ({ taxAmount: 0 })),
-  appointmentTypeToServiceType: jest.fn(() => "WEBINAR"),
+  determineTax: vi.fn(function () {
+    return { taxAmount: 0 };
+  }),
+  appointmentTypeToServiceType: vi.fn(() => "WEBINAR"),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/scheduling/schedulingTimezone", () => ({
+vi.mock("../../lib/scheduling/schedulingTimezone", () => ({
   __esModule: true,
-  resolveSchedulingTimezone: jest.fn(() => "Asia/Kolkata"),
+  resolveSchedulingTimezone: vi.fn(() => "Asia/Kolkata"),
 }));
-jest.mock("../../lib/referrals/service", () => ({
+vi.mock("../../lib/referrals/service", () => ({
   __esModule: true,
-  applyCreditsToPayment: jest.fn(),
-  getUserCredits: jest.fn(async () => ({ totalAvailable: 0 })),
+  applyCreditsToPayment: vi.fn(),
+  getUserCredits: vi.fn(async function () {
+    return { totalAvailable: 0 };
+  }),
 }));
-jest.mock("../../lib/referrals/capture", () => ({
+vi.mock("../../lib/referrals/capture", () => ({
   __esModule: true,
-  recordReferralCaptureInSavepoint: jest.fn(),
+  recordReferralCaptureInSavepoint: vi.fn(),
 }));
-jest.mock("../../lib/referrals/attribution", () => ({
+vi.mock("../../lib/referrals/attribution", () => ({
   __esModule: true,
   asWelcomeDiscountConflict: (err: unknown) => err,
-  resolveCheckoutAttribution: jest.fn(async () => ({
-    source: "MARKETPLACE",
-    referralId: null,
-    platformFeeBps: 2000,
-    welcomeDiscount: null,
-    creditCapBps: 2000,
-  })),
+  resolveCheckoutAttribution: vi.fn(async function () {
+    return {
+      source: "MARKETPLACE",
+      referralId: null,
+      platformFeeBps: 2000,
+      welcomeDiscount: null,
+      creditCapBps: 2000,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
-  resolvePaymentForEarnings: jest.fn(async () => null),
+  createEarningsFromPayment: vi.fn(),
+  resolvePaymentForEarnings: vi.fn(async () => null),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
+vi.mock("../../lib/api/organizations/wallet", () => ({
   __esModule: true,
-  walletDebit: jest.fn(),
+  walletDebit: vi.fn(),
 }));
-jest.mock("../../lib/payments/wallet-freeze", () => ({
+vi.mock("../../lib/payments/wallet-freeze", () => ({
   __esModule: true,
-  isWalletFrozen: jest.fn(async () => false),
+  isWalletFrozen: vi.fn(async () => false),
   WalletFrozenError: class extends Error {},
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn();
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn();
   return {
     __esModule: true,
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
   };
 });
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
-  recordBookingUtilization: jest.fn(),
+  recordBookingUtilization: vi.fn(),
   ProgramAssignmentLimitError: class extends Error {},
 }));
-jest.mock("../../lib/payments/billing/overage-settlement", () => ({
+vi.mock("../../lib/payments/billing/overage-settlement", () => ({
   __esModule: true,
-  recordOverageAtCheckout: jest.fn(),
+  recordOverageAtCheckout: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/governance", () => ({
+vi.mock("../../lib/enterprise/governance", () => ({
   __esModule: true,
-  getInvoiceCreditLimitPaise: jest.fn(() => null),
-  assertVerifiedDomainOrThrow: jest.fn(),
+  getInvoiceCreditLimitPaise: vi.fn(() => null),
+  assertVerifiedDomainOrThrow: vi.fn(),
 }));
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../lib/feature-flags", () => ({
+vi.mock("../../lib/feature-flags", () => ({
+  ENABLE_SAVED_CARDS: undefined,
+  ENABLE_HOST_ORGS: undefined,
   __esModule: true,
   ENABLE_DUNNING_SUSPEND: false,
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
+vi.mock("../../lib/novu/org-workflows", () => ({
   __esModule: true,
-  notifyOrgProgramExhausted: jest.fn(),
-  notifyOrgProgramCapNear: jest.fn(),
+  notifyOrgProgramExhausted: vi.fn(),
+  notifyOrgProgramCapNear: vi.fn(),
 }));
 // #1499 — checkout now resolves a policy VERSION id rather than freezing Json.
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   __esModule: true,
   // #1513 review — the platform row is provisioned on the global client just
   // before the booking transaction opens, so the mock has to answer that too.
-  ensurePlatformCancellationPolicy: jest.fn(async () => "policy-platform"),
-  resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
+  ensurePlatformCancellationPolicy: vi.fn(async () => "policy-platform"),
+  resolveCheckoutCancellationPolicyId: vi.fn(async () => "policy-1"),
 }));
 
 import "../fixtures/host-time-locks-free";
@@ -270,7 +310,7 @@ import {
   resolvePaymentForEarnings,
 } from "../../lib/payments/payouts";
 import {
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockEventCheckout,
 } from "../../utils/appointmentlock";
 import { handleCheckout } from "../../lib/payments/checkout";
@@ -283,7 +323,7 @@ import {
 // In-memory store + faithful evaluation of the reuse lookup's WHERE clause.
 // ---------------------------------------------------------------------------
 
-const reuseState: { rows: ReuseRow[] } = { rows: [] };
+const reuseState: { rows: ReuseRow[] } = vi.hoisted(() => ({ rows: [] }));
 
 function matchesReuseWhere(row: ReuseRow, where: ReuseWhere): boolean {
   if (row.userId !== where.userId) return false;
@@ -329,7 +369,7 @@ function webinarRow() {
       visibility: "PUBLIC",
       expertProfile: {
         id: "cp-1",
-        userId: "consultant-u1",
+        userId: "expert-u1",
         verificationStatus: "VERIFIED",
       },
     },
@@ -398,70 +438,90 @@ beforeEach(() => {
   reuseState.rows = [];
   mockBuyer.profile = null;
   txClient = {
-    user: { findUnique: jest.fn(async () => userRow()) },
-    orgMembership: { findFirst: jest.fn(async () => null) },
+    user: { findUnique: vi.fn(async () => userRow()) },
+    orgMembership: { findFirst: vi.fn(async () => null) },
     webinarPlan: {
-      findUnique: jest.fn(async () => ({
-        expertProfileId: "cp-1",
-        organizationId: null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          expertProfileId: "cp-1",
+          organizationId: null,
+        };
+      }),
     },
     // The buyer's own calendar: free.
-    expertProfile: { findUnique: jest.fn(async () => mockBuyer.profile) },
-    appointment: { findMany: jest.fn(async () => []) },
+    expertProfile: { findUnique: vi.fn(async () => mockBuyer.profile) },
+    appointment: { findMany: vi.fn(async () => []) },
     webinar: {
-      findUnique: jest.fn(async () => webinarRow()),
-      count: jest.fn(async () => 1),
+      findUnique: vi.fn(async () => webinarRow()),
+      count: vi.fn(async () => 1),
     },
     appointmentOccurrence: {
-      update: jest.fn(async ({ where }: { where: unknown }) => where),
+      update: vi.fn(async ({ where }: { where: unknown }) => where),
       // The sale cutoff's direct read of the webinar's first live session.
-      findFirst: jest.fn(async () => ({
-        startsAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          startsAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
+        };
+      }),
     },
     appointmentParticipant: {
-      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
       // A seat confirmed at birth returns its row, for its SEAT history row.
-      createManyAndReturn: jest.fn(async ({ data }: { data: object[] }) =>
+      createManyAndReturn: vi.fn(async ({ data }: { data: object[] }) =>
         data.map((row, i) => ({ id: `seat-${i}`, ...row })),
       ),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    chatChannelDirtyMark: { createMany: jest.fn() },
+    chatChannelDirtyMark: { createMany: vi.fn() },
     bookingStatusHistory: {
-      createMany: jest.fn(async () => ({ count: 1 })),
+      createMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
       // A seat confirmed at checkout keys its booked notice on this join; none is read back here.
-      findFirst: jest.fn(async () => null),
+      findFirst: vi.fn(async () => null),
     },
     learnerProfile: {
-      findUnique: jest.fn(async () => ({ userId: "user_1" })),
+      findUnique: vi.fn(async function () {
+        return { userId: "user_1" };
+      }),
     },
     payment: {
-      create: jest.fn(async ({ data }: { data: { amountPaise: number } }) => ({
-        id: "pay-new",
-        // #780 — the extended client reads bigint money back as Number.
-        amountPaise: data.amountPaise,
-      })),
-      updateManyAndReturn: jest.fn(async () => []),
+      create: vi.fn(async function ({
+        data,
+      }: {
+        data: { amountPaise: number };
+      }) {
+        return {
+          id: "pay-new",
+          // #780 — the extended client reads bigint money back as Number.
+          amountPaise: data.amountPaise,
+        };
+      }),
+      updateManyAndReturn: vi.fn(async () => []),
       // The buyer's prior seat payment on this event; none here.
-      findFirst: jest.fn(async () => null),
+      findFirst: vi.fn(async () => null),
       // The seat's order is filled into its pre-mint row after the commit.
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     paymentLeg: {
-      create: jest.fn(async () => ({})),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      findMany: jest.fn(async () => [{ source: "CARD", amountPaise: 100000 }]),
+      create: vi.fn(async function () {
+        return {};
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findMany: vi.fn(async () => [{ source: "CARD", amountPaise: 100000 }]),
     },
   };
-  (createPaymentIntent as jest.Mock).mockResolvedValue({
+  (createPaymentIntent as Mock).mockResolvedValue({
     id: "order_NEW",
     client_secret: null,
   });
 });
 
-/** The buyer. No consultant profile — nobody buys their own plan here. */
+/** The buyer. No expert profile — nobody buys their own plan here. */
 function userRow() {
   return {
     id: "user-1",
@@ -501,7 +561,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
     // org equality + gateway + this event's appointment join.
     // #1478 — expiresAt is evaluated in-code so expired PENDING rows are
     // superseded and released rather than silently left occupying the calendar.
-    const where = (prisma.payment.findMany as jest.Mock).mock.calls[0][0].where;
+    const where = (prisma.payment.findMany as Mock).mock.calls[0][0].where;
     expect(where).toMatchObject({
       userId: "user-1",
       paymentStatus: "PENDING",
@@ -514,7 +574,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
 
     // Early return still releases both locks via the finally block.
     expect(unlockEventCheckout).toHaveBeenCalled();
-    expect(unlockConsulteeBooking).toHaveBeenCalled();
+    expect(unlockLearnerBooking).toHaveBeenCalled();
   });
 
   it.each([
@@ -560,7 +620,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
 // coded 400 refusal raised before any Payment row or gateway order exists.
 describe("an unknown discount code is refused, not silently ignored", () => {
   it("throws DISCOUNT_CODE_INVALID and mints nothing", async () => {
-    txClient.discountCode = { findUnique: jest.fn(async () => null) };
+    txClient.discountCode = { findUnique: vi.fn(async () => null) };
 
     await expect(
       handleCheckout(checkoutInput({ discountCode: "NOPE10" }), "user-1"),
@@ -590,18 +650,24 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
     ];
     const db = {
       paymentLeg: {
-        aggregate: jest.fn(
-          async ({ where }: { where: { source: { in: string[] } } }) => ({
+        aggregate: vi.fn(async function ({
+          where,
+        }: {
+          where: { source: { in: string[] } };
+        }) {
+          return {
             _sum: {
               amountPaise: legs
                 .filter((l) => where.source.in.includes(l.source))
                 .reduce((s, l) => s + l.amountPaise, 0),
             },
-          }),
-        ),
+          };
+        }),
       },
       organizationInvoice: {
-        aggregate: jest.fn(async () => ({ _sum: { totalPaise: 10_000 } })),
+        aggregate: vi.fn(async function () {
+          return { _sum: { totalPaise: 10_000 } };
+        }),
       },
     };
 
@@ -621,18 +687,24 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
     ];
     const db = {
       paymentLeg: {
-        aggregate: jest.fn(
-          async ({ where }: { where: { source: { in: string[] } } }) => ({
+        aggregate: vi.fn(async function ({
+          where,
+        }: {
+          where: { source: { in: string[] } };
+        }) {
+          return {
             _sum: {
               amountPaise: legs
                 .filter((l) => where.source.in.includes(l.source))
                 .reduce((s, l) => s + l.amountPaise, 0),
             },
-          }),
-        ),
+          };
+        }),
       },
       organizationInvoice: {
-        aggregate: jest.fn(async () => ({ _sum: { totalPaise: 0 } })),
+        aggregate: vi.fn(async function () {
+          return { _sum: { totalPaise: 0 } };
+        }),
       },
     };
 
@@ -904,9 +976,9 @@ describe("#1220-triage — reuse gates", () => {
 
 describe("a dual-role seat buyer's own calendar", () => {
   it("takes the buyer's own atoms for the event's sessions and frees them before the mint", async () => {
-    const locks = jest.requireMock("../../utils/appointmentlock") as {
-      lockSlotBatch: jest.Mock;
-      unlockSlotInterval: jest.Mock;
+    const locks = (await import("../../utils/appointmentlock")) as unknown as {
+      lockSlotBatch: Mock;
+      unlockSlotInterval: Mock;
     };
     mockBuyer.profile = { id: "cp-buyer" };
 
@@ -923,14 +995,13 @@ describe("a dual-role seat buyer's own calendar", () => {
       expect.anything(),
     );
     const released = locks.unlockSlotInterval.mock.invocationCallOrder[0];
-    const minted = (createPaymentIntent as jest.Mock).mock
-      .invocationCallOrder[0];
+    const minted = (createPaymentIntent as Mock).mock.invocationCallOrder[0];
     expect(released).toBeLessThan(minted);
   });
 
   it("takes no self atoms for a buyer who hosts nothing", async () => {
-    const locks = jest.requireMock("../../utils/appointmentlock") as {
-      lockSlotBatch: jest.Mock;
+    const locks = (await import("../../utils/appointmentlock")) as unknown as {
+      lockSlotBatch: Mock;
     };
     locks.lockSlotBatch.mockClear();
 
@@ -942,7 +1013,7 @@ describe("a dual-role seat buyer's own calendar", () => {
 
 describe("seat checkout mints its order after the commit", () => {
   it("an aborted seat commit mints no gateway order, so nothing is orphaned", async () => {
-    txClient.payment.create = jest.fn(async () => {
+    txClient.payment.create = vi.fn(async () => {
       throw new Error(
         "CREDIT_SHORTFALL: expected 500 paise credits but only 0 available. Aborting for retry.",
       );
@@ -957,8 +1028,9 @@ describe("seat checkout mints its order after the commit", () => {
   it("commits the seat under a pre-mint intent, then fills in the minted order", async () => {
     const res = await handleCheckout(checkoutInput(), "user-1");
 
-    const written = (txClient.payment.create as jest.Mock).mock.calls[0][0]
-      .data as { paymentIntent: string };
+    const written = (txClient.payment.create as Mock).mock.calls[0][0].data as {
+      paymentIntent: string;
+    };
     expect(written.paymentIntent).toMatch(/^premint_/);
     expect(createPaymentIntent).toHaveBeenCalledTimes(1);
     expect(txClient.payment.updateMany).toHaveBeenCalledWith({
@@ -969,7 +1041,7 @@ describe("seat checkout mints its order after the commit", () => {
   });
 
   it("a gateway failure after the seat commit answers the gateway's own error", async () => {
-    (createPaymentIntent as jest.Mock).mockRejectedValueOnce(
+    (createPaymentIntent as Mock).mockRejectedValueOnce(
       new PaymentError("The gateway is unavailable", "GATEWAY_UNAVAILABLE"),
     );
 
@@ -985,7 +1057,9 @@ describe("seat checkout mints its order after the commit", () => {
   });
 
   it("a seat hold that lapsed before its order was filled answers SEAT_HOLD_LAPSED and voids the fresh order", async () => {
-    txClient.payment.updateMany = jest.fn(async () => ({ count: 0 }));
+    txClient.payment.updateMany = vi.fn(async function () {
+      return { count: 0 };
+    });
 
     await expect(
       handleCheckout(checkoutInput(), "user-1"),
@@ -1005,7 +1079,7 @@ describe("synchronous rails settle earnings in Phase 1", () => {
       earningsAppointmentType: "WEBINAR",
       expertProfileId: "cp-1",
     };
-    (resolvePaymentForEarnings as jest.Mock).mockResolvedValueOnce(resolved);
+    (resolvePaymentForEarnings as Mock).mockResolvedValueOnce(resolved);
 
     const res = await handleCheckout(checkoutInput(), "user-1", true);
 
@@ -1046,13 +1120,13 @@ describe("a plan buyer resuming their own open order", () => {
       }),
     );
     txClient.mentorshipPlan = {
-      findUnique: jest.fn(async () => mentorshipPlanRow()),
+      findUnique: vi.fn(async () => mentorshipPlanRow()),
     };
-    (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue(
+    (prisma.mentorshipPlan.findUnique as Mock).mockResolvedValue(
       mentorshipPlanRow(),
     );
     // The double-buy read sees the open order's own PENDING plan, none of it scheduled.
-    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([
+    (prisma.mentorship.findMany as Mock).mockResolvedValue([
       {
         sessionsTotal: 12,
         sessionsPerWeek: 3,
@@ -1101,11 +1175,11 @@ function mentorshipPlanRow() {
     expertProfileId: "cp-1",
     expertProfile: {
       id: "cp-1",
-      userId: "consultant-u1",
+      userId: "expert-u1",
       deletedAt: null,
       verificationStatus: "VERIFIED",
       isAcceptingRequests: true,
-      user: { id: "consultant-u1", timezone: "Asia/Kolkata" },
+      user: { id: "expert-u1", timezone: "Asia/Kolkata" },
     },
   };
 }

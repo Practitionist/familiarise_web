@@ -10,6 +10,7 @@
  * Unless a case says so, no payout withheld tax, so the cash each one paid is
  * the share itself.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -17,7 +18,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -28,7 +29,7 @@ import {
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
-import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds";
+import { earningsGrossPaise } from "../../../lib/payments/payouts/expert-tds";
 import { prorate } from "../../../lib/payments/utils/money";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
@@ -87,10 +88,10 @@ async function seedPlan(
   withFirstPayout?: OtherEarning,
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     buyer,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -106,7 +107,7 @@ async function seedPlan(
     data: { gatewayPaymentId },
     select: { id: true },
   });
-  const consultantProfileId = host.expertProfileId;
+  const expertProfileId = host.expertProfileId;
   await postLedgerTxn(prisma, {
     idempotencyKey: `booking:${payment.id}`,
     kind: "BOOKING",
@@ -125,7 +126,7 @@ async function seedPlan(
       {
         account: {
           kind: "EXPERT_PAYABLE",
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         },
         direction: "CREDIT",
         amountPaise: sum(tranches, "sharePaise"),
@@ -147,7 +148,7 @@ async function seedPlan(
         "grossPaise",
       ) + (other?.grossPaise ?? 0);
     payoutIds[t.payout] = await seedCompletedPayout(
-      consultantProfileId,
+      expertProfileId,
       paidPaise,
       tdsRateBps
         ? { paise: (paidGross * tdsRateBps) / 10_000, rateBps: tdsRateBps }
@@ -158,7 +159,7 @@ async function seedPlan(
     const paid = t.payout !== null;
     await prisma.expertEarnings.create({
       data: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         paymentId: payment.id,
         payoutId: paid ? payoutIds[t.payout!] : null,
         grossAmountPaise: BigInt(t.grossPaise),
@@ -193,7 +194,7 @@ async function seedPlan(
     );
     await prisma.expertEarnings.create({
       data: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         paymentId: consultation.payment!.id,
         payoutId: payoutIds[0],
         grossAmountPaise: BigInt(withFirstPayout.grossPaise),
@@ -207,7 +208,7 @@ async function seedPlan(
     });
   }
   return {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     paymentId: payment.id,
     gatewayPaymentId,
     payoutIds,
@@ -479,7 +480,7 @@ it.each<[string, MoneyBack]>([
   ["lost", lost(450_000)],
   ["refunded", refunded(450_000)],
 ])(
-  "₹4,500 %s on the plan whose paid weeks withheld 5%% tax: the newest paid week is reversed in full with its own ₹75 of tax, and the expert owes the ₹1,125 it paid net",
+  "₹4,500 %s on the plan whose paid weeks withheld 5% tax: the newest paid week is reversed in full with its own ₹75 of tax, and the expert owes the ₹1,125 it paid net",
   async (_case, part) => {
     // Weeks one and two (₹1,500 gross each) left in one ₹2,400 payout that withheld ₹150.
     const plan = await seedPlan(600_000, HALF_PAID_WEEKS, 500);
@@ -1485,7 +1486,7 @@ it("a ₹4,000 refund found at the gateway after a ₹3,000 loss is recorded tho
 /** A ₹118 consultation (₹100 and ₹18 GST) captured with its booking journal; the expert's ₹80 share is unpaid. */
 async function seedTaxedConsultation(): Promise<SeededPlan> {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     "consultation",

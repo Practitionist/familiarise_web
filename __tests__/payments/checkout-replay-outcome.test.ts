@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,8 +10,9 @@
  * one whose deadline has passed.
  */
 
-const mockPaymentFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a) },

@@ -3,12 +3,13 @@
  * the rules inside the update's `where`, the not-self CHECK, two hosts
  * setting the pin at once, and the picker's learner count.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/auth-helpers", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   isPrivileged: (role: string | null | undefined) =>
     role === "ADMIN" || role === "STAFF",
-  requireApiAuth: jest.fn(),
+  requireApiAuth: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -19,7 +20,7 @@ import {
 import { recordingSourceOptionLabel } from "../../lib/stream/recording-sharing-contract";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   type SeededHost,
 } from "./booking/harness";
@@ -73,6 +74,7 @@ describe("setRecordingSource", () => {
   it("pins a held batch of the same plan, refuses the rest, and clears", async () => {
     const host = await seedHost();
     const owner = {
+      id: host.userId,
       role: "USER",
       expertProfileId: host.expertProfileId,
     };
@@ -99,6 +101,7 @@ describe("setRecordingSource", () => {
     const stranger = await seedHost();
     await expect(
       set(null, {
+        id: stranger.userId,
         role: "USER",
         expertProfileId: stranger.expertProfileId,
       }),
@@ -124,6 +127,7 @@ describe("setRecordingSource", () => {
   it("leaves one of two concurrent sets, each applied whole", async () => {
     const host = await seedHost();
     const owner = {
+      id: host.userId,
       role: "USER",
       expertProfileId: host.expertProfileId,
     };
@@ -149,6 +153,7 @@ describe("loadRecordingSource", () => {
   it("tells apart two batches of the same start minute by their live learner seats", async () => {
     const host = await seedHost();
     const owner = {
+      id: host.userId,
       role: "USER",
       expertProfileId: host.expertProfileId,
     };
@@ -165,7 +170,7 @@ describe("loadRecordingSource", () => {
       prisma.appointmentParticipant.create({
         data: {
           appointmentId,
-          userId: (await seedConsultee()).userId,
+          userId: (await seedLearner()).userId,
           role: "LEARNER",
           status,
         },

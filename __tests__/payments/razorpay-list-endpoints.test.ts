@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,28 +8,35 @@
  * and the entity it accepts; neither is a statement about the live gateway.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
-const rzp = {
-  refundsFetch: jest.fn(),
-  refundsAll: jest.fn(),
-  disputesAll: jest.fn(),
-};
+const rzp = vi.hoisted(() => ({
+  refundsFetch: vi.fn(),
+  refundsAll: vi.fn(),
+  disputesAll: vi.fn(),
+}));
 
-jest.mock("razorpay", () => {
-  return jest.fn().mockImplementation(() => ({
-    refunds: {
-      all: (...a: unknown[]) => rzp.refundsAll(...a),
-      fetch: (...a: unknown[]) => rzp.refundsFetch(...a),
-    },
-    disputes: { all: (...a: unknown[]) => rzp.disputesAll(...a) },
-  }));
+vi.mock("razorpay", () => {
+  return {
+    default: vi.fn().mockImplementation(function () {
+      return {
+        refunds: {
+          all: (...a: unknown[]) => rzp.refundsAll(...a),
+          fetch: (...a: unknown[]) => rzp.refundsFetch(...a),
+        },
+        disputes: { all: (...a: unknown[]) => rzp.disputesAll(...a) },
+      };
+    }),
+  };
 });
 
 import {
   fetchRazorpayRefundEntity,
+  getRazorpayCircuitStatus,
   listRazorpayRefundsCreatedBetween,
+  resetRazorpayCircuitBreakerForTesting,
 } from "@/lib/payments/core/razorpay";
 import { listRazorpayDisputes } from "@/lib/payments/core/razorpay-disputes";
 
@@ -59,11 +66,89 @@ const listedDispute = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
+});
+
+describe.each([
+  {
+    list: "refunds",
+    sdk: rzp.refundsAll,
+    item: listedRefund,
+    read: () => listRazorpayRefundsCreatedBetween({ from: 1, to: 2 }, 100, 0),
+  },
+  {
+    list: "disputes",
+    sdk: rzp.disputesAll,
+    item: listedDispute,
+    read: () => listRazorpayDisputes(100, 0),
+  },
+])("a rate-limited $list list", ({ sdk, item, read }) => {
+  const limited = {
+    statusCode: 429,
+    error: { code: "BAD_REQUEST_ERROR", description: "Too many requests" },
+  };
+  /** The breaker loads lazily, so the first call lands after a real import. */
+  const waitOutTheLimit = async () => {
+    await vi.waitFor(() => expect(sdk).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(4_000);
+  };
+  beforeEach(() => {
+    resetRazorpayCircuitBreakerForTesting();
+    vi.useFakeTimers();
+    sdk.mockReset();
+  });
+
+  it("waits the limit out twice and answers", async () => {
+    sdk
+      .mockRejectedValueOnce(limited)
+      .mockRejectedValueOnce(limited)
+      .mockResolvedValueOnce({ items: [item] });
+
+    const page = read();
+    await waitOutTheLimit();
+
+    await expect(page).resolves.toHaveLength(1);
+    expect(sdk).toHaveBeenCalledTimes(3);
+    expect((await getRazorpayCircuitStatus()).totalRequests).toBe(1);
+  });
+
+  it("starts no further try once the call's time is spent", async () => {
+    sdk.mockImplementation(
+      () =>
+        new Promise((_, reject) => setTimeout(() => reject(limited), 29_900)),
+    );
+
+    const refused = expect(read()).rejects.toThrow("Too many requests");
+    await vi.waitFor(() => expect(sdk).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(40_000);
+
+    await refused;
+    expect(sdk).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up after the second wait, naming the limit", async () => {
+    sdk.mockRejectedValue(limited);
+
+    const refused = expect(read()).rejects.toThrow("Too many requests");
+    await waitOutTheLimit();
+
+    await refused;
+    expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not repeat any other refusal", async () => {
+    sdk.mockRejectedValue({
+      statusCode: 500,
+      error: { code: "SERVER_ERROR", description: "down" },
+    });
+
+    await expect(read()).rejects.toThrow("down");
+    expect(sdk).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("listRazorpayRefundsCreatedBetween", () => {
@@ -121,7 +206,7 @@ describe("listRazorpayRefundsCreatedBetween", () => {
   });
 
   it("gives up on a list call that never answers", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     rzp.refundsAll.mockReturnValue(new Promise(() => undefined));
 
     const outcome = listRazorpayRefundsCreatedBetween(
@@ -132,7 +217,7 @@ describe("listRazorpayRefundsCreatedBetween", () => {
       () => "answered",
       (error: unknown) => (error instanceof Error ? error.message : "other"),
     );
-    await jest.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(await outcome).toMatch(/refunds\.all timed out/);
   });
 });

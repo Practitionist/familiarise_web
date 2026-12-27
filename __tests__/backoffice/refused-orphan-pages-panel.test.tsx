@@ -5,6 +5,7 @@
  * confirmation that states the count and that deletion is permanent, posts
  * the selected keys, shows the outcome counts and reloads the list.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import {
   act,
@@ -15,7 +16,7 @@ import {
 } from "@testing-library/react";
 
 // jsdom has no matchMedia for the real dialog; this stand-in shows what the panel asks it to say.
-jest.mock("@/components/dashboard/ConfirmDialog", () => ({
+vi.mock("@/components/dashboard/ConfirmDialog", () => ({
   ConfirmDialog: ({
     trigger,
     title,
@@ -48,8 +49,8 @@ jest.mock("@/components/dashboard/ConfirmDialog", () => ({
   ),
 }));
 
-const mockFetch = jest.fn();
-jest.mock("@/lib/auth/reauth-client", () => ({
+const mockFetch = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/reauth-client", () => ({
   fetchWithReauth: (url: string, init?: RequestInit) => mockFetch(url, init),
 }));
 

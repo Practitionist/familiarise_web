@@ -2,19 +2,20 @@
  * A list whose read failed shows its error state, never a count of zero it
  * did not read.
  */
+import { beforeAll, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/users",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -23,7 +24,7 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({ StaffSupportComposeDialog: () => null }),
 );
@@ -42,7 +43,7 @@ beforeAll(() => {
 });
 
 it("the Users list shows its error state for a failed load, never an empty list or a pager", async () => {
-  globalThis.fetch = jest.fn().mockResolvedValue({
+  globalThis.fetch = vi.fn().mockResolvedValue({
     ok: false,
     status: 500,
     json: async () => ({ error: "boom" }),

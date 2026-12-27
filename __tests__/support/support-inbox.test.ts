@@ -4,12 +4,13 @@
  * one ORDER BY, and the first-response stat is the plain mean.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findMany: jest.fn(),
-      count: jest.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
       fields: { statutoryDueAt: "statutoryDueAt" },
     },
   },
@@ -184,7 +185,7 @@ describe("readInboxPage SLA paging", () => {
   };
 
   beforeEach(() => {
-    (prisma.supportCase.findMany as jest.Mock).mockImplementation(
+    (prisma.supportCase.findMany as Mock).mockImplementation(
       async (args: { where: Cond; orderBy?: Order[]; take?: number }) => {
         const ids = (args.where.id as { in?: string[] } | undefined)?.in;
         if (ids) return fixtures.filter((r) => ids.includes(r.id));
@@ -195,7 +196,7 @@ describe("readInboxPage SLA paging", () => {
           .slice(0, args.take);
       },
     );
-    (prisma.supportCase.count as jest.Mock).mockResolvedValue(fixtures.length);
+    (prisma.supportCase.count as Mock).mockResolvedValue(fixtures.length);
   });
 
   it("pages are disjoint and together equal the full SLA order", async () => {

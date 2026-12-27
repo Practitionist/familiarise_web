@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a payment sold while unregistered (or unstamped) never gets a tax invoice, and the daily
 // turnover alarm reports once at ₹15 lakh of financial-year turnover.
 
-const mockReport = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { expect, it, vi } from "vitest";
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   CONSUMER_INVOICEABLE_PAYMENT_WHERE,
@@ -23,7 +24,7 @@ import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
 it.each(["UNREGISTERED", null])(
   "never mints, and never cohorts, a payment stamped %s",
   async (gstRegime) => {
-    const allocate = jest.fn();
+    const allocate = vi.fn();
     const tx = {
       consumerInvoice: { findUnique: async () => null, create: allocate },
       consumerInvoiceCounter: { upsert: allocate },

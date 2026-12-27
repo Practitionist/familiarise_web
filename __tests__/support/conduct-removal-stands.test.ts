@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,8 @@
  * seat with no mark (a removal from before the mark existed) still stands, so
  * its call block holds and its rejoin is refused.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { PrismaLike } from "@/lib/prisma";
 import { conductRemovalStands } from "@/lib/support/conduct-removal-state";

@@ -1,7 +1,7 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useState } from "react";
 import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -12,19 +12,23 @@ import {
   useMoneyList,
   type MoneyListParams,
 } from "@/components/dashboard/backoffice/money/useMoneyList";
+import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import { Stat, StatRow } from "@/components/dashboard/Stat";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import { ResponsiveTable } from "@/components/ui/responsive-table";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { bookingHref } from "@/lib/backoffice/booking-href";
 import {
   mentorshipListPageSchema,
   type MentorshipListItem,
 } from "@/lib/backoffice/money-list-schemas";
+import { mentorshipDisplayStatus } from "@/lib/labels/backoffice-labels";
+import { OperatorTime } from "@/lib/time/operator-time";
 
-import { MentorshipRowActions, mentorshipColumns } from "./mentorship-columns";
-
-const MENTORSHIPS_ENDPOINT = "/api/admin/subscriptions";
+const MENTORSHIPS_ENDPOINT = "/api/admin/mentorships";
 const MENTORSHIPS_QUERY_KEY = "operator-mentorships";
 const CANCEL_INVALIDATE = [[MENTORSHIPS_QUERY_KEY], ["booking-ops"]];
 const ALL = "all";
@@ -34,12 +38,20 @@ const STATUSES = ["active", "expiring_soon", "expired", "cancelled"] as const;
 const statusParam = z.enum(STATUSES).nullable().catch(null);
 
 const STATUS_OPTIONS = [
-  { value: ALL, label: "All statuses" },
-  { value: "active", label: "Active" },
-  { value: "expiring_soon", label: "Expiring soon" },
-  { value: "expired", label: "Expired" },
+  { value: ALL, label: "All mentorships" },
+  { value: "active", label: "Running" },
+  { value: "expiring_soon", label: "Ends soon" },
+  { value: "expired", label: "Ended" },
   { value: "cancelled", label: "Cancelled" },
 ];
+
+type MentorshipStats = z.infer<typeof mentorshipListPageSchema>["stats"];
+/** The counts the route gives, by the filter that lists what each counts. */
+const COUNT_OF: Record<string, (stats: MentorshipStats) => number> = {
+  active: (stats) => stats.activeCount,
+  expiring_soon: (stats) => stats.expiringCount,
+  expired: (stats) => stats.expiredCount,
+};
 
 function mentorshipRequest(list: MoneyListParams): URLSearchParams {
   const status = statusParam.parse(list.filters.status ?? null);
@@ -79,9 +91,9 @@ function CancelMentorship({
         mentorship?.mentorshipId
           ? {
               url: MENTORSHIPS_ENDPOINT,
-              title: "Cancel this mentorship",
+              title: "Cancel this mentorship?",
               description:
-                "It has no booking yet, so it is only marked cancelled and nothing is refunded.",
+                "It has no booking yet, so it is only marked cancelled. No money moves, and nothing is refunded.",
               confirm: "Cancel mentorship",
               body: { mentorshipId: mentorship.mentorshipId, action: "CANCEL" },
             }
@@ -93,29 +105,30 @@ function CancelMentorship({
   );
 }
 
-/** The table's renderer for a mentorship's actions. */
-function mentorshipRowActions(input: {
-  basePath: string;
-  canCancel: boolean;
-  onCancel: (mentorship: MentorshipListItem) => void;
-}) {
-  return (mentorship: MentorshipListItem) => (
-    <MentorshipRowActions
-      mentorship={mentorship}
-      basePath={input.basePath}
-      canCancel={input.canCancel}
-      onCancel={input.onCancel}
-    />
+/** Learner, expert, dates and the payment behind one mentorship. */
+function planLine(m: MentorshipListItem) {
+  return (
+    <>
+      {m.planTitle} · with {m.expertName ?? "an expert who has left"} ·{" "}
+      {m.startDate ? (
+        <>
+          <OperatorTime value={m.startDate} kind="date" /> to{" "}
+        </>
+      ) : (
+        "ends "
+      )}
+      <OperatorTime value={m.endDate} kind="date" fallback="no end yet" />
+    </>
   );
 }
 
-/** Every mentorship bought, newest first, with the payment that bought it. */
+/** Every mentorship bought, newest first; a row opens the payment that bought it. */
 export function MentorshipsTab() {
   const { basePath, can } = useBackofficeCapability();
-  const pathname = usePathname();
-  const canOpenUsers = can("users.read");
-  const canCancel = can("subscriptions.manage");
+  const canCancel = can("mentorships.manage");
   const [cancelling, setCancelling] = useState<MentorshipListItem | null>(null);
+  const paymentHref = (mentorship: MentorshipListItem) =>
+    `${basePath}/payments/${mentorship.paymentId}`;
   const mentorships = useMoneyList({
     endpoint: MENTORSHIPS_ENDPOINT,
     queryKey: MENTORSHIPS_QUERY_KEY,
@@ -124,44 +137,22 @@ export function MentorshipsTab() {
     failure: "Failed to fetch mentorships",
     toRequest: mentorshipRequest,
     toPaging: offsetPaging,
-    rowsOf: (page) => page.subscriptions,
+    rowsOf: (page) => page.mentorships,
     totalOf: (page) => page.pagination.total,
-    rowHref: (mentorship) => `${basePath}/payments/${mentorship.paymentId}`,
+    rowHref: paymentHref,
   });
   const { list } = mentorships;
-  const columns = useMemo(
-    () => mentorshipColumns({ basePath, canOpenUsers }),
-    [basePath, canOpenUsers],
-  );
   const filtered = mentorships.filterParams.size > 0;
   const stats = mentorships.page?.stats;
-  const statusHref = (status: string) =>
-    `${pathname}?tab=mentorships&status=${status}`;
+  const options = STATUS_OPTIONS.map((option) => {
+    const count = stats && COUNT_OF[option.value]?.(stats);
+    return count ? { ...option, label: `${option.label} (${count})` } : option;
+  });
 
   return (
-    <div className="space-y-4">
-      {stats && (
-        <StatRow columns={3}>
-          <Stat
-            label="Active"
-            value={stats.activeCount}
-            href={statusHref("active")}
-          />
-          <Stat
-            label="Expiring soon"
-            value={stats.expiringCount}
-            hint="Plan ends within 7 days"
-            href={statusHref("expiring_soon")}
-          />
-          <Stat
-            label="Expired"
-            value={stats.expiredCount}
-            href={statusHref("expired")}
-          />
-        </StatRow>
-      )}
-      <ResponsiveTable<MentorshipListItem>
-        toolbar={
+    <>
+      <ListPanel
+        filters={
           <FilterBar
             search={{
               label: "Search mentorships",
@@ -174,7 +165,7 @@ export function MentorshipsTab() {
                 key: "status",
                 label: "Status",
                 value: statusParam.parse(list.filters.status ?? null) ?? ALL,
-                options: STATUS_OPTIONS,
+                options,
                 onChange: (value) =>
                   list.setFilter("status", value === ALL ? null : value),
               },
@@ -183,40 +174,71 @@ export function MentorshipsTab() {
             onClear={mentorships.clear}
           />
         }
-        columns={columns}
-        rows={mentorships.rows}
-        getRowId={(mentorship) => mentorship.id}
-        currentRowId={mentorships.currentRowId}
-        rowActions={mentorshipRowActions({
-          basePath,
-          canCancel,
-          onCancel: setCancelling,
-        })}
-        isLoading={mentorships.isLoading}
-        error={mentorships.isError}
+        loading={mentorships.isLoading}
+        failed={mentorships.isError}
         onRetry={() => void mentorships.refetch()}
+        errorTitle="Mentorships could not be loaded"
+        isEmpty={mentorships.rows.length === 0}
         empty={
           filtered ? (
             <NoResults onClear={mentorships.clear} />
           ) : (
-            <EmptyState title="No mentorships yet" />
+            <EmptyState
+              title="No mentorships yet"
+              description="They show here once someone buys one."
+            />
           )
         }
-      />
-      {mentorships.total > 0 && (
-        <TablePagination
-          page={list.page}
-          pageSize={MONEY_PAGE_SIZE}
-          total={mentorships.total}
-          onPageChange={list.setPage}
-        />
-      )}
+        pagination={{
+          page: list.page,
+          pageSize: MONEY_PAGE_SIZE,
+          total: mentorships.total,
+          onPageChange: list.setPage,
+        }}
+      >
+        {mentorships.rows.map((m) => {
+          const cancellable =
+            canCancel && m.mentorshipId !== null && m.status !== "cancelled";
+          return (
+            <ListRow
+              roomy
+              key={m.id}
+              href={paymentHref(m)}
+              current={m.id === mentorships.currentRowId}
+              title={m.userName}
+              detail={planLine(m)}
+              meta={<StatusBadge {...mentorshipDisplayStatus(m.status)} />}
+              actions={
+                (m.appointmentId ?? cancellable) && (
+                  <>
+                    {m.appointmentId && (
+                      <Button variant="ghost" asChild>
+                        <Link href={bookingHref(basePath, m.appointmentId)}>
+                          Open the booking
+                        </Link>
+                      </Button>
+                    )}
+                    {cancellable && (
+                      <Button
+                        variant="outline"
+                        onClick={() => setCancelling(m)}
+                      >
+                        Cancel it
+                      </Button>
+                    )}
+                  </>
+                )
+              }
+            />
+          );
+        })}
+      </ListPanel>
       <CancelMentorship
         // A new dialog per mentorship, so a reason typed for one never carries to the next.
         key={cancelling?.id ?? "none"}
         mentorship={cancelling}
         onClose={() => setCancelling(null)}
       />
-    </div>
+    </>
   );
 }

@@ -7,12 +7,13 @@
  * is not scored, the range CHECKs refuse 0 and 6, and "Recently reviewed"
  * follows the newest counted review, not the last recompute.
  */
+import { describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "../../../lib/prisma";
 import { isCheckViolation } from "../../../lib/db/pg-errors";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
-import { recomputeConsultantRating } from "../../../lib/reviews";
+import { recomputeExpertRating } from "../../../lib/reviews";
 import { orderByForSort } from "../../../lib/data/explore-experts";
 import { anonymiseOwnReviewsTx } from "../../../lib/compliance/erasure/kept-records";
 import { inRolledBackTransaction } from "../rollback-harness";
@@ -21,7 +22,7 @@ import {
   futureAt,
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -53,7 +54,7 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
       for (let i = 0; i < 4; i++)
         await paidGroupReview(tx, hostId, first, await learner(tx), 5);
       await paidGroupReview(tx, hostId, classRun, await learner(tx), 1);
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       return {
         person: await personScore(tx, hostId),
         webinar: await tx.webinarPlan.findUniqueOrThrow({
@@ -87,7 +88,7 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
         await learner(tx),
         5,
       );
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       const before = await tx.classPlan.findUniqueOrThrow({
         where: { id: run.planId },
         select: SCORE,
@@ -96,7 +97,7 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
         where: { id: reviewId },
         data: { deletedAt: NOW, removedBy: "AUTHOR" },
       });
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       const after = await tx.classPlan.findUniqueOrThrow({
         where: { id: run.planId },
         select: SCORE,
@@ -128,7 +129,7 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
         data: { erasedAt: NOW },
       });
       await anonymiseOwnReviewsTx(tx, before.learnerProfile.userId);
-      await recomputeConsultantRating(tx, expertId, NOW);
+      await recomputeExpertRating(tx, expertId, NOW);
       return {
         person: await personScore(tx, expertId),
         review: await tx.expertReview.findUniqueOrThrow({
@@ -164,7 +165,7 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
         droppedReviews.push(
           await paidGroupReview(tx, hostId, dropped, await learner(tx), 3),
         );
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       const plan = (id: string) =>
         tx.webinarPlan.findUniqueOrThrow({ where: { id }, select: SCORE });
       const before = await plan(dropped.planId);
@@ -172,7 +173,7 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
         where: { id: droppedReviews[0] },
         data: { deletedAt: NOW, removedBy: "AUTHOR" },
       });
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       return {
         before,
         dropped: await plan(dropped.planId),
@@ -203,8 +204,8 @@ describe("Recently reviewed", () => {
       };
       const olderReview = await written(older, "2026-12-10T00:00:00Z");
       await written(newer, "2026-12-20T00:00:00Z");
-      await recomputeConsultantRating(tx, older, NOW);
-      await recomputeConsultantRating(tx, newer, NOW);
+      await recomputeExpertRating(tx, older, NOW);
+      await recomputeExpertRating(tx, newer, NOW);
       const order = async () =>
         (
           await tx.expertProfile.findMany({
@@ -219,7 +220,7 @@ describe("Recently reviewed", () => {
         data: { rating: 2 },
       });
       const later = new Date(NOW.getTime() + 24 * HOUR_MS);
-      await recomputeConsultantRating(tx, older, later);
+      await recomputeExpertRating(tx, older, later);
       const stamped = await tx.expertProfile.findUniqueOrThrow({
         where: { id: older },
         select: { ratingAggregatedAt: true },
@@ -237,8 +238,8 @@ describe("Recently reviewed", () => {
       const unreviewed = await expert(tx);
       await oneToOne(tx, unreviewed, 5, { amountPaise: 0 });
       await oneToOne(tx, reviewed, 4, paid);
-      await recomputeConsultantRating(tx, reviewed, NOW);
-      await recomputeConsultantRating(
+      await recomputeExpertRating(tx, reviewed, NOW);
+      await recomputeExpertRating(
         tx,
         unreviewed,
         new Date(NOW.getTime() + 24 * HOUR_MS),
@@ -262,8 +263,8 @@ describe("collaborators", () => {
       const event = await webinarWithCoHost(tx, hostId, presenterId);
       for (let i = 0; i < 5; i++)
         await paidGroupReview(tx, hostId, event, await learner(tx), 4);
-      await recomputeConsultantRating(tx, hostId, NOW);
-      await recomputeConsultantRating(tx, presenterId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, presenterId, NOW);
       return {
         host: await personScore(tx, hostId),
         presenter: await personScore(tx, presenterId),
@@ -309,7 +310,7 @@ async function paidClients(n: number) {
   for (let i = 0; i < n; i++) {
     const startsAt = futureAt(3 + i, 9);
     const window = { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) };
-    const client = await seedConsultee();
+    const client = await seedLearner();
     const booking = await seedOneToOne("consultation", host, client, window, {
       status: "APPROVED",
       isTentative: false,
@@ -339,7 +340,7 @@ function review(
           },
         });
         await beforeRecompute();
-        await recomputeConsultantRating(tx, expertProfileId, NOW);
+        await recomputeExpertRating(tx, expertProfileId, NOW);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),

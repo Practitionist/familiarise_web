@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type {
-  ConsultantProfileCreateData,
-  ConsulteeProfileCreateData,
+  ExpertProfileCreateData,
+  LearnerProfileCreateData,
 } from "./onboarding";
 import type { OnboardingData } from "./onboarding";
 import {
@@ -41,8 +41,8 @@ export function buildUserUpdateData(data: OnboardingData) {
 // PROFILE DATA BUILDERS (shared between create & update)
 // ============================================================================
 
-/** Build the scalar (non-relational) data for a consultant profile upsert */
-export function buildConsultantScalarData(data: ConsultantProfileCreateData) {
+/** Build the scalar (non-relational) data for an expert profile upsert */
+export function buildExpertScalarData(data: ExpertProfileCreateData) {
   return {
     description: data.description ?? "",
     experience: data.experience ?? null,
@@ -59,8 +59,8 @@ export function buildConsultantScalarData(data: ConsultantProfileCreateData) {
   };
 }
 
-/** Build the scalar data for a consultee profile upsert */
-export function buildConsulteeScalarData(data: ConsulteeProfileCreateData) {
+/** Build the scalar data for a learner profile upsert */
+export function buildLearnerScalarData(data: LearnerProfileCreateData) {
   // Defensive: goals is typed as string after Zod validation, but older clients
   // may send string[] — the Array.isArray guard handles that safely at runtime.
   const goals = Array.isArray(data.goals)
@@ -107,7 +107,7 @@ export class OnboardingRefusedError extends Error {
 }
 
 /**
- * The server payload nests the profile (`consultantProfile.create.…`) and
+ * The server payload nests the profile (`expertProfile.create.…`) and
  * names two fields differently from the wizard; a schema issue is routed to
  * the wizard's field by the first segment of its path that the wizard knows.
  */
@@ -160,7 +160,7 @@ export function isPersistableVerificationDoc(doc: unknown): boolean {
 }
 
 /**
- * Decide whether a consultant submission carries everything the verification
+ * Decide whether an expert submission carries everything the verification
  * review needs. Both signals are required for an immediate review; anything
  * less defers to the dashboard's VerificationSection, which already owns the
  * post-onboarding submit/resubmit loop (#onboarding-ux).
@@ -196,19 +196,18 @@ export function resolveOnboardingEmailUpdate(args: {
 
 /**
  * Who may upload via `POST /api/verification/documents?onboarding=true`: a
- * consultant, a user still onboarding, or one eligible for add mode. Reads the
+ * expert, a user still onboarding, or one eligible for add mode. Reads the
  * live `User` row (never the draft); the upload quotas bound abuse.
  */
 export function canUploadVerificationDoc(args: {
   isOnboardingMode: boolean;
-  hasConsultantProfile: boolean;
+  hasExpertProfile: boolean;
   user: OnboardingStateUser;
 }): boolean {
-  if (args.hasConsultantProfile) return true;
+  if (args.hasExpertProfile) return true;
   if (!args.isOnboardingMode) return false;
   return (
-    args.user.onboardingCompleted !== true ||
-    canAddConsultantIdentity(args.user)
+    args.user.onboardingCompleted !== true || canAddExpertIdentity(args.user)
   );
 }
 
@@ -235,7 +234,7 @@ export function isFullyOnboarded(user: OnboardingStateUser): boolean {
  * Who may add an expert profile to an onboarded account (the wizard's add
  * mode, e.g. after an EXPERT invite): any non-back-office account without one.
  */
-export function canAddConsultantIdentity(user: OnboardingStateUser): boolean {
+export function canAddExpertIdentity(user: OnboardingStateUser): boolean {
   const role = sessionRole(user.role);
   return (
     user.onboardingCompleted === true &&

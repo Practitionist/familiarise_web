@@ -4,6 +4,7 @@
  * is the body the trial DELETE door parses.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
@@ -35,7 +36,7 @@ const trialDetail = {
 
 describe("the expert cancels a scheduled trial from its appointment page", () => {
   it("the detail view model carries the trial id the cancel door is keyed by", () => {
-    const { vm } = mapAppointmentDetail(trialDetail, "consultant");
+    const { vm } = mapAppointmentDetail(trialDetail, "expert");
     expect(vm.trialId).toBe("trial-row-1");
     expect(vm.status).toBe("SCHEDULED");
   });

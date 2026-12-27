@@ -1,6 +1,6 @@
 /**
- * Recordings of 1:1 sessions that must not exist anywhere: one where a consent
- * was DECLINED at or before the recording ended, or whose learner or expert has been erased.
+ * Recordings of 1:1 sessions that must not exist anywhere: one a learner
+ * DECLINED at or before the recording ended, or whose learner or expert has been erased.
  */
 
 import {
@@ -12,26 +12,39 @@ import prisma from "@/lib/prisma";
 import { oneToOneAppointmentOf } from "@/lib/compliance/erasure/one-to-one-bookings";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { streamLogger } from "@/lib/stream-logger";
-import { consentRegimeFor } from "@/lib/stream/recording-consent";
+import {
+  consentRegimeFor,
+  meetingHostIds,
+} from "@/lib/stream/recording-consent";
 import type { AppointmentWithOwnership } from "@/lib/stream/recording-utils";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
 
-/** True for a 1:1 meeting where someone declined at or before `endTime`. */
+/**
+ * True for a 1:1 meeting whose learner declined at or before `endTime`, whatever they answered since;
+ * a host's no only muted that host.
+ */
 async function wasDeclinedDuringRecording(
   meetingId: string,
   appointment: AppointmentWithOwnership | null | undefined,
   endTime: Date,
 ): Promise<boolean> {
-  if (consentRegimeFor(appointment) !== "OPT_OUT") return false;
+  if (consentRegimeFor(appointment) !== "ONE_TO_ONE") return false;
   if (!Number.isFinite(endTime.getTime())) return false;
-  const declined = await prisma.recordingConsent.count({
+  const decided = await prisma.meeting.count({
+    where: { id: meetingId, recordingDiscardDecidedAt: { lte: endTime } },
+  });
+  if (decided > 0) return true;
+  const declines = await prisma.recordingConsent.findMany({
     where: {
       meetingId,
       decision: RecordingConsentDecision.DECLINED,
       decidedAt: { lte: endTime },
     },
+    select: { userId: true },
   });
-  return declined > 0;
+  if (declines.length === 0) return false;
+  const hosts = await meetingHostIds(meetingId);
+  return declines.some((d) => !hosts.has(d.userId));
 }
 
 /** True for a 1:1 meeting whose learner or expert has been erased; Stream's ready event can arrive days after. */
@@ -39,7 +52,7 @@ async function hasErasedParty(
   meetingId: string,
   appointment: AppointmentWithOwnership | null | undefined,
 ): Promise<boolean> {
-  if (consentRegimeFor(appointment) !== "OPT_OUT") return false;
+  if (consentRegimeFor(appointment) !== "ONE_TO_ONE") return false;
   const erased = await prisma.meeting.count({
     where: {
       id: meetingId,

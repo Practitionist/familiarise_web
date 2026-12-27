@@ -5,6 +5,7 @@
  * both; a later run writes nothing more. A suite mocks `lib/email/deliver` with
  * `stageFaultMock` and `lib/email/render` with a render mock from `harness-edges`.
  */
+import { expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { renderFault, stageFault } from "./harness-edges";

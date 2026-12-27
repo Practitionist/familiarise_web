@@ -1,42 +1,42 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetSession = jest.fn();
-const mockConsultantProfileFindUnique = jest.fn();
-const mockRequireApiAuth = jest.fn();
-const mockRecordingCount = jest.fn();
-const mockRecordingFindMany = jest.fn();
-const mockConsulteeProfileFindUnique = jest.fn();
-const mockConsultationFindMany = jest.fn();
-const mockSubscriptionFindMany = jest.fn();
-const mockWebinarFindMany = jest.fn();
-const mockClassFindMany = jest.fn();
-const mockTrialFindMany = jest.fn();
-const mockGetBestRecordingUrl = jest.fn();
-const mockRecordingFindUnique = jest.fn();
-const mockAuditOperatorRecordingAccess = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockExpertProfileFindUnique = vi.hoisted(() => vi.fn());
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+const mockRecordingCount = vi.hoisted(() => vi.fn());
+const mockRecordingFindMany = vi.hoisted(() => vi.fn());
+const mockLearnerProfileFindUnique = vi.hoisted(() => vi.fn());
+const mockConsultationFindMany = vi.hoisted(() => vi.fn());
+const mockMentorshipFindMany = vi.hoisted(() => vi.fn());
+const mockWebinarFindMany = vi.hoisted(() => vi.fn());
+const mockClassFindMany = vi.hoisted(() => vi.fn());
+const mockTrialFindMany = vi.hoisted(() => vi.fn());
+const mockGetBestRecordingUrl = vi.hoisted(() => vi.fn());
+const mockRecordingFindUnique = vi.hoisted(() => vi.fn());
+const mockAuditOperatorRecordingAccess = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
-  useSession: jest.fn(),
-  getSession: jest.fn(),
+  useSession: vi.fn(),
+  getSession: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
   forbiddenResponse: (msg: string) =>
     new Response(JSON.stringify({ error: msg }), { status: 403 }),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
     expertProfile: {
-      findUnique: (...args: unknown[]) =>
-        mockConsultantProfileFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockExpertProfileFindUnique(...args),
     },
     recording: {
       count: (...args: unknown[]) => mockRecordingCount(...args),
@@ -44,14 +44,13 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
     },
     learnerProfile: {
-      findUnique: (...args: unknown[]) =>
-        mockConsulteeProfileFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockLearnerProfileFindUnique(...args),
     },
     consultation: {
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
     mentorship: {
-      findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
+      findMany: (...args: unknown[]) => mockMentorshipFindMany(...args),
     },
     webinar: {
       findMany: (...args: unknown[]) => mockWebinarFindMany(...args),
@@ -65,8 +64,10 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/stream/recording-storage", () => {
-  const actual = jest.requireActual("../../lib/stream/recording-storage");
+vi.mock("../../lib/stream/recording-storage", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/stream/recording-storage")
+  >("../../lib/stream/recording-storage");
   return {
     __esModule: true,
     ...actual,
@@ -75,10 +76,10 @@ jest.mock("../../lib/stream/recording-storage", () => {
   };
 });
 
-jest.mock("../../lib/stream/recording-operator-access", () => {
-  const actual = jest.requireActual(
-    "../../lib/stream/recording-operator-access",
-  );
+vi.mock("../../lib/stream/recording-operator-access", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/stream/recording-operator-access")
+  >("../../lib/stream/recording-operator-access");
   return {
     __esModule: true,
     ...actual,
@@ -87,19 +88,19 @@ jest.mock("../../lib/stream/recording-operator-access", () => {
   };
 });
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-import { chatAffordancesForVm } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { chatAffordancesForVm } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import { resolveActivePlaybackUrl } from "@/components/recordings/RecordingPlayerModal";
 import { buildCaptionTrackDataUri } from "@/components/recordings/caption-track";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 
 describe("Recordings Library & Contextual Appointment Chat", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockGetBestRecordingUrl.mockReturnValue(
       "https://signed.example.com/rec.mp4",
     );
@@ -135,41 +136,41 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         raw: {
           appointment: {
             consultation: {
-              requestedBy: { user: { id: "u-consultee-1" } },
+              requestedBy: { user: { id: "u-learner-1" } },
               consultationPlan: {
-                expertProfile: { user: { id: "u-consultant-1" } },
+                expertProfile: { user: { id: "u-expert-1" } },
               },
             },
           },
         },
       } as unknown as AppointmentVM;
 
-      // APPROVED is in DM_ELIGIBLE_STATUSES for both consultee and consultant
-      const consulteeDmItems = chatAffordancesForVm({
+      // APPROVED is in DM_ELIGIBLE_STATUSES for both learner and expert
+      const learnerDmItems = chatAffordancesForVm({
         vm: baseConsultationVm,
-        messagesBasePath: "/dashboard/consultee/ce-1/messages",
-        role: "consultee",
-        push: jest.fn(),
+        messagesBasePath: "/dashboard/learner/ce-1/messages",
+        role: "learner",
+        push: vi.fn(),
       });
-      expect(consulteeDmItems).toEqual([
+      expect(learnerDmItems).toEqual([
         expect.objectContaining({
           key: "message",
-          label: "Message Consultant",
-          href: "/dashboard/consultee/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultant-1",
+          label: "Message Expert",
+          href: "/dashboard/learner/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-expert-1",
         }),
       ]);
 
-      const consultantDmItems = chatAffordancesForVm({
+      const expertDmItems = chatAffordancesForVm({
         vm: baseConsultationVm,
-        messagesBasePath: "/dashboard/consultant/cp-1/messages",
-        role: "consultant",
-        push: jest.fn(),
+        messagesBasePath: "/dashboard/expert/cp-1/messages",
+        role: "expert",
+        push: vi.fn(),
       });
-      expect(consultantDmItems).toEqual([
+      expect(expertDmItems).toEqual([
         expect.objectContaining({
           key: "message",
-          label: "Message Consultee",
-          href: "/dashboard/consultant/cp-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultee-1",
+          label: "Message Learner",
+          href: "/dashboard/expert/cp-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-learner-1",
         }),
       ]);
 
@@ -181,13 +182,13 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(
         chatAffordancesForVm({
           vm: missingCounterpartyVm,
-          messagesBasePath: "/dashboard/consultee/ce-1/messages",
-          role: "consultee",
-          push: jest.fn(),
+          messagesBasePath: "/dashboard/learner/ce-1/messages",
+          role: "learner",
+          push: vi.fn(),
         }),
       ).toEqual([]);
 
-      // Group webinar in SCHEDULED status offers Webinar chat + Message Consultant when host userId is resolved
+      // Group webinar in SCHEDULED status offers Webinar chat + Message Expert when host userId is resolved
       const webinarVm = {
         id: "vm-web-1",
         appointmentId: "apt-web-1",
@@ -207,13 +208,13 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       } as unknown as AppointmentVM;
       const webinarItems = chatAffordancesForVm({
         vm: webinarVm,
-        messagesBasePath: "/dashboard/consultee/ce-1/messages",
-        role: "consultee",
-        push: jest.fn(),
+        messagesBasePath: "/dashboard/learner/ce-1/messages",
+        role: "learner",
+        push: vi.fn(),
       });
       expect(webinarItems.map((i) => i.label)).toEqual([
         "Webinar chat",
-        "Message Consultant",
+        "Message Expert",
       ]);
 
       // Trial bookings never emit direct chat or event chat items
@@ -225,9 +226,9 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(
         chatAffordancesForVm({
           vm: trialVm,
-          messagesBasePath: "/dashboard/consultee/ce-1/messages",
-          role: "consultee",
-          push: jest.fn(),
+          messagesBasePath: "/dashboard/learner/ce-1/messages",
+          role: "learner",
+          push: vi.fn(),
         }),
       ).toEqual([]);
     });

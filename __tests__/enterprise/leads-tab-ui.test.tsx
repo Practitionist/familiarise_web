@@ -4,6 +4,16 @@
  * select that asks why only when the lead is marked lost.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -14,19 +24,19 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/dashboard/admin/organizations",
   useSearchParams: () => mockSearch,
 }));
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
 // A native <select> stands in for Radix Select, which jsdom cannot open.
-jest.mock("@/components/ui/select", () => {
+vi.mock("@/components/ui/select", () => {
   const Ctx = React.createContext<{
     value: string;
     disabled: boolean;
@@ -111,24 +121,26 @@ const page = (leads: unknown[]) => ({
 });
 
 type Reply = { ok: boolean; status?: number; json: () => Promise<unknown> };
-let fetchMock: jest.Mock;
+let fetchMock: Mock;
 let patchReply: Reply;
 let listed: unknown[];
 const originalFetch = global.fetch;
 
 beforeAll(() => {
-  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  }));
+  window.matchMedia = vi.fn().mockImplementation(function (query: string) {
+    return {
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  });
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   listed = [lead];
   patchReply = { ok: true, json: async () => ({ lead }) };
-  fetchMock = jest.fn(async (_url: string, init?: RequestInit) =>
+  fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === "PATCH"
       ? patchReply
       : { ok: true, json: async () => page(listed) },
@@ -183,11 +195,13 @@ describe("loading", () => {
   });
 
   it("says the list failed and offers to retry", async () => {
-    fetchMock.mockImplementationOnce(async () => ({
-      ok: false,
-      status: 500,
-      json: async () => ({ error: "Failed to load leads" }),
-    }));
+    fetchMock.mockImplementationOnce(async function () {
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({ error: "Failed to load leads" }),
+      };
+    });
     renderTab();
     expect(
       await screen.findByRole("button", { name: /retry|try again/i }),
@@ -211,7 +225,7 @@ describe("the table", () => {
   });
 
   it("names the contact with the email to copy, and the source in words", async () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderTab();
     const rows = await table();
@@ -289,7 +303,7 @@ describe("the status tabs", () => {
       "",
       "/dashboard/admin/organizations?tab=leads",
     );
-    const replaceState = jest.spyOn(window.history, "replaceState");
+    const replaceState = vi.spyOn(window.history, "replaceState");
     renderTab("tab=leads");
     await table();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Contacted (3)" }));

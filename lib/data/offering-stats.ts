@@ -44,11 +44,11 @@ const PLAN_HEAD = {
 } as const;
 
 /** Group-event plan head plus whether the viewer is one of its ACCEPTED co-hosts. */
-const eventPlanHead = (consultantProfileId: string) =>
+const eventPlanHead = (expertProfileId: string) =>
   ({
     ...PLAN_HEAD,
     collaborators: {
-      where: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+      where: { expertProfileId, status: "ACCEPTED" },
       select: { id: true },
     },
   }) as const;
@@ -58,7 +58,7 @@ const emptyTally = (): Tally => ({ bookings: 0 });
 
 async function readRequestTallies(
   consultationPlanIds: string[],
-  subscriptionPlanIds: string[],
+  mentorshipPlanIds: string[],
   tallies: Map<string, Tally>,
 ) {
   const add = (key: string, status: AppointmentStatus, count: number) => {
@@ -80,15 +80,15 @@ async function readRequestTallies(
       );
     }
   }
-  if (subscriptionPlanIds.length > 0) {
+  if (mentorshipPlanIds.length > 0) {
     const rows = await prisma.mentorship.groupBy({
       by: ["mentorshipPlanId", "status"],
-      where: { mentorshipPlanId: { in: subscriptionPlanIds } },
+      where: { mentorshipPlanId: { in: mentorshipPlanIds } },
       _count: { _all: true },
     });
     for (const r of rows) {
       add(
-        offeringStatKey("subscription", r.mentorshipPlanId),
+        offeringStatKey("mentorship", r.mentorshipPlanId),
         r.status,
         r._count._all,
       );
@@ -193,7 +193,7 @@ async function readWaiting(
  */
 async function readDeletablePlanIds(ids: {
   consultation: string[];
-  subscription: string[];
+  mentorship: string[];
   webinar: string[];
   class: string[];
 }): Promise<Set<string>> {
@@ -204,7 +204,7 @@ async function readDeletablePlanIds(ids: {
       ...pick,
     })),
     ...(await prisma.mentorshipPlan.findMany({
-      where: { id: { in: ids.subscription }, ...UNTOUCHED_PLAN.subscription },
+      where: { id: { in: ids.mentorship }, ...UNTOUCHED_PLAN.mentorship },
       ...pick,
     })),
     ...(await prisma.webinarPlan.findMany({
@@ -219,8 +219,8 @@ async function readDeletablePlanIds(ids: {
   return new Set(rows.map((row) => row.id));
 }
 
-/** Consultant net share per plan key (owned + co-hosted), plus lifetime total. */
-async function readEarningsByPlan(consultantProfileId: string): Promise<{
+/** Expert net share per plan key (owned + co-hosted), plus lifetime total. */
+async function readEarningsByPlan(expertProfileId: string): Promise<{
   byPlan: Map<string, number>;
   lifetime: number;
   paidWebinarPlanIds: string[];
@@ -232,7 +232,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
 
   const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
-    where: { expertProfileId: consultantProfileId },
+    where: { expertProfileId },
     _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
   if (grouped.length === 0) {
@@ -275,7 +275,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
     if (a?.consultation) {
       key = offeringStatKey("consultation", a.consultation.consultationPlanId);
     } else if (a?.mentorship) {
-      key = offeringStatKey("subscription", a.mentorship.mentorshipPlanId);
+      key = offeringStatKey("mentorship", a.mentorship.mentorshipPlanId);
     } else if (a?.webinar?.webinarPlanId) {
       paidWebinarPlanIds.add(a.webinar.webinarPlanId);
       key = offeringStatKey("webinar", a.webinar.webinarPlanId);
@@ -284,7 +284,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
       key = offeringStatKey("class", a.class.classPlanId);
     } else if (a?.trial) {
       // A paid trial earns for the plan it trials.
-      key = offeringStatKey("subscription", a.trial.mentorshipPlanId);
+      key = offeringStatKey("mentorship", a.trial.mentorshipPlanId);
     }
     if (!key) continue;
     byPlan.set(key, (byPlan.get(key) ?? 0) + (netByPayment.get(p.id) ?? 0));
@@ -298,27 +298,27 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
 }
 
 export async function readOfferingStats(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<OfferingStats> {
   const { byPlan, lifetime, paidWebinarPlanIds, paidClassPlanIds } =
-    await readEarningsByPlan(consultantProfileId);
+    await readEarningsByPlan(expertProfileId);
 
-  const ownedWhere = { expertProfileId: consultantProfileId };
+  const ownedWhere = { expertProfileId };
   const consultationPlans = await prisma.consultationPlan.findMany({
     where: ownedWhere,
     select: PLAN_HEAD,
   });
-  const subscriptionPlans = await prisma.mentorshipPlan.findMany({
+  const mentorshipPlans = await prisma.mentorshipPlan.findMany({
     where: ownedWhere,
     select: PLAN_HEAD,
   });
   const webinarPlans = await prisma.webinarPlan.findMany({
     where: {
       OR: [
-        { expertProfileId: consultantProfileId },
+        { expertProfileId },
         {
           collaborators: {
-            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidWebinarPlanIds.length > 0
@@ -326,22 +326,22 @@ export async function readOfferingStats(
               {
                 id: { in: paidWebinarPlanIds },
                 collaborators: {
-                  some: { expertProfileId: consultantProfileId },
+                  some: { expertProfileId },
                 },
               },
             ]
           : []),
       ],
     },
-    select: eventPlanHead(consultantProfileId),
+    select: eventPlanHead(expertProfileId),
   });
   const classPlans = await prisma.classPlan.findMany({
     where: {
       OR: [
-        { expertProfileId: consultantProfileId },
+        { expertProfileId },
         {
           collaborators: {
-            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidClassPlanIds.length > 0
@@ -349,14 +349,14 @@ export async function readOfferingStats(
               {
                 id: { in: paidClassPlanIds },
                 collaborators: {
-                  some: { expertProfileId: consultantProfileId },
+                  some: { expertProfileId },
                 },
               },
             ]
           : []),
       ],
     },
-    select: eventPlanHead(consultantProfileId),
+    select: eventPlanHead(expertProfileId),
   });
 
   const ids = (plans: PlanHead[]) => plans.map((p) => p.id);
@@ -367,19 +367,16 @@ export async function readOfferingStats(
     plans
       .filter(
         (p) =>
-          p.expertProfileId === consultantProfileId ||
-          p.collaborators.length > 0,
+          p.expertProfileId === expertProfileId || p.collaborators.length > 0,
       )
       .map((p) => p.id);
   const ownedIds = (plans: PlanHead[]) =>
-    plans
-      .filter((p) => p.expertProfileId === consultantProfileId)
-      .map((p) => p.id);
+    plans.filter((p) => p.expertProfileId === expertProfileId).map((p) => p.id);
 
   const tallies = new Map<string, Tally>();
   await readRequestTallies(
     ids(consultationPlans),
-    ids(subscriptionPlans),
+    ids(mentorshipPlans),
     tallies,
   );
   await readEventTallies(ids(webinarPlans), ids(classPlans), tallies);
@@ -391,7 +388,7 @@ export async function readOfferingStats(
 
   const deletable = await readDeletablePlanIds({
     consultation: ownedIds(consultationPlans),
-    subscription: ownedIds(subscriptionPlans),
+    mentorship: ownedIds(mentorshipPlans),
     webinar: ownedIds(webinarPlans),
     class: ownedIds(classPlans),
   });
@@ -408,8 +405,7 @@ export async function readOfferingStats(
         bookings: tally.bookings,
         earningsPaise,
         canDelete:
-          plan.expertProfileId === consultantProfileId &&
-          deletable.has(plan.id),
+          plan.expertProfileId === expertProfileId && deletable.has(plan.id),
         orgGoverned: plan.organizationId !== null,
         archived: plan.archivedAt !== null,
         waitingCount: waiting.byPlan.get(key) ?? 0,
@@ -419,7 +415,7 @@ export async function readOfferingStats(
   return {
     rows: [
       ...toRows("consultation", consultationPlans),
-      ...toRows("subscription", subscriptionPlans),
+      ...toRows("mentorship", mentorshipPlans),
       ...toRows("webinar", webinarPlans),
       ...toRows("class", classPlans),
     ],

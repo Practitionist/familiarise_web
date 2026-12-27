@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,18 +20,31 @@
  * that layer a byte-identical key on the second click instead of a fresh one.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { readFileSync } from "fs";
 import path from "path";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").adminSurfaceModule(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).adminSurfaceModule(),
 );
-jest.mock("../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
+vi.mock("../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).moneyBudgetModule(),
 );
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: { create: (a: unknown) => create(a) },
@@ -39,21 +52,33 @@ jest.mock("../../lib/prisma", () => ({
     payment: { findUnique: async () => null },
   },
 }));
-jest.mock("../../lib/backoffice/refund-eligibility", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").openRefundDoorModule(),
+vi.mock("../../lib/backoffice/refund-eligibility", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).openRefundDoorModule(),
 );
-// Rest-typed so the `jest.mock` facades below can forward a `unknown[]`
+// Rest-typed so the `vi.mock` facades below can forward a `unknown[]`
 // spread into them (TS2556 otherwise: a spread argument must have a tuple
 // type or be passed to a rest parameter).
-const refundBookingPayment = jest.fn(async (..._args: unknown[]) => ({}));
-const restoreSessionCredits = jest.fn(async (..._args: unknown[]) => ({
-  restoredPaise: 0,
-}));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const refundBookingPayment = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+const restoreSessionCredits = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      restoredPaise: 0,
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...a),
   restoreSessionCredits: (...a: unknown[]) => restoreSessionCredits(...a),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
   findDedupedRefund: async () => null,
@@ -98,7 +123,7 @@ const credits = (extra: Record<string, unknown>) =>
     { params: Promise.resolve({}) },
   );
 
-const dedupeOf = (mock: jest.Mock, call = 0) =>
+const dedupeOf = (mock: Mock, call = 0) =>
   (mock.mock.calls[call]?.[0] as { dedupeKey: string }).dedupeKey;
 
 beforeEach(() => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,17 +8,18 @@
  * the schema defaults, and a save sends only what changed with the value it
  * replaces.
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_REQUESTS_RANGE,
   parseMaxOpenRequests,
-} from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/BookingRequestsSection";
+} from "@/app/dashboard/expert/[expertId]/(features)/settings/sections/BookingRequestsSection";
 import {
   bookingRequestSettingsChange,
   getInitialBookingRequestSettings,
   getInitialFormData,
   saveBookingRequestSettings,
-} from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
-import type { TConsultantProfile } from "@/types/consultant";
+} from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
+import type { TExpertProfile } from "@/types/expert";
 
 describe("booking requests settings", () => {
   it("blank clears the cap; values clamp into the accepted range", () => {
@@ -40,13 +41,13 @@ describe("booking requests settings", () => {
       bookingMode: "REQUEST",
       isAcceptingRequests: false,
       maxOpenRequests: 5,
-    } as unknown as TConsultantProfile);
+    } as unknown as TExpertProfile);
     expect(seeded.bookingMode).toBe("REQUEST");
     expect(seeded.isAcceptingRequests).toBe(false);
     expect(seeded.maxOpenRequests).toBe(5);
 
     const bare = getInitialBookingRequestSettings(
-      {} as unknown as TConsultantProfile,
+      {} as unknown as TExpertProfile,
     );
     expect(bare.bookingMode).toBe("INSTANT");
     expect(bare.isAcceptingRequests).toBe(true);
@@ -57,7 +58,7 @@ describe("booking requests settings", () => {
   it("the whole-profile form no longer carries the booking settings", () => {
     const profile = getInitialFormData({
       isAcceptingRequests: false,
-    } as unknown as TConsultantProfile);
+    } as unknown as TExpertProfile);
     expect(profile).not.toHaveProperty("isAcceptingRequests");
     expect(profile).not.toHaveProperty("bookingMode");
     expect(profile).not.toHaveProperty("maxOpenRequests");
@@ -95,7 +96,7 @@ describe("booking requests settings", () => {
         status,
         headers: { "content-type": "application/json" },
       });
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         json(
@@ -120,7 +121,7 @@ describe("booking requests settings", () => {
       saveBookingRequestSettings("cp-1", pause),
     ).resolves.toMatchObject({ isAcceptingRequests: false });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/user/consultants/cp-1");
+    expect(url).toBe("/api/user/experts/cp-1");
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body)).toEqual(pause);
 

@@ -4,6 +4,7 @@
  * whose refund failed after the precheck still needs the typed REFUND, and a request that read a live
  * refund only ever answers it: a failure committed before the dispatch sends nothing.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -27,29 +28,48 @@ import { opsAdmin } from "../booking/harness-edges";
 import { seedHost } from "../booking/harness";
 import { assertMoneyOpsBudget } from "../../../lib/backoffice/money-limit";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("../booking/harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).opsAdminAuthMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../booking/harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).moneyBudgetMock(),
 );
-jest.mock("../../../lib/backoffice/maintenance-gate", () =>
-  jest.requireActual("../booking/harness-edges").moneyDoorsOpenMock(),
+vi.mock("../../../lib/backoffice/maintenance-gate", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).moneyDoorsOpenMock(),
 );
 // The staff refund lock lives in Redis, which the database tier does not run.
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
   acquireLock: async () => "token",
   releaseLock: async () => undefined,
 }));
 // The gateway call a card refund would make; an organisation-funded one makes none.
-const mockCreateRefund = jest.fn(async (params: { amount: number }) => ({
-  refundId: `rfnd_dbtier_${randomUUID()}`,
-  amount: params.amount,
-  currency: "INR",
-  status: "SUCCEEDED",
-}));
-jest.mock("../../../lib/payments/index", () => ({
+const mockCreateRefund = await vi.hoisted(async () => {
+  const { randomUUID } = await import("node:crypto");
+  return vi.fn(async function (params: { amount: number }) {
+    return {
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      amount: params.amount,
+      currency: "INR",
+      status: "SUCCEEDED",
+    };
+  });
+});
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createRefund: (params: { amount: number }) => mockCreateRefund(params),
 }));
@@ -316,10 +336,12 @@ describe("a retry whose refund failed after the precheck priced it", () => {
   it("still needs the typed REFUND where the execution claims the retry, and sends nothing without it", async () => {
     const seeded = await approvedWithPendingRefund();
     // Between the precheck and the run's claim, the gateway answers FAILED.
-    jest.mocked(assertMoneyOpsBudget).mockImplementationOnce(async () => {
-      await failRefund(seeded.refundId);
-    });
-    jest.mocked(refundBookingPayment).mockClear();
+    vi.mocked(assertMoneyOpsBudget, { deep: true }).mockImplementationOnce(
+      async () => {
+        await failRefund(seeded.refundId);
+      },
+    );
+    vi.mocked(refundBookingPayment, { deep: true }).mockClear();
 
     const response = await approveAgain(seeded);
 
@@ -370,10 +392,10 @@ describe("a request that read the refund as live in its claim", () => {
     "answers that refund, and sends nothing when it failed before the dispatch: %s",
     async (_label, seed) => {
       const seeded = await seed();
-      const { refundBookingPayment: realDoor } = jest.requireActual<
+      const { refundBookingPayment: realDoor } = await vi.importActual<
         typeof import("../../../lib/payments/operations/booking-refund")
       >("../../../lib/payments/operations/booking-refund");
-      const door = jest.mocked(refundBookingPayment);
+      const door = vi.mocked(refundBookingPayment, { deep: true });
       mockCreateRefund.mockClear();
 
       door.mockImplementationOnce(realDoor);

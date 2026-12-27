@@ -14,7 +14,7 @@
 
 Between 14 and 28 March New York is 4 h behind London, not 5. IST never changes.
 
-**Horizons that limit these cases (verified in code):** the grid endpoint answers at most 32 days per call (`WINDOW_TOO_WIDE`), so pages page week by week; a subscription start date must be within 90 days (`INVALID_PLAN_START`); trials look two weeks ahead (TR-15). If a page won't navigate as far as March 2027, record the furthest week it reaches (a horizon is itself a finding to describe) and use the API path the case gives.
+**Horizons that limit these cases (verified in code):** the grid endpoint answers at most 32 days per call (`WINDOW_TOO_WIDE`), so pages page week by week; a mentorship start date must be within 90 days (`INVALID_PLAN_START`); trials look two weeks ahead (TR-15). If a page won't navigate as far as March 2027, record the furthest week it reaches (a horizon is itself a finding to describe) and use the API path the case gives.
 
 Salvaged from old `e2e-booking-agent-015` (New York expert across DST): its Phases 1, 3, 4, 5 and 6 are TZ-20, TZ-23, TZ-24, TZ-21 and TZ-32, moved to the 2027 spring change.
 
@@ -90,7 +90,7 @@ The `timezone` query parameter changes labels only, never instants.
 
 ## TZ-24 — The allocator agrees with the grid across the change
 
-**Setup (owner approval, with reason "seed a subscription whose open week contains the 2027 US change; checkout allows start dates only 90 days out"):**
+**Setup (owner approval, with reason "seed a mentorship whose open week contains the 2027 US change; checkout allows start dates only 90 days out"):**
 
 1. As B1, buy `qa-TZ-01b` `[local]` with the earliest start date.
 2. `UPDATE "Mentorship" SET "schedulingPeriodStartsAt" = '2027-03-08T05:00:00Z', "planEndsAt" = '2027-05-03T04:00:00Z' WHERE id = :sid RETURNING id;` (00:00 EST on 8 March; 00:00 EDT on 3 May = day0 + 56).
@@ -99,7 +99,7 @@ The `timezone` query parameter changes labels only, never instants.
 **Steps:**
 
 1. As H3, open the allocate page. Read the context chip and the week shown.
-2. `PATCH /api/bookings/subscriptions/[sid]/allocate` with `{ "isAuto": false, "slots": ["2027-03-15T13:00:00Z", "2027-03-15T13:30:00Z"] }` and an `Idempotency-Key`. Expect a plan-week refusal (15 March is week 2) — record it.
+2. `PATCH /api/bookings/mentorships/[sid]/allocate` with `{ "isAuto": false, "slots": ["2027-03-15T13:00:00Z", "2027-03-15T13:30:00Z"] }` and an `Idempotency-Key`. Expect a plan-week refusal (15 March is week 2) — record it.
 3. Repeat with `["2027-03-12T14:00:00Z", "2027-03-12T14:30:00Z"]` (Fri 9:00 EST, week 1): 200.
 4. Repeat with `["2027-03-12T22:00:00Z", "2027-03-12T22:30:00Z"]` (Fri 17:00 EST): 400.
 5. R-06, the plan-week SQL from TZ-10, R-05.
@@ -109,16 +109,16 @@ The `timezone` query parameter changes labels only, never instants.
 - Step 3: one occurrence at 14:00Z. Step 4: 400 `errorCode: "VALIDATION_ERROR"`, copy "One of these times is outside the expert's available hours or this plan's scheduling period. Pick another time."
 - The grid painted step 4's cells as closed and step 2's as outside the open week.
 
-**Probe further:** step 2's copy should name the plan week ("A subscription is scheduled one plan week at a time…"); record which sentence came back. Note the `errorCode` key here vs `code` on other routes (UX-folder covers the key mismatch).
+**Probe further:** step 2's copy should name the plan week ("A mentorship is scheduled one plan week at a time…"); record which sentence came back. Note the `errorCode` key here vs `code` on other routes (UX-folder covers the key mismatch).
 
 ## TZ-25 — A plan week that contains the change is 167 hours long
 
-**Needs:** TZ-24's subscription.
+**Needs:** TZ-24's mentorship.
 
 **Steps:**
 
 1. Compute plan week starts from the DB: `SELECT "schedulingPeriodStartsAt", "planEndsAt", "schedulingTimezone" FROM "Mentorship" WHERE id = :sid;` and convert.
-2. As H3 and as B1, read the week ranges on the allocate page, the subscription detail and any "Week N of 8" chip.
+2. As H3 and as B1, read the week ranges on the allocate page, the mentorship detail and any "Week N of 8" chip.
 3. Auto-schedule week 1 (the tray's Auto). R-06.
 
 **Expect:**
@@ -235,8 +235,8 @@ Never 5:00 pm or 7:00 pm for H3.
 
 ## TZ-33 — Restore after the DST cases
 
-**Steps:** remove TZ-21's Sunday row; cancel TZ-23's bookings and TZ-24's subscription through the product; cancel or archive `qa-TZ-26`, `qa-TZ-27`, `qa-TZ-28`, `qa-TZ-29a/b`, `qa-TZ-30` (host cancel refunds seats in full); R-08 and R-09 for anything left; R-02 for H3.
+**Steps:** remove TZ-21's Sunday row; cancel TZ-23's bookings and TZ-24's mentorship through the product; cancel or archive `qa-TZ-26`, `qa-TZ-27`, `qa-TZ-28`, `qa-TZ-29a/b`, `qa-TZ-30` (host cancel refunds seats in full); R-08 and R-09 for anything left; R-02 for H3.
 
 **Expect:** F-AV3 exactly as built. Refund rows for every paid seat cancelled (R-04).
 
-**Probe further:** the subscription you shifted into March: does its cancel quote treat every session as ≥ 24 h away (it should), and does the refund preview name dates in March correctly in B1's zone?
+**Probe further:** the mentorship you shifted into March: does its cancel quote treat every session as ≥ 24 h away (it should), and does the refund preview name dates in March correctly in B1's zone?

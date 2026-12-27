@@ -21,7 +21,7 @@ import { z } from "zod";
 /** The four bookable kinds, shared by both searches. */
 export const StreamSearchKindSchema = z.enum([
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
 ]);
@@ -31,11 +31,11 @@ export const AppointmentSearchResultSchema = z.object({
   type: StreamSearchKindSchema,
   name: z.string(),
   /**
-   * The OTHER party, relative to the caller — not the consultant.
+   * The OTHER party, relative to the caller — not the expert.
    *
-   * These replace `consultantName`/`consultantImage`, which named the
-   * consultant unconditionally. On a consultant's own dashboard that is the
-   * consultant themselves, so every row in their search read as a conversation
+   * These replace `expertName`/`expertImage`, which named the
+   * expert unconditionally. On an expert's own dashboard that is the
+   * expert themselves, so every row in their search read as a conversation
    * with themselves. The name is now resolved per-caller in the handler.
    *
    * For a group event there is no single counterparty, so this is the host.
@@ -59,13 +59,13 @@ export const AppointmentSearchResultSchema = z.object({
   startsAt: z.string().optional(),
   /**
    * The counterparty's email, present ONLY when the query matched it and not
-   * their name, so the row shows why it matched. Consultee emails go to their
-   * consultant only — a consultee never matches or sees a consultant's.
+   * their name, so the row shows why it matched. Learner emails go to their
+   * expert only — a learner never matches or sees an expert's.
    */
   counterpartyEmail: z.string().optional(),
 });
 
-export const ConsulteeSearchResultSchema = z.object({
+export const LearnerSearchResultSchema = z.object({
   id: z.string(),
   name: z.string().nullable(),
   email: z.string().nullable(),
@@ -76,4 +76,4 @@ export const ConsulteeSearchResultSchema = z.object({
 export type AppointmentSearchResult = z.infer<
   typeof AppointmentSearchResultSchema
 >;
-export type ConsulteeSearchResult = z.infer<typeof ConsulteeSearchResultSchema>;
+export type LearnerSearchResult = z.infer<typeof LearnerSearchResultSchema>;

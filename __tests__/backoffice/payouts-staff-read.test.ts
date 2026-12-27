@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * real matrix admits a STAFF GET and refuses a STAFF approve with 403.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-session-lookup", () => ({
+import { expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-session-lookup", () => ({
   lookupSession: async () => ({
     kind: "found",
     // A fully-enrolled staff member: the mandatory-2FA gate in
@@ -18,9 +19,9 @@ jest.mock("../../lib/auth-session-lookup", () => ({
     },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/payments/payouts", () => ({}));
-jest.mock("../../lib/api/operators", () => ({
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/payments/payouts", () => ({}));
+vi.mock("../../lib/api/operators", () => ({
   getOperatorPayouts: async () => ({ payouts: [], total: 0 }),
 }));
 

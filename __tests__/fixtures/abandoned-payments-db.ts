@@ -1,34 +1,35 @@
 /**
  * The mocked `lib/prisma` the abandoned-payments suites share: the models its
  * three passes touch, with `$transaction` handing its callback the `__tx`
- * doubles. A suite passes this to `jest.mock("../../lib/prisma", ...)`.
+ * doubles. A suite passes this to `vi.mock("../../lib/prisma", ...)`.
  */
+import { vi } from "vitest";
 export function abandonedPaymentsDb(): object {
   const tx = {
-    payment: { findUnique: jest.fn(), updateMany: jest.fn() },
+    payment: { findUnique: vi.fn(), updateMany: vi.fn() },
     appointmentOccurrence: {
-      updateManyAndReturn: jest.fn(),
-      findMany: jest.fn(),
-      update: jest.fn(),
-      count: jest.fn(),
+      updateManyAndReturn: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
+      count: vi.fn(),
     },
     // The lapse core re-reads the live wrapper inside the transaction.
-    appointment: { updateMany: jest.fn(), findFirst: jest.fn() },
+    appointment: { updateMany: vi.fn(), findFirst: vi.fn() },
     appointmentParticipant: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
-    bookingStatusHistory: { create: jest.fn() },
-    bookingUtilization: { findUnique: jest.fn(async () => null) },
+    consultation: { findUnique: vi.fn(), updateMany: vi.fn() },
+    mentorship: { findUnique: vi.fn(), updateMany: vi.fn() },
+    bookingStatusHistory: { create: vi.fn() },
+    bookingUtilization: { findUnique: vi.fn(async () => null) },
   };
   const client = {
     ...tx,
-    appointment: { ...tx.appointment, findMany: jest.fn() },
-    consultation: { ...tx.consultation, findMany: jest.fn() },
-    mentorship: { ...tx.mentorship, findMany: jest.fn() },
-    emailOutbox: { findMany: jest.fn() },
-    $transaction: jest.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
+    appointment: { ...tx.appointment, findMany: vi.fn() },
+    consultation: { ...tx.consultation, findMany: vi.fn() },
+    mentorship: { ...tx.mentorship, findMany: vi.fn() },
+    emailOutbox: { findMany: vi.fn() },
+    $transaction: vi.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
     __tx: tx,
   };
   return { __esModule: true, default: client };

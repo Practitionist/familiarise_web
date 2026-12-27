@@ -4,16 +4,16 @@
  * "Needs you now" — the block that answers *what do I do next*.
  *
  * Extracted from the org dashboard's ActionCenter, which was the only home
- * page that led with what needed attention. The consultant and consultee
- * homes led with previews of other tabs instead: consultant home rendered
+ * page that led with what needed attention. The expert and learner
+ * homes led with previews of other tabs instead: expert home rendered
  * Today's Appointments, Upcoming Sessions and Pending Requests as three full
- * card sections, each a smaller copy of the tab it linked to, and consultee
+ * card sections, each a smaller copy of the tab it linked to, and learner
  * home paired an upcoming-sessions rail with a 429-line pending-payments
  * widget. A user scanning either one had to read a summary of the whole
  * product to find the one thing that was actually waiting on them.
  *
  * Renders nothing when there is nothing to do, so a clear queue costs no
- * vertical space — unless the page passes `emptyState` (the consultee Home
+ * vertical space — unless the page passes `emptyState` (the learner Home
  * says "All caught up" instead, #1527).
  */
 

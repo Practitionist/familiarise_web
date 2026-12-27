@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { describe, expect, it, vi } from "vitest";
 import {
   providerWindowRefusal,
   stampFirstAttempt,
@@ -48,7 +49,7 @@ describe("providerWindowRefusal", () => {
 
 describe("stampFirstAttempt", () => {
   it("writes only while the anchor is unset, and says whether this call set it", async () => {
-    const updateMany = jest
+    const updateMany = vi
       .fn()
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });

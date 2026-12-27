@@ -3,6 +3,7 @@
  * budget stage. One pin for the policy; the pattern classes keep their own
  * suites.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Event } from "@sentry/nextjs";
 import {
   applyErrorBudget,
@@ -27,12 +28,12 @@ const thrown = (value: string, fn = "handler"): Event => ({
 describe("applyErrorBudget", () => {
   beforeEach(() => {
     resetSentryBudgetState();
-    jest.useFakeTimers().setSystemTime(new Date("2026-10-02T00:00:00Z"));
-    jest.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers().setSystemTime(new Date("2026-10-02T00:00:00Z"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
   });
   afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("passes the first event per key, drops a repeat in the window, passes a different key", () => {
@@ -40,7 +41,7 @@ describe("applyErrorBudget", () => {
     // Same shape, different id: normalised to the same key.
     expect(applyErrorBudget(thrown("row 456 failed"))).toBeNull();
     expect(applyErrorBudget(thrown("other failure"))).not.toBeNull();
-    jest.advanceTimersByTime(INFRA_THROTTLE_MS + 1);
+    vi.advanceTimersByTime(INFRA_THROTTLE_MS + 1);
     expect(applyErrorBudget(thrown("row 789 failed"))).not.toBeNull();
   });
 
@@ -87,7 +88,7 @@ describe("applyErrorBudget", () => {
     };
     expect(applyErrorBudget(fatal)).not.toBeNull();
     expect(applyErrorBudget({ ...fatal })).toBeNull();
-    jest.advanceTimersByTime(60 * 60 * 1000 + 1);
+    vi.advanceTimersByTime(60 * 60 * 1000 + 1);
     expect(applyErrorBudget(thrown("after the hour"))).not.toBeNull();
   });
 
@@ -112,7 +113,7 @@ describe("applyErrorBudget", () => {
     );
     expect(p2021).toBeNull();
 
-    jest.advanceTimersByTime(INFRA_THROTTLE_MS + 1);
+    vi.advanceTimersByTime(INFRA_THROTTLE_MS + 1);
     const p2021AfterWindow = applyErrorBudget(
       thrown("Invalid `prisma.user.findUnique()` invocation: P2021"),
     );

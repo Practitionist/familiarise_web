@@ -1,10 +1,11 @@
-/** @jest-environment node */
-const mockMeetingFindMany = jest.fn();
-const mockMeetingUpdateMany = jest.fn();
-const mockCallGet = jest.fn();
-let mockCheckpoint: string | null = null;
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockMeetingFindMany = vi.hoisted(() => vi.fn());
+const mockMeetingUpdateMany = vi.hoisted(() => vi.fn());
+const mockCallGet = vi.hoisted(() => vi.fn());
+let mockCheckpoint: string | null = vi.hoisted(() => null);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
@@ -13,7 +14,7 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: async (
     _name: string,
     _options: unknown,
@@ -25,11 +26,11 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   },
   readJobCheckpoint: async () => mockCheckpoint,
 }));
-jest.mock("../../lib/observability/run-failures", () => ({
-  createRunFailureReporter: () => ({ add: jest.fn(), flush: jest.fn() }),
+vi.mock("../../lib/observability/run-failures", () => ({
+  createRunFailureReporter: () => ({ add: vi.fn(), flush: vi.fn() }),
 }));
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
   isExpectedStreamError: (error: unknown) =>
     error instanceof Error && error.message === "confirmed missing call",
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
@@ -52,14 +53,14 @@ const meeting = (id: string) => ({
   occurrence: { endsAt: new Date("2026-10-01T11:00:00Z") },
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCheckpoint = null;
   mockMeetingFindMany.mockReset();
   mockCallGet.mockResolvedValue({ call: { ended_at: endedAt.toISOString() } });
   mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("closes the room on the call id it asked Stream about, and nothing else", async () => {
@@ -174,11 +175,11 @@ it("wraps even if the checkpoint row was deleted and advances past a failed prov
 });
 
 it("stops admitting reads after its short start budget without checkpointing an unstarted row", async () => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2026-10-25T00:00:00Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-25T00:00:00Z"));
   mockMeetingFindMany.mockResolvedValueOnce([meeting("a"), meeting("b")]);
   mockCallGet.mockImplementationOnce(async () => {
-    jest.setSystemTime(new Date(Date.now() + 7_000));
+    vi.setSystemTime(new Date(Date.now() + 7_000));
     return { call: { ended_at: endedAt.toISOString() } };
   });
   const result = await reconcileOrphanedSessions();

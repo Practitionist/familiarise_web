@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { classifyError } from "@/lib/errors/classification/payment-error-classification";
 
@@ -31,7 +32,7 @@ function Field() {
 }
 
 function mockValidate(body: unknown, ok = true) {
-  global.fetch = jest.fn(async () => {
+  global.fetch = vi.fn(async () => {
     if (!ok) throw new Error("offline");
     return { json: async () => body };
   }) as unknown as typeof fetch;
@@ -124,7 +125,7 @@ describe("an applied code being re-read", () => {
     render(<Field />);
     await apply("save5");
     let answer: (body: unknown) => void = () => undefined;
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       () =>
         new Promise((resolve) => {
           answer = (body) => resolve({ json: async () => body });
@@ -164,7 +165,7 @@ describe("an applied code being re-read", () => {
     render(<Field />);
     await apply("save10");
     const answers: Array<(body: unknown) => void> = [];
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       () =>
         new Promise((resolve) => {
           answers.push((body) => resolve({ json: async () => body }));

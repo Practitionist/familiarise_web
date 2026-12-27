@@ -6,7 +6,7 @@ import { idSchema } from "@/schemas/common/id";
 /** `GET /api/user/reviews` query keys besides `rating`; bounded so junk values cannot mint CDN entries. */
 export const publicReviewsQuerySchema = z
   .object({
-    consultantId: idSchema.nullable(),
+    expertId: idSchema.nullable(),
     webinarPlanId: idSchema.nullable(),
     classPlanId: idSchema.nullable(),
     search: z.string().max(120).nullable(),
@@ -44,9 +44,7 @@ export const publicReviewsPageResponseSchema = z.object({
 
 /** Whose reviews a list shows: an expert's, or one class or webinar plan's across its runs. */
 export type PublicReviewsSource =
-  | { consultantId: string }
-  | { webinarPlanId: string }
-  | { classPlanId: string };
+  { expertId: string } | { webinarPlanId: string } | { classPlanId: string };
 
 /** The list's next page of reviews after `cursor`. */
 export function publicReviewsPageUrl(

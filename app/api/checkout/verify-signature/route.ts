@@ -14,7 +14,7 @@
  * truth, and the client's return from the Razorpay modal normally beats the
  * webhook. When it won, the later `payment.captured` webhook hit the
  * already-SUCCEEDED early-return in `handlePaymentSuccess` and skipped the
- * entire pipeline: no appointment confirmation, no `ConsultantEarnings`, no
+ * entire pipeline: no appointment confirmation, no `ExpertEarnings`, no
  * `booking:<paymentId>` ledger transaction, no GST accrual, and no
  * capture-amount parity check (which sits below that early-return). The money
  * was taken and never journalled.

@@ -1,177 +1,59 @@
 ---
 title: Operator workspace preferences
+type: reference
 band: 40-compliance-and-data
-audience: sde2
+audience: engineers changing the organisation workspace or its settings
 status: live
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-24
 ---
 
 # Operator workspace preferences
 
-Plain version: one human can run several orgs (a consultancy with
-multiple client orgs, an M&A operator, a white-label reseller). This doc
-is the small bag of preferences that follows _the person_ across all the
-orgs they touch — which org to open first, plus a stored locale that
-nothing reads yet. It is deliberately _not_ org settings; those follow
-the org. Notification channels are not a workspace preference: the
-operator's personal `NotificationPreference` switches are the only
-channel control, exactly as for every other user.
+What follows an operator across their organisations? One person can run several, so a small row, `OrgWorkspaceProfile`, holds their own preferences. Settings that belong to an organisation live on that organisation instead.
 
-Cross-org operators (users who own / manage more than one Organization)
-get a per-account preferences row on `OrgWorkspaceProfile`. The
-preferences back the **Settings** tab on the workspace dashboard
-(`/dashboard/org-workspace/[id]/settings`). The default landing org decides
-where the workspace shell opens; the stored `locale` formats nothing yet (see
-[`locale`](#locale) below).
+## What is stored
 
-These are **per-operator**, **cross-org** preferences. Per-organization
-settings (branding, SSO, billing config) live on the org itself at
-`/dashboard/organization/[orgId]/settings` — see
-[dashboard-pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
+| Column                         | Meaning                                                  | Set by                                       |
+| ------------------------------ | -------------------------------------------------------- | -------------------------------------------- |
+| `defaultLandingOrganizationId` | The organisation `/dashboard` opens first                | Workspace settings, Default landing          |
+| `locale`                       | A BCP-47 tag such as `en-IN`. Nothing reads it to format | The API only; the settings page has no field |
 
-**Persona.** A consultant-ops operator owns both **Wipro** (a SPONSOR
-enterprise) and a **LearnPro** workspace (a HOST provider co). Their
-`OrgWorkspaceProfile` remembers that Wipro is the
-`defaultLandingOrganizationId` (so the dashboard opens there, not on the
-operator overview). Every amount is in rupees, so there is no display
-currency to pick. None of this touches either `Organization` row: swap the
-operator and the same two orgs would remember a different default
-landing. If the bell is noisy across two busy orgs, the operator turns
-off In-App in their own notification panel; there is no workspace-level
-channel switch.
+The row exists for users whose platform role is `ORG_OPERATOR`. Creating an organisation makes it, and `ensureOrgWorkspaceProfile()` adds it to an onboarded operator who lacks one.
 
-## Schema
+### Where the default landing organisation takes effect
 
-```prisma
-model OrgWorkspaceProfile {
-  id String @id @default(uuid())
+`resolveDashboardLanding()` (`lib/dashboard/landing.ts`) sends an operator to `/dashboard/organization/<id>` only while their session still shows an active membership of an active organisation with that id. Otherwise they land on the workspace home. Hard-deleting the organisation clears the column (`onDelete: SetNull`); deactivating it leaves the value, and the check above skips it.
 
-  user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String @unique
+**Example.** An operator owns Wipro and LearnPro Academy and pins Wipro. `/dashboard` opens Wipro. If Wipro is deactivated on 2 February 2027 at 09:00 IST, the next visit opens the workspace home.
 
-  // Operator preferences. Per-field docs: docs/enterprise/40-compliance-and-data/05-workspace-preferences.md.
-  // Soft FK on default-landing org (plain String) so org deletes don't cascade here.
-  defaultLandingOrganizationId String?
-  locale                       String? // BCP-47 (e.g. "en-IN")
+## Reading and writing
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+`GET` and `PATCH /api/org-workspace/[orgWorkspaceId]/settings`. The id in the URL must be the caller's own profile, otherwise 404, so nobody reads another operator's preferences.
 
-  @@map("org_workspace_profiles")
-}
-```
+- `GET` returns the profile and `candidateOrgs`, the organisations the caller owns, without deactivated ones.
+- `PATCH` takes only these two keys, and an unknown key is a 400. A missing key leaves the column alone and `null` clears it.
+- A landing organisation must be one the caller owns with an `ACTIVE` membership, otherwise 400 `DEFAULT_LANDING_ORG_INVALID`.
 
-The workspace profile has no routing column: the personal
-`NotificationPreference` switches gate every channel, and `PATCH` rejects a
-`notificationRoutingMode` key.
+The settings page has three sections under `/dashboard/org-workspace/[orgWorkspaceId]/settings/`: `landing`, `notifications` (the person's own `NotificationPreference` switches, saved through `PUT /api/novu/preferences`) and `account`.
 
-## Field-by-field
+## Does a new setting belong here?
 
-### `defaultLandingOrganizationId`
+Ask whether two operators of one organisation could want different values.
 
-The org the workspace shell opens by default when the operator hits
-the dashboard without a specific orgId in the URL. Examples:
+| Setting                                          | Lives on                                          |
+| ------------------------------------------------ | ------------------------------------------------- |
+| Which organisation opens first, personal formats | `OrgWorkspaceProfile`                             |
+| Name, branding, tax identity                     | `Organization` and its rows                       |
+| Single sign-on                                   | `OrganizationSSOSettings`                         |
+| Billing currency and funding                     | `BillingAccount`                                  |
+| Which notices reach a person                     | `NotificationPreference`, never a workspace field |
 
-- `/dashboard/org-workspace/{id}` → redirect to that org's home
-- Empty (`null`) → show the operator overview (the default; nothing
-  pinned)
+## Where in code
 
-**Why a soft reference (plain `String`, not a Prisma `@relation`):**
-the column outlives the referenced org. An admin can deactivate an
-org, but the workspace profile should not cascade-null in that case —
-the API does a fresh ownership + status check on read and resolves
-to `null` when the pinned org is no longer accessible to the operator.
-
-**Server-side validation** (`PATCH /api/org-workspace/[id]/settings`):
-the new value must resolve to an ACTIVE OWNER `OrgMembership` for the
-calling user. Otherwise the API returns 400 `DEFAULT_LANDING_ORG_INVALID`.
-
-### `locale`
-
-BCP-47 tag (e.g. `en-IN`, `en-US`, `fr-CA`), stored and returned by the
-settings API. Nothing reads it yet: no page formats numbers or dates with it,
-and per-org pages render in the org's own region defaults.
-
-The settings UI has no locale control yet. `PATCH` validates the tag with
-a permissive BCP-47 regex rather than a strict allowlist.
-
-## API
-
-```
-GET   /api/org-workspace/[orgWorkspaceId]/settings
-PATCH /api/org-workspace/[orgWorkspaceId]/settings
-```
-
-Auth: the URL's `orgWorkspaceId` must match the caller's
-`auth.session.user.orgWorkspaceProfileId`. Mirrors the IDOR posture in
-the workspace billing route — operators never see another operator's
-preferences.
-
-GET response shape:
-
-```json
-{
-  "profile": {
-    "id": "9a0a9de2-…",
-    "defaultLandingOrganizationId": null,
-    "locale": "en-IN",
-    "updatedAt": "2026-05-19T17:14:28.327Z"
-  },
-  "candidateOrgs": [
-    { "id": "ca71b9cd-…", "name": "GitHub India Test", "status": "ACTIVE" },
-    { "id": "c9ef5190-…", "name": "Test 2026 WZ Wizard Co", "status": "ACTIVE" }
-  ]
-}
-```
-
-The `candidateOrgs` array carries the operator's ACTIVE OWNER
-memberships so the settings UI can render the picklist without a
-second round-trip. DEACTIVATED orgs are filtered out (you can't pin
-a tombstoned org as your landing target).
-
-PATCH body uses an optional-undefined-vs-null trichotomy:
-
-- Key absent → don't touch this column
-- Key = `null` → clear this column
-- Key = string → set this column
-
-So a partial PATCH that only carries `{ "locale": "fr-CA" }` won't
-clobber the other columns. The body is strict: an unknown key, including
-the removed `notificationRoutingMode` and `currencyDisplayCode`, is a 400.
-
-## UI
-
-Workspace settings has three sections, each at its own URL under
-`/dashboard/org-workspace/[id]/settings/<key>`:
-
-1. **Default landing organization** — `DefaultLandingOrgSection.tsx`,
-   with its own Save button.
-2. **Notifications** — the operator's personal
-   `NotificationPreferencesPanel`, the same panel every other dashboard
-   shows. It writes `NotificationPreference` through
-   `PUT /api/novu/preferences`, not this route.
-3. **Account** — sign-in security, sessions and consent.
-
-Locale has no section yet; it stays hidden until something reads it.
-
-## When to reach for this vs. `Organization.*`
-
-Use this decision table to determine whether a new preference belongs on `OrgWorkspaceProfile` (per-operator, follows the person across orgs) or on one of the `Organization`-scoped models (shared by every member of that org).
-
-| Setting              | Lives on                  | Scope                          |
-| -------------------- | ------------------------- | ------------------------------ |
-| Default landing org  | `OrgWorkspaceProfile`     | Per-operator, cross-org        |
-| Cross-org locale     | `OrgWorkspaceProfile`     | Per-operator, cross-org        |
-| Org name / branding  | `Organization`            | Per-org, shared by all members |
-| Org SSO config       | `OrganizationSSOSettings` | Per-org                        |
-| Org billing currency | `BillingAccount.currency` | Per-org                        |
-| Org GST/PAN          | `Organization`            | Per-org                        |
-
-The discriminator: if the preference would differ between two operators
-on the same org, it belongs here. If it's an org-level fact, it lives
-on `Organization` (or the relevant org-scoped sub-model).
+- `app/api/org-workspace/[orgWorkspaceId]/settings/route.ts`, `lib/data/org-workspace.ts`, `lib/dashboard/landing.ts`, `lib/profiles/ensure-org-workspace-profile.ts`.
+- `app/dashboard/org-workspace/[orgWorkspaceId]/settings/`, model `OrgWorkspaceProfile` in `prisma/schema.prisma`.
 
 ## Deprecated & Superseded Approaches
 
-- **Workspace notification routing (removed 2026-11-07).** `notificationRoutingMode` (`BELL_AND_EMAIL`, `BELL_ONLY`, `EMAIL_ONLY`, `NEITHER`) was an account-wide channel gate ANDed with the personal switches. The profile is one-to-one with the operator's own user, so it duplicated those switches; see decision 12 of `docs/decisions/2026-11-06-notification-single-preference-owner.md`. The column is gone from the baseline schema.
-- **Workspace display currency (dropped at the cutover baseline).** `currencyDisplayCode` was meant to pick the currency of the cross-org rollup. Settlement is INR only, nothing read the column, and the settings `PATCH` now refuses the key with a 400.
+- A workspace-wide notification routing column was removed. It duplicated the person's own switches.
+- A display-currency column was removed. Settlement is rupees only, and `PATCH` refuses both removed keys.

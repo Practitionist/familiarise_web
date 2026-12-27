@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,34 +9,37 @@
  * postLedgerTxn over an in-memory ledger.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { handleOverageMemberSuccess } from "@/lib/payments/webhooks/overage-handlers";
 import { applyRefundCascade } from "@/lib/payments/operations/refund";
 import { txDouble } from "../fixtures/tx-double";
 import { memLedgerJournals } from "../fixtures/mem-ledger-journals";
 
-const mockTx: Record<string, unknown> = {};
-jest.mock("../../lib/prisma", () => ({
+const mockTx: Record<string, unknown> = vi.hoisted(() => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(mockTx),
   },
 }));
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn(async () => 1),
+vi.mock("../../lib/payments/billing/overage-transitions", () => ({
+  transitionOverage: vi.fn(async () => 1),
 }));
-jest.mock("../../lib/payments/billing/overage-base-carve", () => ({
-  releaseOverageHeldParentEarnings: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
+  releaseOverageHeldParentEarnings: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerInvoiceBestEffort: jest.fn(async () => ({})),
-  mintConsumerCreditNote: jest.fn(async () => null),
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerInvoiceBestEffort: vi.fn(async function () {
+    return {};
+  }),
+  mintConsumerCreditNote: vi.fn(async () => null),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 const SIDE = "side-1";
@@ -111,38 +114,56 @@ function makeWorld() {
   Object.assign(mockTx, {
     ...memLedgerJournals(txns),
     ledgerEntry: {
-      findMany: jest.fn(async ({ where }: { where: EntryWhere }) =>
+      findMany: vi.fn(async ({ where }: { where: EntryWhere }) =>
         entryRows(where),
       ),
     },
     payment: {
-      findUnique: jest.fn(async () => side),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      findUniqueOrThrow: jest.fn(async () => ({
-        ...side,
-        legs,
-        earnings: [],
-        organizationEarnings: [],
-        bookingUtilization: null,
-        appointment: null,
-        refunds,
-        disputes: [],
-      })),
+      findUnique: vi.fn(async () => side),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findUniqueOrThrow: vi.fn(async function () {
+        return {
+          ...side,
+          legs,
+          earnings: [],
+          organizationEarnings: [],
+          bookingUtilization: null,
+          appointment: null,
+          refunds,
+          disputes: [],
+        };
+      }),
     },
     paymentLeg: {
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      findMany: jest.fn(async () => legs),
-      upsert: jest.fn(async () => ({})),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findMany: vi.fn(async () => legs),
+      upsert: vi.fn(async function () {
+        return {};
+      }),
     },
     overageEvent: {
-      findFirst: jest.fn(async () => ({ basePaise: BASE })),
-      findMany: jest.fn(async () => []),
+      findFirst: vi.fn(async function () {
+        return { basePaise: BASE };
+      }),
+      findMany: vi.fn(async () => []),
     },
-    refund: { updateMany: jest.fn(async () => ({ count: 1 })) },
-    digitalProductPurchase: { findUnique: jest.fn(async () => null) },
-    organizationInvoice: { findUnique: jest.fn(async () => null) },
-    creditNote: { findUnique: jest.fn(async () => null) },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
+    refund: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    digitalProductPurchase: { findUnique: vi.fn(async () => null) },
+    organizationInvoice: { findUnique: vi.fn(async () => null) },
+    creditNote: { findUnique: vi.fn(async () => null) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
   });
 
   const refund = async (id: string, amountPaise: number) => {

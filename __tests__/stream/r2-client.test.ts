@@ -1,7 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import {
   isR2Configured,
   createR2PresignedGetUrl,
@@ -27,7 +36,7 @@ describe("lib/storage/r2-client", () => {
   afterEach(() => {
     process.env = originalEnv;
     global.fetch = originalFetch;
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   describe("isR2Configured", () => {
@@ -66,7 +75,7 @@ describe("lib/storage/r2-client", () => {
 
   describe("streamMultipartToR2", () => {
     it("uses single PUT when stream fits within a single part", async () => {
-      const fetchMock = jest.fn().mockResolvedValue({
+      const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
         status: 200,
         headers: { get: () => '"etag-single"' },
@@ -102,7 +111,7 @@ describe("lib/storage/r2-client", () => {
     });
 
     it("executes S3 multipart upload when stream exceeds partSize", async () => {
-      const fetchMock = jest
+      const fetchMock = vi
         .fn()
         // 1. CreateMultipartUpload
         .mockResolvedValueOnce({
@@ -162,7 +171,7 @@ describe("lib/storage/r2-client", () => {
         headers: { get: (h: string) => (h === "etag" ? etag : null) },
         text: async () => body,
       });
-      const fetchMock = jest
+      const fetchMock = vi
         .fn()
         .mockResolvedValueOnce(
           ok(
@@ -198,7 +207,7 @@ describe("lib/storage/r2-client", () => {
     });
 
     it("aborts multipart upload if a part upload fails", async () => {
-      const fetchMock = jest
+      const fetchMock = vi
         .fn()
         // 1. CreateMultipartUpload
         .mockResolvedValueOnce({
@@ -250,7 +259,7 @@ describe("lib/storage/r2-client", () => {
     /** Answers every R2 call; records each request's init. */
     function r2FetchMock() {
       let part = 0;
-      return jest.fn(async (url: string, init: FetchInit) => {
+      return vi.fn(async (url: string, init: FetchInit) => {
         if (init.method === "POST" && url.includes("uploads")) {
           return {
             ok: true,
@@ -279,7 +288,7 @@ describe("lib/storage/r2-client", () => {
       });
     }
 
-    const partBodies = (fetchMock: jest.Mock) =>
+    const partBodies = (fetchMock: Mock) =>
       fetchMock.mock.calls
         .filter(
           ([url, init]) => init.method === "PUT" && /partNumber=/.test(url),
@@ -360,7 +369,7 @@ describe("lib/storage/r2-client", () => {
 
     it("aborts the upload with its own deadline after the caller's signal fired", async () => {
       const controller = new AbortController();
-      const fetchMock = jest.fn(async (url: string, init: FetchInit) => {
+      const fetchMock = vi.fn(async (url: string, init: FetchInit) => {
         if (init.method === "POST" && url.includes("uploads")) {
           return {
             ok: true,
@@ -404,7 +413,7 @@ describe("lib/storage/r2-client", () => {
 
     it("stops a stalled source read even when underlying cancellation never settles", async () => {
       const controller = new AbortController();
-      const canceled = jest.fn(() => new Promise<void>(() => undefined));
+      const canceled = vi.fn(() => new Promise<void>(() => undefined));
       const stream = new ReadableStream<Uint8Array>({ cancel: canceled });
       const fetchMock = r2FetchMock();
       global.fetch = fetchMock as unknown as typeof fetch;
@@ -507,7 +516,7 @@ describe("lib/storage/r2-client", () => {
       headers: Record<string, string> = {},
     ) => {
       const body = trackedBody(bytes);
-      global.fetch = jest.fn(
+      global.fetch = vi.fn(
         async () => new Response(body.stream, { status, headers }),
       ) as unknown as typeof fetch;
       return body.seen;
@@ -527,7 +536,7 @@ describe("lib/storage/r2-client", () => {
         Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]),
       );
       expect(seen.pulls).toBe(1);
-      const [, init] = jest.mocked(global.fetch).mock.calls[0]!;
+      const [, init] = vi.mocked(global.fetch, { deep: true }).mock.calls[0]!;
       expect((init?.headers as Record<string, string>).range).toBe(
         "bytes=100-107",
       );
@@ -557,7 +566,7 @@ describe("lib/storage/r2-client", () => {
 
   describe("deleteR2Object", () => {
     const respond = (status: number, body = "") =>
-      jest.fn().mockResolvedValue({
+      vi.fn().mockResolvedValue({
         ok: status < 300,
         status,
         statusText: status < 300 ? "No Content" : "Not Found",

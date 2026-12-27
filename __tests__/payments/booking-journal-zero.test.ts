@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Only a booking that moved no money skips its journal; a paid booking that
  * computed no lines still reaches `postLedgerTxn`, which refuses it.
  */
+import { describe, expect, it } from "vitest";
 import { bookingNeedsJournal } from "@/lib/payments/payouts/earnings-service";
 
 describe("bookingNeedsJournal", () => {

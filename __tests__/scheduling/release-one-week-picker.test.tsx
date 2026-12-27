@@ -3,6 +3,7 @@
  * second plan week is stopped with the server's sentence, and "Every session"
  * is off while the sessions span weeks.
  */
+import { expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
@@ -40,8 +41,8 @@ const sessions = [
 ];
 
 function renderPicker(mode: "multiple" | "entire", selected: string[]) {
-  const onSelectionChange = jest.fn();
-  const onModeChange = jest.fn();
+  const onSelectionChange = vi.fn();
+  const onModeChange = vi.fn();
   render(
     <SessionReleasePicker
       zone="UTC"
@@ -90,9 +91,9 @@ it("counts a lead-window session too, since 'Every session' releases it", () => 
       ]}
       minLeadHours={24}
       mode="multiple"
-      onModeChange={jest.fn()}
+      onModeChange={vi.fn()}
       selectedSlotIds={[]}
-      onSelectionChange={jest.fn()}
+      onSelectionChange={vi.fn()}
       planWeek={{ ...plan, schedulingPeriodStartsAt: begun }}
     />,
   );

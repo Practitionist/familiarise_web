@@ -12,7 +12,11 @@ export function DestructiveNotice({
   children,
 }: Readonly<{ children: ReactNode }>) {
   return (
-    <Alert variant="destructive" role="note">
+    <Alert
+      variant="destructive"
+      role="note"
+      className="border-rose-200 bg-rose-50 text-rose-950 [&>svg]:text-rose-700"
+    >
       <TriangleAlert className="h-4 w-4" aria-hidden />
       <AlertDescription>{children}</AlertDescription>
     </Alert>

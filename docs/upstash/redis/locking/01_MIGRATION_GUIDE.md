@@ -94,12 +94,12 @@ Find all `redlock.acquire()` calls in your codebase:
 ```bash
 # Search for Redlock usage
 grep -r "redlock.acquire" app/ utils/ lib/
-grep -r "lockConsultationApproval\|lockSubscriptionApproval\|lockAppointment" app/
+grep -r "lockConsultationApproval\|lockMentorshipApproval\|lockAppointment" app/
 ```
 
 **Document**:
 
-- Which resources are being locked (consultations, subscriptions, appointments)
+- Which resources are being locked (consultations, mentorships, appointments)
 - Current TTL values
 - Retry configurations
 
@@ -146,7 +146,7 @@ import { Redis } from "ioredis";
 ```typescript
 import {
   lockConsultationApproval,
-  lockSubscriptionApproval,
+  lockMentorshipApproval,
   unlockApproval,
   ApprovalLock,
 } from "@/utils/appointmentlock";

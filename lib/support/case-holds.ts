@@ -33,18 +33,18 @@ const HOLD_EVENT_KINDS: SupportCaseEventKind[] = [
 const SUPPORT_CASE = EarningsHoldReason.SUPPORT_CASE;
 
 export interface HeldEarnings {
-  consultantEarningIds: string[];
+  expertEarningIds: string[];
   orgEarningIds: string[];
 }
 
 async function holdableEarningIds(tx: Tx, paymentId: string) {
   const where = { paymentId, status: { in: CASE_HOLDABLE } };
-  const [consultant, org] = [
+  const [expert, org] = [
     await tx.expertEarnings.findMany({ where, select: { id: true } }),
     await tx.organizationEarnings.findMany({ where, select: { id: true } }),
   ];
   return {
-    consultant: consultant.map((row) => row.id),
+    expert: expert.map((row) => row.id),
     org: org.map((row) => row.id),
   };
 }
@@ -58,7 +58,7 @@ async function placeCaseHold(
   const ids = await holdableEarningIds(tx, paymentId);
   const hold = { reason: SUPPORT_CASE, sourceRef: caseId, note };
   try {
-    await placeEarningsHolds(tx, "consultant", ids.consultant, hold);
+    await placeEarningsHolds(tx, "expert", ids.expert, hold);
     await placeEarningsHolds(tx, "org", ids.org, hold);
   } catch (error) {
     if (error instanceof EarningsHoldRaceError)
@@ -68,7 +68,7 @@ async function placeCaseHold(
       );
     throw error;
   }
-  return { consultantEarningIds: ids.consultant, orgEarningIds: ids.org };
+  return { expertEarningIds: ids.expert, orgEarningIds: ids.org };
 }
 
 /**
@@ -121,7 +121,7 @@ export async function holdPaymentForCase(
   );
   return {
     ...held,
-    cancelledPayoutIds: [...cancelled.consultant, ...cancelled.org],
+    cancelledPayoutIds: [...cancelled.expert, ...cancelled.org],
   };
 }
 
@@ -147,7 +147,7 @@ export async function releaseCaseHoldRows(
     },
     select: { expertEarningsId: true, organizationEarningsId: true },
   });
-  const consultant = active.flatMap((h) =>
+  const expert = active.flatMap((h) =>
     h.expertEarningsId ? [h.expertEarningsId] : [],
   );
   const org = active.flatMap((h) =>
@@ -156,10 +156,10 @@ export async function releaseCaseHoldRows(
   const match = { reasons: [SUPPORT_CASE], sourceRef: input.caseId };
   const opts = { releasedById: input.releasedById };
   const [c, o] = [
-    await releaseEarningsHolds(tx, "consultant", consultant, match, opts),
+    await releaseEarningsHolds(tx, "expert", expert, match, opts),
     await releaseEarningsHolds(tx, "org", org, match, opts),
   ];
-  return { consultantEarningIds: c.released, orgEarningIds: o.released };
+  return { expertEarningIds: c.released, orgEarningIds: o.released };
 }
 
 export interface CaseHoldEvent {

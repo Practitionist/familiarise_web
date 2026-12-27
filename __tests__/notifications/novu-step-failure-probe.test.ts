@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
@@ -57,8 +58,8 @@ function activity(
   };
 }
 
-function feed(pages: unknown[][], status = 200): jest.Mock {
-  return jest.fn(async (query: URLSearchParams) => {
+function feed(pages: unknown[][], status = 200): Mock {
+  return vi.fn(async (query: URLSearchParams) => {
     const page = Number(query.get("page"));
     return Response.json(
       {
@@ -73,8 +74,10 @@ function feed(pages: unknown[][], status = 200): jest.Mock {
 }
 
 function store(inserted = 1) {
-  const findMany = jest.fn(async () => [PARENT]);
-  const createMany = jest.fn(async () => ({ count: inserted }));
+  const findMany = vi.fn(async () => [PARENT]);
+  const createMany = vi.fn(async function () {
+    return { count: inserted };
+  });
   const db = { notificationOutbox: { findMany, createMany } };
   return { db: db as unknown as PrismaLike, findMany, createMany };
 }

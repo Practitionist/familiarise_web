@@ -2,35 +2,37 @@
 
 **Needs:** `qa-WE-05` with B2 and B3 seated (WE-19), session more than 48 h away (shift with owner approval if needed, keeping UTC half hours). An unsold webinar (`qa-WE-06`). **[local]** for the refund cases.
 **Personas:** H2 (IST) host; B2 (Europe/London), B3 (America/Los_Angeles) buyers; B1 (IST) for a seat bought after a move; ST; H1 for an attendee clash.
-**Docs under test:** decisions 1, 2 and 5 of the scheduling ADR; `lib/booking/allocation/guards.ts` (`assertGroupEventUnsoldInTx`); `lib/booking/event-retime.ts` (`retimeWebinar`); `lib/booking/retime-leave.ts`; `lib/booking/seat-leave.ts`; `app/api/appointments/[appointmentId]/retime/route.ts`; the timings page `app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/page.tsx`.
+**Docs under test:** decisions 1, 2 and 5 of the scheduling ADR; `lib/booking/allocation/guards.ts` (`assertGroupEventUnsoldInTx`); `lib/booking/event-retime.ts` (`retimeWebinar`); `lib/booking/retime-leave.ts`; `lib/booking/seat-leave.ts`; `app/api/appointments/[appointmentId]/retime/route.ts`; the timings page `app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/page.tsx`.
 
-**Rule:** once a webinar has a live buyer seat (a `CONSULTEE` participant that is HELD, CONFIRMED or ATTENDED), nothing may re-plan it through Manage timings or the allocator (409 `USE_RETIME`). The host moves it with **Move to a new date** (re-time): at least 24 h ahead on the UTC half hour, same occurrence row, `movedAt` set, buyers told, and every seat bought before the move may leave with a full refund until `Webinar.retimeBy` = min(now + 7 days, new start).
+**Rule:** once a webinar has a live buyer seat (a `LEARNER` participant that is HELD, CONFIRMED or ATTENDED), nothing may re-plan it through Manage timings or the allocator (409 `USE_RETIME`). The host moves it with **Move** (re-time): at least 24 h ahead on the UTC half hour, same occurrence row, `movedAt` set, buyers told, and every seat bought before the move may leave with a full refund until `Webinar.retimeBy` = min(now + 7 days, new start).
 
-## WE-29 — The menu hides Timings once a seat is sold
+## WE-29 — One door by sale: Set times before, Move after
 
 **Steps:**
 
 1. As H2, open Appointments. Open the row menu of `qa-WE-05` (sold) and of `qa-WE-06` (unsold; only H2's own host participant).
+2. Shift a sold webinar to start in 10 hours (owner-approved) and open its row menu and its booking page.
 
 **Expect:**
 
-- Sold: no **Timings**; **Move to a new date** present; Cancel booking present.
-- Unsold: **Timings** present (the host's own participant row is not a sale).
+- Sold: no **Set times**; **Move** present; Cancel booking present.
+- Unsold: **Set times** and no **Move** (the host's own participant row is not a sale).
+- Step 2: **Move** is still there, greyed, with "Starts in less than 24 hours. Cancel it instead."
 
-**Probe further:** does the unsold row also offer Move to a new date? If both doors exist for an unsold webinar, which should a host use? Note it.
+**Probe further:** any other name for either job (Timings, Move to a new date, Re-time) is **COPY** (P2).
 
 ## WE-30 — Manage timings on a sold webinar shows a stop panel
 
 **Steps:**
 
-1. As H2, open `/dashboard/consultant/[H2 cid]/appointments/[qa-WE-05 aid]/timings` directly.
+1. As H2, open `/dashboard/expert/[H2 cid]/appointments/[qa-WE-05 aid]/timings` directly.
 2. Click the button.
 
 **Expect:**
 
-- Panel title "This event already has booked seats"; body "Its times can't be re-planned here, because that would move people who already paid without notice. Use "Move to a new date" (a webinar) or "Move upcoming sessions" (a class) on the event page instead: attendees are told, and anyone who can't make the new time may leave with a full refund."; button **Open the event** → the appointment detail.
+- Panel title "This event already has booked seats"; body "This webinar already has booked seats, so its times can't be set again here. Use "Move" on the event page: attendees are told and may leave with a full refund. Inside 24 hours of the start it can't be moved at all: cancel it instead, and everyone is refunded in full."; button **Open the event** → the appointment detail.
 
-**Probe further:** the panel, the menu and the refusal sentences now all say "Move to a new date" (the dialog says "Move this webinar to a new date"). Any surface that still tells the host to use "Re-time", a name no button has, is **COPY / INCONSISTENCY** (P2); the toast title is the known one.
+**Probe further:** the panel, the menu and the refusal sentences now all say "Move" (the dialog's title is "Move this webinar"). Any surface that still tells the host to use "Re-time", a name no button has, is **COPY / INCONSISTENCY** (P2); the toast title is the known one.
 
 ## WE-31 — The allocator refuses a sold webinar with USE_RETIME
 
@@ -42,7 +44,7 @@
 
 **Expect:**
 
-- 409, `errorCode: "USE_RETIME"`, `error` "This webinar already has 2 booked seats, so its times can't be re-planned. Use \"Move to a new date\" to move it: attendees are told and may leave with a full refund." In the UI the toast title is "This event already has booked seats — use Re-time".
+- 409, `errorCode: "USE_RETIME"`, `error` "This webinar already has 2 booked seats, so its times can't be set again here. Use "Move" on the event page: attendees are told and may leave with a full refund. Inside 24 hours of the start it can't be moved at all: cancel it instead, and everyone is refunded in full." In the UI the toast title is "This event already has booked seats, so move it instead".
 - DB unchanged (same occurrence id and times).
 
 **Probe further:** with only a `HELD` seat (a pending card payment), is the refusal the same? It should be (HELD counts as live). Use a fresh buyer, stop before paying.
@@ -51,21 +53,23 @@
 
 **Steps:**
 
-1. As H2, open `qa-WE-05`'s editor. Change **Scheduled for** to another Free start. Save.
-2. Change only the title. Save.
+1. As H2, open `qa-WE-05`'s editor and look at **Scheduled for**.
+2. PATCH `crud-with-plan` with another `scheduledFor` via `evaluate_script`.
+3. Change only the title in the editor. Save.
 
 **Expect:**
 
-- Step 1: 409 "Cannot reschedule a webinar with confirmed bookings. Use the reschedule workflow instead." No change.
-- Step 2: 200.
+- Step 1: the time is shown, with no picker, and **Open the booking** leads to the page that has **Move**.
+- Step 2: 400 "People have booked this webinar, so its time can't change here. Use Move on the booking page: everyone is told and may leave with a full refund." No change.
+- Step 3: 200.
 
-**Probe further:** the message points to "the reschedule workflow", but a webinar never reschedules (the reschedule route answers `USE_RETIME`, WE-33). Report **COPY** (P2): it should name Move to a new date. Does the editor at least disable the picker for a sold webinar?
+**Probe further:** a webinar whose only buyer left has no live seat, so its editor shows the picker again and saves a new time.
 
 ## WE-33 — The reschedule door refuses a webinar
 
 **Steps:** as H2 and as B2, `POST /api/appointments/[qa-WE-05 aid]/reschedule` with any body.
 
-**Expect:** 400 `USE_RETIME`, "Pick the webinar's new date with \"Move to a new date\" instead." (for B2, a 403/404 first is also acceptable; record it). B2's UI offers no Reschedule for a webinar seat.
+**Expect:** 400 `USE_RETIME`, "A webinar is moved, not rescheduled. Use Move on its booking page." (for B2, a 403/404 first is also acceptable; record it). B2's UI offers no Reschedule for a webinar seat.
 
 **Probe further:** the copy speaks to a host; B2 receiving it would be confused.
 
@@ -75,7 +79,7 @@
 
 **Steps:**
 
-1. As H2, row menu → **Move to a new date**. Read the dialog.
+1. As H2, row menu → **Move**. Read the dialog.
 2. In the picker (purpose re-time), look at today and tomorrow in the month, then a day 3 days out.
 3. Pick a free start 3 days out (e.g. Friday 19:00 IST = 13:30Z). Click **Move webinar**.
 4. Read the response. Run R-03.
@@ -184,16 +188,16 @@
 
 **Probe further:** does B1's checkout mention that the webinar was moved?
 
-## WE-41 — Unsold webinar: re-time vs Timings
+## WE-41 — Unsold webinar: Set times only
 
 **Steps:**
 
-1. As H2, on `qa-WE-06` (unsold), use **Timings** to move it 2 days later. Record `movedAt` and `retimeBy`.
-2. Use **Move to a new date** (if offered) to move it again.
+1. As H2, on `qa-WE-06` (unsold), use **Set times** to move it 2 days later. Record `movedAt` and `retimeBy`.
+2. Look for **Move** in the row menu and on the booking page. Then `POST /api/appointments/[aid]/retime` by hand.
 
 **Expect:**
 
 - Step 1: the occurrence moves (allocator path); `movedAt` and `retimeBy` stay null (nobody to tell).
-- Step 2: moves; `movedAt` and `retimeBy` set although nobody holds a seat (record).
+- Step 2: no **Move** on either screen. Record what the hand-made request does (`movedAt` and `retimeBy`).
 
 **Probe further:** if a buyer then purchases, does a stale `retimeBy` from an unsold move give them a free leave they shouldn't have? (`inRetimeFreeLeave` needs the seat to predate the move, so expect no.)

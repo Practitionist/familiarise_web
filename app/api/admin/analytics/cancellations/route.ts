@@ -55,8 +55,8 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    // Get cancelled subscriptions with reasons
-    const cancelledSubscriptions = await prisma.mentorship.findMany({
+    // Get cancelled mentorships with reasons
+    const cancelledMentorships = await prisma.mentorship.findMany({
       where: {
         status: "CANCELLED",
         cancelledAt: {
@@ -86,7 +86,7 @@ export async function GET(req: NextRequest) {
         pricePaise: c.consultationPlan.pricePaise,
         currency: SETTLEMENT_CURRENCY,
       })),
-      ...cancelledSubscriptions.map((s) => ({
+      ...cancelledMentorships.map((s) => ({
         ...s,
         type: "MENTORSHIP" as const,
         pricePaise: s.mentorshipPlan.pricePaise,
@@ -98,7 +98,7 @@ export async function GET(req: NextRequest) {
     const totalCancellations = allCancellations.length;
 
     // Get total bookings in period for cancellation rate
-    const [totalConsultations, totalSubscriptions] = await Promise.all([
+    const [totalConsultations, totalMentorships] = await Promise.all([
       prisma.consultation.count({
         where: {
           createdAt: {
@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
       }),
     ]);
 
-    const totalBookings = totalConsultations + totalSubscriptions;
+    const totalBookings = totalConsultations + totalMentorships;
     const cancellationRate =
       totalBookings > 0
         ? ((totalCancellations / totalBookings) * 100).toFixed(1)

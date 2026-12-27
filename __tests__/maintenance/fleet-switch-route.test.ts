@@ -1,32 +1,43 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The fleet-switch control: an ADMIN reads and sets ops:active_cron_platform
 // with a reason, only on production, and every attempted set leaves one audit row.
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" } = { role: "ADMIN" };
-const mockGate = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockViewer: { role: "ADMIN" | "STAFF" } = vi.hoisted(() => ({
+  role: "ADMIN",
+}));
+const mockGate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async (surface: string) => {
     mockGate(surface);
     return mockViewer.role === "ADMIN"
       ? { session: { user: { id: "admin-1", role: "ADMIN" } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         };
   },
 }));
 
-const mockAuditCreate = jest.fn(async (_args: unknown) => ({ id: "ops-1" }));
-const mockAuditSettle = jest.fn(async (_args: unknown) => ({ count: 1 }));
-jest.mock("../../lib/prisma", () => ({
+const mockAuditCreate = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return { id: "ops-1" };
+  }),
+);
+const mockAuditSettle = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return { count: 1 };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: {
@@ -36,8 +47,8 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockProduction = jest.fn(() => true);
-jest.mock("../../lib/production-state", () => ({
+const mockProduction = vi.hoisted(() => vi.fn(() => true));
+vi.mock("../../lib/production-state", () => ({
   mayWriteProductionState: () => mockProduction(),
 }));
 
@@ -55,7 +66,7 @@ const post = (body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   mockAuditCreate.mockClear();
   mockAuditSettle.mockClear();
   mockGate.mockClear();
@@ -87,7 +98,7 @@ describe("GET", () => {
   });
 
   it("answers 503 when the key cannot be read", async () => {
-    jest.spyOn(redis, "get").mockRejectedValueOnce(new Error("upstash down"));
+    vi.spyOn(redis, "get").mockRejectedValueOnce(new Error("upstash down"));
 
     const res = await GET();
 
@@ -137,7 +148,7 @@ describe("POST", () => {
   it("settles each row with the value its own write replaced when two changes overlap", async () => {
     await redis.set(KEY, "netlify");
     // Both changes read before either writes.
-    jest.spyOn(redis, "get").mockResolvedValue("netlify");
+    vi.spyOn(redis, "get").mockResolvedValue("netlify");
 
     await post({ platform: "paused-prelaunch", reason: "Pause fleet" });
     await post({ platform: "netlify", reason: "Resume fleet" });
@@ -202,7 +213,7 @@ describe("POST", () => {
   });
 
   it("settles the row as FAILED and answers 503 when the write fails", async () => {
-    jest.spyOn(redis, "set").mockRejectedValueOnce(new Error("upstash down"));
+    vi.spyOn(redis, "set").mockRejectedValueOnce(new Error("upstash down"));
 
     const res = await post({ platform: "netlify", reason: "Resume fleet" });
 

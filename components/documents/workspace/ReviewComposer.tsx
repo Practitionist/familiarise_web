@@ -95,7 +95,7 @@ export function ReviewComposer({
       }
       if (!res.ok) {
         throw new FileActionError(
-          await friendlyErrorFromResponse(res, { role: "consultant" }),
+          await friendlyErrorFromResponse(res, { role: "expert" }),
         );
       }
     },

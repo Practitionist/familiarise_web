@@ -1,15 +1,26 @@
-/** @jest-environment node */
-const mockQueryUsers = jest.fn();
-const mockDeleteUsers = jest.fn(async (..._args: unknown[]) => ({}));
-const mockPartialUpdateUsers = jest.fn(async (..._args: unknown[]) => ({}));
-const mockFindMany = jest.fn(
-  async (
-    ..._args: unknown[]
-  ): Promise<
-    { id: string; erasedAt: Date | null; erasureRequests: { id: string }[] }[]
-  > => [],
+/** @vitest-environment node */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+const mockQueryUsers = vi.hoisted(() => vi.fn());
+const mockDeleteUsers = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
 );
-jest.mock("stream-chat", () => ({
+const mockPartialUpdateUsers = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+const mockFindMany = vi.hoisted(() =>
+  vi.fn(
+    async (
+      ..._args: unknown[]
+    ): Promise<
+      { id: string; erasedAt: Date | null; erasureRequests: { id: string }[] }[]
+    > => [],
+  ),
+);
+vi.mock("stream-chat", () => ({
   StreamChat: {
     getInstance: () => ({
       queryUsers: (...args: unknown[]) => mockQueryUsers(...args),
@@ -19,13 +30,17 @@ jest.mock("stream-chat", () => ({
     }),
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  readJobCheckpoint: vi.fn().mockResolvedValue(null),
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
@@ -34,23 +49,28 @@ jest.mock("../../lib/prisma", () => ({
 
 import { readJobCheckpoint } from "../../lib/cron/with-cron-lock";
 import { SUPPORT_STREAM_USER_ID } from "../../lib/stream/support-user";
+import { SYSTEM_VIDEO_USER_ID } from "../../lib/stream/system-users";
 import { performStreamUserSync } from "../../scripts/stream/stream-sync";
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.mocked(readJobCheckpoint).mockResolvedValue(null);
+  vi.clearAllMocks();
+  vi.mocked(readJobCheckpoint, { deep: true }).mockResolvedValue(null);
 });
 
 beforeAll(() => {
   process.env.STREAM_API_KEY = "key";
   process.env.STREAM_API_SECRET = "secret";
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
-it("never deletes the Familiarise Support Stream user, which has no DB row", async () => {
+it("never deletes the support user or the calls' owner, which have no DB row", async () => {
   mockQueryUsers
     .mockResolvedValueOnce({
-      users: [{ id: SUPPORT_STREAM_USER_ID }, { id: "gone-user" }],
+      users: [
+        { id: SUPPORT_STREAM_USER_ID },
+        { id: SYSTEM_VIDEO_USER_ID },
+        { id: "gone-user" },
+      ],
     })
     .mockResolvedValueOnce({ users: [] });
 
@@ -68,11 +88,13 @@ it("bounds a principal scan to five pages and resumes the remaining tail", async
   const users = Array.from({ length: 601 }, (_, i) => ({
     id: `system-u${String(i).padStart(3, "0")}`,
   }));
-  mockQueryUsers.mockImplementation(async (filter, _sort, opts) => ({
-    users: users
-      .filter((user) => !filter.id || user.id > filter.id.$gt)
-      .slice(0, opts.limit),
-  }));
+  mockQueryUsers.mockImplementation(async function (filter, _sort, opts) {
+    return {
+      users: users
+        .filter((user) => !filter.id || user.id > filter.id.$gt)
+        .slice(0, opts.limit),
+    };
+  });
   const first = await performStreamUserSync();
   expect(first).toMatchObject({
     totalStreamUsersProcessed: 500,
@@ -80,7 +102,9 @@ it("bounds a principal scan to five pages and resumes the remaining tail", async
     hasMore: true,
   });
   expect(mockQueryUsers).toHaveBeenCalledTimes(5);
-  jest.mocked(readJobCheckpoint).mockResolvedValue(first.checkpoint);
+  vi.mocked(readJobCheckpoint, { deep: true }).mockResolvedValue(
+    first.checkpoint,
+  );
   const second = await performStreamUserSync();
   expect(second).toMatchObject({
     totalStreamUsersProcessed: 101,
@@ -90,7 +114,7 @@ it("bounds a principal scan to five pages and resumes the remaining tail", async
   expect(mockDeleteUsers).not.toHaveBeenCalled();
 });
 it("dry-run comparison preserves its starting checkpoint and issues no deletion request", async () => {
-  jest.mocked(readJobCheckpoint).mockResolvedValue("previous");
+  vi.mocked(readJobCheckpoint, { deep: true }).mockResolvedValue("previous");
   mockQueryUsers
     .mockResolvedValueOnce({ users: [{ id: "stale-user" }] })
     .mockResolvedValueOnce({ users: [] });
@@ -180,10 +204,10 @@ describe("contact-field scrub", () => {
   });
 
   it("holds the checkpoint before a page whose scrub failed and sends none of its deletions", async () => {
-    jest.mocked(readJobCheckpoint).mockResolvedValue("before");
+    vi.mocked(readJobCheckpoint, { deep: true }).mockResolvedValue("before");
     mockFindMany.mockResolvedValueOnce([]);
     mockPartialUpdateUsers.mockRejectedValueOnce(new Error("rate limited"));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     mockQueryUsers.mockResolvedValueOnce({
       users: [{ id: "orphan-leaky", email: "orphan@example.com" }],
     });
@@ -224,7 +248,7 @@ describe("contact-field scrub", () => {
   it("reports a failed scrub once in the summary instead of throwing", async () => {
     prismaUsers(["leaky"]);
     mockPartialUpdateUsers.mockRejectedValueOnce(new Error("rate limited"));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     mockQueryUsers
       .mockResolvedValueOnce({
         users: [{ id: "leaky", email: "leaky@example.com" }],

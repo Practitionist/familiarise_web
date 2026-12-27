@@ -4,6 +4,7 @@
  * its make-up, sessions 3 to 8 ahead. Ada paid ₹7,000 after session 2's original time and owns sessions 2 to 8;
  * Ben paid ₹6,000 for sessions 3 to 8; Cy's paid seat stores no list. Every door reads the stored list.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -26,8 +27,10 @@ import {
   UNIT,
 } from "./harness-sold-seats";
 
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 
 import { assertSessionRefundable } from "../../../lib/backoffice/refund-doors";
@@ -136,6 +139,15 @@ describe("an incident over session 2's make-up after the class was cancelled", (
     await prisma.class.update({
       where: { id: cls.classId },
       data: { status: "CANCELLED" },
+    });
+    await prisma.bookingStatusHistory.create({
+      data: {
+        entity: "CLASS",
+        entityId: cls.classId,
+        appointmentId: cls.appointmentId,
+        fromStatus: "SCHEDULED",
+        toStatus: "CANCELLED",
+      },
     });
 
     const { incidentId } = await incidentOver(makeUp.startsAt, cls.host.userId);

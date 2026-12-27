@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,6 +22,7 @@
  * stopped by the meter.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import {
@@ -97,21 +98,21 @@ describe("measuring loudness", () => {
 
 /** An AnalyserNode that always reports the amplitude the test asks for. */
 function fakeAudioGraph(amplitude: () => number) {
-  const connect = jest.fn();
+  const connect = vi.fn();
   const source = { connect };
   const analyser = {
     fftSize: 0,
     frequencyBinCount: 0,
-    getByteTimeDomainData: jest.fn((target: Uint8Array) => {
+    getByteTimeDomainData: vi.fn((target: Uint8Array) => {
       target.set(frameAtAmplitude(amplitude(), target.length));
     }),
-    getByteFrequencyData: jest.fn(),
+    getByteFrequencyData: vi.fn(),
   };
   const audioContext = {
-    createAnalyser: jest.fn(() => analyser),
-    createMediaStreamSource: jest.fn(() => source),
-    resume: jest.fn(() => Promise.resolve()),
-    close: jest.fn(() => Promise.resolve()),
+    createAnalyser: vi.fn(() => analyser),
+    createMediaStreamSource: vi.fn(() => source),
+    resume: vi.fn(() => Promise.resolve()),
+    close: vi.fn(() => Promise.resolve()),
   };
   return { audioContext, analyser, source, connect };
 }
@@ -121,11 +122,11 @@ function manualFrames() {
   let pending: FrameRequestCallback | null = null;
   let handle = 0;
   return {
-    requestFrame: jest.fn((cb: FrameRequestCallback) => {
+    requestFrame: vi.fn((cb: FrameRequestCallback) => {
       pending = cb;
       return ++handle;
     }),
-    cancelFrame: jest.fn(() => {
+    cancelFrame: vi.fn(() => {
       pending = null;
     }),
     /** Runs `count` more frames. */
@@ -143,7 +144,7 @@ function manualFrames() {
 }
 
 describe("the meter observes the call's stream and nothing else", () => {
-  const stopTrack = jest.fn();
+  const stopTrack = vi.fn();
   const stream = {
     getTracks: () => [{ stop: stopTrack, kind: "audio" }],
     getAudioTracks: () => [{ stop: stopTrack, kind: "audio" }],
@@ -266,7 +267,7 @@ describe("the meter observes the call's stream and nothing else", () => {
     // No AudioContext (older Safari, or an autoplay policy that refuses one)
     // must not take the join screen down with it. The console.error is the
     // point of the path, so it is silenced rather than left to look like noise.
-    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const stop = createMicLevelMeter(stream, () => {}, {
       audioContextFactory: () => {
         throw new Error("AudioContext unavailable");

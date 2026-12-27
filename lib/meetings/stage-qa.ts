@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { STREAM_PUBLISH_PERMISSIONS } from "@/lib/stream/video-contracts";
+
 export const MAX_STAGE_QUESTION_LENGTH = 280;
 export const MAX_STAGE_CHAT_LENGTH = 1000;
 export const MAX_STAGE_ANSWER_LENGTH = 500;
@@ -22,10 +24,70 @@ export const STAGE_QA_EVENT_TYPES = {
   BANNER_UNPINNED: "familiarise.qa.unpin",
   CHAT_MESSAGE_SENT: "familiarise.chat.message",
   CHAT_MESSAGE_UPDATED: "familiarise.chat.message_updated",
+  STAGE_CHANGED: "familiarise.stage.changed",
+  ROOM_LOCK_CHANGED: "familiarise.room.lock_changed",
 } as const;
 
 export type StageQaEventType =
   (typeof STAGE_QA_EVENT_TYPES)[keyof typeof STAGE_QA_EVENT_TYPES];
+
+/** What a host sends to bring someone on stage or take them off; a revoke with no list takes every publish right. */
+export const stageRequestSchema = z.object({
+  targetUserId: z.string().trim().min(1, "targetUserId is required"),
+  action: z.enum(["grant", "revoke"]),
+  permissions: z.array(z.enum(STREAM_PUBLISH_PERMISSIONS)).min(1).optional(),
+});
+
+export const stageHoldersSchema = z.object({ userIds: z.array(z.string()) });
+
+/**
+ * The room event that says a person's place on the stage changed: a host answered
+ * their request or took them off (`grant`, `revoke`), or they took the request back (`lower`).
+ */
+export const stageChangedEventSchema = z.object({
+  type: z.literal(STAGE_QA_EVENT_TYPES.STAGE_CHANGED),
+  targetUserId: z.string().min(1),
+  action: z.enum(["grant", "revoke", "lower"]).optional(),
+  /** The rights a host gave or took; absent when the person asked for themselves. */
+  permissions: z.array(z.string()).optional(),
+});
+
+/** What a host sends to lock or unlock a class room. */
+export const roomLockRequestSchema = z.object({ locked: z.boolean() });
+
+/** Whether a class room is locked, as anyone in it may read. */
+export const roomLockSchema = z.object({ locked: z.boolean() });
+
+/** What a host's lock or unlock answers. */
+export const roomLockAnswerSchema = roomLockSchema.extend({
+  /** False when the room already was as asked. */
+  changed: z.boolean(),
+  /** Learners Stream has not confirmed as silent; locking again tries them again. */
+  stillHeard: z.array(z.string()),
+});
+
+/** The room event that says a host locked or unlocked the class room. */
+export const roomLockChangedEventSchema = roomLockSchema.extend({
+  type: z.literal(STAGE_QA_EVENT_TYPES.ROOM_LOCK_CHANGED),
+});
+
+/** What a class learner's request to be heard and seen answers: they may at once, or they raise a hand. */
+export const speakAnswerSchema = z.discriminatedUnion("outcome", [
+  z.object({
+    outcome: z.literal("granted"),
+    permissions: z.array(z.enum(STREAM_PUBLISH_PERMISSIONS)),
+  }),
+  z.object({ outcome: z.literal("raise_hand") }),
+]);
+
+/** Why a request to be heard is refused, as `reason` in the error body. */
+export const SPEAK_REFUSALS = {
+  NOT_A_CLASS: "not_a_class",
+  HEARD_BY_ROLE: "heard_by_role",
+  NOT_LIVE: "not_live",
+  RECORDING_CONSENT_NEEDED: "recording_consent_needed",
+  ACCESS_ENDED: "access_ended",
+} as const;
 
 /** Retain room Q&A and live chat state in Redis for 24 hours across reloads and late joins. */
 export const STAGE_QUESTION_TTL_SECONDS = 60 * 60 * 24;

@@ -3,9 +3,9 @@ import { z } from "zod";
 
 /**
  * Query contract for the two request lists (`/api/bookings/consultations`,
- * `/api/bookings/subscriptions`). #1704 — bare `parseInt` let `?page=abc`
- * reach Prisma as NaN (a 500) and the status/sort params were cast, not
- * checked. The clamp matches `listAppointmentsScoped` (1..100, default 10).
+ * `/api/bookings/mentorships`). Every parameter is parsed, not
+ * cast: a bad `page` must not reach Prisma as NaN. The clamp matches
+ * `listAppointmentsScoped` (1..100, default 10).
  */
 export const REQUEST_LIST_DEFAULT_LIMIT = 10;
 
@@ -63,7 +63,7 @@ export function requestListOrderBy(
 
 /**
  * Statuses only the `[id]` PATCH may write. The list PATCH has no approval
- * lock, no payment-link step and no self-approval check, so a consultee could
+ * lock, no payment-link step and no self-approval check, so a learner could
  * flip their own PENDING row to APPROVED through it (#1704).
  */
 export const APPROVAL_STATUSES_DETAIL_ONLY: ReadonlySet<AppointmentStatus> =

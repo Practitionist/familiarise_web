@@ -4,13 +4,13 @@
  */
 
 export type OfferingPlanType =
-  "consultation" | "subscription" | "webinar" | "class";
+  "consultation" | "mentorship" | "webinar" | "class";
 
 export interface OfferingStat {
   planType: OfferingPlanType;
   planId: string;
   title: string;
-  /** Confirmed 1:1 or subscription bookings, or live seats on group events. */
+  /** Confirmed 1:1 or mentorship bookings, or live seats on group events. */
   bookings: number;
   /** The owner's share, net of refunds, in paise. */
   earningsPaise: number;
@@ -38,10 +38,10 @@ export const offeringStatKey = (type: OfferingPlanType, planId: string) =>
   `${type}:${planId}`;
 
 /** The owner-only route both the Offerings list and Earnings read. */
-export const OFFERING_STATS_URL = "/api/consultant/offering-stats";
+export const OFFERING_STATS_URL = "/api/expert/offering-stats";
 
-export const offeringStatsQueryKey = (consultantId: string) =>
-  ["offering-stats", consultantId] as const;
+export const offeringStatsQueryKey = (expertId: string) =>
+  ["offering-stats", expertId] as const;
 
 export async function fetchOfferingStats(): Promise<OfferingStats> {
   const res = await fetch(OFFERING_STATS_URL, { cache: "no-store" });

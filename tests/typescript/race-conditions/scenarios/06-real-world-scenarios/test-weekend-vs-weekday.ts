@@ -18,7 +18,7 @@ import {
   generateMarkdownReport,
   resetBookingRegistry,
 } from "../../utilities/test-helpers.js";
-import { generateConsultantId } from "../../utilities/fixtures.js";
+import { generateExpertId } from "../../utilities/fixtures.js";
 import type {
   TestConfig,
   SummaryReport,
@@ -33,14 +33,14 @@ async function runTest() {
     category: "06-real-world-scenarios",
     concurrentUsers: 6, // 3 per slot type
     slotTime: "multiple",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 2, // 1 weekday + 1 weekend
     expectedConflicts: 4, // 2 per slot
     expectedErrors: 0,
   };
 
-  const consultantId = generateConsultantId();
-  config.consultantId = consultantId;
+  const expertId = generateExpertId();
+  config.expertId = expertId;
 
   // Generate weekday slot (Monday)
   const weekday = new Date();
@@ -60,7 +60,7 @@ async function runTest() {
     "Weekday Slot": new Date(weekdaySlot).toLocaleString() + " (Monday)",
     "Weekend Slot": new Date(weekendSlot).toLocaleString() + " (Saturday)",
     "Users per Slot": 3,
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `2 successes (1 per slot type), 4 conflicts`,
   });
 
@@ -72,7 +72,7 @@ async function runTest() {
   console.log("   📅 Testing weekday slot (Monday)...");
   const weekdayResults = await executeConcurrentBookings(
     weekdaySlot,
-    consultantId,
+    expertId,
     3,
   );
   allResults.push(...weekdayResults);
@@ -81,7 +81,7 @@ async function runTest() {
   console.log("   📅 Testing weekend slot (Saturday)...");
   const weekendResults = await executeConcurrentBookings(
     weekendSlot,
-    consultantId,
+    expertId,
     3,
   );
   allResults.push(...weekendResults);

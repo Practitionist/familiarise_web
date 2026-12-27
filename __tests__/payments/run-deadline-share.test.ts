@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A loop given a share of the run's start budget stops early, leaving the rest. */
+import { expect, it, vi } from "vitest";
 import {
   startDeadline,
   startDeadlineShare,
@@ -11,7 +12,7 @@ import {
 
 it("stops a half-share loop at half the budget while the run goes on", () => {
   const startedAt = 1_000_000;
-  const now = jest.spyOn(Date, "now");
+  const now = vi.spyOn(Date, "now");
   const half = startDeadlineShare(0.5, startedAt);
   const whole = startDeadline(startedAt);
 

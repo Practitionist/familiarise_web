@@ -6,7 +6,7 @@ import { getSession } from "@/lib/auth-server";
 import { withDownloadUrls } from "@/lib/verification/review-route";
 /**
  * GET /api/verification/status
- * Get the current verification status for the authenticated consultant
+ * Get the current verification status for the authenticated expert
  */
 export async function GET() {
   try {
@@ -19,7 +19,7 @@ export async function GET() {
       );
     }
 
-    // Get the consultant profile with verification info
+    // Get the expert profile with verification info
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
@@ -59,7 +59,7 @@ export async function GET() {
 
     if (!expertProfile) {
       return NextResponse.json(
-        { success: false, error: "Consultant profile not found" },
+        { success: false, error: "Expert profile not found" },
         { status: 404 },
       );
     }

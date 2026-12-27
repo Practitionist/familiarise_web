@@ -13,43 +13,46 @@
  * the ended screen and no layout at all, exactly like a guest does.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const push = jest.fn();
-let sessionUser: Record<string, unknown> | null = null;
-let callingState = "left";
+const push = vi.hoisted(() => vi.fn());
+let sessionUser: Record<string, unknown> | null = vi.hoisted(() => null);
+let callingState = vi.hoisted(() => "left");
 let endedAt: Date | undefined;
-let isCallLive = true;
-let canMuteUsers = false;
+let isCallLive = vi.hoisted(() => true);
+let canMuteUsers = vi.hoisted(() => false);
 let callSettings: Record<string, unknown> | undefined;
-const custom: Record<string, unknown> = {
+const custom: Record<string, unknown> = vi.hoisted(() => ({
   hostUserIds: ["owner", "co-host"],
   consultantUserId: "owner",
-  consulteeUserId: "guest",
+  learnerUserId: "guest",
   sessionStartsAt: "2026-09-12T17:54:26.718Z",
   sessionEndsAt: "2026-09-12T18:54:26.718Z",
   appointmentType: "WEBINAR",
-};
-const call = {
+}));
+const call = vi.hoisted(() => ({
   id: "slot-A",
-  setDisconnectionTimeout: jest.fn(),
-  setIncomingVideoEnabled: jest.fn(),
-  setPreferredIncomingVideoResolution: jest.fn(),
-  on: jest.fn(() => () => {}),
+  setDisconnectionTimeout: vi.fn(),
+  setIncomingVideoEnabled: vi.fn(),
+  setPreferredIncomingVideoResolution: vi.fn(),
+  on: vi.fn(() => () => {}),
   state: { recording: false },
-};
+}));
 
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+// jsdom has no `matchMedia`; the room reads it to lay the speaker out.
+vi.mock("../../hooks/use-media-query", () => ({ useIsDesktop: () => true }));
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: sessionUser ? { user: sessionUser } : null }),
 }));
-jest.mock("../../lib/stream/media-teardown", () => ({
+vi.mock("../../lib/stream/media-teardown", () => ({
   leaveCallAndReleaseMedia: () => Promise.resolve(),
 }));
-jest.mock("@stream-io/video-react-sdk", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
+vi.mock("@stream-io/video-react-sdk", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
   const stub = (testId: string) => () =>
     React.createElement("div", { "data-testid": testId });
   return {
@@ -84,20 +87,20 @@ jest.mock("@stream-io/video-react-sdk", () => {
       useCallSettings: () => callSettings,
       useOwnCapabilities: () => [],
       useHasPermissions: () => canMuteUsers,
+      useCameraState: () => ({ devices: [] }),
+      useMicrophoneState: () => ({ devices: [] }),
     }),
     SpeakerLayout: stub("speaker-layout"),
     PaginatedGridLayout: stub("grid-layout"),
-    CallParticipantsList: stub("participants-list"),
-    CallStatsButton: stub("stats"),
     SpeakingWhileMutedNotification: ({
       children,
     }: {
       children: React.ReactNode;
     }) => React.createElement(React.Fragment, null, children),
-    ToggleAudioPublishingButton: stub("mic"),
-    ToggleVideoPublishingButton: stub("camera"),
-    ReactionsButton: stub("reactions"),
-    ScreenShareButton: stub("screen-share"),
+    DefaultReactionsMenu: stub("reactions"),
+    defaultReactions: [],
+    CallStats: stub("stats"),
+    hasAudio: () => false,
   };
 });
 
@@ -117,7 +120,7 @@ beforeEach(() => {
   canMuteUsers = false;
   callSettings = undefined;
   custom.appointmentType = "WEBINAR";
-  global.fetch = jest.fn(() =>
+  global.fetch = vi.fn(() =>
     Promise.resolve({ ok: false, status: 404 }),
   ) as unknown as typeof fetch;
   host = document.createElement("div");
@@ -136,20 +139,29 @@ async function render() {
   });
 }
 
+async function openPeople() {
+  await render();
+  await act(async () => {
+    host
+      .querySelector<HTMLButtonElement>('[data-testid="toggle-people-panel"]')
+      ?.click();
+  });
+}
+
 describe("the room after the call is ended by someone else", () => {
   it("shows a host the ended screen, not an empty stage", async () => {
     // The owner: the host by every definition the room has had. A co-host is
     // one only from #1580 on, and the fix is the same branch for both.
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "left";
     endedAt = new Date("2026-09-12T18:16:30.317Z");
 
     await render();
 
-    expect(host.textContent).toContain("The call has ended");
+    expect(host.textContent).toContain("This session has ended.");
     expect(host.querySelector('[data-testid="speaker-layout"]')).toBeNull();
     expect(host.querySelector('[data-testid="grid-layout"]')).toBeNull();
-    expect(host.textContent).not.toContain("2 participants");
+    expect(host.textContent).not.toContain("watching");
   });
 
   it("still shows a guest the ended-by-host screen", async () => {
@@ -159,20 +171,20 @@ describe("the room after the call is ended by someone else", () => {
 
     await render();
 
-    expect(host.textContent).toContain("The call has been ended by the host");
+    expect(host.textContent).toContain("That’s the end of your session.");
     expect(host.querySelector('[data-testid="speaker-layout"]')).toBeNull();
   });
 
   it("renders the stage for a host while the call is live", async () => {
     // The control: the same host, same custom data, call not ended.
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
 
     await render();
 
     expect(host.querySelector('[data-testid="speaker-layout"]')).not.toBeNull();
-    expect(host.textContent).toContain("2 participants");
+    expect(host.textContent).toContain("Webinar, 1 watching");
     expect(call.setIncomingVideoEnabled).toHaveBeenCalledWith(true);
     expect(call.setPreferredIncomingVideoResolution).toHaveBeenCalledWith({
       width: 1280,
@@ -180,18 +192,36 @@ describe("the room after the call is ended by someone else", () => {
     });
   });
 
-  it("shows the mute-everyone control to a host who holds the capability only", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+  it("lets nothing on a phone float over the stage or push it wider than the screen", async () => {
+    sessionUser = { id: "guest", role: "LEARNER" };
     callingState = "joined";
     endedAt = undefined;
 
     await render();
+
+    const classesOf = (testId: string) => [
+      ...host.querySelector(`[data-testid="${testId}"]`)!.classList,
+    ];
+    expect(classesOf("control-bar")).toEqual(
+      expect.arrayContaining(["relative", "shrink-0"]),
+    );
+    expect(classesOf("control-bar").join(" ")).not.toMatch(/fixed|absolute/);
+    // Without it the row of participant tiles sets the width, wider than the screen.
+    expect(classesOf("stage-area")).toContain("min-w-0");
+  });
+
+  it("shows the mute-everyone control to a host who holds the capability only", async () => {
+    sessionUser = { id: "owner", role: "EXPERT" };
+    callingState = "joined";
+    endedAt = undefined;
+
+    await openPeople();
     expect(host.querySelector('[data-testid="mute-all-button"]')).toBeNull();
 
     act(() => root.unmount());
     root = createRoot(host);
     canMuteUsers = true;
-    await render();
+    await openPeople();
     expect(
       host.querySelector('[data-testid="mute-all-button"]'),
     ).not.toBeNull();
@@ -199,12 +229,12 @@ describe("the room after the call is ended by someone else", () => {
     act(() => root.unmount());
     root = createRoot(host);
     sessionUser = { id: "guest", role: "LEARNER" };
-    await render();
+    await openPeople();
     expect(host.querySelector('[data-testid="mute-all-button"]')).toBeNull();
   });
 
   it("applies the 480p incoming video cap on mount for 1:1 consultations", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
     custom.appointmentType = "CONSULTATION";
@@ -228,7 +258,7 @@ describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
     };
   });
 
-  it("hides CallLayout from waiting attendees before Go Live while keeping StageControls visible", async () => {
+  it("hides CallLayout from waiting attendees before Go Live and says why", async () => {
     sessionUser = { id: "guest", role: "LEARNER" };
     isCallLive = false;
 
@@ -239,16 +269,12 @@ describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
     ).not.toBeNull();
     expect(host.querySelector('[data-testid="speaker-layout"]')).toBeNull();
     expect(host.querySelector('[data-testid="grid-layout"]')).toBeNull();
-    expect(
-      host.querySelector('[data-testid="backstage-banner"]'),
-    ).not.toBeNull();
-    expect(host.textContent).toContain(
-      "Waiting for host to start the live session...",
-    );
+    expect(host.querySelector('[data-testid="go-live-button"]')).toBeNull();
+    expect(host.textContent).toContain("We start when your host is ready.");
   });
 
   it("keeps CallLayout and Go Live controls visible for the host during backstage prep", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     isCallLive = false;
 
     await render();
@@ -270,5 +296,35 @@ describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
       host.querySelector('[data-testid="backstage-waiting-room"]'),
     ).toBeNull();
     expect(host.querySelector('[data-testid="speaker-layout"]')).not.toBeNull();
+  });
+});
+
+describe("a one-to-one call", () => {
+  beforeEach(() => {
+    sessionUser = { id: "guest", role: "LEARNER" };
+    callingState = "joined";
+    endedAt = undefined;
+    custom.appointmentType = "CONSULTATION";
+  });
+
+  const press = async (testId: string) =>
+    act(async () => {
+      host
+        .querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
+        ?.click();
+    });
+
+  it("can report a problem without leaving", async () => {
+    await render();
+    await press("toggle-more-panel");
+
+    expect(host.textContent).toContain("Report a problem");
+  });
+
+  it("names the People button for a screen reader", async () => {
+    await render();
+    const people = host.querySelector('[data-testid="toggle-people-panel"]');
+
+    expect(people?.textContent).toBe("People");
   });
 });

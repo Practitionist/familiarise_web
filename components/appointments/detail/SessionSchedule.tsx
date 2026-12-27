@@ -14,7 +14,7 @@ import {
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   DEFAULT_MEETING_DURATION_MS,
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
@@ -30,6 +30,7 @@ import {
   type StoredSessionNumber,
 } from "@/lib/appointments/stored-session-numbers";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
+import { voidedSessionLabel } from "@/lib/labels/session-labels";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { useZonedFormat, useZoneSwitch } from "@/lib/time/zoned-format";
 import { cn } from "@/utils/tailwind";
@@ -79,6 +80,9 @@ const STATUS_TEXT: Partial<Record<RowStatus, string>> = {
   completed: "Done",
   cutShort: "Cut short",
   noShow: "No-show",
+  outage: voidedSessionLabel("PLATFORM_OUTAGE"),
+  hostAbsent: voidedSessionLabel("HOST_ABSENT"),
+  missed: voidedSessionLabel(null),
   inconclusive: "Verifying",
   waitingDecision: "Waiting on a decision",
   noRecord: "No record",
@@ -89,6 +93,9 @@ const STATUS_DOT: Partial<Record<RowStatus, string>> = {
   completed: "bg-muted-foreground/40",
   cutShort: "bg-amber-500",
   noShow: "bg-amber-500",
+  outage: "bg-amber-500",
+  hostAbsent: "bg-amber-500",
+  missed: "bg-amber-500",
   inconclusive: "bg-sky-500",
   waitingDecision: "bg-amber-500",
   noRecord: "bg-amber-500",
@@ -98,6 +105,9 @@ const STATUS_DOT: Partial<Record<RowStatus, string>> = {
 const STATUS_TITLE: Partial<Record<RowStatus, string>> = {
   cutShort: "This session ended earlier than the scheduled duration.",
   noShow: "One or more participants did not attend this session.",
+  outage: "Lost to a platform problem on our side.",
+  hostAbsent: "The expert did not join this session.",
+  missed: "This session does not count.",
   inconclusive: "Session attendance is being verified.",
   waitingDecision: "Our team is checking what happened in this session.",
   noRecord:
@@ -110,6 +120,9 @@ const PAST: ReadonlySet<RowStatus> = new Set([
   "completed",
   "cutShort",
   "noShow",
+  "outage",
+  "hostAbsent",
+  "missed",
   "inconclusive",
   "waitingDecision",
   "noRecord",
@@ -195,7 +208,7 @@ function toRow(vm: OccurrenceVM, storedNumber?: number): Row {
 
 function ScheduleBody({
   occurrences,
-  joinWindowMs = CONSULTEE_JOIN_WINDOW_MS,
+  joinWindowMs = LEARNER_JOIN_WINDOW_MS,
   isJoining = false,
   onJoinSession,
   renderSessionExtra,
@@ -235,7 +248,9 @@ function ScheduleBody({
         zone,
         {
           sessionsPerWeek,
-          counts: (row) => !isDeadOccurrence(row.vm),
+          // A voided session does not count towards its week's sessions.
+          counts: (row) =>
+            !isDeadOccurrence(row.vm) && row.vm.completionStatus !== "VOIDED",
           planWeeks:
             planStartsAt && planZone
               ? { startsAt: new Date(planStartsAt), zone: planZone }

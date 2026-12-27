@@ -1,6 +1,6 @@
 /**
  * A plan's first approval commits the learner's started bell and required
- * SUBSCRIPTION_STARTED email with it, on real Postgres, through both approval
+ * MENTORSHIP_STARTED email with it, on real Postgres, through both approval
  * doors: the allocator (requested times, placed by hand, placed automatically)
  * and the detail PATCH. A stop after the commit loses neither, a failed email
  * write or template rolls the approval back, and no later approval of the same
@@ -8,17 +8,18 @@
  * race) stages a second one. Collaborators are not on this path: a mentorship
  * plan has none, and the learner is the notice's only recipient.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
-  type SeededConsultee,
+  seedPaidMentorship,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import {
@@ -33,54 +34,72 @@ import { halfHourStarts, publishEveryHour } from "./harness-host";
 import { largestTransactionOf } from "./harness-statements";
 import { sessionUser } from "./harness-session";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).authAsSessionUser(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).rateLimitOff(),
 );
-jest.mock("../../../lib/novu/client", () => ({
+vi.mock("../../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
-  getNovuClient: () => ({ trigger: jest.fn(), triggerBulk: jest.fn() }),
+  getNovuClient: () => ({ trigger: vi.fn(), triggerBulk: vi.fn() }),
 }));
 // Nothing is attempted after a commit, as if the worker stopped there.
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
-jest.mock("../../../lib/email/deliver", () =>
-  jest.requireActual("./harness-edges").stageFaultMock(),
+vi.mock("../../../lib/email/deliver", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).stageFaultMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
 /** While on, the detail door's first step after its commit throws, as a stopped worker would. */
-const mockAfterCommit = { fail: false };
-jest.mock("../../../lib/booking/backup-interest", () => ({
-  ...jest.requireActual("../../../lib/booking/backup-interest"),
+const mockAfterCommit = vi.hoisted(() => ({ fail: false }));
+vi.mock("../../../lib/booking/backup-interest", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/backup-interest")
+  >("../../../lib/booking/backup-interest")),
   flushBackupInterestNotices: async () => {
     if (mockAfterCommit.fail) throw new Error("stopped after the commit");
   },
 }));
-jest.mock("../../../actions/stream/chat/channel.action", () => ({
+vi.mock("../../../actions/stream/chat/channel.action", () => ({
   __esModule: true,
-  createDirectMessageChannel: jest.fn(async () => undefined),
+  createDirectMessageChannel: vi.fn(async () => undefined),
 }));
 
 import { allocate } from "../../../lib/booking/allocation";
-import { PATCH as patchPlan } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchPlan } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { learnerCancels } from "./harness-class-series";
 
-const STARTED = "SUBSCRIPTION_STARTED";
-const STARTED_BELL = "subscription-started";
+const STARTED = "MENTORSHIP_STARTED";
+const STARTED_BELL = "mentorship-started";
 
 interface Plan {
   host: SeededHost;
-  learner: SeededConsultee;
+  learner: SeededLearner;
   mentorshipId: string;
   appointmentId: string;
 }
@@ -89,10 +108,10 @@ interface Plan {
 async function requestedPlan(organizationId?: string): Promise<Plan> {
   const host = await seedHost();
   await publishEveryHour(host);
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(5, 10);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -120,8 +139,8 @@ async function requestedPlan(organizationId?: string): Promise<Plan> {
 async function unplacedPlan(): Promise<Plan> {
   const host = await seedHost();
   await publishEveryHour(host);
-  const learner = await seedConsultee();
-  const sub = await seedPaidSubscription(host, learner, futureAt(3, 0), {
+  const learner = await seedLearner();
+  const sub = await seedPaidMentorship(host, learner, futureAt(3, 0), {
     sessionsPerWeek: 1,
     totalSessions: 4,
     firstCycleDays: 7,
@@ -136,7 +155,7 @@ const actAs = (session: Record<string, unknown>) => {
 const actAsHost = (plan: Plan) =>
   actAs({
     id: plan.host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: plan.host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
@@ -147,14 +166,14 @@ async function decide(plan: Plan, status: "APPROVED" | "REJECTED") {
   actAsHost(plan);
   const res = await patchPlan(
     new NextRequest(
-      `http://localhost/api/bookings/subscriptions/${plan.mentorshipId}`,
+      `http://localhost/api/bookings/mentorships/${plan.mentorshipId}`,
       {
         method: "PATCH",
         body: JSON.stringify({ status }),
         headers: { "Content-Type": "application/json" },
       },
     ),
-    { params: Promise.resolve({ subscriptionId: plan.mentorshipId }) },
+    { params: Promise.resolve({ mentorshipId: plan.mentorshipId }) },
   );
   return { status: res.status, body: (await res.json()) as unknown };
 }
@@ -163,7 +182,7 @@ const detailApprove = (plan: Plan) => decide(plan, "APPROVED");
 /** The allocator door the request inbox's Approve uses: the learner's requested times. */
 const approveRequested = (plan: Plan, idempotencyKey?: string) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: plan.mentorshipId,
     mode: "requested",
     idempotencyKey,
@@ -173,7 +192,7 @@ const approveRequested = (plan: Plan, idempotencyKey?: string) =>
 /** The expert places one session by hand, `days` ahead at 10:00 UTC. */
 const placeByHand = (plan: Plan, days: number, topUp = false) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: plan.mentorshipId,
     mode: "manual",
     slots: halfHourStarts(futureAt(days, 10)),
@@ -192,7 +211,7 @@ const statusOf = async (plan: Plan) =>
   ).status;
 
 const startedRows = (plan: Plan) =>
-  emailRows(STARTED, `subscription:${plan.mentorshipId}`);
+  emailRows(STARTED, `mentorship:${plan.mentorshipId}`);
 const startedBells = (plan: Plan) =>
   bellRows(STARTED_BELL, [plan.learner.userId])();
 const toldOnce = (plan: Plan) => requiredFor([plan.learner.userId]);
@@ -472,7 +491,7 @@ describe("what a learner receives over a mentorship's life", () => {
       "automatically",
       (plan: Plan) =>
         allocate({
-          eventType: "subscription",
+          eventType: "mentorship",
           eventId: plan.mentorshipId,
           mode: "auto",
           actorUserId: plan.host.userId,
@@ -555,7 +574,7 @@ describe("what a learner receives over a mentorship's life", () => {
 describe("an organisation-funded plan", () => {
   it("tells only the attending member, required, linked to the organisation's appointments", async () => {
     const org = await seedFundingOrg();
-    const [owner, maintainer] = [await seedConsultee(), await seedConsultee()];
+    const [owner, maintainer] = [await seedLearner(), await seedLearner()];
     await prisma.orgMembership.createMany({
       data: [
         { userId: owner.userId, organizationId: org.id, role: "OWNER" },

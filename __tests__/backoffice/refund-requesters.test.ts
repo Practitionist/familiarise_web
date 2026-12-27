@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * a value shaped like an id is compared with the user id column.
  */
 
-const mockFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { user: { findMany: (args: unknown) => mockFindMany(args) } },
 }));
@@ -19,7 +20,7 @@ const ADMIN_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const admin = { id: ADMIN_ID, name: "Asha K", email: "asha@example.test" };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockResolvedValue([admin]);
 });
 

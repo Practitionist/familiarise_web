@@ -3,6 +3,7 @@
  * issued, as evidence only: the count and the first link, in IST. A link
  * issued is not a file delivered.
  */
+import { expect, it } from "vitest";
 import { downloadEvidenceText } from "@/components/dashboard/backoffice/money/DownloadEvidence";
 
 const purchase = (downloads: number, firstDownloadedAt: string | null) => ({

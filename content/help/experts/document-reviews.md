@@ -2,7 +2,7 @@
 title: How do I review documents learners share with me?
 excerpt: The Documents page, review statuses, and sending a response document.
 updated: September 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - recordings/uploading-documents
   - experts/booking-requests

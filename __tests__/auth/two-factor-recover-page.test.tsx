@@ -1,14 +1,15 @@
 /** The page an emailed recovery link opens: only its button may change anything, because mail scanners open links. */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let searchParams = new URLSearchParams();
-jest.mock("next/navigation", () => ({
+let searchParams = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams,
 }));
-jest.mock("next/link", () => ({
+vi.mock("next/link", () => ({
   __esModule: true,
   default: ({
     href,
@@ -18,8 +19,8 @@ jest.mock("next/link", () => ({
     children: React.ReactNode;
   }) => <a href={href}>{children}</a>,
 }));
-const authFetch = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const authFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   authClient: { $fetch: (...args: unknown[]) => authFetch(...args) },
 }));
 
@@ -52,7 +53,9 @@ async function press(label: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
+  // jsdom has no scrollIntoView.
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -86,10 +89,15 @@ describe("the recovery link page", () => {
       token: "tok_abc-123",
     });
     expect(window.location.search).toBe("");
+    expect(container.querySelector("h1")?.textContent).toBe(
+      "Two-factor is reset",
+    );
     expect(container.textContent).toContain(
-      "Two-factor is reset. Sign in with your password to set up a new authenticator.",
+      "Sign in with your password to set up a new authenticator.",
     );
     expect(container.querySelector('a[href="/auth/signin"]')).not.toBeNull();
+    expect(document.activeElement?.tagName).toBe("H1");
+    expect(document.activeElement?.textContent).toBe("Two-factor is reset");
   });
 
   it("explains a spent or expired link", async () => {
@@ -116,7 +124,7 @@ describe("the recovery link page", () => {
     authFetch.mockResolvedValueOnce({ data: { status: true }, error: null });
     await press("Reset my second factor");
 
-    expect(container.textContent).toContain("Two-factor is reset.");
+    expect(container.textContent).toContain("Two-factor is reset");
   });
 
   it("offers no button without a token", async () => {

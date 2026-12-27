@@ -2,9 +2,14 @@ import { z } from "zod";
 
 /** Each Sell page's `?tab=`; an unknown or missing value opens the first. */
 export const SELL_TAB_SCHEMAS = {
-  sessions: z.enum(["consultations", "subscriptions"]).catch("consultations"),
+  sessions: z.enum(["consultations", "mentorships"]).catch("consultations"),
   programs: z.enum(["webinars", "classes"]).catch("webinars"),
 };
+
+/** A Sell page's `?view=`; anything but `grid` is the list. */
+export const SellViewSchema = z.enum(["list", "grid"]).catch("list");
+
+export type SellView = z.infer<typeof SellViewSchema>;
 
 export type SellPage = keyof typeof SELL_TAB_SCHEMAS;
 export type SessionsTab = z.infer<typeof SELL_TAB_SCHEMAS.sessions>;
@@ -14,7 +19,7 @@ export type SellTab = SessionsTab | ProgramsTab;
 /** Every kind the "+ New" picker creates; its editor is `offerings/<kind>/…`. */
 export const SellableKindSchema = z.enum([
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
   "digital-product",
@@ -28,7 +33,7 @@ const SELL_HOME: Record<
   { page: SellPage; tab: SellTab }
 > = {
   consultation: { page: "sessions", tab: "consultations" },
-  subscription: { page: "sessions", tab: "subscriptions" },
+  mentorship: { page: "sessions", tab: "mentorships" },
   webinar: { page: "programs", tab: "webinars" },
   class: { page: "programs", tab: "classes" },
 };
@@ -40,11 +45,11 @@ const sellPath = (page: SellPage, tab?: SellTab) =>
   tab ? `sell/${page}?tab=${tab}` : `sell/${page}`;
 
 export function sellPageHref(
-  consultantId: string,
+  expertId: string,
   page: SellPage,
   tab?: SellTab,
 ): string {
-  return `/dashboard/consultant/${consultantId}/${sellPath(page, tab)}`;
+  return `/dashboard/expert/${expertId}/${sellPath(page, tab)}`;
 }
 
 /** The list for an `offerings/<kind>` segment, relative to the expert's dashboard. */
@@ -57,6 +62,6 @@ export function sellHomePath(segment: string | undefined): string {
 }
 
 /** Where an editor returns after a save: the list that shows this kind. */
-export function sellHomeHref(consultantId: string, kind: SellableKind): string {
-  return `/dashboard/consultant/${consultantId}/${sellHomePath(kind)}`;
+export function sellHomeHref(expertId: string, kind: SellableKind): string {
+  return `/dashboard/expert/${expertId}/${sellHomePath(kind)}`;
 }

@@ -22,7 +22,7 @@ through Prisma migrations (`this-repo.md`). This reference says how. The migrati
      `ADD CONSTRAINT`, both inside the transaction. For a constraint that must
      validate existing rows, add it `NOT VALID` inside the transaction, then
      `VALIDATE CONSTRAINT` after `COMMIT` (the repo already does this for
-     `occurrence_confirmed_requires_consultant_chk`).
+     `occurrence_confirmed_requires_expert_chk`).
    - Constraint trigger (`ledger_txn_balanced`, `payment_legs_sum_to_amount` and
      the other money backstops): `DROP TRIGGER IF EXISTS`, then
      `CREATE CONSTRAINT TRIGGER`, inside the transaction, because PostgreSQL does

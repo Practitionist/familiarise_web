@@ -3,6 +3,7 @@
  * zinc-600, and the session timeline and the checkout's payment line use the
  * full muted foreground and the -700 fills.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

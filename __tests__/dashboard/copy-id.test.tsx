@@ -2,12 +2,13 @@
  * CopyId shows a value on one line and copies exactly that value; copying
  * inside a clickable row does not open the row.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 
-const writeText = jest.fn();
+const writeText = vi.fn();
 
 beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
@@ -40,7 +41,7 @@ it("keeps the value on one line, with the whole value in its title", () => {
 });
 
 it("does not trigger the row it sits in", async () => {
-  const onRowClick = jest.fn();
+  const onRowClick = vi.fn();
   render(
     <div onClick={onRowClick} role="presentation">
       <CopyId value="order_1" />

@@ -6,7 +6,7 @@ export const REFERRAL_CODE_COOKIE = "fam_ref";
 export const EXPERT_VIA_COOKIE = "fam_via";
 export const ATTRIBUTION_COOKIE_MAX_AGE_S = 30 * 24 * 60 * 60;
 
-/** `<consultantProfileId>.<issued-at seconds>.<base64url HMAC>`; the edge checks only this shape. */
+/** `<expertProfileId>.<issued-at seconds>.<base64url HMAC>`; the edge checks only this shape. */
 export const viaTokenSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{8,64}\.\d{1,12}\.[A-Za-z0-9_-]{43}$/);

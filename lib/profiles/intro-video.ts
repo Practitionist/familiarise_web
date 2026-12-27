@@ -36,7 +36,7 @@ import {
 } from "./intro-video-contract";
 
 /**
- * A consultant's intro video: the browser PUTs an MP4 to the private staging
+ * An expert's intro video: the browser PUTs an MP4 to the private staging
  * bucket at `profile-media/<path>`; the commit probes a private claim copy of
  * the staged object by ranged reads, copies a passing claim to a fresh key in `profile-media`, swaps
  * `videoIntroPath` by compare-and-swap, and deletes the staged and previous

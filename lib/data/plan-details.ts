@@ -4,12 +4,12 @@ import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { toPlain } from "@/lib/data/serialize";
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import {
   planCollaboratorScalars,
-  planConsultantUserSelect,
-} from "@/lib/api/plans/consultant-projection";
+  planExpertUserSelect,
+} from "@/lib/api/plans/expert-projection";
 
 /**
  * Server-side data access for the four plan detail pages.
@@ -67,10 +67,10 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
       materials: publicMaterialsInclude,
       expertProfile: {
         select: {
-          ...consultantPublicScalars,
+          ...expertPublicScalars,
           // The detail gate hides an unverified expert's plan from all but its author.
           ...publicProfileFacts,
-          user: planConsultantUserSelect,
+          user: planExpertUserSelect,
           domain: true,
           subDomains: true,
           tags: true,
@@ -99,7 +99,7 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
           ...planCollaboratorScalars,
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               // `planTeamForViewer` lists a member to the public only when this is public.
               ...publicProfileFacts,
               user: {
@@ -138,10 +138,10 @@ export async function fetchClassPlanDetail(classPlanId: string) {
       materials: publicMaterialsInclude,
       expertProfile: {
         select: {
-          ...consultantPublicScalars,
+          ...expertPublicScalars,
           // The detail gate hides an unverified expert's plan from all but its author.
           ...publicProfileFacts,
-          user: planConsultantUserSelect,
+          user: planExpertUserSelect,
           domain: true,
           subDomains: true,
           tags: true,
@@ -173,7 +173,7 @@ export async function fetchClassPlanDetail(classPlanId: string) {
           ...planCollaboratorScalars,
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               // `planTeamForViewer` lists a member to the public only when this is public.
               ...publicProfileFacts,
               user: {
@@ -204,21 +204,21 @@ function firstStart(cls: {
 export const getClassPlanDetail = cache(fetchClassPlanDetail);
 
 // ---------------------------------------------------------------------------
-// Subscription plan detail
+// Mentorship plan detail
 // ---------------------------------------------------------------------------
 
 /**
- * Owner select shared by the subscription and consultation fetchers.
+ * Owner select shared by the mentorship and consultation fetchers.
  *
  * Both are 1:1 products whose owner relation is REQUIRED (unlike webinar and
- * class, where an org can own a plan with no consultant), so neither needs the
+ * class, where an org can own a plan with no expert), so neither needs the
  * nullable-owner branch the other two carry.
  */
 const planOwnerSelect = {
   select: {
-    ...consultantPublicScalars,
+    ...expertPublicScalars,
     ...publicProfileFacts,
-    user: planConsultantUserSelect,
+    user: planExpertUserSelect,
     domain: true,
     subDomains: true,
     tags: true,
@@ -226,12 +226,12 @@ const planOwnerSelect = {
 };
 
 /** Raw function — importable by API routes (no React.cache). */
-export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
-  if (!isEventIdFormat(subscriptionPlanId)) return null;
+export async function fetchMentorshipPlanDetail(mentorshipPlanId: string) {
+  if (!isEventIdFormat(mentorshipPlanId)) return null;
   const plan = await prisma.mentorshipPlan.findUnique({
     relationLoadStrategy: "join",
     where: {
-      id: subscriptionPlanId,
+      id: mentorshipPlanId,
       // #781 §B — a soft-deleted owner takes the plan off public surfaces.
       expertProfile: { deletedAt: null },
     },
@@ -248,15 +248,15 @@ export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
 }
 
 /** Cached wrapper for Server Components. */
-export const getSubscriptionPlanDetail = cache(fetchSubscriptionPlanDetail);
+export const getMentorshipPlanDetail = cache(fetchMentorshipPlanDetail);
 
 /**
  * Whether this viewer is turned away by the expert's plan-client limit: the
  * limit is reached and they hold none of the expert's plans. Per request only.
  */
 export const getPlanBuyBlockedFor = cache(
-  (consultantProfileId: string, viewerUserId: string | null) =>
-    planBuyBlockedFor(prisma, consultantProfileId, viewerUserId),
+  (expertProfileId: string, viewerUserId: string | null) =>
+    planBuyBlockedFor(prisma, expertProfileId, viewerUserId),
 );
 
 // ---------------------------------------------------------------------------

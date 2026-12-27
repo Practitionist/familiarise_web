@@ -3,6 +3,7 @@
  * appointment's chat, and the claim that a mark never makes two Serializable
  * buyers of one webinar conflict.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";

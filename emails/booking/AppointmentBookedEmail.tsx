@@ -10,7 +10,7 @@ import {
 } from "@/emails/components/styles";
 
 export interface AppointmentBookedEmailProps {
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   recipientName: string;
   otherPartyName: string;
   planTitle: string;
@@ -29,7 +29,7 @@ export interface AppointmentBookedEmailProps {
 }
 
 // One payload reaches both parties, so the copy switches on `role`: the
-// consultee hears "confirmed", the consultant "new booking" or "new mentorship".
+// learner hears "confirmed", the expert "new booking" or "new mentorship".
 export default function AppointmentBookedEmail({
   role,
   recipientName,
@@ -71,7 +71,7 @@ export default function AppointmentBookedEmail({
     );
   }
   const title =
-    role === "consultee"
+    role === "learner"
       ? `Your ${appointmentType} with ${otherPartyName} is confirmed`
       : `New booking: ${otherPartyName} for ${planTitle}`;
   return (
@@ -82,7 +82,7 @@ export default function AppointmentBookedEmail({
       <Text style={heading}>{title}</Text>
       <Text style={paragraph}>Hi {recipientName},</Text>
       <Text style={paragraph}>
-        {role === "consultee" ? (
+        {role === "learner" ? (
           <>
             Your {appointmentType} for <strong>{planTitle}</strong> with{" "}
             {otherPartyName} is booked for <strong>{startsAtText}</strong>.

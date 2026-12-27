@@ -59,7 +59,7 @@ RazorpayX returns two different result object keys depending on validation mode 
 
 ## 4. Dual Completion Path: Client Polling + `fund_account.validation.*` Webhooks
 
-On mobile or desktop QR flows, consultants frequently scan the ₹1 UPI Intent QR code (`gpayUrl`, `phonepeUrl`, `paytmUrl`, `bhimUrl`, or `encodedQrCode`), approve the ₹1 payment in their UPI app, and **close or background the browser tab before returning to Familiarise**. Relying on client polling alone (`settleReversePennyDrop`) orphaned verified accounts whenever the browser tab disconnected.
+On mobile or desktop QR flows, experts frequently scan the ₹1 UPI Intent QR code (`gpayUrl`, `phonepeUrl`, `paytmUrl`, `bhimUrl`, or `encodedQrCode`), approve the ₹1 payment in their UPI app, and **close or background the browser tab before returning to Familiarise**. Relying on client polling alone (`settleReversePennyDrop`) orphaned verified accounts whenever the browser tab disconnected.
 
 To guarantee zero-loss payout account onboarding:
 
@@ -91,12 +91,12 @@ Rules when changing these functions:
 - Decide validity only through `summariseFundAccountValidation` (`status === "completed"` and `account_status === "active"`); never from `name_match_score` or `registered_name`. Whether a valid account is paid is the name check's decision, not validity's.
 - Keep the `validation_results ?? results` fallback and the `null`/string/number handling of `name_match_score`.
 - Keep `registered_name` optional in `persistVerifiedAccount` and `applyVerifiedFundAccountUpdate`; a missing name lands the account in `NEEDS_REVIEW`, never verified automatically.
-- Verify with `npx jest __tests__/payments/audit-hardening-regressions.test.ts __tests__/payments/razorpay-webhook-megafix.test.ts __tests__/payments/holder-name-match.test.ts` and, on the database tier, `__tests__/db/payout-account-name-check.db.test.ts`.
+- Verify with `npx vitest run __tests__/payments/audit-hardening-regressions.test.ts __tests__/payments/razorpay-webhook-megafix.test.ts __tests__/payments/holder-name-match.test.ts` and, on the database tier, `__tests__/db/payout-account-name-check.db.test.ts`.
 
 ---
 
 ## Deprecated & Superseded Approaches
 
-- **Client-Polling-Only RPD Settlement**: Superseded by dual client-polling + `fund_account.validation.{completed,failed}` webhook settlement because consultants scanning ₹1 UPI QR codes on mobile routinely close the browser tab after approving payment in their UPI app.
+- **Client-Polling-Only RPD Settlement**: Superseded by dual client-polling + `fund_account.validation.{completed,failed}` webhook settlement because experts scanning ₹1 UPI QR codes on mobile routinely close the browser tab after approving payment in their UPI app.
 - **Rejecting `fund_account.*` Webhooks Under `RAZORPAYX_WEBHOOK_SECRET`**: Superseded by extending `isPayoutEventName` to accept `fund_account.*` alongside `payout.*`.
 - **An active account was a verified one**: any account the bank called active was paid, whoever held it. Superseded by the holder-name check against the confirmed PAN name.

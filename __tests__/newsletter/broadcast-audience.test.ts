@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,21 +10,24 @@
  * confirmed N, and a later step of the same message adds only the rest.
  */
 
-const mockFindMany = jest.fn();
-const mockArtifacts = jest.fn();
-const mockBatchSend = jest.fn();
-const mockDeliver = jest.fn();
-const mockFindSuppressed = jest.fn();
-const mockHeld = jest.fn();
-const mockCampaignUpsert = jest.fn();
-const mockCampaignReopen = jest.fn();
-const mockRecipients = jest.fn();
-const mockAlreadyQueued = jest.fn();
-const mockOpsLog = jest.fn(
-  async (_args: { data: Record<string, unknown> }) => ({ id: "ops_1" }),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockArtifacts = vi.hoisted(() => vi.fn());
+const mockBatchSend = vi.hoisted(() => vi.fn());
+const mockDeliver = vi.hoisted(() => vi.fn());
+const mockFindSuppressed = vi.hoisted(() => vi.fn());
+const mockHeld = vi.hoisted(() => vi.fn());
+const mockCampaignUpsert = vi.hoisted(() => vi.fn());
+const mockCampaignReopen = vi.hoisted(() => vi.fn());
+const mockRecipients = vi.hoisted(() => vi.fn());
+const mockAlreadyQueued = vi.hoisted(() => vi.fn());
+const mockOpsLog = vi.hoisted(() =>
+  vi.fn(async function (_args: { data: Record<string, unknown> }) {
+    return { id: "ops_1" };
+  }),
 );
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const db = {
     newsletterMailingListMember: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
@@ -52,15 +55,15 @@ jest.mock("@/lib/prisma", () => {
     default: { ...db, $transaction: (fn: (tx: unknown) => unknown) => fn(db) },
   };
 });
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "admin_1", role: "ADMIN", email: "Admin@Familiarise.test" },
     },
   }),
 }));
-jest.mock("@/lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("@/lib/email", () => ({
+vi.mock("@/lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("@/lib/email", () => ({
   SENDERS: { newsletter: "Familiarise <news@familiarise.test>" },
   getResendClient: () => ({
     batch: {
@@ -71,17 +74,19 @@ jest.mock("@/lib/email", () => ({
     },
   }),
 }));
-jest.mock("@/lib/email/deliver", () => ({
+vi.mock("@/lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
 }));
-jest.mock("@/lib/email/suppression", () => ({
-  ...jest.requireActual("@/lib/email/suppression"),
+vi.mock("@/lib/email/suppression", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/email/suppression")>(
+    "@/lib/email/suppression",
+  )),
   findSuppressed: (...args: unknown[]) => mockFindSuppressed(...args),
 }));
-jest.mock("@/lib/email/delivery-guard", () => ({
+vi.mock("@/lib/email/delivery-guard", () => ({
   heldRecipientDomain: (...args: unknown[]) => mockHeld(...args),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/admin/newsletter/broadcast/route";
@@ -143,10 +148,9 @@ function liveConsent(except: string[] = []) {
 
 /** Member ids each createMany call queued, in order. */
 const queued = () =>
-  mockRecipients.mock.calls.flatMap(
-    ([args]: [{ data: Array<{ memberId: string }> }]) =>
-      args.data.map((row) => row.memberId),
-  );
+  (
+    mockRecipients.mock.calls as [{ data: Array<{ memberId: string }> }][]
+  ).flatMap(([args]) => args.data.map((row) => row.memberId));
 
 const nothingMailed = () => {
   expect(mockBatchSend).not.toHaveBeenCalled();
@@ -155,9 +159,9 @@ const nothingMailed = () => {
 
 describe("newsletter broadcast audience", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    jest.spyOn(console, "log").mockImplementation(() => {});
-    jest.spyOn(console, "info").mockImplementation(() => {});
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
     liveConsent();
     mockFindSuppressed.mockResolvedValue(
       new Map([["s1@example.com", "COMPLAINT"]]),
@@ -165,16 +169,22 @@ describe("newsletter broadcast audience", () => {
     mockHeld.mockImplementation((email: string) =>
       email === "s2@example.com" ? "example.com" : null,
     );
-    mockCampaignUpsert.mockImplementation(
-      async (args: { create: { audience: unknown } }) => ({
+    mockCampaignUpsert.mockImplementation(async function (args: {
+      create: { audience: unknown };
+    }) {
+      return {
         id: "camp_1",
         audience: args.create.audience,
-      }),
-    );
+      };
+    });
     mockCampaignReopen.mockResolvedValue({ count: 0 });
-    mockRecipients.mockImplementation(async (args: { data: unknown[] }) => ({
-      count: args.data.length,
-    }));
+    mockRecipients.mockImplementation(async function (args: {
+      data: unknown[];
+    }) {
+      return {
+        count: args.data.length,
+      };
+    });
     mockDeliver.mockResolvedValue({ success: true, staged: true });
     mockAlreadyQueued.mockResolvedValue(0);
   });

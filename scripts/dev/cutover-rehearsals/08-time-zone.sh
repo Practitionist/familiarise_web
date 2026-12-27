@@ -2,7 +2,7 @@
 # Rehearsal 8: the same reads and writes in a session set to Asia/Kolkata and one in UTC, on a migration-built,
 # seeded database; plus where a zone-sensitive expression could hide (the catalog and the source), and whether
 # the application can open a non-UTC session at all (a third run with the database and the role defaulting to
-# Asia/Kolkata). Needs the migration history and the generated client. Queues in heavy.sh for the jest runs.
+# Asia/Kolkata). Needs the migration history and the generated client. Queues in heavy.sh for the test runs.
 # Writes $REH_OUT/rehearsal-8.md and rehearsal-8-<zone>.json.
 # Usage: scripts/dev/cutover-rehearsals/08-time-zone.sh
 set -uo pipefail
@@ -26,8 +26,8 @@ run_scenario() { # run_scenario <label> <zone or empty for the real pool>
   env -i PATH="$PATH" HOME="$HOME" TZ=UTC CI=true BETTER_AUTH_SECRET=dummy-secret-for-local-db-tier-0123456789abcdef \
     DATABASE_URL="$URL" DIRECT_URL="$URL" PRISMA_HIDE_UPDATE_MESSAGE=1 CHECKPOINT_DISABLE=1 \
     REH_RESULT="$REH_OUT/rehearsal-8-$1.json" ${zone:+REH_ZONE="$zone"} \
-    node_modules/.bin/jest -c jest.db.config.ts --maxWorkers=1 --coverage=false \
-    --testMatch "<rootDir>/scripts/dev/cutover-rehearsals/rehearsal-8.scenario.ts" >"$REH_OUT/rehearsal-8-$1.jest.log" 2>&1
+    NO_COLOR=1 node_modules/.bin/vitest run -c scripts/dev/cutover-rehearsals/vitest.config.mts \
+    rehearsal-8.scenario.ts >"$REH_OUT/rehearsal-8-$1.vitest.log" 2>&1
   echo $?
 }
 RC_U=$(run_scenario utc UTC)
@@ -37,7 +37,7 @@ reh_psql ci -q -c "ALTER DATABASE ci SET timezone TO 'Asia/Kolkata'; ALTER ROLE 
 RC_R=$(run_scenario real "")
 
 say "# Rehearsal 8"; say ""
-say "- UTC session run: jest exit $RC_U. Asia/Kolkata session run: exit $RC_K. Application pool with the database and role defaulting to Asia/Kolkata: exit $RC_R."
+say "- UTC session run: vitest exit $RC_U. Asia/Kolkata session run: exit $RC_K. Application pool with the database and role defaulting to Asia/Kolkata: exit $RC_R."
 say ""
 node -e '
 const fs = require("fs");

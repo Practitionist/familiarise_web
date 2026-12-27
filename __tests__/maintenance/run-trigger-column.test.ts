@@ -1,25 +1,30 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Who started a run and where it ran are columns; no `admin:<id>` string is written or parsed.
 
-const mockDb = {
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
+const mockDb = vi.hoisted(() => ({
   systemJobExecution: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    create: jest.fn(async () => ({ id: "row-new" })),
-    findMany: jest.fn(),
-    count: jest.fn(async () => 2),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    create: vi.fn(async function () {
+      return { id: "row-new" };
+    }),
+    findMany: vi.fn(),
+    count: vi.fn(async () => 2),
   },
-  user: { findMany: jest.fn() },
-};
+  user: { findMany: vi.fn() },
+}));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn().mockResolvedValue({ session: {} }),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn().mockResolvedValue({ session: {} }),
 }));
 
 import { NextRequest } from "next/server";
@@ -35,7 +40,7 @@ import { GET } from "@/app/api/staff/system-jobs/executions/route";
 
 const ENV = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
 });
 afterAll(() => {

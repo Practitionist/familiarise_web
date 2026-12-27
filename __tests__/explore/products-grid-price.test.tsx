@@ -1,10 +1,11 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const mockList = jest.fn();
-jest.mock("@/lib/data/digital-products-public", () => ({
+const mockList = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/digital-products-public", () => ({
   listPublicDigitalProducts: (query: unknown) => mockList(query),
 }));
 
@@ -87,7 +88,7 @@ describe("ProductsGrid struck price", () => {
       ]),
     );
     render(await ProductsGrid({ query: QUERY }));
-    const row = screen.getByText("Template").parentElement;
+    const row = screen.getByText("₹2,49,999").parentElement;
     expect(row).toHaveTextContent("₹2,49,999");
     expect(row).toHaveTextContent("₹1,49,999");
     expect(row).toHaveClass("flex-wrap");
@@ -154,7 +155,7 @@ describe("ProductsGrid paging and empty states", () => {
       }),
     );
     expect(screen.getByText("That page has no products")).toBeTruthy();
-    expect(screen.queryByText("No digital products yet")).toBeNull();
+    expect(screen.queryByText("Opening soon")).toBeNull();
     expect(hrefs()).toContain("/explore/products?category=TEMPLATE");
   });
 });

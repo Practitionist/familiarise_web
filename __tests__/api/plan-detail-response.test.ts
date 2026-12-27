@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,17 +8,18 @@
  * else, and its answer must never enter the shared cache.
  */
 
-jest.mock("@/lib/auth-server", () => ({
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@/lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
-jest.mock("@/lib/data/plan-viewable", () => ({
+vi.mock("@/lib/data/plan-viewable", () => ({
   __esModule: true,
-  canViewPlanDetail: jest.fn(),
+  canViewPlanDetail: vi.fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
+vi.mock("@/lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
 
 import { getSession } from "@/lib/auth-server";
@@ -26,8 +27,8 @@ import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { reportSentryError } from "@/lib/observability/report";
 import { planDetailResponse } from "@/lib/api/plans/detail-response";
 
-const mockGetSession = getSession as jest.Mock;
-const mockCanView = canViewPlanDetail as jest.Mock;
+const mockGetSession = getSession as Mock;
+const mockCanView = canViewPlanDetail as Mock;
 
 const plan = {
   id: "wp-1",

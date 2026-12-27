@@ -52,10 +52,13 @@ export function NewsletterAudience({
   return (
     <div className="grid gap-4 sm:grid-cols-3">
       <div className="space-y-2">
-        <Label>Signed up through</Label>
+        <p className="text-sm font-medium">Joined the list through</p>
         <div className="space-y-1.5">
           {SOURCES.map((source) => (
-            <label key={source} className="flex items-center gap-2 text-sm">
+            <label
+              key={source}
+              className="flex min-h-8 items-center gap-2 text-sm"
+            >
               <Checkbox
                 checked={sources.includes(source)}
                 onCheckedChange={(checked) =>
@@ -66,8 +69,8 @@ export function NewsletterAudience({
             </label>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">
-          None ticked means every source.
+        <p className="text-[13px] text-muted-foreground">
+          None ticked means all of them.
         </p>
       </div>
       <div className="space-y-2">
@@ -95,8 +98,8 @@ export function NewsletterAudience({
           onBlur={onTagsCommit}
           placeholder="beta, india"
         />
-        <p className="text-xs text-muted-foreground">
-          Comma separated; a subscriber with any of them matches.
+        <p className="text-[13px] text-muted-foreground">
+          Put a comma between them. Anyone with one of them gets it.
         </p>
       </div>
     </div>

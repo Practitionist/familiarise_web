@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * BetterAuth rate limiting on Upstash (lib/auth/rate-limit.ts).
  *
@@ -8,6 +8,7 @@
  * against Upstash.
  */
 
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import { MockRedis } from "../../lib/redis-mock";
@@ -30,8 +31,8 @@ import {
   waitSecondsFor,
 } from "../../lib/auth/account-throttle";
 
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 
 const rule = { window: 60, max: 3 };
@@ -91,8 +92,8 @@ describe("Upstash rate-limit store", () => {
 
   it("fails open and reports when Redis errors", async () => {
     const broken: RateLimitRedis = {
-      eval: jest.fn().mockRejectedValue(new Error("upstash down")),
-      pttl: jest.fn(),
+      eval: vi.fn().mockRejectedValue(new Error("upstash down")),
+      pttl: vi.fn(),
     };
     await expect(
       storeOn(broken).consume("203.0.113.7|/sign-in/email", rule),
@@ -107,7 +108,7 @@ describe("Upstash rate-limit store", () => {
   it("fails open when Redis hangs", async () => {
     const hung: RateLimitRedis = {
       eval: () => new Promise(() => {}),
-      pttl: jest.fn(),
+      pttl: vi.fn(),
     };
     await expect(
       storeOn(hung).consume("203.0.113.7|/sign-in/email", rule),
@@ -115,7 +116,7 @@ describe("Upstash rate-limit store", () => {
   });
 
   it("skips loopback outside production without touching Redis", async () => {
-    const redis: RateLimitRedis = { eval: jest.fn(), pttl: jest.fn() };
+    const redis: RateLimitRedis = { eval: vi.fn(), pttl: vi.fn() };
     await expect(
       storeOn(redis).consume("127.0.0.1|/sign-in/email", rule),
     ).resolves.toEqual({ allowed: true, retryAfter: null });

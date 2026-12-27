@@ -5,6 +5,7 @@
  * return while a live link is listed and never polls.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,15 +21,15 @@ import {
 import { makeQueryClient } from "@/providers/ReactQueryProvider";
 import { advance, returnToTab } from "../fixtures/query-refresh-clock";
 import { AWAITING_PAYMENT_POLL_MS } from "@/lib/dashboard/pay-prompt-refresh";
-import { pendingPaymentsQuery } from "@/app/dashboard/consultee/[consulteeId]/(features)/home/PendingPaymentsWidget";
-import { NeedsYouBand } from "@/app/dashboard/consultee/[consulteeId]/(features)/payments/NeedsYouBand";
+import { pendingPaymentsQuery } from "@/app/dashboard/learner/[learnerId]/(features)/home/PendingPaymentsWidget";
+import { NeedsYouBand } from "@/app/dashboard/learner/[learnerId]/(features)/payments/NeedsYouBand";
 import { approvalPaymentsQuery } from "@/components/dashboard/shared/AwaitingPaymentPanel";
 
 const pendingRow = {
   id: "cons-1",
   type: "consultation",
   title: "Career chat",
-  consultantName: "Asha Rao",
+  expertName: "Asha Rao",
   amountPaise: 150_000,
   currency: "INR",
   paymentUrl: "https://rzp.io/l/abc",
@@ -49,9 +50,9 @@ const approvalRow = (isExpired: boolean) => ({
   appointmentId: "appt-1",
   type: "consultation",
   title: "Career chat",
-  consultantName: "Asha Rao",
-  consulteeName: "Charlotte",
-  consulteeEmail: "c@x.test",
+  expertName: "Asha Rao",
+  learnerName: "Charlotte",
+  learnerEmail: "c@x.test",
   amountPaise: 150_000,
   currency: "INR",
   paymentUrl: "/pay/pay-1",
@@ -63,7 +64,7 @@ const approvalRow = (isExpired: boolean) => ({
 
 let container: HTMLDivElement;
 let root: Root;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function PendingProbe() {
   useQuery(pendingPaymentsQuery("c-1"));
@@ -95,7 +96,7 @@ const answer = (body: unknown) =>
   fetchMock.mockResolvedValue({ ok: true, json: async () => body });
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
   container = document.createElement("div");
@@ -108,7 +109,7 @@ afterEach(() => {
   container.remove();
   focusManager.setFocused(undefined);
   delete (global as { fetch?: unknown }).fetch;
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("the learner's pending payments", () => {
@@ -121,7 +122,7 @@ describe("the learner's pending payments", () => {
     await returnToTab();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/dashboard/consultee/c-1/pending-payments",
+      "/api/dashboard/learner/c-1/pending-payments",
     );
 
     await advance(AWAITING_PAYMENT_POLL_MS * 4);
@@ -149,7 +150,7 @@ describe("the learner's pending payments", () => {
     const client = await mountWith(
       key,
       pendingPayload([pendingRow]),
-      <NeedsYouBand consulteeId="c-1" />,
+      <NeedsYouBand learnerId="c-1" />,
     );
     // One interval timer runs per observer, so only one of the two may poll.
     const query = client.getQueryCache().find({ queryKey: key })!;

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  *     passing because it has stopped looking
  */
 
+import { describe, expect, it } from "vitest";
 import { stripSqlComments } from "../../scripts/ci/check-db-sidecars";
 
 const CONSTRAINT_RE =

@@ -13,7 +13,7 @@ import { parseLibraryQuery, type LibraryQuery } from "./library-query";
 /** Auth and filters for a personal Library route: the profile's owner, or staff inspecting it. */
 export async function personalLibraryRequest(
   request: Request,
-  kind: "consultee" | "consultant",
+  kind: "learner" | "expert",
   profileId: string,
 ): Promise<
   | { ok: true; userId: string; query: LibraryQuery }
@@ -23,7 +23,7 @@ export async function personalLibraryRequest(
   if (auth.error) return { ok: false, response: auth.error };
   const user = auth.session.user;
   const owned =
-    kind === "consultee" ? user.learnerProfileId : user.expertProfileId;
+    kind === "learner" ? user.learnerProfileId : user.expertProfileId;
   if (owned !== profileId && !isPrivileged(user.role)) {
     return {
       ok: false,
@@ -31,7 +31,7 @@ export async function personalLibraryRequest(
     };
   }
   const profile =
-    kind === "consultee"
+    kind === "learner"
       ? await prisma.learnerProfile.findUnique({
           where: { id: profileId },
           select: { userId: true },

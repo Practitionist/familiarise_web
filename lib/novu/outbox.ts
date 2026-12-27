@@ -170,7 +170,7 @@ export const ENTITY_ID_KEYS: ReadonlyArray<
   ["ticketId", "ticket"],
   ["invoiceId", "invoice"],
   ["invoiceNumber", "invoice"],
-  ["subscriptionId", "subscription"],
+  ["mentorshipId", "subscription"],
   ["trialId", "trial"],
   ["documentId", "document"],
   ["recordingId", "recording"],

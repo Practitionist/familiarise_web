@@ -3,6 +3,7 @@
  * character over its limit is refused and one at the limit is stored; a column
  * that stopped being nullable refuses NULL, and one that became nullable takes it.
  */
+import { describe, expect, it } from "vitest";
 import { inRolledBackTransaction } from "./rollback-harness";
 import { relaxedInsert, type Values } from "./relaxed-insert-harness";
 

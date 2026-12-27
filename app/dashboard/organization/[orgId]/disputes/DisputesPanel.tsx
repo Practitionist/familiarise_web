@@ -1,236 +1,140 @@
 "use client";
 
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
+/** Billing › Card disputes: payments a bank asked us to explain, and where each stands. */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { z } from "zod";
 
-import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
-import { Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+import { Refreshing } from "@/components/dashboard/form/parts";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import { longDay } from "@/lib/dashboard/org-commerce/days";
+import { getJson, orgApi } from "@/lib/dashboard/org-commerce/request";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
-import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
-interface DisputeItem {
-  id: string;
-  disputeId: string;
-  amountPaise: number;
-  currency: string;
-  reason: string | null;
-  status: string;
-  dueAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  payment: { id: string } | null;
-  relationship: "BUYER" | "HOST" | "BUYER_AND_HOST";
-}
+const disputesSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      amountPaise: z.number(),
+      currency: z.string(),
+      status: z.string(),
+      /** Sent only to the organisation that paid. */
+      reason: z.string().nullable(),
+      dueAt: z.string().nullable(),
+      createdAt: z.string(),
+      relationship: z.enum(["BUYER", "HOST", "BUYER_AND_HOST"]),
+    }),
+  ),
+  pagination: z.object({ total: z.number() }),
+});
+type Dispute = z.output<typeof disputesSchema>["data"][number];
 
-interface DisputesResponse {
-  data: DisputeItem[];
-  pagination: {
-    total: number;
-    limit: number;
-    offset: number;
-    hasMore: boolean;
-  };
-  stats: {
-    totalCount: number;
-    openCount: number;
-    lostAmounts: { currency: string; amountPaise: number }[];
-  };
-}
+const PER_PAGE = 25;
 
-async function fetchDisputes(
-  orgId: string,
-  page: number,
-): Promise<DisputesResponse> {
-  const res = await fetch(
-    `/api/organizations/${orgId}/disputes?limit=25&offset=${(page - 1) * 25}`,
-  );
-  if (!res.ok) throw new Error("Failed to load disputes");
-  return res.json();
-}
-
-const STATUS: Record<string, { label: string; tone: Tone }> = {
-  WARNING_NEEDS_RESPONSE: {
-    label: "Needs response",
-    tone: "warning",
-  },
-  WARNING_UNDER_REVIEW: {
-    label: "Under review",
-    tone: "info",
-  },
-  WARNING_CLOSED: {
-    label: "Closed",
-    tone: "neutral",
-  },
-  NEEDS_RESPONSE: {
-    label: "Needs response",
-    tone: "warning",
-  },
-  UNDER_REVIEW: {
-    label: "Under review",
-    tone: "info",
-  },
-  CHARGE_REFUNDED: {
-    label: "Charge refunded",
-    tone: "critical",
-  },
-  WON: { label: "Won", tone: "success" },
-  LOST: { label: "Lost", tone: "critical" },
+const STATUS: Record<string, { label: string; tone: Tone; open?: true }> = {
+  WARNING_NEEDS_RESPONSE: { label: "We’re replying", tone: "info" },
+  NEEDS_RESPONSE: { label: "We’re replying", tone: "info" },
+  WARNING_UNDER_REVIEW: { label: "With the bank", tone: "info" },
+  UNDER_REVIEW: { label: "With the bank", tone: "info" },
+  WARNING_CLOSED: { label: "Closed", tone: "neutral" },
   CLOSED: { label: "Closed", tone: "neutral" },
-};
-const RELATIONSHIP_LABELS: Record<DisputeItem["relationship"], string> = {
-  BUYER_AND_HOST: "Buyer and host",
-  BUYER: "Buyer",
-  HOST: "Host",
+  WON: { label: "Settled in your favour", tone: "success" },
+  LOST: { label: "Lost", tone: "critical" },
+  CHARGE_REFUNDED: { label: "Money returned", tone: "neutral" },
 };
 
-const columns: ResponsiveColumn<DisputeItem>[] = [
-  {
-    key: "raised",
-    header: "Raised",
-    primary: true,
-    cell: (d) => new Date(d.createdAt).toLocaleDateString("en-IN"),
-  },
-  {
-    key: "amount",
-    header: "Amount",
-    className: "tabular-nums",
-    cell: (d) => formatCurrencyAmount(d.amountPaise, d.currency),
-  },
-  {
-    key: "relationship",
-    header: "Organization role",
-    cell: (d) => RELATIONSHIP_LABELS[d.relationship],
-  },
-  { key: "reason", header: "Reason", cell: (d) => d.reason ?? "—" },
-  {
-    key: "due",
-    header: "Due by",
-    cell: (d) =>
-      d.dueAt ? new Date(d.dueAt).toLocaleDateString("en-IN") : "—",
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (d) => {
-      const s = STATUS[d.status];
-      return (
-        <StatusBadge
-          label={s?.label ?? humanizeEnum(d.status)}
-          tone={s?.tone ?? "neutral"}
-        />
-      );
-    },
-  },
-];
+const ROLE: Record<Dispute["relationship"], string> = {
+  BUYER: "A member’s booking",
+  HOST: "You hosted the session",
+  BUYER_AND_HOST: "A member’s booking that you hosted",
+};
 
-/** Chargebacks on the organization’s buyer and host activity. */
+function lineFor(d: Dispute): string {
+  const parts = [ROLE[d.relationship], `raised ${longDay(d.createdAt)}`];
+  if (d.reason)
+    parts.push(`reason given: ${humanizeEnum(d.reason).toLowerCase()}`);
+  const waits = STATUS[d.status]?.label === "We’re replying";
+  if (waits && d.dueAt) parts.push(`we reply by ${longDay(d.dueAt)}`);
+  return parts.join(" · ");
+}
+
 export function DisputesPanel({ orgId }: Readonly<{ orgId: string }>) {
   const [page, setPage] = useState(1);
-  const { data, isPending, isError, isFetching, refetch } = useQuery({
+  const disputes = useQuery({
     queryKey: ["org-disputes", orgId, page],
-    queryFn: () => fetchDisputes(orgId, page),
+    queryFn: () =>
+      getJson(
+        orgApi(
+          orgId,
+          `disputes?limit=${PER_PAGE}&offset=${(page - 1) * PER_PAGE}`,
+        ),
+        disputesSchema,
+      ),
     placeholderData: keepPreviousData,
   });
-
-  if (isPending) {
-    return (
-      <StatRow columns={3} stackOnPhone>
-        <StatSkeleton />
-        <StatSkeleton />
-        <StatSkeleton />
-      </StatRow>
-    );
-  }
-  if (isError) {
-    // A failed read is not a clean record.
+  if (disputes.isError && !disputes.data) {
     return (
       <ErrorState
-        title="Couldn't load disputes"
-        description="This is a loading problem, not a clean record."
-        onRetry={() => void refetch()}
+        title="We couldn’t load card disputes"
+        description="This doesn’t mean there are none. Check your connection and try again."
+        onRetry={() => void disputes.refetch()}
       />
     );
   }
-
-  const disputes = data.data;
-  const { openCount, totalCount, lostAmounts } = data.stats;
-  const lostAmount =
-    lostAmounts
-      .map((row) => formatCurrencyAmount(row.amountPaise, row.currency))
-      .join(" · ") || formatCurrencyAmount(0, "INR");
-  const totalPages = Math.max(
-    1,
-    Math.ceil(data.pagination.total / data.pagination.limit),
-  );
-
+  if (!disputes.data) return <PanelRowsSkeleton />;
+  const { data, pagination } = disputes.data;
   return (
     <>
-      <StatRow columns={3} stackOnPhone>
-        <Stat
-          label="Open disputes"
-          value={openCount}
-          tone={openCount > 0 ? "warning" : "neutral"}
-        />
-        <Stat
-          label="Lost or refunded dispute value"
-          value={lostAmount}
-          hint="Disputed value; actual recovery depends on funding and earnings"
-          tone={
-            lostAmounts.some((row) => row.amountPaise > 0)
-              ? "critical"
-              : "neutral"
-          }
-        />
-        <Stat label="Total disputes" value={totalCount} />
-      </StatRow>
-      <div
-        aria-busy={isFetching}
-        className={`transition-opacity ${isFetching ? "opacity-60" : ""}`}
-      >
-        <Section title="Dispute history">
-          <p className="mb-4 text-sm text-zinc-500">
-            Buyer funding and host earnings can both be affected. A dispute’s
-            amount is not the organization’s final liability. Funding details
-            are visible only to the buyer organization.
-          </p>
-          <ResponsiveTable<DisputeItem>
-            columns={columns}
-            rows={disputes}
-            getRowId={(d) => d.id}
-            empty="No disputes have been raised against this organization."
+      <p className="text-sm text-muted-foreground">
+        When someone tells their bank a payment was wrong, the bank asks us to
+        explain. We answer for you and show where it stands.
+      </p>
+      <Panel title="Card disputes" count={pagination.total}>
+        {data.length === 0 ? (
+          <EmptyState
+            className="px-5"
+            title="No card disputes"
+            description="If a bank questions a payment, it shows here."
           />
-        </Section>
-      </div>
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => p - 1)}
-          >
-            Previous
-          </Button>
-          <span className="text-sm text-zinc-500">
-            Page {page} of {totalPages}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!data.pagination.hasMore}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      )}
+        ) : (
+          <Refreshing when={disputes.isPlaceholderData}>
+            <PanelRows>
+              {data.map((d) => (
+                <PanelRow
+                  key={d.id}
+                  title={formatCurrencyAmountDroppingZeroFraction(
+                    d.amountPaise,
+                    d.currency,
+                  )}
+                  detail={lineFor(d)}
+                  status={
+                    <StatusBadge
+                      label={STATUS[d.status]?.label ?? "Being checked"}
+                      tone={STATUS[d.status]?.tone ?? "neutral"}
+                      size="sm"
+                    />
+                  }
+                />
+              ))}
+            </PanelRows>
+          </Refreshing>
+        )}
+        {pagination.total > PER_PAGE && (
+          <TablePagination
+            className="border-t border-border px-4 py-3 sm:px-5"
+            page={page}
+            pageSize={PER_PAGE}
+            total={pagination.total}
+            onPageChange={setPage}
+          />
+        )}
+      </Panel>
     </>
   );
 }

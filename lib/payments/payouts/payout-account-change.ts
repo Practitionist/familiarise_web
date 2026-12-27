@@ -76,15 +76,15 @@ export function expertErasedRefusal(): Refusal {
  * Stamps for `accountId` becoming the expert's default, or for newly submitted details
  * (null). Only a payee's first account, added before any money accrued, skips cooling-off.
  */
-export async function consultantDefaultSwitchStamp(
+export async function expertDefaultSwitchStamp(
   db: PrismaLike,
-  consultantProfileId: string,
+  expertProfileId: string,
   accountId: string | null,
   now: Date = new Date(),
 ): Promise<DefaultSwitchStamp> {
   const others = await db.payoutAccount.findMany({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...(accountId ? { id: { not: accountId } } : {}),
     },
     select: { payoutsFrozenAt: true },
@@ -92,11 +92,11 @@ export async function consultantDefaultSwitchStamp(
   const firstEver =
     others.length === 0 &&
     (await db.expertPayout.count({
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
     })) === 0 &&
     (await db.expertEarnings.count({
       where: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         status: { in: ACCRUED_EARNING_STATUSES },
       },
     })) === 0;
@@ -147,7 +147,7 @@ export async function saveExpertPayoutAccount(
   const validationId = details.fundAccountValidationId ?? null;
   const notice = await prepareAccountChangedNotice(
     [submission.payeeUserId],
-    consultantPayoutFreezeUrl(),
+    expertPayoutFreezeUrl(),
   );
   const { id, emails } = await prisma.$transaction(async (tx) => {
     await lockExpertPayoutDefault(tx, expertProfileId);
@@ -160,7 +160,7 @@ export async function saveExpertPayoutAccount(
     if (saved && validationId && saved.fundAccountValidationId === validationId)
       return { id: saved.id, emails: [] };
 
-    const stamp = await consultantDefaultSwitchStamp(tx, expertProfileId, null);
+    const stamp = await expertDefaultSwitchStamp(tx, expertProfileId, null);
     // Only the ₹1 the expert sends from the account proves they control it.
     const provenControl = Boolean(
       validationId ?? saved?.fundAccountValidationId,
@@ -322,7 +322,7 @@ export async function orgHasAccruedEarnings(
 }
 
 /** The email link opens a confirm page; only its same-origin POST freezes. */
-export function consultantPayoutFreezeUrl(): string {
+export function expertPayoutFreezeUrl(): string {
   return `${getAppUrl()}/dashboard/payouts/freeze`;
 }
 

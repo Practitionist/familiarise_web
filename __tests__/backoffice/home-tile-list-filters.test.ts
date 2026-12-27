@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * path, read the way the list reads its URL, yields the predicate the count used.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { GET as getDisputes } from "../../app/api/admin/disputes/route";
@@ -27,17 +28,17 @@ import {
   parseInboxFilters,
 } from "../../lib/support/inbox-query";
 
-const mockPrisma = {
-  dispute: { findMany: jest.fn(), count: jest.fn() },
-  referral: { findMany: jest.fn(), count: jest.fn() },
-};
+const mockPrisma = vi.hoisted(() => ({
+  dispute: { findMany: vi.fn(), count: vi.fn() },
+  referral: { findMany: vi.fn(), count: vi.fn() },
+}));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
@@ -51,7 +52,7 @@ function tileLink(key: QueueKey) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   for (const model of Object.values(mockPrisma)) {
     model.findMany.mockResolvedValue([]);
     model.count.mockResolvedValue(0);

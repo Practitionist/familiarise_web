@@ -45,7 +45,7 @@ Live verification on `deploy-preview-1972` (deploy `6ac1179a30acd900087d7e4a`, r
 ## Consequences
 
 1. The application remains on Netlify in `sin` (`ap-southeast-1`) without requiring an emergency platform migration before launch.
-2. `__tests__/lib/next-config-preload.vt.test.ts` permanently guards `experimental.preloadEntriesOnStart === false` and `experimental.appDocumentPreloading === false` in CI so the 606-route cold-start preload can never regress.
+2. `__tests__/lib/next-config-preload.test.ts` permanently guards `experimental.preloadEntriesOnStart === false` and `experimental.appDocumentPreloading === false` in CI so the 606-route cold-start preload can never regress.
 3. All Netlify architectural constraints, experimental dead ends, and Day-1 SaaS configurations are consolidated in `docs/deployment/netlify.md` (Section 14).
 
 ## 2026-11-05 measurement: webpack versus Turbopack, and where cold time goes
@@ -60,7 +60,7 @@ On 2026-11-05 production moved to Turbopack builds (`docs/decisions/2026-11-05-t
 What it shows, with its limits:
 
 - **This is an observation from two deploys, not a controlled bundler test.** The two commits differ by the Turbopack switch and nine other merged PRs (booking, payments, support and docs). The Turbopack deploy booted no slower than the webpack one, which is evidence against a Turbopack cold-start regression, but it does not isolate the bundler.
-- **The #1124 stall has not returned.** No event-loop gap reached even 50 ms on either deploy, and `experimental.preloadEntriesOnStart: false` is intact. `__tests__/lib/next-config-preload.vt.test.ts` still guards it.
+- **The #1124 stall has not returned.** No event-loop gap reached even 50 ms on either deploy, and `experimental.preloadEntriesOnStart: false` is intact. `__tests__/lib/next-config-preload.test.ts` still guards it.
 - **No drift since 2026-10-03 is established.** From the measuring machine, even a warm request takes about 1.36 s, so the 2026-10-03 figures (0.97–1.90 s end to end) came from a different network path and cannot be compared directly. October recorded no `uptimeAtEntryMs`. Boot before the handler is 2.5–3.1 s on a 2026-10-29 webpack build and on current code alike, at Netlify's 1024 MB (about 0.5 vCPU). Most of the end-to-end gap between the two deploys in the table is outside Node: an idle, unpublished permalink spends 2.2–2.9 s on Lambda sandbox creation and fetching its 42–46 MB code package, while the published deploy, which cron-tick keeps exercising, spends about 0.7 s there.
 - **The largest fixable cold cost is the authenticated route graph.** On the same production deploy, a cold instance reaches `/api/perf/probe-full` at 6.7–6.9 s against 2.5–2.6 s for `probe-bare`, so about 4 s goes on importing that graph. esbuild counts 3,615 modules in the `lib/auth` graph that every authenticated route reaches through `lib/auth-helpers`: Better Auth, SSO, passkey (added 2026-10-10) and the whole email stack, which `lib/auth.ts` pulls in through the `lib/email` barrel for `sendPasswordResetEmail`. The full investigation, with the measurements and the ranked fixes, was run on 2026-11-05.
 - **Each 8-request burst also returned one Netlify platform error page** ("Error - Request ID …") on both deploys.
@@ -107,7 +107,7 @@ The end-to-end column was measured from outside India and is not comparable with
 - **The #1124 stall has not returned.** No `idleProbe.maxGapMs` passed 51 ms on any instance created during the test.
 - **The boot figures agree with 2026-11-05 and 2026-11-06.** Nothing has drifted.
 - **A warm instance is warm only for the code it has loaded.** The third row had already served `probe-bare` and still took 4.8–6.1 s on its first request that loads the `lib/auth` graph. A keep-warm ping of a light route therefore does not help a signed-in user, and an instance the ticker keeps alive through a `CRON_SECRET` route may still pay this cost (not measured).
-- **The warm pool is the ticker.** The 2026-11-06 burst found no cold instance in production; this one found a single warm instance, because the fleet is paused ([the pause record](../../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md)).
+- **The warm pool is the ticker.** The 2026-11-06 burst found no cold instance in production; this one found a single warm instance, because the fleet is paused ([the pre-launch pause](../../jobs/08-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch)).
 
 One caution on the 2,048 MB prediction above. Module loading is single-threaded, so one full core is the ceiling for most of the boot. At 0.58–0.62 CPU-seconds per second, a 6.3–7.1 s boot is about 3.7–4.4 CPU-seconds, which puts cold `probe-full` nearer 3.5–4 s than 3.1 s at any setting of one core or more. That is still an estimate.
 

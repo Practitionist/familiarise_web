@@ -1,25 +1,29 @@
 /**
- * The expert profile keeps one plan selection for the plan switcher and the
- * pricing sidebar: a choice in either shows in the other, and
+ * The expert profile keeps one plan selection: the booking panel chooses it,
+ * the Plans section and the phone bar follow it, and
  * `?tab=consultation|mentorship&plan=<id>` seeds it, with an unknown tab or a
  * plan this expert doesn't sell falling back to the defaults.
  */
 
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 // The address bar as Next exposes it: `replaceUrl` writes it and every
 // `useSearchParams` reader re-renders, as Next's patched replaceState does.
-const mockUrl = {
+const mockUrl = vi.hoisted(() => ({
   search: new URLSearchParams(),
   listeners: new Set<() => void>(),
   set(search: URLSearchParams) {
     this.search = search;
     for (const listener of this.listeners) listener();
   },
-};
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => {
-  const { useSyncExternalStore } = jest.requireActual("react");
+}));
+const mockPush = vi.hoisted(() => vi.fn());
+const mockSession = vi.hoisted(() => ({ data: null as unknown }));
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } =
+    await vi.importActual<typeof import("react")>("react");
   const subscribe = (listener: () => void) => {
     mockUrl.listeners.add(listener);
     return () => mockUrl.listeners.delete(listener);
@@ -31,26 +35,26 @@ jest.mock("next/navigation", () => {
       useSyncExternalStore(subscribe, () => mockUrl.search),
   };
 });
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     const url = new URL(target, "https://x.test");
     window.history.replaceState(null, "", url.pathname + url.search);
     mockUrl.set(url.searchParams);
   },
 }));
-jest.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
 }));
-jest.mock("@/lib/auth-client", () => ({
-  useSession: () => ({ data: null, isPending: false }),
+vi.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: mockSession.data, isPending: false }),
 }));
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({ formatBuyerPrice: (paise: number) => `₹${paise}` }),
 }));
-jest.mock("@/lib/time/use-display-zone", () => ({
+vi.mock("@/lib/time/use-display-zone", () => ({
   useDisplayZone: () => ({
     zone: "UTC",
     usingDeviceZone: false,
@@ -58,62 +62,37 @@ jest.mock("@/lib/time/use-display-zone", () => ({
     toggle: () => undefined,
   }),
 }));
-jest.mock("@/lib/scheduling/use-availability-window", () => ({
-  invalidateAvailability: jest.fn(),
+vi.mock("@/lib/scheduling/use-availability-window", () => ({
+  invalidateAvailability: vi.fn(),
 }));
-jest.mock("@/app/explore/experts/[consultantId]/use-next-available", () => ({
+vi.mock("@/app/explore/experts/[expertId]/use-next-available", () => ({
   useNextAvailableLabel: () => null,
 }));
 // The sections around the plans are not under test.
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/ProfileHeader",
-  () => ({
-    ProfileHeader: () => null,
-  }),
-);
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/AboutSection",
-  () => ({
-    AboutSection: () => null,
-  }),
-);
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/ExperienceSection",
+vi.mock("@/app/explore/experts/[expertId]/components/ProfileHeader", () => ({
+  ProfileHeader: () => null,
+}));
+vi.mock("@/app/explore/experts/[expertId]/components/AboutSection", () => ({
+  aboutContent: () => ({ present: true }),
+  AboutSection: () => null,
+}));
+vi.mock(
+  "@/app/explore/experts/[expertId]/components/ExperienceSection",
   () => ({ ExperienceSection: () => null }),
 );
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars",
+vi.mock(
+  "@/app/explore/experts/[expertId]/components/ClassesAndWebinars",
   () => ({ ClassesAndWebinars: () => null }),
 );
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/DigitalProductsSection",
-  () => ({ DigitalProductsSection: () => null }),
-);
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/ReviewsSection",
-  () => ({
-    ReviewsSection: () => null,
-  }),
-);
-jest.mock("@/components/reviews/ProfileReviewComposer", () => ({
+vi.mock("@/app/explore/experts/[expertId]/components/ProfileProducts", () => ({
+  ProfileProducts: () => null,
+}));
+vi.mock("@/app/explore/experts/[expertId]/components/ReviewsSection", () => ({
+  ReviewsSection: () => null,
+}));
+vi.mock("@/components/reviews/ProfileReviewComposer", () => ({
   ProfileReviewComposer: () => null,
 }));
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs",
-  () => ({
-    ...jest.requireActual(
-      "@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs",
-    ),
-    ProfileAnchorTabs: ({ present }: { present: Record<string, boolean> }) => (
-      <nav aria-label="Profile sections">
-        {Object.keys(present)
-          .filter((id) => present[id])
-          .join(",")}
-      </nav>
-    ),
-  }),
-);
-
 interface SidebarOption {
   id: string;
 }
@@ -164,8 +143,8 @@ function mockSidebar(kind: string) {
     );
   };
 }
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/ConsultationPricingToggle",
+vi.mock(
+  "@/app/explore/experts/[expertId]/components/ConsultationPricingToggle",
   () => {
     const Sidebar = mockSidebar("consultation");
     return {
@@ -176,22 +155,22 @@ jest.mock(
     };
   },
 );
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/SubscriptionPricingToggle",
+vi.mock(
+  "@/app/explore/experts/[expertId]/components/MentorshipPricingToggle",
   () => {
     const Sidebar = mockSidebar("mentorship");
     return {
       __esModule: true,
       default: (
-        props: SidebarProps & { subscriptionOptions: SidebarOption[] },
-      ) => <Sidebar {...props} options={props.subscriptionOptions} />,
+        props: SidebarProps & { mentorshipOptions: SidebarOption[] },
+      ) => <Sidebar {...props} options={props.mentorshipOptions} />,
     };
   },
 );
 
-import { ExpertProfileClient } from "@/app/explore/experts/[consultantId]/ExpertProfileClient";
+import { ExpertProfileClient } from "@/app/explore/experts/[expertId]/ExpertProfileClient";
 import { planSelection } from "@/lib/explore/plan-selection";
-import type { ConsultantDetailData } from "@/app/explore/experts/[consultantId]/types";
+import type { ExpertDetailData } from "@/app/explore/experts/[expertId]/types";
 
 const consultationPlan = (
   id: string,
@@ -236,7 +215,7 @@ const mentorshipPlan = (
   level: "BEGINNER",
 });
 
-const consultant = () =>
+const expert = () =>
   ({
     id: "cp-1",
     userId: "u-expert",
@@ -251,6 +230,9 @@ const consultant = () =>
       mentorshipPlan("m2", "Growth", 3),
     ],
     classPlans: [],
+    achievements: [],
+    scheduleType: "WEEKLY",
+    availabilityWindowsWeekly: [],
     webinarPlans: [],
     _count: { reviews: 0 },
     publishedRating: null,
@@ -262,13 +244,13 @@ const consultant = () =>
       educations: [],
       certifications: [],
     },
-  }) as unknown as ConsultantDetailData;
+  }) as unknown as ExpertDetailData;
 
 function renderProfile() {
-  const details = consultant();
+  const details = expert();
   render(
     <ExpertProfileClient
-      consultantDetails={details}
+      expertDetails={details}
       userDetails={details.user}
       reviews={{ reviews: [], nextCursor: null }}
       reviewSummary={{
@@ -281,7 +263,7 @@ function renderProfile() {
 
 const snapshot = () => within(screen.getByRole("region", { name: "Plans" }));
 const snapshotPlanHeading = () =>
-  snapshot().getByRole("heading", { level: 4 }).textContent;
+  snapshot().getByRole("heading", { level: 3 }).textContent;
 
 /** Opens the profile on this query, as a fresh visit would. */
 function visit(query: Record<string, string> = {}) {
@@ -290,54 +272,88 @@ function visit(query: Record<string, string> = {}) {
   mockUrl.search = search;
 }
 
-beforeEach(() => visit());
+// The phone bar watches the panel; here nothing is ever reported in view.
+class QuietObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+beforeAll(() => {
+  globalThis.IntersectionObserver =
+    QuietObserver as unknown as typeof IntersectionObserver;
+  // The price provider's media queries.
+  window.matchMedia = () =>
+    ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    }) as unknown as MediaQueryList;
+});
+beforeEach(() => {
+  visit();
+  mockSession.data = null;
+});
 
-describe("the plan switcher and the sidebar share one selection", () => {
+describe("the booking panel drives the Plans section", () => {
   it("adds a Plans tab for an expert with 1:1 plans", () => {
     renderProfile();
     expect(
       screen.getByRole("navigation", { name: "Profile sections" }),
-    ).toHaveTextContent("about,plans,sessions");
+    ).toHaveTextContent(/^AboutPlans$/);
   });
 
-  it("a plan chosen in the switcher is selected in the sidebar", () => {
+  it("the Plans section has no picker of its own", () => {
     renderProfile();
-    expect(screen.getByText("consultation sidebar: c1")).toBeInTheDocument();
-    fireEvent.click(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    );
+    expect(snapshot().queryAllByRole("button")).toHaveLength(0);
+    expect(snapshot().queryAllByRole("tab")).toHaveLength(0);
+  });
+
+  it("a plan chosen in the panel is shown in the Plans section", () => {
+    renderProfile();
+    expect(snapshotPlanHeading()).toBe("Quick call");
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
     expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
     expect(snapshotPlanHeading()).toBe("Deep dive");
   });
 
-  it("a plan chosen in the sidebar is shown in the switcher", () => {
+  it("choosing a plan never scrolls the page", () => {
+    const into = vi.fn();
+    const to = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    window.scrollTo = to;
     renderProfile();
     fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
-    expect(snapshotPlanHeading()).toBe("Deep dive");
-    expect(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
+    expect(into).not.toHaveBeenCalled();
+    expect(to).not.toHaveBeenCalled();
   });
 
-  it("switching to Mentorship in the switcher switches the sidebar's tab", () => {
-    renderProfile();
-    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
-    expect(screen.getByText("mentorship sidebar: m1")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Mentorship/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(snapshotPlanHeading()).toBe("Starter");
-  });
-
-  it("switching the sidebar's tab switches the switcher", () => {
+  it("switching the panel to Mentorship switches the Plans section", () => {
     renderProfile();
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
-    expect(
-      snapshot().getByRole("button", { name: "Mentorship" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("mentorship sidebar: m1")).toBeInTheDocument();
+    expect(snapshotPlanHeading()).toBe("Starter");
     fireEvent.click(screen.getByRole("button", { name: "sidebar m2" }));
     expect(snapshotPlanHeading()).toBe("Growth");
+  });
+
+  it("the phone bar names the panel's choice", () => {
+    renderProfile();
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    expect(
+      screen.getByRole("button", { name: "See times" }).parentElement,
+    ).toHaveTextContent("Deep dive");
+  });
+
+  it.each([
+    ["the expert's own profile", { role: "MEMBER", expertProfileId: "cp-1" }],
+    ["a back-office account", { role: "ADMIN" }],
+  ])("the phone bar offers no booking to %s", (_who, user) => {
+    mockSession.data = { user: { id: "u-viewer", ...user } };
+    renderProfile();
+    expect(screen.queryByRole("button", { name: "See times" })).toBeNull();
   });
 });
 
@@ -359,26 +375,22 @@ describe("the URL seeds the selection", () => {
   it("a choice is written to the URL, keeping its other parameters", () => {
     visit({ action: "book" });
     renderProfile();
-    fireEvent.click(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
     expect(Object.fromEntries(mockUrl.search)).toEqual({
       action: "book",
       tab: "consultation",
       plan: "c2",
     });
-    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
     expect(mockUrl.search.get("tab")).toBe("mentorship");
     expect(mockUrl.search.get("plan")).toBe("m1");
   });
 
   it("switching back to a tab keeps the plan last chosen there", () => {
     renderProfile();
-    fireEvent.click(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    );
-    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
-    fireEvent.click(snapshot().getByRole("button", { name: "Consultation" }));
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /One-time/ }));
     expect(snapshotPlanHeading()).toBe("Deep dive");
     expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
   });

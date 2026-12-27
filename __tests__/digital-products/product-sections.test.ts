@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,21 +9,22 @@
  * writes, and a published product's public pages are purged after the commit.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Actor = {
   id: string;
   role: "USER" | "ADMIN";
   expertProfileId: string | null;
 };
-const ACTORS: Record<string, Actor> = {
+const ACTORS: Record<string, Actor> = vi.hoisted(() => ({
   owner: { id: "u_owner", role: "USER", expertProfileId: "cp_owner" },
   otherExpert: { id: "u_x", role: "USER", expertProfileId: "cp_x" },
   manager: { id: "u_mgr", role: "USER", expertProfileId: null },
   member: { id: "u_member", role: "USER", expertProfileId: null },
-};
+}));
 // null is a signed-out caller.
-let mockActor: Actor | null = ACTORS.owner;
+let mockActor: Actor | null = vi.hoisted(() => ACTORS.owner);
 
-jest.mock("../../lib/auth-session-lookup", () => ({
+vi.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () =>
     mockActor
@@ -33,10 +34,10 @@ jest.mock("../../lib/auth-session-lookup", () => ({
         }
       : { kind: "none" },
 }));
-const mockRevalidatePath = jest.fn();
-jest.mock("next/cache", () => ({
+const mockRevalidatePath = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => mockRevalidatePath(path),
-  revalidateTag: jest.fn(),
+  revalidateTag: vi.fn(),
 }));
 
 type Product = {
@@ -64,15 +65,22 @@ const mockDb: {
   assets: Asset[];
   /** The lock and every write, in order. */
   calls: string[];
-} = { products: [], orgs: {}, sections: [], assets: [], calls: [] };
-const memberships: Record<string, { status: string; role: string }> = {
-  "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
-  "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
-};
+} = vi.hoisted(() => ({
+  products: [],
+  orgs: {},
+  sections: [],
+  assets: [],
+  calls: [],
+}));
+const memberships: Record<string, { status: string; role: string }> =
+  vi.hoisted(() => ({
+    "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
+    "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
+  }));
 
 const WRITES = ["create", "updateMany", "deleteMany"];
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const productOf = (id: string) => mockDb.products.find((p) => p.id === id);
   const sectionWhere = (s: Section, where: Record<string, unknown>) =>
     (where.id === undefined || s.id === where.id) &&
@@ -244,9 +252,9 @@ import { DIGITAL_PRODUCT_MAX_SECTIONS } from "../../lib/digital-products/constan
 
 const body = (method: string, payload: unknown) =>
   new Request("http://x", { method, body: JSON.stringify(payload) });
-const product = (productId: string) => ({
+const product = vi.hoisted(() => (productId: string) => ({
   params: Promise.resolve({ productId }),
-});
+}));
 const section = (productId: string, sectionId: string) => ({
   params: Promise.resolve({ productId, sectionId }),
 });
@@ -298,7 +306,7 @@ const CP_DOORS = doors("dp_cp", "sec_cp", "as_cp");
 const ORG_DOORS = doors("dp_org", "sec_org", "as_org");
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.ENABLE_HOST_ORGS = "true";
   mockActor = ACTORS.owner;
   mockDb.calls = [];

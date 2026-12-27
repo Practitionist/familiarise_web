@@ -10,8 +10,8 @@ import {
   planWeekStartsAt,
   soldSessionMinutes,
   soldTermsOf,
-  subscriptionEntitlement,
-  subscriptionPlanEnd,
+  mentorshipEntitlement,
+  mentorshipPlanEnd,
 } from "@/lib/booking/entitlement";
 import {
   subtractSpans,
@@ -234,8 +234,8 @@ export async function readOwedWeeks(
       schedulingPeriodStartsAt: row.schedulingPeriodStartsAt,
       schedulingTimezone: row.schedulingTimezone,
     };
-    const planEndMs = subscriptionPlanEnd(row).getTime();
-    let remaining = subscriptionEntitlement({
+    const planEndMs = mentorshipPlanEnd(row).getTime();
+    let remaining = mentorshipEntitlement({
       ...plan,
       occurrences,
       planEndsAt: row.planEndsAt,

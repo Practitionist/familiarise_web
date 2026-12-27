@@ -13,7 +13,7 @@ flowchart TD
     Platform["🏪 Familiarise Platform\n\"Shopify for Knowledge Businesses\""]
 
     Platform --> C["📞 Consultation\n1-on-1 · single session · 30–90 min"]
-    Platform --> S["🔁 Subscription\n1-on-1 · recurring program · 4–32 sessions"]
+    Platform --> S["🔁 Mentorship\n1-on-1 · recurring program · 4–32 sessions"]
     Platform --> W["📡 Webinar\nGroup live event · N learners · 1 session"]
     Platform --> CL["🎓 Class\nGroup structured course · 6–20 sessions"]
 
@@ -26,7 +26,7 @@ flowchart TD
 | Product          | Who buys                | Who delivers      | Sessions        | Key Mechanic                       |
 | ---------------- | ----------------------- | ----------------- | --------------- | ---------------------------------- |
 | **Consultation** | Individual or Org       | Solo expert       | 1               | Approval gate + doc review         |
-| **Subscription** | Individual or Org       | Solo expert       | 4–32 over weeks | 3 allocation modes + trial funnel  |
+| **Mentorship**   | Individual or Org       | Solo expert       | 4–32 over weeks | 3 allocation modes + trial funnel  |
 | **Webinar**      | Many individuals or Org | Expert + co-hosts | 1               | Fixed capacity, sold out when full |
 | **Class**        | Many individuals or Org | Expert + TAs      | 6–20            | Curriculum + collaborator splits   |
 
@@ -37,8 +37,8 @@ flowchart TD
 ```mermaid
 flowchart LR
     subgraph Supply["Supply Side"]
-        Solo["Solo Consultant\nOwns plans, manages calendar"]
-        Collab["Collaborating Consultant\nCo-host / TA / Guest Speaker\nEarns revenue share %"]
+        Solo["Solo Expert\nOwns plans, manages calendar"]
+        Collab["Collaborating Expert\nCo-host / TA / Guest Speaker\nEarns revenue share %"]
     end
 
     subgraph Demand["Demand Side"]
@@ -61,31 +61,31 @@ flowchart LR
 
 ---
 
-## 3. Consultant Setup Flow (Supply Side)
+## 3. Expert Setup Flow (Supply Side)
 
 ```mermaid
 flowchart TD
-    Signup([Consultant signs up]) --> Wizard["Onboarding wizard\n/form/onboarding/"]
-    Wizard --> Profile["Create ConsultantProfile\nname, bio, domain, education, socials"]
+    Signup([Expert signs up]) --> Wizard["Onboarding wizard\n/form/onboarding/"]
+    Wizard --> Profile["Create ExpertProfile\nname, bio, domain, education, socials"]
     Profile --> Verify["Upload verification docs\nresume, certifications"]
     Verify --> StaffReview{Staff reviews}
     StaffReview -- Approved --> Verified["✅ VERIFIED\nVisible in /explore/experts"]
     StaffReview -- Rejected --> NeedsInfo["NEEDS_INFO\nResubmit docs"]
     StaffReview -- Rejected hard --> Rejected(["❌ REJECTED"])
 
-    Verified --> Plans["Create service plans\n/dashboard/consultant/planner/services/"]
+    Verified --> Plans["Create service plans\n/dashboard/expert/planner/services/"]
     Plans --> ConsultPlan["ConsultationPlan\ntitle, price, duration, topics"]
-    Plans --> SubPlan["SubscriptionPlan\nsessionsPerWeek, durationInMonths\ntrial toggle + price"]
+    Plans --> SubPlan["MentorshipPlan\nsessionsPerWeek, durationInMonths\ntrial toggle + price"]
     Plans --> WebinarPlan["WebinarPlan\nmaxParticipants, recording policy\ncertificate toggle"]
     Plans --> ClassPlan["ClassPlan\ncurriculum, number of sessions"]
 
-    Plans --> Availability["Set availability\n/dashboard/consultant/settings/schedule/"]
+    Plans --> Availability["Set availability\n/dashboard/expert/settings/schedule/"]
     Availability --> Weekly["Weekly slots\ne.g. Every Mon 6–9pm IST\nstored as UTC minutes since midnight"]
     Availability --> Custom["Custom slots\none-off dates"]
 
     Plans --> ApprovalMode["Configure approval mode per plan"]
     ApprovalMode --> Direct["Direct booking\nlearner pays → confirmed instantly"]
-    ApprovalMode --> NeedsApproval["Requires approval\nlearner requests → consultant approves → payment"]
+    ApprovalMode --> NeedsApproval["Requires approval\nlearner requests → expert approves → payment"]
 
     Plans --> CollabInvite["Invite collaborators (webinar/class only)\nset role + revenue share %"]
     CollabInvite --> CollabAccepts["Collaborator ACCEPTED\nearnings split at payout"]
@@ -101,8 +101,8 @@ Every booking — regardless of service type — moves through this state machin
 stateDiagram-v2
     [*] --> PENDING : Request submitted or direct checkout
 
-    PENDING --> APPROVED_PENDING_PAYMENT : Consultant approves
-    PENDING --> REJECTED : Consultant declines
+    PENDING --> APPROVED_PENDING_PAYMENT : Expert approves
+    PENDING --> REJECTED : Expert declines
     PENDING --> EXPIRED : 30 days no action
     PENDING --> CANCELLED : Either party cancels
 
@@ -110,7 +110,7 @@ stateDiagram-v2
     APPROVED_PENDING_PAYMENT --> EXPIRED : 7 days no payment
     APPROVED_PENDING_PAYMENT --> CANCELLED : Either party cancels
 
-    APPROVED --> SCHEDULED : Slots allocated (subscriptions only)
+    APPROVED --> SCHEDULED : Slots allocated (mentorships only)
     APPROVED --> COMPLETED : Auto-complete cron, 1hr after session
     SCHEDULED --> COMPLETED : Auto-complete cron
 
@@ -139,11 +139,11 @@ stateDiagram-v2
 
 ## 5. The Checkout Algorithm (500ms)
 
-What actually happens when a consultee clicks "Pay Now":
+What actually happens when a learner clicks "Pay Now":
 
 ```mermaid
 sequenceDiagram
-    participant C as Consultee
+    participant C as Learner
     participant FE as Frontend
     participant API as Checkout API
     participant Redis as Redis Lock
@@ -169,7 +169,7 @@ sequenceDiagram
     GW-->>API: paymentIntentId + clientSecret
 
     API->>DB: SERIALIZABLE transaction
-    Note over DB: Create Consultation/Subscription/Webinar/Class (PENDING)<br/>Create Appointment<br/>Create AppointmentOccurrence (isTentative=true)<br/>Create Payment (PENDING) + PaymentLeg(s)
+    Note over DB: Create Consultation/Mentorship/Webinar/Class (PENDING)<br/>Create Appointment<br/>Create AppointmentOccurrence (isTentative=true)<br/>Create Payment (PENDING) + PaymentLeg(s)
 
     API->>Redis: Release lock
     API-->>FE: paymentIntentId + clientSecret
@@ -184,7 +184,7 @@ sequenceDiagram
     Note over DB: Payment.status → SUCCEEDED<br/>AppointmentOccurrence.isTentative → false<br/>Event.status → APPROVED
 
     WH->>DB: Phase 2 — fire-and-forget
-    Note over DB: Create ConsultantEarnings (80%)<br/>Create Invoice<br/>Trigger Novu notifications
+    Note over DB: Create ExpertEarnings (80%)<br/>Create Invoice<br/>Trigger Novu notifications
 
     WH-->>C: Confirmation email + in-app notification
 ```
@@ -195,19 +195,19 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    ConsAvail["Consultant sets availability\ne.g. Mon 6–9pm IST"] --> UTCStore["Stored as UTC integers\ndayOfWeek = MONDAY\nstartTimeUtc = 750 mins\nendTimeUtc = 930 mins"]
+    ConsAvail["Expert sets availability\ne.g. Mon 6–9pm IST"] --> UTCStore["Stored as UTC integers\ndayOfWeek = MONDAY\nstartTimeUtc = 750 mins\nendTimeUtc = 930 mins"]
 
     UTCStore --> SlotMath["ScheduleCalculationService\n30-minute atomic slots"]
     SlotMath --> Slots6["6 × 30-min slots per Monday\n(6–9pm = 3 hours)"]
 
     Slots6 --> DurationMap["Duration → slots consumed\n30 min = 1 slot\n60 min = 2 slots\n90 min = 3 slots"]
 
-    DurationMap --> Conflict["validateNoConflicts()\nScans AppointmentOccurrence where\nisTentative=false AND user includes consultantId"]
+    DurationMap --> Conflict["validateNoConflicts()\nScans AppointmentOccurrence where\nisTentative=false AND user includes expertId"]
     Conflict --> Clean{No overlap?}
     Clean -- Yes --> Proceed["Slot available → proceed to checkout"]
     Clean -- No --> Block["409 Conflict → pick another time"]
 
-    subgraph SubscriptionMath["Subscription slot math"]
+    subgraph MentorshipMath["Mentorship slot math"]
         countWeeks["countWeeks(start, end)\nSunday–Saturday counting"]
         reqSlots["calculateRequiredSlots\nsessionsPerWeek × weeks"]
         slotsPerCall["getSlotsPerCall(durationMins)"]
@@ -220,15 +220,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Entry([Consultee finds consultant\n/explore/experts]) --> SelectPlan[Selects consultation plan]
+    Entry([Learner finds expert\n/explore/experts]) --> SelectPlan[Selects consultation plan]
     SelectPlan --> ApprovalCheck{Approval required?}
 
     ApprovalCheck -- No --> SlotPick[Picks slot from calendar]
     ApprovalCheck -- Yes --> RequestForm["Fills request form\nproposed time + description"]
     RequestForm --> PendingReq["POST /api/scheduling/request-for-approval\nConsultation PENDING"]
-    PendingReq --> ConsReview{Consultant reviews}
+    PendingReq --> ConsReview{Expert reviews}
     ConsReview -- Rejects --> Rejected(["❌ REJECTED"])
-    ConsReview -- Approves --> PayLink["APPROVED_PENDING_PAYMENT\nPayment link sent to consultee"]
+    ConsReview -- Approves --> PayLink["APPROVED_PENDING_PAYMENT\nPayment link sent to learner"]
     PayLink --> TimedOut{Pays within 7 days?}
     TimedOut -- No --> Expired(["⏰ EXPIRED"])
     TimedOut -- Yes --> SlotPick
@@ -248,23 +248,23 @@ flowchart TD
     Gateway -- Fails --> Cleanup["PaymentIntentManager.cleanup()\ntentative slot deleted after 7d"]
     Gateway -- Succeeds --> Webhook["Webhook Phase 1: APPROVED\nslot confirmed"]
     Webhook --> DocCheck{Document review?}
-    DocCheck -- Yes --> DocUpload["Consultee uploads resume/doc\nConsultant reviews async\nstatus: PENDING → APPROVED / NEEDS_REVISION"]
+    DocCheck -- Yes --> DocUpload["Learner uploads resume/doc\nExpert reviews async\nstatus: PENDING → APPROVED / NEEDS_REVISION"]
     DocCheck -- No --> Session
     DocUpload --> Session["🎥 Stream.io session"]
     Session --> AutoComplete["Cron: COMPLETED 1hr after session ends"]
-    AutoComplete --> EarningsFlow["ConsultantEarnings created\nPayout scheduled (TDS deducted)"]
+    AutoComplete --> EarningsFlow["ExpertEarnings created\nPayout scheduled (TDS deducted)"]
 ```
 
 ---
 
-## 8. Subscription Journeys — Trial, Allocation, Org Cap
+## 8. Mentorship Journeys — Trial, Allocation, Org Cap
 
 ```mermaid
 flowchart TD
-    SubEntry([Consultee views SubscriptionPlan]) --> TrialCheck{Trial offered?}
+    SubEntry([Learner views MentorshipPlan]) --> TrialCheck{Trial offered?}
 
     TrialCheck -- Yes, wants trial --> TrialReq["POST /api/trials\nTrial PENDING"]
-    TrialReq --> ConsApproves{Consultant approves?}
+    TrialReq --> ConsApproves{Expert approves?}
     ConsApproves -- No --> TrialRejected(["❌ Trial REJECTED"])
     ConsApproves -- Yes --> Trial["Free 30/60 min session\nStream.io"]
     Trial --> TrialCron["Cron: Trial COMPLETED 1hr after session"]
@@ -276,9 +276,9 @@ flowchart TD
     DirectSub["Pays upfront e.g. ₹10,000\nChooses scheduling period"] --> PayConfirm["Webhook confirms payment"]
     PayConfirm --> AllocMode{Allocation mode?}
 
-    AllocMode -- Auto --> AutoAlloc["Consultant clicks auto-allocate\nRedis lock acquired\nSystem scores + picks best N slots\nsessionsPerWeek × weeks in period"]
-    AllocMode -- Manual --> ManualAlloc["Consultant hand-picks slot IDs\nPATCH /api/bookings/subscriptions/{id}/allocate"]
-    AllocMode -- Requested --> ReqSlots["Consultee proposed times at checkout\nConsultant approves\nuseRequestedSlots()"]
+    AllocMode -- Auto --> AutoAlloc["Expert clicks auto-allocate\nRedis lock acquired\nSystem scores + picks best N slots\nsessionsPerWeek × weeks in period"]
+    AllocMode -- Manual --> ManualAlloc["Expert hand-picks slot IDs\nPATCH /api/bookings/mentorships/{id}/allocate"]
+    AllocMode -- Requested --> ReqSlots["Learner proposed times at checkout\nExpert approves\nuseRequestedSlots()"]
 
     AutoAlloc --> SlotsCreated["N Appointments created\nCalendar populated for both parties"]
     ManualAlloc --> SlotsCreated
@@ -321,7 +321,7 @@ flowchart TD
 
     JoinNow --> CollabCheck{Collaborators?}
     CollabCheck -- Yes --> CollabRoom["Co-host / TA in room\nRevenue split on each payment\nOwner: e.g. 80%, Guest: 20%"]
-    CollabCheck -- No --> SoloRoom["Solo consultant hosts"]
+    CollabCheck -- No --> SoloRoom["Solo expert hosts"]
     CollabRoom --> Session["Group session runs"]
     SoloRoom --> Session
 
@@ -338,15 +338,15 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING : Consultee requests trial (POST /api/trials)
+    [*] --> PENDING : Learner requests trial (POST /api/trials)
 
-    PENDING --> SCHEDULED : Consultant approves, slot created
-    PENDING --> REJECTED : Consultant declines
+    PENDING --> SCHEDULED : Expert approves, slot created
+    PENDING --> REJECTED : Expert declines
     PENDING --> CANCELLED : Either party cancels
 
     SCHEDULED --> COMPLETED : Cron 1hr after session ends
 
-    COMPLETED --> CONVERTED : Consultee buys subscription from same consultant
+    COMPLETED --> CONVERTED : Learner buys mentorship from same expert
 
     CONVERTED --> [*]
     COMPLETED --> [*]
@@ -364,7 +364,7 @@ flowchart TD
     Org --> HostQ{canHost?}
 
     SponsorQ -- Yes + canHost No --> Sponsor["SPONSOR\ne.g. Wipro, IIT Madras\nPays for employee sessions"]
-    HostQ -- Yes + canSponsor No --> Host["HOST (canHost)\ne.g. LearnPro — behind ENABLE_HOST_ORGS\nHosts consultants, earns revenue share"]
+    HostQ -- Yes + canSponsor No --> Host["HOST (canHost)\ne.g. LearnPro — behind ENABLE_HOST_ORGS\nHosts experts, earns revenue share"]
     SponsorQ & HostQ -- Both Yes --> Hybrid["HYBRID\nLarge corp with internal training\nBoth pays AND earns"]
 
     Sponsor --> FundingSource["FundingSource"]
@@ -373,7 +373,7 @@ flowchart TD
     FundingSource --> LICENSE["LICENSE\nFlat annual fee\ne.g. ₹2L per 100 seats\nUnlimited sessions"]
 
     Host --> RateCard["RateCard (basis points)\nplatformBps + orgBps + expertBps = 10000"]
-    RateCard --> Example["Example: 10% platform\n15% org\n75% consultant"]
+    RateCard --> Example["Example: 10% platform\n15% org\n75% expert"]
     Example --> OrgEarnings["OrganizationEarnings\nWeekly batch payout to org bank"]
 
     Hybrid --> Both["Both funding AND hosting\napply simultaneously"]
@@ -437,13 +437,13 @@ flowchart TD
 ```mermaid
 flowchart TD
     Payment["Payment SUCCEEDED\ne.g. ₹10,000 gross"] --> PlatformCut["Platform commission: 20%\n₹2,000"]
-    Payment --> ConsultantGross["Consultant share: 80%\n₹8,000"]
+    Payment --> ExpertGross["Expert share: 80%\n₹8,000"]
 
-    ConsultantGross --> CollabCheck{Collaborators on this event?}
-    CollabCheck -- No --> OwnerFull["Owner earns 100% of consultant share\nConsultantEarnings: role=OWNER\n₹8,000"]
+    ExpertGross --> CollabCheck{Collaborators on this event?}
+    CollabCheck -- No --> OwnerFull["Owner earns 100% of expert share\nExpertEarnings: role=OWNER\n₹8,000"]
     CollabCheck -- Yes --> SplitByShare["Split by sharePercentage\ne.g. Guest Speaker = 20%"]
-    SplitByShare --> Owner["Owner: 80% of consultant share\nConsultantEarnings: role=OWNER, ₹6,400"]
-    SplitByShare --> Collaborator["Collaborator: 20% of consultant share\nConsultantEarnings: role=COLLABORATOR, ₹1,600"]
+    SplitByShare --> Owner["Owner: 80% of expert share\nExpertEarnings: role=OWNER, ₹6,400"]
+    SplitByShare --> Collaborator["Collaborator: 20% of expert share\nExpertEarnings: role=COLLABORATOR, ₹1,600"]
 
     Owner --> HoldPeriod["Earnings HELD\nduring dispute window"]
     Collaborator --> HoldPeriod
@@ -454,7 +454,7 @@ flowchart TD
     TDS --> Payout["Payout batch\nRazorpay or Stripe\nto PayoutAccount (bank / UPI)"]
     Payout --> Paid["Status: PAID\nSettlementLedgerEntry created"]
 
-    OrgHostCheck{Org-hosted consultant?} -- Yes --> OrgEarnings["OrganizationEarnings row\nWeekly batch OrganizationPayout\nto org bank account"]
+    OrgHostCheck{Org-hosted expert?} -- Yes --> OrgEarnings["OrganizationEarnings row\nWeekly batch OrganizationPayout\nto org bank account"]
 ```
 
 ---
@@ -467,21 +467,21 @@ flowchart TD
 
     RoleCheck -- Individual learner --> Explore["/explore/experts\nor /explore/programs"]
     RoleCheck -- Org-sponsored learner --> OrgCatalog["Org-curated service catalog\n(OrgPlanVisibility: ORG_ONLY)"]
-    RoleCheck -- Consultant --> OnboardWizard["Onboarding wizard\n→ create plans → set availability"]
+    RoleCheck -- Expert --> OnboardWizard["Onboarding wizard\n→ create plans → set availability"]
 
     Explore --> SearchFilter["Search by domain, price, rating, language\nFilter by service type"]
     OrgCatalog --> SearchFilter
-    SearchFilter --> Profile["Consultant profile page\n/explore/experts/{consultantId}"]
+    SearchFilter --> Profile["Expert profile page\n/explore/experts/{expertId}"]
 
     Profile --> ServiceChoice{Which service format?}
     ServiceChoice -- Quick help --> C["Consultation\n30–90 min · 1 session"]
-    ServiceChoice -- Deep program --> S["Subscription\n4–32 sessions · weeks long"]
+    ServiceChoice -- Deep program --> S["Mentorship\n4–32 sessions · weeks long"]
     ServiceChoice -- Live event --> W["Webinar\nGroup · fixed time"]
     ServiceChoice -- Structured course --> CL["Class\nGroup · multi-week"]
 
     C --> ApprovalGate{Approval required?}
     ApprovalGate -- No --> Pay
-    ApprovalGate -- Yes --> RequestApproval["Submit request\nConsultant approves → payment link"]
+    ApprovalGate -- Yes --> RequestApproval["Submit request\nExpert approves → payment link"]
     RequestApproval --> Pay
 
     S --> TrialGate{Trial available?}
@@ -546,18 +546,18 @@ flowchart LR
 
 Every journey is a combination of these axes:
 
-| Axis                                    | Options                                                                             |
-| --------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Service type**                        | Consultation · Subscription · Webinar · Class                                       |
-| **Approval mode**                       | Direct · Requires approval                                                          |
-| **Allocation mode** (subscription only) | Auto · Manual · Requested slots                                                     |
-| **Trial** (subscription only)           | None · Trial no-convert · Trial converts                                            |
-| **Payment source**                      | Personal card · Org wallet · Org invoice · Org license · Credits+card · Wallet+card |
-| **Capacity**                            | Available · Sold out                                                                |
-| **Collaboration**                       | Solo consultant · With co-host/TA (revenue split)                                   |
-| **Document review**                     | None · Consultee uploads · Consultant responds                                      |
-| **Recording**                           | None · Stream 2-week · Supabase permanent                                           |
-| **Org program cap**                     | None · Under cap · Overage BLOCK · Overage CHARGE\_MEMBER · Overage CHARGE\_ORG     |
+| Axis                                  | Options                                                                             |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| **Service type**                      | Consultation · Mentorship · Webinar · Class                                         |
+| **Approval mode**                     | Direct · Requires approval                                                          |
+| **Allocation mode** (mentorship only) | Auto · Manual · Requested slots                                                     |
+| **Trial** (mentorship only)           | None · Trial no-convert · Trial converts                                            |
+| **Payment source**                    | Personal card · Org wallet · Org invoice · Org license · Credits+card · Wallet+card |
+| **Capacity**                          | Available · Sold out                                                                |
+| **Collaboration**                     | Solo expert · With co-host/TA (revenue split)                                       |
+| **Document review**                   | None · Learner uploads · Expert responds                                            |
+| **Recording**                         | None · Stream 2-week · Supabase permanent                                           |
+| **Org program cap**                   | None · Under cap · Overage BLOCK · Overage CHARGE\_MEMBER · Overage CHARGE\_ORG     |
 
 **~3,000+ distinct end-to-end paths.** ~15–20 primary journeys cover 90% of real usage. The rest are edge cases handled automatically by the state machine + cron jobs.
 
@@ -573,7 +573,7 @@ flowchart TD
     Competitor --> B5["Multi-leg payments\ncard + wallet + credits + org invoice\n4 gateways"]
     Competitor --> B6["India compliance\nGST CGST/SGST/IGST\nTDS 194J withholding\ne-invoice IRN\nMSME 15/45-day rules"]
     Competitor --> B7["Enterprise billing stack\nContract → Program → ProgramAssignment\n3 overage behaviors\nimmutable 3-ledger accounting"]
-    Competitor --> B8["Trial-to-conversion funnel\nunique constraint per consultee+consultant pair\nauto-conversion detection at checkout"]
+    Competitor --> B8["Trial-to-conversion funnel\nunique constraint per learner+expert pair\nauto-conversion detection at checkout"]
 
     B1 & B2 & B3 & B5 & B6 & B7 & B8 --> Timeline["2–3 years to rebuild\nwith India compliance expertise"]
     Timeline --> Moat["By then: verified expert roster\n+ learner trust\n= real switching costs"]
@@ -599,7 +599,7 @@ flowchart TD
 | Webhook handlers       | `lib/payments/webhooks/handlers.ts`                                      |
 | Explore pages          | `app/explore/`                                                           |
 | Checkout pages         | `app/checkout/plans/`                                                    |
-| Consultant dashboard   | `app/dashboard/consultant/[consultantId]/`                               |
+| Expert dashboard       | `app/dashboard/expert/[expertId]/`                                       |
 | Org dashboard          | `app/dashboard/organization/`                                            |
 
 ---

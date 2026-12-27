@@ -34,7 +34,7 @@ import { newId } from "@/lib/ids/new-id";
 
 export interface OwnedProduct {
   id: string;
-  /** Exactly one of these is set: the consultant or the organisation that owns it. */
+  /** Exactly one of these is set: the expert or the organisation that owns it. */
   expertProfileId: string | null;
   organizationId: string | null;
   organization: { slug: string } | null;
@@ -130,7 +130,7 @@ const ORG_SUSPENDED_PRODUCT_WRITE =
   "This organization is suspended, so its products cannot be changed. Contact support to restore access.";
 
 /**
- * The product, when the signed-in user manages it: its consultant, or a
+ * The product, when the signed-in user manages it: its expert, or a
  * catalog manager of its ACTIVE organisation (checked on every request). A
  * catalog manager of a suspended organisation gets 409; anyone else gets 404.
  */
@@ -143,10 +143,10 @@ export async function requireProductManager(
   const auth = await requireApiAuth();
   if (auth.error) return { ok: false, error: auth.error };
   const userId = auth.session.user.id;
-  const consultantProfileId = auth.session.user.expertProfileId;
-  const own = consultantProfileId
+  const expertProfileId = auth.session.user.expertProfileId;
+  const own = expertProfileId
     ? await prisma.digitalProduct.findFirst({
-        where: { id: productId, expertProfileId: consultantProfileId },
+        where: { id: productId, expertProfileId },
         select: OWNED_PRODUCT_SELECT,
       })
     : null;

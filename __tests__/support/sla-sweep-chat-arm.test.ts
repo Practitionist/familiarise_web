@@ -1,46 +1,57 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/stream/support-intervention", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/stream/support-intervention", () => ({
   __esModule: true,
-  joinIntervention: jest.fn(async () => "joined"),
-  leaveIntervention: jest.fn(async () => "left"),
+  joinIntervention: vi.fn(async () => "joined"),
+  leaveIntervention: vi.fn(async () => "left"),
 }));
-jest.mock("../../lib/stream/support-boundary", () => ({
+vi.mock("../../lib/stream/support-boundary", () => ({
   __esModule: true,
-  syncSupportBoundary: jest.fn(async () => "locked"),
+  syncSupportBoundary: vi.fn(async () => "locked"),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   __esModule: true,
-  stageBell: jest.fn(async (_tx: unknown, args: { dedupeKey: string }) => ({
-    id: `bell:${args.dedupeKey}`,
-  })),
+  stageBell: vi.fn(async function (_tx: unknown, args: { dedupeKey: string }) {
+    return {
+      id: `bell:${args.dedupeKey}`,
+    };
+  }),
 }));
 
 type Row = Record<string, unknown>;
-const mockScans: Record<string, Row[]> = {};
-const mockTx = {
+const mockScans: Record<string, Row[]> = vi.hoisted(() => ({}));
+const mockTx = vi.hoisted(() => ({
   supportCaseChatAccess: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findMany: jest.fn(async (): Promise<Row[]> => []),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findMany: vi.fn(async (): Promise<Row[]> => []),
   },
-  supportCaseEvent: { create: jest.fn(async () => ({})) },
+  supportCaseEvent: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
   supportCase: {
-    findUniqueOrThrow: jest.fn(async () => ({
-      id: "case-1",
-      referenceNumber: "FAM-2026-000001",
-      organizationId: null,
-      ownershipScope: "PERSONAL",
-      submitterUserId: "u-learner",
-      externalRequesterEmail: null,
-    })),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        id: "case-1",
+        referenceNumber: "FAM-2026-000001",
+        organizationId: null,
+        ownershipScope: "PERSONAL",
+        submitterUserId: "u-learner",
+        externalRequesterEmail: null,
+      };
+    }),
   },
   user: {
-    findMany: jest.fn(async (args: { where: { id: { in: string[] } } }) =>
+    findMany: vi.fn(async (args: { where: { id: { in: string[] } } }) =>
       args.where.id.in.map((id) => ({ id })),
     ),
   },
-  orgMembership: { findMany: jest.fn(async () => []) },
-};
+  orgMembership: { findMany: vi.fn(async () => []) },
+}));
 
 function scanKey(where: Row): string {
   if ("reviewNoticeAt" in where) return "notice";
@@ -50,17 +61,17 @@ function scanKey(where: Row): string {
   return "end";
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   ALLOCATION_TX_MAX_WAIT_MS: 5000,
   ALLOCATION_TX_TIMEOUT_MS: 15000,
   default: {
     supportCaseChatAccess: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async (args: { where: Row }) => mockScans[scanKey(args.where)] ?? [],
       ),
     },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(mockTx)),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(mockTx)),
   },
 }));
 
@@ -88,7 +99,7 @@ async function sweep() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   for (const key of Object.keys(mockScans)) delete mockScans[key];
 });
 
@@ -144,8 +155,7 @@ it("retries the join for live unjoined interventions and ends a deleted channel'
     { id: "g-gone", caseId: "c2", kind: "INTERVENE" },
     { id: "g-frozen", caseId: "c3", kind: "INTERVENE" },
   ];
-  jest
-    .mocked(joinIntervention)
+  vi.mocked(joinIntervention, { deep: true })
     .mockResolvedValueOnce("joined")
     .mockResolvedValueOnce("gone")
     .mockResolvedValueOnce("frozen");
@@ -172,7 +182,9 @@ it("sends the post-decision notice once per batch of ended grants through the ou
     data: { reviewNoticeAt: NOW },
   });
   // The requester gets the case link; the other party only the help article.
-  const calls = jest.mocked(stageBell).mock.calls.map((call) => call[1]);
+  const calls = vi
+    .mocked(stageBell, { deep: true })
+    .mock.calls.map((call) => call[1]);
   expect(calls).toHaveLength(2);
   expect(calls[0]).toMatchObject({
     recipients: ["u-learner"],
@@ -209,9 +221,11 @@ it("records a withheld notice without staging any bell", async () => {
 
 it("only notices resolved or closed cases with no live grant left", async () => {
   await sweep();
-  const prisma = jest.requireMock("../../lib/prisma").default;
+  const prisma = (await import("../../lib/prisma")).default;
   const noticeScan = (
-    prisma.supportCaseChatAccess.findMany.mock.calls as [{ where: Row }][]
+    (prisma.supportCaseChatAccess.findMany as Mock).mock.calls as [
+      { where: Row },
+    ][]
   ).find(([args]) => "reviewNoticeAt" in args.where);
   expect(noticeScan?.[0].where).toMatchObject({
     endedAt: { not: null },
@@ -226,9 +240,13 @@ it("only notices resolved or closed cases with no live grant left", async () => 
 
 it("collects failures into the shared errors without throwing", async () => {
   mockScans.leave = [{ id: "g1" }];
-  jest.mocked(leaveIntervention).mockRejectedValueOnce(new Error("stream 500"));
+  vi.mocked(leaveIntervention, { deep: true }).mockRejectedValueOnce(
+    new Error("stream 500"),
+  );
   mockScans.join = [{ id: "g2", caseId: "c", kind: "INTERVENE" }];
-  jest.mocked(joinIntervention).mockRejectedValueOnce(new Error("timeout"));
+  vi.mocked(joinIntervention, { deep: true }).mockRejectedValueOnce(
+    new Error("timeout"),
+  );
   const { errors } = await sweep();
   expect(errors).toEqual([
     "chat-access leave g1: stream 500",
@@ -243,20 +261,19 @@ describe("channel lock backstop", () => {
       { channelType: "team", channelId: "webinar-web-1" },
       { channelType: "messaging", channelId: "dm-a-b" },
     ];
-    jest
-      .mocked(syncSupportBoundary)
+    vi.mocked(syncSupportBoundary, { deep: true })
       .mockResolvedValueOnce("unlocked")
       .mockResolvedValueOnce("gone");
     const { result, errors } = await sweep();
     expect(errors).toEqual([]);
-    expect(jest.mocked(syncSupportBoundary).mock.calls).toEqual([
+    expect(vi.mocked(syncSupportBoundary, { deep: true }).mock.calls).toEqual([
       ["messaging", "dm-a-b", NOW],
       ["team", "webinar-web-1", NOW],
     ]);
     expect(result.boundaries).toBe(1);
-    const prisma = jest.requireMock("../../lib/prisma").default;
+    const prisma = (await import("../../lib/prisma")).default;
     const scan = (
-      prisma.supportCaseChatAccess.findMany.mock.calls as [
+      (prisma.supportCaseChatAccess.findMany as Mock).mock.calls as [
         { where: Row; take: number },
       ][]
     ).find(([args]) => scanKey(args.where) === "boundary");
@@ -276,16 +293,16 @@ describe("channel lock backstop", () => {
     mockScans.join = [{ id: "g2", caseId: "c", kind: "INTERVENE" }];
     await sweep();
     const order = (fn: unknown) =>
-      jest.mocked(fn as jest.Mock).mock.invocationCallOrder[0];
+      vi.mocked(fn as Mock, { deep: true }).mock.invocationCallOrder[0];
     expect(order(leaveIntervention)).toBeLessThan(order(syncSupportBoundary));
     expect(order(syncSupportBoundary)).toBeLessThan(order(joinIntervention));
   });
 
   it("folds a failed sync into the shared errors", async () => {
     mockScans.boundary = [{ channelType: "messaging", channelId: "dm-a-b" }];
-    jest
-      .mocked(syncSupportBoundary)
-      .mockRejectedValueOnce(new Error("stream 503"));
+    vi.mocked(syncSupportBoundary, { deep: true }).mockRejectedValueOnce(
+      new Error("stream 503"),
+    );
     const { result, errors } = await sweep();
     expect(result.boundaries).toBe(0);
     expect(errors).toEqual([

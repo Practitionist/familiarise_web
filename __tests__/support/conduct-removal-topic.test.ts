@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** A conduct removal case has its own topic, label and filter, never "Other". */
+import { expect, it } from "vitest";
 import {
   CASE_TOPIC_LABEL,
   caseBookingLink,
@@ -20,7 +21,7 @@ it("labels a conduct removal case and filters it apart from Other", () => {
 });
 
 it("sends a removed learner to their Cancelled list, never to a booking page they can no longer open", () => {
-  const base = "/dashboard/consultee/ce-1/appointments";
+  const base = "/dashboard/learner/ce-1/appointments";
   expect(caseBookingLink("removal", base, "appt-1")).toEqual({
     href: `${base}?tab=cancelled`,
     readsBooking: false,

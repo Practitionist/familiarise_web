@@ -9,6 +9,7 @@
  *  - matching terms release the seat with exactly the quoted refund;
  *  - a free seat leaves without a quote.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -35,7 +36,7 @@ import {
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** A paid ₹500 webinar seat's terms outside its refund window. */
 const FULL_REFUND_TERMS = {

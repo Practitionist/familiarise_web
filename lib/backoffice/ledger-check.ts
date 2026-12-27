@@ -1,14 +1,16 @@
+import type { Tone } from "@/lib/ui/tone";
 import type { ReconcileOverview } from "@/schemas/backoffice/reconciliation";
 
 type LedgerReport = NonNullable<ReconcileOverview["ledgerReport"]>;
 
 export interface LedgerCheck {
-  /** What the latest full ledger check found, in a few words. */
+  /** What the latest full check found, in a few words. */
   verdict: string;
-  /** The check finished and found a mismatch, or did not finish: the page says so at the top. */
+  badge: { label: string; tone: Tone };
+  /** The check finished and found a mismatch, or did not finish. */
   notClean: boolean;
   /** What the check's action does next. */
-  action: "Run check now" | "Continue check" | "Restart check";
+  action: "Check now" | "Go on with it" | "Start again";
 }
 
 /**
@@ -20,27 +22,35 @@ export function ledgerCheck(report: LedgerReport | null): LedgerCheck | null {
   switch (report.status) {
     case "RUNNING":
       return {
-        verdict: "in progress",
+        verdict: "The check is still going",
+        badge: { label: "Running", tone: "info" },
         notClean: false,
-        action: "Continue check",
+        action: "Go on with it",
       };
     case "FAILED":
       return {
-        verdict: "did not finish",
+        verdict: "The check didn’t finish",
+        badge: { label: "Not finished", tone: "critical" },
         notClean: true,
-        action: "Restart check",
+        action: "Start again",
       };
     case "UNKNOWN":
       return {
-        verdict: "completion not recorded",
+        verdict: "We don’t know if the check finished",
+        badge: { label: "Not known", tone: "neutral" },
         notClean: false,
-        action: "Run check now",
+        action: "Check now",
       };
     case "COMPLETED":
       return {
-        verdict: report.isBalanced ? "clean" : "found mismatches",
+        verdict: report.isBalanced
+          ? "The books add up"
+          : "The books don’t add up",
+        badge: report.isBalanced
+          ? { label: "Fine", tone: "success" }
+          : { label: "Look at it", tone: "critical" },
         notClean: !report.isBalanced,
-        action: "Run check now",
+        action: "Check now",
       };
   }
 }

@@ -8,14 +8,26 @@
  * reserves: one statement records used and limit, announces a window's first
  * line once and writes the stop at 100%; held tiers go again in tier order.
  */
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
-const mockInlineSend = jest.fn();
-jest.mock("resend", () => ({
-  Resend: jest.fn().mockImplementation(() => ({
-    emails: { send: (...args: unknown[]) => mockInlineSend(...args) },
-  })),
+const mockInlineSend = vi.hoisted(() => vi.fn());
+vi.mock("resend", () => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
+      emails: { send: (...args: unknown[]) => mockInlineSend(...args) },
+    };
+  }),
 }));
 
 import { betterAuth } from "better-auth";
@@ -155,7 +167,7 @@ const accepted = () => ({
 });
 
 function sender(send: RelaySender["emails"]["send"]): RelaySender {
-  return { emails: { send }, batch: { send: jest.fn() } };
+  return { emails: { send }, batch: { send: vi.fn() } };
 }
 
 const read = (id: string) =>
@@ -208,7 +220,7 @@ describe("the sending stop", () => {
       },
     ]);
     const { store, probe } = scoped(domain);
-    const send = jest.fn().mockResolvedValue(refused("daily_quota_exceeded"));
+    const send = vi.fn().mockResolvedValue(refused("daily_quota_exceeded"));
 
     const result = await runEmailRetryTick({
       prisma: store,
@@ -274,7 +286,7 @@ describe("the sending stop", () => {
     await runEmailRetryTick({
       prisma: store,
       resend: sender(
-        jest.fn().mockResolvedValue(refused("daily_quota_exceeded")),
+        vi.fn().mockResolvedValue(refused("daily_quota_exceeded")),
       ),
       now: () => NOW.getTime(),
     });
@@ -291,7 +303,7 @@ describe("the sending stop", () => {
     expect(gates.filter((gate) => gate.open)).toHaveLength(1);
     // That claim lapses unused, as if its worker died; the relay claims again.
     const later = new Date(RESET.getTime() + 5 * MINUTE);
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
     const after = await runEmailRetryTick({
       prisma: store,
       resend: sender(send),
@@ -322,7 +334,7 @@ describe("the sending stop", () => {
       },
     ]);
     const { store } = scoped(domain);
-    const run = (send: jest.Mock, at: Date) =>
+    const run = (send: Mock, at: Date) =>
       runEmailRetryTick({
         prisma: store,
         resend: sender(send),
@@ -332,7 +344,7 @@ describe("the sending stop", () => {
     // The first send times out; the second meets the monthly quota.
     const timeout = new DOMException("aborted", "TimeoutError");
     await run(
-      jest
+      vi
         .fn()
         .mockRejectedValueOnce(timeout)
         .mockResolvedValueOnce(refused("monthly_quota_exceeded")),
@@ -346,7 +358,7 @@ describe("the sending stop", () => {
       where: { provider: "resend" },
       data: { until: new Date(Date.now() - MINUTE) },
     });
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
     await run(send, dayLater);
 
     const timedOut = await read(ids.timedout);
@@ -507,7 +519,7 @@ describe("the sending stop", () => {
       }),
     );
     const { store, probe } = scoped(domain);
-    const send = jest.fn();
+    const send = vi.fn();
 
     expect((await probe(NOW)).work).toBe(true);
     await runEmailRetryTick({
@@ -710,7 +722,7 @@ describe("quota reserves", () => {
     const ids = await seed(domain, tierRows());
     const { store } = scoped(domain);
     await recordQuotaUsage(prisma, freeRead(95), NOW);
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
 
     const held = await runEmailRetryTick({
       prisma: store,
@@ -753,7 +765,7 @@ describe("quota reserves", () => {
     const domain = `reserve-${randomUUID()}.test`;
     const ids = await seed(domain, tierRows());
     const { store } = scoped(domain);
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
     const reading = { current: freeRead(95) };
     const usageSender = (): RelaySender => ({
       ...sender(send),
@@ -830,7 +842,7 @@ describe("the admission checked right before a call", () => {
         until: new Date(paused - 5 * MINUTE),
       }),
     );
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
 
     await runEmailRetryTick({
       prisma: scoped(domain).store,
@@ -962,11 +974,11 @@ describe("an erasure that commits while a send waits at the gate", () => {
       },
       select: { id: true },
     });
-    const batchSend = jest
+    const batchSend = vi
       .fn()
       .mockResolvedValue({ data: {}, error: null, headers: null });
     const relaySender: RelaySender = {
-      emails: { send: jest.fn() },
+      emails: { send: vi.fn() },
       batch: { send: batchSend },
     };
 
@@ -1008,7 +1020,7 @@ describe("an erasure that commits while a send waits at the gate", () => {
       },
       select: { id: true },
     });
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
 
     await runEmailRetryTick({
       prisma: erasingAtGate({ rowId: row.id }, visitor),
@@ -1027,7 +1039,7 @@ describe("an erasure that commits while a send waits at the gate", () => {
   it("sends a single row nothing once the erasure dead-lettered it", async () => {
     const domain = `erase-${randomUUID()}.test`;
     const ids = await seed(domain, [orgBooking()]);
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
 
     await runEmailRetryTick({
       prisma: erasingAtGate({ rowId: ids.orgbooking }, `orgbooking@${domain}`),
@@ -1119,13 +1131,13 @@ describe("an erasure that commits after the gate, before the last check", () => 
         updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
       },
     };
-    const batchSend = jest
+    const batchSend = vi
       .fn()
       .mockResolvedValue({ data: {}, error: null, headers: null });
 
     await runEmailRetryTick({
       prisma: store,
-      resend: { emails: { send: jest.fn() }, batch: { send: batchSend } },
+      resend: { emails: { send: vi.fn() }, batch: { send: batchSend } },
       now: () => Date.now(),
     });
 
@@ -1314,7 +1326,7 @@ describe("a refusal recorded while an erasure holds the queue", () => {
     );
     let erasure: Promise<unknown> = Promise.resolve();
     // The batch is refused while the erasure sits between the queued rows and the batches.
-    const batchSend = jest.fn(async () => {
+    const batchSend = vi.fn(async () => {
       erasure = prisma.$transaction(
         async (tx) =>
           scrubMailFootprintTx(
@@ -1358,7 +1370,7 @@ describe("a refusal recorded while an erasure holds the queue", () => {
     const run = await runEmailRetryTick({
       prisma: store,
       resend: {
-        emails: { send: jest.fn() },
+        emails: { send: vi.fn() },
         batch: { send: batchSend as never },
       },
       now: () => NOW.getTime(),
@@ -1479,7 +1491,7 @@ describe("a stop the quota limit wrote", () => {
       },
     });
     const { store } = scoped(domain);
-    const send = jest.fn().mockImplementation(async () => accepted());
+    const send = vi.fn().mockImplementation(async () => accepted());
 
     await runEmailRetryTick({
       prisma: store,
@@ -1524,13 +1536,15 @@ describe("a month whose reset is unknown", () => {
     at: number,
     monthlyCount: number | null = null,
   ) => {
-    const send = jest.fn().mockImplementation(async () => ({
-      ...accepted(),
-      headers:
-        monthlyCount === null
-          ? null
-          : { "x-resend-monthly-quota": String(monthlyCount) },
-    }));
+    const send = vi.fn().mockImplementation(async function () {
+      return {
+        ...accepted(),
+        headers:
+          monthlyCount === null
+            ? null
+            : { "x-resend-monthly-quota": String(monthlyCount) },
+      };
+    });
     const run = runEmailRetryTick({
       prisma: store,
       resend: {
@@ -1691,7 +1705,7 @@ describe("a legacy batch in a month whose reset is unknown", () => {
       },
       select: { id: true },
     });
-    const batchSend = jest.fn().mockResolvedValue({
+    const batchSend = vi.fn().mockResolvedValue({
       data: {},
       error: null,
       headers: { "x-resend-monthly-quota": "4" },
@@ -1699,7 +1713,7 @@ describe("a legacy batch in a month whose reset is unknown", () => {
     const run = (at: number) =>
       runEmailRetryTick({
         prisma: batchStore(batch.id),
-        resend: { emails: { send: jest.fn() }, batch: { send: batchSend } },
+        resend: { emails: { send: vi.fn() }, batch: { send: batchSend } },
         now: () => at,
       });
 
@@ -1740,9 +1754,12 @@ describe("a refusal while another writer holds an unrelated queued row", () => {
     "keeps the stop and the refused message's outcome, and moves the rows it can: %s",
     async (path) => {
       const domain = `contended-${randomUUID()}.test`;
+      // Not due yet, and before the reset even in the last minutes of the day.
+      const dueMinutesAgo =
+        -Math.min(5 * MINUTE, (RESET.getTime() - NOW.getTime()) / 2) / MINUTE;
       const ids = await seed(domain, [
-        { ...orgBooking(), name: "contended", dueMinutesAgo: -5 },
-        { ...orgBooking(), name: "free", dueMinutesAgo: -5 },
+        { ...orgBooking(), name: "contended", dueMinutesAgo },
+        { ...orgBooking(), name: "free", dueMinutesAgo },
       ]);
       const release = await holding(ids.contended);
       const message = {
@@ -1765,7 +1782,7 @@ describe("a refusal while another writer holds an unrelated queued row", () => {
               $transaction: (fn) => prisma.$transaction((tx) => fn(tx)),
             },
             resend: sender(
-              jest.fn().mockResolvedValue(refused("daily_quota_exceeded")),
+              vi.fn().mockResolvedValue(refused("daily_quota_exceeded")),
             ),
             now: () => NOW.getTime(),
           });
@@ -1952,7 +1969,7 @@ describe("what a send counts against the quota", () => {
       },
       select: { id: true },
     });
-    const batchSend = jest
+    const batchSend = vi
       .fn()
       .mockResolvedValue({ data: {}, error: null, headers: null });
     const run = () =>
@@ -1969,7 +1986,7 @@ describe("what a send counts against the quota", () => {
             updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
           },
         },
-        resend: { emails: { send: jest.fn() }, batch: { send: batchSend } },
+        resend: { emails: { send: vi.fn() }, batch: { send: batchSend } },
         now: () => NOW.getTime(),
       });
     expect(await run()).toMatchObject({ batchesSent: 0, reserved: 1 });

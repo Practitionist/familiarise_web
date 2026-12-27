@@ -3,13 +3,20 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { DestructiveNotice } from "@/components/dashboard/TypedConfirm";
+import {
+  canRefundSession,
+  type SessionDecision,
+} from "@/lib/backoffice/void-word";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   cancelImpactSchema,
+  sessionRefundPreviewSchema,
   voidImpactSchema,
   type CancelImpact,
+  type SessionRefundPreview,
   type VoidImpact,
 } from "@/schemas/backoffice/door-impact";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 const counted = (count: number, noun: string) =>
   `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -86,4 +93,79 @@ export function useVoidWarning(
     gcTime: 0,
   });
   return asks ? voidImpactText(data) : undefined;
+}
+
+/** A session decision's refund as its dialog shows it: confirm waits until it is known and allowed. */
+export interface SessionRefundState {
+  canConfirm: boolean;
+  /** Undefined for a decision that refunds nobody, which asks nothing. */
+  query?: {
+    data: SessionRefundPreview | undefined;
+    isError: boolean;
+    retry: () => void;
+  };
+}
+
+/** What `decision` on the session can refund, and why this operator may not take it. */
+export function useSessionRefund(
+  occurrenceId: string | undefined,
+  decision: SessionDecision,
+): SessionRefundState {
+  const asks = occurrenceId !== undefined && canRefundSession(decision);
+  const { data, isError, refetch } = useQuery({
+    queryKey: ["session-refund", occurrenceId, decision],
+    queryFn: async () =>
+      readListBody(
+        await fetch(
+          `/api/admin/sessions/${encodeURIComponent(occurrenceId ?? "")}/refund?decision=${decision}`,
+        ),
+        sessionRefundPreviewSchema,
+        "The refund could not be worked out",
+      ),
+    enabled: asks,
+    gcTime: 0,
+  });
+  if (!asks) return { canConfirm: true };
+  return {
+    canConfirm: data !== undefined && data.refusal === null,
+    query: { data, isError, retry: () => void refetch() },
+  };
+}
+
+/** The refund a session decision can lead to, in words, with the reason only an admin may take it. */
+export function SessionRefundNote({
+  refund: { query },
+}: Readonly<{ refund: SessionRefundState }>) {
+  if (!query) return null;
+  const { data, isError, retry } = query;
+  if (!data) {
+    return isError ? (
+      <p role="alert" className="text-sm text-destructive">
+        The refund could not be worked out.{" "}
+        <button type="button" className="underline" onClick={retry}>
+          Try again
+        </button>
+      </p>
+    ) : (
+      <p className="text-sm text-muted-foreground">Working out the refund…</p>
+    );
+  }
+  return (
+    <>
+      {data.refundPaise > 0 && (
+        <p className="text-sm">
+          This can refund up to{" "}
+          <span className="font-medium tabular-nums">
+            {formatCurrencyAmount(data.refundPaise, "INR")}
+          </span>
+          , now or later.
+        </p>
+      )}
+      {data.refusal && (
+        <p role="alert" className="text-sm text-destructive">
+          {data.refusal}
+        </p>
+      )}
+    </>
+  );
 }

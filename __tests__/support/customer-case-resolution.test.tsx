@@ -1,9 +1,10 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -39,7 +40,7 @@ const resolution = {
 };
 
 const originalFetch = global.fetch;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset().mockResolvedValue({
     ok: true,

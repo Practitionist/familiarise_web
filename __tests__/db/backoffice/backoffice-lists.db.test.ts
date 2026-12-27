@@ -3,12 +3,13 @@
  * attention" selects exactly its three cases, and the reported and taken-down
  * filters and per-product counts read the relation rows they name.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-jest.mock("../../../lib/stream/recording-retention", () => ({
+vi.mock("../../../lib/stream/recording-retention", () => ({
   recordingRetentionLabels: async () => new Map(),
 }));
-jest.mock("../../../lib/stream/recording-transfer-service", () => ({
+vi.mock("../../../lib/stream/recording-transfer-service", () => ({
   MAX_TRANSFER_ATTEMPTS: 12,
 }));
 

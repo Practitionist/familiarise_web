@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a paid session nobody joined, or whose room never existed, is held for a human; it neither completes nor releases earnings.
 
-jest.mock("../../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
 }));

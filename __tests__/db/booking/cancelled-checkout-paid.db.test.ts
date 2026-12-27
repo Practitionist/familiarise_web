@@ -3,6 +3,7 @@
  * has no call that closes an order, so every door that sees the capture refunds it once and books nothing, and
  * the status poll answers that refund.
  */
+import { expect, it } from "vitest";
 import {
   atTheDoors,
   charged,

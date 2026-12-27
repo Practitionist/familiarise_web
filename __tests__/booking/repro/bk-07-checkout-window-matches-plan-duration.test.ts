@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: direct checkout refuses a window whose length differs from the plan's duration, before any gateway call.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -13,7 +14,7 @@ import {
   silenceConsole,
 } from "./checkout-harness/mocks/setup";
 
-jest.mock("../../../utils/scheduling-engine/availabilityCoverage", () => ({
+vi.mock("../../../utils/scheduling-engine/availabilityCoverage", () => ({
   __esModule: true,
   windowAtoms: () => [],
   findUncoveredAtom: () => null,
@@ -62,7 +63,7 @@ beforeEach(() => {
   });
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("direct checkout window vs plan duration", () => {
   it("refuses a 6 h window on a 1 h plan with a 400/409 before any gateway call", async () => {

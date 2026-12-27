@@ -37,7 +37,7 @@ export interface ConsultationData {
   agreedPricePaise: number;
 }
 
-export interface SubscriptionData {
+export interface MentorshipData {
   planId: string;
   startsAt?: string;
   endsAt?: string;
@@ -132,13 +132,13 @@ export async function createAppointmentFromWebhook(
         JSON.stringify({
           event: "legacy_subscription_creation",
           warning:
-            "Creating subscription via webhook - expected only for old payments",
+            "Creating mentorship via webhook - expected only for old payments",
           paymentId: payment.id,
           planId,
           timestamp: new Date().toISOString(),
         }),
       );
-      appointment = await createSubscription(tx, {
+      appointment = await createMentorship(tx, {
         planId,
         startsAt,
         endsAt,
@@ -201,10 +201,10 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       expertProfile: { select: { userId: true } },
     },
   });
-  const consultantUserId = plan?.expertProfile?.userId;
-  if (!plan || !consultantUserId) {
+  const expertUserId = plan?.expertProfile?.userId;
+  if (!plan || !expertUserId) {
     throw new Error(
-      "Consultation plan has no consultant user; cannot create booking",
+      "Consultation plan has no expert user; cannot create booking",
     );
   }
 
@@ -241,7 +241,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       occurrences: { create: occurrence },
       participants: {
         create: [
-          { userId: consultantUserId, role: "EXPERT", status: "CONFIRMED" },
+          { userId: expertUserId, role: "EXPERT", status: "CONFIRMED" },
           { userId: data.userId, role: "LEARNER", status: "CONFIRMED" },
         ],
       },
@@ -264,14 +264,14 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
   return appointment;
 }
 
-async function createSubscription(tx: Tx, data: SubscriptionData) {
+async function createMentorship(tx: Tx, data: MentorshipData) {
   const plan = await tx.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
       expertProfile: { select: { user: { select: { timezone: true } } } },
     },
   });
-  if (!plan) throw new Error("Subscription plan not found");
+  if (!plan) throw new Error("Mentorship plan not found");
 
   const schedulingTimezone = resolveSchedulingTimezone(
     plan.expertProfile?.user?.timezone,
@@ -284,7 +284,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
     schedulingTimezone,
   );
 
-  const subscription = await tx.mentorship.create({
+  const mentorship = await tx.mentorship.create({
     data: {
       mentorshipPlanId: data.planId,
       status: AppointmentStatus.PENDING,
@@ -301,7 +301,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
   const wrapper = await tx.appointment.create({
     data: {
       appointmentType: AppointmentsType.MENTORSHIP,
-      mentorshipId: subscription.id,
+      mentorshipId: mentorship.id,
     },
     include: {
       occurrences: true,
@@ -311,8 +311,8 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
   await appendCreationHistory(
     tx,
     "MENTORSHIP",
-    subscription.id,
-    subscription.status,
+    mentorship.id,
+    mentorship.status,
     {
       appointmentId: wrapper.id,
     },

@@ -74,7 +74,7 @@ async function postAgainstDebt(
   },
 ): Promise<ExpertDebtPosting> {
   const payee = {
-    rail: "CONSULTANT" as const,
+    rail: "EXPERT" as const,
     expertProfileId: input.expertProfileId,
   };
   const owedBeforePaise = await outstandingClawbackPaise(tx, payee);

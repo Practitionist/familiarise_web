@@ -6,7 +6,7 @@ import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/ca
 import {
   HOUR_MS,
   seedHost,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
@@ -174,7 +174,7 @@ export function hostCancels(
   return cancelAs(
     {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: host.expertProfileId,
       learnerProfileId: null,
       name: "Host",
@@ -185,7 +185,7 @@ export function hostCancels(
   );
 }
 
-const learnerSession = (learner: SeededConsultee) => ({
+const learnerSession = (learner: SeededLearner) => ({
   id: learner.userId,
   role: "LEARNER",
   learnerProfileId: learner.learnerProfileId,
@@ -195,7 +195,7 @@ const learnerSession = (learner: SeededConsultee) => ({
 
 /** The learner cancels their booking through the real cancel route, bound to the figure they were `shown`, or to the one the dialog shows now. */
 export async function learnerCancels(
-  learner: SeededConsultee,
+  learner: SeededLearner,
   appointmentId: string,
   shown?: { expectedRefundPaise?: number },
 ) {
@@ -208,7 +208,7 @@ export async function learnerCancels(
 
 /** What the real cancel preview shows the learner before they confirm. */
 export async function learnerPreviews(
-  learner: SeededConsultee,
+  learner: SeededLearner,
   appointmentId: string,
 ) {
   sessionUser.current = learnerSession(learner);

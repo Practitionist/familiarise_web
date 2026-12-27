@@ -6,20 +6,21 @@
  * attributed to a co-presenter. The expert's dashboard lists each own live
  * plan with its score; a co-presenter gets no line.
  */
-jest.mock("server-only", () => ({}));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 
 import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
-import { recomputeConsultantRating } from "../../../lib/reviews";
+import { recomputeExpertRating } from "../../../lib/reviews";
 import {
   readPublicReviewSummary,
   readPublicReviewsPage,
 } from "../../../lib/data/expert-reviews";
 import { readPlanReviews } from "../../../lib/data/plan-reviews";
 import {
-  consultantCardInclude,
-  toConsultantCard,
+  expertCardInclude,
+  toExpertCard,
 } from "../../../lib/data/explore-experts";
 import {
   planListWhere,
@@ -109,7 +110,7 @@ describe("a webinar page's reviews", () => {
       });
       const plan = { kind: "webinar" as const, id: first.planId };
       const planScore = async () => {
-        await recomputeConsultantRating(tx, hostId, NOW);
+        await recomputeExpertRating(tx, hostId, NOW);
         return tx.webinarPlan.findUniqueOrThrow({
           where: { id: first.planId },
           select: { publishedRating: true, ratedReviewerCount: true },
@@ -233,7 +234,7 @@ describe("a plan page's paging while anonymous reviews are withheld", () => {
         where: { id: anonymous },
         data: { isAnonymous: true },
       });
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       const plan = { kind: "class" as const, id: run.planId };
       const { ratedReviewerCount } = await tx.classPlan.findUniqueOrThrow({
         where: { id: run.planId },
@@ -392,16 +393,16 @@ describe("an organisation-only plan's reviews on the expert's public readers", (
         learnerProfileId: (await learner(tx)).id,
         track: "ONE_TO_ONE",
       });
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       const where = publicExpertReviewsWhere({ expertProfileId: hostId });
       return {
         ids,
         list: await readPublicReviewsPage(tx, where),
         summary: await readPublicReviewSummary(tx, where),
-        card: toConsultantCard(
+        card: toExpertCard(
           await tx.expertProfile.findUniqueOrThrow({
             where: { id: hostId },
-            include: consultantCardInclude,
+            include: expertCardInclude,
           }),
         ),
         count: await tx.expertReview.count({
@@ -456,7 +457,7 @@ describe("an organisation's consultation plan turned organisation-only", () => {
         1,
       );
       const read = async () => {
-        await recomputeConsultantRating(tx, hostId, NOW);
+        await recomputeExpertRating(tx, hostId, NOW);
         const list = await readPublicReviewsPage(
           tx,
           publicExpertReviewsWhere({ expertProfileId: hostId }),
@@ -515,7 +516,7 @@ describe("the expert's per-plan score line", () => {
         await paidGroupReview(tx, hostId, published, await learner(tx), 4);
       for (let i = 0; i < 4; i++)
         await paidGroupReview(tx, hostId, below, await learner(tx), 5);
-      await recomputeConsultantRating(tx, hostId, NOW);
+      await recomputeExpertRating(tx, hostId, NOW);
       return {
         ids: {
           published: published.planId,

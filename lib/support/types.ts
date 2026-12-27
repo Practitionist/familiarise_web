@@ -32,7 +32,7 @@ export interface SupportContext {
   appointmentType: AppointmentsType;
   /** True when the appointment is org-sponsored/hosted (drives B2B intents). */
   isOrgContext: boolean;
-  /** True when the caller is the delivering side (expert/consultant). */
+  /** True when the caller is the delivering side (the expert). */
   isProvider: boolean;
   /** True when the caller hosted the ended session a no-show report would be about; the no-show flows read this side. */
   reportsAsHost: boolean;

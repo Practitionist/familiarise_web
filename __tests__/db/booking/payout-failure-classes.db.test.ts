@@ -5,13 +5,14 @@
  * freezes otherwise; an unknown code, a rejection and a refused send are OTHER and never retried.
  */
 // First: the payout doubles must be registered before any module below loads.
+import { expect, it } from "vitest";
 import "./harness-payout-mock-setup";
 import prisma from "../../../lib/prisma";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
 import { RazorpayXHttpError } from "../../../lib/payments/payouts/razorpay-payouts";
 import { processPayoutById } from "../../../lib/payments/payouts/payout-service";
-import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
+import { buildExpertEarningsPayload } from "../../../lib/data/expert-earnings-analytics";
 import {
   bellMessageFor,
   deliverFailure,
@@ -89,7 +90,7 @@ it("a ₹4,000 payout failed with bank_account_closed unverifies the account and
   });
   await send(next.id, createPayout);
   const fundAccounts = createPayout.mock.calls.map(
-    ([req]: [{ fundAccountId: string }]) => req.fundAccountId,
+    ([req]: { fundAccountId: string }[]) => req.fundAccountId,
   );
   expect(fundAccounts).toEqual([
     account.razorpayFundAccId,
@@ -157,9 +158,7 @@ it("a ₹4,000 payout returned after completion with bank_account_invalid unveri
     expect.stringContaining("(the bank said: account details invalid)"),
   ]);
   // The page tells the expert to verify again while the reopened ₹4,000 waits.
-  const { payouts } = await buildConsultantEarningsPayload(
-    payout.expertProfileId,
-  );
+  const { payouts } = await buildExpertEarningsPayload(payout.expertProfileId);
   expect(payouts.find((p) => p.id === payout.id)?.failureLine).toMatch(
     /Please check your bank account on the Get paid page and verify it again\./,
   );

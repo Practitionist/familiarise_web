@@ -1,22 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** D22 — the org detail carries each SSO provider's approval inputs. */
 
-const mockPrisma = {
-  organization: { findUnique: jest.fn() },
-  ssoProvider: { findMany: jest.fn() },
-  orgDomainClaim: { findMany: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const mockPrisma = vi.hoisted(() => ({
+  organization: { findUnique: vi.fn() },
+  ssoProvider: { findMany: vi.fn() },
+  orgDomainClaim: { findMany: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
   },
 }));
-jest.mock("../../lib/payments/wallet-freeze", () => ({
-  isWalletFrozen: jest.fn(async () => false),
+vi.mock("../../lib/payments/wallet-freeze", () => ({
+  isWalletFrozen: vi.fn(async () => false),
 }));
 
 import { readOrgDetail } from "@/lib/backoffice/org-detail";

@@ -1,31 +1,40 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an un-invoiced SUCCEEDED consumer payment is minted by a bounded, rotating slice, and a missing GSTIN is one config skip.
 
-const mockSupplier = jest.fn();
-const mockMint = jest.fn();
-const mockFindMany = jest.fn();
-const mockCapture = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockSupplier = vi.hoisted(() => vi.fn());
+const mockMint = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCapture = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/pdf/supplier", () => ({
-  ...jest.requireActual("@/lib/pdf/supplier"),
+vi.mock("@/lib/pdf/supplier", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/pdf/supplier")>(
+    "@/lib/pdf/supplier",
+  )),
   platformSupplierForJob: () => mockSupplier(),
 }));
-jest.mock("@/lib/payments/billing/consumer-invoice", () => ({
-  ...jest.requireActual("@/lib/payments/billing/consumer-invoice"),
+vi.mock("@/lib/payments/billing/consumer-invoice", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/payments/billing/consumer-invoice")
+  >("@/lib/payments/billing/consumer-invoice")),
   mintConsumerInvoice: (_tx: unknown, args: { paymentId: string }) =>
     mockMint(args.paymentId),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/observability/report", () => ({
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockCapture(...a),
   reportSentryMessage: (...a: unknown[]) => mockCapture(...a),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findMany: (...a: unknown[]) => mockFindMany(...a) },
@@ -43,13 +52,13 @@ const now = new Date("2026-10-26T01:50:00.000Z");
 const ids = (...xs: string[]) => xs.map((id) => ({ id }));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSupplier.mockReturnValue({ gstin: "29ABCDE1234F1Z5" });
 });
 
 it("skips without reading payments when PLATFORM_GSTIN is unset", async () => {
   mockSupplier.mockReturnValue(null);
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   const result = await healConsumerInvoices({ limit: 25, now });
   expect(result.skipped).toBe("PLATFORM_GSTIN not configured");
   expect(mockFindMany).not.toHaveBeenCalled();

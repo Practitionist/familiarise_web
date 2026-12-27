@@ -1,22 +1,19 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockSocial = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const mockSocial = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   signIn: { social: (...a: unknown[]) => mockSocial(...a) },
 }));
 
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
-  __esModule: true,
-  useToast: () => ({ toast: mockToast }),
-}));
+const onFailure = vi.fn();
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -36,6 +33,7 @@ async function renderButtons(providers: AuthProviderId[]) {
           callbackURL="/dashboard"
           errorCallbackURL="/auth/signup"
           isLoading={false}
+          onFailure={onFailure}
         />
       </SocialProvidersProvider>,
     );
@@ -60,7 +58,9 @@ afterEach(() => {
 describe("SocialLoginButtons", () => {
   it("renders only the configured providers, and nothing when none are", async () => {
     await renderButtons(["google"]);
-    expect(buttons().map((b) => b.textContent)).toEqual(["Google"]);
+    expect(buttons().map((b) => b.textContent)).toEqual([
+      "Continue with Google",
+    ]);
 
     await renderButtons([]);
     expect(container.innerHTML).toBe("");
@@ -76,7 +76,8 @@ describe("SocialLoginButtons", () => {
     await renderButtons(["github", "google"]);
 
     await act(async () => {
-      buttons()[0].click();
+      // Google is offered first, whatever order the server lists them in.
+      buttons()[1].click();
     });
     expect(mockSocial).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -90,12 +91,7 @@ describe("SocialLoginButtons", () => {
       settle({ data: null, error: { status: 503 } });
     });
     expect(buttons().every((b) => !b.disabled)).toBe(true);
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: UNREACHABLE.title,
-        variant: "destructive",
-      }),
-    );
+    expect(onFailure).toHaveBeenLastCalledWith(UNREACHABLE);
   });
 
   it("treats a thrown request as unreachable", async () => {
@@ -104,9 +100,7 @@ describe("SocialLoginButtons", () => {
     await act(async () => {
       buttons()[0].click();
     });
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: UNREACHABLE.title }),
-    );
+    expect(onFailure).toHaveBeenLastCalledWith(UNREACHABLE);
     expect(buttons()[0].disabled).toBe(false);
   });
 });

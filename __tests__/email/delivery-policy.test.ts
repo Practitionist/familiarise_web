@@ -1,5 +1,6 @@
-/** @jest-environment node */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 import {
   deliveryColumns,
   deliveryPolicyOf,
@@ -30,7 +31,7 @@ function recipient() {
     },
   };
 }
-const findUnique = jest.fn();
+const findUnique = vi.fn();
 const db = { user: { findUnique } };
 beforeEach(() => {
   findUnique.mockReset().mockResolvedValue(recipient());

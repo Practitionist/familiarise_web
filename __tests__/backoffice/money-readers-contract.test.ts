@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Each money reader's real output parses with the schema its screen uses, so
  * a drift between route and screen fails here. Also pinned: the disputes email
- * gate, the batched approver and target reads, and the TDS consultants paging.
+ * gate, the batched approver and target reads, and the TDS experts paging.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
@@ -16,15 +17,15 @@ import {
   orgPayoutListPageSchema,
 } from "@/lib/backoffice/money-list-schemas";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
-const mockViewer = { id: "staff-1", role: "STAFF" };
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
+const mockViewer = vi.hoisted(() => ({ id: "staff-1", role: "STAFF" }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
 }));
 
-const mockAt = new Date("2026-11-01T04:30:00Z");
-const mockAppointment = {
+const mockAt = vi.hoisted(() => new Date("2026-11-01T04:30:00Z"));
+const mockAppointment = vi.hoisted(() => ({
   id: "0190a000-0000-7000-8000-000000000006",
   appointmentType: "CONSULTATION",
   consultation: { consultationPlan: { title: "Career coaching" } },
@@ -32,14 +33,14 @@ const mockAppointment = {
   webinar: null,
   class: null,
   trial: null,
-};
-const mockBuyer = {
+}));
+const mockBuyer = vi.hoisted(() => ({
   id: "0190a000-0000-7000-8000-000000000004",
   name: "Priya Anderson",
   email: "priya@example.test",
-};
+}));
 
-const mockCalls: Record<string, unknown[]> = {};
+const mockCalls: Record<string, unknown[]> = vi.hoisted(() => ({}));
 function mockSpy(name: string, rows: () => unknown) {
   return async (args: unknown) => {
     mockCalls[name] = [...(mockCalls[name] ?? []), args];
@@ -47,7 +48,7 @@ function mockSpy(name: string, rows: () => unknown) {
   };
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     dispute: {
@@ -63,6 +64,8 @@ jest.mock("../../lib/prisma", () => ({
           paymentGateway: "RAZORPAY",
           dueAt: null,
           createdAt: mockAt,
+          evidenceSubmittedAt: null,
+          assignedTo: null,
           payment: {
             id: "0190a000-0000-7000-8000-000000000001",
             paymentIntent: "order_1",
@@ -75,11 +78,19 @@ jest.mock("../../lib/prisma", () => ({
     },
     organizationPayout: {
       count: async () => 41,
+      aggregate: async () => ({ _sum: { amountPaise: 5_000_000 } }),
       findMany: mockSpy("organizationPayout", () => [
         {
           id: "op-1",
           organizationId: "0190a000-0000-7000-8000-000000000007",
-          organization: { name: "Wipro", slug: "wipro" },
+          organization: {
+            name: "Wipro",
+            slug: "wipro",
+            payoutAccount: {
+              payoutsAllowedFromAt: null,
+              payoutsFrozenAt: null,
+            },
+          },
           amountPaise: 6_000_000,
           netPayoutPaise: 5_880_000,
           tdsAmountPaise: 120_000,
@@ -95,6 +106,9 @@ jest.mock("../../lib/prisma", () => ({
           platformApprovalRequiredAt: mockAt,
           platformHeldAt: null,
           failureReason: null,
+          needsReconciliationAt: null,
+          sendStartedAt: null,
+          gatewayStatus: null,
         },
       ]),
     },
@@ -151,7 +165,14 @@ jest.mock("../../lib/prisma", () => ({
             user: mockBuyer,
             appointment: mockAppointment,
           },
-          payout: null,
+          holds: [
+            {
+              reason: "OPERATOR",
+              placedAt: mockAt,
+              note: "Asked the expert for the recording",
+              sourceRef: "admin",
+            },
+          ],
           // A column no caller reads; the body must not carry it.
           refundedSharePaise: 0,
         },
@@ -159,7 +180,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     expertPayout: {
       count: async () => 0,
-      findMany: mockSpy("consultantPayout", () => []),
+      findMany: mockSpy("expertPayout", () => []),
     },
     payment: {
       findMany: mockSpy("payment", () => [
@@ -206,7 +227,7 @@ import { resolveTargets, targetKey } from "../../lib/backoffice/target-refs";
 import { GET as tdsGet } from "../../app/api/admin/tds/route";
 import { getOperatorPayouts } from "../../lib/api/operators/payouts";
 
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   getPayoutStats: async () => ({}),
 }));
 
@@ -280,6 +301,11 @@ it("org payouts name the creator and approvers in one batched read", async () =>
     email: null,
   });
   expect(page.pagination).toMatchObject({ total: 41, limit: 20, offset: 20 });
+  // ₹60,000 with ₹50,000 already on its way is over the limit two approvals are asked at.
+  expect(page.payouts[0].platformReview).toEqual({
+    why: "amount",
+    recentPaise: 5_000_000,
+  });
 });
 
 describe("D10: STAFF see the emails the money rows name, as on the payment detail", () => {
@@ -313,6 +339,10 @@ describe("D10: STAFF see the emails the money rows name, as on the payment detai
       await get(earningsGet, "/api/admin/earnings"),
     );
     expect(page.earnings[0].payment?.buyer?.email).toBe("priya@example.test");
+    // What an admin typed for a hold stays with those who decide payouts.
+    expect(page.earnings[0].holds).toMatchObject([
+      { reason: "OPERATOR", note: null },
+    ]);
   });
 
   it("a payment target names the buyer with their email", async () => {
@@ -349,6 +379,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
       "expertProfileId",
       "expertSharePaise",
       "holdUntilAt",
+      "holds",
       "id",
       "payment",
       "paymentId",
@@ -359,13 +390,13 @@ it("earnings name the buyer and booking and clamp the page", async () => {
 
 it("ties on the pay-by date and creation break by id, so payout pages never overlap", async () => {
   await getOperatorPayouts({ status: "PENDING", limit: 20, offset: 20 });
-  expect(
-    (mockCalls.consultantPayout[0] as { orderBy: unknown[] }).orderBy,
-  ).toEqual([
-    { mustPayByAt: { sort: "asc", nulls: "last" } },
-    { createdAt: "desc" },
-    { id: "asc" },
-  ]);
+  expect((mockCalls.expertPayout[0] as { orderBy: unknown[] }).orderBy).toEqual(
+    [
+      { mustPayByAt: { sort: "asc", nulls: "last" } },
+      { createdAt: "desc" },
+      { id: "asc" },
+    ],
+  );
 });
 
 it("disputes order each page with an id tie-break", async () => {
@@ -376,12 +407,12 @@ it("disputes order each page with an id tie-break", async () => {
   ]);
 });
 
-describe("TDS consultants view", () => {
+describe("TDS experts view", () => {
   it("pages by the largest withholding after the filing filter", async () => {
     mockViewer.role = "ADMIN";
     const body = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&filing=FILED&page=2&pageSize=1",
+      "/api/admin/tds?fy=2026-27&view=experts&filing=FILED&page=2&pageSize=1",
     );
     expect(body).toMatchObject({
       total: 2,
@@ -390,8 +421,8 @@ describe("TDS consultants view", () => {
       pageSize: 1,
     });
     expect(
-      body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey),
-    ).toEqual(["consultant:cp-c"]);
+      body.experts.map((c: { deducteeKey: string }) => c.deducteeKey),
+    ).toEqual(["expert:cp-c"]);
     // Names are read for the page only.
     expect(mockCalls.expertProfile[0]).toMatchObject({
       where: { id: { in: ["cp-c"] } },
@@ -402,12 +433,12 @@ describe("TDS consultants view", () => {
     mockViewer.role = "ADMIN";
     const body = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&pageSize=5000&page=x",
+      "/api/admin/tds?fy=2026-27&view=experts&pageSize=5000&page=x",
     );
     expect(body).toMatchObject({ page: 1, pageSize: 100, total: 3 });
     const far = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&page=20000",
+      "/api/admin/tds?fy=2026-27&view=experts&page=20000",
     );
     expect(far).toMatchObject({ page: 10_000 });
   });
@@ -416,7 +447,7 @@ describe("TDS consultants view", () => {
     mockViewer.role = "ADMIN";
     const res = await tdsGet(
       new NextRequest(
-        `http://test/api/admin/tds?fy=2026-27&view=consultants&q=${"a".repeat(201)}`,
+        `http://test/api/admin/tds?fy=2026-27&view=experts&q=${"a".repeat(201)}`,
       ),
     );
     expect(res.status).toBe(400);

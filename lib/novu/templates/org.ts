@@ -1,6 +1,6 @@
 /**
  * In-app copy for the organisation workflows (ADR 23). Categories follow the
- * audience, per docs/enterprise/50-operations/10-novu-console-conditions.md:
+ * audience, as `lib/novu/templates/families.ts` maps them:
  * an operator who wants invoices but not roster churn, and an expert who
  * wants the reverse, are the two cases the split serves.
  */
@@ -222,7 +222,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.ORG_EXPERT_REMOVED,
     name: "Removed from org",
-    description: "The consultant whose EXPERT membership was removed.",
+    description: "The expert whose EXPERT membership was removed.",
     category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "Membership ended",

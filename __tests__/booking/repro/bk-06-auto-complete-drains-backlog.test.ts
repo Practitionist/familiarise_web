@@ -1,39 +1,50 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: one auto-complete run keeps deciding past its first bite while the time budget lasts, so a backlog drains.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../booking-algorithm/setup";
 
 type Slot = { id: string; startsAt: Date; endsAt: Date; appointmentId: string };
 
 const BITE = 25;
 const BACKLOG = 100;
-let queue: Slot[] = [];
-const decided: string[] = [];
-const confirmDeadlines: boolean[] = [];
-let queueAgeReads = 0;
+let queue: Slot[] = vi.hoisted(() => []);
+const decided: string[] = vi.hoisted(() => []);
+const confirmDeadlines: boolean[] = vi.hoisted(() => []);
+let queueAgeReads = vi.hoisted(() => 0);
 /** Where the window-close pass says its next run resumes. */
-const CONFIRM_CHECKPOINT = "2026-11-25T12:00:00.000Z|occ-9";
+const CONFIRM_CHECKPOINT = vi.hoisted(() => "2026-11-25T12:00:00.000Z|occ-9");
 /** When set, every session's Stream read is throttled: the pass marks the run and defers it. */
-let throttled = false;
-const reportSentryError = jest.fn();
+let throttled = vi.hoisted(() => false);
+const reportSentryError = vi.hoisted(() => vi.fn());
 
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
-jest.mock("../../../lib/prisma", () => ({
+vi.mock("../../../lib/prisma", async () => ({
   __esModule: true,
-  default: jest.requireActual("./checkout-harness/setup").db,
+  default: (
+    await vi.importActual<typeof import("./checkout-harness/setup")>(
+      "./checkout-harness/setup",
+    )
+  ).db,
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
+vi.mock("../../../lib/booking/session-outcome-sweep", () => ({
   __esModule: true,
   OUTCOME_SLOT_SELECT: {},
   readOutageWindows: async () => [],
@@ -77,22 +88,22 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
     };
   },
 }));
-jest.mock("../../../lib/email/senders/booking", () => ({
+vi.mock("../../../lib/email/senders/booking", () => ({
   __esModule: true,
-  prepareAppointmentCompletedEmails: jest.fn(async () => null),
-  stageAppointmentCompletedEmails: jest.fn(async () => []),
-  prepareTrialLifecycleEmail: jest.fn(async () => null),
-  stageTrialLifecycleEmail: jest.fn(async () => []),
-  stageTrialLifecycleEmailOrAbort: jest.fn(async () => []),
+  prepareAppointmentCompletedEmails: vi.fn(async () => null),
+  stageAppointmentCompletedEmails: vi.fn(async () => []),
+  prepareTrialLifecycleEmail: vi.fn(async () => null),
+  stageTrialLifecycleEmail: vi.fn(async () => []),
+  stageTrialLifecycleEmailOrAbort: vi.fn(async () => []),
 }));
-jest.mock("../../../lib/novu/service", () => ({
+vi.mock("../../../lib/novu/service", () => ({
   __esModule: true,
-  notifyAppointmentCompleted: jest.fn(async () => []),
-  notifyTrialCompleted: jest.fn(async () => []),
+  notifyAppointmentCompleted: vi.fn(async () => []),
+  notifyTrialCompleted: vi.fn(async () => []),
 }));
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
@@ -116,10 +127,10 @@ beforeEach(() => {
       return queue.slice(0, take).map((s) => ({ ...s, appointment: {} }));
     },
   });
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("autoCompleteAppointments backlog", () => {
   it("decides the whole backlog in one run, not just the first bite", async () => {
@@ -131,9 +142,9 @@ describe("autoCompleteAppointments backlog", () => {
   it("stops starting sessions at half the start budget, leaving the rest to the next run", async () => {
     const startedAt = Date.now();
     // Each decision costs one simulated second of the 16 s budget.
-    jest
-      .spyOn(Date, "now")
-      .mockImplementation(() => startedAt + decided.length * 1000);
+    vi.spyOn(Date, "now").mockImplementation(
+      () => startedAt + decided.length * 1000,
+    );
 
     await autoCompleteAppointments({
       maxParents: BITE,
@@ -191,11 +202,9 @@ describe("autoCompleteAppointments backlog", () => {
   it("a run that has spent its start budget skips the queue's age and still returns the window-close checkpoint", async () => {
     const startedAt = Date.now();
     // Each decision costs two simulated seconds, and the last one overruns to the end of the 16 s budget.
-    jest
-      .spyOn(Date, "now")
-      .mockImplementation(
-        () => startedAt + (decided.length < 4 ? decided.length * 2000 : 16_000),
-      );
+    vi.spyOn(Date, "now").mockImplementation(
+      () => startedAt + (decided.length < 4 ? decided.length * 2000 : 16_000),
+    );
 
     const result = await autoCompleteAppointments({
       maxParents: BITE,

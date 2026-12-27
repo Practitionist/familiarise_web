@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: every booking page and its API read through readAppointmentDetail,
 // which ends a move past its deadline and reads the booking again.
 
-const settle = jest.fn(async (_appointmentId: string) => true);
-jest.mock("../../lib/booking/reschedule-lapse", () => ({
+import { expect, it, vi } from "vitest";
+const settle = vi.hoisted(() => vi.fn(async (_appointmentId: string) => true));
+vi.mock("../../lib/booking/reschedule-lapse", () => ({
   settleLapsedProposal: (id: string) => settle(id),
 }));
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { appointment: { findUnique: (a: unknown) => findUnique(a) } },
 }));

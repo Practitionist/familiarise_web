@@ -11,16 +11,16 @@ Read `../README.md` and `../_shared/*.md` first.
 | [`01-find-create-and-picker.md`](01-find-create-and-picker.md) | WE-01 – WE-14 | 14 | F-AV2, F-AV4, a confirmed H2 session |
 | [`02-drafts-seats-waitlist.md`](02-drafts-seats-waitlist.md) | WE-15 – WE-28 | 14 | `qa-WE-05`, F-PL2 free webinar; `[local]` |
 | [`03-sold-retime.md`](03-sold-retime.md) | WE-29 – WE-41 | 13 | `qa-WE-05` with 2 seats; clock shifts; `[local]` |
-| [`04-cancel-cohost-completion.md`](04-cancel-cohost-completion.md) | WE-42 – WE-55 | 14 | paid seats, H3, `[local]`, `[sweep]` |
+| [`04-cancel-cohost-completion.md`](04-cancel-cohost-completion.md) | WE-42 – WE-56 | 15 | paid seats, H3, `[local]`, `[sweep]` |
 
-Total: 55 cases.
+Total: 56 cases.
 
 ## Fixtures and personas
 
 - **Host:** H2 (IST, F-AV2: Mon/Wed/Fri 18:00–21:00, Tue/Thu 07:00–09:00). H3 (America/New_York) is the co-host; H4 (Asia/Kathmandu) tests the :15/:45 lattice; OH for the org catalog door.
 - **Buyers:** B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), DR (Australia/Sydney), B4 (IST). Five buyers is exactly F-PL2's capacity; `qa-WE-21` uses capacity 2 to reach sold out cheaply.
 - **Webinars created here:** `qa-WE-05` (90 min, ₹500, capacity 5) is the main sold webinar for 02–04; `qa-WE-06` (unsold) for the Timings and edit cases; `qa-WE-21` (capacity 2) for sold out and the waitlist.
-- **Busy fixtures:** the cases need one confirmed H2 1:1 session (B2's `qa-SU-14` subscription session from 04) or F-PL2's class series. If neither exists, create a free H2 webinar at a known time and use that.
+- **Busy fixtures:** the cases need one confirmed H2 1:1 session (B2's `qa-SU-14` mentorship session from 04) or F-PL2's class series. If neither exists, create a free H2 webinar at a known time and use that.
 
 ## Run order
 

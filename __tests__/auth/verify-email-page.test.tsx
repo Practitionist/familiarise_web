@@ -1,14 +1,15 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockVerifyEmail = jest.fn();
-const mockSendVerificationOtp = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const mockVerifyEmail = vi.hoisted(() => vi.fn());
+const mockSendVerificationOtp = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   emailOtp: {
     verifyEmail: (...a: unknown[]) => mockVerifyEmail(...a),
@@ -17,16 +18,16 @@ jest.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null, isPending: false }),
 }));
 
-const mockReplace = jest.fn();
-let mockQuery = "";
-jest.mock("next/navigation", () => ({
+const mockReplace = vi.hoisted(() => vi.fn());
+let mockQuery = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
   __esModule: true,
-  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   __esModule: true,
   useToast: () => ({ toast: mockToast }),
 }));
@@ -53,7 +54,7 @@ function typeInto(input: HTMLInputElement, value: string) {
 
 function resendButton(): HTMLButtonElement {
   const button = Array.from(container.querySelectorAll("button")).find((b) =>
-    b.textContent?.startsWith("Resend code"),
+    b.textContent?.startsWith("Send a new code"),
   );
   if (!button) throw new Error("resend button missing");
   return button;
@@ -80,7 +81,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   sessionStorage.clear();
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("verify email code page", () => {
@@ -138,7 +139,7 @@ describe("verify email code page", () => {
   });
 
   it("holds resend behind a 60s cooldown and restarts it after sending", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockSendVerificationOtp.mockResolvedValue({
       data: { success: true },
       error: null,
@@ -146,11 +147,11 @@ describe("verify email code page", () => {
     await renderPage("email=ada%40example.com");
 
     expect(resendButton().disabled).toBe(true);
-    expect(resendButton().textContent).toBe("Resend code in 60s");
+    expect(resendButton().textContent).toBe("Send a new code in 60s");
 
     for (let i = 0; i < 60; i++) {
       act(() => {
-        jest.advanceTimersByTime(1000);
+        vi.advanceTimersByTime(1000);
       });
     }
     expect(resendButton().disabled).toBe(false);
@@ -165,7 +166,7 @@ describe("verify email code page", () => {
       }),
     );
     expect(resendButton().disabled).toBe(true);
-    expect(resendButton().textContent).toBe("Resend code in 60s");
+    expect(resendButton().textContent).toBe("Send a new code in 60s");
   });
 
   it("asks for the email when the link carries none, without a cooldown", async () => {

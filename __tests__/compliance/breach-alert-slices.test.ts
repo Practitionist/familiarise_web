@@ -1,7 +1,8 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
-const recipientQueries: Prisma.Sql[] = [];
+const recipientQueries: Prisma.Sql[] = vi.hoisted(() => []);
 type Recipient = { id: string; email: string };
 type EmailRow = {
   id: string;
@@ -9,18 +10,18 @@ type EmailRow = {
   recipient: string;
   status: string;
 };
-let users: Recipient[] = [],
-  emails: EmailRow[] = [],
-  notices: string[] = [];
-const stageEmail = jest.fn(),
-  notify = jest.fn(),
-  page = jest.fn(),
-  chat = jest.fn(),
-  markDigest = jest.fn(),
-  findBreaches = jest.fn(),
-  findUser = jest.fn(),
-  runTransaction = jest.fn();
-const tx = {
+let users: Recipient[] = vi.hoisted(() => []);
+let emails: EmailRow[] = vi.hoisted(() => []);
+let notices: string[] = vi.hoisted(() => []);
+const stageEmail = vi.hoisted(() => vi.fn());
+const notify = vi.hoisted(() => vi.fn());
+const page = vi.hoisted(() => vi.fn());
+const chat = vi.hoisted(() => vi.fn());
+const markDigest = vi.hoisted(() => vi.fn());
+const findBreaches = vi.hoisted(() => vi.fn());
+const findUser = vi.hoisted(() => vi.fn());
+const runTransaction = vi.hoisted(() => vi.fn());
+const tx = vi.hoisted(() => ({
   user: {
     findFirst: async (q: {
       where: { id?: string; email?: string | { equals: string } };
@@ -35,18 +36,21 @@ const tx = {
             )?.toLowerCase(),
       ) ?? null,
   },
-};
-const firstEmail = async (q: {
-  where: { entityRef: string | { startsWith: string }; recipient?: string };
-}) =>
-  emails.find(
-    (r) =>
-      (typeof q.where.entityRef === "string"
-        ? r.entityRef === q.where.entityRef
-        : r.entityRef.startsWith(q.where.entityRef.startsWith)) &&
-      (!q.where.recipient || r.recipient === q.where.recipient),
-  ) ?? null;
-jest.mock("../../lib/prisma", () => ({
+}));
+const firstEmail = vi.hoisted(
+  () =>
+    async (q: {
+      where: { entityRef: string | { startsWith: string }; recipient?: string };
+    }) =>
+      emails.find(
+        (r) =>
+          (typeof q.where.entityRef === "string"
+            ? r.entityRef === q.where.entityRef
+            : r.entityRef.startsWith(q.where.entityRef.startsWith)) &&
+          (!q.where.recipient || r.recipient === q.where.recipient),
+      ) ?? null,
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: async (q: Prisma.Sql) => {
@@ -80,30 +84,30 @@ jest.mock("../../lib/prisma", () => ({
       runTransaction(run),
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_name: string, _opts: unknown, run: () => Promise<unknown>) =>
     run(),
 }));
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", () => ({
   stage: (...args: unknown[]) => stageEmail(...args),
 }));
-jest.mock("../../lib/novu/service", () => ({
+vi.mock("../../lib/novu/service", () => ({
   notifyComplianceAlert: (...args: unknown[]) => notify(...args),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...args: unknown[]) => page(...args),
 }));
-jest.mock("../../lib/observability/ops-chat", () => ({
+vi.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...args: unknown[]) => chat(...args),
 }));
-jest.mock("../../lib/url", () => ({ getAppUrl: () => "https://test.invalid" }));
+vi.mock("../../lib/url", () => ({ getAppUrl: () => "https://test.invalid" }));
 import { COMPLIANCE_ALERT_EMAIL } from "../../lib/company";
 import { runDataBreachDeadlineAlerts } from "../../lib/compliance/databreach-deadline-alerts";
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   recipientQueries.length = 0;
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2026-10-23T01:00:00Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-23T01:00:00Z"));
   users = Array.from({ length: 25 }, (_, i) => ({
     id: String(i).padStart(2, "0"),
     email: `admin${i}@example.test`,
@@ -164,7 +168,7 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 /** Rows staged for admins, without the always-on compliance mailbox. */
 const adminEmails = () =>
   emails.filter((e) => e.recipient !== COMPLIANCE_ALERT_EMAIL);
@@ -183,7 +187,7 @@ it("stages25recipients over three invocations and deduplicates the completed hou
 });
 it("finishes an older digest across an hour boundary before starting the new hour", async () => {
   await runDataBreachDeadlineAlerts({ limit: 10 });
-  jest.setSystemTime(new Date("2026-10-23T02:00:00Z"));
+  vi.setSystemTime(new Date("2026-10-23T02:00:00Z"));
   const second = await runDataBreachDeadlineAlerts({ limit: 10 }),
     third = await runDataBreachDeadlineAlerts({ limit: 10 });
   expect(second.windowStart).toBe("2026-10-23T01:00:00.000Z");
@@ -252,7 +256,7 @@ it("does not archive an active digest when the empty candidate read uses the rem
     },
   ];
   findBreaches.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(16_000);
+    vi.advanceTimersByTime(16_000);
     return [];
   });
 
@@ -266,7 +270,7 @@ it("does not archive an active digest when the empty candidate read uses the rem
 it("leaves a fully staged digest active when the ops notice consumes the remaining budget", async () => {
   users = users.slice(0, 1);
   chat.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(16_000);
+    vi.advanceTimersByTime(16_000);
     return true;
   });
 
@@ -287,7 +291,7 @@ it("leaves a fully staged digest active when the ops notice consumes the remaini
 it("does not start configured officer mail after preliminary reads exhaust the budget", async () => {
   users = [];
   findUser.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(16_000);
+    vi.advanceTimersByTime(16_000);
     return null;
   });
 

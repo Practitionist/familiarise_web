@@ -3,8 +3,8 @@ import type { AppointmentStatus, Prisma } from "@prisma/client";
 import type { PrismaLike } from "@/lib/prisma";
 import {
   soldTermsOf,
-  subscriptionEntitlement,
-  subscriptionIsOver,
+  mentorshipEntitlement,
+  mentorshipIsOver,
 } from "@/lib/booking/entitlement";
 import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isLiveSession } from "@/lib/booking/misses";
@@ -126,9 +126,9 @@ async function owesUntimedSession(
     );
   }
   if (mentorship) {
-    if (subscriptionIsOver(mentorship, now)) return false;
+    if (mentorshipIsOver(mentorship, now)) return false;
     return (
-      subscriptionEntitlement({
+      mentorshipEntitlement({
         ...soldTermsOf(mentorship),
         occurrences: row.occurrences,
         schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,

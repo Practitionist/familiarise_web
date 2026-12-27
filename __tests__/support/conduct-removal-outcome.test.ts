@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** What the removed learner is told of the decision, and when they may appeal it. */
+import { expect, it } from "vitest";
 import { removalOutcomeCopy } from "@/components/support/resolution/removal-outcome";
 import { removalDecisionNotice } from "@/lib/support/conduct-removal-state";
 

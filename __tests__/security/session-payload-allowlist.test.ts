@@ -1,5 +1,5 @@
 /**
- * Session payload allowlist (#1856, ADR 35).
+ * Session payload allowlist.
  *
  * A session TOKEN is a bearer credential for the whole account, and
  * BetterAuth's `listSessions` returns the raw token per device (1.7.7).
@@ -10,6 +10,7 @@
  * content fields in `org-scope-payload-allowlist.test.ts`.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   SESSION_PUBLIC_SELECT,
   toPublicSession,

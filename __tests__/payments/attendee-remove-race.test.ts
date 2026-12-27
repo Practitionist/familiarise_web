@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,26 +20,33 @@
  * `{ removed: false }` and never reaches the refund.
  */
 
-const mockRefundRemovedAttendeeSeat = jest.fn();
-const mockRemoveUserFromEventChannel = jest.fn();
-const mockFindLiveEventSlot = jest.fn();
-const mockRequireApiAuth = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRefundRemovedAttendeeSeat = vi.hoisted(() => vi.fn());
+const mockRemoveUserFromEventChannel = vi.fn();
+const mockFindLiveEventSlot = vi.hoisted(() => vi.fn());
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
 
-const mockWebinarFindFirst = jest.fn();
-const mockClassFindFirst = jest.fn();
-const mockParticipantUpdateMany = jest.fn();
-const mockSeatHistory = jest.fn();
-const mockTransaction = jest.fn();
+const mockWebinarFindFirst = vi.hoisted(() => vi.fn());
+const mockClassFindFirst = vi.hoisted(() => vi.fn());
+const mockParticipantUpdateMany = vi.fn();
+const mockSeatHistory = vi.fn();
+const mockTransaction = vi.hoisted(() => vi.fn());
 
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     webinar: { findFirst: (...a: unknown[]) => mockWebinarFindFirst(...a) },
@@ -50,7 +57,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...a: unknown[]) => mockRequireApiAuth(...a),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
@@ -58,20 +65,20 @@ jest.mock("../../lib/auth-helpers", () => ({
     new Response(JSON.stringify({ error: message }), { status: 403 }),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   participantReadLimiter: {},
 }));
 
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
   __esModule: true,
   refundRemovedAttendeeSeat: (...a: unknown[]) =>
     mockRefundRemovedAttendeeSeat(...a),
 }));
 
-jest.mock("../../lib/appointments/live-event-slot", () => ({
+vi.mock("../../lib/appointments/live-event-slot", () => ({
   __esModule: true,
   findLiveEventSlot: (...a: unknown[]) => mockFindLiveEventSlot(...a),
 }));
@@ -83,8 +90,8 @@ import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
 
 const ORGANISER = {
   id: "user-organiser",
-  role: "CONSULTANT",
-  expertProfileId: "consultant-1",
+  role: "EXPERT",
+  expertProfileId: "expert-1",
 };
 const ATTENDEE_ID = "user-attendee";
 
@@ -162,7 +169,7 @@ const CASES = [
 ] as const;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireApiAuth.mockResolvedValue({ session: { user: ORGANISER } });
   mockWebinarFindFirst.mockResolvedValue({ id: "webinar-1" });
   mockClassFindFirst.mockResolvedValue({ id: "class-1" });

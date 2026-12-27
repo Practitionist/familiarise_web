@@ -3,16 +3,25 @@
  * capture refunded in full the sweep closes it, on real Postgres: it leaves Stuck work and is
  * not read again, and the wallet and ledger never see it.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-const readCapture = jest.fn();
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+const readCapture = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
   readRazorpayPaymentCapture: (...a: unknown[]) => readCapture(...a),
 }));
 
@@ -47,11 +56,13 @@ async function mismatchedTopUp() {
     },
   });
   const gatewaySays = (status: "captured" | "refunded") =>
-    readCapture.mockImplementation(async () => ({
-      status,
-      amountPaise: CAPTURED,
-      orderId: topUp.gatewayOrderId,
-    }));
+    readCapture.mockImplementation(async function () {
+      return {
+        status,
+        amountPaise: CAPTURED,
+        orderId: topUp.gatewayOrderId,
+      };
+    });
   const state = async () => {
     const row = await prisma.walletTopUp.findUniqueOrThrow({
       where: { id: topUp.id },
@@ -75,7 +86,7 @@ async function mismatchedTopUp() {
   return { gatewaySays, state };
 }
 
-beforeEach(() => readCapture.mockReset());
+beforeEach(() => void readCapture.mockReset());
 
 it("stays open while captured, closes once refunded in full, and is not read again", async () => {
   const { gatewaySays, state } = await mismatchedTopUp();

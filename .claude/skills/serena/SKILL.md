@@ -1,6 +1,6 @@
 ---
 name: serena
-description: Use the Serena MCP (a language-server-backed code index) safely on this repo — when its type-aware references beat ripgrep and when they don't, the 2.0.0 minimum version and why 1.7.0 returned silently wrong answers, how to tell a real empty result from a crashed TypeScript server, the tools worth calling and the ones the built-in tools already cover, what `rename_symbol` does not update (jest.mock strings, dynamic imports, source-text tests, docs paths), the setup in the gitignored `.mcp.json`, why the project-trust setting should stay narrow, and why Serena's reminder and auto-approve hooks stay off. Use when the user says "Serena", "find references", "who calls this", "is this unused", "dead code", "safe to delete", "rename this symbol", "which definition does this import", or is planning a reorganisation, a helper merge, or a deletion sweep.
+description: Use the Serena MCP (a language-server-backed code index) safely on this repo — when its type-aware references beat ripgrep and when they don't, the 2.0.0 minimum version and why 1.7.0 returned silently wrong answers, how to tell a real empty result from a crashed TypeScript server, the tools worth calling and the ones the built-in tools already cover, what `rename_symbol` does not update (vi.mock strings, dynamic imports, source-text tests, docs paths), the setup in the gitignored `.mcp.json`, why the project-trust setting should stay narrow, and why Serena's reminder and auto-approve hooks stay off. Use when the user says "Serena", "find references", "who calls this", "is this unused", "dead code", "safe to delete", "rename this symbol", "which definition does this import", or is planning a reorganisation, a helper merge, or a deletion sweep.
 ---
 
 # Serena
@@ -86,10 +86,10 @@ On 2.0.0, a crashed TypeScript server makes every cross-file query raise `TypeSc
 These all hold module paths or names as plain strings, so neither the language server nor `rename_symbol` updates them:
 
 - **Dynamic imports in the cleanup registry.** `lib/cron/cleanup-registry.ts` loads about 59 job modules with `import("@/…")` inside lazy functions. A job body can look unreferenced while the scheduler still calls it.
-- **`jest.mock("@/…")` paths.** About 124 distinct module paths are mocked across `__tests__/`. A stale path is not a type error; it fails only when that suite runs.
+- **`vi.mock("@/…")` paths.** About 124 distinct module paths are mocked across `__tests__/`. A stale path is not a type error; it fails only when that suite runs.
 - **Source-text tests.** Many suites `readFileSync` a source file by path and assert on its text. Moving or renaming the file breaks them.
 - **Docs and skills.** Backticked paths in `docs/` and `.claude/skills/` are checked by `scripts/ci/check-docs-drift.ts`; run it after any rename.
-- **Configs that name paths.** These include `jest.config.ts` (the `redis-edge` mock mapping), `tailwind.config.ts` (content globs), `components.json`, `next.config.mjs` (file tracing) and `.coderabbit.yaml`.
+- **Configs that name paths.** These include `vitest.config.mts` (the `redis-edge` alias), `tailwind.config.ts` (content globs), `components.json`, `next.config.mjs` (file tracing) and `.coderabbit.yaml`.
 
 ## Working rules
 

@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
 
     if (withProgramCount) {
       // All four plan types count as "programs" on a topic. Consultation and
-      // subscription plans were silently excluded, so topics only carried by
+      // mentorship plans were silently excluded, so topics only carried by
       // 1:1 offerings reported zero and were filtered out entirely.
       const topics = await prisma.topic.findMany({
         relationLoadStrategy: "join",
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
               ...(planType === "all" || planType === "consultation"
                 ? { consultationPlans: true }
                 : {}),
-              ...(planType === "all" || planType === "subscription"
+              ...(planType === "all" || planType === "mentorship"
                 ? { mentorshipPlans: true }
                 : {}),
             },
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
             programCount = count.webinarPlans ?? 0;
           } else if (planType === "consultation") {
             programCount = count.consultationPlans ?? 0;
-          } else if (planType === "subscription") {
+          } else if (planType === "mentorship") {
             programCount = count.mentorshipPlans ?? 0;
           } else {
             programCount =

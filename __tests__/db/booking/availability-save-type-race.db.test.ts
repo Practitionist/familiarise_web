@@ -3,20 +3,19 @@
  * its transaction. A switch that commits in between must make that save refuse,
  * so the switched hours survive.
  */
+import { expect, it } from "vitest";
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { futureAt, HOUR_MS, seedHost } from "./harness";
 import { nextTransactionHook, sessionUser } from "./harness-edges";
-import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
+import { GET, PUT } from "../../../app/api/user/experts/[id]/route";
 
 /** The digest the settings page loads with the hours it shows. */
-async function loadedDigest(consultantProfileId: string): Promise<string> {
+async function loadedDigest(expertProfileId: string): Promise<string> {
   const res = await GET(
-    new NextRequest(
-      `http://localhost/api/user/consultants/${consultantProfileId}`,
-    ),
-    { params: Promise.resolve({ id: consultantProfileId }) },
+    new NextRequest(`http://localhost/api/user/experts/${expertProfileId}`),
+    { params: Promise.resolve({ id: expertProfileId }) },
   );
   const { data } = (await res.json()) as {
     data: { availabilityDigest: string };
@@ -25,7 +24,7 @@ async function loadedDigest(consultantProfileId: string): Promise<string> {
 }
 
 async function save(
-  consultantProfileId: string,
+  expertProfileId: string,
   domainId: string,
   hours:
     | { scheduleType: "WEEKLY"; availabilityWindowsWeekly: object[] }
@@ -33,25 +32,22 @@ async function save(
   digest: string,
 ) {
   const res = await PUT(
-    new NextRequest(
-      `http://localhost/api/user/consultants/${consultantProfileId}`,
-      {
-        method: "PUT",
-        body: JSON.stringify({
-          domainId,
-          subDomainIds: [],
-          tagIds: [],
-          availability: {
-            digest,
-            ...(hours.scheduleType === "WEEKLY"
-              ? { weeklyTimezone: "Asia/Kolkata" }
-              : {}),
-            ...hours,
-          },
-        }),
-      },
-    ),
-    { params: Promise.resolve({ id: consultantProfileId }) },
+    new NextRequest(`http://localhost/api/user/experts/${expertProfileId}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        domainId,
+        subDomainIds: [],
+        tagIds: [],
+        availability: {
+          digest,
+          ...(hours.scheduleType === "WEEKLY"
+            ? { weeklyTimezone: "Asia/Kolkata" }
+            : {}),
+          ...hours,
+        },
+      }),
+    }),
+    { params: Promise.resolve({ id: expertProfileId }) },
   );
   return { status: res.status, body: (await res.json()) as { code?: string } };
 }

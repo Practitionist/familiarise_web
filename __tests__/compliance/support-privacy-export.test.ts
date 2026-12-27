@@ -1,14 +1,15 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findMany: jest.fn(async () => []) },
-    supportCase: { findMany: jest.fn() },
-    supportCaseMessage: { findMany: jest.fn() },
-    supportCaseEvidenceRequest: { findMany: jest.fn() },
-    supportCaseAttachment: { findMany: jest.fn() },
-    supportCaseChatAccess: { findMany: jest.fn() },
+    orgMembership: { findMany: vi.fn(async () => []) },
+    supportCase: { findMany: vi.fn() },
+    supportCaseMessage: { findMany: vi.fn() },
+    supportCaseEvidenceRequest: { findMany: vi.fn() },
+    supportCaseAttachment: { findMany: vi.fn() },
+    supportCaseChatAccess: { findMany: vi.fn() },
   },
 }));
 
@@ -16,11 +17,11 @@ import prisma from "../../lib/prisma";
 import { readSupportExport } from "../../lib/support/privacy-export";
 
 const db = prisma as unknown as {
-  supportCase: { findMany: jest.Mock };
-  supportCaseMessage: { findMany: jest.Mock };
-  supportCaseEvidenceRequest: { findMany: jest.Mock };
-  supportCaseAttachment: { findMany: jest.Mock };
-  supportCaseChatAccess: { findMany: jest.Mock };
+  supportCase: { findMany: Mock };
+  supportCaseMessage: { findMany: Mock };
+  supportCaseEvidenceRequest: { findMany: Mock };
+  supportCaseAttachment: { findMany: Mock };
+  supportCaseChatAccess: { findMany: Mock };
 };
 
 const at = new Date("2026-10-01T00:00:00Z");
@@ -56,7 +57,7 @@ const orgFiled = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.findMany.mockResolvedValue([ownCase, orgFiled]);
   db.supportCaseMessage.findMany.mockResolvedValue([
     { id: "m1", caseId: "case-own", seq: 1, body: "My message", createdAt: at },

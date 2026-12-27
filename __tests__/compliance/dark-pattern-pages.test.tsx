@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const mockAudit = {
+const mockAudit = vi.hoisted(() => ({
   signatoryName: "",
   signatoryDesignation: "",
   signedOn: "",
@@ -11,15 +12,17 @@ const mockAudit = {
   periodTo: "",
   nextDueOn: "",
   outcomeSummary: "",
-};
+}));
 
-jest.mock("@/lib/company", () => ({
-  ...jest.requireActual("@/lib/company"),
+vi.mock("@/lib/company", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/company")>("@/lib/company")),
   get DARK_PATTERN_AUDIT() {
     return mockAudit;
   },
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
@@ -74,14 +77,15 @@ describe("the certificate gate", () => {
       nextDueOn: "2027-12-20",
       outcomeSummary: "Eleven findings fixed; two open.",
     });
-    render(<ComplianceCertificatePage />);
+    const { container } = render(<ComplianceCertificatePage />);
     expect(screen.getByText(/Asha Rao, Director/)).toBeTruthy();
     expect(screen.getAllByText(/20 December 2026/).length).toBeGreaterThan(0);
     expect(screen.getByText(/20 December 2027/)).toBeTruthy();
     expect(screen.getByText("Eleven findings fixed; two open.")).toBeTruthy();
-    const hrefs = screen
-      .getAllByRole("link")
-      .map((link) => link.getAttribute("href"));
+    // The certificate's own text, apart from the menu of policies beside it.
+    const hrefs = [...container.querySelectorAll("[data-part=text] a")].map(
+      (link) => link.getAttribute("href"),
+    );
     expect(hrefs).toEqual(
       expect.arrayContaining(["/how-we-rank", "/grievance"]),
     );

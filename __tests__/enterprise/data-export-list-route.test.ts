@@ -1,11 +1,12 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockFindMany = jest.fn();
-const mockRequireOrgAccess = jest.fn();
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgDataExportJob: {
@@ -14,19 +15,19 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: (...args: unknown[]) => mockRequireOrgAccess(...args),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(),
   orgDataExportLimiter: {},
 }));
 
 import { GET } from "../../app/api/organizations/[orgId]/data-exports/route";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireOrgAccess.mockResolvedValue({ member: { role: "OWNER" } });
   mockFindMany.mockResolvedValue([
     {

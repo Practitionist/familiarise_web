@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,9 @@
  * row: the wrapper checkout created carries the Payment and the frozen terms,
  * and every held session is an occurrence row on it.
  *
- * Before the reset a subscription was a slot-less placeholder plus one
+ * Before the reset a mentorship was a slot-less placeholder plus one
  * Appointment per session, and reading the payment off "the appointment we
- * were handed" found nothing, so cancelling a paid subscription refunded
+ * were handed" found nothing, so cancelling a paid mentorship refunded
  * NOTHING. The tier had the matching defect: it read the earliest slot of that
  * one appointment, COMPLETED sessions included.
  *
@@ -22,13 +22,14 @@
  *    one Payment per attendee
  */
 
-const mockAppointmentFindFirst = jest.fn();
-const mockRecordSystemError = jest.fn();
-const mockRescheduleFindMany = jest.fn(
-  async (..._args: unknown[]) => [] as unknown[],
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockAppointmentFindFirst = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+const mockRescheduleFindMany = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [] as unknown[]),
 );
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -43,7 +44,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
@@ -78,10 +79,10 @@ function policyRow(
 }
 
 /**
- * A subscription mid-plan: session 1 delivered, sessions 2 and 3 still owed,
+ * A mentorship mid-plan: session 1 delivered, sessions 2 and 3 still owed,
  * the money on the one wrapper they all hang off.
  */
-function subscriptionRow() {
+function mentorshipRow() {
   return {
     id: WRAPPER,
     cancellationPolicy: null,
@@ -112,7 +113,7 @@ function subscriptionRow() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRecordSystemError.mockResolvedValue(undefined);
 });
 
@@ -146,8 +147,8 @@ describe("bookingAppointmentFilter", () => {
 });
 
 describe("resolveBookingRefundContext", () => {
-  it("finds the subscription's payment on the wrapper", async () => {
-    mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
+  it("finds the mentorship's payment on the wrapper", async () => {
+    mockAppointmentFindFirst.mockResolvedValue(mentorshipRow());
 
     const ctx = await resolveBookingRefundContext({
       appointmentId: WRAPPER,
@@ -164,7 +165,7 @@ describe("resolveBookingRefundContext", () => {
   });
 
   it("times the tier off the next UNDELIVERED session of the booking", async () => {
-    mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
+    mockAppointmentFindFirst.mockResolvedValue(mentorshipRow());
 
     const ctx = await resolveBookingRefundContext({
       mentorshipId: "sub-1",
@@ -177,7 +178,7 @@ describe("resolveBookingRefundContext", () => {
   });
 
   it("counts what has been delivered and what is still owed", async () => {
-    mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
+    mockAppointmentFindFirst.mockResolvedValue(mentorshipRow());
 
     const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
@@ -304,7 +305,7 @@ describe("resolveBookingRefundContext", () => {
     expect(ctx.hoursUntilNextSession).toBeLessThan(2.1);
   });
 
-  it("reports no live session for a paid but unallocated subscription", async () => {
+  it("reports no live session for a paid but unallocated mentorship", async () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
@@ -557,7 +558,7 @@ describe("resolveBookingRefundContext", () => {
 
   it("distinguishes never-scheduled from all-slots-terminal", async () => {
     // These two look identical through sessionsCompleted/sessionsRemaining —
-    // both zero — but only the first means the consultant never held time.
+    // both zero — but only the first means the expert never held time.
     // Conflating them hands a full refund to anyone reading the booking after
     // a cancel has already terminalised its slots.
     mockAppointmentFindFirst.mockResolvedValue({
@@ -595,12 +596,12 @@ describe("resolveBookingRefundContext", () => {
     const voidedRow = (
       over: Record<string, unknown> = {},
       siblings: Record<string, unknown>[] = [],
-      subscription: unknown = null,
+      mentorship: unknown = null,
     ) => ({
       id: WRAPPER,
       cancellationPolicy: null,
       payments: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
-      mentorship: subscription,
+      mentorship,
       occurrences: [
         {
           id: "occ-void",

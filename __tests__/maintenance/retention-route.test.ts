@@ -1,30 +1,39 @@
-/** @jest-environment node */
-const prune = jest.fn();
-jest.mock("../../scripts/cleanup/prune-system-job-executions", () => ({
+/** @vitest-environment node */
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const prune = vi.hoisted(() => vi.fn());
+vi.mock("../../scripts/cleanup/prune-system-job-executions", () => ({
   pruneSystemJobExecutions: (opts: unknown) => prune(opts),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  logger: { info: jest.fn() },
-  flush: jest.fn(),
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  logger: { info: vi.fn() },
+  flush: vi.fn(),
+  captureException: vi.fn(),
 }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceActiveError: class MaintenanceActiveError extends Error {},
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 import { NextRequest } from "next/server";
 import { getCleanupJobHandlers } from "../../lib/cron/cleanup-registry";
 
 const original = process.env.CRON_SECRET;
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.CRON_SECRET = "test-cron-secret";
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 afterAll(() => {
   if (original === undefined) delete process.env.CRON_SECRET;
   else process.env.CRON_SECRET = original;
@@ -47,10 +56,11 @@ function handlers() {
 it("forwards the request start budget and clamped row limit through guard delay", async () => {
   const startedAt = 123_456;
   let now = startedAt;
-  jest.spyOn(Date, "now").mockImplementation(() => now);
-  const { assertNotInMaintenance } = jest.requireMock<{
-    assertNotInMaintenance: jest.Mock;
-  }>("../../lib/maintenance-cron");
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const { assertNotInMaintenance } =
+    (await import("../../lib/maintenance-cron")) as unknown as {
+      assertNotInMaintenance: Mock;
+    };
   assertNotInMaintenance.mockImplementationOnce(async () => {
     now += 16_000;
   });

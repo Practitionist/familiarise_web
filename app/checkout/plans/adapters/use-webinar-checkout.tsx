@@ -3,15 +3,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
+import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
 import {
   WEBINAR_STARTED_MESSAGE,
   webinarSaleClosed,
 } from "@/lib/booking/webinar-sale";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
+import { SEAT_GATEWAY_TIMEOUT_MS } from "@/lib/payments/constants";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import {
@@ -34,9 +35,15 @@ import type {
 
 import {
   CheckoutDetailRow,
+  CheckoutWhen,
+  hoursText,
+} from "@/app/checkout/components/CheckoutSplit";
+import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
+import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
+import { useBuyerClashes } from "../useBuyerClashes";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import {
   eventMockErrorCopy,
@@ -113,6 +120,11 @@ function webinarSeats(
   });
 }
 
+/** The live session on sale; one a new date replaced stays on the run and never sells. */
+export const sessionOnSale = (
+  webinar: CheckoutWebinarPlanData["webinars"][number] | undefined,
+) => liveOccurrencesOf(webinar?.appointment?.occurrences ?? [])[0];
+
 const mockErrorCopy = eventMockErrorCopy({
   noun: "webinar",
   doneTitle: "Unable to Complete Registration",
@@ -157,8 +169,8 @@ export function useWebinarCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -166,7 +178,7 @@ export function useWebinarCheckout(
   const targetWebinar = validatedSearchParams?.eventId
     ? planDetails?.webinars?.find((w) => w.id === validatedSearchParams.eventId)
     : planDetails?.webinars?.[0];
-  const nextSession = targetWebinar?.appointment?.occurrences?.[0];
+  const nextSession = sessionOnSale(targetWebinar);
   // Seats, honestly: an instance override can contradict the plan's capacity.
   const capacity =
     targetWebinar && planDetails
@@ -188,11 +200,11 @@ export function useWebinarCheckout(
         setStaleError("This webinar has already ended.");
       } else if (target.status === "CANCELLED") {
         setStaleError("This webinar has been cancelled.");
-      } else if (
-        target.appointment?.occurrences?.[0] &&
-        webinarSaleClosed(target.appointment.occurrences[0].startsAt)
-      ) {
-        setStaleError(WEBINAR_STARTED_MESSAGE);
+      } else {
+        const session = sessionOnSale(target);
+        if (session && webinarSaleClosed(session.startsAt)) {
+          setStaleError(WEBINAR_STARTED_MESSAGE);
+        }
       }
     };
     checkStaleness();
@@ -250,7 +262,7 @@ export function useWebinarCheckout(
     if (target.status === "CANCELLED") {
       throw new Error("This webinar has been cancelled.");
     }
-    const session = target.appointment?.occurrences?.[0];
+    const session = sessionOnSale(target);
     if (session && webinarSaleClosed(session.startsAt)) {
       throw new Error(WEBINAR_STARTED_MESSAGE);
     }
@@ -273,7 +285,21 @@ export function useWebinarCheckout(
     [validatedSearchParams, planDetails],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
+  const onCheckoutRefusal = useCallback(() => {
+    readAgain();
+    return false;
+  }, [readAgain]);
+  const hasOtherDate = planDetails?.webinars?.some((w) => {
+    const session = w.id === targetWebinar?.id ? undefined : sessionOnSale(w);
+    return (
+      w.status === "SCHEDULED" &&
+      session &&
+      !webinarSaleClosed(session.startsAt)
+    );
+  });
+
+  const complete = planData && planDetails && expertDetails && userDetails;
 
   return {
     appointmentType: "WEBINAR",
@@ -282,40 +308,62 @@ export function useWebinarCheckout(
     missingMessage: complete
       ? null
       : "Essential webinar data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Webinar",
       title: planDetails?.title || "Online Session",
     },
-    detailsTitle: "Webinar Details",
+    back: {
+      href: `/explore/programs/plans/webinars/${planId}`,
+      label: "Back to the webinar",
+    },
+    detailsTitle: "Webinar details",
     detailRows: (
       <>
         {nextSession && (
           <>
-            <CheckoutDetailRow label="Date">
-              {formatForViewer(
+            <CheckoutWhen
+              label="Date and time"
+              value={formatForViewer(
                 nextSession.startsAt,
                 viewer,
                 "EEEE, d MMMM yyyy",
               )}
-            </CheckoutDetailRow>
-            <CheckoutDetailRow label="Time">
-              {timeRange(
+              detail={timeRange(
                 new Date(nextSession.startsAt),
                 new Date(nextSession.endsAt),
                 viewer.zone,
                 { named: true },
               )}
-            </CheckoutDetailRow>
+              // The busy notice carries the same link when it shows.
+              change={
+                hasOtherDate && clashes.length === 0
+                  ? {
+                      label: "See other dates",
+                      href: `/explore/programs/plans/webinars/${planId}`,
+                    }
+                  : null
+              }
+            />
+            <BuyerBusyNotice
+              clashes={clashes}
+              zone={viewer.zone}
+              another={
+                hasOtherDate
+                  ? {
+                      label: "See other dates",
+                      href: `/explore/programs/plans/webinars/${planId}`,
+                    }
+                  : null
+              }
+            />
           </>
         )}
         <CheckoutDetailRow label="Duration">
-          {planDetails?.durationInHours || 1} hours
+          {hoursText(planDetails?.durationInHours || 1)}
         </CheckoutDetailRow>
         <CheckoutDetailRow
           label="Seats left"
@@ -336,32 +384,27 @@ export function useWebinarCheckout(
         <CheckoutDetailRow label="Prerequisites">
           {planDetails?.prerequisites || "None"}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Material Provided">
+        <CheckoutDetailRow label="Material provided">
           {planDetails?.materialProvided || "None"}
         </CheckoutDetailRow>
       </>
     ),
     groupDisclosure: true,
     basePricePaise: planDetails?.pricePaise || 0,
-    pricingTitle: "Webinar Pricing",
-    feeLabel: "Registration Fee",
+    pricingTitle: "Webinar pricing",
+    feeLabel: "Registration fee",
+    holdNote: `We hold your place while you pay, for up to ${SEAT_GATEWAY_TIMEOUT_MS / 60_000} minutes.`,
     includes: webinarIncludes(planDetails),
     renderFooter: (ctx) => (
       <>
-        {/* The host's free-cancellation window. */}
-        <FreeCancellationLine
-          startsAt={nextSession?.startsAt}
-          windowHours={planDetails?.refundWindowHours}
-          className="text-xs text-muted-foreground"
-        />
-        {/* The rule behind that deadline, and the rail the money comes back on. */}
+        {/* The host's free-cancellation window, and where the money returns. */}
         <CancellationPolicyNote
           eventKind="webinar"
           eventWindowHours={planDetails?.refundWindowHours}
           eventStartsAt={nextSession?.startsAt}
           funding={ctx.purchaseFunding}
           viewerZone={viewer}
-          className="border-t border-border pt-3 text-xs text-muted-foreground"
+          className="border-t border-border pt-4"
         />
         <CheckoutTotalNotes
           totalPaise={ctx.pricing.total}
@@ -371,6 +414,7 @@ export function useWebinarCheckout(
       </>
     ),
     checkoutPlanFields,
+    onCheckoutRefusal,
     soldOut: isSoldOut,
     beforePay: revalidateSeatsBeforePayment,
     mockFlow: { kind: "unified", type: "WEBINAR" },

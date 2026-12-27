@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2 } from "lucide-react";
 import type { AppointmentStatus, AppointmentsType } from "@prisma/client";
 
 import {
   DashboardContent,
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
+import { KeyValueList } from "@/components/dashboard/Section";
+import { Panel } from "@/components/dashboard/Panel";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -43,16 +43,27 @@ import {
   shownQuoteBody,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
+import type { OrgEventMove } from "@/lib/appointments/org-event-move";
+import type { OrgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { trialCancelRequest } from "@/schemas/trials";
 import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
+import { OrgEventMoveSection } from "./OrgEventMoveSection";
 import { AllocateOrgBookingDialog } from "../AllocateOrgBookingDialog";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { datedStamp } from "@/lib/time/zone-clock";
 
 export interface OrgActorDetailProps {
   orgId: string;
   orgName: string;
   appointmentId: string;
+  /** The organisation's money paid for it. */
+  paidByOrg?: boolean;
+  /** The program that covered it, sent only to a role that reads programs. */
+  program?: string | null;
+  /** How many files and recordings exist, never what is in them. */
+  shared?: { files: number; recordings: number } | null;
   meta: {
     title: string;
     kind: AppointmentsType;
@@ -62,8 +73,10 @@ export interface OrgActorDetailProps {
     paid?: boolean;
     /** Sessions parked for ops. */
     parkedSessions?: number;
-    /** A subscription's plan end has passed. */
+    /** A mentorship's plan end has passed. */
     planEnded?: boolean;
+    /** A one-session booking whose session was voided. */
+    missed?: { outcome: string | null };
     reschedule?: OpenRescheduleInput | null;
     expertName: string | null;
     learnerName: string | null;
@@ -71,27 +84,41 @@ export interface OrgActorDetailProps {
     /** The delivering expert and one session's length, for the allocate picker. */
     expertProfileId: string | null;
     sessionMinutes: number | null;
-    sessions: { id: string; startsAt: Date; endsAt: Date | null }[];
+    sessions: {
+      id: string;
+      startsAt: Date;
+      endsAt: Date | null;
+      /** The word for a voided session, else null. */
+      voidedAs?: string | null;
+    }[];
   };
   canCancel: boolean;
-  canReschedule: boolean;
+  /** What "Reschedule" would release; null when this member may not ask. */
+  reschedule: OrgRescheduleTarget | null;
+  /** A sold webinar or class on this organisation's plan, when this member may move it. */
+  eventMove?: OrgEventMove | null;
   canAllocate?: boolean;
-  isSubscription: boolean;
+  isMentorship: boolean;
   /** A trial is quoted and cancelled at its own door, keyed by this id. */
   trialId?: string | null;
   /** Set for a platform operator, who reschedules and cancels from the back office instead. */
   opsHref?: string | null;
 }
 
-const fmt = (d: Date) =>
-  new Date(d).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const count = (n: number, noun: string) =>
+  `${n} ${n === 1 ? noun : `${noun}s`}`;
+
+/** What the ask gives up. A plan moves one week at a time. */
+function releaseSentence(
+  isPlan: boolean,
+  sessions: OrgRescheduleTarget["sessions"],
+  zone: string,
+): string {
+  if (!isPlan)
+    return "The current time is released and the expert picks a new one.";
+  const n = sessions.length;
+  return `A plan moves one week at a time. ${n} session${n === 1 ? " is" : "s are"} released, from ${datedStamp(sessions[0].startsAt, zone)}, and the expert picks new times. The other sessions stay.`;
+}
 
 async function postJson(
   url: string,
@@ -197,18 +224,25 @@ export function OrgActorDetail({
   appointmentId,
   meta,
   canCancel,
-  canReschedule,
+  reschedule: rescheduleTarget,
+  eventMove = null,
   canAllocate = false,
-  isSubscription,
+  isMentorship,
   trialId = null,
   opsHref = null,
+  paidByOrg = false,
+  program = null,
+  shared = null,
 }: Readonly<OrgActorDetailProps>) {
   const router = useRouter();
   const { toast } = useToast();
+  const { zone } = useZoneClock();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [rescheduleKeyFor] = useState(createSubmissionKeys);
   const showAllocate = Boolean(canAllocate);
-  const acting = ((canCancel || canReschedule) && !opsHref) || showAllocate;
+  const canReschedule = rescheduleTarget !== null;
+  const acting =
+    ((canCancel || canReschedule || eventMove) && !opsHref) || showAllocate;
   const fullStatus = orgActorStatus(meta);
   const status = fullStatus ? bookingStatusBadge(fullStatus) : null;
 
@@ -288,19 +322,19 @@ export function OrgActorDetail({
   };
 
   const reschedule = async ({ reason }: { reason?: string }) => {
-    const url = isSubscription
+    const url = isMentorship
       ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
       : `/api/appointments/${appointmentId}/reschedule`;
-    const body = { reason };
+    const releases = rescheduleTarget?.sessions ?? [];
+    const body = isMentorship
+      ? { reason, slotIds: releases.map((s) => s.id) }
+      : { reason };
     // Keyed on the whole request and the times it releases, so a later move of
     // the same booking never replays an earlier answer.
     const key = rescheduleKeyFor({
       url,
       body,
-      releases: meta.sessions.map((s) => [
-        s.id,
-        new Date(s.startsAt).getTime(),
-      ]),
+      releases: releases.map((s) => [s.id, new Date(s.startsAt).getTime()]),
     });
     await postJson(url, body, { "Idempotency-Key": key });
     toast({
@@ -310,112 +344,158 @@ export function OrgActorDetail({
     router.refresh();
   };
 
+  const people = [
+    meta.learnerName,
+    meta.expertName && `with ${meta.expertName}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const actions = acting && (
+    <>
+      {showAllocate && meta.expertProfileId && meta.sessionMinutes !== null && (
+        <AllocateOrgBookingDialog
+          orgId={orgId}
+          appointmentId={appointmentId}
+          planTitle={meta.title}
+          expertName={meta.expertName}
+          learnerName={meta.learnerName}
+          learnerUserId={meta.learnerUserId}
+          expertProfileId={meta.expertProfileId}
+          sessionMinutes={meta.sessionMinutes}
+        />
+      )}
+      {rescheduleTarget?.blockedBecause && !opsHref && (
+        <div className="space-y-1">
+          <Button
+            variant="outline"
+            className="min-h-10"
+            disabled
+            aria-describedby="reschedule-blocked"
+          >
+            Ask to move it
+          </Button>
+          <p id="reschedule-blocked" className="text-xs text-muted-foreground">
+            {rescheduleTarget.blockedBecause}
+          </p>
+        </div>
+      )}
+      {rescheduleTarget && !rescheduleTarget.blockedBecause && !opsHref && (
+        <ConfirmDialog
+          title="Ask to move this booking?"
+          description={releaseSentence(
+            isMentorship,
+            rescheduleTarget.sessions,
+            zone,
+          )}
+          confirmLabel="Ask to move it"
+          requireReason={{ label: "Why is it moving?" }}
+          onConfirm={reschedule}
+          trigger={
+            <Button variant="outline" className="min-h-10">
+              Ask to move it
+            </Button>
+          }
+        />
+      )}
+      {canCancel && !opsHref && (
+        <ConfirmDialog
+          open={cancelOpen}
+          onOpenChange={setCancelOpen}
+          title="Cancel this booking?"
+          description="The booking ends for everyone on it. Any refund follows the cancellation policy and goes back to how it was paid."
+          confirmLabel="Cancel booking"
+          cancelLabel="Keep booking"
+          tone="destructive"
+          onConfirm={cancel}
+          trigger={
+            <Button variant="outline" className="min-h-10">
+              Cancel it
+            </Button>
+          }
+        >
+          {cancelOpen && (
+            <RefundQuote url={previewUrl} wholeEvent={wholeEvent} />
+          )}
+        </ConfirmDialog>
+      )}
+    </>
+  );
+
   return (
     <>
       <DashboardHeader
         title={meta.title}
-        description={`${humanizeEnum(meta.kind)} under ${orgName}`}
         back={{
           href: `/dashboard/organization/${orgId}/appointments?tab=everyone`,
           label: "Appointments",
         }}
+        meta={
+          <>
+            {status && <StatusBadge {...status} />}
+            {paidByOrg && <span>Paid by {orgName}</span>}
+            {fullStatus?.line && <span>{fullStatus.line}</span>}
+          </>
+        }
+        actions={actions}
       />
       <DashboardContent>
         {acting && (
-          <div className="flex items-start gap-2 rounded-md border border-border bg-muted p-3 text-sm">
-            <Building2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              <span className="font-medium">Acting for {orgName}.</span> Changes
-              you make here are recorded under your name as the
-              organization&apos;s decision, and the attendee and expert are
-              notified.
-            </p>
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Changes you make here are recorded under your name as {orgName}
+            ’s decision, and the attendee and expert are told.
+          </p>
         )}
 
-        <Section variant="card">
+        <Panel title="The booking" padded>
           <KeyValueList
             items={[
               {
-                label: "Status",
-                value: status ? (
-                  <div className="space-y-1">
-                    <StatusBadge {...status} />
-                    {fullStatus?.line && (
-                      <p className="text-xs text-muted-foreground">
-                        {fullStatus.line}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  "—"
-                ),
-              },
-              { label: "Expert", value: meta.expertName ?? "—" },
-              { label: "Attendee", value: meta.learnerName ?? "—" },
-              {
-                label: "Sessions",
+                label: "When",
                 value:
                   meta.sessions.length === 0
-                    ? "Not scheduled yet"
-                    : meta.sessions.map((s) => fmt(s.startsAt)).join(" · "),
+                    ? "No time yet"
+                    : meta.sessions
+                        .map((s) => {
+                          const at = datedStamp(s.startsAt, zone);
+                          return s.voidedAs ? `${at} (${s.voidedAs})` : at;
+                        })
+                        .join(" · "),
               },
+              { label: "Who", value: people || "Everyone with a place" },
+              {
+                label: "Kind",
+                value:
+                  meta.kind === "CONSULTATION"
+                    ? "One-to-one call"
+                    : humanizeEnum(meta.kind),
+              },
+              ...(program ? [{ label: "Program", value: program }] : []),
             ]}
           />
-        </Section>
+        </Panel>
 
-        {acting && (
-          <div className="flex flex-wrap gap-2">
-            {showAllocate &&
-              meta.expertProfileId &&
-              meta.sessionMinutes !== null && (
-                <AllocateOrgBookingDialog
-                  orgId={orgId}
-                  appointmentId={appointmentId}
-                  planTitle={meta.title}
-                  expertName={meta.expertName}
-                  learnerName={meta.learnerName}
-                  learnerUserId={meta.learnerUserId}
-                  expertProfileId={meta.expertProfileId}
-                  sessionMinutes={meta.sessionMinutes}
-                />
-              )}
-            {canReschedule && !opsHref && (
-              <ConfirmDialog
-                title="Ask to reschedule?"
-                description="The current time is released and the expert picks a new one."
-                confirmLabel="Ask to reschedule"
-                requireReason={{ label: "Why is it moving?" }}
-                onConfirm={reschedule}
-                trigger={<Button variant="outline">Reschedule</Button>}
-              />
-            )}
-            {canCancel && !opsHref && (
-              <ConfirmDialog
-                open={cancelOpen}
-                onOpenChange={setCancelOpen}
-                title="Cancel this booking?"
-                description="The booking ends for everyone on it. Any refund follows the cancellation policy and goes back to how it was paid."
-                confirmLabel="Cancel booking"
-                cancelLabel="Keep booking"
-                tone="destructive"
-                onConfirm={cancel}
-                trigger={<Button variant="destructive">Cancel booking</Button>}
-              >
-                {cancelOpen && (
-                  <RefundQuote url={previewUrl} wholeEvent={wholeEvent} />
-                )}
-              </ConfirmDialog>
-            )}
-          </div>
+        {shared && (
+          <Panel title="What was shared" padded>
+            <p className="text-sm text-muted-foreground">
+              {count(shared.files, "file")} and{" "}
+              {count(shared.recordings, "recording")}. You can see that they
+              exist, not what’s in them. Only the people in the session can open
+              them.
+            </p>
+          </Panel>
+        )}
+
+        {eventMove && !opsHref && meta.expertProfileId && (
+          <OrgEventMoveSection
+            move={eventMove}
+            appointmentId={appointmentId}
+            expertProfileId={meta.expertProfileId}
+            title={meta.title}
+          />
         )}
         {opsHref && (canCancel || canReschedule) && (
           <OperatorOpsHint href={opsHref} />
         )}
-        <p className="text-xs text-muted-foreground">
-          Organization roles see when and with whom a session happens, never
-          what was shared in it.
-        </p>
       </DashboardContent>
     </>
   );

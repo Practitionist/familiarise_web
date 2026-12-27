@@ -9,8 +9,8 @@ import type { StageQuestion } from "@/lib/meetings/stage-qa";
 export interface CanonicalMeetingChannel {
   channelType: "messaging" | "team";
   channelId: string;
-  consultantUserId?: string;
-  consulteeUserId?: string;
+  expertUserId?: string;
+  learnerUserId?: string;
   organizationId?: string | null;
 }
 
@@ -51,7 +51,7 @@ function resolveAppointmentKind(
 
 /**
  * Resolves the canonical Stream Chat channel for a session:
- * - 1:1 Consultations & Subscriptions -> persistent DM (`dm-*` / `dmo-*`)
+ * - 1:1 Consultations & Mentorships -> persistent DM (`dm-*` / `dmo-*`)
  * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`)
  * - Trials -> null (chat disabled)
  */
@@ -78,7 +78,7 @@ export async function resolveCanonicalMeetingChannel(
     };
   }
 
-  const consultantUserId =
+  const expertUserId =
     appointment.consultation?.consultationPlan?.expertProfile?.userId ??
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
     null;
@@ -89,28 +89,24 @@ export async function resolveCanonicalMeetingChannel(
     appointment: { organizationId: appointment.organizationId ?? null },
   });
 
-  if (!consultantUserId || !appointment.id) return null;
+  if (!expertUserId || !appointment.id) return null;
 
-  const consulteeSeat = await db.appointmentParticipant.findFirst({
+  const learnerSeat = await db.appointmentParticipant.findFirst({
     where: {
       appointmentId: appointment.id,
-      userId: { not: consultantUserId },
+      userId: { not: expertUserId },
       ...liveParticipant(),
     },
     select: { userId: true },
   });
 
-  if (!consulteeSeat?.userId) return null;
+  if (!learnerSeat?.userId) return null;
 
   return {
     channelType: "messaging",
-    channelId: getDmChannelId(
-      consultantUserId,
-      consulteeSeat.userId,
-      organizationId,
-    ),
-    consultantUserId,
-    consulteeUserId: consulteeSeat.userId,
+    channelId: getDmChannelId(expertUserId, learnerSeat.userId, organizationId),
+    expertUserId,
+    learnerUserId: learnerSeat.userId,
     organizationId,
   };
 }

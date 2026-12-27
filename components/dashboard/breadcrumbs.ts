@@ -32,7 +32,7 @@ export interface DashboardBreadcrumbsInput {
   pageLabels: Record<string, string>;
   /** Segments that group routes without a page of their own (never linked). */
   pathlessSegments?: ReadonlySet<string>;
-  /** Consultant only: where an editor's `offerings/<type>` crumbs point. */
+  /** Expert only: where an editor's `offerings/<type>` crumbs point. */
   offeringsConfig?: OfferingsCrumbConfig;
 }
 

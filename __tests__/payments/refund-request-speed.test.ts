@@ -1,35 +1,38 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The refund requests the wallet and parked-capture doors send, read off the HTTP body: every one asks for normal
  * speed, and a parked attempt's body is the same bytes on every send under its key.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_speed";
 process.env.RAZORPAY_SECRET = "rzp_test_speed_secret";
 
-const rzp = { fetchMultipleRefund: jest.fn() };
-jest.mock("razorpay", () =>
-  jest.fn().mockImplementation(() => ({
-    payments: {
-      fetchMultipleRefund: (...a: unknown[]) => rzp.fetchMultipleRefund(...a),
-    },
-    orders: {},
-  })),
-);
+const rzp = vi.hoisted(() => ({ fetchMultipleRefund: vi.fn() }));
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
+      payments: {
+        fetchMultipleRefund: (...a: unknown[]) => rzp.fetchMultipleRefund(...a),
+      },
+      orders: {},
+    };
+  }),
+}));
 // No Redis in this suite: the SDK circuit breaker falls back to a pass-through.
-jest.mock("@/lib/redis", () => ({}));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/redis", () => ({ createCircuitBreaker: undefined }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-const db = {
-  walletTopUp: { findMany: jest.fn() },
-  billingAccount: { findUniqueOrThrow: jest.fn() },
-  ledgerEntry: { groupBy: jest.fn() },
-  $transaction: jest.fn(),
-};
-jest.mock("@/lib/prisma", () => ({
+const db = vi.hoisted(() => ({
+  walletTopUp: { findMany: vi.fn() },
+  billingAccount: { findUniqueOrThrow: vi.fn() },
+  ledgerEntry: { groupBy: vi.fn() },
+  $transaction: vi.fn(),
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -43,7 +46,7 @@ import {
   returnLateCapture,
 } from "@/lib/payments/operations/wallet-refund";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 global.fetch = fetchMock as unknown as typeof fetch;
 
 const sent = () =>
@@ -65,7 +68,7 @@ const topUp = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fetchMock.mockResolvedValue({
     ok: true,
     status: 200,

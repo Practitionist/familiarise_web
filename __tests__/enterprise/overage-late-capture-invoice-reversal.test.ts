@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,18 +18,19 @@
  * INVARIANT PINNED HERE: the org is never credited a payable for a member overage.
  */
 
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const tx = {
     payment: {
-      findUnique: jest.fn(),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    paymentLeg: { updateMany: jest.fn() },
-    overageEvent: { findFirst: jest.fn() },
+    paymentLeg: { updateMany: vi.fn() },
+    overageEvent: { findFirst: vi.fn() },
     organizationInvoice: {
-      findUnique: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   };
   return {
@@ -40,29 +41,31 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerInvoiceBestEffort: jest.fn().mockResolvedValue({}),
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerInvoiceBestEffort: vi.fn().mockResolvedValue({}),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn(),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn(),
+vi.mock("../../lib/payments/billing/overage-transitions", () => ({
+  transitionOverage: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/overage-base-carve", () => ({
-  restoreOverageBaseCarve: jest.fn().mockResolvedValue("restored"),
-  recarveOverageBase: jest.fn().mockResolvedValue("recarved"),
-  releaseOverageHeldParentEarnings: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
+  restoreOverageBaseCarve: vi.fn().mockResolvedValue("restored"),
+  recarveOverageBase: vi.fn().mockResolvedValue("recarved"),
+  releaseOverageHeldParentEarnings: vi.fn().mockResolvedValue(undefined),
 }));
-const mockRefund = jest.fn().mockResolvedValue({ status: "SUCCEEDED" });
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const mockRefund = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ status: "SUCCEEDED" }),
+);
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefund(...a),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  mintInvoiceRefundCreditNote: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  mintInvoiceRefundCreditNote: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
@@ -79,10 +82,10 @@ import { recordSystemError } from "../../lib/enterprise/system-events";
 import { handleOverageMemberSuccess } from "../../lib/payments/webhooks/overage-handlers";
 
 type MockTx = {
-  payment: { findUnique: jest.Mock; updateMany: jest.Mock };
-  paymentLeg: { updateMany: jest.Mock };
-  overageEvent: { findFirst: jest.Mock };
-  organizationInvoice: { findUnique: jest.Mock; updateMany: jest.Mock };
+  payment: { findUnique: Mock; updateMany: Mock };
+  paymentLeg: { updateMany: Mock };
+  overageEvent: { findFirst: Mock };
+  organizationInvoice: { findUnique: Mock; updateMany: Mock };
 };
 type MockPosting = {
   account: { kind: string; organizationId?: string };
@@ -92,11 +95,11 @@ type MockPosting = {
 type MockTxn = { idempotencyKey: string; postings: MockPosting[] };
 
 const tx = (prisma as unknown as { __tx: MockTx }).__tx;
-const mockTransition = transitionOverage as jest.Mock;
-const mockPost = postLedgerTxn as jest.Mock;
-const mockRecarve = recarveOverageBase as jest.Mock;
-const mockMint = mintInvoiceRefundCreditNote as jest.Mock;
-const mockSystemError = recordSystemError as jest.Mock;
+const mockTransition = transitionOverage as Mock;
+const mockPost = postLedgerTxn as Mock;
+const mockRecarve = recarveOverageBase as Mock;
+const mockMint = mintInvoiceRefundCreditNote as Mock;
+const mockSystemError = recordSystemError as Mock;
 
 /** base 100_000 + surcharge 25_000 — `computeOverage`: marginal == side.amount. */
 const BASE = 100_000;
@@ -143,7 +146,7 @@ function netPosted(accountKind: string, organizationId: string): number {
 const appliedKeys = () => applied.map((t) => t.idempotencyKey);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   applied = [];
   mockPost.mockImplementation(async (_db: unknown, input: MockTxn) => {
     if (applied.some((t) => t.idempotencyKey === input.idempotencyKey)) {

@@ -25,7 +25,7 @@ export const POST = withOpsAction(
         bypassedAt,
       );
       return {
-        target: { kind: "ConsultantPayout", id: payoutId },
+        target: { kind: "ExpertPayout", id: payoutId },
         before: { status: "APPROVED", dailyCapBypassed: false },
         after: {
           dailyCapBypassed: true,

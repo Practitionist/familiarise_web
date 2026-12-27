@@ -47,6 +47,8 @@ const LIST_OCCURRENCE_SELECT = {
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
 export interface ListAppointmentsParams {
+  /** Return sessions ending from this instant, e.g. one still open to rejoin. */
+  occurrencesSince?: Date;
   scope: Scope;
   /** The session user's id. Used as the personal-scope filter root. */
   userId: string;
@@ -70,8 +72,8 @@ export interface ListAppointmentsResult {
 /**
  * Build the Prisma `where` clause for the requested scope.
  *
- *   - `personal`: the user's B2C rows. Booked or attended (consultee side) when
- *     the booking carries no org tag; delivered (consultant side) when the plan
+ *   - `personal`: the user's B2C rows. Booked or attended (learner side) when
+ *     the booking carries no org tag; delivered (expert side) when the plan
  *     has no host org, whatever sponsor tag the booking carries.
  *   - `orgMember`: one member's rows within the org, split the same way: booked
  *     or attended when tagged to this org, delivered when this org hosts the plan.
@@ -182,7 +184,7 @@ export function buildWhere(
       OR: [
         { organizationId: null, OR: attendedArms(uid) },
         // A trial is always personal for the learner; delivery splits on the
-        // subscription plan's host org like every request.
+        // mentorship plan's host org like every request.
         { trial: { learnerProfile: { userId: uid } } },
         {
           trial: {
@@ -269,7 +271,10 @@ export async function listAppointmentsScoped(
         // The next few live sessions (Join and the displayed time) plus a
         // count; a fully past row gets its latest session below instead.
         occurrences: {
-          where: { deletedAt: null, endsAt: { gte: now } },
+          where: {
+            deletedAt: null,
+            endsAt: { gte: params.occurrencesSince ?? now },
+          },
           select: LIST_OCCURRENCE_SELECT,
           orderBy: { startsAt: "asc" },
           take: LIST_UPCOMING_OCCURRENCES,

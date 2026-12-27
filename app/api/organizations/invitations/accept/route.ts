@@ -11,7 +11,10 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { InvitationAcceptBodySchema } from "@/schemas/organizations";
+import {
+  InvitationAcceptBodySchema,
+  type InvitationRefusalCode,
+} from "@/schemas/organizations";
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
@@ -24,7 +27,7 @@ import { transitionMembership } from "@/lib/enterprise/transitions";
 import {
   applyMembershipPersonaEffects,
   type PersonaEffectResult,
-  recomputeConsultantIsIndependent,
+  recomputeExpertIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgInviteAccepted } from "@/lib/novu/org-workflows";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
@@ -44,6 +47,27 @@ import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatc
 import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 
 const NOT_ADDRESSED_TO_YOU = "This invitation is not addressed to you";
+
+function refuse(
+  status: number,
+  code: InvitationRefusalCode,
+  error: string,
+  organization?: { id: string; name: string },
+) {
+  return NextResponse.json(
+    { error, code, ...(organization && { organization }) },
+    { status },
+  );
+}
+
+/** A refusal raised inside the accept transaction, which rolls it back. */
+function refusal(
+  httpStatus: number,
+  code: InvitationRefusalCode,
+  message: string,
+) {
+  return Object.assign(new Error(message), { httpStatus, code });
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth();
@@ -77,27 +101,26 @@ export async function POST(req: NextRequest) {
     },
   });
   if (!invitation) {
-    return NextResponse.json(
-      { error: "Invitation not found" },
-      { status: 404 },
-    );
+    return refuse(404, "INVITATION_NOT_FOUND", "Invitation not found");
   }
   // Closure-friendly non-null alias. TS doesn't carry the
   // null-narrowed flow type into the inner `runAcceptTx` function
   // declaration below; binding to a fresh const preserves the
   // narrowed type for closure reads.
   const inv = invitation;
-  if (
-    auth.session.user.emailVerified !== true ||
-    inv.email.toLowerCase() !== auth.session.user.email.toLowerCase()
-  ) {
-    return NextResponse.json({ error: NOT_ADDRESSED_TO_YOU }, { status: 403 });
+  const userId = auth.session.user.id;
+  // Nothing about the organisation is said until the caller is the invitee.
+  if (inv.email.toLowerCase() !== auth.session.user.email.toLowerCase()) {
+    return refuse(403, "INVITATION_NOT_FOR_YOU", NOT_ADDRESSED_TO_YOU);
   }
-  if (inv.expiresAt.getTime() <= Date.now()) {
-    return NextResponse.json(
-      { error: "Invitation has expired" },
-      { status: 410 },
-    );
+  if (auth.session.user.emailVerified !== true) {
+    return refuse(403, "INVITATION_EMAIL_UNVERIFIED", NOT_ADDRESSED_TO_YOU);
+  }
+  if (inv.status === "ACCEPTED" || inv.status === "CANCELED") {
+    return refuseClosed(inv.status);
+  }
+  if (inv.status === "EXPIRED" || inv.expiresAt.getTime() <= Date.now()) {
+    return refuse(410, "INVITATION_EXPIRED", "Invitation has expired");
   }
 
   // Accept never onboards anyone: a new account completes the gate (DOB 18+
@@ -119,7 +142,6 @@ export async function POST(req: NextRequest) {
   const persona = inv.persona;
   const joinLabel = memberRoleLabel(normalizedRole, persona);
 
-  const userId = auth.session.user.id;
   // Same closure-friendly aliasing as `inv` above, for the staging inside runAcceptTx.
   const accepteeEmail = auth.session.user.email;
   const accepteeName = auth.session.user.name ?? accepteeEmail;
@@ -174,7 +196,8 @@ export async function POST(req: NextRequest) {
     if (lastErr instanceof Error && "httpStatus" in lastErr) {
       const status =
         typeof lastErr.httpStatus === "number" ? lastErr.httpStatus : 500;
-      return NextResponse.json({ error: lastErr.message }, { status });
+      const code = "code" in lastErr ? lastErr.code : undefined;
+      return NextResponse.json({ error: lastErr.message, code }, { status });
     }
     throw lastErr ?? new Error("Invitation accept failed for unknown reason");
   }
@@ -212,13 +235,40 @@ export async function POST(req: NextRequest) {
     { status: result.alreadyMember ? 200 : 201 },
   );
 
+  /** An invitation already used or taken back, told to its own invitee. */
+  async function refuseClosed(status: "ACCEPTED" | "CANCELED") {
+    const membership = await prisma.orgMembership.findUnique({
+      where: {
+        userId_organizationId: {
+          userId,
+          organizationId: inv.organizationId,
+        },
+      },
+      select: { status: true },
+    });
+    const organization =
+      (await prisma.organization.findUnique({
+        where: { id: inv.organizationId },
+        select: { id: true, name: true },
+      })) ?? undefined;
+    if (membership?.status === "ACTIVE") {
+      return refuse(409, "ALREADY_MEMBER", "Already a member", organization);
+    }
+    return refuse(
+      409,
+      status === "CANCELED"
+        ? "INVITATION_CANCELLED"
+        : "INVITATION_ALREADY_ACCEPTED",
+      "Invitation is no longer pending",
+      organization,
+    );
+  }
+
   async function runAcceptTx() {
     return prisma.$transaction(async (tx) => {
       // The session was checked before this transaction; an account erased since holds no address to match.
       if (!(await lockUnerasedUserTx(tx, userId, "key"))) {
-        throw Object.assign(new Error(NOT_ADDRESSED_TO_YOU), {
-          httpStatus: 403,
-        });
+        throw refusal(403, "INVITATION_NOT_FOR_YOU", NOT_ADDRESSED_TO_YOU);
       }
       // Atomic claim: the first concurrent accept wins, and a link that ran
       // out or was replaced since the read above is refused.
@@ -231,9 +281,11 @@ export async function POST(req: NextRequest) {
         data: { status: "ACCEPTED", userId },
       });
       if (claim.count === 0) {
-        throw Object.assign(new Error("Invitation is no longer pending"), {
-          httpStatus: 409,
-        });
+        throw refusal(
+          409,
+          "INVITATION_ALREADY_ACCEPTED",
+          "Invitation is no longer pending",
+        );
       }
       // #1854 — consent commits with the join or rolls back with it.
       if (needsConsent) {
@@ -255,30 +307,27 @@ export async function POST(req: NextRequest) {
         },
       });
       if (!org) {
-        throw Object.assign(new Error("Organization no longer exists"), {
-          httpStatus: 404,
-        });
+        throw refusal(404, "ORG_NOT_FOUND", "Organization no longer exists");
       }
       if (isOnboardingBlocked(org.status)) {
-        throw Object.assign(
-          new Error(
-            `Organization is ${org.status.toLowerCase()}; cannot accept new members`,
-          ),
-          { httpStatus: 403 },
+        throw refusal(
+          403,
+          "ORG_NOT_ACCEPTING",
+          `Organization is ${org.status.toLowerCase()}; cannot accept new members`,
         );
       }
       if (persona === "EXPERT" && org.canHost === false) {
-        throw Object.assign(
-          new Error("Organization cannot host experts (canHost is false)"),
-          { httpStatus: 403 },
+        throw refusal(
+          403,
+          "ORG_NOT_ACCEPTING",
+          "Organization cannot host experts (canHost is false)",
         );
       }
       if (persona === "LEARNER" && org.canSponsor === false) {
-        throw Object.assign(
-          new Error(
-            "Organization cannot sponsor learners (canSponsor is false)",
-          ),
-          { httpStatus: 403 },
+        throw refusal(
+          403,
+          "ORG_NOT_ACCEPTING",
+          "Organization cannot sponsor learners (canSponsor is false)",
         );
       }
 
@@ -297,9 +346,10 @@ export async function POST(req: NextRequest) {
         },
       });
       if (existing?.status === "ERASED") {
-        throw Object.assign(
-          new Error("This membership was erased and cannot be restored."),
-          { httpStatus: 409 },
+        throw refusal(
+          409,
+          "MEMBERSHIP_ERASED",
+          "This membership was erased and cannot be restored.",
         );
       }
       const rejoining =
@@ -318,24 +368,22 @@ export async function POST(req: NextRequest) {
       // #729 §AC4/AC5 + #819 — who-is-acting identity rule. Accepting an
       // invitation is the USER'S OWN consenting action, so the lightweight
       // LearnerProfile may be lazy-created here (a sanctioned creation
-      // point; see lib/profiles/ensure-consultee-profile.ts). EXPERT stays strict: a
-      // consultant identity carries domain/rates/verification/payout
+      // point; see lib/profiles/ensure-learner-profile.ts). EXPERT stays strict: a
+      // expert identity carries domain/rates/verification/payout
       // prerequisites that no invite click can substitute for. SSO JIT keeps
       // its own lazy path; there is no admin direct-add any more (#1846).
       if (persona === "EXPERT") {
-        const existingConsultant = await tx.expertProfile.findUnique({
+        const existingExpert = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         });
-        if (!existingConsultant) {
+        if (!existingExpert) {
           // Deliberately strict (not a lazy placeholder): an expert identity
           // carries domain/rates/verification/payout prerequisites no invite
-          // click can substitute for. Emits the NOT_A_CONSULTANT code (not
+          // click can substitute for. Emits the NOT_AN_EXPERT code (not
           // free-form copy) so lib/labels/org-errors.ts humanizes it; the
           // invite page links the (already onboarded) user to add mode.
-          throw Object.assign(new Error("NOT_A_CONSULTANT"), {
-            httpStatus: 400,
-          });
+          throw refusal(400, "NOT_AN_EXPERT", "NOT_AN_EXPERT");
         }
       }
 
@@ -344,7 +392,7 @@ export async function POST(req: NextRequest) {
       // the learner profile; no persona leaves both links null. The EXPERT
       // pre-check above means the helper never lazy-creates an expert profile
       // from this surface. See
-      // docs/enterprise/60-scenarios-and-verdicts/01-scenarios-and-examples.md.
+      // docs/enterprise/00-foundations/04-roles-and-permissions.md.
       const personaEffects = await applyMembershipPersonaEffects(tx, {
         userId,
         persona,
@@ -490,7 +538,7 @@ export async function POST(req: NextRequest) {
       where: { id: orgMembershipId },
     });
     if (rejoined.persona === "EXPERT" && rejoined.expertProfileId) {
-      await recomputeConsultantIsIndependent(tx, rejoined.expertProfileId);
+      await recomputeExpertIsIndependent(tx, rejoined.expertProfileId);
     }
     return rejoined;
   }

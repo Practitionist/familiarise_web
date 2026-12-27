@@ -3,27 +3,32 @@
  * server's `expectUser` check sees who is acting. The host reaches the cancel
  * door from the session's own row action, through one confirm dialog.
  */
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockFetchWithIdentity = jest.fn(
-  async (_url: string, _init?: RequestInit) =>
-    new Response(JSON.stringify({}), { status: 200 }),
+const mockFetchWithIdentity = vi.hoisted(() =>
+  vi.fn(
+    async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({}), { status: 200 }),
+  ),
 );
-jest.mock("../../lib/auth/identity-header", () => ({
+vi.mock("../../lib/auth/identity-header", () => ({
   fetchWithIdentity: (url: string, init?: RequestInit) =>
     mockFetchWithIdentity(url, init),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 /** What the make-up dialog last handed the picker. */
-const mockPicker: { props: Record<string, unknown> | null } = { props: null };
-jest.mock("../../components/scheduling/SingleTimePicker", () => ({
+const mockPicker: { props: Record<string, unknown> | null } = vi.hoisted(
+  () => ({ props: null }),
+);
+vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: (props: {
     onChange: (value: { startsAt: string; endsAt: string } | null) => void;
   }) => {
@@ -54,12 +59,12 @@ function Harness({ sessions }: Readonly<{ sessions: ClassSessionRow[] }>) {
     appointmentId: "apt-1",
     classId: "class-1",
     expertProfileId: "profile-1",
-    role: "consultant",
+    role: "expert",
     liveSeats: 1,
     schedulingZone: "Asia/Kolkata",
     seatPriceFree: false,
     unitLabel: null,
-    onChanged: jest.fn(),
+    onChanged: vi.fn(),
     sessions,
   });
   return (

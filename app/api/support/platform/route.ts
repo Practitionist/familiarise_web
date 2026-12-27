@@ -12,7 +12,7 @@
  * GET  → the intent catalog for this caller (chips for the intake sheet).
  * POST → advance one turn: {flowId, nodeId?, chosenOptionId?/userMessage, orgId?}.
  *
- * Auth: any signed-in user (all roles — consultee, consultant, org operator).
+ * Auth: any signed-in user (all roles — learner, expert, org operator).
  * Rate limit: same spam limiter as ticket creation, since escalation IS
  * ticket creation.
  */

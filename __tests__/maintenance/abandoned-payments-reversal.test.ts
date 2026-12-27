@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,54 +15,67 @@
  * so the reversal rolls back with it instead of committing on a paid booking.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 const order: string[] = [];
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
     payment: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
     },
     appointmentOccurrence: {
-      count: jest.fn(),
-      updateManyAndReturn: jest.fn(),
-      findMany: jest.fn(),
-      update: jest.fn(),
+      count: vi.fn(),
+      updateManyAndReturn: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
     },
-    appointment: { updateMany: jest.fn() },
+    appointment: { updateMany: vi.fn() },
     appointmentParticipant: {
-      updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 2 }),
     },
-    consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
+    consultation: { findUnique: vi.fn(), updateMany: vi.fn() },
+    mentorship: { findUnique: vi.fn(), updateMany: vi.fn() },
     // #1319 A12 — every CAS helper appends its history row in the same tx.
-    bookingStatusHistory: { create: jest.fn() },
-    bookingUtilization: { findUnique: jest.fn().mockResolvedValue(null) },
+    bookingStatusHistory: { create: vi.fn() },
+    bookingUtilization: { findUnique: vi.fn().mockResolvedValue(null) },
   };
   const client = {
     ...tx,
     appointment: {
-      findMany: jest.fn(),
-      findFirst: jest.fn(),
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
       updateMany: tx.appointment.updateMany,
     },
-    $transaction: jest.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
+    $transaction: vi.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
     __tx: tx,
   };
   return { __esModule: true, default: client };
 });
 
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  cancelRazorpayOrder: jest.fn().mockResolvedValue("no_live_payment"),
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  cancelRazorpayOrder: vi.fn().mockResolvedValue("no_live_payment"),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
@@ -79,30 +92,33 @@ import {
 import { REQUEST_ALLOWED_FROM } from "../../lib/booking/transitions";
 import { IllegalTransitionError } from "../../lib/enterprise/transitions";
 
-const db = prisma as unknown as {
-  appointment: { findMany: jest.Mock; findFirst: jest.Mock };
-  $transaction: jest.Mock;
-  __tx: {
-    payment: {
-      findUnique: jest.Mock;
-      update: jest.Mock;
-      updateMany: jest.Mock;
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return prisma as unknown as {
+    appointment: { findMany: Mock; findFirst: Mock };
+    $transaction: Mock;
+    __tx: {
+      payment: {
+        findUnique: Mock;
+        update: Mock;
+        updateMany: Mock;
+      };
+      appointmentOccurrence: {
+        count: Mock;
+        updateManyAndReturn: Mock;
+        findMany: Mock;
+        update: Mock;
+      };
+      appointment: { updateMany: Mock };
+      appointmentParticipant: { updateMany: Mock };
+      consultation: { findUnique: Mock; updateMany: Mock };
+      mentorship: { findUnique: Mock; updateMany: Mock };
+      bookingStatusHistory: { create: Mock };
     };
-    appointmentOccurrence: {
-      count: jest.Mock;
-      updateManyAndReturn: jest.Mock;
-      findMany: jest.Mock;
-      update: jest.Mock;
-    };
-    appointment: { updateMany: jest.Mock };
-    appointmentParticipant: { updateMany: jest.Mock };
-    consultation: { findUnique: jest.Mock; updateMany: jest.Mock };
-    mentorship: { findUnique: jest.Mock; updateMany: jest.Mock };
-    bookingStatusHistory: { create: jest.Mock };
   };
-};
-const tx = db.__tx;
-const mockReverse = reverseCreditsForPayment as jest.Mock;
+});
+const tx = vi.hoisted(() => db.__tx);
+const mockReverse = reverseCreditsForPayment as Mock;
 
 /** When the fixture's hold lapsed; the expiry CAS restates it. */
 const LAPSED_AT = new Date("2026-01-01T00:00:00Z");
@@ -146,7 +162,7 @@ const TOMBSTONE = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   order.length = 0;
 
   db.appointment.findMany.mockResolvedValue([abandonedConsultation()]);
@@ -189,12 +205,12 @@ beforeEach(() => {
     return Promise.resolve(500);
   });
 
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("cleanupAbandonedPayments — soft-cancel + credit reversal (#1319)", () => {
   it("restores credits for every pending payment it expires", async () => {
@@ -363,7 +379,7 @@ describe("cleanupAbandonedPayments gateway cancel concurrency (#1459)", () => {
   it("never has more than five gateway cancels in flight", async () => {
     let inFlight = 0;
     let peak = 0;
-    (cancelRazorpayOrder as jest.Mock).mockImplementation(async () => {
+    (cancelRazorpayOrder as Mock).mockImplementation(async () => {
       inFlight++;
       peak = Math.max(peak, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -390,12 +406,10 @@ describe("cleanupAbandonedPayments gateway cancel concurrency (#1459)", () => {
   });
 
   it("reports a failed cancel against its own payment and lets the rest through", async () => {
-    (cancelRazorpayOrder as jest.Mock).mockImplementation(
-      async (intent: string) => {
-        if (intent === "order_1") throw new Error("gateway refused");
-        return "no_live_payment";
-      },
-    );
+    (cancelRazorpayOrder as Mock).mockImplementation(async (intent: string) => {
+      if (intent === "order_1") throw new Error("gateway refused");
+      return "no_live_payment";
+    });
 
     const checks = await cancelGatewayIntents([
       { id: "pay_0", paymentIntent: "order_0", paymentGateway: "RAZORPAY" },
@@ -418,14 +432,12 @@ describe("cleanupAbandonedPayments gateway cancel concurrency (#1459)", () => {
  */
 describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
   it("skips the unit on a live or unreadable order; only the unreadable one fails the run", async () => {
-    (cancelRazorpayOrder as jest.Mock).mockResolvedValueOnce(
-      "has_live_payment",
-    );
+    (cancelRazorpayOrder as Mock).mockResolvedValueOnce("has_live_payment");
     const live = await cleanupAbandonedPayments();
     expect(live.skippedCount).toBe(1);
     expect(live.errorCount).toBe(0);
 
-    (cancelRazorpayOrder as jest.Mock).mockRejectedValueOnce(
+    (cancelRazorpayOrder as Mock).mockRejectedValueOnce(
       new Error("gateway refused"),
     );
     const result = await cleanupAbandonedPayments();
@@ -444,7 +456,7 @@ describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
   });
 
   it("rotates an unreadable unit behind the cohort so it cannot head-of-line block", async () => {
-    (cancelRazorpayOrder as jest.Mock).mockRejectedValueOnce(
+    (cancelRazorpayOrder as Mock).mockRejectedValueOnce(
       new Error("gateway refused"),
     );
 

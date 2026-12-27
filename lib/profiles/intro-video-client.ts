@@ -81,7 +81,7 @@ export async function uploadIntroVideo(
 
   onStage({ kind: "uploading", percent: 0 });
   const presign = IntroVideoUploadUrlResponseSchema.safeParse(
-    await postJson("/api/consultant/intro-video/upload-url", {
+    await postJson("/api/expert/intro-video/upload-url", {
       mimeType: INTRO_VIDEO_CONTENT_TYPE,
       sizeBytes: file.size,
     }),
@@ -103,7 +103,7 @@ export async function uploadIntroVideo(
   onStage({ kind: "verifying" });
   const committed = IntroVideoCommitResponseSchema.safeParse(
     await answer(
-      sendCommit("/api/consultant/intro-video/commit", {
+      sendCommit("/api/expert/intro-video/commit", {
         path: presign.data.path,
       }),
     ),
@@ -116,5 +116,5 @@ export async function uploadIntroVideo(
 
 /** Removes the caller's uploaded intro video. */
 export async function removeIntroVideo(): Promise<void> {
-  await send("/api/consultant/intro-video", { method: "DELETE" });
+  await send("/api/expert/intro-video", { method: "DELETE" });
 }

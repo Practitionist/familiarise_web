@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,27 +13,28 @@
  * answers only when Postgres cannot, and only when both fail is mutation refused.
  */
 
-const mockMget = jest.fn();
-const mockPostgresState = jest.fn();
-const mockPublishMirror = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockMget = vi.hoisted(() => vi.fn());
+const mockPostgresState = vi.hoisted(() => vi.fn());
+const mockPublishMirror = vi.hoisted(() => vi.fn());
 
-// Closures, not direct references: `jest.mock` factories run before the consts above initialise.
-jest.mock("../../lib/redis", () => ({
+// Closures, not direct references: `vi.mock` factories run before the consts above initialise.
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   maintenanceRedis: { mget: (...args: unknown[]) => mockMget(...args) },
 }));
-jest.mock("../../lib/maintenance", () => ({
+vi.mock("../../lib/maintenance", () => ({
   __esModule: true,
   getMaintenanceState: () => mockPostgresState(),
   publishMaintenanceMirror: () => mockPublishMirror(),
 }));
-const mockCapture = jest.fn();
-jest.mock("../../lib/observability/throttled-capture", () => ({
+const mockCapture = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: (...args: unknown[]) => mockCapture(...args),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 import {
@@ -62,15 +63,15 @@ function windowSays(phase: string): void {
 
 describe("assertNotInMaintenance", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     // The phase is cached at module scope; reset so each case reads its own mocks.
     resetMaintenancePhaseCacheForTesting();
     mockPublishMirror.mockResolvedValue(undefined);
-    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("uses names that really are (and are not) on the financial list", () => {
@@ -218,7 +219,7 @@ describe("assertNotInMaintenance", () => {
   });
 
   it("shares one window read within the 15s cache period and reads again after it", async () => {
-    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     windowSays("OFF");
 
     await assertNotInMaintenance(FINANCIAL_JOB);
@@ -233,7 +234,7 @@ describe("assertNotInMaintenance", () => {
 
   // A failed read is cached 5s, not the 15s success period.
   it("shares a failed read within 5s and reads again 6s later", async () => {
-    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     mockMget.mockRejectedValue(new Error("upstash unreachable"));
     mockPostgresState.mockRejectedValue(new Error("connection refused"));
 

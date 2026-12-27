@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  */
 
 /** A Prisma double whose unstubbed members throw instead of reading undefined. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 function strict<T extends object>(name: string, target: T): T {
   return new Proxy(target, {
     get(obj, key, receiver) {
@@ -20,23 +21,25 @@ function strict<T extends object>(name: string, target: T): T {
   });
 }
 
-const mockDb = strict("prisma", {});
-jest.mock("../../lib/prisma", () => ({
+const mockDb = vi.hoisted(() => strict("prisma", {}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default(): unknown {
     return mockDb;
   },
 }));
-const acquireLock = jest.fn(async () => "tok");
-jest.mock("../../lib/redis", () => ({
+const acquireLock = vi.hoisted(() => vi.fn(async () => "tok"));
+vi.mock("../../lib/redis", () => ({
   acquireLock: () => acquireLock(),
-  releaseLock: jest.fn(async () => undefined),
+  releaseLock: vi.fn(async () => undefined),
   isMockRedis: () => false,
   // The ping is sent and nothing ever comes back.
   checkRedisHealth: () => new Promise<boolean>(() => {}),
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
 
@@ -48,11 +51,11 @@ import {
 } from "../../lib/payments/payouts/payout-service";
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers();
+  vi.clearAllMocks();
+  vi.useFakeTimers();
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it.each<[string, () => Promise<unknown>]>([
@@ -67,7 +70,7 @@ it.each<[string, () => Promise<unknown>]>([
       (err: unknown) => err,
     );
 
-    await jest.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(1_500);
 
     await expect(settled).resolves.toBeInstanceOf(CronLockUnavailableError);
     expect(acquireLock).not.toHaveBeenCalled();

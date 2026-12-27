@@ -1,21 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a restore puts each released session back as the release found
 // it — an unpaid hold stays tentative, a confirmed session comes back firm.
 
-const transitionOccurrenceCompletion = jest.fn(
-  async (_tx: unknown, args: { where: { id: { in: string[] } } }) =>
-    args.where.id.in.length,
+import { expect, it, vi, type Mock } from "vitest";
+const transitionOccurrenceCompletion = vi.hoisted(() =>
+  vi.fn(
+    async (_tx: unknown, args: { where: { id: { in: string[] } } }) =>
+      args.where.id.in.length,
+  ),
 );
-jest.mock("../../lib/booking/transitions", () => ({
-  ...jest.requireActual("../../lib/booking/transitions"),
+vi.mock("../../lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/transitions")>(
+    "../../lib/booking/transitions",
+  )),
   transitionOccurrenceCompletion: (tx: unknown, args: never) =>
     transitionOccurrenceCompletion(tx, args),
 }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  restoreEarningsHold: jest.fn(),
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  restoreEarningsHold: vi.fn(),
 }));
 
 import "../fixtures/no-open-dispute";
@@ -25,19 +30,21 @@ import type { Tx } from "@/lib/prisma";
 it("restores the hold tentative and the confirmed session firm", async () => {
   const tx = {
     rescheduleRequest: {
-      findUnique: jest.fn(async () => ({
-        releasedSessions: [
-          { ordinal: 1, startsAt: "2030-01-01T10:00:00.000Z" },
-          {
-            ordinal: 2,
-            startsAt: "2030-01-08T10:00:00.000Z",
-            tentative: true,
-          },
-        ],
-      })),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(async function () {
+        return {
+          releasedSessions: [
+            { ordinal: 1, startsAt: "2030-01-01T10:00:00.000Z" },
+            {
+              ordinal: 2,
+              startsAt: "2030-01-08T10:00:00.000Z",
+              tentative: true,
+            },
+          ],
+        };
+      }),
+      updateMany: vi.fn(),
     },
-    payment: { count: jest.fn(async () => 0) },
+    payment: { count: vi.fn(async () => 0) },
   };
 
   const restored = await restoreRescheduledBooking(
@@ -72,14 +79,20 @@ it("a hold paid for since the release comes back confirmed", async () => {
   transitionOccurrenceCompletion.mockClear();
   const tx = {
     rescheduleRequest: {
-      findUnique: jest.fn(async () => ({
-        releasedSessions: [
-          { ordinal: 1, startsAt: "2030-01-01T10:00:00.000Z", tentative: true },
-        ],
-      })),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(async function () {
+        return {
+          releasedSessions: [
+            {
+              ordinal: 1,
+              startsAt: "2030-01-01T10:00:00.000Z",
+              tentative: true,
+            },
+          ],
+        };
+      }),
+      updateMany: vi.fn(),
     },
-    payment: { count: jest.fn(async () => 1) },
+    payment: { count: vi.fn(async () => 1) },
   };
   await restoreRescheduledBooking(
     tx as unknown as Tx,
@@ -100,18 +113,21 @@ it("a hold paid for since the release comes back confirmed", async () => {
 });
 
 it("on a booking under a payment dispute, puts nothing back: the released sessions return to the plan at nobody's cost", async () => {
-  const guard = jest.requireMock("../../lib/payments/dispute-guard") as {
-    bookingIsFrozen: jest.Mock;
-  };
+  const guard =
+    (await import("../../lib/payments/dispute-guard")) as unknown as {
+      bookingIsFrozen: Mock;
+    };
   guard.bookingIsFrozen.mockResolvedValueOnce(true);
   transitionOccurrenceCompletion.mockClear();
-  const updateMany = jest.fn();
+  const updateMany = vi.fn();
   const tx = {
     rescheduleRequest: {
-      findUnique: jest.fn(async () => ({ releasedSessions: [] })),
+      findUnique: vi.fn(async function () {
+        return { releasedSessions: [] };
+      }),
       updateMany,
     },
-    payment: { count: jest.fn(async () => 0) },
+    payment: { count: vi.fn(async () => 0) },
   };
 
   const restored = await restoreRescheduledBooking(

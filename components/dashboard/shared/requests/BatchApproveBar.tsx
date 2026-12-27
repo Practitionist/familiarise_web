@@ -57,7 +57,7 @@ export function BatchApproveBar({
         {
           id: row.id,
           type:
-            row.kind === "subscription"
+            row.kind === "mentorship"
               ? AppointmentsType.MENTORSHIP
               : AppointmentsType.CONSULTATION,
           tentativeSlotCount: row.tentativeSlotCount,

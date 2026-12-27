@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * 0, audit only after a successful CAS) against a mocked delegate — no DB.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   ASSIGNMENT_ALLOWED_FROM,
   CONTRACT_ALLOWED_FROM,
@@ -32,8 +33,8 @@ import {
 } from "@/lib/enterprise/transitions";
 
 function mockTx(count: number) {
-  const updateMany = jest.fn().mockResolvedValue({ count });
-  const create = jest.fn().mockResolvedValue({});
+  const updateMany = vi.fn().mockResolvedValue({ count });
+  const create = vi.fn().mockResolvedValue({});
   return {
     updateMany,
     create,
@@ -44,11 +45,11 @@ function mockTx(count: number) {
       programAssignment: { updateMany },
       orgMembership: {
         updateMany,
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValue({ organizationId: "org-1", userId: "u-1" }),
       },
-      chatChannelDirtyMark: { createMany: jest.fn() },
+      chatChannelDirtyMark: { createMany: vi.fn() },
       organizationInvoice: { updateMany },
       purchaseOrder: { updateMany },
       organizationPayoutAccount: { updateMany },

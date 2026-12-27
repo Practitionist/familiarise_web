@@ -7,7 +7,7 @@ import { liveParticipant } from "@/lib/booking/participants";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 
-/** Party-neutral: the other booking may be the consultee's own, with someone else. */
+/** Party-neutral: the other booking may be the learner's own, with someone else. */
 export const HELD_TIME_TAKEN =
   "Another booking now holds this time. Decline this request or propose a new time.";
 
@@ -30,7 +30,7 @@ export async function assertHeldTimesStillFree(
   });
   const host = appointment?.participants.find((p) => p.role === "EXPERT");
   if (!appointment || !host) return;
-  const consultee = appointment.participants.find((p) => p.role === "LEARNER");
+  const learner = appointment.participants.find((p) => p.role === "LEARNER");
   const slots = appointment.occurrences.flatMap((o) => {
     const starts: Date[] = [];
     for (
@@ -47,7 +47,7 @@ export async function assertHeldTimesStillFree(
     slots,
     host.userId,
     [appointmentId],
-    consultee?.userId,
+    learner?.userId,
     undefined,
     appointment.occurrences[0]?.expertProfileId ?? undefined,
   );

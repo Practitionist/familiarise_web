@@ -139,7 +139,7 @@ graph TB
 | Fintech      | Robinhood, Plaid      | AWS + banking APIs           |
 | E-commerce   | Shopify stores        | Shopify + Stripe             |
 
-**Business model:** Subscriptions, transactions, ads
+**Business model:** Mentorships, transactions, ads
 **Margins:** Varies (20-90%)
 
 ---
@@ -196,7 +196,7 @@ flowchart LR
 ```mermaid
 graph TB
     subgraph "YOUR CODE (Layer 5)"
-        A1[Consultant marketplace logic]
+        A1[Expert marketplace logic]
         A2[Booking/scheduling system]
         A3[Payment flow orchestration]
         A4[User experience]

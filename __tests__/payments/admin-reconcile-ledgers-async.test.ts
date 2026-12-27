@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,28 +7,37 @@
  * resume an idle checkpoint without a separate report-age gate.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
 
-const findMany = jest.fn(async (..._args: unknown[]): Promise<unknown[]> => []);
-jest.mock("../../lib/prisma", () => ({
+const findMany = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     ledgerReconciliationReport: {
       findMany: (...args: unknown[]) => findMany(...args),
     },
-    opsActionLog: { create: jest.fn(async () => ({ id: "ops_1" })) },
+    opsActionLog: {
+      create: vi.fn(async function () {
+        return { id: "ops_1" };
+      }),
+    },
   },
 }));
 
@@ -37,29 +46,24 @@ type RunArgs = {
   triggeredById?: string;
   onWalletDrift?: (id: string, findings: Finding[]) => Promise<void>;
 };
-const runReconcileLedgers = jest.fn(
-  async (
-    _args: RunArgs,
-  ): Promise<{
-    id: string;
-    isBalanced: boolean;
-    summary: { status: "RUNNING" | "FAILED" | "COMPLETED" };
-    findings: Finding[];
-  }> => ({
-    id: "rep_1",
-    isBalanced: true,
-    summary: { status: "COMPLETED" },
-    findings: [],
+const runReconcileLedgers = vi.hoisted(() =>
+  vi.fn(async function (_args: RunArgs) {
+    return {
+      id: "rep_1",
+      isBalanced: true,
+      summary: { status: "COMPLETED" },
+      findings: [] as Finding[],
+    };
   }),
 );
-const freezeDriftedWallets = jest.fn(
-  async (_report: unknown, frozen: unknown[]) => frozen,
+const freezeDriftedWallets = vi.hoisted(() =>
+  vi.fn(async (_report: unknown, frozen: unknown[]) => frozen),
 );
-jest.mock("../../lib/payments/wallet-freeze", () => ({
+vi.mock("../../lib/payments/wallet-freeze", () => ({
   freezeDriftedWallets: (...args: [unknown, unknown[]]) =>
     freezeDriftedWallets(...args),
 }));
-jest.mock("../../scripts/reconcile/reconcile-ledgers", () => ({
+vi.mock("../../scripts/reconcile/reconcile-ledgers", () => ({
   runReconcileLedgers: (args: RunArgs) => runReconcileLedgers(args),
 }));
 
@@ -68,7 +72,7 @@ import { POST } from "../../app/api/admin/reconcile-ledgers/route";
 import { CronLockHeldError } from "../../lib/cron/with-cron-lock";
 import type { Finding } from "../../scripts/reconcile/reconcile-ledgers";
 
-const fetchMock = jest.fn(async () => new Response(null, { status: 202 }));
+const fetchMock = vi.fn(async () => new Response(null, { status: 202 }));
 
 const REASON = { reason: "nightly drift check" };
 const ROUTE = { params: Promise.resolve({}) };
@@ -82,7 +86,7 @@ function post(body: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 

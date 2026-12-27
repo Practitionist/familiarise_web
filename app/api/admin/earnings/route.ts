@@ -6,10 +6,16 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
-import { EarningStatus, type Prisma } from "@prisma/client";
+import { expertPublicScalars } from "@/lib/data/expert-public";
+import {
+  EarningStatus,
+  type EarningsHoldReason,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { sessionRole } from "@/lib/auth/session-role";
 import { readOffsetParams } from "@/lib/backoffice/list-paging";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { searchId } from "@/schemas/common/id";
@@ -74,6 +80,23 @@ async function readFilteredExpert(expert: ExpertFilter | null | undefined) {
   );
 }
 
+/** The support cases behind a page's case holds, by case id. */
+async function casesHolding(
+  holds: { reason: EarningsHoldReason; sourceRef: string }[],
+) {
+  const ids = holds
+    .filter((h) => h.reason === "SUPPORT_CASE")
+    .map((h) => searchId(h.sourceRef))
+    .filter((id): id is string => id !== null);
+  const rows = ids.length
+    ? await prisma.supportCase.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, referenceNumber: true },
+      })
+    : [];
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
 /**
  * GET /api/admin/earnings
  * `expertProfileId` or `expertUserId` names one expert; `paymentId` one payment.
@@ -112,10 +135,10 @@ export async function GET(req: NextRequest) {
         where,
         include: {
           // An allowlist: STAFF hold `payouts.read`, so a bare `include:` would
-          // hand them the consultant's statutory fields (udyamNumber, MSME status).
+          // hand them the expert's statutory fields (udyamNumber, MSME status).
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               user: { select: { name: true, email: true } },
             },
           },
@@ -127,11 +150,15 @@ export async function GET(req: NextRequest) {
               appointment: { select: BOOKING_TITLE_SELECT },
             },
           },
-          payout: {
+          holds: {
+            where: { releasedAt: null },
             select: {
-              id: true,
-              status: true,
+              reason: true,
+              placedAt: true,
+              note: true,
+              sourceRef: true,
             },
+            orderBy: [{ placedAt: "asc" }, { id: "asc" }],
           },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -141,6 +168,11 @@ export async function GET(req: NextRequest) {
       prisma.expertEarnings.count({ where }),
       readFilteredExpert(expert),
     ]);
+    const decides = hasBackofficePermission(
+      sessionRole(auth.session.user.role),
+      "payouts.manage",
+    );
+    const cases = await casesHolding(rows.flatMap((r) => r.holds));
     // Field by field, so the body is what the Earnings tab reads whatever the row carries.
     const earnings = rows.map((r) => ({
       id: r.id,
@@ -149,6 +181,15 @@ export async function GET(req: NextRequest) {
       expertSharePaise: r.expertSharePaise,
       status: r.status,
       holdUntilAt: r.holdUntilAt,
+      holds: r.holds.map((hold) => ({
+        reason: hold.reason,
+        placedAt: hold.placedAt,
+        note: decides ? hold.note : null,
+        supportCase:
+          hold.reason === "SUPPORT_CASE"
+            ? (cases.get(hold.sourceRef) ?? null)
+            : null,
+      })),
       expertProfile: {
         userId: r.expertProfile.userId,
         user: {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,14 +18,23 @@
  *     row is dead-lettered without a send.
  */
 
-const mockCaptureMessage = jest.fn();
-const mockPostOpsChat = jest.fn();
-jest.mock("@/lib/observability/ops-chat", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const mockCaptureMessage = vi.hoisted(() => vi.fn());
+const mockPostOpsChat = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/ops-chat", () => ({
   postOpsChat: (...args: unknown[]) => mockPostOpsChat(...args),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual<typeof import("@sentry/core")>("@sentry/core"),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/core")>("@sentry/core")),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
 
@@ -144,10 +153,10 @@ function makePrismaStub(
     $queryRaw: stop.$queryRaw,
     // One connection: a transaction's writes land in the same lists.
     $transaction: (fn) => fn(prisma),
-    user: { findUnique: jest.fn().mockResolvedValue(null) },
+    user: { findUnique: vi.fn().mockResolvedValue(null) },
     emailOutbox: {
-      findMany: jest.fn().mockResolvedValue(extra.rows ?? [initialRow]),
-      updateMany: jest
+      findMany: vi.fn().mockResolvedValue(extra.rows ?? [initialRow]),
+      updateMany: vi
         .fn()
         .mockImplementation((args: Prisma.EmailOutboxUpdateManyArgs) => {
           if (!args.where?.status) {
@@ -160,15 +169,15 @@ function makePrismaStub(
         }),
     },
     emailSuppression: {
-      findMany: jest.fn().mockResolvedValue(suppressions),
-      findUnique: jest.fn(async (args: { where: { email: string } }) => {
+      findMany: vi.fn().mockResolvedValue(suppressions),
+      findUnique: vi.fn(async (args: { where: { email: string } }) => {
         const hit = suppressions.find((row) => row.email === args.where.email);
         return hit ? { reason: hit.reason } : null;
       }),
     },
     emailBatchOutbox: {
-      findMany: jest.fn().mockResolvedValue(extra.batches ?? []),
-      updateMany: jest
+      findMany: vi.fn().mockResolvedValue(extra.batches ?? []),
+      updateMany: vi
         .fn()
         .mockImplementation((args: Prisma.EmailBatchOutboxUpdateManyArgs) => {
           if (!args.where?.status) {
@@ -186,9 +195,9 @@ function makePrismaStub(
 
 function mockResend(
   impl: () => Promise<CreateEmailResponse>,
-  batchImpl: jest.Mock = jest.fn(),
-): RelaySender & { send: jest.Mock } {
-  const send = jest.fn(impl);
+  batchImpl: Mock = vi.fn(),
+): RelaySender & { send: Mock } {
+  const send = vi.fn(impl);
   return {
     send,
     emails: { send },
@@ -435,25 +444,25 @@ describe("runEmailRetryTick — success path", () => {
 });
 
 describe("runEmailRetryTick — pacing (#1654)", () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("waits the send gap between two rows so the drain stays under Resend's rate limit", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const rows = [makeRow({ id: "fe-a" }), makeRow({ id: "fe-b" })];
     const prisma: FailedEmailStore = {
       ...noSendingStop(() => prisma),
-      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: vi.fn().mockResolvedValue(null) },
       emailOutbox: {
-        findMany: jest.fn().mockResolvedValue(rows),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: vi.fn().mockResolvedValue(rows),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       emailSuppression: {
-        findMany: jest.fn().mockResolvedValue([]),
-        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn().mockResolvedValue(null),
       },
       emailBatchOutbox: {
-        findMany: jest.fn().mockResolvedValue([]),
-        updateMany: jest.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn(),
       },
     };
     const resend = mockResend(async () => ({
@@ -467,11 +476,11 @@ describe("runEmailRetryTick — pacing (#1654)", () => {
       resend,
       now: () => FROZEN_NOW_MS,
     });
-    await jest.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
     expect(resend.send).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(SEND_GAP_MS - 1);
+    await vi.advanceTimersByTimeAsync(SEND_GAP_MS - 1);
     expect(resend.send).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1);
     const result = await tick;
     expect(resend.send).toHaveBeenCalledTimes(2);
     expect(result.sent).toBe(2);
@@ -641,8 +650,8 @@ describe("runEmailRetryTick — suppression and batch outbox (#1647)", () => {
     const stub = makePrismaStub(makeRow({ status: "SENT" }), {
       batches: [batch],
     });
-    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
-    const batchSend = jest.fn().mockResolvedValue({
+    stub.prisma.emailOutbox.findMany = vi.fn().mockResolvedValue([]);
+    const batchSend = vi.fn().mockResolvedValue({
       data: { data: [{ id: "re-b1" }] },
       error: null,
       headers: null,
@@ -756,11 +765,11 @@ describe("runEmailRetryTick — provider window anchored on the first attempt", 
     const row = makeRow();
     const prisma: FailedEmailStore = {
       ...noSendingStop(() => prisma),
-      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: vi.fn().mockResolvedValue(null) },
       emailOutbox: {
-        findMany: jest.fn(async () => [{ ...row }]),
+        findMany: vi.fn(async () => [{ ...row }]),
         // Mirrors the SQL CAS: a settle needs an unsettled row, a stamp an unset anchor.
-        updateMany: jest.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) => {
+        updateMany: vi.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) => {
           if (args.where?.status) {
             if (row.status !== "PENDING" && row.status !== "RETRY") {
               return { count: 0 };
@@ -781,21 +790,21 @@ describe("runEmailRetryTick — provider window anchored on the first attempt", 
         }),
       },
       emailSuppression: {
-        findMany: jest.fn().mockResolvedValue([]),
-        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn().mockResolvedValue(null),
       },
       emailBatchOutbox: {
-        findMany: jest.fn().mockResolvedValue([]),
-        updateMany: jest.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn(),
       },
     };
-    const send = jest
+    const send = vi
       .fn()
       .mockRejectedValueOnce(new Error("Resend 503"))
       .mockResolvedValueOnce({ data: { id: "re-2" }, error: null });
     const resend: RelaySender = {
       emails: { send },
-      batch: { send: jest.fn() } as unknown as RelaySender["batch"],
+      batch: { send: vi.fn() } as unknown as RelaySender["batch"],
     };
 
     await runEmailRetryTick({ prisma, resend, now: () => FROZEN_NOW_MS });
@@ -850,7 +859,7 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
     const stub = makePrismaStub(
       makeRow({ deliveryUserId: "u1", deliveryCategory: "PAYMENTS" }),
     );
-    jest.mocked(stub.prisma.user.findUnique).mockResolvedValue(
+    vi.mocked(stub.prisma.user.findUnique, { deep: true }).mockResolvedValue(
       account({
         notificationPreferences: {
           allNotifications: true,
@@ -893,9 +902,9 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
         deliveryCategory: null,
       }),
     );
-    jest
-      .mocked(stub.prisma.user.findUnique)
-      .mockResolvedValue(account({ role: "STAFF", banned: false }));
+    vi.mocked(stub.prisma.user.findUnique, { deep: true }).mockResolvedValue(
+      account({ role: "STAFF", banned: false }),
+    );
     const resend = mockResend(sent);
 
     const result = await runEmailRetryTick({
@@ -916,7 +925,7 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
     const stub = makePrismaStub(
       makeRow({ deliveryUserId: "u1", deliveryCategory: null }),
     );
-    jest.mocked(stub.prisma.user.findUnique).mockResolvedValue(
+    vi.mocked(stub.prisma.user.findUnique, { deep: true }).mockResolvedValue(
       account({
         notificationPreferences: {
           allNotifications: false,
@@ -968,9 +977,9 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
     const stub = makePrismaStub(
       makeRow({ deliveryUserId: "u1", deliveryCategory: "PAYMENTS" }),
     );
-    jest
-      .mocked(stub.prisma.user.findUnique)
-      .mockRejectedValueOnce(new Error("pool unavailable"));
+    vi.mocked(stub.prisma.user.findUnique, {
+      deep: true,
+    }).mockRejectedValueOnce(new Error("pool unavailable"));
     const resend = mockResend(sent);
 
     const result = await runEmailRetryTick({
@@ -998,7 +1007,7 @@ describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () =
   it("starts no single send once the lease aborts during the recipient recheck", async () => {
     const stub = makePrismaStub(makeRow());
     const lease = new AbortController();
-    stub.prisma.emailSuppression.findUnique = jest.fn(async () => {
+    stub.prisma.emailSuppression.findUnique = vi.fn(async () => {
       lease.abort();
       return null;
     });
@@ -1018,13 +1027,13 @@ describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () =
     const stub = makePrismaStub(makeRow({ status: "SENT" }), {
       batches: [makeBatchRow()],
     });
-    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
+    stub.prisma.emailOutbox.findMany = vi.fn().mockResolvedValue([]);
     const lease = new AbortController();
-    stub.prisma.emailSuppression.findMany = jest.fn(async () => {
+    stub.prisma.emailSuppression.findMany = vi.fn(async () => {
       lease.abort();
       return [];
     });
-    const batchSend = jest.fn();
+    const batchSend = vi.fn();
     const resend = mockResend(accepted, batchSend);
 
     await runEmailRetryTick({
@@ -1044,7 +1053,7 @@ describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () =
     write: (args: A) => Promise<Prisma.BatchPayload>,
     lease: AbortController,
   ) =>
-    jest.fn(async (args: A) => {
+    vi.fn(async (args: A) => {
       if (args.where?.firstAttemptAt === null) lease.abort();
       return write(args);
     });
@@ -1078,13 +1087,13 @@ describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () =
 
   it("starts no batch send once the lease is lost at the anchor stamp, and clears only that anchor", async () => {
     const stub = makePrismaStub(makeRow(), { batches: [makeBatchRow()] });
-    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
+    stub.prisma.emailOutbox.findMany = vi.fn().mockResolvedValue([]);
     const lease = new AbortController();
     stub.prisma.emailBatchOutbox.updateMany = losesLeaseAtStamp(
       stub.prisma.emailBatchOutbox.updateMany,
       lease,
     );
-    const batchSend = jest.fn();
+    const batchSend = vi.fn();
 
     await runEmailRetryTick({
       prisma: stub.prisma,
@@ -1114,8 +1123,8 @@ describe("runEmailRetryTick — batch replay safety", () => {
       batches: [batch],
       suppressions,
     });
-    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
-    const batchSend = jest.fn().mockResolvedValue({
+    stub.prisma.emailOutbox.findMany = vi.fn().mockResolvedValue([]);
+    const batchSend = vi.fn().mockResolvedValue({
       data: { data: [{ id: "re-b" }] },
       error: null,
       headers: null,
@@ -1265,7 +1274,7 @@ describe("runEmailRetryTick — conditional settles", () => {
   it("never overwrites a row another attempt settled while this send was in flight", async () => {
     const stub = makePrismaStub(makeRow());
     // The inline attempt marks the row SENT first, so every settle misses.
-    stub.prisma.emailOutbox.updateMany = jest.fn(
+    stub.prisma.emailOutbox.updateMany = vi.fn(
       async (args: Prisma.EmailOutboxUpdateManyArgs) => {
         if (args.where?.status) stub.updates.push(args);
         return { count: args.where?.status ? 0 : 1 };
@@ -1294,7 +1303,7 @@ describe("runEmailRetryTick — conditional settles", () => {
     const stub = makePrismaStub(makeRow(), {
       batches: [makeBatchRow({ sentAt: new Date(FROZEN_NOW_MS) })],
     });
-    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
+    stub.prisma.emailOutbox.findMany = vi.fn().mockResolvedValue([]);
 
     await runEmailRetryTick({
       prisma: stub.prisma,
@@ -1357,7 +1366,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
       batches: [makeBatchRow({ firstAttemptAt: dayAgo })],
       stop: dailyStop(),
     });
-    const batchSend = jest.fn();
+    const batchSend = vi.fn();
     const resend = mockResend(refusal("daily_quota_exceeded"), batchSend);
 
     const result = await tick(stub, resend);
@@ -1389,10 +1398,10 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
       suppressions: [{ email: "b@y", reason: "HARD_BOUNCE" }],
       stop: dailyStop(new Date(FROZEN_NOW_MS - 1_000)),
     });
-    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
-    const batchSend = jest.fn();
+    stub.prisma.emailOutbox.findMany = vi.fn().mockResolvedValue([]);
+    const batchSend = vi.fn();
 
-    await tick(stub, mockResend(jest.fn(), batchSend));
+    await tick(stub, mockResend(vi.fn(), batchSend));
 
     expect(batchSend).not.toHaveBeenCalled();
     expect(stub.stop.current()).toMatchObject({ trialUntil: null });
@@ -1403,7 +1412,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
       stop: dailyStop(new Date(FROZEN_NOW_MS - 1_000)),
     });
     const write = stub.prisma.emailOutbox.updateMany;
-    stub.prisma.emailOutbox.updateMany = jest.fn(
+    stub.prisma.emailOutbox.updateMany = vi.fn(
       async (args: Prisma.EmailOutboxUpdateManyArgs) => {
         if (args.where?.firstAttemptAt === null) throw new Error("lost");
         return write(args);
@@ -1441,7 +1450,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
         rows: dueRows(),
         batches: [makeBatchRow()],
       });
-      const batchSend = jest.fn();
+      const batchSend = vi.fn();
       const resend = mockResend(refusal(name), batchSend);
 
       const result = await tick(stub, resend);
@@ -1497,7 +1506,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
 
   it("holds to the midnight after the refusal when the tick began before midnight", async () => {
     const stub = makePrismaStub(makeRow(), { rows: dueRows() });
-    const now = jest
+    const now = vi
       .fn()
       .mockReturnValueOnce(Date.parse("2026-06-16T23:59:59Z"))
       .mockReturnValue(Date.parse("2026-06-17T00:00:02Z"));
@@ -1594,7 +1603,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
       },
       headers: null,
     });
-    const resend = mockResend(mismatch, jest.fn(mismatch));
+    const resend = mockResend(mismatch, vi.fn(mismatch));
 
     const result = await tick(stub, resend);
 
@@ -1623,10 +1632,10 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     const stub = makePrismaStub(makeRow(), {
       batches: [makeBatchRow({ attempts: 4 })],
     });
-    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
-    const batchSend = jest.fn(refusal("daily_quota_exceeded"));
+    stub.prisma.emailOutbox.findMany = vi.fn().mockResolvedValue([]);
+    const batchSend = vi.fn(refusal("daily_quota_exceeded"));
 
-    const result = await tick(stub, mockResend(jest.fn(), batchSend));
+    const result = await tick(stub, mockResend(vi.fn(), batchSend));
 
     expect(batchSend).toHaveBeenCalledTimes(1);
     expect(stub.batchUpdates[0]).toEqual({
@@ -1650,7 +1659,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     const stub = makePrismaStub(makeRow(), {
       rows: [makeRow({ id: "fe-bad" }), makeRow({ id: "fe-next" })],
     });
-    const send = jest
+    const send = vi
       .fn()
       .mockResolvedValueOnce({
         data: null,
@@ -1665,7 +1674,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
 
     await runEmailRetryTick({
       prisma: stub.prisma,
-      resend: { emails: { send }, batch: { send: jest.fn() } },
+      resend: { emails: { send }, batch: { send: vi.fn() } },
       now: () => FROZEN_NOW_MS,
     });
 
@@ -1728,7 +1737,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
   it("keeps an anchor this call did not set, and one an ambiguous answer set", async () => {
     const earlier = new Date(FROZEN_NOW_MS - 3_600_000);
     const anchored = makePrismaStub(makeRow({ firstAttemptAt: earlier }));
-    anchored.prisma.emailOutbox.updateMany = jest.fn(
+    anchored.prisma.emailOutbox.updateMany = vi.fn(
       async (args: Prisma.EmailOutboxUpdateManyArgs) => {
         if (args.where?.status) anchored.updates.push(args);
         // The anchor write confirms the copy read; it re-sets the earlier anchor, never a new one.
@@ -1799,10 +1808,10 @@ describe("runEmailRetryTick — quota reserves", () => {
   });
 
   it("gives up a usage read that stalls after 3 s, aborting it, and sends on", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       const stub = makePrismaStub(makeRow());
-      const get = jest.fn(
+      const get = vi.fn(
         (options?: { signal?: AbortSignal }) =>
           new Promise<never>((_, reject) =>
             options?.signal?.addEventListener("abort", () =>
@@ -1817,9 +1826,9 @@ describe("runEmailRetryTick — quota reserves", () => {
         resend,
         now: () => FROZEN_NOW_MS,
       });
-      await jest.advanceTimersByTimeAsync(USAGE_READ_MS - 1);
+      await vi.advanceTimersByTimeAsync(USAGE_READ_MS - 1);
       expect(resend.send).not.toHaveBeenCalled();
-      await jest.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(1);
       const result = await run;
 
       expect(get.mock.calls[0][0]?.signal?.aborted).toBe(true);
@@ -1828,7 +1837,7 @@ describe("runEmailRetryTick — quota reserves", () => {
       );
       expect(result.sent).toBe(1);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -1846,7 +1855,7 @@ describe("runEmailRetryTick — quota reserves", () => {
     });
     const resend = {
       ...mockResend(ok),
-      usage: { get: jest.fn().mockRejectedValue(new Error("network down")) },
+      usage: { get: vi.fn().mockRejectedValue(new Error("network down")) },
     };
 
     const result = await runEmailRetryTick({

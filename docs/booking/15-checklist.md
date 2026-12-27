@@ -1,211 +1,93 @@
-# Booking Algorithm Change Checklist
-
-> Run through this checklist after ANY change to the booking system.
-> Each section lists invariants that MUST hold. If you break one, fix it before merging.
->
-> Last updated: 2026-09-03 (wave 5, `docs/booking-wave-5`)
-
+---
+title: Booking rules up to the sale
+type: reference
+audience: engineers changing who can book, how a time is held, or what a checkout writes
+status: live
+last-reviewed: 2026-12-24
 ---
 
-## 1. Auth & Authorization
+# Booking rules up to the sale
 
-- [ ] All write endpoints (POST/PUT/PATCH/DELETE) require `getSession()` authentication
-- [ ] Ownership verified: `consultantProfile.userId === session.user.id` on mutations
-- [ ] Bulk consultant settings route (`/api/user/consultants/[id]`) enforces ownership on PUT and DELETE
-- [ ] Checkout validates availability slot belongs to plan's consultant (not cross-consultant)
-- [ ] Consultant-only operations (webinar/class reschedule) reject consultee callers
-- [ ] Admin/Staff override paths explicitly check privileged roles
-- [ ] GET endpoints that return PII (email, phone) are scoped or redacted
-- [ ] Org lists stay metadata-only: no drill-in from an org appointments table into session content (ADR 20, `docs/enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md`)
+Which rules hold when something is offered, asked for and bought, what enforces each, which test proves it and how a break is repaired? Run the tests of the rows you touched. The rules that apply after money has moved are in [rules after the sale](25-rules-after-the-sale.md), and the decisions behind the big ones are in [the overview](./00-architecture-decisions.md).
 
-## 2. Data Validation
+Test names are files under `__tests__/`. A repair of "refused" means the door writes nothing, so there is nothing to repair.
 
-- [ ] `validateWeeklySlotTimeOrder()` called on all weekly slot creation/update paths (including bulk save + onboarding)
-- [ ] Bulk save route checks intra-set overlap via `slotsOverlap()` before writing
-- [ ] Bulk save route rejects overlapping custom slot submissions, not only weekly
-- [ ] Onboarding persistence (`onboarding-server.ts`) enforces the same weekly/custom validation as the settings PUT (`lib/scheduling/availability-contract.ts`)
-- [ ] Same-day: `startTimeUtc < endTimeUtc` enforced
-- [ ] Overnight: `endDay` is the next day after `startDay`, and `startTimeUtc > endTimeUtc`
-- [ ] Minutes range validated: 0-1439 (inclusive), `Number.isInteger()` check
-- [ ] Custom slot date ordering: `startsAt < endsAt`
-- [ ] `Date.parse()` validation on ISO string inputs (reject malformed dates with 400)
-- [ ] Duration validation: reject zero, negative, or unreasonably large values
-- [ ] Scheduling period validation checks the full slot interval (`slot + 30min <= endDate`), not just the start
-- [ ] A booking window is checked against the UNION of a consultant's weekly and custom availability rows, not the first row matched (`utils/scheduling-engine/availabilityCoverage.ts`, `findUncoveredAtom`) — see Section 7
+## 1. Before you merge
 
-## 3. Overnight / Cross-Midnight Handling
+1. Every status write goes through a helper in `lib/booking/transitions.ts` (seat status through `transitionParticipant()`), and a zero-row CAS is never swallowed.
+2. Nothing deletes an appointment that a payment points at. Free a time by status and `deletedAt`.
+3. A new lock reuses a key shape from `utils/appointmentlock.ts`, and a request path uses a bounded retry budget.
+4. A check of published hours reads the union of the expert's rows, and a check of occupancy reads the one shared definition.
+5. Every new list names its organisation scope (`lib/api/scope/parse.ts`).
+6. The database you verified against was built from `prisma/migrations/`, so it has the constraints and triggers.
+7. A write route checks the session with `requireApiAuth()` and the caller's ownership, host actions refuse a learner, event mutations are rate limited, list reads are paginated and reads of personal data are scoped. An organisation sees that a session happened, never its content ([what organisations see](../enterprise/20-iam-and-security/05-what-organisations-see.md)).
+8. A new job is one function registered in `lib/cron/cleanup-registry.ts`, safe to repeat, writing only its own scope. Its route refuses during maintenance, and a money job is also listed in `FINANCIAL_JOB_NAMES`.
 
-- [ ] Weekly slot creation allows overnight (`startDay !== endDay`)
-- [ ] `slotsOverlap()` compares two weekly rows on the local week timeline, so an overnight row that wraps past Saturday still overlaps a Sunday row
-- [ ] `weeklyRowIntervalsInRange()` handles same-day, overnight, spring-forward (skip) and fall-back (first occurrence)
-- [ ] Checkout coverage uses `createWeeklyCoverage()` (not a same-day-only guard)
-- [ ] `isWithinAvailability()` (`lib/booking/allocation/search/window-walk.ts`) delegates to `createWeeklyCoverage()`
-- [ ] `ScheduleValidationService.validateMatchesSchedule()` handles overnight in both directions
-- [ ] Unallocated weekly routes roll `slotEnd` to the next UTC day for overnight slots
-- [ ] Weekly rows project from their local columns in their own zone and follow DST — see `docs/booking/19-dst-and-timezone-posture.md`
+## 2. Who may book, ask and place
 
-## 4. Overlap & Conflict Detection
+| Rule                                                                                                                                                                                                                                        | Enforced by                                                                                                                                                 | Test                                                                   | Repair                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------- |
+| Allocation is the host side's act. A learner never allocates, and an operator stays inside the published hours (`override`, `allowPartial` and `topUp` are expert and staff only). `override` never waives an accepted co-host's hours      | `resolveEventHostActor()` (403 `ALLOCATE_FORBIDDEN`), `canOverride` in `lib/scheduling/allocate-route.ts`                                                   | `allocate-host-actor.test.ts`                                          | refused                |
+| A sponsoring organisation allocates only a booking the expert already approved                                                                                                                                                              | the org allocate route: 409 `EXPERT_APPROVAL_REQUIRED` and `approvableFrom: [APPROVED]` in the CAS                                                          | `allocate-host-actor.test.ts`                                          | refused                |
+| An unverified expert takes no new booking or payment, approves no unpaid request and shows plans only to themselves. A rejection ends unpaid links, requests, trial holds and group seats once the gateway clears each order; paid ones run | `assertExpertVerified()`, `assertUnpaidApprovalVerified()`, `endUnpaidSalesInTx()`, `publicExpertProfileWhere`, `isPlanViewable`                            | `unverified-expert-reject.db.test.ts`, `plan-viewable.test.ts`         | ends the unpaid sales  |
+| The named expert of an organisation's plan acts as expert or host only while an ACTIVE member with the EXPERT persona; otherwise at most as an operator, never as the learner side. A sale asks again in its write                          | `isNamedExpertOfPlan()`, `assertPlanExpertStandsInTx()`, `holdOrgPlanHostInTx()`                                                                            | `org-plan-host-doors.test.ts`, `reschedule-side-org-expert.test.ts`    | refused                |
+| A direct checkout obeys the expert's two switches: a pause stops 1:1s and plans, review-first stops 1:1s                                                                                                                                    | `assertExpertTakesDirectCheckout()` at pricing, under the lock and at commit (409 `NOT_ACCEPTING_BOOKINGS`, `REQUEST_APPROVAL_REQUIRED`)                    | `request-mode-blocks-direct-checkout.test.ts`                          | the order is cancelled |
+| A learner holds at most 3 pending requests, and an expert's open cap counts only real requests, never a booking being moved, under one lock per expert                                                                                      | `lockRequestCap()`, `capacityRefusal`, `countActiveConsultationRequests()`, `countOpenRequestsForCap` (409 `EXPERT_AT_CAPACITY`, 429 `REQUEST_CAP_REACHED`) | `expert-request-gate.test.ts`, `request-hold-hygiene.test.ts`          | refused                |
+| A learner makes at most 3 trial requests in any 24 hours, counted in Postgres under their lock in the inserting transaction, so a refusal costs nothing                                                                                     | `MAX_TRIALS_PER_DAY` in `bookTrialInTx()` (429 `RATE_LIMITED` with `retryAt`)                                                                               | `trial-request-charge.test.ts`                                         | refused                |
+| An expert's optional plan-client limit counts distinct buyers. A current client is never refused, lowering it leaves sold plans alone and the limit is never public                                                                         | `assertPlanClientRoom` in `handleMentorshipCheckout()` (409 `PLAN_CLIENTS_FULL`) under `lockExpertPlanSales()`                                              | `mentorship-demand-bounds.test.ts`                                     | refused                |
+| A trial is offered only when the learner could book it now, with the reason when not. A guest's picked time survives sign-in and Back, and nothing is booked for them                                                                       | `trialOfferFor`, `endedTrialCheckout()`, `bookTimeHref` with `returnTo`                                                                                     | `trial-offer-and-ended-checkout.test.tsx`, `auth-picked-time.test.tsx` | none                   |
+| A trial is the learner's pick, written with its trial in one transaction: free is `SCHEDULED`, paid `AWAITING_PAYMENT` with a tentative session. The expert accepts and declines nothing                                                    | `bookTrialInTx()`, `lockTrialPick`, `trialWindowRefusal()` (400 `OUTSIDE_AVAILABILITY`, 409 `SLOT_TAKEN`)                                                   | `trial-buyer-pick.test.ts`                                             | `expire-unpaid-trials` |
 
-- [ ] Weekly overlap is checked pairwise over the submitted set (`slotsOverlap` through `validateWeeklyWindows`); no route writes one row against the stored rows
-- [ ] Custom overlap uses the proper range predicate (`startsAt < end AND endsAt > start`)
-- [ ] Conflict detection (`validateNoConflicts`) is scoped to the consultant via the M2M `user.some.id`
-- [ ] `removeBookedSlots()` is scoped to the consultant's `userId` (not a global query)
-- [ ] Checkout validates against the correct consultant's booked slots
-- [ ] An expired `APPROVED_PENDING_PAYMENT` or a dead-payment `DIRECT_CHECKOUT` `PENDING` hold is treated as available, never as a blocker — see Section 7's hold-expiry rule
-- [ ] Tentative slots (`isTentative: true`, `completionStatus: "RESCHEDULED"`) are excluded from conflict checks during a reschedule, but still occupy the calendar for everyone else until the reschedule resolves
+## 3. Time, hours and locks
 
-## 5. Slot Allocation
+| Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Enforced by                                                                                           | Test                                                                | Repair                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------- |
+| Every writer that makes host time busy locks in one order: event checkout, appointment, approval, one expert tier (`auto-allocate:` or `request-cap:`), learner, then an all-or-nothing batch of atoms for every profile made busy                                                                                                                                                                                                                                 | `tryLockSlotBatch()`, `lockSlotBatch()`, `lockHostTimeInTx()` and its wrappers, `withHostSlotBatch()` | `host-time-writers.test.ts`, `host-time-arbiter.db.test.ts`         | refused (409)                          |
+| Every occupancy read, the capture recheck included, uses one definition of "still holds its time", so a freed row never blocks a payment                                                                                                                                                                                                                                                                                                                           | `OCCUPYING_OCCURRENCE_WHERE`, `isOccupiedByLiveAppointment()`, `buildDeadHoldFilter()`                | `grid-allocator-parity.test.ts`, `host-cancelled-occupancy.test.ts` | none                                   |
+| A weekly row is a local wall-clock window in its own IANA zone; a custom row is an absolute range that may span days                                                                                                                                                                                                                                                                                                                                               | `weeklyRowIntervalsInRange()`, `partitionWeeklyRows()`, `customRowDaySlices()`                        | `weekly-day-semantics.test.ts`, `custom-row-day-slices.test.ts`     | a row without local columns is refused |
+| Every availability write is checked: 30 minutes to 12 hours, on the half hour, no overlap, not already over, never an empty set                                                                                                                                                                                                                                                                                                                                    | `lib/scheduling/availability-contract.ts`                                                             | `availability-contract.test.ts`                                     | 400, refused                           |
+| A booking window is checked against the union of the expert's rows, atom by atom                                                                                                                                                                                                                                                                                                                                                                                   | `findUncoveredAtom()`                                                                                 | `availability-window-merge.test.ts`                                 | refused                                |
+| One lead time per purpose: book 15 minutes, request and allocate 15 minutes settled and 2 hours unpaid, reschedule 24 hours. A start exactly at the lead is too soon, but the reschedule release (`rescheduleReleasable()`) and a class re-time or move still allow exactly 24 hours. A pay window ends at the earlier of 24 hours and 15 minutes before the start, and is never under 30 minutes. A capture after the first start expires the request and refunds | `leadMsFor()`, `isTooSoonFor()`, `payWindowEnd()`, `closeStartedBeforePayment()`                      | `lead-time-contract.test.ts`, `lead-time-and-pay-window.test.ts`    | refund                                 |
+| A request is checked against published hours once, at its door. A held request keeps its time, so the manual allocator checks only new times and requested mode takes no `override`                                                                                                                                                                                                                                                                                | `assertSlotsStillPublished()` in `request-for-approval`, `heldSlotStarts`                             | `expert-request-gate.test.ts`                                       | none                                   |
+| A 1:1 is one block of its exact length and may cross midnight. Do not add a same-day check                                                                                                                                                                                                                                                                                                                                                                         | `validateConsultation()`, `validateConsultationSelection`                                             | `overnight-slot-validity.test.ts`                                   | none                                   |
+| A pick across local midnight is one session, kept on the day it starts for limits, deselect and counts                                                                                                                                                                                                                                                                                                                                                             | `sessionDayKeys`, `groupSlotsByDay` in `lib/scheduling/intervalSelectionValidation.ts`                | `slot-boundary-bucketing.test.ts`                                   | none                                   |
+| A host-set event time is on the UTC half hour, at least an hour away (24 hours for a re-time or series move), and ends after whole minutes, never wall-clock hours                                                                                                                                                                                                                                                                                                 | `eventTimeRefusal()`, `eventEndOf()` (400 `EVENT_TIME_INVALID`)                                       | `event-time-rules.test.ts`                                          | refused                                |
+| A class pattern is projected on the host's wall clock. A start off the UTC grid is skipped, never rounded, so a host in a :45 zone is offered :15 and :45                                                                                                                                                                                                                                                                                                          | `projectPattern()`, `seriesStartsFrom()`, `patternProblem()`, `atomPhaseMinutes()`                    | `class-pattern.test.ts`, `clock-change-rules.test.ts`               | none                                   |
+| A draft webinar or class holds its host's and accepted co-hosts' time through confirmed sessions, and runs nothing: no reminder, outcome, void or maintenance cancel reads it                                                                                                                                                                                                                                                                                      | the `DRAFT` arm of `buildOccupiedAppointmentFilter()`, `assertEditorTimesFree()`, `NOT_DRAFT_EVENT`   | `draft-event-occupancy.test.ts`                                     | publishing re-checks                   |
+| A Serializable conflict or a deadlock is retried, at a statement or at commit, and nothing else is                                                                                                                                                                                                                                                                                                                                                                 | `withSerializableRetry()` with `isWriteConflict()`, `isDeadlock()`                                    | `deadlock-retry.test.ts`                                            | retried, then 503 or 409               |
+| A window is sold only at the plan's own length                                                                                                                                                                                                                                                                                                                                                                                                                     | `assertWindowMatchesPlanDuration()` (400 `WINDOW_DURATION_MISMATCH`)                                  | `bk-07-checkout-window-matches-plan-duration.test.ts`               | refused                                |
 
-- [ ] Auto-allocate sorts weekly rows by their next projected occurrence (`weeklyRowIntervalsInRange()`), not raw clock time
-- [ ] An occurrence that has already started today is skipped in favour of next week's
-- [ ] Consecutive block detection works for multi-slot sessions (30min x N)
-- [ ] Week counting uses `ScheduleCalculationService.countWeeks()` (single source of truth)
-- [ ] `slotsPerCall` computed correctly from `sessionDurationInHours`
-- [ ] Subscription: max `sessionsPerWeek` per week, distributed across the scheduling period
-- [ ] Class: respects scheduling period boundaries, max sessions/day
-- [ ] Webinar: finds a single consecutive block within the search window
-- [ ] Consultation: one consecutive block of the sold length, which may cross midnight
-- [ ] There is no client-side auto-allocation engine to keep in sync — the client only pre-validates and submits `isAuto: true`; the server (`lib/booking/allocation`) always picks the slots (see `docs/booking/README.md`)
+## 4. Money and seats at checkout
 
-## 6. Locking & Concurrency
+| Rule                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                      | Test                                                                                       | Repair                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------- |
+| A minted order always has a durable row: a pay link writes a pre-mint payment first, a re-buy re-mints in place, a capture with no row is adopted from the order's notes                                                                                                                                            | `createApprovalPaymentIntent()`, `tombstoneAbortedGatewayOrder()`, `adoptPreMintRow`                                             | `approval-payment-appointment-link.test.ts`                                                | adopted at capture          |
+| Every unpaid exit gives back what checkout consumed: credits, code use, organisation engagement and the hold. A new exit that expires a `PENDING` payment must do the same                                                                                                                                          | `expirePendingPaymentsInTx()`, `releaseSupersededHolds`, `handlePaymentFailure`, `reverseCreditsForPayment`, `returnDiscountUse` | `lapse-returns-what-checkout-consumed.db.test.ts`, `discount-return-on-unpaid-end.test.ts` | none                        |
+| A refused checkout leaves the buyer's open order payable: judge the new sale before releasing the old one                                                                                                                                                                                                           | `assertNewSaleStands` before `releaseSupersededHolds` in `handleCheckout()`                                                      | `refused-checkout-keeps-open-order.db.test.ts`                                             | none                        |
+| A 1:1 request and a trial keep the price they were asked at. Read it only through `agreedConsultationPricePaise` and `agreedTrialPricePaise`. A null is a row from before the column and reads the plan. A 1:1 length is read from the session, never stored                                                        | `freezeConsultationPrice`, `freezeTrialPrice`, CHECKs `consultation_agreed_price_valid`, `trial_agreed_price_valid`              | `approval-payment-appointment-link.test.ts`, `trial-buyer-pick.test.ts`                    | the plan price for old rows |
+| A plan's terms are frozen at purchase: weekly cap, session length, sessions sold (weeks times sessions a week, a month counting as four weeks) and plan end. A support refund removes sessions from the total                                                                                                       | `purchaseTermsOf()`, `soldTermsOf()`, `freezeSoldTerms()`, `removePlanSessions()`, CHECK `mentorship_sessions_refunded_range`    | `frozen-terms-and-weeks.test.ts`                                                           | none                        |
+| A webinar or class seat commits under the event key, mints after releasing it and holds 12 minutes plus a 3-minute capture grace. A lapsed hold stops counting at once                                                                                                                                              | `lib/payments/checkout/seat-pre-mint.ts`, `SEAT_CHECKOUT_HOLD_MS`, `buildDeadSeatFilter()`                                       | `seat-pre-mint-lapsed.test.ts`, `seat-hold-grace.db.test.ts`                               | abandoned-payments sweep    |
+| A room admits an attendee only on a fulfilled entitlement: a confirmed or attended seat with no payment or a `SUCCEEDED` one, or a held seat whose capture succeeded with no refund owed or made and no capture parked elsewhere. `SUCCEEDED` alone is never enough, since a captured payment can still be rejected | `paidParticipant()`, read by `resolveMeetingAccess`                                                                              | `paid-participant.test.ts`, `join-seat-fence.test.ts`                                      | a person refunds it         |
+| A re-plan never confirms a seat that is mid-checkout                                                                                                                                                                                                                                                                | `Payment.appointment` `Restrict`, the payment guard in `deleteExistingAppointments`, `recordParticipants()`                      | `reallocation-keeps-held-seat.test.ts`                                                     | none                        |
 
-Every direct slot writer (checkout, request-for-approval, trial scheduling) locks the SAME atom keys, minted only in `utils/appointmentlock.ts`. There is one namespace per physical resource — never mint a second key shape for an atom that already has one.
+## 5. What can be offered
 
-- [ ] A booking interval takes one `slot-booking:<consultantProfileId>:<atomStartISO>` lock per 30-minute atom it covers (`lockSlotInterval` / `slotAtomStarts`), with starts floored to the half-hour grid so an unaligned booking still collides with the aligned ones it overlaps
-- [ ] Locks for one booking are acquired in ascending atom order (a total order, so two overlapping intervals can never deadlock against each other)
-- [ ] Trials take the shared `slot-booking:` atom keys through `lockSlotBooking`, not a namespace of their own — the retired `trial-slot-booking:` prefix must never reappear (`__tests__/booking-algorithm/trial-slot-integrity.test.ts` asserts this)
-- [ ] Consultee-side dedupe locks under `consultee-booking:<userId>` (`lockConsulteeBooking`)
-- [ ] Event checkout (webinar/class) locks a single mutex per event under `event-checkout:<type>:<eventOrPlanId>` (`lockEventCheckout`) — this is a mutex, not a counting semaphore; capacity is re-checked inside the write transaction, not by the lock
-- [ ] The allocator keeps its coarser consultant-wide `auto-allocate:<consultantProfileId>[:scope]` lock (`lockAutoAllocate`), because it discovers slots dynamically under that lock; its write transaction re-validates conflicts and absorbs the `occurrence_no_confirmed_overlap` exclusion constraint
-- [ ] Cancel and reschedule take `lockAppointment` (`APPOINTMENT_LOCK_TTL_MS`) so a stale tab and a live cancel serialize instead of racing the CAS write
-- [ ] Global lock order is respected end-to-end: event/consultant -> consultee -> slot
-- [ ] Checkout lock TTLs match `CHECKOUT_LOCK_TTL_MS` by type (CONSULTATION 60s, MENTORSHIP/WEBINAR 120s, CLASS 600s) — sized per checkout shape, not one universal TTL
-- [ ] Request-path lock acquisitions (approvals, allocation, consultee, appointment, event-checkout) use the bounded `REQUEST_PATH_RETRY_CONFIG` (~7s worst case), not the unbounded `DEFAULT_RETRY_CONFIG` (~204s) — a request-path caller that waits on `DEFAULT` will 504 before Redis ever returns a 409
-- [ ] Checkout's interval locks use `CHECKOUT_WAIT_RETRY_CONFIG`: contention losers fail fast to a structured 409 rather than queueing, since the winner's checkout (revalidation + gateway call + tx) rarely finishes fast enough for a wait to help
-- [ ] A lock acquisition failure is surfaced as a typed error (`SlotLockError`, `EventCheckoutBusyError`, `ConsulteeBookingBusyError`, `AppointmentBusyError`) mapped to 409/423, never swallowed into a generic 500
-- [ ] Redis unreachability fails CLOSED on every lock path (`BookingLockUnavailableError`, `EventCheckoutLockUnavailableError`) — no booking write proceeds unlocked
+| Rule                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                               | Test                                                              | Repair                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------- |
+| A published plan can be delivered from the expert's hours. Drafts save with warnings. The check runs only on a first publish or a change to the cadence. Checkout refuses only when the first week then holds nothing, counting sold plans first                                                                                                                    | `assessFeasibility()`, `planPublishFeasibility` (422 `PLAN_NOT_FEASIBLE`), `assertMentorshipDemandRoom` (409 `NOT_PLACEABLE`)             | `feasibility.test.ts`, `mentorship-checkout-demand.test.ts`       | the expert edits hours |
+| Every plan door takes 1 to 7 whole sessions a week of 30 minutes to 4 hours on the half hour. A weeks plan ends at the zone midnight closing its last week, and there is no monthly cycle                                                                                                                                                                           | `PlanCadenceSchema` (`schemas/plans.ts`), `weeksPlanEndOf()`                                                                              | `frozen-terms-and-weeks.test.ts`                                  | refused                |
+| A host edits the event's effective capacity. A save equal to the plan's default stores null, never goes below enrolled seats, and tells the waitlist only when it rises above them. The editor reads the uncached, host-only value and sends `maxParticipants` only when the host changed it, and an update never moves the plan's default while an instance exists | `capacityOverrideFor()`, `effectiveMaxParticipants()` (`lib/events/capacity.ts`), `withoutUntouchedCapacity()`, the `/editor` plan routes | `event-capacity-normalisation.test.ts`                            | none                   |
+| A class created with a start is refused before any write when the start is off the grid, under an hour ahead or cannot place every session. A draft can be cancelled, and only publishing leaves `DRAFT`                                                                                                                                                            | `eventTimeRefusal()` in the class `crud-with-plan` route, `EVENT_ALLOWED_FROM`                                                            | `event-time-rules.test.ts`, `class-crud-conflict-mapping.test.ts` | refused                |
+| A webinar or class status never changes by an update. Cancel is the only door, because it owns refunds and history                                                                                                                                                                                                                                                  | a `status` probe (409 `USE_CANCEL_ROUTE`) on the webinar and class PUT routes, `EventEditorStatusSchema`                                  | `bk-02-event-put-status-refused.test.ts`                          | refused                |
+| Checkout refuses a picked window whose availability row belongs to a different expert                                                                                                                                                                                                                                                                               | the check on the named row in `lib/payments/checkout/occupancy-validate.ts`                                                               | no test                                                           | refused                |
 
-## 7. Checkout & Payment
+## Where in code
 
-- [ ] Availability slot ownership verified (`consultantProfile.userId === consultantUserId`)
-- [ ] Weekly guard uses `createWeeklyCoverage()` (overnight- and DST-aware)
-- [ ] Custom guard checks `slotStart >= startsAt && slotEnd <= endsAt`
-- [ ] A booking window is validated against the UNION of every published weekly or custom availability row, not the first row that happens to match — `utils/scheduling-engine/availabilityCoverage.ts`'s `findUncoveredAtom()` walks every 30-minute atom of the window and only fails if some atom is covered by no row at all, so two adjacent availability rows correctly cover a window that spans both
-- [ ] Slot timing validation: not in the past, minimum lead time (`validateSlotTiming`)
-- [ ] Plan existence verified inside the transaction
-- [ ] Webinar/Class capacity checked (`maxParticipants` vs current participants)
-- [ ] Both consultant AND consultee connected to `AppointmentOccurrence` via the M2M
-- [ ] Payment webhook handling is idempotent (check the existing status before updating)
-- [ ] A slot occupied by an `APPROVED_PENDING_PAYMENT` request, or a `PENDING` `DIRECT_CHECKOUT` request, is treated as free once every one of its payment rows is dead (`EXPIRED`, `FAILED`, or `PENDING` past `expiresAt`) — never by the clock alone, since a `SUCCEEDED` row keeps its `expiresAt` and must stay blocking. The JS predicate (`isOccupiedByLiveAppointment`, `utils/scheduling-engine/ScheduleValidationService.ts`) and its SQL twin (`buildDeadHoldFilter`, `utils/scheduling-engine/occupancyPolicy.ts`) must agree — `__tests__/booking-algorithm/hold-expiry-predicate.test.ts` asserts this
-- [ ] A trial's slot stays occupied through `AWAITING_PAYMENT`, not only `SCHEDULED` — releasing it only on `SCHEDULED` would let a second buyer book the same slot while the first trial's payment window is still open
+- `lib/booking/`, `lib/payments/checkout/`, `lib/scheduling/`, `utils/scheduling-engine/`
+- `utils/appointmentlock.ts`, `lib/trials/book-trial.ts`, `schemas/plans.ts`
 
-## 8. Frontend
+## Deprecated & Superseded Approaches
 
-- [ ] Unscheduled events filtered: both webinars AND classes use `.filter(e => !e.appointment)`
-- [ ] `useScheduling` (`hooks/scheduling/useScheduling.ts`) hook: correct `requiredSlots` for MENTORSHIP and CLASS types
-- [ ] Calendar renders overnight slots correctly (split across two days if needed)
-- [ ] Main UI save paths (onboarding + settings) create single overnight weekly records (not split at midnight)
-- [ ] Frontend validator (`isValidTimeRange`, `validateTimeSlot` in `utils/scheduling-engine/interval-validation.ts`) accepts overnight slots
-- [ ] The hours editor reads weekly rows from their local columns (`weeklyRowsToSlots`) and names the zone of each arm
-- [ ] Slot selection UI prevents selecting past slots
-- [ ] The availability grid polls every 60 seconds while its tab is visible (`lib/scheduling/availabilityPolling.ts`) so a slot someone else just booked stops reading as free; the post-allocation refetch requests `cache: "no-store"` so the consultant sees the slots they just booked
-- [ ] Loading states shown during slot fetch operations
-
-## 9. API Routes
-
-- [ ] All mutation routes authenticated (session check before processing)
-- [ ] Rate limiting on checkout (tentative booking count) and requests (per-user)
-- [ ] Pagination on list endpoints (avoid unbounded queries)
-- [ ] Error responses use correct HTTP status codes:
-  - 400: validation errors, bad input
-  - 401: unauthenticated
-  - 403: unauthorized (wrong role)
-  - 409: conflict (lock contention, illegal transition, slot already booked)
-  - 500: unexpected server errors only
-- [ ] Stream channel cleanup: paginated + restricted to managed namespace prefixes
-- [ ] Maintenance-mode writes are guarded: every `app/api/cleanup/*` HTTP twin calls the throwing `assertNotInMaintenance` (a 503), and money-adjacent jobs also join `FINANCIAL_JOB_NAMES`
-
-## 10. Status Transitions
-
-- [ ] Every status write on a Consultation, Subscription, Webinar, Class, Trial, AppointmentOccurrence, or RescheduleRequest goes through the matching helper in `lib/booking/transitions.ts` (`transitionConsultationRequest`, `transitionSubscriptionRequest`, `transitionWebinarEvent`, `transitionClassEvent`, `transitionOccurrenceCompletion`, `transitionTrial`, `transitionRescheduleRequest`) — never a raw `update`/`updateMany` on a status column
-- [ ] The allowed-from set for the target status lives in the transition's `*_ALLOWED_FROM` map (keyed by TARGET state); a caller with a flow-specific edge passes `fromIn` rather than hand-rolling the WHERE clause
-- [ ] A transition that matches zero rows throws `IllegalTransitionError`, mapped to a 4xx — it must never be swallowed or retried as if it were a transient failure
-- [ ] Cancellation soft-cancels: `Appointment`/`AppointmentOccurrence` rows are never deleted for a booking a `Payment` row points at. Slots move to `completionStatus: "CANCELLED"`; the slot is freed by status alone
-- [ ] Reschedule marks the slots it is replacing `isTentative: true` with `completionStatus: "RESCHEDULED"` (guarded by `SLOT_RESCHEDULABLE_FROM`, so a COMPLETED or CANCELLED slot can never be resurrected), then re-confirms them in place — it does not delete and recreate `AppointmentOccurrence` rows for a swap
-- [ ] The allocator (`commit/release-tentative.ts`) may `deleteMany` a released slot only when it is still tentative, `RESCHEDULED` and live (the occurrence delete's own WHERE clause), and never deletes the emptied appointment: the replacement sessions are written on the same row
-- [ ] The 24-hour reschedule restriction (`MINIMUM_HOURS_BEFORE_RESCHEDULE`) is enforced against every slot being rescheduled, not just the first
-- [ ] Cron jobs transition state through the same helpers as the request-path code: auto-complete of past appointments, expiry of stale pending requests, and trial completion (trials auto-complete via the hourly `auto-complete-appointments` job, not a dedicated trial-completion route)
-
-## 11. Database Integrity
-
-- [ ] M2M `_AppointmentParticipant` connects BOTH consultant AND consultee
-- [ ] Cascading deletes: `ConsultantProfile` -> `AvailabilityWindowWeekly/Custom`
-- [ ] No orphaned slots after cancellation (cleanup or cascade)
-- [ ] The correctness backstops that are NOT in `schema.prisma` — the `occurrence_no_confirmed_overlap` GiST exclusion constraint, CHECK constraints, ledger triggers — live in the migration history, so a database built by `prisma migrate deploy` has them; `scripts/ci/check-db-sidecars.ts` proves it, and a schema change that alters one is a migration
-- [ ] Migration safety: no destructive migrations without a data migration plan on prod
-- [ ] Seed data includes `_AppointmentParticipant` rows for test appointments
-
-## 12. Cron Jobs & Background Tasks
-
-- [ ] Stale pending request cleanup runs on schedule
-- [ ] Tentative slot cleanup removes expired tentative bookings
-- [ ] Request expiry transitions old PENDING requests
-- [ ] Auto-complete marks past appointments as COMPLETED, and completes eligible trials in the same pass
-- [ ] Cron jobs are idempotent (safe to re-run without side effects)
-- [ ] No cron job modifies data outside its documented scope
-- [ ] A new job that can write during a maintenance freeze is registered in `lib/cron/cleanup-registry.ts`, whose route calls `assertNotInMaintenance` (and joins `FINANCIAL_JOB_NAMES` if it touches money)
-
----
-
-## What to Check Before Merging a Booking Change
-
-1. Does every status write go through `lib/booking/transitions.ts`? A raw `update`/`updateMany` on a status column is a defect, not a shortcut.
-2. Does anything `delete`/`deleteMany` an `Appointment` or `AppointmentOccurrence`? If so, is it provably unpaid and TENTATIVE, with the payment guard inside the same WHERE clause as the delete? If you cannot answer yes, soft-cancel instead.
-3. Does the change touch a lock? Confirm it reuses an existing namespace from `utils/appointmentlock.ts` rather than minting a new key shape for an atom that already has one, and that a request-path caller uses a bounded retry budget (`REQUEST_PATH_RETRY_CONFIG` / `CHECKOUT_WAIT_RETRY_CONFIG`), not `DEFAULT_RETRY_CONFIG`.
-4. Does the change touch availability or occupancy? Confirm it reads the UNION of weekly/custom rows (`availabilityCoverage.ts`) and applies the hold-expiry rule (`isOccupiedByLiveAppointment` / `buildDeadHoldFilter`) rather than a bespoke first-match check.
-5. Is the org scoping explicit on every new list (`lib/api/scope/parse.ts`), including the org-funded arm (`payment: { some: { organizationId } }`) for sessions an org funded into another host's event?
-6. Was the database this was verified against built from the migration history (`prisma migrate deploy`), so it carries the constraints and triggers?
-7. Was this verified against a running dev server with mock-payment checkouts, not just unit tests and not a schema change applied by hand to the dev project?
-
-## Quick Smoke Test After Changes
-
-1. **Overnight slot creation:** Create Mon 22:00->Tue 02:00 availability, book at Tue 01:00
-2. **Cross-consultant rejection:** Use consultant A's plan with consultant B's avail ID -> expect error
-3. **Auto-allocate ordering:** With Mon 09:00 and Tue 08:00 slots, auto-allocate picks Monday first
-4. **Unscheduled classes:** Dashboard shows only unscheduled classes in "Set Schedule" section
-5. **Overnight overlap:** Create Mon 22:00->Tue 02:00, then try Tue 01:00->Wed 03:00 -> overlap rejected
-6. **Auth on writes:** Unauthenticated POST to `/api/scheduling/availability/weekly/zone` -> 401; POST to `/api/scheduling/availability/weekly` -> 405 (the route only reads)
-7. **Lock contention:** Two concurrent auto-allocations for same consultant -> one gets 409
-8. **Unallocated overnight:** Mon 22:00->Tue 02:00 with Tue 01:00 booking is excluded from the grid served by `/api/scheduling/availability-with-allocation/[consultantId]`
-9. **Midnight boundary:** 22:00→00:00 weekly availability saves with `endTimeUtc=0` on the next day (not `1439` on the same day); 23:30→00:00 slot is bookable
-10. **Scheduling period boundary:** A 1-hour session ending after `schedulingPeriodEndsAt` is rejected even if its last slot starts exactly at the end time
-11. **Illegal transition:** Attempt to approve an already-cancelled request -> `IllegalTransitionError` -> 409, not a silent no-op
-12. **Dead hold released:** An `APPROVED_PENDING_PAYMENT` consultation whose payment has expired no longer blocks the slot it held
-
----
-
-## Key File Paths
-
-| Area                          | Files                                                                                                                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Availability writes           | `app/api/user/consultants/[id]/route.ts` (the page's whole-schedule save), `utils/onboarding-server.ts`, `app/api/scheduling/availability/weekly/zone/route.ts`           |
-| Availability row reads        | `app/api/scheduling/availability/weekly/route.ts`, `weekly/[id]/route.ts`, `custom/[id]/route.ts` (GET only)                                                              |
-| Public availability           | `app/api/scheduling/availability-with-allocation/[consultantId]/route.ts` (the only public grid since the bespoke `availability/[consultantId]` route was deleted)        |
-| Checkout                      | `lib/payments/checkout/`, `schemas/checkout.ts`                                                                                                                           |
-| Status transitions (CAS)      | `lib/booking/transitions.ts`                                                                                                                                              |
-| Availability union check      | `utils/scheduling-engine/availabilityCoverage.ts`                                                                                                                         |
-| Occupancy / hold-expiry       | `utils/scheduling-engine/occupancyPolicy.ts`, `utils/scheduling-engine/ScheduleValidationService.ts` (`isOccupiedByLiveAppointment`)                                      |
-| Slot utils                    | `utils/scheduling-engine/slotTimeUtils.ts` (overlap, overnight matching, time conversion)                                                                                 |
-| Allocation engine (server)    | `lib/booking/allocation/`                                                                                                                                                 |
-| Validation engine             | `utils/scheduling-engine/ScheduleValidationService.ts`                                                                                                                    |
-| Calculation                   | `utils/scheduling-engine/ScheduleCalculationService.ts`                                                                                                                   |
-| Locking                       | `utils/appointmentlock.ts`                                                                                                                                                |
-| Cancel/Reschedule             | `app/api/appointments/[appointmentId]/cancel/route.ts`, `reschedule/route.ts`                                                                                             |
-| Request flow                  | `app/api/scheduling/request-for-approval/route.ts`                                                                                                                        |
-| Frontend hooks                | `hooks/scheduling/useScheduling.ts`, `hooks/scheduling/useCalendarData.ts`                                                                                                |
-| Frontend selection/validation | `lib/scheduling/intervalSelectionValidation.ts`, `lib/scheduling/allocationAlgorithms.ts` (manual/requested pre-submission only), `lib/scheduling/availabilityPolling.ts` |
-| Stream cleanup                | `actions/stream/chat/event-channel.action.ts`                                                                                                                             |
-| Appointments page             | `app/dashboard/consultant/[consultantId]/(features)/appointments/page.tsx`                                                                                                |
-| Onboarding                    | `app/form/onboarding/components/ConsultantAvailabilityStep.tsx`                                                                                                           |
-
-See `docs/booking/README.md` for the full source map and `docs/booking/00-architecture-decisions.md` / `docs/booking/05-troubleshooting-and-changelog.md` for the history behind these rules.
+- A checklist of booking checks without enforcers or tests. These two tables replaced it.
+- `getSession()` as the door check, per-type lock TTLs of 120 and 600 seconds, and an `_AppointmentParticipant` join.
+- Rounding a class start up to the grid in the editor. The editor sends no date and a class is published without one.

@@ -1,0 +1,196 @@
+/**
+ * Service for managing mentorship plans
+ */
+
+import { z } from "zod";
+
+import { requireJsonResponse } from "@/lib/fetch-helpers";
+import type { MentorshipPlan } from "@/schemas/plans";
+import { MentorshipPlanEvent } from "@/types/planner-events";
+import {
+  positioningPayload,
+  priceToPaise,
+  recordingPayload,
+} from "@/components/planner/services/shared/plan-payload";
+
+type SavedPlan = MentorshipPlanEvent["mentorshipPlan"];
+
+/** The only plan field this service reads; the rest passes through to the editor. */
+const SavedPlanIdSchema = z.object({ id: z.string().min(1) });
+
+/** The save envelope: the plan row plus what the publish check said about the expert's hours. */
+const SavedPlanSchema = z.object({
+  data: z.custom<SavedPlan>(
+    (value) => SavedPlanIdSchema.safeParse(value).success,
+  ),
+  feasibilityWarnings: z.array(z.object({ message: z.string() })).optional(),
+});
+
+export class MentorshipService {
+  /**
+   * Check if a mentorship plan title already exists for an expert
+   */
+  static async checkDuplicateTitle(
+    title: string,
+    expertId: string,
+    excludeId: string = "",
+  ): Promise<boolean> {
+    try {
+      const params = new URLSearchParams({
+        title,
+        expertProfileId: expertId,
+      });
+      if (excludeId) {
+        params.append("excludeId", excludeId);
+      }
+
+      const response = await fetch(
+        `/api/bookings/mentorships/check-duplicate-title?${params}`,
+      );
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(
+          errorData.error ||
+            "Failed to check for duplicate mentorship plan titles",
+        );
+      }
+
+      const { isDuplicate } = await response.json();
+      return isDuplicate;
+    } catch (error) {
+      console.error("[MentorshipService.checkDuplicateTitle] Error:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Fetch mentorship plans for an expert
+   * API returns topics as string[] - no transformation needed
+   */
+  static async fetchMentorshipPlans(
+    expertId: string,
+  ): Promise<MentorshipPlanEvent[]> {
+    try {
+      const response = await fetch(
+        `/api/plans/mentorships?expertId=${expertId}`,
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to fetch mentorship plans");
+      }
+
+      const { data } = await response.json();
+
+      // API returns topics as strings, just wrap with event type
+      return data.map((plan: MentorshipPlan & { id: string }) => ({
+        id: plan.id,
+        type: "mentorship" as const,
+        mentorshipPlan: plan,
+      }));
+    } catch (error) {
+      console.error("[MentorshipService.fetchMentorshipPlans] Error:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Save mentorship plan data
+   */
+  static async saveMentorshipPlan(
+    planData: Partial<MentorshipPlanEvent>,
+    expertId: string,
+  ): Promise<
+    MentorshipPlanEvent & { feasibilityWarnings: { message: string }[] }
+  > {
+    try {
+      if (!planData.mentorshipPlan) {
+        throw new Error("Mentorship plan data is required");
+      }
+
+      const isUpdate = !!planData.mentorshipPlan.id;
+      const endpoint = isUpdate
+        ? `/api/plans/mentorships/${planData.mentorshipPlan.id}`
+        : "/api/plans/mentorships";
+      const method = isUpdate ? "PUT" : "POST";
+
+      // Build request body - keep null values to allow clearing fields
+      const plan = planData.mentorshipPlan;
+      const requestBody: Record<string, unknown> = {
+        title: plan.title,
+        description: plan.description,
+        durationInMonths: plan.durationInMonths,
+        durationInWeeks: plan.durationInWeeks ?? null,
+        sessionDurationInHours: plan.sessionDurationInHours,
+        sessionsPerWeek: plan.sessionsPerWeek,
+        // The form edits rupees; the API takes paise.
+        pricePaise: priceToPaise(plan.price),
+        emailSupport: plan.emailSupport,
+        language: plan.language,
+        level: plan.level,
+        prerequisites: plan.prerequisites,
+        materialProvided: plan.materialProvided,
+        learningOutcomes: plan.learningOutcomes,
+        topics: plan.topics ?? [],
+        trialEnabled: plan.trialEnabled ?? false,
+        trialDurationMinutes: plan.trialDurationMinutes ?? 30,
+        // Edited in rupees like `price`; sent in paise.
+        trialPricePaise: priceToPaise(plan.trialPrice),
+        mentorshipContents: plan.mentorshipContents ?? [],
+        ...positioningPayload(plan),
+        ...recordingPayload(plan),
+        // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
+        ...(plan.status ? { status: plan.status } : {}),
+        expertProfileId: expertId,
+        ...(isUpdate && plan.id ? { id: plan.id } : {}),
+      };
+
+      const response = await fetch(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody),
+      });
+
+      // A refusal keeps its status, code and body so the editor can show its reasons.
+      const saved = SavedPlanSchema.parse(
+        await requireJsonResponse(
+          response,
+          `Failed to ${isUpdate ? "update" : "create"} mentorship plan`,
+        ),
+      );
+      const mentorshipPlan = saved.data;
+
+      // API returns topics as strings, no transformation needed
+      return {
+        id: mentorshipPlan.id,
+        type: "mentorship" as const,
+        mentorshipPlan,
+        feasibilityWarnings: saved.feasibilityWarnings ?? [],
+      };
+    } catch (error) {
+      console.error("[MentorshipService.saveMentorshipPlan] Error:", error);
+      throw error;
+    }
+  }
+
+  /**
+   * Delete a mentorship plan
+   */
+  static async deleteMentorshipPlan(planId: string): Promise<boolean> {
+    try {
+      const response = await fetch(`/api/plans/mentorships/${planId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to delete mentorship plan");
+      }
+
+      return true;
+    } catch (error) {
+      console.error("[MentorshipService.deleteMentorshipPlan] Error:", error);
+      throw error;
+    }
+  }
+}

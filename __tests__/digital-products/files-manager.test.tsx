@@ -4,6 +4,7 @@
  * and it holds no file slot. Files read as history, removing one names who
  * loses it, and a batch of rejections is one toast.
  */
+import { expect, it } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {

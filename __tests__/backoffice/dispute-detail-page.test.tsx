@@ -1,320 +1,282 @@
 /**
- * @jest-environment jsdom
+ * One dispute's page: what it says and to whom, who takes it, and the evidence,
+ * which is read once more before the one send that can't be taken back.
  */
-
-/**
- * A dispute's page: the header first, the owner, the evidence as a list of
- * what was sent, one deadline, and the links out to Razorpay and the trace.
- */
-
-import * as React from "react";
+import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import "./route-body";
 import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+  confirm,
+  dialog,
+  press,
+  reads,
+  refusal,
+  renderConsole,
+  reply,
+  sent,
+  serve,
+  toast,
+  type,
+} from "./console-page";
+import { bodyNaming, bodyOf } from "./route-body";
 
-let mockCanManage = true;
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
-  usePathname: () => "/dashboard/admin/disputes/d1",
-  useSearchParams: () => new URLSearchParams(),
-}));
-jest.mock(
-  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      tree: "admin",
-      basePath: "/dashboard/admin",
-      viewerId: "admin-1",
-      can: (surface: string) =>
-        surface === "disputes.manage" ? mockCanManage : true,
-    }),
-  }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
-}));
+import { DisputeDetailPage } from "@/components/dashboard/shared/DisputeDetailPage";
+import { PATCH } from "@/app/api/admin/disputes/[disputeId]/route";
+import { POST } from "@/app/api/payments/disputes/route";
 
-import { DisputeDetailPage } from "../../components/dashboard/shared/DisputeDetailPage";
+const DAY = 86_400_000;
+const PATH = "/api/admin/disputes/d1";
+const EVIDENCE = "/api/payments/disputes";
 
-// jsdom has no media queries; the reason dialog reads one.
-beforeAll(() => {
-  window.matchMedia = ((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
-
-const DAY = 24 * 60 * 60 * 1000;
-
-function detail(overrides: Record<string, unknown> = {}) {
-  return {
-    id: "0199a1b2-0000-7000-8000-00000000000d",
-    disputeId: "disp_Q1w2e3r4t5y6u7",
+const detail = (over: object = {}) => ({
+  id: "d1",
+  disputeId: "disp_Q1w2e3r4t5y6u7",
+  amountPaise: 150_000,
+  currency: "INR",
+  status: "NEEDS_RESPONSE",
+  reason: "fraudulent",
+  paymentGateway: "RAZORPAY",
+  paymentId: "pay-row-1",
+  dueAt: new Date(Date.now() + 1.6 * DAY).toISOString(),
+  isChargeRefundable: false,
+  evidence: null,
+  evidenceSubmittedAt: null,
+  assignedToUserId: null,
+  assignedTo: null,
+  createdAt: "2026-11-01T00:00:00Z",
+  updatedAt: "2026-11-02T00:00:00.000Z",
+  payment: {
+    id: "pay-row-1",
+    paymentIntent: "order_1",
+    paymentStatus: "SUCCEEDED",
     amountPaise: 150_000,
     currency: "INR",
-    status: "NEEDS_RESPONSE",
-    reason: "fraudulent",
-    paymentGateway: "RAZORPAY",
-    paymentId: "pay-row-1",
-    dueAt: new Date(Date.now() + 1.5 * DAY).toISOString(),
-    isChargeRefundable: false,
-    evidence: null,
-    evidenceSubmittedAt: null,
-    assignedToUserId: null,
-    assignedTo: null,
+    paymentMethod: "CARD",
     createdAt: "2026-11-01T00:00:00Z",
-    updatedAt: "2026-11-02T00:00:00Z",
-    payment: {
-      id: "pay-row-1",
-      paymentIntent: "order_Q1w2e3r4t5y6u7",
-      paymentStatus: "SUCCEEDED",
-      amountPaise: 150_000,
-      currency: "INR",
-      paymentMethod: "CARD",
-      createdAt: "2026-11-01T00:00:00Z",
-      user: { id: "user-1", name: "Priya Anderson" },
-      booking: { id: "appt-1", type: "CONSULTATION", title: "Career coaching" },
-    },
-    evidencePack: null,
-    ...overrides,
-  };
-}
-
-const originalFetch = global.fetch;
-let calls: { url: string; init?: RequestInit }[] = [];
-function renderDispute(body: unknown, patchStatus = 200) {
-  calls = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      if (init?.method === "PATCH") {
-        return {
-          ok: patchStatus < 400,
-          status: patchStatus,
-          json: async () => ({}),
-        };
-      }
-      return { ok: true, status: 200, json: async () => body };
-    },
-  ) as unknown as typeof fetch;
-  return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <DisputeDetailPage disputeId="d1" />
-    </QueryClientProvider>,
-  );
-}
-
-beforeEach(() => {
-  mockCanManage = true;
-});
-afterEach(() => {
-  global.fetch = originalFetch;
+    user: { id: "u-1", name: "Priya Anderson" },
+    booking: { id: "a-1", type: "CONSULTATION", title: "Career coaching" },
+  },
+  evidencePack: null,
+  ...over,
 });
 
-describe("the header", () => {
-  it("comes first, with the state, the copyable dispute id and the links out", async () => {
-    renderDispute(detail());
-    const title = await screen.findByRole("heading", { level: 1 });
-    expect(title.textContent).toBe("Dispute");
-    const header = title.closest("header");
-    expect(header).not.toBeNull();
-    // Nothing renders above the header.
-    expect(header?.previousElementSibling).toBeNull();
+async function open(
+  over: object = {},
+  role: "ADMIN" | "STAFF" = "ADMIN",
+  routes: object = {},
+) {
+  serve({ [PATH]: detail(over), ...routes });
+  renderConsole(<DisputeDetailPage disputeId="d1" />, { role });
+  await screen.findByRole("heading", { level: 1, name: /Priya Anderson/ });
+}
 
-    const head = within(header as HTMLElement);
-    expect(head.getByText("Needs response")).toBeInTheDocument();
+describe("what it says", () => {
+  it("names who and how much, the deadline once, the payment in words, and what losing costs", async () => {
+    await open();
     expect(
-      head.getByRole("button", { name: "Copy dispute id" }),
+      screen.getByRole("heading", { name: "Priya Anderson, ₹1,500" }),
     ).toBeInTheDocument();
-    const razorpay = head.getByRole("link", { name: /Open in Razorpay/ });
-    expect(razorpay).toHaveAttribute(
+    expect(screen.getAllByText(/2 days left/)).toHaveLength(1);
+    expect(
+      screen.getByRole("link", { name: /Open in Razorpay/ }),
+    ).toHaveAttribute(
       "href",
       "https://dashboard.razorpay.com/app/disputes/disp_Q1w2e3r4t5y6u7",
     );
-    expect(razorpay).toHaveAttribute("target", "_blank");
-    expect(razorpay.getAttribute("rel")).toContain("noopener");
-    expect(head.getByRole("link", { name: "Open in Trace" })).toHaveAttribute(
-      "href",
-      expect.stringContaining("pay-row-1"),
-    );
-    expect(head.getByRole("link", { name: "Disputes" })).toHaveAttribute(
-      "href",
-      "/dashboard/admin/money/disputes",
-    );
+    expect(
+      screen.getByRole("link", { name: "Career coaching" }),
+    ).toHaveAttribute("href", "/dashboard/admin/appointments/a-1");
+    expect(screen.getByText(/takes back up to ₹1,500/)).toBeInTheDocument();
+    const text = document.body.textContent ?? "";
+    for (const stored of ["CARD", "RAZORPAY", "CONSULTATION", "NEEDS_RESPONSE"])
+      expect(text).not.toContain(stored);
   });
 
-  it("names the owner in the header, whatever ADMIN rows exist, and claims with a reason through the same request", async () => {
-    renderDispute(detail());
-    const title = await screen.findByRole("heading", { level: 1 });
-    const head = within(title.closest("header") as HTMLElement);
-    expect(head.getByText("Owner: Unassigned")).toBeInTheDocument();
-    expect(head.queryByRole("button", { name: "Unassign" })).toBeNull();
+  it("says a failed read failed, and reads it again", async () => {
+    let ok = false;
+    serve({ [PATH]: () => (ok ? detail() : reply(500, {})) });
+    renderConsole(<DisputeDetailPage disputeId="d1" />);
+    await screen.findByText("This dispute could not be loaded");
+    ok = true;
+    press(/Try again/);
+    await screen.findByRole("heading", { name: /Priya Anderson/ });
+  });
+});
 
-    fireEvent.click(head.getByRole("button", { name: "Assign to me" }));
-    const dialog = await screen.findByRole("dialog");
-    const confirm = within(dialog).getByRole("button", {
-      name: "Assign to me",
-    });
-    expect(confirm).toBeDisabled();
-    fireEvent.change(within(dialog).getByRole("textbox"), {
-      target: { value: "I filed the last response" },
-    });
-    await waitFor(() => expect(confirm).toBeEnabled());
-    fireEvent.click(confirm);
-
-    await waitFor(() =>
-      expect(calls.some((call) => call.init?.method === "PATCH")).toBe(true),
-    );
-    const patch = calls.find((call) => call.init?.method === "PATCH");
-    expect(patch?.url).toBe("/api/admin/disputes/d1");
-    expect(JSON.parse(String(patch?.init?.body))).toEqual({
-      assignedToUserId: "admin-1",
-      expectedUpdatedAt: "2026-11-02T00:00:00Z",
-      reason: "I filed the last response",
+describe("who has it", () => {
+  it("is taken with a reason, against the version that was read", async () => {
+    await open({}, "ADMIN", { [`PATCH ${PATH}`]: {} });
+    expect(screen.getByText("Nobody has it")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Let go of it" })).toBeNull();
+    press("Take it");
+    type("Reason", "I sent the last one");
+    await confirm("Take it");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(PATCH).safeParse(sent()[0].body).success).toBe(true);
+    expect(sent()[0].body).toEqual({
+      assignedToUserId: "viewer-1",
+      expectedUpdatedAt: "2026-11-02T00:00:00.000Z",
+      reason: "I sent the last one",
     });
   });
 
-  it("lets staff read the owner but not change it", async () => {
-    mockCanManage = false;
-    renderDispute(
-      detail({
-        assignedToUserId: "admin-2",
-        assignedTo: { id: "admin-2", name: "Meera Iyer" },
-      }),
+  it("says it moved on when someone else changed it, and reads it again", async () => {
+    await open({}, "ADMIN", {
+      [`PATCH ${PATH}`]: refusal("CONFLICT", "changed"),
+    });
+    press("Take it");
+    type("Reason", "I sent the last one");
+    await confirm("Take it");
+    expect(
+      await screen.findByText(/changed while you were reading it/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(reads(PATH).length).toBeGreaterThan(1));
+  });
+
+  it("is read by staff, who can change nothing here", async () => {
+    await open(
+      { assignedToUserId: "x", assignedTo: { id: "x", name: "Meera Iyer" } },
+      "STAFF",
     );
-    expect(await screen.findByText("Owner: Meera Iyer")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Assign to me" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Unassign" })).toBeNull();
+    expect(screen.getByText("With Meera Iyer")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Take it|Let go|Send evidence/ }),
+    ).toBeNull();
+    expect(
+      screen.getByText("Only an admin can send evidence to the bank."),
+    ).toBeInTheDocument();
   });
 });
 
 describe("the evidence", () => {
-  const submitted = {
+  const stored = {
     gateway: "RAZORPAY",
     action: "submit",
-    summary: "The learner attended both sessions.",
+    summary: "They came to both sessions.",
     amountPaise: null,
     documents: {
-      proof_of_service: ["doc_A1", "doc_A2"],
+      proof_of_service: ["doc_A1"],
       others: [{ type: "Chat export", document_ids: ["doc_B1"] }],
     },
     savedAt: "2026-11-03T10:00:00.000Z",
     courier_reference: "BLR-7781",
   };
+  const panel = () => {
+    const section = screen
+      .getByRole("heading", { name: "Evidence" })
+      .closest("section");
+    if (!section) throw new Error("no evidence panel");
+    return section;
+  };
 
-  it("lists what was sent by kind, with the note and when, and an unknown key as a plain line", async () => {
-    renderDispute(
-      detail({
-        status: "UNDER_REVIEW",
-        evidence: submitted,
-        evidenceSubmittedAt: "2026-11-03T10:00:00.000Z",
-      }),
+  it("lists what was sent in words, an unknown key as a plain line, never the stored object", async () => {
+    await open({
+      status: "UNDER_REVIEW",
+      evidence: stored,
+      evidenceSubmittedAt: "2026-11-03T10:00:00.000Z",
+    });
+    for (const text of [
+      "doc_A1",
+      "Chat export",
+      "doc_B1",
+      "They came to both sessions.",
+      "BLR-7781",
+    ])
+      expect(within(panel()).getByText(text)).toBeInTheDocument();
+    expect(panel().textContent).not.toMatch(/[{}"]|document_ids|RAZORPAY/);
+  });
+
+  it("says a draft is not sent, and that staff can't read what was", async () => {
+    await open({ evidence: { ...stored, action: "draft" } });
+    expect(
+      within(panel()).getByText(/saved with Razorpay but not sent/),
+    ).toBeInTheDocument();
+  });
+
+  it("can't be sent once the deadline has passed", async () => {
+    await open({ dueAt: new Date(Date.now() - DAY).toISOString() });
+    expect(screen.queryByRole("button", { name: "Send evidence" })).toBeNull();
+  });
+
+  /** The first step filled in, with one file added. */
+  async function write(answer: unknown) {
+    let posts = 0;
+    await open({}, "ADMIN", {
+      [`POST ${EVIDENCE}`]: () =>
+        posts++ === 0 ? { documentId: "doc_A1", name: "record.pdf" } : answer,
+    });
+    press("Send evidence");
+    const shown = await dialog();
+    fireEvent.change(shown.getByLabelText("What happened"), {
+      target: { value: "They came to both sessions." },
+    });
+    type("Why, for the team", "from the call record");
+    expect(
+      shown.getByRole("button", { name: "Check and send" }),
+    ).toBeDisabled();
+    fireEvent.change(shown.getByLabelText("Proof the session was given"), {
+      target: { files: [new File(["x"], "record.pdf")] },
+    });
+    await shown.findByText("record.pdf");
+  }
+
+  it("shows what goes and that it goes once before it is sent, then sends that", async () => {
+    await write({});
+    press("Check and send");
+    const shown = await dialog();
+    expect(shown.getByRole("note")).toHaveTextContent("You can send it once.");
+    expect(shown.getByText("₹1,500")).toBeInTheDocument();
+    expect(shown.getByText("record.pdf")).toBeInTheDocument();
+    // Only the file has left so far.
+    expect(sent()).toHaveLength(1);
+    press("Send to the bank", shown);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Evidence sent to the bank" }),
+      ),
     );
-    const heading = await screen.findByRole("heading", { name: "Evidence" });
-    const evidence = within(heading.closest("section") as HTMLElement);
-    expect(evidence.getByText("Proof of service")).toBeInTheDocument();
-    expect(evidence.getByText("doc_A1")).toBeInTheDocument();
-    expect(evidence.getByText("doc_A2")).toBeInTheDocument();
-    expect(evidence.getByText("Chat export")).toBeInTheDocument();
-    expect(evidence.getByText("doc_B1")).toBeInTheDocument();
-    expect(
-      evidence.getByText("The learner attended both sessions."),
-    ).toBeInTheDocument();
-    expect(evidence.getByText(/^Sent/)).toBeInTheDocument();
-    // A key with no known meaning reads "label: value".
-    const unknown = evidence.getByText("BLR-7781").closest("li");
-    expect(unknown?.textContent).toBe("Courier reference: BLR-7781");
-    // Never the stored object.
-    const text = heading.closest("section")?.textContent ?? "";
-    expect(text).not.toMatch(/[{}]/);
-    expect(text).not.toContain('"');
-    expect(text).not.toContain("document_ids");
-    expect(text).not.toContain("RAZORPAY");
-    expect(document.querySelector("pre")).toBeNull();
+    expect(POST).toBeTypeOf("function");
+    expect(bodyNaming("evidence").parse(sent()[1].body)).toMatchObject({
+      disputeId: "d1",
+      action: "submit",
+      summary: "They came to both sessions.",
+      evidence: { proof_of_service: ["doc_A1"], others: [] },
+      reason: "from the call record",
+    });
+    expect(sent()[1].body).not.toHaveProperty("amountPaise");
   });
 
-  it("says a draft is saved but not sent", async () => {
-    renderDispute(detail({ evidence: { ...submitted, action: "draft" } }));
-    const heading = await screen.findByRole("heading", { name: "Evidence" });
-    const evidence = within(heading.closest("section") as HTMLElement);
-    expect(
-      evidence.getByText(/A draft is saved at the gateway but not sent/),
-    ).toBeInTheDocument();
-    expect(evidence.getByText(/^Draft saved/)).toBeInTheDocument();
-  });
-
-  it("tells staff evidence was sent without showing it", async () => {
-    mockCanManage = false;
-    renderDispute(
-      detail({
-        status: "UNDER_REVIEW",
-        evidence: undefined,
-        evidenceSubmittedAt: "2026-11-03T10:00:00.000Z",
-      }),
+  it("keeps the dialog open with what went wrong when Razorpay refuses it", async () => {
+    await write(refusal("GATEWAY_REFUSED", "Evidence was already sent.", 502));
+    press("Check and send");
+    press("Send to the bank", await dialog());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The evidence wasn’t sent. Evidence was already sent.",
     );
-    expect(
-      await screen.findByText(/Only an admin can read it/),
-    ).toBeInTheDocument();
-  });
-});
-
-describe("notes and deadline", () => {
-  it("gives staff one line, and admins no generic notes", async () => {
-    mockCanManage = false;
-    const staff = renderDispute(detail());
-    expect(
-      await screen.findByText("Only an admin can submit evidence."),
-    ).toBeInTheDocument();
-    let text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/Staff View|Read-Only|escalate/i);
-    expect(text).not.toContain("Important Notes");
-    expect(
-      screen.queryByRole("button", { name: "Submit evidence" }),
-    ).toBeNull();
-    staff.unmount();
-
-    mockCanManage = true;
-    renderDispute(detail());
-    await screen.findByRole("heading", { level: 1 });
-    text = document.body.textContent ?? "";
-    expect(text).not.toContain("Only an admin can submit evidence.");
-    expect(text).not.toMatch(/Important Notes/i);
-    expect(text).not.toMatch(/Be thorough/);
-    expect(
-      screen.getByRole("button", { name: "Submit evidence" }),
-    ).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
   });
 
-  it("shows the deadline once, as the list words it", async () => {
-    renderDispute(detail());
-    await screen.findByRole("heading", { level: 1 });
-    expect(screen.getAllByText("2 days left")).toHaveLength(1);
-    const text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/Urgent/);
-    expect(text).not.toMatch(/days remaining/);
-    expect(text.match(/Respond by/g)).toHaveLength(1);
+  it("warns against sending again when only our copy lags", async () => {
+    await write({ localStampFailed: true });
+    press("Check and send");
+    press("Send to the bank", await dialog());
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: expect.stringContaining("Don’t send it again"),
+        }),
+      ),
+    );
   });
 
-  it("uses no Stripe, Payment Intent, door or Consultant wording", async () => {
-    renderDispute(detail());
-    await screen.findByRole("heading", { level: 1 });
-    const text = document.body.textContent ?? "";
-    expect(text).not.toContain("Stripe");
-    expect(text).not.toMatch(/payment intent/i);
-    expect(text).not.toMatch(/\bdoors?\b/i);
-    expect(text).not.toContain("Consultant");
-    // The order id is named as one.
-    expect(text).toContain("Order id");
+  it("contests part of it as a draft, which stays changeable", async () => {
+    await write({});
+    type("How much we contest (₹)", "1000.50");
+    press("Save a draft");
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(bodyNaming("evidence").parse(sent()[1].body)).toMatchObject({
+      action: "draft",
+      amountPaise: 100_050,
+    });
   });
 });

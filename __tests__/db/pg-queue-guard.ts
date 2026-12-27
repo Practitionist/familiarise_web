@@ -1,4 +1,5 @@
 /** Fails a suite's test when a query joins a pg connection's waiting queue: pg 8 warns there and pg 9 refuses. */
+import { afterAll, afterEach } from "vitest";
 import { Client } from "pg";
 
 type QueuedClient = { _queryQueue?: unknown[]; pipeline?: boolean };

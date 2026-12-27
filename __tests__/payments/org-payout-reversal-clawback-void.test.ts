@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A bank-returned org payout voids the still-unrecovered part of the clawbacks
  * raised on it, so the org's next payout does not net that refund a second time.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 type Entry = {
   accountId: string;
   direction: "DEBIT" | "CREDIT";
@@ -24,40 +25,44 @@ type EntryWhere = {
   transaction?: { OR: { idempotencyKey: KeyFilter }[] };
 };
 
-const ledger: Txn[] = [];
-const keyMatches = (key: string, f: KeyFilter) =>
-  (!f.in || f.in.includes(key)) &&
-  (!f.startsWith || key.startsWith(f.startsWith));
-const accountOf = (id: string) => {
+const ledger: Txn[] = vi.hoisted(() => []);
+const keyMatches = vi.hoisted(
+  () => (key: string, f: KeyFilter) =>
+    (!f.in || f.in.includes(key)) &&
+    (!f.startsWith || key.startsWith(f.startsWith)),
+);
+const accountOf = vi.hoisted(() => (id: string) => {
   const [kind, org, cp] = id.split("|");
   return {
     kind,
     organizationId: org === "_" ? null : org,
     expertProfileId: cp === "_" ? null : cp,
   };
-};
-const entriesWhere = (w: EntryWhere) =>
-  ledger.flatMap((t) =>
-    (w.transaction?.OR ?? [{ idempotencyKey: {} }]).some((o) =>
-      keyMatches(t.idempotencyKey, o.idempotencyKey),
-    )
-      ? t.entries
-          .filter(
-            (e) =>
-              e.accountId === w.accountId &&
-              (!w.direction || e.direction === w.direction),
-          )
-          .map((e) => ({ ...e, transactionId: t.id }))
-      : [],
-  );
+});
+const entriesWhere = vi.hoisted(
+  () => (w: EntryWhere) =>
+    ledger.flatMap((t) =>
+      (w.transaction?.OR ?? [{ idempotencyKey: {} }]).some((o) =>
+        keyMatches(t.idempotencyKey, o.idempotencyKey),
+      )
+        ? t.entries
+            .filter(
+              (e) =>
+                e.accountId === w.accountId &&
+                (!w.direction || e.direction === w.direction),
+            )
+            .map((e) => ({ ...e, transactionId: t.id }))
+        : [],
+    ),
+);
 
 /** The one payout account of org_1, as the returned payout snapshotted it. */
 let account: { id: string; status: string } & Record<string, unknown>;
 
-const db = {
+const db = vi.hoisted(() => ({
   organizationPayoutAccount: {
-    findUnique: jest.fn(async () => account),
-    updateMany: jest.fn(
+    findUnique: vi.fn(async () => account),
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -76,27 +81,43 @@ const db = {
     ),
   },
   organizationPayout: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUniqueOrThrow: jest.fn(async () => ({
-      id: "op_0",
-      organizationId: "org_1",
-      orgPayoutAccountId: "opa_1",
-      netPayoutPaise: 100_000,
-      amountPaise: 99_900,
-      tdsAmountPaise: 100,
-      currency: "INR",
-      organization: { name: "Org" },
-    })),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        id: "op_0",
+        organizationId: "org_1",
+        orgPayoutAccountId: "opa_1",
+        netPayoutPaise: 100_000,
+        amountPaise: 99_900,
+        tdsAmountPaise: 100,
+        currency: "INR",
+        organization: { name: "Org" },
+      };
+    }),
   },
-  organizationEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
-  orgAuditLog: { create: jest.fn(async () => ({})) },
-  ledgerAccount: { createMany: jest.fn(async () => ({ count: 0 })) },
+  organizationEarnings: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  orgAuditLog: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+  ledgerAccount: {
+    createMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
   ledgerTransaction: {
-    findUnique: jest.fn(
+    findUnique: vi.fn(
       async ({ where }: { where: { idempotencyKey: string } }) =>
         ledger.find((t) => t.idempotencyKey === where.idempotencyKey) ?? null,
     ),
-    findMany: jest.fn(
+    findMany: vi.fn(
       async (args: {
         where: { payoutId?: string; idempotencyKey: KeyFilter };
         select: { entries?: { where?: { direction: string } } };
@@ -118,7 +139,7 @@ const db = {
               .map((e) => ({ ...e, account: accountOf(e.accountId) })),
           })),
     ),
-    create: jest.fn(
+    create: vi.fn(
       async ({
         data,
       }: {
@@ -131,10 +152,10 @@ const db = {
     ),
   },
   ledgerEntry: {
-    findMany: jest.fn(async ({ where }: { where: EntryWhere }) =>
+    findMany: vi.fn(async ({ where }: { where: EntryWhere }) =>
       entriesWhere(where),
     ),
-    groupBy: jest.fn(async ({ where }: { where: EntryWhere }) =>
+    groupBy: vi.fn(async ({ where }: { where: EntryWhere }) =>
       (["DEBIT", "CREDIT"] as const).map((direction) => ({
         direction,
         _sum: {
@@ -146,38 +167,44 @@ const db = {
       })),
     ),
   },
-  $transaction: jest.fn(
-    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
+  $transaction: vi.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> =>
+    fn(db),
   ),
-};
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
   },
 }));
-const recordSystemEventSafe = jest.fn(async (_e: unknown) => undefined);
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+const recordSystemEventSafe = vi.hoisted(() =>
+  vi.fn(async (_e: unknown) => undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
   recordSystemEventSafe: (e: unknown) => recordSystemEventSafe(e),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  ...jest.requireActual("../../lib/payments/tax/tds-service"),
-  recordOrgTdsReversal: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/tax/tds-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/tax/tds-service")
+  >("../../lib/payments/tax/tds-service")),
+  recordOrgTdsReversal: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgPayoutFailed: jest.fn(async () => []),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  VISIBILITY_ROLES: undefined,
+  rosterForOrg: undefined,
+  notifyOrgPayoutFailed: vi.fn(async () => []),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  getRazorpayPayoutsService: jest.fn(),
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+  getRazorpayPayoutsService: vi.fn(),
 }));
 
 import {
@@ -212,7 +239,7 @@ const journal = (
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   ledger.length = 0;
   account = {
     id: "opa_1",
@@ -275,9 +302,10 @@ it("voids only the remainder once a later payout recovered part of it, and alert
 });
 
 it("suspends the account the returned payout was sent to, tells the organisation how to resume, and the next batch refuses it", async () => {
-  const { notifyOrgPayoutFailed } = jest.requireMock(
-    "../../lib/novu/org-workflows",
-  ) as { notifyOrgPayoutFailed: jest.Mock };
+  const { notifyOrgPayoutFailed } =
+    (await import("../../lib/novu/org-workflows")) as unknown as {
+      notifyOrgPayoutFailed: Mock;
+    };
 
   await markOrgPayoutReversed("op_0", "bank returned funds");
 

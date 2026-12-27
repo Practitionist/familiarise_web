@@ -3,6 +3,7 @@
  * viewer's offset: a :45 viewer (Kathmandu, Eucla) whose midnight falls inside
  * a published block keeps every atom, keyed by the viewer day it starts on.
  */
+import { describe, expect, it } from "vitest";
 import {
   processAvailabilitySlots,
   type WeeklySlot,

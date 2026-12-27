@@ -8,7 +8,7 @@ import { CalendarGridSkeleton } from "@/components/scheduling/CalendarSkeletons"
 import { SlotStatusLegend } from "./SlotStatusLegend";
 import {
   BUYER_LEGEND_KEYS,
-  CONSULTANT_LEGEND_KEYS,
+  EXPERT_LEGEND_KEYS,
   legendKeysFor,
   slotAudienceFor,
   type SlotStatusKey,
@@ -47,8 +47,8 @@ export function SafeUnifiedCalendar({
     [],
   );
   const order =
-    slotAudienceFor(props.showConsultantLegend, props.mode) === "host"
-      ? CONSULTANT_LEGEND_KEYS
+    slotAudienceFor(props.showExpertLegend, props.mode) === "host"
+      ? EXPERT_LEGEND_KEYS
       : BUYER_LEGEND_KEYS;
   const legend = (
     <SlotStatusLegend

@@ -7,34 +7,52 @@
  * between the send's last gate read and its write, on both rails. Collecting
  * the overage lets the same payout go, once.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { seedLicensedMember } from "./harness-overage";
+import { sendGate } from "./harness-payout-mocks";
 
-let mockUserId = "";
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+let mockUserId = vi.hoisted(() => "");
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: { id: mockUserId } } }),
 }));
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
   getRazorpayClient: () => null,
   createRazorpayOrder: async (o: { amount: number; currency: string }) => ({
-    id: `order_dbtier_${jest.requireActual("node:crypto").randomUUID()}`,
+    id: `order_dbtier_${(await vi.importActual<typeof import("node:crypto")>("node:crypto")).randomUUID()}`,
     amount: o.amount,
     currency: o.currency,
   }),
 }));
 /** Runs once, right after the next serializable transaction commits: the claim on either rail. */
-let mockAfterClaim: (() => Promise<void>) | null = null;
-jest.mock("../../../lib/db/serializable-retry", () => {
-  const actual = jest.requireActual("../../../lib/db/serializable-retry");
+let mockAfterClaim: (() => Promise<void>) | null = vi.hoisted(() => null);
+vi.mock("../../../lib/db/serializable-retry", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/db/serializable-retry")
+  >("../../../lib/db/serializable-retry");
   return {
     ...actual,
-    withSerializableRetry: async (...a: unknown[]) => {
+    withSerializableRetry: async (
+      ...a: Parameters<typeof actual.withSerializableRetry>
+    ) => {
       const out = await actual.withSerializableRetry(...a);
       const hook = mockAfterClaim;
       mockAfterClaim = null;
@@ -43,50 +61,50 @@ jest.mock("../../../lib/db/serializable-retry", () => {
     },
   };
 });
-/** Runs once, right after the `left`-th send-gate read from now returns: the pause before the write that read authorises. */
-let mockAfterGate: { left: number; run: () => Promise<void> } | null = null;
-let gateReads = 0;
-jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/shared-lifecycle",
-  );
-  return {
-    ...actual,
-    decidePayoutSend: async (...a: unknown[]) => {
-      const verdict = await actual.decidePayoutSend(...a);
-      gateReads += 1;
-      const hook = mockAfterGate;
-      if (hook && --hook.left === 0) {
-        mockAfterGate = null;
-        await hook.run();
-      }
-      return verdict;
-    },
-  };
-});
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
+    )
+  ).sendGateMock(),
+);
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
-const listPayouts = jest.fn();
-const createPayout = jest.fn();
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
+const listPayouts = vi.hoisted(() => vi.fn());
+const createPayout = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/payouts/razorpay-payouts")
+  >("../../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
@@ -136,19 +154,21 @@ afterAll(() => {
   }
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockAfterClaim = null;
-  mockAfterGate = null;
-  gateReads = 0;
+  sendGate.after = null;
+  sendGate.reads = 0;
   mine = new Set();
   listPayouts.mockImplementation(async (q: { referenceId: string }) => {
     if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
     return { entity: "collection", items: [] };
   });
-  createPayout.mockImplementation(async () => ({
-    id: `pout_${randomUUID()}`,
-    status: "queued",
-  }));
+  createPayout.mockImplementation(async function () {
+    return {
+      id: `pout_${randomUUID()}`,
+      status: "queued",
+    };
+  });
 });
 
 /**
@@ -290,19 +310,19 @@ async function loseFirstSendThenRetryInPlace(
     if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
     if (q.referenceId === payoutId && armed) {
       armed = false;
-      mockAfterGate = { left: 1, run };
+      sendGate.after = { left: 1, run };
     }
     return { entity: "collection", items: [] };
   });
   await handleStuckPayouts({ limit: 500 });
   expect(armed).toBe(false);
-  expect(mockAfterGate).toBeNull();
+  expect(sendGate.after).toBeNull();
 }
 
-describe("the consultant rail", () => {
+describe("the expert rail", () => {
   async function seedBatched() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await prisma.payoutAccount.create({
       data: {
         expertProfileId: host.expertProfileId,
@@ -404,14 +424,14 @@ describe("the consultant rail", () => {
   it("a retry that commits between the staging's gate read and its write stops the send; once paid, the same payout goes once", async () => {
     const s = await seedBatched();
     // The second gate read is the staging transaction's, after the claim's.
-    mockAfterGate = {
+    sendGate.after = {
       left: 2,
       run: () => memberRetries(s.overage, s.buyer.userId),
     };
 
     await processPayoutById(s.payoutId);
 
-    expect(mockAfterGate).toBeNull();
+    expect(sendGate.after).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
     expect(
       await prisma.expertPayout.findUniqueOrThrow({
@@ -476,7 +496,7 @@ describe("the consultant rail", () => {
 
 describe("the organisation rail", () => {
   async function seedBatched() {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const org = await prisma.organization.create({
       data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
       select: { id: true },
@@ -587,14 +607,14 @@ describe("the organisation rail", () => {
   it("a retry that commits between the send's gate read and its first-send date stops the send; once paid, the same payout goes once", async () => {
     const s = await seedBatched();
     // The second gate read is the send's, after the claim's.
-    mockAfterGate = {
+    sendGate.after = {
       left: 2,
       run: () => memberRetries(s.overage, s.buyer.userId),
     };
 
     const out = await processOrgPayout(s.payoutId);
 
-    expect(mockAfterGate).toBeNull();
+    expect(sendGate.after).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
     expect(out).toMatchObject({
       status: "PROCESSING",
@@ -661,7 +681,7 @@ describe("the organisation rail", () => {
   it("a send whose transaction loses a conflict is read again from the start and goes out once", async () => {
     const s = await seedBatched();
     // A write on the overage the send reads, committed while the send's transaction is open.
-    mockAfterGate = {
+    sendGate.after = {
       left: 2,
       run: async () => {
         await prisma.overageEvent.update({
@@ -675,7 +695,7 @@ describe("the organisation rail", () => {
     const out = await processOrgPayout(s.payoutId);
 
     expect(out).toMatchObject({ submittedToGateway: true, claimed: true });
-    expect(gateReads).toBe(3);
+    expect(sendGate.reads).toBe(3);
     expect(createPayout).toHaveBeenCalledTimes(1);
     expect(
       (

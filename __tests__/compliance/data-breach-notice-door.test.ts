@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,25 +9,30 @@
  * the first notice never stands in for the detailed report.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
 
-const mockBreach = {
-  findUnique: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockOpsLog = { create: jest.fn(async () => ({ id: "ops-row" })) };
-jest.mock("../../lib/prisma", () => {
+const mockBreach = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockOpsLog = vi.hoisted(() => ({
+  create: vi.fn(async function () {
+    return { id: "ops-row" };
+  }),
+}));
+vi.mock("../../lib/prisma", () => {
   const tx = {
     get dataBreach() {
       return mockBreach;
@@ -60,14 +65,14 @@ const NOTIFIED = "2026-12-02T10:30:00.000Z";
 const reason = "Filed on the Board's portal";
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers({ now: new Date("2026-12-03T00:00:00.000Z") });
+  vi.clearAllMocks();
+  vi.useFakeTimers({ now: new Date("2026-12-03T00:00:00.000Z") });
   mockBreach.findUnique.mockResolvedValue({ detectedAt: DETECTED });
   mockBreach.updateMany.mockResolvedValue({ count: 1 });
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 /** Exactly one audit row, under this action. */

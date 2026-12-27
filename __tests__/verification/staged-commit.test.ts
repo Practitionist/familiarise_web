@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * commit can delete an object a row references.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EXE_BYTES,
   PDF_BYTES,
@@ -17,57 +18,62 @@ import {
   fakeStorage,
 } from "../fixtures/fake-object-storage";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockGetSession = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentUploadLimiter: {},
   documentCommitLimiter: {},
 }));
-jest.mock(
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
 // The verification sweep runs against the same rows and storage.
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, run: () => unknown) => run(),
 }));
-jest.mock("@/lib/email", () => ({
-  attemptOnboardingEmail: jest.fn(),
-  stageVerificationDecidedEmail: jest.fn(),
+vi.mock("@/lib/email", () => ({
+  attemptOnboardingEmail: vi.fn(),
+  stageVerificationDecidedEmail: vi.fn(),
 }));
-jest.mock("@/lib/novu", () => ({
-  attemptTrigger: jest.fn(),
-  notifyVerificationStatusChanged: jest.fn(),
+vi.mock("@/lib/novu", () => ({
+  attemptTrigger: vi.fn(),
+  notifyVerificationStatusChanged: vi.fn(),
 }));
 
 type Row = Record<string, unknown> & { id: string; storagePath: string };
-const mockRows: Row[] = [];
+const mockRows: Row[] = vi.hoisted(() => []);
 const mockHooks: {
   beforeTransaction: (() => Promise<void>) | null;
   failTransaction: boolean;
   erased: boolean;
   /** The transaction keeps its writes and then throws, as a lost commit acknowledgement does. */
   failAfterCommit: boolean;
-} = {
+} = vi.hoisted(() => ({
   beforeTransaction: null,
   failTransaction: false,
   erased: false,
   failAfterCommit: false,
-};
-let mockNextId = 0;
-jest.mock("@/lib/prisma", () => {
-  const { matchesWhere: match } = jest.requireActual(
-    "../fixtures/fake-object-storage",
-  );
+}));
+let mockNextId = vi.hoisted(() => 0);
+vi.mock("@/lib/prisma", async () => {
+  const { matchesWhere: match } = await vi.importActual<
+    typeof import("../fixtures/fake-object-storage")
+  >("../fixtures/fake-object-storage");
   const table = {
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({
         where,
         take,
@@ -76,32 +82,32 @@ jest.mock("@/lib/prisma", () => {
         take: number;
       }) => mockRows.filter((r) => match(r, where)).slice(0, take),
     ),
-    deleteMany: jest.fn(
-      async ({ where }: { where: Record<string, unknown> }) => {
-        const hit = mockRows.filter((r) => match(r, where));
-        for (const row of hit) mockRows.splice(mockRows.indexOf(row), 1);
-        return { count: hit.length };
-      },
-    ),
-    findFirst: jest.fn(
+    deleteMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+      const hit = mockRows.filter((r) => match(r, where));
+      for (const row of hit) mockRows.splice(mockRows.indexOf(row), 1);
+      return { count: hit.length };
+    }),
+    findFirst: vi.fn(
       async ({ where }: { where: Record<string, unknown> }) =>
         mockRows.find((r) => match(r, where)) ?? null,
     ),
-    aggregate: jest.fn(async () => ({
-      _sum: {
-        fileSize: mockRows.reduce((n, r) => n + Number(r.fileSize ?? 0), 0),
-      },
-    })),
-    count: jest.fn(
+    aggregate: vi.fn(async function () {
+      return {
+        _sum: {
+          fileSize: mockRows.reduce((n, r) => n + Number(r.fileSize ?? 0), 0),
+        },
+      };
+    }),
+    count: vi.fn(
       async ({ where }: { where: Record<string, unknown> }) =>
         mockRows.filter((r) => match(r, where)).length,
     ),
-    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       const row = { id: `doc_${++mockNextId}`, ...data } as Row;
       mockRows.push(row);
       return row;
     }),
-    update: jest.fn(
+    update: vi.fn(
       async ({
         where,
         data,
@@ -116,19 +122,25 @@ jest.mock("@/lib/prisma", () => {
     ),
   };
   const db: Record<string, unknown> = {
-    expertProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
-    expertProfileVerification: { findMany: jest.fn(async () => []) },
+    expertProfile: {
+      findUnique: vi.fn(async function () {
+        return { id: "cp1" };
+      }),
+    },
+    expertProfileVerification: { findMany: vi.fn(async () => []) },
     profileVerificationDocument: table,
-    blogSubmission: { findMany: jest.fn(async () => []) },
-    blogSubmissionFile: { findMany: jest.fn(async () => []) },
+    blogSubmission: { findMany: vi.fn(async () => []) },
+    blogSubmissionFile: { findMany: vi.fn(async () => []) },
     user: {
-      findUnique: jest.fn(async () => ({
-        erasedAt: mockHooks.erased ? new Date(0) : null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          erasedAt: mockHooks.erased ? new Date(0) : null,
+        };
+      }),
     },
     // The uploader's share lock finds a live user.
-    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
+    $queryRaw: vi.fn(async () => [{ id: "u1" }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => {
       await mockHooks.beforeTransaction?.();
       if (mockHooks.failTransaction) throw new Error("connection reset");
       const result = await fn(db);
@@ -177,7 +189,7 @@ function rowsPointAtObjects(): boolean {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fakeStorage.reset();
   mockRows.length = 0;
   mockHooks.beforeTransaction = null;
@@ -185,11 +197,11 @@ beforeEach(() => {
   mockHooks.erased = false;
   mockHooks.failAfterCommit = false;
   mockGetSession.mockResolvedValue({
-    user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
+    user: { id: "u1", role: "EXPERT", onboardingCompleted: false },
   });
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("signs the upload into upload-staging, never into documents", async () => {
   const res = await post(uploadUrl, { ...declared, fileSize: MB });
@@ -260,7 +272,7 @@ it("answers a replay of a committed grant with its row and no storage call", asy
   await commit(grant);
   const first = mockRows[0]!;
   fakeStorage.calls.length = 0;
-  jest.mocked(globalThis.fetch).mockClear();
+  vi.mocked(globalThis.fetch, { deep: true }).mockClear();
   const res = await commit(grant);
   expect(res.status).toBe(200);
   expect((await res.json()).data).toMatchObject({

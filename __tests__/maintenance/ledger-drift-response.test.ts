@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,28 +7,35 @@
  * pages once, and a drifting wallet has its spend frozen and pages fatal once.
  */
 
-const captureException = jest.fn();
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => captureException(...a),
 }));
-const recordSystemEvent = jest.fn(async (_e: unknown) => undefined);
-jest.mock("../../lib/enterprise/system-events", () => ({
+const recordSystemEvent = vi.hoisted(() =>
+  vi.fn(async (_e: unknown) => undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (e: unknown) => recordSystemEvent(e),
 }));
-const reportStandingFinding = jest.fn(
-  async (_a: unknown, report: () => void) => {
+const reportStandingFinding = vi.hoisted(() =>
+  vi.fn(async (_a: unknown, report: () => void) => {
     report();
     return true;
-  },
+  }),
 );
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (a: unknown, r: () => void) =>
     reportStandingFinding(a, r),
 }));
 // The real freeze helper runs; a freeze is one WALLET_FREEZE SystemEvent insert.
-const createFreezeEvent = jest.fn(async (_a: unknown) => ({}));
-jest.mock("../../lib/prisma", () => ({
+const createFreezeEvent = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return {};
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemEvent: {
@@ -83,7 +90,7 @@ const seatDrift: ReconcileReport["findings"][number] = {
   deltaPaise: 0,
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("respondToLedgerDrift", () => {
   it("records an event and pages once without freezing", async () => {

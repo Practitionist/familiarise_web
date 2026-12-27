@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,15 +10,28 @@
  * kind, and two overlapping reporters page once.
  */
 
-jest.mock("../../lib/prisma", () => {
-  const { memTable } = jest.requireActual("../fixtures/mem-db");
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/prisma", async () => {
+  const { memTable } =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   const rows: Array<Record<string, unknown>> = [];
   const table = memTable(rows, "event");
   const state: { open: number; afterRead?: () => void } = { open: 0 };
   /** Reads wait a moment, so two overlapping reporters both read before either writes. */
   const systemEvent = {
     ...table,
-    findMany: async (args: unknown) => {
+    findMany: async (args: Parameters<typeof table.findMany>[0]) => {
       const found = await table.findMany(args);
       await new Promise((resolve) => setTimeout(resolve, 5));
       const hook = state.afterRead;
@@ -67,18 +80,21 @@ jest.mock("../../lib/prisma", () => {
 });
 
 /** Transactions open at each telemetry line the event recorder emits. */
-const mockOpenAtTelemetry: number[] = [];
-jest.mock("../../lib/observability/betterstack-telemetry", () => ({
-  ...jest.requireActual("../../lib/observability/betterstack-telemetry"),
-  emitTelemetryLog: jest.fn(async () => {
-    const { default: client } = jest.requireMock("../../lib/prisma");
-    mockOpenAtTelemetry.push(client.__state.open);
+const mockOpenAtTelemetry: number[] = vi.hoisted(() => []);
+vi.mock("../../lib/observability/betterstack-telemetry", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/observability/betterstack-telemetry")
+  >("../../lib/observability/betterstack-telemetry")),
+  emitTelemetryLog: vi.fn(async () => {
+    const { default: client } = await import("../../lib/prisma");
+    mockOpenAtTelemetry.push(
+      (client as unknown as { __state: { open: number } }).__state.open,
+    );
     return "skipped";
   }),
 }));
 
 import * as Sentry from "@sentry/nextjs";
-import prisma from "../../lib/prisma";
 import { reportSentryError } from "../../lib/observability/report";
 import {
   reportNewRowFailures,
@@ -96,11 +112,14 @@ import {
   type ScriptedDelivery,
 } from "../fixtures/sentry-fake-transport";
 
-const db = prisma as unknown as {
-  __rows: Array<Record<string, unknown>>;
-  __state: { open: number; afterRead?: () => void };
-  systemEvent: { updateMany: jest.Mock };
-};
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return prisma as unknown as {
+    __rows: Array<Record<string, unknown>>;
+    __state: { open: number; afterRead?: () => void };
+    systemEvent: { updateMany: Mock };
+  };
+});
 const script: Array<number | Promise<number>> = [];
 const seen: ScriptedDelivery[] = [];
 /** Transactions open at each transport request. */
@@ -154,12 +173,12 @@ beforeEach(() => {
   handedIds.length = 0;
   mockOpenAtTelemetry.length = 0;
   resetSentryBudgetState();
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
   for (const settle of heldAnswers.splice(0)) settle(503);
 });
 
@@ -280,9 +299,9 @@ it("pages a failure the budget held on a later run, even when it does not recur"
 });
 
 it("pages a report its sender abandoned mid-send once the claim's lease runs out", async () => {
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: new Date("2026-12-08T10:00:00Z"),
-    doNotFake: [
+    toNotFake: [
       "setTimeout",
       "clearTimeout",
       "setInterval",
@@ -304,16 +323,16 @@ it("pages a report its sender abandoned mid-send once the claim's lease runs out
   expect(await report([])).toMatchObject({ newFailures: 0 });
   expect(accepted()).toBe(0);
 
-  jest.setSystemTime(Date.now() + ROW_FAILURE_CLAIM_LEASE_MS + 1_000);
+  vi.setSystemTime(Date.now() + ROW_FAILURE_CLAIM_LEASE_MS + 1_000);
   resetSentryBudgetState();
   expect(await report([])).toMatchObject({ newFailures: 1 });
   expect(accepted()).toBe(1);
 });
 
 it("keeps an undelivered report eligible past the 30-day memory of a sent one", async () => {
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: new Date("2026-12-08T10:00:00Z"),
-    doNotFake: [
+    toNotFake: [
       "setTimeout",
       "clearTimeout",
       "setInterval",
@@ -330,7 +349,7 @@ it("keeps an undelivered report eligible past the 30-day memory of a sent one", 
   await report([gatewayFailure("pay-1", 503)]);
 
   // The ticker never ran the job for 31 days; the trial hold is still unstamped.
-  jest.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000);
+  vi.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000);
   expect(await report([])).toMatchObject({ newFailures: 1 });
   expect(accepted()).toBe(1);
 });
@@ -375,9 +394,9 @@ it("settles a page whose 2xx lands after the wait, so the next run pages nothing
 }, 15_000);
 
 it("retries an unanswered page under the same event id once its lease runs out", async () => {
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: new Date("2026-12-08T10:00:00Z"),
-    doNotFake: [
+    toNotFake: [
       "setTimeout",
       "clearTimeout",
       "setInterval",
@@ -394,7 +413,7 @@ it("retries an unanswered page under the same event id once its lease runs out",
   await report([gatewayFailure("pay-1", 503)]);
 
   // The first upload never answers; past the lease, another run sends it again.
-  jest.setSystemTime(Date.now() + ROW_FAILURE_CLAIM_LEASE_MS + 1_000);
+  vi.setSystemTime(Date.now() + ROW_FAILURE_CLAIM_LEASE_MS + 1_000);
   resetSentryBudgetState();
   expect(await report([])).toMatchObject({ newFailures: 1 });
   expect(handedIds).toHaveLength(2);

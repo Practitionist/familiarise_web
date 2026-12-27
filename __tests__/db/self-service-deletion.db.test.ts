@@ -4,6 +4,7 @@
  * that must be kept, and for one whose account row goes too. Stream's delete
  * runs as a task, and a request completes only once that task is done.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { ModerationReportStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -26,7 +27,7 @@ globalThis.process.env.RESEND_WEBHOOK_SECRET = "whsec_db_tier";
  * Every vendor at once, what each was asked to erase, how Stream's delete task stands
  * ("unreadable" when Stream cannot be asked), and whether Stream already lost the user.
  */
-const mockVendors = {
+const mockVendors = vi.hoisted(() => ({
   down: false,
   erased: [] as string[],
   task: "completed",
@@ -37,27 +38,37 @@ const mockVendors = {
   goneAfterDelete: false,
   /** Runs once, inside the next revocation of a Stream user's tokens. */
   onRevoke: null as null | (() => Promise<void>),
-};
+}));
 /** Stream's answer for a user it no longer has. */
-const mockNotFound = () =>
-  Object.assign(new Error("user does not exist"), { code: 16 });
-const mockAsk = (what: string) => {
+const mockNotFound = vi.hoisted(
+  () => () => Object.assign(new Error("user does not exist"), { code: 16 }),
+);
+const mockAsk = vi.hoisted(() => (what: string) => {
   if (mockVendors.down) throw new Error("vendor 503");
   mockVendors.erased.push(what);
-};
+});
 
-jest.mock(
+vi.mock(
   "../../lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
+vi.mock("../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/storage/r2-client")>(
+    "../../lib/storage/r2-client",
+  )),
   isR2Configured: () => true,
   listR2Keys: async () => ({ keys: [], truncated: false }),
   deleteR2Object: async () => ({ success: true }),
 }));
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<
+    typeof import("../fixtures/erasure-stream-client-stub")
+  >("../fixtures/erasure-stream-client-stub")),
   withStreamCircuitBreaker: (run: () => unknown) => run(),
   isExpectedStreamError: (error: unknown) =>
     error instanceof Error && "code" in error && error.code === 16,
@@ -91,48 +102,65 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async (id: string) => {
     if (mockVendors.down) return false;
     mockVendors.erased.push(`novu:${id}`);
     return true;
   },
 }));
-jest.mock("../../lib/novu/client", () => ({
-  ...jest.requireActual("../../lib/novu/client"),
+vi.mock("../../lib/novu/client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/client")>(
+    "../../lib/novu/client",
+  )),
   isNovuConfigured: () => true,
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay"),
+vi.mock("../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(
+    "../../lib/payments/core/razorpay",
+  )),
   deleteRazorpayCustomerTokens: async (id: string) => mockAsk(`razorpay:${id}`),
   eraseRazorpayCustomerPii: async () => undefined,
 }));
 // The sweep's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 // The delivery webhook's signature is the provider's to check.
-jest.mock("resend", () => ({
-  Resend: jest.fn(() => ({
-    webhooks: {
-      verify: ({ payload }: { payload: string }) => JSON.parse(payload),
-    },
-  })),
+vi.mock("resend", () => ({
+  Resend: vi.fn(function () {
+    return {
+      webhooks: {
+        verify: ({ payload }: { payload: string }) => JSON.parse(payload),
+      },
+    };
+  }),
 }));
 // An inline send that timed out leaves the row for the relay; the relay is simulated below.
-jest.mock("../../lib/email/deliver", () => ({
-  ...jest.requireActual("../../lib/email/deliver"),
+vi.mock("../../lib/email/deliver", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/deliver")>(
+    "../../lib/email/deliver",
+  )),
   attempt: async () => ({ success: false, error: new Error("timed out") }),
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-const mockActor = { id: "" };
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+const mockActor = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: mockActor } }),
-  requireBackofficeSurface: async () => ({ session: { user: mockActor } }),
+  requireBackofficeSurface: async () => ({
+    session: {
+      user: { ...mockActor, role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
+  }),
 }));
 
 import { DELETE } from "../../app/api/user/[id]/route";
@@ -140,6 +168,7 @@ import { GET as listRequests } from "../../app/api/admin/erasure-requests/route"
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
 import { POST as process } from "../../app/api/admin/erasure-requests/[id]/process/route";
 import { POST as fileRequest } from "../../app/api/users/me/erasure-requests/route";
+import { eraseRequest } from "../fixtures/erasure-door";
 import { POST as resendWebhook } from "../../app/api/webhooks/resend/route";
 import { POST as decideReport } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { POST as takeDown } from "../../app/api/admin/digital-products/[id]/takedown/route";
@@ -679,7 +708,7 @@ it("mails a receipt when the request is filed and one notice when it completes, 
 
   mockVendors.task = "running";
   const params = { params: Promise.resolve({ id }) };
-  expect((await process({} as never, params)).status).toBe(202);
+  expect((await process(eraseRequest(id), params)).status).toBe(202);
   await fourHoursLater(userId, id);
   await retryModerationEnforcement();
   expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
@@ -738,7 +767,7 @@ it("holds a host's deletion, at either door, while an ended free webinar waits f
   const own = await deleteOwnAccount(userId);
   expect(own.status).toBe(409);
   expect(await own.json()).toMatchObject(held);
-  const operator = await process({} as never, params);
+  const operator = await process(eraseRequest(id), params);
   expect(operator.status).toBe(409);
   expect(await operator.json()).toMatchObject(held);
 
@@ -802,7 +831,7 @@ it("shows an admin the deletion as self-service, refuses a rejection, and keeps 
 
   await prisma.user.delete({ where: { id: userId } });
   expect(await listed(1)).toMatchObject({ selfService: true, user: null });
-  expect((await process({} as never, params)).status).toBe(409);
+  expect((await process(eraseRequest(id), params)).status).toBe(409);
 });
 
 /** A file in the covers bucket, and the URL its column holds. */
@@ -873,7 +902,7 @@ async function seedCovers() {
   const webinarCover = putCover("webinar-plans", webinar.id);
   const classCover = putCover("class-plans", klass.id);
   const oneToOneCover = putCover("consultation-plans", oneToOne.id);
-  const mentorshipCover = putCover("subscription-plans", mentorship.id);
+  const mentorshipCover = putCover("mentorship-plans", mentorship.id);
   const soldCover = putCover("digital-products", sold.id);
   const orgCover = putCover("webinar-plans", orgPlan.id);
   const sharedCover = putCover("webinar-plans", sharedPlan.id);
@@ -944,7 +973,7 @@ async function seedCovers() {
 async function eraseAsAdmin(userId: string) {
   mockActor.id = (await seedUser("ADMIN")).userId;
   const { id } = await prisma.erasureRequest.create({ data: { userId } });
-  return process({} as never, { params: Promise.resolve({ id }) });
+  return process(eraseRequest(id), { params: Promise.resolve({ id }) });
 }
 
 it.each([
@@ -1304,7 +1333,7 @@ it("an admin's run rolls back when its request is closed before the scrub claims
     (tx) =>
       tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`,
   );
-  const run = process({} as never, { params: Promise.resolve({ id }) });
+  const run = process(eraseRequest(id), { params: Promise.resolve({ id }) });
   await someoneWaits();
   await prisma.erasureRequest.update({
     where: { id },

@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen, within } from "@testing-library/react";
 
@@ -7,23 +8,23 @@ import { render, screen, within } from "@testing-library/react";
  * source that was not read whole is one warning line.
  */
 
-const mockRequirePage = jest.fn();
-const mockLookup = jest.fn();
-const mockReadTrace = jest.fn();
-const mockReadCandidates = jest.fn();
+const mockRequirePage = vi.hoisted(() => vi.fn());
+const mockLookup = vi.hoisted(() => vi.fn());
+const mockReadTrace = vi.hoisted(() => vi.fn());
+const mockReadCandidates = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/auth-guard", () => ({
+vi.mock("@/lib/auth-guard", () => ({
   requireBackofficePage: (...args: unknown[]) => mockRequirePage(...args),
 }));
-jest.mock("@/lib/backoffice/lookup", () => ({
+vi.mock("@/lib/backoffice/lookup", () => ({
   lookupRecords: (...args: unknown[]) => mockLookup(...args),
 }));
-jest.mock("@/lib/backoffice/entity-trace", () => ({
+vi.mock("@/lib/backoffice/entity-trace", () => ({
   readEntityTrace: (...args: unknown[]) => mockReadTrace(...args),
   readTraceCandidates: (...args: unknown[]) => mockReadCandidates(...args),
 }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock(
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -102,7 +103,7 @@ async function pageProps(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequirePage.mockResolvedValue({
     session: { user: { id: "admin_1" } },
     cap,

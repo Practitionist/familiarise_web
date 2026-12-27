@@ -2,52 +2,72 @@
  * Second-factor recovery and resets on a real Better Auth instance and real Postgres.
  * Stubs: the link mail, rendering, ops chat, the Upstash limiter and the WebAuthn signature check.
  */
-const mockSendLink = jest.fn();
-const mockAccountNotice = jest.fn();
-const mockOpsChat = jest.fn();
-const mockLimited = jest.fn();
-const mockVerifyRegistration = jest.fn();
-let mockOperator: { id: string; role: string } | null = null;
-const scheduled: Array<() => unknown> = [];
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import type { ReactElement } from "react";
+const mockSendLink = vi.hoisted(() => vi.fn());
+const mockAccountNotice = vi.hoisted(() => vi.fn());
+const mockOpsChat = vi.hoisted(() => vi.fn());
+const mockLimited = vi.hoisted(() => vi.fn());
+const mockVerifyRegistration = vi.hoisted(() => vi.fn());
+let mockOperator: { id: string; role: string } | null = vi.hoisted(() => null);
+const scheduled: Array<() => unknown> = vi.hoisted(() => []);
 
-jest.mock("@simplewebauthn/server", () => ({
-  ...jest.requireActual<typeof import("@simplewebauthn/server")>(
+vi.mock("@simplewebauthn/server", async () => ({
+  ...(await vi.importActual<typeof import("@simplewebauthn/server")>(
     "@simplewebauthn/server",
-  ),
+  )),
   verifyRegistrationResponse: (...a: unknown[]) => mockVerifyRegistration(...a),
 }));
-jest.mock("../../lib/auth/operators", () => ({
-  sendOperatorSetupLink: jest.fn(async () => undefined),
+// Node loads a package itself, where the mock above cannot reach; `?inline` makes Vite load this one.
+vi.mock("@better-auth/passkey", () =>
+  vi.importActual(
+    "../../node_modules/@better-auth/passkey/dist/index.mjs?inline",
+  ),
+);
+vi.mock("../../lib/auth/operators", () => ({
+  sendOperatorSetupLink: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: mockOperator, session: { createdAt: new Date() } },
   }),
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   sendTwoFactorRecoveryEmail: (...a: unknown[]) => mockSendLink(...a),
 }));
-jest.mock("../../lib/auth/security-email", () => ({
-  ...jest.requireActual<typeof import("../../lib/auth/security-email")>(
+vi.mock("../../lib/auth/security-email", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth/security-email")>(
     "../../lib/auth/security-email",
-  ),
+  )),
   sendSecurityEventEmail: (...a: unknown[]) => mockAccountNotice(...a),
 }));
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: async (element: unknown) => {
-    const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: async (element: ReactElement) => {
+    const { renderToStaticMarkup } =
+      await vi.importActual<typeof import("react-dom/server")>(
+        "react-dom/server",
+      );
     return { html: renderToStaticMarkup(element), text: "" };
   },
 }));
-jest.mock("../../lib/observability/ops-chat", () => ({
+vi.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...a: unknown[]) => mockOpsChat(...a),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   twoFactorRecoveryLimiter: "two-factor-recovery-limiter",
   applyRateLimit: (...a: unknown[]) => mockLimited(...a),
 }));
-jest.mock("../../lib/api/after-safe", () => ({
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (task: () => unknown) => {
     scheduled.push(task);
     return Promise.resolve();
@@ -214,9 +234,10 @@ const opsRows = (targetId: string) =>
     orderBy: { createdAt: "asc" },
   });
 
-beforeAll(assertDisposableDatabase);
+// Wrapped: Vitest reads a hook function's parameters as fixtures.
+beforeAll(() => assertDisposableDatabase());
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   scheduled.length = 0;
   mockLimited.mockResolvedValue(null);
   mockSendLink.mockResolvedValue({ success: true });
@@ -299,7 +320,7 @@ describe("asking for a recovery link at the sign-in prompt", () => {
       const adminRes = await request(await challenge(admin.email));
       const adminAnswer = [adminRes.status, await adminRes.json()];
       scheduled.length = 0;
-      jest.clearAllMocks();
+      vi.clearAllMocks();
       const rowsBefore = await prisma.verification.count({
         where: { value: other.id },
       });
@@ -419,7 +440,7 @@ describe("using the link", () => {
       select: { password: true },
     });
     const token = await linkFor(admin.email);
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     const res = await confirm(token);
 

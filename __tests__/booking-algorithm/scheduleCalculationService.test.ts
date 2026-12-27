@@ -6,6 +6,7 @@
  * groupSlotsByDay, groupSlotsByWeek, formatProgressText
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import type { EventType } from "@/utils/scheduling-engine/types";
 
@@ -108,7 +109,7 @@ describe("ScheduleCalculationService.countWeeks", () => {
     expect(ScheduleCalculationService.countWeeks(start, end)).toBe(1);
   });
 
-  it("should count exactly 4 weeks for a typical month subscription", () => {
+  it("should count exactly 4 weeks for a typical month mentorship", () => {
     // Sun Jan 5 to Sat Jan 25 → 3 complete weeks, ends before 4th Sunday
     const start = new Date("2025-01-05"); // Sunday
     const end = new Date("2025-01-25"); // Saturday (week of Sun Jan 19)
@@ -317,10 +318,10 @@ describe("ScheduleCalculationService.calculateRequiredSlots", () => {
     });
   });
 
-  describe("subscription", () => {
+  describe("mentorship", () => {
     it("should throw when dates are missing", () => {
       expect(() =>
-        ScheduleCalculationService.calculateRequiredSlots("subscription", {
+        ScheduleCalculationService.calculateRequiredSlots("mentorship", {
           sessionsPerWeek: 2,
         }),
       ).toThrow("Start date and end date are required");
@@ -329,7 +330,7 @@ describe("ScheduleCalculationService.calculateRequiredSlots", () => {
     it("should calculate correctly: 4 weeks × 2 calls/week × 2 slots/call = 16", () => {
       // Jan 6 (Mon) to Jan 31 (Fri) → 4 weeks
       expect(
-        ScheduleCalculationService.calculateRequiredSlots("subscription", {
+        ScheduleCalculationService.calculateRequiredSlots("mentorship", {
           schedulingPeriodStartsAt: new Date("2025-01-06"),
           schedulingPeriodEndsAt: new Date("2025-01-31"),
           sessionsPerWeek: 2,
@@ -340,7 +341,7 @@ describe("ScheduleCalculationService.calculateRequiredSlots", () => {
 
     it("should handle 1.5-hour sessions: 4 weeks × 1 call/week × 3 slots = 12", () => {
       expect(
-        ScheduleCalculationService.calculateRequiredSlots("subscription", {
+        ScheduleCalculationService.calculateRequiredSlots("mentorship", {
           schedulingPeriodStartsAt: new Date("2025-01-06"),
           schedulingPeriodEndsAt: new Date("2025-01-31"),
           sessionsPerWeek: 1,
@@ -350,10 +351,10 @@ describe("ScheduleCalculationService.calculateRequiredSlots", () => {
     });
 
     it("should default to 1 call/week when sessionsPerWeek missing", () => {
-      const consoleSpy = jest.spyOn(console, "warn").mockImplementation();
+      const consoleSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       // 4 weeks × 1 call × 2 slots = 8
       expect(
-        ScheduleCalculationService.calculateRequiredSlots("subscription", {
+        ScheduleCalculationService.calculateRequiredSlots("mentorship", {
           schedulingPeriodStartsAt: new Date("2025-01-06"),
           schedulingPeriodEndsAt: new Date("2025-01-31"),
           sessionDurationInHours: 1,
@@ -364,12 +365,12 @@ describe("ScheduleCalculationService.calculateRequiredSlots", () => {
 
     it("should throw when session duration is missing", () => {
       expect(() =>
-        ScheduleCalculationService.calculateRequiredSlots("subscription", {
+        ScheduleCalculationService.calculateRequiredSlots("mentorship", {
           schedulingPeriodStartsAt: new Date("2025-01-06"),
           schedulingPeriodEndsAt: new Date("2025-01-31"),
           sessionsPerWeek: 2,
         }),
-      ).toThrow("Subscription session duration is required");
+      ).toThrow("Mentorship session duration is required");
     });
   });
 
@@ -609,15 +610,15 @@ describe("ScheduleCalculationService.calculateProgress", () => {
     expect(result.remaining).toBe(0);
   });
 
-  it("should throw for subscription without required config", () => {
+  it("should throw for mentorship without required config", () => {
     expect(() =>
-      ScheduleCalculationService.calculateProgress([], "subscription", {
+      ScheduleCalculationService.calculateProgress([], "mentorship", {
         sessionDurationInHours: 1,
       }),
     ).toThrow("Start date, end date, and calls per week are required");
   });
 
-  it("should count completed calls for subscription", () => {
+  it("should count completed calls for mentorship", () => {
     // 2 consecutive slots = 1 complete call for 1hr session
     const slots = [
       {
@@ -636,7 +637,7 @@ describe("ScheduleCalculationService.calculateProgress", () => {
 
     const result = ScheduleCalculationService.calculateProgress(
       slots,
-      "subscription",
+      "mentorship",
       {
         sessionDurationInHours: 1,
         sessionsPerWeek: 2,

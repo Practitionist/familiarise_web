@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,35 +10,36 @@
  * somebody else's register.
  */
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const getSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+const getSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: (...a: unknown[]) => getSession(...a),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   moneyOpsLimiter: {},
   gstRegisterDownloadLimiter: {},
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 
-const objectExists = jest.fn();
-const signedUrl = jest.fn();
-jest.mock("../../lib/storage/private-finance-object", () => ({
+const objectExists = vi.hoisted(() => vi.fn());
+const signedUrl = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/storage/private-finance-object", () => ({
   privateFinanceObjectExists: (...a: unknown[]) => objectExists(...a),
   createPrivateFinanceSignedUrl: (...a: unknown[]) => signedUrl(...a),
 }));
@@ -60,7 +61,7 @@ const request = (query: string) =>
   new NextRequest(`http://localhost/api/admin/compliance/gst-register${query}`);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   getSession.mockResolvedValue(adminSession);
   objectExists.mockResolvedValue(true);
   signedUrl.mockResolvedValue("https://storage.test/signed?token=x");
@@ -154,7 +155,7 @@ describe("GET /api/admin/compliance/gst-register", () => {
   });
 
   it("reports a storage failure to Sentry without echoing it", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     objectExists.mockRejectedValue(new Error("bucket token leaked"));
 
     const res = await GET(request("?period=2026-10"));

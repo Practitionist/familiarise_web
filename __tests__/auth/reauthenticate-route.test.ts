@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,30 +7,31 @@
  * operators, and a CAS stamp of `reauthenticatedAt` on the caller's session.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { APIError } from "better-auth/api";
 import { NextRequest } from "next/server";
 import { isFreshSession, requireFreshSession } from "@/lib/auth/step-up";
 
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(mockDb),
-  account: { findFirst: jest.fn() },
-  session: { updateMany: jest.fn() },
+  account: { findFirst: vi.fn() },
+  session: { updateMany: vi.fn() },
   twoFactor: {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
 
-const mockVerifyPassword = jest.fn();
-const mockVerifyTOTP = jest.fn();
-jest.mock("../../lib/auth", () => ({
+const mockVerifyPassword = vi.hoisted(() => vi.fn());
+const mockVerifyTOTP = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth", () => ({
   __esModule: true,
   auth: {
     api: {
@@ -40,22 +41,22 @@ jest.mock("../../lib/auth", () => ({
   },
 }));
 
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (opts: unknown) => mockRequireApiAuth(opts),
 }));
-const mockStageNotice = jest.fn();
-jest.mock("../../lib/auth/stage-security-event", () => ({
+const mockStageNotice = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/stage-security-event", () => ({
   stageSecurityEvent: (...a: unknown[]) => mockStageNotice(...a),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   reauthLimiter: {},
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+  applyRateLimit: vi.fn().mockResolvedValue(null),
 }));
-jest.mock("next/headers", () => ({
-  headers: jest.fn().mockResolvedValue(new Headers()),
+vi.mock("next/headers", () => ({
+  headers: vi.fn().mockResolvedValue(new Headers()),
 }));
 
 import { POST } from "@/app/api/user/reauthenticate/route";
@@ -78,7 +79,7 @@ function signedIn(role: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb.account.findFirst.mockResolvedValue({ id: "acc" });
   mockDb.session.updateMany.mockResolvedValue({ count: 1 });
   mockVerifyPassword.mockResolvedValue({ status: true });
@@ -146,6 +147,38 @@ describe("step-up two-factor lockout", () => {
     // Once in the transaction that rolled back, once on its own.
     expect(mockDb.twoFactor.update).toHaveBeenCalledTimes(2);
     expect(mockDb.twoFactor.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not count an unreadable two-factor secret as a wrong code", async () => {
+    signedIn("STAFF");
+    mockVerifyTOTP.mockRejectedValue(
+      new APIError("UNPROCESSABLE_ENTITY", {
+        code: "TWO_FACTOR_SECRET_UNREADABLE",
+      }),
+    );
+    const res = await call({ password: "pw", totpCode: "123456" });
+    expect(res.status).toBe(422);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "TWO_FACTOR_SECRET_UNREADABLE",
+      error: expect.stringContaining("Ask an administrator"),
+    });
+    expect(mockDb.twoFactor.update).not.toHaveBeenCalled();
+    expect(mockDb.session.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("tells an operator with no authenticator to set one up, and counts nothing", async () => {
+    signedIn("STAFF");
+    mockVerifyTOTP.mockRejectedValue(
+      new APIError("BAD_REQUEST", { code: "TOTP_NOT_ENABLED" }),
+    );
+    const res = await call({ password: "pw", totpCode: "123456" });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "TOTP_NOT_ENABLED",
+      error: expect.stringContaining("Set up an authenticator app"),
+    });
+    expect(mockDb.twoFactor.update).not.toHaveBeenCalled();
+    expect(mockDb.session.updateMany).not.toHaveBeenCalled();
   });
 
   it("resets the failure count after a correct code", async () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,20 +8,27 @@
  * with a reason and one OpsActionLog row; refusals are states, not faults.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
-const resolveParked = jest.fn(async (..._a: unknown[]) => ({
-  status: "PROCESSING",
-  amountPaise: 4_000_000,
-}));
-jest.mock("../../lib/payments/payouts", () => {
+const resolveParked = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      status: "PROCESSING",
+      amountPaise: 4_000_000,
+    };
+  }),
+);
+vi.mock("../../lib/payments/payouts", () => {
   class Coded extends Error {
     constructor(
       readonly code: string,
@@ -48,8 +55,12 @@ jest.mock("../../lib/payments/payouts", () => {
     ParkedPayoutGatewayCheckError,
   };
 });
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { opsActionLog: { create: (a: unknown) => create(a) } },
 }));
@@ -71,7 +82,7 @@ const post = (body: unknown) =>
     { params: Promise.resolve({ id: "op_1" } as never) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("paid: binds the gateway payout id the operator gives and logs orgPayout.resolve-paid once", async () => {
   const res = await post({

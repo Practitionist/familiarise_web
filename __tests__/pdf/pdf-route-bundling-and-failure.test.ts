@@ -1,22 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * pdfkit's `#standard-fonts/*` subpath is invisible to the file tracer, so every
  * PDF route must name it; a render failure must reach the route's catch.
  */
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-const captureException = jest.fn();
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => captureException(...a),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationInvoice: {
-      findFirst: jest.fn().mockResolvedValue({
+      findFirst: vi.fn().mockResolvedValue({
         id: "inv1",
         status: "ISSUED",
         issuedAt: new Date("2027-02-02T05:00:00Z"),
@@ -42,21 +43,21 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn().mockResolvedValue({ member: { id: "m1" } }),
-  requireBackofficeSurface: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn().mockResolvedValue({ member: { id: "m1" } }),
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn().mockResolvedValue(null),
   moneyOpsLimiter: {},
 }));
-jest.mock("../../lib/pdf/storage", () => ({
-  pdfStoragePathFor: jest.fn(),
-  uploadInvoicePdf: jest.fn(),
-  createInvoicePdfSignedUrl: jest.fn(),
+vi.mock("../../lib/pdf/storage", () => ({
+  pdfStoragePathFor: vi.fn(),
+  uploadInvoicePdf: vi.fn(),
+  createInvoicePdfSignedUrl: vi.fn(),
 }));
-jest.mock("../../lib/pdf/invoice-renderer", () => ({
-  renderOrgInvoicePdf: jest
+vi.mock("../../lib/pdf/invoice-renderer", () => ({
+  renderOrgInvoicePdf: vi
     .fn()
     .mockRejectedValue(new Error("Cannot find module Helvetica.cjs")),
 }));
@@ -66,7 +67,7 @@ import { renderOrgInvoicePdf } from "@/lib/pdf/invoice-renderer";
 
 describe("PDF routes", () => {
   it("answers 500 JSON and reports once when the render rejects", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const res = await GET({} as never, {
       params: Promise.resolve({ orgId: "o1", invoiceId: "inv1" }),
     });
@@ -76,7 +77,7 @@ describe("PDF routes", () => {
   });
 
   it("prints the parties the invoice recorded at issue, whatever the platform's GSTIN says now", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const previous = process.env.PLATFORM_GSTIN;
     process.env.PLATFORM_GSTIN = "29AAFCF1234Q1ZN";
     try {

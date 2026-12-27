@@ -8,42 +8,43 @@
  * records an expert's buyer relationship on the first paid sale. A capture on a
  * failed order settles only at the price still on sale; otherwise it is refunded.
  */
-const mockTx = {
-  $executeRaw: jest.fn(),
-  digitalProduct: { findFirst: jest.fn(), findUnique: jest.fn() },
-  organization: { updateMany: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockTx = vi.hoisted(() => ({
+  $executeRaw: vi.fn(),
+  digitalProduct: { findFirst: vi.fn(), findUnique: vi.fn() },
+  organization: { updateMany: vi.fn() },
   digitalProductPurchase: {
-    findUnique: jest.fn(),
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
   },
   payment: {
-    findUnique: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
-    create: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
+    create: vi.fn(),
+    updateMany: vi.fn(),
   },
-  paymentLeg: { updateMany: jest.fn(), create: jest.fn() },
-  expertCustomerRelationship: { createMany: jest.fn() },
-  user: { findUnique: jest.fn() },
-  expertEarnings: { findFirst: jest.fn() },
-  organizationEarnings: { findFirst: jest.fn() },
-  ledgerTransaction: { findUnique: jest.fn() },
-};
-const mockSettleMarker = jest.fn();
-const mockRefund = jest.fn();
-const mockCreateEarnings = jest.fn();
-const mockMintInvoice = jest.fn();
-const mockStageReceipt = jest.fn();
-const mockFlushReceipt = jest.fn();
-const mockPurchaseRow = { status: "PENDING" };
-const mockHolding = jest.fn();
-const mockPaymentLookup = jest.fn();
-
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
-  postUnappliedReceipt: jest.fn(),
+  paymentLeg: { updateMany: vi.fn(), create: vi.fn() },
+  expertCustomerRelationship: { createMany: vi.fn() },
+  user: { findUnique: vi.fn() },
+  expertEarnings: { findFirst: vi.fn() },
+  organizationEarnings: { findFirst: vi.fn() },
+  ledgerTransaction: { findUnique: vi.fn() },
 }));
-jest.mock("../../lib/prisma", () => ({
+const mockSettleMarker = vi.hoisted(() => vi.fn());
+const mockRefund = vi.hoisted(() => vi.fn());
+const mockCreateEarnings = vi.hoisted(() => vi.fn());
+const mockMintInvoice = vi.hoisted(() => vi.fn());
+const mockStageReceipt = vi.hoisted(() => vi.fn());
+const mockFlushReceipt = vi.hoisted(() => vi.fn());
+const mockPurchaseRow = vi.hoisted(() => ({ status: "PENDING" }));
+const mockHolding = vi.hoisted(() => vi.fn());
+const mockPaymentLookup = vi.hoisted(() => vi.fn());
+
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+  postUnappliedReceipt: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (cb: (tx: typeof mockTx) => Promise<unknown>) => cb(mockTx),
@@ -70,7 +71,7 @@ jest.mock("../../lib/prisma", () => ({
               },
             ]
           : [],
-      updateMany: jest.fn(async ({ where }: { where: { status: string } }) => {
+      updateMany: vi.fn(async ({ where }: { where: { status: string } }) => {
         if (where.status !== mockPurchaseRow.status) return { count: 0 };
         if (where.status === "PENDING") mockPurchaseRow.status = "FAILED";
         return { count: 1 };
@@ -78,14 +79,18 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: (id: string) => mockHolding(id),
   fetchRazorpayOrder: async (id: string) => ({ id, notes: NOTES }),
 }));
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
   routeCapturedPayment: async (input: {
     orderId: string;
     notes: Record<string, string>;
@@ -104,16 +109,16 @@ jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
     );
   },
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefund(...a),
 }));
-jest.mock("../../lib/payments/payouts/earnings-service", () => ({
+vi.mock("../../lib/payments/payouts/earnings-service", () => ({
   createEarningsFromPayment: (...a: unknown[]) => mockCreateEarnings(...a),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
   mintConsumerInvoiceBestEffort: (...a: unknown[]) => mockMintInvoice(...a),
 }));
-jest.mock("../../lib/digital-products/purchase-email", () => ({
+vi.mock("../../lib/digital-products/purchase-email", () => ({
   prepareDigitalProductReceipt: async (input: { purchaseId: string }) => ({
     purchaseId: input.purchaseId,
   }),
@@ -125,10 +130,10 @@ jest.mock("../../lib/digital-products/purchase-email", () => ({
     failedIds: [],
   }),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureMessage: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn() }));
 
 import {
   UnbookedProductSaleError,
@@ -139,13 +144,13 @@ import { reconcileStandalonePurchases } from "../../scripts/payments/reconcile-s
 import { revokeStandaloneSaleEntitlement } from "../../lib/payments/digital-product-entitlement";
 import type { Tx } from "../../lib/prisma";
 
-const NOTES = {
+const NOTES = vi.hoisted(() => ({
   type: "digital_product_purchase",
   productId: "dp-1",
   userId: "u-1",
   originalAmountPaise: "50000",
   taxAmountPaise: "9000",
-};
+}));
 
 function purchase(
   status: string,
@@ -172,7 +177,7 @@ function purchase(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.ENABLE_HOST_ORGS = "true";
   mockPurchaseRow.status = "PENDING";
   mockPaymentLookup.mockResolvedValue(null);
@@ -238,7 +243,7 @@ it("settles a capture atomically and refunds mismatched and duplicate captures",
   expect(mockRefund).not.toHaveBeenCalled();
 
   // Amount mismatch: staged under the marker, refunded, never granted.
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
     purchase("PENDING"),
   );
@@ -257,7 +262,7 @@ it("settles a capture atomically and refunds mismatched and duplicate captures",
   );
 
   // A second payment on an order already settled by pay_A refunds pay_C only.
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
     purchase("SUCCEEDED", "pay_A"),
   );
@@ -313,7 +318,7 @@ it("settles under the product row lock and refunds when the last file was remove
   expect(mockStageReceipt).not.toHaveBeenCalled();
 
   // A deliverable product: the lock is taken before the purchase CAS.
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
     purchase("PENDING"),
   );
@@ -356,7 +361,7 @@ function orgPurchase() {
   return row;
 }
 
-it("settles an organisation's product to the organisation, with no consultant on the shim", async () => {
+it("settles an organisation's product to the organisation, with no expert on the shim", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
   mockTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockTx.organizationEarnings.findFirst.mockResolvedValue({ id: "org-earn-1" });
@@ -424,7 +429,7 @@ it("settles an organisation's sale holding its row between the product lock and 
   expect(mockRefund).not.toHaveBeenCalled();
 });
 
-it("settles a consultant's sale without writing any organisation row", async () => {
+it("settles an expert's sale without writing any organisation row", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
     purchase("PENDING"),
   );

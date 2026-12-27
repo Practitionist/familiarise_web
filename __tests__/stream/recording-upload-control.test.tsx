@@ -1,10 +1,11 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -36,7 +37,7 @@ import { audio, concat, ftyp, moov, video } from "../fixtures/mp4";
 const slot = (over: Partial<UploadSlot> = {}): UploadSlot => ({
   ordinal: 1,
   occurrenceId: "occ-1",
-  regime: "ACKNOWLEDGE",
+  regime: "GROUP",
   refusal: null,
   hasRecording: false,
   liveUploadId: null,
@@ -78,7 +79,7 @@ const json = (body: unknown, status = 200) => ({
 
 function mockApi(fileSize: number) {
   sent.length = 0;
-  global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+  global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
     sent.push({ method, url, body });
@@ -162,7 +163,7 @@ afterEach(() => {
 async function reloadResumable(fingerprint: string, size: number) {
   mockApi(size);
   const api = global.fetch;
-  global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+  global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     if ((init.method ?? "GET") === "GET") {
       sent.push({ method: "GET", url, body: null });
       return json({ ...sessionJson("OPEN", [], fingerprint), sizeBytes: size });
@@ -236,7 +237,7 @@ describe("RecordingUploadControl", () => {
 
   it("refuses an HEVC file in the browser before opening an upload", async () => {
     mockApi(0);
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -276,7 +277,7 @@ describe("RecordingUploadControl", () => {
     const file = mp4();
     const fingerprint = await fingerprintOf(file);
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/uploads")) {
@@ -289,7 +290,7 @@ describe("RecordingUploadControl", () => {
         sizeBytes: file.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -310,7 +311,7 @@ describe("RecordingUploadControl", () => {
 
   it("after a reload, an upload R2 already assembled goes straight to verify and sends no part", async () => {
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/verify")) {
@@ -329,7 +330,7 @@ describe("RecordingUploadControl", () => {
     const file = mp4();
     const fingerprint = await fingerprintOf(file);
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/uploads")) {
@@ -343,7 +344,7 @@ describe("RecordingUploadControl", () => {
         sizeBytes: file.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -361,7 +362,7 @@ describe("RecordingUploadControl", () => {
     const fingerprint = await fingerprintOf(file);
     mockApi(file.size);
     const api = global.fetch;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if ((init.method ?? "GET") === "GET") {
         sent.push({ method: "GET", url, body: null });
         return json({
@@ -412,7 +413,7 @@ describe("RecordingUploadControl", () => {
     const fingerprint = await fingerprintOf(file);
     mockApi(file.size);
     const api = global.fetch;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       if (url.endsWith("/uploads")) {
         sent.push({ method, url, body: null });
@@ -427,7 +428,7 @@ describe("RecordingUploadControl", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -451,7 +452,7 @@ describe("RecordingUploadControl", () => {
     const original = await fingerprintOf(mp4());
     const other = reExported();
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/uploads")) {
@@ -463,7 +464,7 @@ describe("RecordingUploadControl", () => {
         sizeBytes: other.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -521,7 +522,7 @@ describe("RecordingUploadControl", () => {
   it("Cancel during a new upload's check stops it and opens nothing", async () => {
     mockApi(0);
     const release = holdDigests();
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -548,11 +549,11 @@ describe("RecordingUploadControl", () => {
     const opened = new Promise<void>((resolve) => {
       answerOpen = resolve;
     });
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (url.endsWith("/uploads")) await opened;
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -572,20 +573,22 @@ describe("RecordingUploadControl", () => {
   it("replaces the button with a reason that names nobody when the learner has not consented", () => {
     mockApi(0);
     renderControl(
-      slot({ regime: "OPT_OUT", refusal: "RECORDING_CONSENT_MISSING" }),
+      slot({ regime: "ONE_TO_ONE", refusal: "RECORDING_CONSENT_MISSING" }),
     );
     expect(
       screen.queryByRole("button", { name: /upload a recording/i }),
     ).toBeNull();
     expect(
-      screen.getByText(/agreed to recording in the session lobby/i),
+      screen.getByText(
+        /only when the learner, and any other host who took part, allowed/i,
+      ),
     ).toBeInTheDocument();
   });
 });
 
 /** Counts the SHA-256 digests the fingerprint takes; the local checks hash nothing. */
 function countDigests() {
-  const digest = jest.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
+  const digest = vi.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
     webcrypto.subtle.digest(algorithm, data),
   );
   Object.defineProperty(globalThis, "crypto", {
@@ -597,7 +600,7 @@ function countDigests() {
 
 describe("local checks run before the fingerprint", () => {
   const pick = (file: File) => {
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -663,7 +666,7 @@ describe("upload row ownership", () => {
     mockApi(file.size);
     const api = global.fetch;
     let putSignal: AbortSignal | undefined;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (init.method === "PUT") {
         putSignal = init.signal ?? undefined;
         return new Promise((_resolve, reject) =>
@@ -674,7 +677,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    const view = renderControl(slot({ regime: "OPT_OUT" }));
+    const view = renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() => expect(putSignal).toBeDefined());
     view.unmount();
@@ -689,7 +692,7 @@ describe("upload row ownership", () => {
     mockApi(file.size);
     const api = global.fetch;
     const reload = deferred<void>();
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       if (method === "GET") {
         await reload.promise;
@@ -698,7 +701,7 @@ describe("upload row ownership", () => {
       if (method === "PUT") return new Promise<Response>(() => undefined);
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT", liveUploadId: "s-1" }));
+    renderControl(slot({ regime: "ONE_TO_ONE", liveUploadId: "s-1" }));
     startUpload(file);
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
@@ -714,7 +717,7 @@ describe("upload row ownership", () => {
   it("keeps the session and Cancel when the server does not confirm the cancel", async () => {
     mockApi(40);
     const api = global.fetch;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (init.method === "DELETE") {
         sent.push({ method: "DELETE", url, body: null });
         return json({ code: "SERVER_ERROR" }, 503);
@@ -740,7 +743,7 @@ describe("upload row ownership", () => {
     const api = global.fetch;
     const deletes = [deferred<void>(), deferred<void>()];
     let deleteCount = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       if (method === "DELETE") {
         await deletes[deleteCount++]!.promise;
@@ -760,7 +763,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT", liveUploadId: "s-1" }));
+    renderControl(slot({ regime: "ONE_TO_ONE", liveUploadId: "s-1" }));
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
     );
@@ -784,7 +787,7 @@ describe("upload row ownership", () => {
   it("Retry after a reload verifies an assembled upload without asking for the file", async () => {
     let verifies = 0;
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/verify")) {
@@ -810,7 +813,7 @@ describe("upload row ownership", () => {
   it("a finished row can be dismissed, and another part uploaded", async () => {
     const file = mp4();
     mockApi(file.size);
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
@@ -828,7 +831,7 @@ describe("upload row ownership", () => {
     mockApi(file.size);
     const api = global.fetch;
     const opened = deferred<void>();
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (url.endsWith("/uploads")) await opened.promise;
       if (init.method === "DELETE") {
         sent.push({ method: "DELETE", url, body: null });
@@ -836,7 +839,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
@@ -858,7 +861,7 @@ describe("upload row ownership", () => {
     const api = global.fetch;
     const deleted = deferred<void>();
     let firstPut = true;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       if (method === "DELETE") {
         sent.push({ method, url, body: null });
@@ -891,7 +894,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
@@ -914,14 +917,14 @@ describe("upload row ownership", () => {
     const file = mp4();
     mockApi(file.size);
     const api = global.fetch;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (url.endsWith("/parts")) {
         sent.push({ method: "POST", url, body: null });
         return json({ code: "INVALID_INPUT" }, 400);
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     const remove = await screen.findByRole("button", {
       name: /remove talk\.mp4/i,
@@ -935,11 +938,11 @@ describe("upload row ownership", () => {
     const file = mp4();
     mockApi(file.size);
     const api = global.fetch;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       if (init.method === "PUT") return json(null, 400);
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await screen.findByRole("button", { name: /remove talk\.mp4/i });
     expect(
@@ -952,7 +955,7 @@ describe("upload row ownership", () => {
     const fingerprint = await fingerprintOf(file);
     let deletes = 0;
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/uploads")) {
@@ -970,7 +973,7 @@ describe("upload row ownership", () => {
         sizeBytes: file.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     const remove = await screen.findByRole("button", {
       name: /remove talk\.mp4/i,
@@ -984,7 +987,7 @@ describe("upload row ownership", () => {
   it("a session read that fails after a reload offers Retry, which restores the row", async () => {
     let reads = 0;
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       reads += 1;
@@ -1010,7 +1013,7 @@ describe("upload row ownership", () => {
       release = resolve;
     });
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       sent.push({ method: init.method ?? "GET", url, body: null });
       reads += 1;
       if (reads === 1) return json({ code: "SERVER_ERROR" }, 503);
@@ -1039,7 +1042,7 @@ describe("upload row ownership", () => {
       release = resolve;
     });
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/verify")) {
@@ -1078,7 +1081,7 @@ describe("upload row ownership", () => {
   it("sends no further verify once the control unmounts during a retry wait", async () => {
     let verifies = 0;
     sent.length = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       sent.push({ method, url, body: null });
       if (url.endsWith("/verify")) {
@@ -1100,7 +1103,7 @@ describe("upload row ownership", () => {
     const api = global.fetch;
     let verifies = 0;
     let done = false;
-    global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
       if (url.endsWith("/uploads")) {
         const body = JSON.parse(String(init.body));
@@ -1131,7 +1134,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     const retry = await screen.findByRole(
       "button",

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,16 +7,23 @@
  * actor and the reason, in the door's own transaction; no reason, no door.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "staff_1", role: "STAFF" } },
-  })),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "staff_1", role: "STAFF" } },
+    };
+  }),
 }));
 
-const create = jest.fn(async (_args: unknown) => ({ id: "row" }));
-const tx = { opsActionLog: { create } };
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return { id: "row" };
+  }),
+);
+const tx = vi.hoisted(() => ({ opsActionLog: { create } }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
@@ -24,17 +31,15 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const scheduled = jest.fn();
-jest.mock("../../lib/api/after-safe", () => ({
+const scheduled = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (task: () => unknown) => scheduled(task),
 }));
 
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import {
-  NO_REASON_GIVEN,
-  withOpsAction,
-} from "../../lib/backoffice/ops-action-log";
+import { withOpsAction } from "../../lib/backoffice/ops-action-log";
+import { NO_REASON_GIVEN } from "../../lib/backoffice/ops-reason";
 
 const door = withOpsAction(
   "appointments.manage",
@@ -97,8 +102,8 @@ it("refuses a body with no reason at all, with the reason's own message, before 
 });
 
 describe("reasonRequired", () => {
-  const ran = jest.fn();
-  const asked = jest.fn();
+  const ran = vi.fn();
+  const asked = vi.fn();
   const optional = withOpsAction(
     "appointments.manage",
     "class.note",
@@ -236,7 +241,7 @@ describe("reasonRequired", () => {
 });
 
 describe("afterCommit", () => {
-  const sideEffect = jest.fn();
+  const sideEffect = vi.fn();
   const doorWithEffect = withOpsAction(
     "appointments.manage",
     "class.note",
@@ -274,4 +279,33 @@ describe("afterCommit", () => {
     expect((await postWithEffect()).status).toBe(500);
     expect(scheduled).not.toHaveBeenCalled();
   });
+});
+
+it("a tx door's rollback cleanup runs when its audit row cannot be written, and never after a commit", async () => {
+  const cleanup = vi.fn(async () => undefined);
+  const holding = withOpsAction(
+    "appointments.manage",
+    "class.note",
+    {},
+    {
+      mode: "tx",
+      run: async (_tx, _ctx, onRollback) => {
+        onRollback(cleanup);
+        return { target: { kind: "Class", id: "cls_1" }, response: {} };
+      },
+    },
+  );
+  const send = () =>
+    holding(
+      new NextRequest("https://x.test/api", {
+        method: "POST",
+        body: JSON.stringify({ reason: "learner asked twice" }),
+      }),
+      { params: Promise.resolve({} as never) },
+    );
+  expect((await send()).status).toBe(200);
+  expect(cleanup).not.toHaveBeenCalled();
+  create.mockRejectedValueOnce(new Error("audit insert failed"));
+  expect((await send()).status).toBe(500);
+  expect(cleanup).toHaveBeenCalledTimes(1);
 });

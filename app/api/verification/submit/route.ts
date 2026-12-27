@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
     });
     if (!expertProfile) {
       return NextResponse.json(
-        { success: false, error: "Consultant profile not found" },
+        { success: false, error: "Expert profile not found" },
         { status: 404 },
       );
     }

@@ -1,11 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #997 Phases 2-3 — server-computed calendar status grid.
  *
- * Covers the PURE aggregation helpers extracted for the consultant
+ * Covers the PURE aggregation helpers extracted for the expert
  * Allocate-Slots calendar's server-side move:
  *
  *  - buildOverlapMetaIndex / overlapMetaCandidatesFor / extractOverlapTitleAndParticipant
@@ -18,13 +18,14 @@
  * doesn't require a live DB/session (mirrors authorization.test.ts).
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(),
 }));
 
 import {
@@ -50,7 +51,7 @@ describe("extractOverlapTitleAndParticipant", () => {
     expect(result).toEqual({ title: "Career Coaching", with: "Jane Doe" });
   });
 
-  it("extracts subscription title + requester name", () => {
+  it("extracts mentorship title + requester name", () => {
     const result = extractOverlapTitleAndParticipant({
       id: "a2",
       appointmentType: "MENTORSHIP",

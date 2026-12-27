@@ -38,7 +38,7 @@ export const REPORTED_PRODUCT_WHERE: Prisma.DigitalProductWhereInput = {
 
 // ── Verification ────────────────────────────────────────────────────────
 
-export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
+export const PENDING_EXPERT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
   { status: "PENDING" };
 
 /** Waiting on us: submitted, not verified, and not bounced back to the owner. */

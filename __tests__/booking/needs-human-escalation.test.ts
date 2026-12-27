@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,20 +7,23 @@
  * day, naming how many hold an ended plan's settlement. No money moves.
  */
 
-const mockStanding = jest.fn(
-  async (_args: unknown, report?: () => void): Promise<boolean> => {
+import { beforeEach, expect, it, vi } from "vitest";
+const mockStanding = vi.hoisted(() =>
+  vi.fn(async (_args: unknown, report?: () => void): Promise<boolean> => {
     report?.();
     return true;
-  },
+  }),
 );
-const mockSentry = jest.fn();
+const mockSentry = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (args: unknown, report?: () => void) =>
     mockStanding(args, report),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
   reportSentryMessage: (...a: unknown[]) => mockSentry(...a),
 }));
 
@@ -38,7 +41,7 @@ import {
 const NOW = new Date("2026-11-09T12:00:00Z");
 const CUTOFF = new Date(NOW.getTime() - 7 * 24 * 3_600_000);
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("ages from the verdict, or from the call's end when none was written", () => {
   expect(NEEDS_HUMAN_ESCALATE_DAYS).toBe(7);
@@ -60,14 +63,14 @@ it("ages from the verdict, or from the call's end when none was written", () => 
 });
 
 it("escalates aged sessions as a standing finding with one Sentry warning", async () => {
-  const count = jest
+  const count = vi
     .fn()
     .mockResolvedValueOnce(3) // aged
     .mockResolvedValueOnce(2); // on an ended plan
   const db = {
     appointmentOccurrence: {
       count,
-      findMany: jest.fn(async () => [{ id: "o1" }, { id: "o2" }, { id: "o3" }]),
+      findMany: vi.fn(async () => [{ id: "o1" }, { id: "o2" }, { id: "o3" }]),
     },
   };
 
@@ -95,8 +98,8 @@ it("escalates aged sessions as a standing finding with one Sentry warning", asyn
 it("reports nothing when no session has waited 7 days", async () => {
   const db = {
     appointmentOccurrence: {
-      count: jest.fn(async () => 0),
-      findMany: jest.fn(),
+      count: vi.fn(async () => 0),
+      findMany: vi.fn(),
     },
   };
   expect(await escalateAgedNeedsHuman(db as never, NOW)).toBe(0);
@@ -106,7 +109,7 @@ it("reports nothing when no session has waited 7 days", async () => {
 it("reports the queue's age: the oldest undecided session, and how many wait for a person and for how long", async () => {
   const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000);
   const undecided = { completionStatus: "SCHEDULED" as const };
-  const findFirst = jest.fn(
+  const findFirst = vi.fn(
     async ({
       where,
     }: {

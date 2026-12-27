@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,42 +8,51 @@
  * After the primary expert's OrganizationEarnings row is created,
  * `createEarningsFromPayment` loops every ACCEPTED collaborator and
  * creates a SEPARATE OrganizationEarnings row for each one whose
- * consultant profile has an active EXPERT membership at a HOST org.
+ * expert profile has an active EXPERT membership at a HOST org.
  *
  * Independent collaborators (no HOST membership) get NO row — their
- * share is only on `ConsultantEarnings`.
+ * share is only on `ExpertEarnings`.
  *
  * Same-org collisions (collab at the SAME org as the primary expert,
  * or two collabs at the same org) hit the
  * @@unique([paymentId, organizationId]) DB constraint. v1 strategy:
  * skip the duplicate insert, log a warning, leave the collaborator's
- * personal share intact via ConsultantEarnings.
+ * personal share intact via ExpertEarnings.
  *
  * Pure-mock unit test — we mock the Prisma client and the
  * `calculateRevenueSplit` helper, then assert the captured
  * `tx.organizationEarnings.create` payloads.
  */
 
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockedFunction,
+} from "vitest";
 const ORG_LEARNPRO = "org-learnpro";
 const ORG_ANOTHER = "org-another-agency";
-const PRIMARY_PROFILE = "consultant-primary";
-const COLLAB_HOST_PROFILE = "consultant-collab-hosted";
-const COLLAB_INDEP_PROFILE = "consultant-collab-independent";
-const COLLAB_SAME_ORG_PROFILE = "consultant-collab-same-org";
+const PRIMARY_PROFILE = "expert-primary";
+const COLLAB_HOST_PROFILE = "expert-collab-hosted";
+const COLLAB_INDEP_PROFILE = "expert-collab-independent";
+const COLLAB_SAME_ORG_PROFILE = "expert-collab-same-org";
 const PLAN_ID = "plan-webinar-1";
 const PAYMENT_ID = "payment-1";
 
 // We must mock these BEFORE importing earnings-service (which imports them).
-jest.mock("../../lib/feature-flags", () => ({
+vi.mock("../../lib/feature-flags", () => ({
   ENABLE_HOST_ORGS: true,
 }));
 
-jest.mock("../../lib/collaborators/revenue-split", () => ({
-  calculateRevenueSplit: jest.fn(),
+vi.mock("../../lib/collaborators/revenue-split", () => ({
+  calculateRevenueSplit: vi.fn(),
 }));
 
-jest.mock("../../lib/api/organizations/rate-card", () => ({
-  resolveEffectiveRateCard: jest.fn(),
+vi.mock("../../lib/api/organizations/rate-card", () => ({
+  resolveEffectiveRateCard: vi.fn(),
   // #1335 — settlement destructures this from the same module; a partial mock
   // leaves it undefined and every split throws before it resolves a card.
   isScopedRateCardResolutionEnabled: () => false,
@@ -54,14 +63,16 @@ jest.mock("../../lib/api/organizations/rate-card", () => ({
 // amounts aren't designed to balance, so stub postLedgerTxn (the real balance
 // invariant is covered by ledger-invariants.test.ts). Real exports (types,
 // LedgerImbalanceError) are preserved.
-jest.mock("../../lib/payments/ledger/post", () => ({
-  ...jest.requireActual("../../lib/payments/ledger/post"),
-  postLedgerTxn: jest
+vi.mock("../../lib/payments/ledger/post", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/ledger/post")>(
+    "../../lib/payments/ledger/post",
+  )),
+  postLedgerTxn: vi
     .fn()
     .mockResolvedValue({ transactionId: "ltxn-stub", created: true }),
 }));
 
-// Capture every organizationEarnings.create and consultantEarnings.create payload across the suite.
+// Capture every organizationEarnings.create and expertEarnings.create payload across the suite.
 type CapturedCreate = {
   organizationId: string;
   expertProfileId?: string | null;
@@ -77,7 +88,7 @@ type CapturedCreate = {
   expertBpsApplied: number | null;
 };
 
-type CapturedConsultantCreate = {
+type CapturedExpertCreate = {
   expertProfileId: string;
   role: string;
   grossAmountPaise: number;
@@ -85,39 +96,45 @@ type CapturedConsultantCreate = {
   expertSharePaise: number;
 };
 
-let capturedOrgEarnings: CapturedCreate[] = [];
-let capturedConsultantEarnings: CapturedConsultantCreate[] = [];
-let p2002Targets: Set<string> = new Set();
+let capturedOrgEarnings: CapturedCreate[] = vi.hoisted(() => []);
+let capturedExpertEarnings: CapturedExpertCreate[] = vi.hoisted(() => []);
+let p2002Targets: Set<string> = vi.hoisted(() => new Set());
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
 // Mock prisma — must respond to $transaction with a tx object whose
 // methods proxy to the mock store.
-jest.mock("../../lib/prisma", () => {
-  const { earningsTxBase } = jest.requireActual("../fixtures/earnings-tx-base");
+vi.mock("../../lib/prisma", async () => {
+  const { earningsTxBase } = await vi.importActual<
+    typeof import("../fixtures/earnings-tx-base")
+  >("../fixtures/earnings-tx-base");
   const mockTx = {
     ...earningsTxBase(),
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: "ltxn-1" }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: "ltxn-1" }),
     },
     expertEarnings: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi
         .fn()
         .mockImplementation(
-          async ({ data }: { data: CapturedConsultantCreate }) => {
-            capturedConsultantEarnings.push(data);
+          async ({ data }: { data: CapturedExpertCreate }) => {
+            capturedExpertEarnings.push(data);
             return {
-              id: "earnings-" + capturedConsultantEarnings.length,
+              id: "earnings-" + capturedExpertEarnings.length,
               ...data,
             };
           },
         ),
     },
     expertProfile: {
-      update: jest.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
     },
     organizationEarnings: {
-      create: jest
+      create: vi
         .fn()
         .mockImplementation(async ({ data }: { data: CapturedCreate }) => {
           const key = `${data.paymentId}::${data.organizationId}`;
@@ -130,7 +147,10 @@ jest.mock("../../lib/prisma", () => {
             err.code = "P2002";
             err.clientVersion = "test";
             err.meta = { target: ["paymentId", "organizationId"] };
-            const { Prisma } = jest.requireActual("@prisma/client");
+            const { Prisma } =
+              await vi.importActual<typeof import("@prisma/client")>(
+                "@prisma/client",
+              );
             Object.setPrototypeOf(
               err,
               Prisma.PrismaClientKnownRequestError.prototype,
@@ -142,9 +162,11 @@ jest.mock("../../lib/prisma", () => {
         }),
     },
   };
-  return jest
-    .requireActual("../fixtures/earnings-tx-base")
-    .prismaOnEarningsTx(mockTx);
+  return (
+    await vi.importActual<typeof import("../fixtures/earnings-tx-base")>(
+      "../fixtures/earnings-tx-base",
+    )
+  ).prismaOnEarningsTx(mockTx);
 });
 
 import prisma from "@/lib/prisma";
@@ -155,18 +177,18 @@ import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-servi
 const mockedTx = (
   prisma as unknown as {
     __mockTx: {
-      orgMembership: { findFirst: jest.Mock };
-      expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
-      organization: { findUnique: jest.Mock };
-      organizationEarnings: { create: jest.Mock };
+      orgMembership: { findFirst: Mock };
+      expertEarnings: { findFirst: Mock; create: Mock };
+      organization: { findUnique: Mock };
+      organizationEarnings: { create: Mock };
     };
   }
 ).__mockTx;
 
-const mockedCalculateSplit = calculateRevenueSplit as jest.MockedFunction<
+const mockedCalculateSplit = calculateRevenueSplit as MockedFunction<
   typeof calculateRevenueSplit
 >;
-const mockedResolveRateCard = resolveEffectiveRateCard as jest.MockedFunction<
+const mockedResolveRateCard = resolveEffectiveRateCard as MockedFunction<
   typeof resolveEffectiveRateCard
 >;
 
@@ -204,7 +226,7 @@ function setMembershipMap(
   );
 }
 
-/** Standard rate card: 10% platform / 5% org / 85% consultant. */
+/** Standard rate card: 10% platform / 5% org / 85% expert. */
 function setStandardRateCard() {
   mockedResolveRateCard.mockImplementation((async (
     _tx: unknown,
@@ -220,9 +242,9 @@ function setStandardRateCard() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   capturedOrgEarnings = [];
-  capturedConsultantEarnings = [];
+  capturedExpertEarnings = [];
   p2002Targets = new Set();
   mockedTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockedTx.organization.findUnique.mockResolvedValue({ status: "ACTIVE" });
@@ -230,7 +252,10 @@ beforeEach(() => {
     async ({ data }: { data: CapturedCreate }) => {
       const key = `${data.paymentId}::${data.organizationId}`;
       if (p2002Targets.has(key)) {
-        const { Prisma } = jest.requireActual("@prisma/client");
+        const { Prisma } =
+          await vi.importActual<typeof import("@prisma/client")>(
+            "@prisma/client",
+          );
         const err = new Error("Unique constraint failed") as Error & {
           code: string;
           clientVersion: string;
@@ -313,8 +338,8 @@ describe("per-collaborator HOST-org earnings", () => {
       rateCardIdApplied: `rc-${ORG_ANOTHER}`,
     });
 
-    // Verify ConsultantEarnings rows also carry single-fee slice settlements:
-    expect(capturedConsultantEarnings).toEqual([
+    // Verify ExpertEarnings rows also carry single-fee slice settlements:
+    expect(capturedExpertEarnings).toEqual([
       expect.objectContaining({
         expertProfileId: PRIMARY_PROFILE,
         role: "OWNER",
@@ -344,7 +369,7 @@ describe("per-collaborator HOST-org earnings", () => {
     expect(independentRows).toHaveLength(0);
   });
 
-  it("creates separate OrganizationEarnings rows when collaborator shares the primary expert's org (keyed by consultantProfileId + role)", async () => {
+  it("creates separate OrganizationEarnings rows when collaborator shares the primary expert's org (keyed by expertProfileId + role)", async () => {
     setMembershipMap({
       [PRIMARY_PROFILE]: { orgId: ORG_LEARNPRO },
       [COLLAB_SAME_ORG_PROFILE]: { orgId: ORG_LEARNPRO }, // same org as primary
@@ -366,7 +391,7 @@ describe("per-collaborator HOST-org earnings", () => {
     });
 
     // Both the primary expert and the same-org collaborator receive distinct
-    // OrganizationEarnings rows keyed by (paymentId, organizationId, consultantProfileId, role),
+    // OrganizationEarnings rows keyed by (paymentId, organizationId, expertProfileId, role),
     // each settling its own pre-fee gross slice once.
     expect(capturedOrgEarnings).toHaveLength(2);
     expect(capturedOrgEarnings[0]).toMatchObject({

@@ -14,26 +14,22 @@ import {
   buildRoomCallPlan,
   readSlotForCaller,
   resolveAppointmentOrgId,
+  roomGrantOf,
   slotIdSchema,
-  STREAM_SERVER_TRUSTED,
 } from "@/lib/meetings/call-provisioning";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { getMaintenanceState } from "@/lib/maintenance";
 import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
 import { Meeting, MeetingEndReason } from "@prisma/client";
-import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
+import { isStreamConfigured } from "@/lib/stream-client";
+import { canonicalCallId } from "@/lib/stream/call-cid";
+import { getOrCreateSystemCall } from "@/lib/stream/system-video-user";
 import {
-  getStreamVideoClient,
-  isStreamConfigured,
-  withStreamCircuitBreaker,
-} from "@/lib/stream-client";
-import { canonicalCallId, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
-import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
-import {
-  fenceSeatGrants,
+  fenceRoomGrant,
   releaseUnsavedRoom,
   removeNewRoomMembers,
+  type RoomGrant,
 } from "@/lib/stream/access-revocation";
 
 interface MeetingSlot {
@@ -328,19 +324,18 @@ export type ProvisionedMeeting =
 export async function provisionAppointmentMeeting(
   slot: MeetingSlot,
 ): Promise<ProvisionedMeeting> {
-  const granted: RoomGrant = { appointmentId: null, userIds: [] };
-  const result = await provisionRoom(slot, granted);
-  // The room is created with its seat holders as members; a cancel that committed meanwhile found no room to clear.
-  if (result.ok && granted.appointmentId) {
-    await fenceSeatGrants(granted.appointmentId, granted.userIds);
+  const created: CreatedRoom = { grant: null };
+  try {
+    return await provisionRoom(slot, created);
+  } finally {
+    // A cancel, removal or suspension that committed before the room was saved found no room to clear.
+    if (created.grant) await fenceRoomGrant(created.grant);
   }
-  return result;
 }
 
-/** Who the room's create payload made a member, under the booking whose seats admit to the room. */
-interface RoomGrant {
-  appointmentId: string | null;
-  userIds: string[];
+/** Whom the create named, set before it is sent, so a failure after it is re-checked too. */
+interface CreatedRoom {
+  grant: RoomGrant | null;
 }
 
 /** A reused row keeps its call id; an early-ended row is rebuilt under a fresh one. */
@@ -357,7 +352,7 @@ function resolveStreamCallId(
 
 async function provisionRoom(
   slot: MeetingSlot,
-  granted: RoomGrant,
+  created: CreatedRoom,
 ): Promise<ProvisionedMeeting> {
   const anchorSlot: MeetingSlot = slot;
 
@@ -400,26 +395,22 @@ async function provisionRoom(
     existingMeeting,
     rebuildEndedEarly,
   );
-  const { authorUserId, payload } = await buildRoomCallPlan(authorized, {
+  const payload = await buildRoomCallPlan(authorized, {
     extendedSeconds: existingMeeting?.extendedSeconds ?? 0,
     extensionsUsed: existingMeeting?.extensionsUsed ?? 0,
   });
   const resolvedAppointmentId = authorized.slot.appointmentId;
-  // The seats that admit to an extra session are its class's or mentorship's.
-  granted.appointmentId =
-    authorized.appointment.extraOf?.id ?? resolvedAppointmentId ?? null;
-  granted.userIds = payload.data.members?.map((m) => m.user_id) ?? [];
+  const named = payload.data.members ?? [];
+  let granted = roomGrantOf(authorized, named);
+  created.grant = granted;
 
   try {
-    await upsertUsersToStream([authorUserId], {
-      serverTrusted: STREAM_SERVER_TRUSTED,
-    });
-    assertValidGetOrCreateCall(payload);
-    await withStreamCircuitBreaker(() =>
-      getStreamVideoClient()
-        .video.call(STREAM_CALL_TYPE, streamCallId)
-        .getOrCreate(payload),
-    );
+    const { members } = await getOrCreateSystemCall(streamCallId, payload);
+    // A room no Meeting names yet may hold members an earlier, unsaved create wrote.
+    if (!reuseExisting) {
+      granted = roomGrantOf(authorized, [...named, ...members]);
+      created.grant = granted;
+    }
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

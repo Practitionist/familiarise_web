@@ -178,8 +178,8 @@ async function stageLearnerNotice(
     const staged = await notifyTrialCancelled(
       [sale.learnerUserId],
       {
-        consultantName: sale.expertName,
-        consulteeName: sale.learnerName,
+        expertName: sale.expertName,
+        learnerName: sale.learnerName,
         planTitle: sale.planTitle,
         status: "CANCELLED",
         dateTime: sale.startsAt?.toISOString(),
@@ -195,8 +195,8 @@ async function stageLearnerNotice(
       attendeeUserIds: [sale.learnerUserId],
       kind: "TRIAL_CANCELLED",
       planTitle: sale.planTitle,
-      consultantName: sale.expertName,
-      consulteeName: sale.learnerName,
+      expertName: sale.expertName,
+      learnerName: sale.learnerName,
       startsAt: sale.startsAt ?? undefined,
       dashboardUrl,
     });
@@ -208,8 +208,8 @@ async function stageLearnerNotice(
     {
       ...endedBookingOf(sale),
       organizationId: sale.organizationId,
-      consultantName: sale.expertName,
-      consulteeName: sale.learnerName,
+      expertName: sale.expertName,
+      learnerName: sale.learnerName,
       planTitle: sale.planTitle,
       appointmentType: sale.appointmentType,
       startsAt: sale.startsAt,
@@ -311,7 +311,7 @@ export async function endUnverifiedExpertSales(args: {
         subsystem: "moderation",
         level: "warning",
         extra: {
-          consultantProfileId: args.expertProfileId,
+          expertProfileId: args.expertProfileId,
           uncheckedOrderIds: answers.unchecked,
           unreadOrderIds: unread,
           liveOrderIds: live,

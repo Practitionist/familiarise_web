@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Reads `slot-palette.ts` for both themes: WCAG contrast against each theme's
  * surfaces, and that Tailwind emits the variables and utilities from it.
  */
+import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

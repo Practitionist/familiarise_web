@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,33 +13,34 @@
  * otherwise run, and neither the body read nor the verifier is reached.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  setTag: jest.fn(),
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  setTag: vi.fn(),
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("../../app/api/webhooks/utils", () => ({
-  logWebhookEvent: jest.fn(),
-  isDbHealthy: jest.fn(),
+vi.mock("../../app/api/webhooks/utils", () => ({
+  logWebhookEvent: vi.fn(),
+  isDbHealthy: vi.fn(),
 }));
 
 // The route verifies through its own module, not the shared webhook util, so
 // this is the mock that proves the HMAC path was skipped.
-jest.mock("../../app/api/webhooks/razorpay/signature", () => ({
-  isPayoutEventName: jest.fn().mockReturnValue(false),
-  matchRazorpayWebhookSecret: jest.fn().mockReturnValue("current"),
-  resolveRazorpayPaymentSecrets: jest.fn().mockReturnValue(["secret"]),
-  resolveRazorpayXSecrets: jest.fn().mockReturnValue([]),
-  verifyRazorpaySignature: jest.fn().mockReturnValue(true),
+vi.mock("../../app/api/webhooks/razorpay/signature", () => ({
+  isPayoutEventName: vi.fn().mockReturnValue(false),
+  matchRazorpayWebhookSecret: vi.fn().mockReturnValue("current"),
+  resolveRazorpayPaymentSecrets: vi.fn().mockReturnValue(["secret"]),
+  resolveRazorpayXSecrets: vi.fn().mockReturnValue([]),
+  verifyRazorpaySignature: vi.fn().mockReturnValue(true),
 }));
 
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
-  processRazorpayWebhookEvent: jest.fn(),
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+  processRazorpayWebhookEvent: vi.fn(),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemEvent = jest.fn();
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemEvent = vi.fn();
   return {
     recordSystemEvent,
     recordSystemEventSafe: recordSystemEvent,
@@ -60,7 +61,7 @@ function oversizedRequest(bytes: number) {
     "content-length": String(bytes),
     "x-razorpay-signature": "deadbeef",
   });
-  const text = jest.fn().mockResolvedValue("{}");
+  const text = vi.fn().mockResolvedValue("{}");
   return { req: { headers, text } as unknown as NextRequest, text };
 }
 

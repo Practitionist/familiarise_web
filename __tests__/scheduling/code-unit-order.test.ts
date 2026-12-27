@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 
 describe("byCodeUnit", () => {

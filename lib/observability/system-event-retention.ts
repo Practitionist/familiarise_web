@@ -11,6 +11,7 @@ import {
 import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/late-outage";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
@@ -55,9 +56,11 @@ function likePattern(prefix: string): string {
 function openUnrecordedShare(): Prisma.Sql {
   const seatShare = SEAT_SHARE_UNRECORDED_PREFIX.length + 1;
   const classEnd = CLASS_END_UNRECORDED_PREFIX.length + 1;
+  const missed = MISSED_SESSION_UNDECIDED_PREFIX.length + 1;
   return Prisma.sql`(
     (e."correlationId" LIKE ${likePattern(SEAT_SHARE_UNRECORDED_PREFIX)}
-      OR e."correlationId" LIKE ${likePattern(CLASS_END_UNRECORDED_PREFIX)})
+      OR e."correlationId" LIKE ${likePattern(CLASS_END_UNRECORDED_PREFIX)}
+      OR e."correlationId" LIKE ${likePattern(MISSED_SESSION_UNDECIDED_PREFIX)})
     AND NOT EXISTS (
       SELECT 1 FROM "SystemEvent" c
       WHERE c."correlationId" = ${UNRECORDED_SHARE_CLOSED_PREFIX} || e."id"::text)
@@ -68,6 +71,8 @@ function openUnrecordedShare(): Prisma.Sql {
           WHEN e."correlationId" LIKE ${likePattern(SEAT_SHARE_UNRECORDED_PREFIX)}
             THEN ${SEAT_SHARE_REFUND_KEY_PREFIX} || e."id"::text || ':pay:'
               || substr(e."correlationId", ${seatShare}::int)
+          WHEN e."correlationId" LIKE ${likePattern(MISSED_SESSION_UNDECIDED_PREFIX)}
+            THEN 'expert-absent:' || substr(e."correlationId", ${missed}::int)
           ELSE ${CLASS_END_REFUND_KEY_PREFIX}
             || replace(substr(e."correlationId", ${classEnd}::int), ':pay:', ':hand:pay:')
         END))`;

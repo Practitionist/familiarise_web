@@ -1,4 +1,5 @@
 /** A conduct removal on real Postgres: one commit, no refund at removal, refund-first overturns, the 72-hour lapse, and refunds bound to the order a removal ended. */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { rowId, seedUser } from "../seed";
@@ -10,40 +11,58 @@ import {
 } from "./harness-seats";
 import { refundOnRows, refundedPaise } from "./harness-refunds";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 /** The maintenance flag lives in Redis, which the database tier does not run. */
-jest.mock("../../../lib/backoffice/maintenance-gate", () => ({
-  ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
+vi.mock("../../../lib/backoffice/maintenance-gate", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/backoffice/maintenance-gate")
+  >("../../../lib/backoffice/maintenance-gate")),
   assertMoneyDoorsOpen: async () => undefined,
 }));
-jest.mock("../../../lib/maintenance-money-gate", () => ({
+vi.mock("../../../lib/maintenance-money-gate", () => ({
   moneyEffectRefusal: async () => null,
 }));
-jest.mock("../../../lib/data/public-cache", () => ({
-  ...jest.requireActual("../../../lib/data/public-cache"),
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../../lib/data/public-cache", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/data/public-cache")>(
+    "../../../lib/data/public-cache",
+  )),
+  purgeReviewSurfaces: vi.fn(),
 }));
-const mockFailHold = { next: false };
-const mockDuringRemoval = { run: null as null | (() => void) };
-const mockDieAfterCommit = { next: false };
-jest.mock("../../../lib/stream/access-revocation", () => {
-  const actual = jest.requireActual("../../../lib/stream/access-revocation");
+const mockFailHold = vi.hoisted(() => ({ next: false }));
+const mockDuringRemoval = vi.hoisted(() => ({
+  run: null as null | (() => void),
+}));
+const mockDieAfterCommit = vi.hoisted(() => ({ next: false }));
+vi.mock("../../../lib/stream/access-revocation", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/stream/access-revocation")
+  >("../../../lib/stream/access-revocation");
   return {
     ...actual,
     // Inside the removal's transaction, for every seat: a free seat holds no earnings.
-    persistConductBlockInTx: async (...args: unknown[]) => {
+    persistConductBlockInTx: async (
+      ...args: Parameters<typeof actual.persistConductBlockInTx>
+    ) => {
       const during = mockDuringRemoval.run;
       mockDuringRemoval.run = null;
       during?.();
       return actual.persistConductBlockInTx(...args);
     },
-    syncConductCallBlock: async (...args: unknown[]) => {
+    syncConductCallBlock: async (
+      ...args: Parameters<typeof actual.syncConductCallBlock>
+    ) => {
       if (mockDieAfterCommit.next) {
         mockDieAfterCommit.next = false;
         throw new Error("instance died after the removal commit");
@@ -52,11 +71,15 @@ jest.mock("../../../lib/stream/access-revocation", () => {
     },
   };
 });
-jest.mock("../../../lib/support/case-holds", () => {
-  const actual = jest.requireActual("../../../lib/support/case-holds");
+vi.mock("../../../lib/support/case-holds", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/support/case-holds")
+  >("../../../lib/support/case-holds");
   return {
     ...actual,
-    holdPaymentForCase: async (...args: unknown[]) => {
+    holdPaymentForCase: async (
+      ...args: Parameters<typeof actual.holdPaymentForCase>
+    ) => {
       if (mockFailHold.next) {
         mockFailHold.next = false;
         throw new Error("database went away mid-transaction");
@@ -66,40 +89,62 @@ jest.mock("../../../lib/support/case-holds", () => {
   };
 });
 
-const mockCall = {
-  kickUser: jest.fn(async () => ({})),
-  blockUser: jest.fn(async () => ({})),
-  unblockUser: jest.fn(async () => ({})),
-  updateCallMembers: jest.fn(async () => ({})),
-  get: jest.fn(async () => ({ call: { ended_at: null } })),
-};
-const stream = { configured: false };
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
+const mockCall = vi.hoisted(() => ({
+  kickUser: vi.fn(async function () {
+    return {};
+  }),
+  blockUser: vi.fn(async function () {
+    return {};
+  }),
+  unblockUser: vi.fn(async function () {
+    return {};
+  }),
+  updateCallMembers: vi.fn(async function () {
+    return {};
+  }),
+  get: vi.fn(async function () {
+    return { call: { ended_at: null } };
+  }),
+}));
+const stream = vi.hoisted(() => ({ configured: false }));
+vi.mock("../../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+    "../../../lib/stream-client",
+  )),
   isStreamConfigured: () => stream.configured,
   getStreamVideoClient: () => ({ video: { call: () => mockCall } }),
 }));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+vi.mock("../../../lib/stream/event-channel-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/stream/event-channel-service")
+  >("../../../lib/stream/event-channel-service")),
+  removeUsersFromEventChannel: vi.fn(async function () {
+    return { failedUserIds: [] };
+  }),
 }));
 
 // A rejoin goes through the real checkout; its edges are not under test here.
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/payments/checkout/booked-notice", () => ({
-  ...jest.requireActual("../../../lib/payments/checkout/booked-notice"),
-  stageSeatNoticeTx: jest.fn(async () => ({})),
+vi.mock("../../../lib/payments/checkout/booked-notice", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/checkout/booked-notice")
+  >("../../../lib/payments/checkout/booked-notice")),
+  stageSeatNoticeTx: vi.fn(async function () {
+    return {};
+  }),
 }));
 
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
@@ -120,7 +165,7 @@ import { refundBookingPayment } from "../../../lib/payments/operations/booking-r
 import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 
-const refundDoor = refundBookingPayment as jest.Mock;
+const refundDoor = refundBookingPayment as Mock;
 const HOUR_MS = 3_600_000;
 const SEAT = 100_000;
 
@@ -286,7 +331,7 @@ const intents = (appointmentId: string, userId: string) =>
 
 beforeEach(() => {
   stream.configured = false;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   refundDoor.mockReset();
   refundDoor.mockImplementation(refundOnRows);
 });
@@ -1107,12 +1152,14 @@ describe("the 72-hour deadline", () => {
       amount: 0,
       intent: `free_${randomUUID()}`,
     });
-    refundDoor.mockImplementation(async () => ({
-      refundId: `rf_${randomUUID()}`,
-      amountRefundedPaise: 0,
-      rail: "CREDITS",
-      status: "SUCCEEDED",
-    }));
+    refundDoor.mockImplementation(async function () {
+      return {
+        refundId: `rf_${randomUUID()}`,
+        amountRefundedPaise: 0,
+        rail: "CREDITS",
+        status: "SUCCEEDED",
+      };
+    });
     const { caseId } = (await remove(webinar, credit.userId))!;
     await sweepConductRemovalDeadlines({
       limit: 50,

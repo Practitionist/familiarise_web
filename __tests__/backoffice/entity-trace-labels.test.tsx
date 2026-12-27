@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,45 +8,48 @@
  * being traced and the summary names the booking once.
  */
 
+import { expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
-const mockAt = new Date("2026-11-01T04:30:00Z");
-jest.mock("../../lib/prisma", () => ({
+const mockAt = vi.hoisted(() => new Date("2026-11-01T04:30:00Z"));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
-      findUnique: jest.fn(async () => ({
-        id: "0190a000-0000-7000-8000-000000000001",
-        amountPaise: 150_000,
-        currency: "INR",
-        paymentStatus: "SUCCEEDED",
-        paymentGateway: "STRIPE",
-        paymentIntent: "order_1",
-        gatewayPaymentId: null,
-        userId: "0190a000-0000-7000-8000-000000000002",
-        appointmentId: null,
-        organizationId: null,
-        hostOrganizationId: null,
-        billableToOrgInvoiceId: null,
-        parentPaymentId: null,
-        refundOwedPaise: null,
-        refundOwedReason: null,
-        refundOwedAt: null,
-        capturedAt: null,
-        lastReconciledAt: null,
-        deletedAt: null,
-        createdAt: mockAt,
-        updatedAt: mockAt,
-        user: {
-          id: "0190a000-0000-7000-8000-000000000002",
-          name: "Priya Anderson",
-          email: "priya@example.test",
-        },
-        childPayments: [],
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "0190a000-0000-7000-8000-000000000001",
+          amountPaise: 150_000,
+          currency: "INR",
+          paymentStatus: "SUCCEEDED",
+          paymentGateway: "STRIPE",
+          paymentIntent: "order_1",
+          gatewayPaymentId: null,
+          userId: "0190a000-0000-7000-8000-000000000002",
+          appointmentId: null,
+          organizationId: null,
+          hostOrganizationId: null,
+          billableToOrgInvoiceId: null,
+          parentPaymentId: null,
+          refundOwedPaise: null,
+          refundOwedReason: null,
+          refundOwedAt: null,
+          capturedAt: null,
+          lastReconciledAt: null,
+          deletedAt: null,
+          createdAt: mockAt,
+          updatedAt: mockAt,
+          user: {
+            id: "0190a000-0000-7000-8000-000000000002",
+            name: "Priya Anderson",
+            email: "priya@example.test",
+          },
+          childPayments: [],
+        };
+      }),
     },
     refund: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "r1",
           amountPaise: 50_000,
@@ -64,7 +67,7 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     expertEarnings: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "earn_1",
           role: "OWNER",
@@ -84,7 +87,7 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     systemEvent: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "ev_1",
           category: "PAYMENT",
@@ -96,7 +99,7 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     ledgerTransaction: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "txn_1",
           kind: "BOOKING",
@@ -125,12 +128,12 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockCapability = {
+const mockCapability = vi.hoisted(() => ({
   tree: "admin",
   basePath: "/dashboard/admin",
   role: "ADMIN",
-};
-jest.mock(
+}));
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({ useBackofficeCapability: () => mockCapability }),
 );
@@ -148,7 +151,7 @@ import {
 import type { EntityTrace } from "../../lib/backoffice/entity-trace-types";
 
 it("labels the gateway, the ledger accounts and the reasons", async () => {
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const trace = await readEntityTrace({
     kind: "payment",
     id: "0190a000-0000-7000-8000-000000000001",
@@ -173,7 +176,7 @@ it("labels the gateway, the ledger accounts and the reasons", async () => {
 });
 
 it("words the earnings role and the system event", async () => {
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const trace = await readEntityTrace({
     kind: "payment",
     id: "0190a000-0000-7000-8000-000000000001",

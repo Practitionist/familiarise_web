@@ -41,7 +41,7 @@ export function buildSeedPaymentLegs(
   return [{ source: PaymentLegSource.CARD, amountPaise, sourceRef }];
 }
 
-/** A plan is paid at purchase by its requester, so an approved subscription's row is their SUCCEEDED payment. */
+/** A plan is paid at purchase by its requester, so an approved mentorship's row is their SUCCEEDED payment. */
 export function seedPaymentOutcome(
   appointment: { mentorship: { requestedBy: { userId: string } } | null },
   drawnUserId: string,
@@ -120,7 +120,7 @@ export async function createPayments(users: UserWithProfiles[]) {
         description = `Payment for Consultation: ${appointment.consultation.consultationPlan.title}`;
       } else if (appointment.mentorship?.mentorshipPlan) {
         amount = appointment.mentorship.mentorshipPlan.pricePaise;
-        description = `Payment for Subscription: ${appointment.mentorship.mentorshipPlan.title}`;
+        description = `Payment for Mentorship: ${appointment.mentorship.mentorshipPlan.title}`;
       } else if (appointment.webinar?.webinarPlan) {
         amount = appointment.webinar.webinarPlan.pricePaise;
         description = `Payment for Webinar: ${appointment.webinar.webinarPlan.title}`;

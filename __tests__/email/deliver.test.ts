@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,29 +9,34 @@
  * Resend error must classify as such, and an expired link must not replay.
  */
 
-const mockSend = jest.fn();
-const mockCreate = jest.fn();
-const mockUpdate = jest.fn();
-const mockUpdateMany = jest.fn();
-const mockFindSuppression = jest.fn();
-const mockPolicyUser = jest.fn();
-const mockCaptureException = jest.fn();
-const mockCaptureMessage = jest.fn();
-const mockQueryRaw = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockSend = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockUpdate = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockFindSuppression = vi.hoisted(() => vi.fn());
+const mockPolicyUser = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
+const mockCaptureMessage = vi.hoisted(() => vi.fn());
+const mockQueryRaw = vi.hoisted(() => vi.fn());
 
-jest.mock("resend", () => ({
-  Resend: jest.fn().mockImplementation(() => ({
-    emails: { send: (...args: unknown[]) => mockSend(...args) },
-  })),
+vi.mock("resend", () => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
+      emails: { send: (...args: unknown[]) => mockSend(...args) },
+    };
+  }),
 }));
 
-const mockTxUpdate = jest.fn();
-const mockStop: { store: ReturnType<typeof fakeStopStore> | null } = {
-  store: null,
-};
-const mockStopTable = () => mockStop.store?.emailSendingStop;
+const mockTxUpdate = vi.hoisted(() => vi.fn());
+const mockStop: { store: ReturnType<typeof fakeStopStore> | null } = vi.hoisted(
+  () => ({
+    store: null,
+  }),
+);
+const mockStopTable = vi.hoisted(() => () => mockStop.store?.emailSendingStop);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: (...args: unknown[]) => mockPolicyUser(...args) },
@@ -64,11 +69,13 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/email/render", () => ({
+vi.mock("../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p>set-password</p>", text: "" }),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  metrics: undefined,
+  startSpan: undefined,
   captureException: (...args: unknown[]) => mockCaptureException(...args),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
@@ -142,7 +149,7 @@ beforeEach(() => {
 afterEach(() => {
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
   else process.env.RESEND_API_KEY = OLD_KEY;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("deliver — missing key (#1298 Fix 3)", () => {
@@ -188,11 +195,11 @@ describe("stage + attempt (#1654)", () => {
   });
 
   it("stages inside the caller's transaction, then a successful attempt marks SENT with the Resend id", async () => {
-    const txCreate = jest.fn().mockResolvedValue({ id: "fe-tx" });
+    const txCreate = vi.fn().mockResolvedValue({ id: "fe-tx" });
     const tx = {
       emailOutbox: { create: txCreate },
       // #1647 — the suppression read goes through the same transaction.
-      emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
+      emailSuppression: { findUnique: vi.fn().mockResolvedValue(null) },
     } as never;
     mockSend.mockResolvedValue({
       data: { id: "re-123" },
@@ -875,16 +882,16 @@ describe("credential send retry", () => {
   ) => ({ data: null, error: { name, statusCode, message: name }, headers });
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockSend.mockReset();
     process.env.RESEND_API_KEY = "re_test";
     mockCreate.mockResolvedValue({ id: "fe-c" });
     mockUpdate.mockResolvedValue({});
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   async function settle<T>(pending: Promise<T>): Promise<T> {
-    await jest.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     return pending;
   }
 
@@ -953,7 +960,7 @@ describe("credential send retry", () => {
     const pending = attempt(staged, message, "EMAIL_VERIFICATION", {
       budgetMs: 8_000,
     });
-    await jest.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(999);
     expect(mockSend).toHaveBeenCalledTimes(1);
     const result = await settle(pending);
 
@@ -1351,7 +1358,7 @@ describe("the relay sends the request the inline attempt sent", () => {
       now: () => OUTBOX_T0,
     });
     expect(result.sent).toBe(1);
-    return sender.send.mock.calls[0];
+    return sender.send.mock.calls[0] as [Record<string, unknown>, unknown];
   }
 
   const lifecycleUrl = () => buildEmailUnsubscribeUrl("user-1", "APPOINTMENTS");

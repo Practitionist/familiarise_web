@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a paused expert (isAcceptingRequests false) takes no new direct 1:1
 // booking; webinar and class seats keep selling.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -71,7 +72,7 @@ beforeEach(() => {
   });
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it.each(oneToOne)(
   "%s checkout refuses with 409 NOT_ACCEPTING_BOOKINGS before any gateway call",

@@ -3,35 +3,40 @@
  * stages one bell and one email whatever the payment state, with a money line true for its
  * rail and no amount, and a free approval stages the booked notice.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import { sessionUser } from "./harness-edges";
 import { seedRequest } from "./harness-host";
 
-jest.mock("../../../lib/novu/client", () => ({
+vi.mock("../../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
-  getNovuClient: () => ({ trigger: jest.fn(), triggerBulk: jest.fn() }),
+  getNovuClient: () => ({ trigger: vi.fn(), triggerBulk: vi.fn() }),
 }));
 // Staged rows are the subject; nothing is attempted after the commit.
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 // react-email's renderer needs ESM dynamic import, which this tier's VM lacks.
-jest.mock("../../../lib/email/render", () => {
+vi.mock("../../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);
@@ -39,27 +44,33 @@ jest.mock("../../../lib/email/render", () => {
     },
   };
 });
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).authHelpersMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import { resolveGoHref } from "../../../lib/dashboard/go";
 
 function decide(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   requestId: string,
   status: "REJECTED" | "APPROVED",
 ) {
-  const path = kind === "consultation" ? "consultations" : "subscriptions";
+  const path = kind === "consultation" ? "consultations" : "mentorships";
   const req = new NextRequest(
     `http://localhost/api/bookings/${path}/${requestId}`,
     {
@@ -72,8 +83,8 @@ function decide(
     ? patchConsultation(req, {
         params: Promise.resolve({ consultationId: requestId }),
       })
-    : patchSubscription(req, {
-        params: Promise.resolve({ subscriptionId: requestId }),
+    : patchMentorship(req, {
+        params: Promise.resolve({ mentorshipId: requestId }),
       });
 }
 
@@ -87,7 +98,7 @@ async function expectNoNotice(res: Response, keys: string[]) {
 function actAsHost(host: SeededHost) {
   sessionUser.current = {
     id: host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
@@ -115,11 +126,11 @@ async function noticesFor(userId: string, appointmentId: string) {
 }
 
 async function request(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   payment?: { status: "SUCCEEDED" },
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 10);
   const booking = await seedOneToOne(
     kind,
@@ -144,11 +155,11 @@ function declineBell(bells: Array<{ workflowId: string; payload: unknown }>) {
 }
 
 beforeEach(() => {
-  jest.mocked(refundBookingPayment).mockReset();
+  vi.mocked(refundBookingPayment, { deep: true }).mockReset();
 });
 
 describe("a declined request", () => {
-  it.each(["consultation", "subscription"] as const)(
+  it.each(["consultation", "mentorship"] as const)(
     "tells the unpaid buyer of a %s once, by bell and email, that nothing was charged",
     async (kind) => {
       const { host, buyer, booking, requestId } = await request(kind);
@@ -224,7 +235,7 @@ describe("a declined request", () => {
     const { host, buyer, booking, requestId } = await request("consultation", {
       status: "SUCCEEDED",
     });
-    jest.mocked(refundBookingPayment).mockResolvedValue({
+    vi.mocked(refundBookingPayment, { deep: true }).mockResolvedValue({
       refundId: randomUUID(),
       amountRefundedPaise: 100_000,
       rail: "GATEWAY",
@@ -359,7 +370,7 @@ describe("a declined request with no session yet", () => {
         expertProfileId: buyer.expertProfileId,
         learnerProfileId: buyer.learnerProfileId,
       }),
-    ).toBe(`/dashboard/consultee/${buyer.learnerProfileId}/appointments`);
+    ).toBe(`/dashboard/learner/${buyer.learnerProfileId}/appointments`);
     // The expert who declined hears nothing of their own decision.
     expect(
       await prisma.notificationOutbox.count({
@@ -375,7 +386,7 @@ describe("a declined request with no session yet", () => {
 describe("a free request the expert approves", () => {
   async function freeRequest(): Promise<{
     host: SeededHost;
-    buyer: SeededConsultee;
+    buyer: SeededLearner;
     appointmentId: string;
     consultationId: string;
   }> {

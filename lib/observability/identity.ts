@@ -116,7 +116,7 @@ export interface SentrySessionIdentity {
 
 export interface SentryIdentity {
   userId: string;
-  /** Platform role (`LEARNER`, `CONSULTANT`, `STAFF`, `ADMIN`, …). */
+  /** Platform role (`LEARNER`, `EXPERT`, `STAFF`, `ADMIN`, …). */
   role?: string | null;
 }
 

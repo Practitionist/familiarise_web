@@ -1,29 +1,32 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/email/deliver", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/email/deliver", () => ({
   __esModule: true,
-  stage: jest.fn(async () => ({ id: "row", idempotencyKey: "key" })),
+  stage: vi.fn(async function () {
+    return { id: "row", idempotencyKey: "key" };
+  }),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     user: {
-      findUnique: jest.fn(),
-      create: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
     },
-    supportCase: { findFirst: jest.fn() },
-    supportCaseEvent: { findFirst: jest.fn(), create: jest.fn() },
-    supportCaseMessage: { findMany: jest.fn(async () => []) },
-    supportCaseDecision: { findMany: jest.fn(async () => []) },
-    $executeRaw: jest.fn(async () => 1),
+    supportCase: { findFirst: vi.fn() },
+    supportCaseEvent: { findFirst: vi.fn(), create: vi.fn() },
+    supportCaseMessage: { findMany: vi.fn(async () => []) },
+    supportCaseDecision: { findMany: vi.fn(async () => []) },
+    $executeRaw: vi.fn(async () => 1),
   };
   return {
     __esModule: true,
-    default: { ...db, $transaction: jest.fn(async (fn) => fn(db)) },
+    default: { ...db, $transaction: vi.fn(async (fn) => fn(db)) },
   };
 });
 
@@ -41,14 +44,14 @@ import {
 } from "../../lib/support/external-requester";
 
 const db = prisma as unknown as {
-  user: { findUnique: jest.Mock; create: jest.Mock };
-  supportCase: { findFirst: jest.Mock };
-  supportCaseEvent: { findFirst: jest.Mock; create: jest.Mock };
-  supportCaseMessage: { findMany: jest.Mock };
+  user: { findUnique: Mock; create: Mock };
+  supportCase: { findFirst: Mock };
+  supportCaseEvent: { findFirst: Mock; create: Mock };
+  supportCaseMessage: { findMany: Mock };
 };
-const stageMock = stage as jest.Mock;
+const stageMock = stage as Mock;
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("stages the intake receipt under its own capped type", async () => {
   await stageExternalIntakeReceiptTx(prisma as never, {

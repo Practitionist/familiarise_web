@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /** The overage page: a failed read is never the all-clear, and a submitted payment hides Pay until the server decides. */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -15,18 +16,18 @@ import {
 
 import OveragePage from "../../app/dashboard/overage/page";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-let sessionUserId = "user_1";
-jest.mock("@/lib/auth-client", () => ({
+let sessionUserId = vi.hoisted(() => "user_1");
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: sessionUserId } } }),
 }));
 
 const KEY = "familiarise.overageSubmittedPayments:user_1";
 const OTHER_KEY = "familiarise.overageSubmittedPayments:user_2";
-const ALL_CLEAR = "You have no outstanding overage charges.";
+const ALL_CLEAR = "Nothing to pay";
 
 function charge(status: "PENDING" | "FAILED" = "PENDING", id = "ch_1") {
   return {
@@ -52,7 +53,7 @@ function reply(status: number, body: unknown) {
 type Route = (url: string) => ReturnType<typeof reply>;
 let listRoute: Route;
 let verifyRoute: Route;
-const fetchMock = jest.fn((url: string) =>
+const fetchMock = vi.fn((url: string) =>
   url.startsWith("/api/checkout/verify") ? verifyRoute(url) : listRoute(url),
 );
 
@@ -83,7 +84,7 @@ beforeEach(() => {
     reply(400, { error: "Payment not completed", status: "PENDING" });
 });
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("reading the list", () => {
   it("shows an error with Retry on a failed first read, and the all-clear only after a successful empty read", async () => {
@@ -91,12 +92,12 @@ describe("reading the list", () => {
     renderPage();
 
     expect(
-      await screen.findByText("Couldn't load your charges"),
+      await screen.findByText("We couldn’t load what you owe"),
     ).toBeInTheDocument();
     expect(screen.queryByText(ALL_CLEAR)).toBeNull();
 
     listRoute = () => reply(200, { charges: [] });
-    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(await screen.findByText(ALL_CLEAR)).toBeInTheDocument();
   });
 
@@ -111,12 +112,10 @@ describe("reading the list", () => {
     });
 
     expect(
-      await screen.findByText(
-        /Couldn't refresh — showing the last loaded list/,
-      ),
+      await screen.findByText(/We couldn’t check for changes/),
     ).toBeInTheDocument();
     expect(screen.getByText("Leadership track")).toBeInTheDocument();
-    expect(screen.queryByText("Couldn't load your charges")).toBeNull();
+    expect(screen.queryByText("We couldn’t load what you owe")).toBeNull();
   });
 });
 
@@ -127,15 +126,16 @@ describe("a submitted payment", () => {
     renderPage();
 
     expect(
-      await screen.findByText("Payment submitted — confirming"),
+      await screen.findByText("We’re confirming your payment."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
-    expect(
-      screen.getByRole("link", { name: "Contact support" }),
-    ).toHaveAttribute("href", "/dashboard/go/auto/support");
+    expect(screen.getByRole("link", { name: "Get help" })).toHaveAttribute(
+      "href",
+      "/dashboard/go/auto/support",
+    );
 
     listRoute = () => reply(200, { charges: [] });
-    fireEvent.click(screen.getByRole("button", { name: /recheck/i }));
+    fireEvent.click(screen.getByRole("button", { name: /check again/i }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -144,7 +144,7 @@ describe("a submitted payment", () => {
     );
     // Verify never answered SUCCEEDED, e.g. a refund reversal removed the charge.
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "This charge is no longer due.",
+      "You no longer owe this.",
     );
     expect(screen.getByRole("status")).not.toHaveTextContent(
       "Payment confirmed",
@@ -156,11 +156,11 @@ describe("a submitted payment", () => {
     seedMarker(Date.now() - 1000);
     listRoute = () => reply(200, { charges: [charge()] });
     renderPage();
-    await screen.findByText("Payment submitted — confirming");
+    await screen.findByText("We’re confirming your payment.");
 
     verifyRoute = () => reply(200, { status: "SUCCEEDED" });
     listRoute = () => reply(200, { charges: [] });
-    fireEvent.click(screen.getByRole("button", { name: /recheck/i }));
+    fireEvent.click(screen.getByRole("button", { name: /check again/i }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Payment confirmed",
@@ -173,7 +173,7 @@ describe("a submitted payment", () => {
     listRoute = () =>
       reply(200, { charges: [charge(), charge("PENDING", "ch_2")] });
     renderPage();
-    await screen.findByText("Payment submitted — confirming");
+    await screen.findByText("We’re confirming your payment.");
 
     // Another tab records a checkout for ch_2 after this tab loaded its markers.
     const otherTab = {
@@ -190,10 +190,10 @@ describe("a submitted payment", () => {
     );
 
     listRoute = () => reply(200, { charges: [charge("PENDING", "ch_2")] });
-    fireEvent.click(screen.getByRole("button", { name: /recheck/i }));
+    fireEvent.click(screen.getByRole("button", { name: /check again/i }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "This charge is no longer due.",
+      "You no longer owe this.",
     );
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem(KEY) ?? "[]")).toEqual([otherTab]),
@@ -218,10 +218,12 @@ describe("a submitted payment", () => {
     verifyRoute = () => reply(200, { status: "SUCCEEDED" });
     renderPage();
 
-    await screen.findByText("Payment submitted — confirming");
-    fireEvent.click(screen.getByRole("button", { name: /recheck/i }));
+    await screen.findByText("We’re confirming your payment.");
+    fireEvent.click(screen.getByRole("button", { name: /check again/i }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /recheck/i })).toBeEnabled(),
+      expect(
+        screen.getByRole("button", { name: /check again/i }),
+      ).toBeEnabled(),
     );
     expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
     expect(localStorage.getItem(KEY)).not.toBeNull();
@@ -235,25 +237,25 @@ describe("a submitted payment", () => {
     expect(
       await screen.findByRole("button", { name: "Pay" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("didn't go through");
+    expect(screen.getByRole("status")).toHaveTextContent("didn’t go through");
     await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
   });
 
   it("turns to still-confirming after the auto-recheck and adds the refund copy at 15 minutes, never offering Pay", async () => {
-    jest.useFakeTimers({ now: new Date("2026-12-15T10:00:00.000Z") });
+    vi.useFakeTimers({ now: new Date("2026-12-15T10:00:00.000Z") });
     seedMarker(Date.now());
     listRoute = () => reply(200, { charges: [charge()] });
     renderPage();
 
     expect(
-      await screen.findByText("Payment submitted — confirming"),
+      await screen.findByText("We’re confirming your payment."),
     ).toBeInTheDocument();
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(3 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
     });
-    expect(screen.getByText("Still confirming…")).toBeInTheDocument();
-    expect(screen.queryByText(/refunded automatically/)).toBeNull();
+    expect(screen.getByText("Still confirming.")).toBeInTheDocument();
+    expect(screen.queryByText(/comes back by itself/)).toBeNull();
     expect(
       fetchMock.mock.calls.filter(([u]) =>
         u.startsWith("/api/checkout/verify"),
@@ -261,12 +263,10 @@ describe("a submitted payment", () => {
     ).toHaveLength(8);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(12 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(12 * 60 * 1000);
     });
     expect(
-      screen.getByText(
-        /refunded automatically by Razorpay within 5 working days/,
-      ),
+      screen.getByText(/comes back by itself within 5 working days/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
     expect(localStorage.getItem(KEY)).not.toBeNull();

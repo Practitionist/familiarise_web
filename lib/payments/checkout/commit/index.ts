@@ -5,18 +5,19 @@ import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
+import { assertFundingSourceHeld } from "@/lib/enterprise/funding-switch";
 import { assertPlanExpertStandsInTx } from "@/lib/booking/expert-standing";
 import { resolveCheckoutCancellationPolicyId } from "@/lib/payments/operations/cancellation-policy-store";
 import { seatPayerOrganizationId } from "@/lib/data/org-sponsored-seats";
 import { findSelfHoldAppointmentIds } from "@/lib/payments/checkout/self-hold";
 import {
-  assertConsulteeHasNoOverlappingSession,
-  consulteeOverlapError,
+  assertLearnerHasNoOverlappingSession,
+  learnerOverlapError,
 } from "@/lib/payments/checkout/occupancy-validate";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 import { handleClassCheckout } from "@/lib/payments/checkout/handlers/class";
 import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar";
-import { handleSubscriptionCheckout } from "@/lib/payments/checkout/handlers/subscription";
+import { handleMentorshipCheckout } from "@/lib/payments/checkout/handlers/mentorship";
 import { handleConsultationCheckout } from "@/lib/payments/checkout/handlers/consultation";
 import {
   assertWithinInvoiceCreditLimit,
@@ -56,6 +57,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     learnerTimes,
     perAttemptTtl,
     organizationId,
+    billingAccountId,
     fundingSource,
     creditEffectiveLimit,
     isOrgInvoicedPayment,
@@ -68,7 +70,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     amount,
     learnerProfileId,
     classSessionsQuoted,
-    subscriptionSchedulingPeriod,
+    mentorshipSchedulingPeriod,
   } = input.priced;
 
   let attempts = 0;
@@ -85,7 +87,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           tx,
           hostTimeEntries,
           (held) =>
-            held.learnerUserId ? consulteeOverlapError() : new SlotTakenError(),
+            held.learnerUserId ? learnerOverlapError() : new SlotTakenError(),
           learnerTimes,
         );
         // Every attempt re-reads the expert's standing with the write: a reject
@@ -95,6 +97,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           validatedData.appointmentType,
           validatedData.planId,
         );
+        // A change of how the organisation pays waits for this booking, or refuses it here.
+        if (isOrgSponsoredPayment && fundingSource) {
+          await assertFundingSourceHeld(tx, {
+            billingAccountId,
+            fundingSource,
+          });
+        }
         // #785 B6 — re-check the INVOICE credit limit INSIDE the Serializable
         // tx. The pre-lock check ran on the global client before this tx, so
         // two concurrent disjoint-slot bookings (which take different per-slot
@@ -122,9 +131,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         // engagement = one Appointment row = one calendar occurrence.
         //   - CONSULTATION/WEBINAR: 1 (single Appointment created here)
         //   - CLASS: N (count of appointments the learner enrolled in,
-        //     all known at checkout because consultant pre-allocated)
+        //     all known at checkout because expert pre-allocated)
         //   - MENTORSHIP: null → SKIP recordBookingUtilization at
-        //     checkout. Slots are allocated lazily by the consultant;
+        //     checkout. Slots are allocated lazily by the expert;
         //     debits land in createAppointments (lib/booking/allocation/commit),
         //     1 per allocation batch.
         let engagementsForCap: number | null = null;
@@ -154,11 +163,11 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         const appointmentOrganizationId =
           fundingSource === "PERSONAL" ? null : organizationId;
 
-        // A direct-slot 1:1 (consultation or subscription) re-checks the
+        // A direct-slot 1:1 (consultation or mentorship) re-checks the
         // buyer's calendar inside the commit that writes the hold.
         const assertBuyerSlotFree = async () => {
           if (!validatedData.startsAt || !validatedData.endsAt) return;
-          await assertConsulteeHasNoOverlappingSession(tx, {
+          await assertLearnerHasNoOverlappingSession(tx, {
             userId,
             windows: [
               {
@@ -201,17 +210,17 @@ export async function commitCheckout(input: CheckoutCommitInput) {
 
           case "MENTORSHIP": {
             await assertBuyerSlotFree();
-            const subscriptionResult = await handleSubscriptionCheckout(
+            const mentorshipResult = await handleMentorshipCheckout(
               tx,
               validatedData,
               learnerProfileId,
               skipPayment,
               appointmentOrganizationId,
               cancellationPolicyId,
-              subscriptionSchedulingPeriod,
+              mentorshipSchedulingPeriod,
             );
-            createdAppointment = subscriptionResult.appointment;
-            bookedPlan = subscriptionResult.plan;
+            createdAppointment = mentorshipResult.appointment;
+            bookedPlan = mentorshipResult.plan;
             break;
           }
 
@@ -223,7 +232,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               skipPayment,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            await assertConsulteeHasNoOverlappingSession(tx, {
+            await assertLearnerHasNoOverlappingSession(tx, {
               userId,
               windows: seatSessionsToClear(
                 webinarResult.appointment?.occurrences ?? [],
@@ -251,7 +260,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               classSessionsQuoted,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            await assertConsulteeHasNoOverlappingSession(tx, {
+            await assertLearnerHasNoOverlappingSession(tx, {
               userId,
               windows: seatSessionsToClear(
                 classResult.appointment?.occurrences ?? [],
@@ -355,7 +364,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         const noticePaidBy = overageBell ? null : paidBy;
         // Every notice is staged after the commit's last refusal.
         const seatNotice = await stageConfirmedSeatNotice(noticePaidBy);
-        // A consultation or subscription confirmed here never sees a capture.
+        // A consultation or mentorship confirmed here never sees a capture.
         const oneToOneType = validatedData.appointmentType;
         const oneToOneNotice =
           skipPayment &&

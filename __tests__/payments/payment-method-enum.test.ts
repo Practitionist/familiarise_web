@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Payment.paymentMethod is the instrument; the rail an organisation's money paid on is a leg.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 import "../booking-algorithm/setup";
 import {
@@ -16,9 +17,9 @@ import {
   webinar,
 } from "../booking/repro/checkout-harness/mocks/setup";
 
-jest.mock("../../lib/payments/checkout/commit/ledger", () => ({
+vi.mock("../../lib/payments/checkout/commit/ledger", () => ({
   __esModule: true,
-  recordSynchronousEarnings: jest.fn(async () => undefined),
+  recordSynchronousEarnings: vi.fn(async () => undefined),
 }));
 
 import { PaymentMethod } from "@prisma/client";
@@ -141,7 +142,7 @@ describe("checkout writes the instrument", () => {
     resetDouble(buyerPaidWebinar);
     silenceConsole();
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("a buyer-paid checkout is CARD with a CARD leg", async () => {
     await handleCheckout(webinarInput(), "buyer");

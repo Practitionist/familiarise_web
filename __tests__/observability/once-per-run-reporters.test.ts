@@ -1,18 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 
 import { recordSystemError } from "../../lib/enterprise/system-events";
 
-const captureException = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => captureException(...a),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { systemEvent: { create: jest.fn().mockResolvedValue({}) } },
+  default: { systemEvent: { create: vi.fn().mockResolvedValue({}) } },
 }));
 
 const root = path.resolve(__dirname, "../..");
@@ -24,7 +25,7 @@ const sweepFiles = [
   "jobs/billing/generate-subscription-invoices.ts",
   "jobs/billing/timeout-member-overages.ts",
   "scripts/cleanup/sweep-abandoned-overage-charges.ts",
-  "scripts/appointments/detect-consultant-no-shows.ts",
+  "scripts/appointments/detect-expert-no-shows.ts",
   "scripts/payouts/handle-stuck-payouts.ts",
 ];
 

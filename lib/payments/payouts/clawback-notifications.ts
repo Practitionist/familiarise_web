@@ -41,11 +41,11 @@ export async function stageClawbackNotice(
     );
     dashboardUrl = `${getAppUrl()}/dashboard/organization/${input.payee.organizationId}/payouts`;
   } else {
-    const consultant = await db.expertProfile.findUnique({
+    const expert = await db.expertProfile.findUnique({
       where: { id: input.payee.expertProfileId },
       select: { userId: true },
     });
-    recipients = consultant ? [consultant.userId] : [];
+    recipients = expert ? [expert.userId] : [];
     dashboardUrl = `${getAppUrl()}${goHref("expert", "earnings")}`;
   }
   if (recipients.length === 0) return;
@@ -65,7 +65,7 @@ export async function stageClawbackNotice(
     dedupeKey: `clawback:${input.journalId}`,
     entityRef: input.payoutId
       ? `payout:${input.payoutId}`
-      : input.payee.rail === "CONSULTANT"
+      : input.payee.rail === "EXPERT"
         ? `expertDebt:${input.payee.expertProfileId}`
         : `orgDebt:${input.payee.organizationId}`,
   });

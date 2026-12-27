@@ -1,14 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { BookingOpsPanel } from "@/components/dashboard/backoffice/money/BookingOpsPanel";
+import {
+  Lines,
+  RecordLayout,
+} from "@/components/dashboard/backoffice/record-parts";
+import { More } from "@/components/dashboard/form/parts";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
+import { Panel } from "@/components/dashboard/Panel";
 import { AppointmentTimeline } from "@/components/dashboard/shared/AppointmentTimeline";
 import {
   staffAppointmentTypeLabel,
@@ -16,7 +20,6 @@ import {
   staffStatusLine,
 } from "@/components/dashboard/shared/staff-appointment-status";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { Button } from "@/components/ui/button";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
 import type { StaffAppointment } from "@/lib/data/staff-appointments-schema";
 import { OperatorTime } from "@/lib/time/operator-time";
@@ -25,53 +28,36 @@ import { BookingParty } from "./appointment-columns";
 import { classSeriesHref } from "./series-href";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
-interface HeaderLink {
-  label: string;
-  href: string;
-}
-
 /** The records a booking links to, each only for a viewer who may open it. */
-function useBookingLinks(booking: StaffAppointment): HeaderLink[] {
+function useBookingMenu(booking: StaffAppointment) {
   const { basePath, can } = useBackofficeCapability();
-  const links: HeaderLink[] = [];
-  const canOpenUsers = can("users.read");
-  if (canOpenUsers && booking.consultee?.id) {
-    links.push({
-      label: "Open learner",
-      href: `${basePath}/users/${encodeURIComponent(booking.consultee.id)}`,
-    });
-  }
-  if (canOpenUsers && booking.consultant?.id) {
-    links.push({
-      label: "Open expert",
-      href: `${basePath}/users/${encodeURIComponent(booking.consultant.id)}`,
-    });
-  }
-  if (can("payments.read")) {
+  const menu: { label: string; href: string }[] = [];
+  const canPay = can("payments.read");
+  if (canPay) {
     if (booking.payment) {
-      links.push({
+      menu.push({
         label: "Open payment",
         href: `${basePath}/payments/${encodeURIComponent(booking.payment.id)}`,
       });
     }
-    links.push({
-      label: "Open in Trace",
+    menu.push({
+      label: "Follow the money and events",
       href: traceHref(basePath, "appointment", booking.id),
     });
   }
   if (booking.seriesId && can("classSeries.support")) {
-    links.push({
-      label: "Open class series",
+    menu.push({
+      label: "All sessions of this class",
       href: classSeriesHref(basePath, booking.seriesId),
     });
   }
-  return links;
+  return menu;
 }
 
 /**
- * One booking at its own URL: what it is and who is on it, its sessions with
- * their outcome, its payment, its documents and its history. Every action on
- * it runs from here.
+ * One booking at its own URL: its sessions with their outcome, its payment,
+ * files and history, with who is on it beside them. Every action on it runs
+ * from here.
  */
 export function BookingPage({
   booking,
@@ -81,12 +67,12 @@ export function BookingPage({
   // The list's own params ride on this URL, so Back returns to the same view.
   const carried = useSearchParams().toString();
   const listQuery = carried ? `?${carried}` : "";
-  const links = useBookingLinks(booking);
+  const menu = useBookingMenu(booking);
   const refresh = useCallback(() => router.refresh(), [router]);
   const statusLine = staffStatusLine(booking);
 
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
         breadcrumbs={recordCrumbs(
           "booking",
@@ -111,28 +97,29 @@ export function BookingPage({
             <CopyId value={booking.id} label="Booking ID" />
           </>
         }
-        actions={links.map((link) => (
-          <Button key={link.label} variant="outline" size="sm" asChild>
-            <Link href={link.href}>{link.label}</Link>
-          </Button>
-        ))}
+        actions={
+          menu.length > 0 ? (
+            <div className="flex justify-end">
+              <More items={menu} />
+            </div>
+          ) : undefined
+        }
       />
-      <Section variant="card">
-        <KeyValueList
-          items={[
-            {
-              label: "Expert",
-              value: <BookingParty person={booking.consultant} />,
-            },
-            {
-              label: "Learner",
-              value: <BookingParty person={booking.consultee} />,
-            },
-          ]}
-        />
-      </Section>
-      <BookingOpsPanel appointmentId={booking.id} onChanged={refresh} />
-      <AppointmentTimeline appointmentId={booking.id} />
+      <RecordLayout
+        side={
+          <Panel title="Who">
+            <Lines
+              items={[
+                ["Expert", <BookingParty key="e" person={booking.expert} />],
+                ["Learner", <BookingParty key="l" person={booking.learner} />],
+              ]}
+            />
+          </Panel>
+        }
+      >
+        <BookingOpsPanel appointmentId={booking.id} onChanged={refresh} />
+        <AppointmentTimeline appointmentId={booking.id} />
+      </RecordLayout>
     </div>
   );
 }

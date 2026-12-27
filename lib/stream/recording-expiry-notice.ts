@@ -40,7 +40,7 @@ async function canStillWatch(
 /**
  * Ring those of the recording-ready audience (`getEventAttendeeIds`) who may
  * still play the recording (`viewerPlaybackAccess`), and email only the host, the
- * live CONSULTANT rows among them. Both channels are claimed per recording and
+ * live EXPERT rows among them. Both channels are claimed per recording and
  * deadline (`IdempotencyRecord`), so a later run, or the same run repeated, stages nothing new.
  */
 export async function stageRecordingExpiringNotice(args: {
@@ -71,7 +71,7 @@ export async function stageRecordingExpiringNotice(args: {
     ? { appointment: { webinarId: appointment.webinar.id } }
     : appointment.class
       ? { appointment: { classId: appointment.class.id } }
-      : { appointmentId: appointment.id };
+      : { appointmentId: appointment.extraOf?.id ?? appointment.id };
   const hosts = await prisma.appointmentParticipant.findMany({
     where: {
       ...scope,

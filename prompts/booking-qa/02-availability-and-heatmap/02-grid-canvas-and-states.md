@@ -1,10 +1,10 @@
 # 02-b · The grid: canvas, hidden rows, blocks and the 12 states
 
-**Needs:** 01 (F-AV1, F-PL1, F-BUSY), HM-15 fixtures. HM-15 is `[local]` (mock pay). HM-25 needs a booking with an open reschedule from 03-consultations (run it after 03's first consultee reschedule case).
+**Needs:** 01 (F-AV1, F-PL1, F-BUSY), HM-15 fixtures. HM-15 is `[local]` (mock pay). HM-25 needs a booking with an open reschedule from 03-consultations (run it after 03's first learner reschedule case).
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles).
 **Docs under test:** `docs/calendar/allocate-heatmap-ux.md` §1–3, `.claude/skills/booking/references/availability.md` §4, §7–8, `lib/scheduling/interval-status-tokens.ts`.
 
-The grid is one component on five pages (`TimePicker` → `SafeUnifiedCalendar` → `UnifiedCalendar` → `WeekGrid`). This file checks the canvas and the cell states on the consultant allocate page unless a case says otherwise; 02-c checks picking, the tray and the context row; 02-d checks each surface's own policy, keyboard and viewports.
+The grid is one component on five pages (`TimePicker` → `SafeUnifiedCalendar` → `UnifiedCalendar` → `WeekGrid`). This file checks the canvas and the cell states on the expert allocate page unless a case says otherwise; 02-c checks picking, the tray and the context row; 02-d checks each surface's own policy, keyboard and viewports.
 
 Reading the grid with the DevTools MCP:
 
@@ -13,19 +13,19 @@ Reading the grid with the DevTools MCP:
 - `evaluate_script` to count states: `[...document.querySelectorAll('[data-slot-state]')].reduce((m,e)=>(m[e.dataset.slotState]=(m[e.dataset.slotState]||0)+1,m),{})`.
 - Don't save allocations in this file: leave with **Cancel**. Booking outcomes belong to 03 and 04.
 
-## HM-15 — Grid fixtures: one subscription to allocate, one consultation request `[local]`
+## HM-15 — Grid fixtures: one mentorship to allocate, one consultation request `[local]`
 
 **Why it matters:** the allocate grid only exists for a booking waiting on the host.
 
 **Steps:**
 
-1. **G-SUB.** As B1 buy H1's "qa-S-11 Four-week sprint" (`/checkout/plans/subscription/[S-11 id]`, start date = D) with **Mock Pay**. Don't allocate.
+1. **G-SUB.** As B1 buy H1's "qa-S-11 Four-week sprint" (`/checkout/plans/mentorship/[S-11 id]`, start date = D) with **Mock Pay**. Don't allocate.
 2. **G-REQ.** As H1 set Settings → Booking → "Review requests first" (S-07). As B2 open H1's expert page → "qa-S-10 Deep dive" (90 min) → Book Now → Thu D+3 10:00 IST → send the request with note "qa-HM-15". As H1 switch back to "Instant booking".
 3. SQL: R-08, then R-03 for both appointments.
 
 **Expect:**
 
-- G-SUB: `Subscription` with `sessionsTotal = 12`, `sessionsPerWeek = 3`, `planEndsAt` = D + 28 days at 00:00 IST, no live occurrences. It appears in H1's Requests and opens `/dashboard/consultant/[H1 cid]/requests/[rid]/allocate`.
+- G-SUB: `Mentorship` with `sessionsTotal = 12`, `sessionsPerWeek = 3`, `planEndsAt` = D + 28 days at 00:00 IST, no live occurrences. It appears in H1's Requests and opens `/dashboard/expert/[H1 cid]/requests/[rid]/allocate`.
 - G-REQ: `Consultation` `PENDING`, `bookingSource = 'REQUEST_SUBMITTED'`, the requested window recorded (Thu D+3 04:30Z–06:00Z). It stays PENDING after the mode switch.
 
 **Probe further:** record both ids in the ledger as G-SUB and G-REQ. 03 and 04 may reuse them; say so in your report. If the checkout or the request fails, the rest of this file is BLOCKED.
@@ -111,7 +111,7 @@ Reading the grid with the DevTools MCP:
 - If the app can be put in its dark theme, repeat the screenshot there: every state, the legend swatches, the canvas lines, the sticky header and the closed hatch must read on the dark surface.
 - On G-SUB a "Requested" outline doesn't appear (no requested times); on G-REQ (HM-21) it does, explained as "Requested".
 
-**Probe further:** a buyer grid (consultee reschedule) explains only four looks; check in HM-50. Are any legend labels jargon ("Partly taken" for a half hour that's partly taken: is it ever reachable on a 30-min grid? See HM-26).
+**Probe further:** a buyer grid (learner reschedule) explains only four looks; check in HM-50. Are any legend labels jargon ("Partly taken" for a half hour that's partly taken: is it ever reachable on a 30-min grid? See HM-26).
 
 ## HM-20 — Past and today
 
@@ -131,7 +131,7 @@ Reading the grid with the DevTools MCP:
 
 1. G-SUB allocate (settled, paid plan): the first non-Too-soon cell today.
 2. G-REQ allocate (unpaid approval of a priced request): same.
-3. F-BUSY consultee reschedule as B3 (`/dashboard/consultee/[B3 uid]/appointments/[F-BUSY aid]/reschedule`): same.
+3. F-BUSY learner reschedule as B3 (`/dashboard/learner/[B3 uid]/appointments/[F-BUSY aid]/reschedule`): same.
 4. H1's expert page as B1, today, 60-min plan (book purpose, the dialog's times pane).
 5. Click one Too soon cell on each grid.
 
@@ -148,7 +148,7 @@ Reading the grid with the DevTools MCP:
 
 ## HM-22 — Limit reached: the plan week and the one-a-day cap
 
-**Why it matters:** a subscription is paced one plan week at a time and one session a day; cells that would break that must say so before the click.
+**Why it matters:** a mentorship is paced one plan week at a time and one session a day; cells that would break that must say so before the click.
 
 **Steps (G-SUB allocate):**
 
@@ -174,13 +174,13 @@ Reading the grid with the DevTools MCP:
 
 **Probe further:** the toast says "Slots" and "scheduling period"; the chip says "Scheduling period" or "This cycle". Is the vocabulary consistent? COPY note.
 
-## HM-24 — This booking (consultant reschedule)
+## HM-24 — This booking (expert reschedule)
 
 **Why it matters:** on the grid that moves a booking, its own session must be visibly "this one". A confirmed consultation or mentorship has no Manage timings grid: while a confirmed session has not ended its `…/timings` URL shows the Reschedule pointer, and once the only confirmed session has ended the URL redirects to the allocate page, which shows the same pointer for a consultation (HM-45). So the expert's reschedule page is where this is read.
 
 **Steps:**
 
-1. As H1 open `/dashboard/consultant/[H1 cid]/appointments/[F-BUSY aid]/reschedule`. Find Tue D+1 18:00.
+1. As H1 open `/dashboard/expert/[H1 cid]/appointments/[F-BUSY aid]/reschedule`. Find Tue D+1 18:00.
 2. Hover it; click it.
 3. Leave with Cancel. Don't submit.
 
@@ -189,13 +189,13 @@ Reading the grid with the DevTools MCP:
 - An ink-outlined "This booking" block (2 px border, no hue) with a person icon; tooltip "This booking" / "Consultation" / "Click to change this time" (or "Past session", or "Not being moved" for a session the move leaves in place).
 - Record what the click does (deselects the session so a new time can be picked, or a toast), and whether it differs inside 24 h.
 
-**Probe further:** what does the page say about what happens to B3 if H1 proposes a new time here (it waits for B3's acceptance)? That decides 03's consultant-reschedule cases; quote it.
+**Probe further:** what does the page say about what happens to B3 if H1 proposes a new time here (it waits for B3's acceptance)? That decides 03's expert-reschedule cases; quote it.
 
 ## HM-25 — Being moved
 
 **Why it matters:** a released session waiting for a new time occupies the host but isn't confirmed; it needs its own look.
 
-**Setup:** a booking from 03 with an open consultee reschedule (session `isTentative = true`, `completionStatus = 'RESCHEDULED'`). If none exists, BLOCKED (run after 03).
+**Setup:** a booking from 03 with an open learner reschedule (session `isTentative = true`, `completionStatus = 'RESCHEDULED'`). If none exists, BLOCKED (run after 03).
 
 **Steps:** as the host, open that booking's reschedule grid and any other H1 grid covering the same time. Click the cell.
 
@@ -208,7 +208,7 @@ Reading the grid with the DevTools MCP:
 **Steps:**
 
 1. Look for any H1 occurrence not on :00/:30 UTC: `SELECT id, "startsAt", "endsAt" FROM "AppointmentOccurrence" WHERE "expertProfileId" = :h1 AND "deletedAt" IS NULL AND (extract(minute FROM "startsAt")::int % 30 <> 0 OR extract(minute FROM "endsAt")::int % 30 <> 0);`
-2. New trial lengths are 30 or 60 minutes only (the subscription editor's "Trial length" is two radio buttons; the plan routes refuse any other value with "A trial is 30 or 60 minutes."). A plan saved earlier with another length (45 minutes exists in practice data) still books at that length: find one with `SELECT id, "trialDurationMinutes" FROM "MentorshipPlan" WHERE "trialDurationMinutes" NOT IN (30, 60);` and, if a trial was booked on it for H1, view its last half hour on H1's grid.
+2. New trial lengths are 30 or 60 minutes only (the mentorship editor's "Trial length" is two radio buttons; the plan routes refuse any other value with "A trial is 30 or 60 minutes."). A plan saved earlier with another length (45 minutes exists in practice data) still books at that length: find one with `SELECT id, "trialDurationMinutes" FROM "MentorshipPlan" WHERE "trialDurationMinutes" NOT IN (30, 60);` and, if a trial was booked on it for H1, view its last half hour on H1's grid.
 
 **Expect:** a booked 45-min trial starting on the half hour paints its second half-hour Partly taken (amber hatch, not selectable) and a click toasts "Partly taken" / "Part of this half-hour is taken — choose another time." With no such legacy trial and no off-lattice row from step 1, record "unreachable".
 
@@ -255,7 +255,7 @@ Reading the grid with the DevTools MCP:
 
 **Setup:** as H4 create a free 60-min consultation "qa-HM-29" and publish it. As B1 book it on Wed D+2 at the first time offered (10:00 IST = 04:30Z = 10:15 NPT). Free, so no gateway is needed.
 
-**Steps:** as H4 open `/dashboard/consultant/[H4 cid]/appointments/[aid]/reschedule`. Read the row labels and the custom window. As B1 open the same booking's reschedule page.
+**Steps:** as H4 open `/dashboard/expert/[H4 cid]/appointments/[aid]/reschedule`. Read the row labels and the custom window. As B1 open the same booking's reschedule page.
 
 **Expect:** H4 sees row labels at :15/:45 (e.g. "10:15"), cells 30 min tall, the booking block at 10:15–11:15, the rest of the 10:15–12:15 window as free cells, no half-cell offset. B1 sees the same instants at 10:00–11:00 IST.
 

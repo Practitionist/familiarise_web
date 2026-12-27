@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * tables cover every EarningStatus and every PayoutStatus so a new enum value
  * fails here before it reaches the page as a raw word; the flag pin keeps the
  * timing copy honest while disbursement is off; the source guard keeps
- * gateway internals out of the consultant-facing payout read.
+ * gateway internals out of the expert-facing payout read.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { EarningStatus, PayoutStatus } from "@prisma/client";
@@ -523,18 +524,18 @@ describe("nextPayoutCopy and the tile sums", () => {
   });
 });
 
-describe("the consultant payout read never names gateway internals", () => {
+describe("the expert payout read never names gateway internals", () => {
   it("selects the money walk, the dates and the UTR, and turns the gateway id into a flag", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/payments/payouts/payout-service.ts"),
       "utf8",
     );
-    const start = src.indexOf("export const CONSULTANT_PAYOUT_SELECT");
+    const start = src.indexOf("export const EXPERT_PAYOUT_SELECT");
     const select = src.slice(start, src.indexOf("} as const;", start));
     expect(select).toContain("gatewayUtr: true");
     expect(select).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
     const reader = src.slice(
-      src.indexOf("export async function getConsultantPayouts"),
+      src.indexOf("export async function getExpertPayouts"),
     );
     expect(reader.slice(0, reader.indexOf("\n}\n"))).toContain(
       "withSubmittedFlag",

@@ -5,6 +5,7 @@
  * entry stays so the address is never mailed again. Rows owned by anyone else
  * are untouched.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../../lib/prisma";

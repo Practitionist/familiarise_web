@@ -1,20 +1,24 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: on an organisation's 1:1 or mentorship plan the named expert acts
 // for the expert side of a move only while its active expert, and a former
 // expert is never taken for the learner side.
 
-const mockPlan = { expertProfileId: "cp-host", organizationId: "org-x" } as {
-  expertProfileId: string;
-  organizationId: string | null;
-};
-const mockActiveExpertCount = jest.fn();
-const mockMembershipOf = jest.fn();
-const mockFundingPayment = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockPlan = vi.hoisted(
+  () =>
+    ({ expertProfileId: "cp-host", organizationId: "org-x" }) as {
+      expertProfileId: string;
+      organizationId: string | null;
+    },
+);
+const mockActiveExpertCount = vi.hoisted(() => vi.fn());
+const mockMembershipOf = vi.hoisted(() => vi.fn());
+const mockFundingPayment = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: {
@@ -28,7 +32,7 @@ jest.mock("../../lib/prisma", () => ({
     payment: { findFirst: (...a: unknown[]) => mockFundingPayment(...a) },
   },
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 
 import type { Session } from "@/lib/auth";
 import { actsForRescheduleSide } from "@/lib/booking/reschedule-side";

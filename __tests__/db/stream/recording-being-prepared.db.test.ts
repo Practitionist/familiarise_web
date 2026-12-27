@@ -2,9 +2,14 @@
  * What both sides of a 1:1 read between the session's end and its recording's
  * arrival, from the rows the room and Stream's events write, on real Postgres.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("../booking/harness-edges").markupEmailMock(),
+import { expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).markupEmailMock(),
 );
 
 import prisma from "../../../lib/prisma";

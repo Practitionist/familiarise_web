@@ -4,7 +4,7 @@ import { useMemo, useState, useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { LayoutGrid, SearchX } from "lucide-react";
+import { LayoutGrid, List, SearchX } from "lucide-react";
 // #248 bundle discipline: never statically import the Stream SDK or
 // @/lib/meeting (which imports it) — the client singleton is read at
 // click time and the meeting helper is lazy-imported on demand.
@@ -18,7 +18,7 @@ import { failureToast } from "@/components/ui/failure-toast";
 import { useInFlightGuard } from "@/hooks/scheduling/useInFlightGuard";
 import type { MeetingSlot } from "@/lib/meeting";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
   getJoinableOccurrence,
   getOccurrenceJoinState,
@@ -28,9 +28,9 @@ import type {
   ConsultationPlanEvent,
   PlannerClassEvent,
   PlannerWebinarEvent,
-  SubscriptionPlanEvent,
+  MentorshipPlanEvent,
 } from "@/types/planner-events";
-import type { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
+import type { ConsultationPlan, MentorshipPlan } from "@/schemas/plans";
 import { useToast } from "@/hooks/use-toast";
 import { useExpertShareHref } from "@/hooks/useExpertShareHref";
 import { useOfferingsListed } from "@/hooks/useVerificationStatus";
@@ -39,7 +39,8 @@ import { useListParams } from "@/hooks/useListParams";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { Segmented } from "@/components/dashboard/Segmented";
 import { Button } from "@/components/ui/button";
 import {
   fetchOfferingStats,
@@ -47,6 +48,9 @@ import {
   type OfferingPlanType,
 } from "@/lib/offerings/stats";
 import { OfferingCard } from "@/components/offerings/list/OfferingCard";
+import { OfferingListSkeleton } from "@/components/offerings/list/OfferingListSkeleton";
+import { OfferingRowItem } from "@/components/offerings/list/OfferingRowItem";
+import { SellViewSchema } from "@/lib/dashboard/sell-pages";
 import {
   buildOfferingRows,
   filterOfferingRows,
@@ -56,7 +60,7 @@ import {
   useArchiveOffering,
   useConsultationPlans,
   useDeleteOffering,
-  useSubscriptionPlans,
+  useMentorshipPlans,
 } from "../hooks/usePlanner";
 
 interface PlannerData {
@@ -66,9 +70,9 @@ interface PlannerData {
 }
 
 interface Props {
-  consultantId: string;
+  expertId: string;
   /**
-   * Planner payload from the page's ["consultant-planner", …] query — the
+   * Planner payload from the page's ["expert-planner", …] query — the
    * SINGLE source of truth for webinar/class instances. Mutations invalidate
    * that key (usePlanner.ts) and fresh data flows back down.
    */
@@ -76,6 +80,11 @@ interface Props {
   /** The one plan kind this Sell tab lists. */
   type: OfferingPlanType;
 }
+
+const VIEW_OPTIONS = [
+  { value: "list", label: "List", icon: List },
+  { value: "grid", label: "Grid", icon: LayoutGrid },
+] as const;
 
 const EMPTY_COPY: Record<
   OfferingPlanType,
@@ -86,10 +95,10 @@ const EMPTY_COPY: Record<
     description: "Create a 1:1 consultation to start taking bookings.",
     action: "New 1:1 consultation",
   },
-  subscription: {
-    title: "No subscriptions yet",
-    description: "Create a subscription for clients who meet you every week.",
-    action: "New subscription",
+  mentorship: {
+    title: "No mentorships yet",
+    description: "Create a mentorship for clients who meet you every week.",
+    action: "New mentorship",
   },
   webinar: {
     title: "No webinars yet",
@@ -104,11 +113,11 @@ const EMPTY_COPY: Record<
 };
 
 /**
- * One Sell tab's offerings: a search held in the URL, one card per offering
- * with its status, stats and actions. Webinar and class cards keep the host's Join.
+ * One Sell tab's offerings as a list or a grid, with the view and search held in
+ * the URL. Webinars and classes keep the host's Join.
  */
 export function EventManagementDashboard({
-  consultantId,
+  expertId,
   data,
   type,
 }: Readonly<Props>) {
@@ -116,7 +125,7 @@ export function EventManagementDashboard({
   const classes = data.classes;
   const { toast } = useToast();
   const router = useRouter();
-  const basePath = `/dashboard/consultant/${consultantId}`;
+  const basePath = `/dashboard/expert/${expertId}`;
 
   const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
   // #1280 2.7 — `joiningEventId` is state, and it is set AFTER the first await
@@ -149,7 +158,7 @@ export function EventManagementDashboard({
       const run = getJoinableOccurrence(
         webinar.appointment?.occurrences ?? [],
         {
-          joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+          joinWindowMs: EXPERT_JOIN_WINDOW_MS,
           now,
         },
       );
@@ -159,7 +168,7 @@ export function EventManagementDashboard({
     for (const cls of classes) {
       if (!isConfirmedStatus(cls.status)) continue;
       const run = getJoinableOccurrence(cls.appointment?.occurrences ?? [], {
-        joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+        joinWindowMs: EXPERT_JOIN_WINDOW_MS,
         now,
       });
       if (run && cls.id) ids.add(cls.id);
@@ -201,7 +210,7 @@ export function EventManagementDashboard({
     const slots = webinar.appointment?.occurrences ?? [];
     const slot =
       getJoinableOccurrence(slots, {
-        joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+        joinWindowMs: EXPERT_JOIN_WINDOW_MS,
       }) ?? getCurrentOrNextOccurrence(slots);
     if (!slot || !webinar.appointment) {
       toast({
@@ -220,7 +229,7 @@ export function EventManagementDashboard({
     // hosts have always been able to open the room a little early.
     if (
       getOccurrenceJoinState(slot, {
-        joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+        joinWindowMs: EXPERT_JOIN_WINDOW_MS,
       }) === "ended"
     ) {
       toast({
@@ -293,7 +302,7 @@ export function EventManagementDashboard({
     const now = new Date();
     const targetAppt = classEvent.appointment;
     const targetSlot = getJoinableOccurrence(targetAppt?.occurrences ?? [], {
-      joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+      joinWindowMs: EXPERT_JOIN_WINDOW_MS,
       now,
     });
 
@@ -341,9 +350,9 @@ export function EventManagementDashboard({
   const { data: session } = useSession();
   const isOwner =
     (session?.user as { expertProfileId?: string } | undefined)
-      ?.expertProfileId === consultantId;
+      ?.expertProfileId === expertId;
   const stats = useQuery({
-    queryKey: offeringStatsQueryKey(consultantId),
+    queryKey: offeringStatsQueryKey(expertId),
     queryFn: fetchOfferingStats,
     enabled: isOwner,
     staleTime: 60_000,
@@ -357,38 +366,38 @@ export function EventManagementDashboard({
   );
 
   const consultationPlans = useConsultationPlans(
-    consultantId,
+    expertId,
     type === "consultation",
   );
-  const subscriptionPlans = useSubscriptionPlans(
-    consultantId,
-    type === "subscription",
-  );
-  const expertShareHref = useExpertShareHref(consultantId);
+  const mentorshipPlans = useMentorshipPlans(expertId, type === "mentorship");
+  const expertShareHref = useExpertShareHref(expertId);
   // The owner's own standing: unverified, their published offerings are hidden from learners.
-  const ownsPlanner = session?.user?.expertProfileId === consultantId;
+  const ownsPlanner = session?.user?.expertProfileId === expertId;
   const listed = useOfferingsListed(session?.user?.id, ownsPlanner);
 
   const archive: Record<
     OfferingPlanType,
     ReturnType<typeof useArchiveOffering>
   > = {
-    consultation: useArchiveOffering(consultantId, "consultation"),
-    subscription: useArchiveOffering(consultantId, "subscription"),
-    webinar: useArchiveOffering(consultantId, "webinar"),
-    class: useArchiveOffering(consultantId, "class"),
+    consultation: useArchiveOffering(expertId, "consultation"),
+    mentorship: useArchiveOffering(expertId, "mentorship"),
+    webinar: useArchiveOffering(expertId, "webinar"),
+    class: useArchiveOffering(expertId, "class"),
   };
   const remove: Record<
     OfferingPlanType,
     ReturnType<typeof useDeleteOffering>
   > = {
-    consultation: useDeleteOffering(consultantId, "consultation"),
-    subscription: useDeleteOffering(consultantId, "subscription"),
-    webinar: useDeleteOffering(consultantId, "webinar"),
-    class: useDeleteOffering(consultantId, "class"),
+    consultation: useDeleteOffering(expertId, "consultation"),
+    mentorship: useDeleteOffering(expertId, "mentorship"),
+    webinar: useDeleteOffering(expertId, "webinar"),
+    class: useDeleteOffering(expertId, "class"),
   };
 
-  const list = useListParams();
+  const list = useListParams({ filterKeys: ["view"] });
+  const view = SellViewSchema.parse(list.filters.view);
+  // Clearing the search keeps the chosen view.
+  const clearSearch = () => list.setQ("");
   const rows = useMemo(
     () =>
       buildOfferingRows({
@@ -399,11 +408,11 @@ export function EventManagementDashboard({
             consultationPlan: plan as ConsultationPlanEvent["consultationPlan"],
           }),
         ),
-        subscriptionPlans: (subscriptionPlans.data ?? []).map(
-          (plan: SubscriptionPlan & { id: string }): SubscriptionPlanEvent => ({
-            type: "subscription",
+        mentorshipPlans: (mentorshipPlans.data ?? []).map(
+          (plan: MentorshipPlan & { id: string }): MentorshipPlanEvent => ({
+            type: "mentorship",
             id: plan.id,
-            subscriptionPlan: plan as SubscriptionPlanEvent["subscriptionPlan"],
+            mentorshipPlan: plan as MentorshipPlanEvent["mentorshipPlan"],
           }),
         ),
         webinars,
@@ -412,7 +421,7 @@ export function EventManagementDashboard({
       }),
     [
       consultationPlans.data,
-      subscriptionPlans.data,
+      mentorshipPlans.data,
       webinars,
       classes,
       data.participantCounts,
@@ -421,7 +430,7 @@ export function EventManagementDashboard({
   const hasAny = rows.some((r) => r.type === type);
   const visible = filterOfferingRows(rows, type, list.q);
 
-  const cardProps = (row: OfferingRow) => {
+  const itemProps = (row: OfferingRow) => {
     const planId = row.planId;
     // The editor loads plans by id; a group card also names its instance so
     // the save lands on this batch, not the plan's first one.
@@ -439,6 +448,8 @@ export function EventManagementDashboard({
         : undefined;
     const deleteId = row.instanceId ?? planId;
     return {
+      row,
+      now,
       stat: row.statKey ? statByKey.get(row.statKey) : undefined,
       editHref: planId
         ? `${basePath}/offerings/${row.type}/${planId}/edit${instanceQuery}`
@@ -454,10 +465,10 @@ export function EventManagementDashboard({
         row.instanceId &&
         !row.startsAt &&
         !row.isCollaborated
-          ? `/dashboard/consultant/${consultantId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
+          ? `/dashboard/expert/${expertId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
           : null,
       trials:
-        row.type === "subscription" && planId
+        row.type === "mentorship" && planId
           ? {
               // Trials are a type tab of the Requests inbox.
               href: `${basePath}/requests?type=trial`,
@@ -479,54 +490,66 @@ export function EventManagementDashboard({
 
   const plansLoading =
     (consultationPlans.isLoading && !consultationPlans.data) ||
-    (subscriptionPlans.isLoading && !subscriptionPlans.data);
-  const plansError = consultationPlans.error ?? subscriptionPlans.error;
+    (mentorshipPlans.isLoading && !mentorshipPlans.data);
+  const plansError = consultationPlans.error ?? mentorshipPlans.error;
 
   let body: ReactNode;
   if (plansLoading) {
-    body = (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-52 rounded-xl" />
-        ))}
-      </div>
-    );
+    body = <OfferingListSkeleton view={view} />;
   } else if (!hasAny) {
     const copy = EMPTY_COPY[type];
     body = (
-      <EmptyState
-        icon={LayoutGrid}
-        title={copy.title}
-        description={copy.description}
-        action={
-          <Button asChild size="sm">
-            <Link href={`${basePath}/offerings/${type}/new`}>
-              {copy.action}
-            </Link>
-          </Button>
-        }
-      />
+      <Panel padded>
+        <EmptyState
+          icon={LayoutGrid}
+          title={copy.title}
+          description={copy.description}
+          action={
+            <Button asChild className="min-h-10">
+              <Link href={`${basePath}/offerings/${type}/new`}>
+                {copy.action}
+              </Link>
+            </Button>
+          }
+        />
+      </Panel>
     );
   } else if (visible.length === 0) {
     body = (
-      <EmptyState
-        icon={SearchX}
-        title="Nothing matches"
-        description="Try another search."
-        action={
-          <Button variant="outline" size="sm" onClick={list.clear}>
-            Clear filters
-          </Button>
-        }
-      />
+      <Panel padded>
+        <EmptyState
+          icon={SearchX}
+          title="Nothing matches"
+          description="Try another search."
+          action={
+            <Button
+              variant="outline"
+              className="min-h-10"
+              onClick={clearSearch}
+            >
+              Clear filters
+            </Button>
+          }
+        />
+      </Panel>
     );
-  } else {
+  } else if (view === "grid") {
     body = (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {visible.map((row) => (
-          <OfferingCard key={row.key} row={row} {...cardProps(row)} />
+          <OfferingCard key={row.key} {...itemProps(row)} />
         ))}
       </div>
+    );
+  } else {
+    body = (
+      <Panel>
+        <PanelRows>
+          {visible.map((row) => (
+            <OfferingRowItem key={row.key} {...itemProps(row)} />
+          ))}
+        </PanelRows>
+      </Panel>
     );
   }
 
@@ -536,22 +559,33 @@ export function EventManagementDashboard({
         <ErrorState
           variant="inline"
           title="Some of your plans didn't load"
-          description="Your 1:1 and subscription plans may be missing below."
+          description="Your 1:1 and mentorship plans may be missing below."
           onRetry={() => {
             void consultationPlans.refetch();
-            void subscriptionPlans.refetch();
+            void mentorshipPlans.refetch();
           }}
         />
       )}
-      <FilterBar
-        search={{
-          label: "Search offerings",
-          placeholder: "Search by title",
-          value: list.q,
-          onChange: list.setQ,
-        }}
-        onClear={list.clear}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterBar
+          className="min-w-0 flex-1"
+          search={{
+            label: "Search offerings",
+            placeholder: "Search by title",
+            value: list.q,
+            onChange: list.setQ,
+          }}
+          onClear={clearSearch}
+        />
+        <Segmented
+          label="View"
+          value={view}
+          options={VIEW_OPTIONS}
+          onChange={(next) =>
+            list.setFilter("view", next === "grid" ? next : null)
+          }
+        />
+      </div>
       {body}
     </div>
   );

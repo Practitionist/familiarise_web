@@ -4,6 +4,7 @@
  * client's return through verify-signature, the success page's sync poll and the reconcile pass each
  * confirm the seat and store the gateway's instrument on the Payment.
  */
+import { describe, expect, it } from "vitest";
 import {
   atTheDoors,
   pollWithSync,

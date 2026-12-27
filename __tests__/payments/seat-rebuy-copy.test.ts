@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,8 @@
  * themselves rejoins; a removed seat, a credit-funded or paid seat refuse
  * honestly; a seat still held answers already-registered.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   assertSeatRemintable,

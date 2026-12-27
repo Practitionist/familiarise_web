@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,20 +10,21 @@
  * column, and the size gate.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     onboardingDraft: {
-      updateMany: jest.fn(),
-      create: jest.fn(),
-      findUnique: jest.fn(),
-      deleteMany: jest.fn(),
+      updateMany: vi.fn(),
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      deleteMany: vi.fn(),
     },
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(),
 }));
 
 import {
@@ -46,6 +47,8 @@ import {
   reviveDraftPayload,
   sanitizeDraftValue,
 } from "../../utils/onboarding-draft";
+import { OrganisationDraftSchema } from "../../utils/onboarding-draft";
+import { narrowFundingSource } from "../../lib/labels/org-labels";
 import {
   EducationSchema,
   LONG_FORM_TEXT_MAX,
@@ -54,14 +57,11 @@ import {
 } from "../../schemas/user";
 import { AchievementCreateInputSchema } from "../../utils/onboarding";
 
-const mockGetSession = getSession as unknown as jest.Mock;
-const mockUpdateMany = prisma.onboardingDraft
-  .updateMany as unknown as jest.Mock;
-const mockCreate = prisma.onboardingDraft.create as unknown as jest.Mock;
-const mockFindUnique = prisma.onboardingDraft
-  .findUnique as unknown as jest.Mock;
-const mockDeleteMany = prisma.onboardingDraft
-  .deleteMany as unknown as jest.Mock;
+const mockGetSession = getSession as unknown as Mock;
+const mockUpdateMany = prisma.onboardingDraft.updateMany as unknown as Mock;
+const mockCreate = prisma.onboardingDraft.create as unknown as Mock;
+const mockFindUnique = prisma.onboardingDraft.findUnique as unknown as Mock;
+const mockDeleteMany = prisma.onboardingDraft.deleteMany as unknown as Mock;
 
 // A class NAMED File exercises the structural recognizer without needing the
 // DOM File global in the node environment.
@@ -154,7 +154,7 @@ describe("prepareDraftForPersist", () => {
     ).toBeNull();
   });
 
-  it("accepts a realistic filled consultant form", () => {
+  it("accepts a realistic filled expert form", () => {
     const payload = {
       path: "EXPERT",
       name: "Ada",
@@ -729,7 +729,7 @@ describe("payload generation marker", () => {
   it("quarantines a payload saved before the role became a path", () => {
     expect(
       readStoredDraftPayload({
-        role: "CONSULTANT",
+        role: "EXPERT",
         [ONBOARDING_DRAFT_VERSION_KEY]: 2,
       }),
     ).toEqual({ payload: {}, reason: "VERSION" });
@@ -847,5 +847,68 @@ describe("free-text caps on the pasteable fields", () => {
         description: atCap,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("the organisation steps in the payload", () => {
+  const save = (organisation: unknown) =>
+    prepareDraftForPersist({
+      path: "ORGANISATION",
+      currentStep: 2,
+      payload: { name: "Riya", organisation },
+      baseVersion: 0,
+    });
+
+  it("keeps the sub-step and its answers, and reads them back", () => {
+    const organisation = {
+      stepKey: "billing",
+      answers: {
+        name: "Sample Company",
+        canSponsor: true,
+        inviteEmails: ["neha@sample.example"],
+        registeredAddress: {
+          line1: "1 MG Road",
+          line2: "",
+          city: "Pune",
+          region: "",
+          postalCode: "411001",
+          countryCode: "IN",
+        },
+      },
+    };
+    const stored = save(organisation)!.payload;
+    expect(stored.organisation).toEqual(organisation);
+    expect(readStoredDraftPayload(stored).payload.organisation).toEqual(
+      organisation,
+    );
+  });
+
+  it("drops unknown and mistyped answers rather than the whole draft", () => {
+    const stored = save({
+      stepKey: "nowhere",
+      answers: { name: 4, inviteEmails: "a@b.co", password: "x" },
+    })!.payload;
+    expect(stored.name).toBe("Riya");
+    expect(stored.organisation).toEqual({ answers: {} });
+  });
+
+  it("opens a draft that chose a licence with members paying", () => {
+    const stored = {
+      name: "Riya",
+      organisation: { answers: { fundingSource: "LICENSE" } },
+      [ONBOARDING_DRAFT_VERSION_KEY]: ONBOARDING_DRAFT_PAYLOAD_VERSION,
+    };
+    const read = readStoredDraftPayload(stored);
+    expect(read.reason).toBeNull();
+    const kept = OrganisationDraftSchema.parse(read.payload.organisation);
+    expect(narrowFundingSource(kept.answers?.fundingSource)).toBe("PERSONAL");
+  });
+
+  it("reads a draft saved without them", () => {
+    const old = {
+      name: "Riya",
+      [ONBOARDING_DRAFT_VERSION_KEY]: ONBOARDING_DRAFT_PAYLOAD_VERSION,
+    };
+    expect(readStoredDraftPayload(old).reason).toBeNull();
   });
 });

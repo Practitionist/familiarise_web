@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,19 +14,24 @@
  * both silently regress, so both are pinned here.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   appendCreationHistory,
   transitionConsultationRequest,
 } from "../../lib/booking/transitions";
 
 function consultationTx(before: Record<string, unknown> | null) {
-  const create = jest.fn(
-    async (_args: { data: Record<string, unknown> }) => ({}),
-  );
+  const create = vi.fn(async function (_args: {
+    data: Record<string, unknown>;
+  }) {
+    return {};
+  });
   const tx = {
     consultation: {
-      findUnique: jest.fn(async () => before),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async () => before),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     bookingStatusHistory: { create },
   } as never;

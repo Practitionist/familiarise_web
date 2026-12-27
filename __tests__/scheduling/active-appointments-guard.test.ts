@@ -1,23 +1,24 @@
 /**
  * The schedule-type switch guard counts every row the occupancy policy treats
  * as occupying a slot. Trials and open reschedule requests were missing, so a
- * consultant with an accepted trial could switch type underneath it.
+ * expert with an accepted trial could switch type underneath it.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { checkActiveAppointments } from "../../lib/booking/active-appointments";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 
 function db(counts: Partial<Record<string, number>>) {
   const count = (key: string) => ({
-    count: jest.fn(async () => counts[key] ?? 0),
+    count: vi.fn(async () => counts[key] ?? 0),
   });
   return {
     consultation: count("consultation"),
-    mentorship: count("subscription"),
+    mentorship: count("mentorship"),
     webinar: count("webinar"),
     class: count("class"),
     trial: count("trial"),
@@ -57,8 +58,8 @@ describe("checkActiveAppointments", () => {
   it("queries trials by the statuses the occupancy policy treats as live", async () => {
     const mocked = db({});
     await checkActiveAppointments("cp-1", mocked, "scheduleSwitch");
-    const trialCount = (mocked as unknown as { trial: { count: jest.Mock } })
-      .trial.count;
+    const trialCount = (mocked as unknown as { trial: { count: Mock } }).trial
+      .count;
     expect(trialCount).toHaveBeenCalledWith({
       where: {
         expertProfileId: "cp-1",

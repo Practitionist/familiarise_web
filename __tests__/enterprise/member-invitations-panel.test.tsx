@@ -1,33 +1,31 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // Desktop layout: the modal and the table render as dialog and table.
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ role: "OWNER", canSponsor: false, canHost: true }),
   useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
 }));
-jest.mock(
-  "@/app/dashboard/organization/[orgId]/members/AddPeopleDialog",
-  () => ({
-    AddPeopleDialog: () => null,
-  }),
-);
+vi.mock("@/app/dashboard/organization/[orgId]/members/AddPeopleDialog", () => ({
+  AddPeopleDialog: () => null,
+}));
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { timezone: "UTC" } } }),
 }));
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
 import { MemberInvitationsPanel } from "@/app/dashboard/organization/[orgId]/members/MemberInvitationsPanel";
 import type { InvitationRow } from "@/schemas/organizations";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const json = (body: unknown) => ({
   ok: true,
   status: 200,
@@ -55,9 +53,9 @@ const invitation = (
 // Between the fixtures' expiry dates, so a row's state never depends on the day the suite runs.
 const TODAY = Date.parse("2026-12-23T00:00:00.000Z");
 beforeEach(() => {
-  jest.spyOn(Date, "now").mockReturnValue(TODAY);
+  vi.spyOn(Date, "now").mockReturnValue(TODAY);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -114,6 +112,12 @@ function renderPanel() {
   );
 }
 
+/** Opens a row's menu as a keyboard does. */
+const openMore = (email: string) =>
+  fireEvent.keyDown(screen.getByRole("button", { name: `More for ${email}` }), {
+    key: "Enter",
+  });
+
 describe("MemberInvitationsPanel shows each invitation's email", () => {
   it("labels the delivery state and says when the daily limit frees up", async () => {
     renderPanel();
@@ -122,22 +126,19 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     expect((await screen.findAllByText("Email sent")).length).toBeGreaterThan(
       0,
     );
-    expect(screen.getAllByText("Not sent").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not emailed").length).toBeGreaterThan(0);
     expect(
-      screen.getAllByText("Not sent: daily limit reached").length,
+      screen.getAllByText("Not emailed: daily limit reached").length,
     ).toBeGreaterThan(0);
     expect(screen.getByText(/30 of 30 invitation emails/)).toBeInTheDocument();
   });
 
   it("Send again posts to the invitation's resend route", async () => {
     renderPanel();
-    await screen.findAllByText("Not sent");
+    await screen.findAllByText("Not emailed");
 
-    fireEvent.click(
-      screen.getAllByRole("button", {
-        name: "Send again to lost@learner.test",
-      })[0],
-    );
+    openMore("lost@learner.test");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Send again" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -177,27 +178,22 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     );
     renderPanel();
 
-    const again = await screen.findAllByRole("button", {
-      name: "Send again to late@learner.test",
-    });
-    expect(again[0]).toHaveAttribute(
-      "title",
-      expect.stringContaining("a new link"),
-    );
-    const toDone = screen.getAllByRole("button", {
-      name: "Send again to done@learner.test",
-    });
-    expect(toDone[0]).toHaveAttribute(
-      "title",
-      expect.stringContaining("the same link"),
-    );
-    expect(toDone).toHaveLength(again.length);
+    await screen.findByRole("button", { name: "More for late@learner.test" });
+    openMore("done@learner.test");
+    expect(
+      screen.getByRole("menuitem", { name: "Send again" }),
+    ).toHaveAttribute("title", expect.stringMatching(/same link/i));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+
+    openMore("late@learner.test");
+    const again = screen.getByRole("menuitem", { name: "Send again" });
+    expect(again).toHaveAttribute("title", expect.stringMatching(/new link/i));
     // A dead link is not offered for copying.
     expect(
-      screen.getAllByRole("button", { name: "Copy invite link" }),
-    ).toHaveLength(again.length);
+      screen.queryByRole("menuitem", { name: "Copy the link" }),
+    ).toBeNull();
 
-    fireEvent.click(again[0]);
+    fireEvent.click(again);
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith(
@@ -229,12 +225,12 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     renderPanel();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Send all unsent (2)" }),
+      await screen.findByRole("button", { name: "Send both again" }),
     );
 
     // Five were unsent at the start: two a request.
     await waitFor(() => expect(posts).toBeGreaterThanOrEqual(3));
-    await screen.findByRole("button", { name: "Send all unsent (2)" });
+    await screen.findByRole("button", { name: "Send both again" });
     expect(posts).toBe(3);
   });
 
@@ -270,7 +266,7 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     renderPanel();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Send all unsent (2)" }),
+      await screen.findByRole("button", { name: "Send both again" }),
     );
 
     await waitFor(() =>
@@ -289,7 +285,7 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     renderPanel();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Send all unsent (2)" }),
+      await screen.findByRole("button", { name: "Send both again" }),
     );
 
     await waitFor(() =>

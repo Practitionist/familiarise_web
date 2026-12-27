@@ -1,58 +1,58 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * A subscription session released for a reschedule and never re-placed goes
+ * A mentorship session released for a reschedule and never re-placed goes
  * back to the plan after 30 days: the ghost hold is released by the CAS
  * helper with its reason, both parties are told in the same commit, and one
  * SystemEvent records it. The entitlement then offers the session again and
  * plan-end settlement refunds it if it is never placed.
  */
 
+import { expect, it, vi } from "vitest";
 const STALE: Array<{
   id: string;
   appointmentId: string;
   startsAt: Date;
   expertProfileId?: string;
-}> = [
+}> = vi.hoisted(() => [
   {
     id: "occ-r1",
     appointmentId: "apt-1",
     startsAt: new Date("2026-08-01T04:30:00Z"),
   },
-];
+]);
 /** The rows the release's CAS actually moved, as its re-read sees them. */
-const FREED: Array<{ id: string }> = [];
+const FREED: Array<{ id: string }> = vi.hoisted(() => []);
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultation: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      count: jest.fn().mockResolvedValue(0),
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      count: vi.fn().mockResolvedValue(0),
     },
     mentorship: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     appointmentOccurrence: {
       // Only the stale-reschedule cohort read asks for RESCHEDULED rows.
-      findMany: jest.fn(
-        async ({ where }: { where: Record<string, unknown> }) =>
-          where.completionStatus === "RESCHEDULED"
-            ? STALE
-            : where.completionStatus === "CANCELLED"
-              ? FREED
-              : [],
+      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+        where.completionStatus === "RESCHEDULED"
+          ? STALE
+          : where.completionStatus === "CANCELLED"
+            ? FREED
+            : [],
       ),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
     },
     appointment: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue({
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue({
         id: "apt-1",
         organizationId: null,
         mentorship: {
@@ -65,85 +65,103 @@ jest.mock("../../lib/prisma", () => {
         },
       }),
     },
-    user: { findMany: jest.fn().mockResolvedValue([]) },
+    user: { findMany: vi.fn().mockResolvedValue([]) },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      findMany: jest.fn().mockResolvedValue([]),
+      create: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    payment: { findMany: jest.fn().mockResolvedValue([]) },
+    payment: { findMany: vi.fn().mockResolvedValue([]) },
     windowBackupInterest: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   };
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
-  db.$queryRaw = jest.fn().mockResolvedValue([]);
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$queryRaw = vi.fn().mockResolvedValue([]);
   return { __esModule: true, default: db };
 });
 
-const transitionOccurrenceCompletion = jest.fn(
-  async (_tx: unknown, args: { where: { id?: { in?: string[] } } }) =>
-    args.where.id?.in?.length ?? 0,
+const transitionOccurrenceCompletion = vi.hoisted(() =>
+  vi.fn(
+    async (_tx: unknown, args: { where: { id?: { in?: string[] } } }) =>
+      args.where.id?.in?.length ?? 0,
+  ),
 );
-jest.mock("../../lib/booking/transitions", () => ({
-  ...jest.requireActual("../../lib/booking/transitions"),
+vi.mock("../../lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/transitions")>(
+    "../../lib/booking/transitions",
+  )),
   transitionOccurrenceCompletion: (tx: unknown, args: never) =>
     transitionOccurrenceCompletion(tx, args),
 }));
-const stageBell = jest.fn(async (_tx: unknown, args: unknown) => ({
-  staged: args,
-}));
-jest.mock("../../lib/novu/stage-bell", () => ({
+const stageBell = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, args: unknown) {
+    return {
+      staged: args,
+    };
+  }),
+);
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (tx: unknown, args: unknown) => stageBell(tx, args),
 }));
-const stageAppointmentCancelledEmail = jest.fn(async () => []);
-jest.mock("../../lib/email/senders/booking", () => ({
+const stageAppointmentCancelledEmail = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: () => stageAppointmentCancelledEmail(),
 }));
-const flushNotificationsAfter = jest.fn(async () => {});
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+const flushNotificationsAfter = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: () => flushNotificationsAfter(),
 }));
-const recordSystemEvent = jest.fn(async (_args: unknown) => {});
-jest.mock("../../lib/enterprise/system-events", () => ({
-  ...jest.requireActual("../../lib/enterprise/system-events"),
+const recordSystemEvent = vi.hoisted(() => vi.fn(async (_args: unknown) => {}));
+vi.mock("../../lib/enterprise/system-events", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/enterprise/system-events")
+  >("../../lib/enterprise/system-events")),
   recordSystemEvent: (args: unknown) => recordSystemEvent(args),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
+vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: jest.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: jest
+vi.mock("../../lib/novu/service", () => ({
+  notifyUnscheduledMentorshipNudge: vi
     .fn()
     .mockResolvedValue({ success: true }),
 }));
-jest.mock("../../lib/novu/outbox", () => ({
+vi.mock("../../lib/novu/outbox", () => ({
   deriveTransactionId: (...parts: unknown[]) => parts.join("|"),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: jest
+  stageUnscheduledMentorshipNudgeEmail: vi
     .fn()
     .mockResolvedValue({ staged: [], renderFailures: 0 }),
 }));
-const stageNoticesForFreedWindows = jest.fn(
-  async (_tx: unknown, _host: string, _rows: Array<{ id: string }>) => {},
+const stageNoticesForFreedWindows = vi.hoisted(() =>
+  vi.fn(
+    async (_tx: unknown, _host: string, _rows: Array<{ id: string }>) => {},
+  ),
 );
-jest.mock("../../lib/booking/backup-interest", () => ({
-  ...jest.requireActual("../../lib/booking/backup-interest"),
+vi.mock("../../lib/booking/backup-interest", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/backup-interest")>(
+    "../../lib/booking/backup-interest",
+  )),
   stageNoticesForFreedWindows: (
     tx: unknown,
     host: string,
     rows: Array<{ id: string }>,
   ) => stageNoticesForFreedWindows(tx, host, rows),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 import { expireStaleRequests } from "@/scripts/appointments/expire-stale-requests";

@@ -1,5 +1,6 @@
 /** Makes the app the journeys run against: migrated database, fixture, then the production build. */
 import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 
 import { openDatabase } from "./database";
 import { localAppEnv } from "./local-env";
@@ -26,6 +27,8 @@ async function main(): Promise<void> {
   } finally {
     await db.$disconnect();
   }
+  // CI restores `.next/cache`, and its data cache still lists the previous database's experts.
+  rmSync(".next/cache/fetch-cache", { recursive: true, force: true });
   run("next", ["build", "--turbopack"]);
 }
 

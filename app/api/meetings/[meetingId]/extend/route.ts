@@ -40,17 +40,17 @@ import {
   buildOccupiedAppointmentFilter,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
-  assertConsultantAvailableForWindows,
-  ConsultantScheduleConflictError,
+  assertExpertAvailableForWindows,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 
 /**
  * Builds the Prisma `OR` clause matching any live occurrence that blocks a
- * session extension for the host (direct `consultantProfileId`, hosted plan,
+ * session extension for the host (direct `expertProfileId`, hosted plan,
  * or accepted co-host collaboration) or any active participant.
  */
 function buildConflictScope(
-  consultantProfileId: string | null,
+  expertProfileId: string | null,
   participantUserIds: string[],
 ) {
   const participantClause = {
@@ -69,28 +69,28 @@ function buildConflictScope(
       },
     },
   };
-  const consultantClauses = consultantProfileId
+  const expertClauses = expertProfileId
     ? [
         {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           appointment: { deletedAt: null },
         },
         {
           appointment: {
             deletedAt: null,
             OR: [
-              ...buildOccupiedAppointmentFilter(consultantProfileId),
-              ...buildCohostCommitmentFilter(consultantProfileId),
+              ...buildOccupiedAppointmentFilter(expertProfileId),
+              ...buildCohostCommitmentFilter(expertProfileId),
             ],
           },
         },
       ]
     : [];
-  if (consultantClauses.length > 0 && participantUserIds.length > 0) {
-    return { OR: [...consultantClauses, participantClause] };
+  if (expertClauses.length > 0 && participantUserIds.length > 0) {
+    return { OR: [...expertClauses, participantClause] };
   }
-  if (consultantClauses.length > 0) {
-    return { OR: consultantClauses };
+  if (expertClauses.length > 0) {
+    return { OR: expertClauses };
   }
   return participantClause;
 }
@@ -157,11 +157,11 @@ type ExtendAccessShape = {
 };
 
 function resolveHostProfileId(
-  occurrenceConsultantProfileId: string | null,
+  occurrenceExpertProfileId: string | null,
   appt: ExtendAccessShape["appointment"],
 ): string | null {
   return (
-    occurrenceConsultantProfileId ??
+    occurrenceExpertProfileId ??
     appt?.consultation?.consultationPlan?.expertProfileId ??
     appt?.mentorship?.mentorshipPlan?.expertProfileId ??
     appt?.webinar?.webinarPlan?.expertProfileId ??
@@ -178,14 +178,14 @@ async function hasExtensionScheduleConflict(
   presenters: Prisma.CollaboratorGetPayload<
     typeof PRESENTER_COLLABORATORS_SELECT
   >[],
-  consultantProfileId: string | null,
+  expertProfileId: string | null,
   participantUserIds: string[],
   slotStartsAt: Date,
   conflictHorizon: Date,
 ): Promise<boolean> {
-  if (consultantProfileId || participantUserIds.length > 0) {
+  if (expertProfileId || participantUserIds.length > 0) {
     const conflictScope = buildConflictScope(
-      consultantProfileId,
+      expertProfileId,
       participantUserIds,
     );
 
@@ -207,14 +207,14 @@ async function hasExtensionScheduleConflict(
 
   for (const collab of presenters) {
     try {
-      await assertConsultantAvailableForWindows(db, {
+      await assertExpertAvailableForWindows(db, {
         expertProfileId: collab.expertProfileId,
-        consultantUserId: collab.expertProfile.userId,
+        expertUserId: collab.expertProfile.userId,
         windows: [{ startsAt: slotStartsAt, endsAt: conflictHorizon }],
         excludeAppointmentIds: [occurrence.appointmentId],
       });
     } catch (err) {
-      if (err instanceof ConsultantScheduleConflictError) return true;
+      if (err instanceof ExpertScheduleConflictError) return true;
       throw err;
     }
   }
@@ -469,7 +469,7 @@ export async function POST(
       );
     }
 
-    const consultantProfileId = resolveHostProfileId(
+    const expertProfileId = resolveHostProfileId(
       occurrence.expertProfileId,
       appt,
     );
@@ -503,8 +503,8 @@ export async function POST(
       endsAt: conflictHorizon,
     };
     const extensionEntries = hostBatchEntries(
-      consultantProfileId
-        ? [consultantProfileId, ...presenterProfileIds]
+      expertProfileId
+        ? [expertProfileId, ...presenterProfileIds]
         : presenterProfileIds,
       [extensionWindow],
     );
@@ -534,7 +534,7 @@ export async function POST(
               tx,
               occurrence,
               presenters,
-              consultantProfileId,
+              expertProfileId,
               participantUserIds,
               startsAt,
               conflictHorizon,
@@ -569,7 +569,7 @@ export async function POST(
       if (err instanceof HostTimeNotRetainedError) {
         return timeNotRetainedResponse();
       }
-      if (err instanceof ConsultantScheduleConflictError) {
+      if (err instanceof ExpertScheduleConflictError) {
         return nextTimeBookedResponse();
       }
       throw err;

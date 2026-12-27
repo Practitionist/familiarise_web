@@ -2,7 +2,7 @@
 
 **Needs:** 07-a (TR-01's free trial for B4; TR-06's paid trial for B1, or fresh ones). Paid-trial money cases need a captured trial (gateway or owner webhook replay). Sweeps are `[sweep]`.
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B4 (IST), ST.
-**Docs under test:** `docs/booking/09-trials.md` ("Rescheduling a trial", "Cancellation behaviour", "Auto-Completion", "Conversion to Subscription"), `lib/booking/trial-reschedule.ts`, `lib/trials/cancellation.ts`, `lib/trials/conversion.ts`, `app/api/appointments/[appointmentId]/reschedule/route.ts` (trial branch).
+**Docs under test:** `docs/booking/09-trials.md` ("Rescheduling a trial", "Cancellation behaviour", "Auto-Completion", "Conversion to Mentorship"), `lib/booking/trial-reschedule.ts`, `lib/trials/cancellation.ts`, `lib/trials/conversion.ts`, `app/api/appointments/[appointmentId]/reschedule/route.ts` (trial branch).
 
 Rules under test: each side moves a trial **once** (learner's second → 422 `MAX_RESCHEDULES_EXCEEDED` "You can move a trial once. If this time doesn't work either, cancel the trial."; expert's second → 409 `EXPERT_RESCHEDULE_CAP` "You've already moved this trial once. If the time no longer works, cancel it — the learner gets a full refund."); a trial move must name a time (400 `PROPOSAL_REQUIRED` "Pick the new time for the trial."); the session moves **in place** and `Trial.status` stays `SCHEDULED`; restores (decline, withdraw, expiry) cost nothing. Cancel goes through `DELETE /api/trials/[trialId]` only; an expert cancel is 100 % plus a strike, also for a free trial.
 
@@ -12,7 +12,7 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 
 **Steps:**
 
-1. As B4 open T-1 → **Reschedule** (`/dashboard/consultee/[B4 uid]/appointments/[aid]/reschedule`). The page shows the zone switch and the light single-time picker (`SingleTimePicker`, buyer audience: a month, then the day's free 30-min times, 24-h lead; taken times behind "Show N taken times").
+1. As B4 open T-1 → **Reschedule** (`/dashboard/learner/[B4 uid]/appointments/[aid]/reschedule`). The page shows the zone switch and the light single-time picker (`SingleTimePicker`, buyer audience: a month, then the day's free 30-min times, 24-h lead; taken times behind "Show N taken times").
 2. Pick Thu D+10 10:00 IST (free, published). Submit.
 
 **Expect:** `RescheduleRequest` `AUTO_ACCEPTED` (`initiatorRole = 'LEARNER'`); the **same** occurrence id now at Thu D+10 04:30Z; `Trial.status` still `SCHEDULED`; payment untouched; the other party (H1) is notified through the outbox (`appointment-rescheduled` family naming the trial's parties) and B4, who moved it, is not.
@@ -52,14 +52,14 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 
 **Steps:**
 
-1. As H1 open T-2 → reschedule ("Propose a new trial time", the light single-time picker inside H1's published hours). In the network panel, check the availability fetch sends `consulteeUserId` (B2). B2's own busy times are not among the free times (they sit under "Show N taken times"), and nothing inside 24 h is listed.
+1. As H1 open T-2 → reschedule ("Propose a new trial time", the light single-time picker inside H1's published hours). In the network panel, check the availability fetch sends `learnerUserId` (B2). B2's own busy times are not among the free times (they sit under "Show N taken times"), and nothing inside 24 h is listed.
 2. Propose Thu D+10 17:00 IST. Submit.
-3. As B2 read the `RescheduleProposalCard` ("Your consultant proposed new times", "Needs an answer by <London time>") and **Accept new times**.
+3. As B2 read the `RescheduleProposalCard` ("Your expert proposed new times", "Needs an answer by <London time>") and **Accept new times**.
 4. As H1 propose again.
 
 **Expect:** 2: `PENDING_REVIEW` (never auto, even though the time is free); session released (`RESCHEDULED`, tentative); `Trial` still `SCHEDULED`. 3: `ACCEPTED`; the same occurrence at 11:30Z. 4: 409 `EXPERT_RESCHEDULE_CAP` with the trial copy.
 
-**Probe further:** B2 has a booking elsewhere (create one if needed): is that time missing from H1's free times and listed as taken? If it is offered as free, the consultee-busy feature is broken (FAIL).
+**Probe further:** B2 has a booking elsewhere (create one if needed): is that time missing from H1's free times and listed as taken? If it is offered as free, the learner-busy feature is broken (FAIL).
 
 ## TR-25 — The learner declines the expert's proposal; the expert may propose again
 
@@ -109,7 +109,7 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 
 **Steps:** as ST cancel a scheduled trial from the back office.
 
-**Expect:** consultant-side quote (100 %), no strike, history actor = ST.
+**Expect:** expert-side quote (100 %), no strike, history actor = ST.
 
 **The organisation cancels:** on a trial of a plan an organisation owns, as its Manager open Members, ask to remove the expert, and follow the trial's link. **Cancel booking** quotes 100 % and ends the trial; no strike, history actor = the Manager, and the learner and the expert are told once each. As that organisation's Support member, and as an Owner of any other organisation, the same address is a 404.
 
@@ -155,7 +155,7 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 
 **Probe further:** does the learner get a clear "subscribe" call to action after the trial? MISSED-OPPORTUNITY if not. Review prompt?
 
-## TR-38 — Converting to a subscription: at payment, not at checkout start `[local]`
+## TR-38 — Converting to a mentorship: at payment, not at checkout start `[local]`
 
 **Why it matters:** conversion is a metric and a link; it must reflect money actually paid.
 
@@ -165,10 +165,10 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 
 1. As B4 open H1's S-11 checkout and leave without paying (or start a gateway payment and close it).
 2. Read the trial row.
-3. Buy S-11 with Mock Pay. Read the trial row and the subscription.
+3. Buy S-11 with Mock Pay. Read the trial row and the mentorship.
 4. Compare the price charged with the plan price.
 
-**Expect:** 2: still `COMPLETED`. 3: `CONVERTED`, `convertedToSubscriptionId` = the new subscription (the subscription's `convertedFromTrial` points back); activity `TRIAL_CONVERTED`. 4: full plan price: the code has no trial credit. Record what checkout said; if any copy promises the trial fee "counts toward" the plan, that's FALSE-INFO. Report "does the paid trial fee credit the plan?" as an open question for the owner.
+**Expect:** 2: still `COMPLETED`. 3: `CONVERTED`, `convertedToMentorshipId` = the new mentorship (the mentorship's `convertedFromTrial` points back); activity `TRIAL_CONVERTED`. 4: full plan price: the code has no trial credit. Record what checkout said; if any copy promises the trial fee "counts toward" the plan, that's FALSE-INFO. Report "does the paid trial fee credit the plan?" as an open question for the owner.
 
 **Probe further:** the doc says a plan with the **same expert** (any plan, not only the trial's plan) converts; the PATCH `CONVERTED` handler requires the **same plan**. Buy S-12 (other plan) instead in a variant and record whether it converts. That's a doc/code disagreement to report.
 

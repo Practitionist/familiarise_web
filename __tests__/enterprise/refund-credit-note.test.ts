@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,9 +9,10 @@
  * burned sequence number) and a no-op for non-invoiced payments. Mocked tx.
  */
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
-  const recordSystemEvent = jest.fn().mockResolvedValue(undefined);
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
+  const recordSystemEvent = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemEvent,
@@ -38,9 +39,9 @@ function mockTx(opts: {
   invoice?: Record<string, unknown> | null;
   invoiceStatus?: string;
 }) {
-  const creditNoteCreate = jest
-    .fn()
-    .mockImplementation(async () => ({ id: "cn-new" }));
+  const creditNoteCreate = vi.fn().mockImplementation(async function () {
+    return { id: "cn-new" };
+  });
   const invoice = opts.invoice ?? {
     id: "inv1",
     status: opts.invoiceStatus ?? "ISSUED",
@@ -55,20 +56,20 @@ function mockTx(opts: {
   return {
     _invoice: invoice,
     _creditNoteCreate: creditNoteCreate,
-    $executeRaw: jest.fn().mockResolvedValue(1),
-    payment: { findUnique: jest.fn().mockResolvedValue(opts.payment) },
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    payment: { findUnique: vi.fn().mockResolvedValue(opts.payment) },
     creditNote: {
-      findUnique: jest.fn().mockResolvedValue(opts.existingCreditNote ?? null),
+      findUnique: vi.fn().mockResolvedValue(opts.existingCreditNote ?? null),
       create: creditNoteCreate,
       // #1582 C-P0-01 — the cumulative cap reads what was already issued.
-      aggregate: jest
+      aggregate: vi
         .fn()
         .mockResolvedValue({ _sum: { totalPaise: null, subtotalPaise: null } }),
     },
     // No line of its own tax: the invoice's one rate covers every booking.
-    invoiceLineItem: { findFirst: jest.fn().mockResolvedValue(null) },
+    invoiceLineItem: { findFirst: vi.fn().mockResolvedValue(null) },
     organizationInvoice: {
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -86,17 +87,17 @@ function mockTx(opts: {
           return { count: 1 };
         },
       ),
-      findUnique: jest.fn().mockResolvedValue(invoice),
+      findUnique: vi.fn().mockResolvedValue(invoice),
     },
     organization: {
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         id: "org1",
         slug: "acme",
         invoiceNumberPrefix: "ACME",
       }),
     },
     orgCreditNoteCounter: {
-      upsert: jest.fn().mockResolvedValue({ nextSeq: 2 }),
+      upsert: vi.fn().mockResolvedValue({ nextSeq: 2 }),
     },
   };
 }
@@ -236,13 +237,15 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         sgstPaise: 7_627,
       },
     });
-    tx.creditNote.aggregate.mockImplementation(async () => ({
-      _sum: {
-        totalPaise: issued.reduce((a, b) => a + b.totalPaise, 0),
-        subtotalPaise: issued.reduce((a, b) => a + b.subtotalPaise, 0),
-        unreversedTaxPaise: 0,
-      },
-    }));
+    tx.creditNote.aggregate.mockImplementation(async function () {
+      return {
+        _sum: {
+          totalPaise: issued.reduce((a, b) => a + b.totalPaise, 0),
+          subtotalPaise: issued.reduce((a, b) => a + b.subtotalPaise, 0),
+          unreversedTaxPaise: 0,
+        },
+      };
+    });
     tx._creditNoteCreate.mockImplementation(async ({ data }) => {
       issued.push(data);
       return { id: `cn-${issued.length}` };

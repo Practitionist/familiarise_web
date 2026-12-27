@@ -1,9 +1,10 @@
-/** @jest-environment node */
-jest.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    dispute: { findMany: jest.fn(), count: jest.fn(), aggregate: jest.fn() },
+    dispute: { findMany: vi.fn(), count: vi.fn(), aggregate: vi.fn() },
   },
 }));
 
@@ -12,10 +13,10 @@ import prisma from "../../lib/prisma";
 import { requireOrgAccess } from "../../lib/auth-helpers";
 import { GET } from "../../app/api/organizations/[orgId]/disputes/route";
 
-const findMany = jest.mocked(prisma.dispute.findMany);
-const count = jest.mocked(prisma.dispute.count);
-const aggregate = jest.mocked(prisma.dispute.aggregate);
-const access = jest.mocked(requireOrgAccess);
+const findMany = vi.mocked(prisma.dispute.findMany, { deep: true });
+const count = vi.mocked(prisma.dispute.count, { deep: true });
+const aggregate = vi.mocked(prisma.dispute.aggregate, { deep: true });
+const access = vi.mocked(requireOrgAccess, { deep: true });
 const params = { params: Promise.resolve({ orgId: "org-1" }) };
 const get = (query = "") =>
   GET(
@@ -24,19 +25,19 @@ const get = (query = "") =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (access as jest.Mock).mockResolvedValue({});
-  (findMany as jest.Mock).mockResolvedValue([]);
-  (count as jest.Mock).mockResolvedValue(0);
-  (aggregate as jest.Mock).mockResolvedValue({ _sum: { amountPaise: null } });
+  vi.clearAllMocks();
+  (access as Mock).mockResolvedValue({});
+  (findMany as Mock).mockResolvedValue([]);
+  (count as Mock).mockResolvedValue(0);
+  (aggregate as Mock).mockResolvedValue({ _sum: { amountPaise: null } });
 });
 
 it("paginates the list and computes totals over all buyer and host disputes", async () => {
-  (count as jest.Mock)
+  (count as Mock)
     .mockResolvedValueOnce(60)
     .mockResolvedValueOnce(80)
     .mockResolvedValueOnce(50);
-  (aggregate as jest.Mock).mockResolvedValue({
+  (aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: BigInt(90_000) },
   });
   const response = await get("?limit=10&offset=25&status=LOST");
@@ -73,7 +74,7 @@ it("paginates the list and computes totals over all buyer and host disputes", as
 });
 
 it("redacts buyer payment and reason for the host and never returns billing account or organization identifiers", async () => {
-  (findMany as jest.Mock).mockResolvedValue([
+  (findMany as Mock).mockResolvedValue([
     {
       id: "host",
       reason: "private buyer reason",
@@ -122,7 +123,7 @@ it("rejects invalid page bounds before database reads", async () => {
 });
 
 it("preserves the finance read permission boundary", async () => {
-  (access as jest.Mock).mockResolvedValue({
+  (access as Mock).mockResolvedValue({
     error: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
   });
   expect((await get()).status).toBe(403);

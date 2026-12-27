@@ -1,24 +1,25 @@
 // Invariant: the org Unscheduled queue lists PENDING requests as awaiting the
 // expert (no Allocate) and APPROVED-unallocated ones with Allocate.
 
+import { beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const consultationFindMany = jest.fn();
-const subscriptionFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const consultationFindMany = vi.hoisted(() => vi.fn());
+const mentorshipFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => consultationFindMany(...a) },
-    mentorship: { findMany: (...a: unknown[]) => subscriptionFindMany(...a) },
+    mentorship: { findMany: (...a: unknown[]) => mentorshipFindMany(...a) },
   },
 }));
-jest.mock("next/navigation", () => ({ useParams: () => ({ orgId: "o1" }) }));
-jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("next/navigation", () => ({ useParams: () => ({ orgId: "o1" }) }));
+vi.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ can: () => true }),
 }));
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/appointments/AllocateOrgBookingDialog",
   () => ({
     AllocateOrgBookingDialog: ({
@@ -54,7 +55,7 @@ beforeEach(() => {
     row("pending", "PENDING"),
     row("approved", "APPROVED"),
   ]);
-  subscriptionFindMany.mockResolvedValue([]);
+  mentorshipFindMany.mockResolvedValue([]);
 });
 
 it("reads PENDING and APPROVED-unallocated rows on bookings the org owns", async () => {

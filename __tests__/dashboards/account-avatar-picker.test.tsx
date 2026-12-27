@@ -1,19 +1,20 @@
 /** A refused photo clears the earlier pick, so Upload never sends a file other than the one the error names. */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: ({ src }: { src: string }) => (
     <span role="img" aria-label="photo preview" data-src={src} />
   ),
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: { user: { name: "Asha", image: null, timezone: "Asia/Kolkata" } },
   }),
@@ -22,8 +23,8 @@ jest.mock("@/lib/auth-client", () => ({
 import { AccountDetailsSection } from "@/components/dashboard/account/AccountDetailsSection";
 
 beforeEach(() => {
-  URL.createObjectURL = jest.fn((file: Blob) => `blob:${(file as File).name}`);
-  URL.revokeObjectURL = jest.fn();
+  URL.createObjectURL = vi.fn((file: Blob) => `blob:${(file as File).name}`);
+  URL.revokeObjectURL = vi.fn();
 });
 
 const pick = (file: File) =>

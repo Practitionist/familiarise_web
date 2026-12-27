@@ -15,12 +15,12 @@ import {
   type StarBreakdown,
   type StarValue,
 } from "@/lib/reviews-display";
-import type { TPublicConsultantReview } from "@/types/review";
+import type { TPublicExpertReview } from "@/types/review";
 
 export const PUBLIC_REVIEWS_PAGE_SIZE = 20;
 
 export interface PublicReviewsPage {
-  reviews: TPublicConsultantReview[];
+  reviews: TPublicExpertReview[];
   /** Where the next page starts; null on the last page. */
   nextCursor: string | null;
 }

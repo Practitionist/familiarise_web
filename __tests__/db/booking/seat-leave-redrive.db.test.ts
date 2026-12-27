@@ -4,20 +4,29 @@
  * call) loses nothing: retry-auto-refunds finds the marker and drives the
  * refund under the seat door's own key, once.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
 /** The instance dies after the release commit, before its refund call returns. */
-jest.mock("../../../lib/payments/operations/event-refunds", () => ({
-  ...jest.requireActual("../../../lib/payments/operations/event-refunds"),
-  refundRemovedAttendeeSeat: jest.fn(async () => {
+vi.mock("../../../lib/payments/operations/event-refunds", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/operations/event-refunds")
+  >("../../../lib/payments/operations/event-refunds")),
+  refundRemovedAttendeeSeat: vi.fn(async () => {
     throw new Error("instance died after the release commit");
   }),
 }));
@@ -26,7 +35,7 @@ import { leaveEventSeat } from "../../../lib/booking/seat-leave";
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 
-const refund = refundBookingPayment as jest.Mock;
+const refund = refundBookingPayment as Mock;
 
 describe("seat leave crash → re-drive", () => {
   it("the release commit carries the owed marker; the sweep refunds it once under the seat key", async () => {

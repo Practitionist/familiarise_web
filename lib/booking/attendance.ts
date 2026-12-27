@@ -1,6 +1,6 @@
 /**
  * The handoff between the two jobs that decide a past consultation: the
- * consultant no-show detector, which alone cancels and refunds a consultant who
+ * expert no-show detector, which alone cancels and refunds an expert who
  * never joined, and the outcome sweep in `auto-complete-appointments`. Both read
  * the same verdict (`classifySessionOutcome` over Stream's settled record), and
  * the sweep leaves a consultation host no-show to the detector until the handoff below.
@@ -9,7 +9,7 @@
 import type { OutageWindow } from "./session-outcome";
 
 /**
- * How long after the last slot ends a missing consultant is still allowed to be
+ * How long after the last slot ends a missing expert is still allowed to be
  * a late join or a delayed webhook rather than a no-show. Deliberately generous
  * because the detector's remedy is an automatic refund, and money is hard to
  * put back.

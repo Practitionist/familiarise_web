@@ -1,34 +1,41 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The organisation's activity trail says its PAN changed and never holds the number. */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("@/lib/auth-server", () => ({
-  getSession: jest.fn(async () => null),
+vi.mock("@/lib/auth-server", () => ({
+  getSession: vi.fn(async () => null),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    org: {
-      id: "org_1",
-      status: "ACTIVE",
-      canSponsor: false,
-      dataResidencyRegion: "IN",
-    },
-    member: { id: "mem_1", role: "OWNER" },
-  })),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      org: {
+        id: "org_1",
+        status: "ACTIVE",
+        canSponsor: false,
+        dataResidencyRegion: "IN",
+      },
+      member: { id: "mem_1", role: "OWNER" },
+    };
+  }),
 }));
-jest.mock("@/lib/data/public-cache", () => ({ purgeOrgSurfaces: jest.fn() }));
-jest.mock("@/lib/payments/tax/pan-crypto", () => ({
+vi.mock("@/lib/data/public-cache", () => ({ purgeOrgSurfaces: vi.fn() }));
+vi.mock("@/lib/payments/tax/pan-crypto", () => ({
   encryptPAN: () => ({ encrypted: "cipher", last4: "234F" }),
 }));
 
-const auditCreate = jest.fn(async (_args: unknown) => ({}));
-jest.mock("@/lib/prisma", () => ({
+const auditCreate = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return {};
+  }),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
@@ -62,7 +69,7 @@ const patch = (body: unknown) =>
     { params: Promise.resolve({ orgId: "org_1" }) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("records that the PAN changed, without the number", async () => {
   const res = await patch({ pan: "ABCCE1234F", description: "About us" });

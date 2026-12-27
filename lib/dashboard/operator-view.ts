@@ -7,7 +7,7 @@ export interface ViewedPerson {
   image: string | null;
 }
 
-/** Both reads of `/api/user/consultees/[id]` (owner/admin include, staff select) carry these fields. */
+/** Both reads of `/api/user/learners/[id]` (owner/admin include, staff select) carry these fields. */
 export interface RouteProfileOwner {
   userId: string;
   user?: { name?: string | null; image?: string | null } | null;

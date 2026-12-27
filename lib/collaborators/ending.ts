@@ -147,6 +147,62 @@ export async function endCollaborationsForUser(
   return ended;
 }
 
+/** A team place an organisation suspended: what is owed on Stream for it. */
+export type SuspendedPlace = Pick<
+  EndedCollaboration,
+  "ref" | "userId" | "revocationGeneration"
+>;
+
+/**
+ * Owes back the room access of a member's places on this organisation's teams, in the
+ * transaction that suspends them. The places stay, so reinstating the member restores them.
+ */
+export async function suspendTeamPlacesInTx(
+  tx: Tx,
+  organizationId: string,
+  userId: string,
+): Promise<SuspendedPlace[]> {
+  const rows = await tx.collaborator.findMany({
+    where: {
+      status: "ACCEPTED",
+      expertProfile: { userId },
+      OR: [
+        { webinarPlan: { organizationId } },
+        { classPlan: { organizationId } },
+      ],
+    },
+    orderBy: { id: "asc" },
+  });
+  const places: SuspendedPlace[] = [];
+  for (const row of rows) {
+    const ref = refOf(row);
+    if (!ref) continue;
+    const { persistCollaboratorRevocationInTx } = await accessRevocation();
+    places.push({
+      ref,
+      userId,
+      revocationGeneration: await persistCollaboratorRevocationInTx(
+        tx,
+        ref,
+        userId,
+      ),
+    });
+  }
+  return places;
+}
+
+/** Takes the owed room access back now, after the commit; the sweep finishes what this leaves. */
+export async function takeBackRoomAccess(
+  places: readonly SuspendedPlace[],
+): Promise<void> {
+  const owed = places.filter((place) => place.revocationGeneration);
+  if (owed.length === 0) return;
+  const { revokeCollaboratorAccess } = await accessRevocation();
+  for (const { ref, userId, revocationGeneration } of owed) {
+    await revokeCollaboratorAccess(ref, userId, revocationGeneration);
+  }
+}
+
 /**
  * Ends every invitation and team place on a plan whose last webinar or class
  * is being deleted, as REMOVED by the person who deletes it. A plan that still
@@ -208,13 +264,7 @@ export async function afterCollaborationEnded(
       },
       op,
     );
-    const owed = list.filter((e) => e.revocationGeneration);
-    if (owed.length > 0) {
-      const { revokeCollaboratorAccess } = await accessRevocation();
-      for (const e of owed) {
-        await revokeCollaboratorAccess(e.ref, e.userId, e.revocationGeneration);
-      }
-    }
+    await takeBackRoomAccess(list);
     for (const e of list.filter((ended) => ended.wasOnTeam)) {
       await scheduleChatPass(planChatMark(e.ref).scope, e.ref.planId);
     }

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { nextAvailableWindow } from "@/lib/scheduling/booking-windows";
 
 const NOW = Date.parse("2026-11-09T06:00:00Z");

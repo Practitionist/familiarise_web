@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -38,33 +38,33 @@ async function runTest() {
     category: "02-timing-scenarios",
     concurrentUsers: 2,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 1,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 13, 0); // 1:00 PM
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
   const user1 = generateUserId(1);
   const user2 = generateUserId(2);
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Sequential Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts (sequential execution)`,
   });
 
   const startTime = Date.now();
 
   // Execute bookings sequentially (not concurrently)
-  const result1 = await simulateBookingAttempt(slot.start, consultantId, user1);
-  const result2 = await simulateBookingAttempt(slot.start, consultantId, user2);
+  const result1 = await simulateBookingAttempt(slot.start, expertId, user1);
+  const result2 = await simulateBookingAttempt(slot.start, expertId, user2);
 
   const results: BookingResult[] = [result1, result2];
   const duration = Date.now() - startTime;

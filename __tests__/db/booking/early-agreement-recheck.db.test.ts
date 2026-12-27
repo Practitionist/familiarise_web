@@ -2,6 +2,7 @@
  * The window-close pass re-decides, in its write, what it judged on the page, on real Postgres: an early stamp needs an
  * agreement that still counts (a live seat that held the session), and a dispute committed after the read holds the row.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { HOUR_MS, seedHost } from "./harness";
 import {
   closedLearnerAbsence,
@@ -15,37 +16,63 @@ import {
   seedClassUnderWay,
 } from "./harness-class-series";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/backoffice/maintenance-gate", () =>
-  jest.requireActual("./harness-edges").moneyDoorsOpenMock(),
+vi.mock("../../../lib/backoffice/maintenance-gate", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyDoorsOpenMock(),
 );
-jest.mock("../../../lib/data/public-cache", () =>
-  jest.requireActual("./harness-edges").reviewCacheKeptMock(),
+vi.mock("../../../lib/data/public-cache", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).reviewCacheKeptMock(),
 );
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
+vi.mock("../../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+    "../../../lib/stream-client",
+  )),
   isStreamConfigured: () => false,
 }));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+vi.mock("../../../lib/stream/event-channel-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/stream/event-channel-service")
+  >("../../../lib/stream/event-channel-service")),
+  removeUsersFromEventChannel: vi.fn(async function () {
+    return { failedUserIds: [] };
+  }),
 }));
 /** Runs once between the read and the writes of the page holding `forId`, with that row as the page read it. */
-type PageRow = { id: string; supportCases: { flowReason: string | null }[] };
-const mockAfterRead = {
+type PageRow = {
+  id: string;
+  startsAt: Date;
+  endsAt: Date;
+  supportCases: { flowReason: string | null }[];
+};
+const mockAfterRead = vi.hoisted(() => ({
   forId: "",
   run: null as null | ((row: PageRow) => Promise<void>),
-};
-jest.mock("../../../lib/booking/outage-windows", () => {
-  const actual = jest.requireActual("../../../lib/booking/outage-windows");
+}));
+vi.mock("../../../lib/booking/outage-windows", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/outage-windows")
+  >("../../../lib/booking/outage-windows");
   return {
     ...actual,
-    readOverlappingOutages: async (db: unknown, rows: PageRow[]) => {
+    readOverlappingOutages: async (
+      db: Parameters<typeof actual.readOverlappingOutages>[0],
+      rows: PageRow[],
+    ) => {
       const row = rows.find((r) => r.id === mockAfterRead.forId);
       const run = mockAfterRead.run;
       if (row && run) {
@@ -56,12 +83,16 @@ jest.mock("../../../lib/booking/outage-windows", () => {
     },
   };
 });
-const mockVoidConfirmed = jest.fn();
-jest.mock("../../../lib/booking/class-sessions", () => {
-  const actual = jest.requireActual("../../../lib/booking/class-sessions");
+const mockVoidConfirmed = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/booking/class-sessions", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/class-sessions")
+  >("../../../lib/booking/class-sessions");
   return {
     ...actual,
-    onClassVoidConfirmed: (...args: unknown[]) => {
+    onClassVoidConfirmed: (
+      ...args: Parameters<typeof actual.onClassVoidConfirmed>
+    ) => {
       mockVoidConfirmed(...args);
       return actual.onClassVoidConfirmed(...args);
     },

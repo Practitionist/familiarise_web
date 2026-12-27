@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 /**
  * The parked seat row's sentences for a refund that went through after the
  * seat was released: an ₹8,000 seat whose ban sized ₹6,000 without a ₹1,000
  * hand refund, which failed at 09:00 and went through at 10:10.
  */
+import { describe, expect, it } from "vitest";
 import {
   refundsSoFarLine,
   seatShareRowMessage,
@@ -23,6 +24,8 @@ const lateRow = (heldPaise: number): SeatShareRow => ({
   cause: "moderation",
   bankFigurePaise: 0,
   balancePaise: 100_000,
+  returnedPaise: 0,
+  deliveredOccurrenceIds: [],
   refundIds: ["late"],
   late: {
     refundId: "late",

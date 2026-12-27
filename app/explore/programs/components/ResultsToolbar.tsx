@@ -1,8 +1,6 @@
 "use client";
 
 import { memo } from "react";
-import { LayoutGrid, List } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -10,6 +8,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/utils/tailwind";
+
+import { FOCUS } from "./styles";
 
 type ViewMode = "grid" | "list";
 
@@ -35,8 +36,8 @@ const SORT_OPTIONS = [
 ];
 
 const VIEW_OPTIONS = [
-  { mode: "list" as const, label: "List view", Icon: List },
-  { mode: "grid" as const, label: "Grid view", Icon: LayoutGrid },
+  { mode: "list" as const, label: "List view", text: "List" },
+  { mode: "grid" as const, label: "Grid view", text: "Grid" },
 ];
 
 function resultsSummary(
@@ -60,19 +61,22 @@ function ResultsToolbarImpl({
   onViewModeChange,
 }: Readonly<ResultsToolbarProps>) {
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-      <output className="text-sm text-muted-foreground">
+    <div className="sticky top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem))] z-20 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b-[1.5px] border-page-line bg-white py-2.5">
+      <output className="font-headline text-2xl font-extrabold tracking-[-0.03em] md:text-[1.75rem]">
         {resultsSummary(count, hasMore, isLoading)}
       </output>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span aria-hidden="true" className="hidden text-sm md:inline">
+          Sort by
+        </span>
         <Select
           value={sort ?? "none"}
           onValueChange={(v) => onSortChange(v === "none" ? undefined : v)}
         >
           <SelectTrigger
             aria-label="Sort programs"
-            className="h-10 w-[11.5rem] rounded-xl border-border bg-card focus:ring-ring"
+            className="h-11 w-[11.5rem] rounded-xl border-zinc-500 bg-white"
           >
             <SelectValue placeholder="Sort by" />
           </SelectTrigger>
@@ -86,21 +90,23 @@ function ResultsToolbarImpl({
           </SelectContent>
         </Select>
 
-        <fieldset className="flex min-w-0 gap-1">
+        <fieldset className="flex min-w-0 gap-1.5">
           <legend className="sr-only">Layout</legend>
-          {VIEW_OPTIONS.map(({ mode, label, Icon }) => (
-            <Button
+          {VIEW_OPTIONS.map(({ mode, label, text }) => (
+            <button
               key={mode}
               type="button"
-              variant={viewMode === mode ? "default" : "outline"}
-              size="icon"
               aria-label={label}
               aria-pressed={viewMode === mode}
-              className={`h-10 w-10 rounded-xl ${viewMode === mode ? "bg-primary hover:bg-primary/90" : "border-border"}`}
+              className={cn(
+                "min-h-11 min-w-14 rounded-full border-[1.5px] border-page-deep px-4 text-sm font-semibold",
+                viewMode === mode && "bg-page-deep text-white",
+                FOCUS,
+              )}
               onClick={() => onViewModeChange(mode)}
             >
-              <Icon className="h-4 w-4" />
-            </Button>
+              {text}
+            </button>
           ))}
         </fieldset>
       </div>

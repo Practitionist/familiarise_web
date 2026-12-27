@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,11 +20,12 @@
  * guaranteed a second page, and the second page always threw.
  */
 
-const mockQueryCalls = jest.fn();
-const mockQueryMembers = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockQueryCalls = vi.fn();
+const mockQueryMembers = vi.fn();
 
-jest.mock("../../lib/stream-client", () => ({
-  getStreamVideoClient: jest.fn(),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamVideoClient: vi.fn(),
   isStreamConfigured: () => true,
 }));
 
@@ -57,7 +58,7 @@ function page(n: number, next?: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockQueryMembers.mockResolvedValue({
     members: [{ user_id: "u1", role: CALL_MEMBER_ROLE }],
     next: undefined,
@@ -153,8 +154,8 @@ describe("openCallMembersCanJoin", () => {
   });
 
   it("the backfill leaves a viewer, a host and a co-presenter in their role and repairs only a role that cannot join", async () => {
-    const mockUpdateCallMembers = jest.fn();
-    jest.mocked(getStreamVideoClient).mockReturnValue({
+    const mockUpdateCallMembers = vi.fn();
+    vi.mocked(getStreamVideoClient, { deep: true }).mockReturnValue({
       video: {
         ...client.video,
         call: () => ({

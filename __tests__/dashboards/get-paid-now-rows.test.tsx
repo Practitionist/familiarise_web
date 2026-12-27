@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * "Get paid now" shows "This payout" between Available and the TDS estimate only when the cap per payout
  * leaves part of the balance for a later payout; the TDS and the net are the preview's, priced on this payout.
  */
+import { expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { GetPaidNowRows } from "@/app/dashboard/consultant/[consultantId]/(features)/earnings/GetPaidNowSheet";
+import { GetPaidNowRows } from "@/app/dashboard/expert/[expertId]/(features)/earnings/GetPaidNowSheet";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 const inr = (rupees: number) => formatCurrencyAmount(rupees * 100, "INR");

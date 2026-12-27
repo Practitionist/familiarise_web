@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #703 / #778 — buildIrpPayload pure mapper. Covers intra-state (CGST+SGST),
  * inter-state (IGST), paise→rupee residual landing on the last line, and each
  * required-field rejection. No DB / no env — pure in → out.
  */
+import { describe, expect, it } from "vitest";
 import {
   buildIrpPayload,
   type BuildIrpPayloadInput,

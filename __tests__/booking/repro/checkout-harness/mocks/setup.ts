@@ -1,48 +1,60 @@
 // Module mocks and fixtures for driving handleCheckout end to end; import before the module under test.
 
+import { vi } from "vitest";
 import "../../../../fixtures/host-time-locks-free";
 import type { CheckoutInput } from "../../../../../schemas/checkout";
 
-export const mockCreatePaymentIntent = jest.fn();
+const mockCreatePaymentIntent = vi.hoisted(() => vi.fn());
+export { mockCreatePaymentIntent };
 
-jest.mock("../../../../../lib/prisma", () => ({
+vi.mock("../../../../../lib/prisma", async () => ({
   __esModule: true,
-  default: jest.requireActual("../setup").db,
+  default: (await vi.importActual<typeof import("../setup")>("../setup")).db,
 }));
-jest.mock("../../../../../lib/payments/payouts", () => ({
+vi.mock("../../../../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
+  createEarningsFromPayment: vi.fn(),
 }));
-jest.mock("../../../../../lib/payments/index", () => ({
+vi.mock("../../../../../lib/payments/index", () => ({
   __esModule: true,
   createPaymentIntent: (...a: unknown[]) => mockCreatePaymentIntent(...a),
-  cancelPaymentIntent: jest.fn(),
+  cancelPaymentIntent: vi.fn(),
 }));
-jest.mock("../../../../../utils/appointmentlock", () => ({
+vi.mock("../../../../../utils/appointmentlock", () => ({
   __esModule: true,
   CHECKOUT_WAIT_RETRY_CONFIG: { retryCount: 5 },
   requestLockBudget: () => ({ retryCount: 5 }),
   CHECKOUT_LOCK_TTL_MS: {},
   EventFullError: class extends Error {},
   EventCheckoutBusyError: class extends Error {},
-  ConsulteeBookingBusyError: class extends Error {},
-  lockSlotBooking: jest.fn(async () => ({ key: "k" })),
-  unlockSlotBooking: jest.fn(),
-  lockSlotBatch: jest.fn(async () => ({ keys: ["slot"], token: "t" })),
-  unlockSlotInterval: jest.fn(),
-  lockEventCheckout: jest.fn(async () => ({ key: "k" })),
-  unlockEventCheckout: jest.fn(),
-  lockConsulteeBooking: jest.fn(async () => ({ key: "k" })),
-  unlockConsulteeBooking: jest.fn(),
+  LearnerBookingBusyError: class extends Error {},
+  lockSlotBooking: vi.fn(async function () {
+    return { key: "k" };
+  }),
+  unlockSlotBooking: vi.fn(),
+  lockSlotBatch: vi.fn(async function () {
+    return { keys: ["slot"], token: "t" };
+  }),
+  unlockSlotInterval: vi.fn(),
+  lockEventCheckout: vi.fn(async function () {
+    return { key: "k" };
+  }),
+  unlockEventCheckout: vi.fn(),
+  lockLearnerBooking: vi.fn(async function () {
+    return { key: "k" };
+  }),
+  unlockLearnerBooking: vi.fn(),
   RequestCapBusyError: class extends Error {},
-  lockRequestCap: jest.fn(async () => ({ key: "cap" })),
-  unlockRequestCap: jest.fn(),
-  extendLock: jest.fn(async () => true),
-  extendSlotInterval: jest.fn(async () => true),
+  lockRequestCap: vi.fn(async function () {
+    return { key: "cap" };
+  }),
+  unlockRequestCap: vi.fn(),
+  extendLock: vi.fn(async () => true),
+  extendSlotInterval: vi.fn(async () => true),
 }));
-jest.mock("../../../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
 
 /** The buyer row checkout's pricing step reads. */
@@ -69,9 +81,9 @@ export function mintOrder(id: string): void {
 }
 
 export function silenceConsole(): void {
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 }
 
 const WEBINAR_START = new Date(Date.now() + 72 * 3600_000);

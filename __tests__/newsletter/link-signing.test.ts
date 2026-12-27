@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,18 @@
  * confirmation sender fail softly instead of throwing.
  */
 
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  startSpan: undefined,
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { emailOutbox: { create: jest.fn() } },
+  default: { emailOutbox: { create: vi.fn() } },
 }));
 
 const SECRET = "test-auth-secret-at-least-32-chars";
@@ -26,7 +28,7 @@ describe("link signing under the derived auth key", () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
-    jest.resetModules();
+    vi.resetModules();
     process.env = { ...originalEnv, BETTER_AUTH_SECRET: SECRET };
   });
 
@@ -65,7 +67,7 @@ describe("link signing under the derived auth key", () => {
   it("cannot sign without a usable secret, and the sender fails softly", async () => {
     delete process.env.BETTER_AUTH_SECRET;
     process.env.RESEND_API_KEY = "re_test_key";
-    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { canSignLinks } = await import("../../lib/auth/link-signing");
     const { sendNewsletterConfirmEmail } = await import("../../lib/email");
@@ -83,7 +85,7 @@ describe("link signing under the derived auth key", () => {
   it("never prints a live confirmation link outside development", async () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     delete process.env.RESEND_API_KEY;
-    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const { sendNewsletterConfirmEmail } = await import("../../lib/email");
 
     await sendNewsletterConfirmEmail({

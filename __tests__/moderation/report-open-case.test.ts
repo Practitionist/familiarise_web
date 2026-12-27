@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,24 +9,27 @@
  * the database are faked.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const mockSession: {
   user: { id: string; role: string; twoFactorEnabled: boolean };
-} = { user: { id: "staff-1", role: "STAFF", twoFactorEnabled: true } };
-
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+} = vi.hoisted(() => ({
+  user: { id: "staff-1", role: "STAFF", twoFactorEnabled: true },
 }));
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("../../lib/auth-session-lookup", () => ({
+
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("../../lib/auth-session-lookup", () => ({
   lookupSession: async () => ({ kind: "found", session: mockSession }),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/meetings/mirror-room-chat", () => ({
-  resolveCanonicalMeetingChannel: jest.fn(),
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/meetings/mirror-room-chat", () => ({
+  resolveCanonicalMeetingChannel: vi.fn(),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  stageSupportCaseIntakeTx: jest.fn(async () => undefined),
+vi.mock("../../lib/support/case-service", () => ({
+  stageSupportCaseIntakeTx: vi.fn(async () => undefined),
 }));
 
 const REPORT = {
@@ -52,28 +55,36 @@ const APPOINTMENT = {
 
 type CreateArgs = { data: Record<string, unknown> };
 
-const tx = {
-  moderationReport: { findUnique: jest.fn() },
-  appointment: { findFirst: jest.fn(), count: jest.fn() },
+const tx = vi.hoisted(() => ({
+  moderationReport: { findUnique: vi.fn() },
+  appointment: { findFirst: vi.fn(), count: vi.fn() },
   supportCase: {
-    findFirst: jest.fn(),
-    create: jest.fn(async ({ data }: CreateArgs) => ({
-      id: "case-1",
-      ...data,
-    })),
+    findFirst: vi.fn(),
+    create: vi.fn(async function ({ data }: CreateArgs) {
+      return {
+        id: "case-1",
+        ...data,
+      };
+    }),
   },
-  supportCaseCounter: { upsert: jest.fn(async () => ({ nextSeq: 43 })) },
+  supportCaseCounter: {
+    upsert: vi.fn(async function () {
+      return { nextSeq: 43 };
+    }),
+  },
   opsActionLog: {
-    create: jest.fn(async (_args: CreateArgs) => ({ id: "ops-1" })),
+    create: vi.fn(async function (_args: CreateArgs) {
+      return { id: "ops-1" };
+    }),
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
-    moderationReport: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn() },
+    $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+    moderationReport: { findUnique: vi.fn() },
+    appointment: { findMany: vi.fn() },
   },
 }));
 
@@ -91,11 +102,11 @@ import {
   reportCaseDescription,
 } from "../../lib/moderation/report-case";
 
-const resolveChannel = resolveCanonicalMeetingChannel as jest.Mock;
+const resolveChannel = resolveCanonicalMeetingChannel as Mock;
 const globalDb = prisma as unknown as {
-  $transaction: jest.Mock;
-  moderationReport: { findUnique: jest.Mock };
-  appointment: { findMany: jest.Mock };
+  $transaction: Mock;
+  moderationReport: { findUnique: Mock };
+  appointment: { findMany: Mock };
 };
 
 const post = (body: Record<string, unknown> = {}, reportId = REPORT.id) =>
@@ -126,7 +137,7 @@ const get = (reportId = REPORT.id) =>
 const createdData = () => tx.supportCase.create.mock.calls[0][0].data;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSession.user = { id: "staff-1", role: "STAFF", twoFactorEnabled: true };
   tx.moderationReport.findUnique.mockResolvedValue({ ...REPORT });
   tx.appointment.findFirst.mockResolvedValue(APPOINTMENT);
@@ -145,7 +156,7 @@ describe("POST /api/staff/moderation/reports/[reportId]/case — authz", () => {
     expect(res.status).toBe(201);
   });
 
-  it.each(["CONSULTANT", "LEARNER"])("refuses %s with 403", async (role) => {
+  it.each(["EXPERT", "LEARNER"])("refuses %s with 403", async (role) => {
     mockSession.user = { id: "u-1", role, twoFactorEnabled: true };
     const res = await post();
     expect(res.status).toBe(403);
@@ -206,7 +217,7 @@ describe("POST — the case it opens", () => {
         {
           actorId: "staff-1",
           kind: "CREATED",
-          note: "From moderation report RPT-0B1C2D3E",
+          note: "From moderation report RPT-00000001",
         },
       ],
     });
@@ -464,7 +475,7 @@ describe("GET /api/staff/moderation/reports/[reportId]/case", () => {
 });
 
 describe("bookingPartyWhere", () => {
-  it("counts live seats, captured payers, plan consultants and accepted presenters", () => {
+  it("counts live seats, captured payers, plan experts and accepted presenters", () => {
     const where = JSON.stringify(bookingPartyWhere("u-1"));
     expect(where).toContain('"status":{"in":["HELD","CONFIRMED","ATTENDED"]}');
     expect(where).toContain('"paymentStatus":"SUCCEEDED"');

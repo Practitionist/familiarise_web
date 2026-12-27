@@ -3,8 +3,9 @@
  * through the sessions the allocator confirmed, and through nothing else: the
  * one definition every occupancy reader shares.
  */
+import { describe, expect, it } from "vitest";
 import {
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   buildOccupiedAppointmentFilter,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
@@ -22,7 +23,7 @@ const occupies = (appointment: Row) =>
 const busy = (who: { profileId: string; userId: string }, appointment: Row) =>
   matchesWhere(
     appointment,
-    buildConsultantOccupancyWhere(who.profileId, who.userId, NOW) as Where,
+    buildExpertOccupancyWhere(who.profileId, who.userId, NOW) as Where,
   );
 
 const draft = (options: EventAppointmentOptions = {}) =>

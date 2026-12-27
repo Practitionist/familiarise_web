@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Which database a connection URL names, and the three checks that read it. */
 
+import { describe, expect, it } from "vitest";
 import {
   databaseTarget,
   differentDatabases,

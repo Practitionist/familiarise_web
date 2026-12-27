@@ -40,11 +40,11 @@ function addDays(d: Date, days: number): Date {
  * Compute the deadline by which a payment to this provider must be
  * settled to remain compliant with Section 43B(h).
  *
- * @param params.counterpartyMsmeStatus — the consultant's `msmeStatus`
+ * @param params.counterpartyMsmeStatus — the expert's `msmeStatus`
  *   (NOT the buyer org's). 43B(h) protects the supplier; the buyer
  *   bears the risk of late payment.
  * @param params.writtenAgreement — true iff a written agreement is on
- *   file with the consultant. Defaults to **false** (safer = shorter
+ *   file with the expert. Defaults to **false** (safer = shorter
  *   deadline; if we forget to set the flag, we err toward early
  *   settlement instead of toward a tax disallowance).
  * @param params.defaultTermsDays — only applied when MSME status is

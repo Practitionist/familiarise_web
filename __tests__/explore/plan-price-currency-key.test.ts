@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The explore cards and the organisation member catalog name a plan price's
  * currency under `currency`, the key every other money payload uses.
  */
+import { expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 
 type Row = Record<string, unknown>;
-const mockPlan = {
+const mockPlan = vi.hoisted(() => ({
   id: "plan-1",
   title: "Plan",
   subtitle: null,
@@ -23,8 +24,8 @@ const mockPlan = {
   totalSessions: 4,
   trialEnabled: false,
   trialPricePaise: 0,
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -37,10 +38,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 import { getOrgMemberCatalog } from "@/lib/data/org-member-catalog";
-import {
-  consultantCardInclude,
-  toConsultantCard,
-} from "@/lib/data/explore-experts";
+import { expertCardInclude, toExpertCard } from "@/lib/data/explore-experts";
 
 it("names each member catalog entry's currency under `currency`", async () => {
   const entries = await getOrgMemberCatalog("org-1");
@@ -77,9 +75,9 @@ it("names each explore card plan's currency under `currency`", () => {
     consultationPlans: [discoverable],
     mentorshipPlans: [discoverable],
   };
-  const card = toConsultantCard(
-    projectRow(stored, { include: consultantCardInclude }) as Parameters<
-      typeof toConsultantCard
+  const card = toExpertCard(
+    projectRow(stored, { include: expertCardInclude }) as Parameters<
+      typeof toExpertCard
     >[0],
   );
 

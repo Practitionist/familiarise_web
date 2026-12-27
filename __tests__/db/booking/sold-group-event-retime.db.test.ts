@@ -5,6 +5,7 @@
  * 24 hours away in place, keeps nearer ones, opens the free leave and records
  * no miss.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import {
@@ -13,11 +14,17 @@ import {
   seedClassUnderWay,
 } from "./harness-class-series";
 
-jest.mock("../../../lib/novu/service", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu/service", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 

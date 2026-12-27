@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,17 +8,22 @@
  * its booking, expert and learner (or roster), with its age computed per row.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn(async (_args: unknown) => 41);
-const mockCases = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
-const mockUsers = jest.fn(async (_args: unknown) => [
-  { id: "u-expert", name: "Asha", email: "a@x.test", image: null },
-  { id: "u-learner", name: null, email: "r@x.test", image: null },
-]);
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn(async (_args: unknown) => 41));
+const mockCases = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
+const mockUsers = vi.hoisted(() =>
+  vi.fn(async (_args: unknown) => [
+    { id: "u-expert", name: "Asha", email: "a@x.test", image: null },
+    { id: "u-learner", name: null, email: "r@x.test", image: null },
+  ]),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: {
@@ -30,10 +35,10 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 // The overturn door in the same module takes the appointment lock; this suite never does.
-jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: jest.fn(),
+vi.mock("../../utils/appointmentlock", () => ({
+  withAppointmentLock: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "STAFF" } },
   }),
@@ -129,7 +134,7 @@ const rows = [
 ];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockResolvedValue(rows);
 });
 

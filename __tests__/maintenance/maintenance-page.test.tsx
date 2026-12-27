@@ -1,47 +1,50 @@
 /**
- * The maintenance page: one line of state first, the bypass secret masked
- * until Show, and each preflight figure linked to the list that counts the
- * same rows where there is one. Start and End still need the reason typed.
+ * Whether the site is open, and each step that pauses, closes or opens it:
+ * what people will find, what is sent, the typed word before it closes, and
+ * the secret that stays masked until it is asked for.
  */
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+  confirm,
+  dialog,
+  press,
+  reads,
+  renderConsole,
+  reply,
+  sent,
+  serve,
+  toast,
+  type,
+} from "../backoffice/console-page";
 
-jest.mock("@/providers/MaintenanceProvider", () => ({
-  useMaintenanceState: () => ({ refresh: jest.fn(async () => undefined) }),
+const refreshBanner = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/providers/MaintenanceProvider", () => ({
+  useMaintenanceState: () => ({ refresh: refreshBanner }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
-}));
-jest.mock("@/components/dashboard/MaintenanceBookingRemediation", () => ({
+vi.mock("@/components/dashboard/MaintenanceBookingRemediation", () => ({
   MaintenanceBookingRemediation: () => null,
 }));
 
-import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import MaintenanceControls from "@/components/dashboard/MaintenanceControls";
 
+const API = "/api/admin/maintenance";
 const SECRET = "s3cr3t-bypass-token";
 const COOKIE = "signed.cookie.value";
 
-const windowRow = (over: Record<string, unknown> = {}) => ({
+const windowRow = (over: object = {}) => ({
   id: "w-1",
   phase: "OFFLINE",
-  reason: "Database migration",
+  reason: "Moving to a faster database",
   startedAt: "2026-12-11T08:40:00.000Z",
   endedAt: null,
   estimatedEnd: null,
-  startedBy: "admin-1",
+  startedBy: "viewer-1",
   endedBy: null,
   createdAt: "2026-12-11T08:40:00.000Z",
   ...over,
 });
-
-const live = {
+const OPEN = {
   state: {
     phase: "OFF",
     reason: null,
@@ -52,330 +55,331 @@ const live = {
   bypassCookieToken: null,
   history: [],
 };
-
-const offline = (startedBy: string | null = "admin-1") => ({
+const closed = (phase = "OFFLINE", row: object = {}) => ({
   state: {
-    phase: "OFFLINE",
-    reason: "Database migration",
+    phase,
+    reason: "Moving to a faster database",
     estimatedEnd: null,
     bypassSecret: SECRET,
     bypassCookieToken: COOKIE,
   },
   bypassCookieToken: COOKIE,
-  history: [windowRow({ startedBy })],
+  history: [windowRow({ phase, ...row })],
 });
-
-const preflight = {
-  activeCalls: 1,
-  pendingPayments: 3,
-  upcomingAppointments: 4,
-  pendingPayouts: 2,
-  openDisputes: 5,
-  recommendation: "RISKY",
-  warnings: ["3 pending payment(s) in flight"],
-  checkedAt: "2026-12-11T08:30:00.000Z",
+const open = (status: unknown, routes: object = {}) => {
+  serve({
+    [API]: status,
+    [`POST ${API}`]: {},
+    [`PATCH ${API}`]: {},
+    [`DELETE ${API}`]: {},
+    ...routes,
+  });
+  renderConsole(<MaintenanceControls />, { path: "/maintenance" });
 };
+const start = async (name: string) =>
+  fireEvent.click(await screen.findByRole("button", { name }));
 
-const mockFetch = jest.fn();
-const sent = () =>
-  mockFetch.mock.calls
-    .filter(([, init]) => init?.method)
-    .map(([url, init]) => ({
-      url: String(url),
-      method: init.method,
-      body: JSON.parse(init.body),
-    }));
-
-function renderPage(status: unknown) {
-  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => ({
-    ok: true,
-    json: async () => {
-      if (init?.method) return {};
-      return String(url).endsWith("/preflight") ? preflight : status;
-    },
-  }));
-  global.fetch = mockFetch as unknown as typeof fetch;
-  return render(
-    <BackofficeCapabilityProvider
-      value={{
-        tree: "admin",
-        basePath: "/dashboard/admin",
-        role: "ADMIN",
-        audience: "ADMIN",
-      }}
-      viewerId="admin-1"
-    >
-      <MaintenanceControls />
-    </BackofficeCapabilityProvider>,
-  );
-}
-
-beforeAll(() => {
-  window.matchMedia = ((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
-beforeEach(() => mockFetch.mockReset());
-afterEach(cleanup);
-
-/** The page's first line, once the status has loaded. */
-async function stateLine(): Promise<HTMLElement> {
-  const text = await screen.findByText(/Maintenance has been on/);
-  const line = text.closest("output");
-  if (!(line instanceof HTMLElement)) throw new Error("no state line");
-  return line;
-}
-
-describe("the state line", () => {
-  it("says the site is live when maintenance is off", async () => {
-    renderPage(live);
-
-    expect(await screen.findByText("The site is live.")).toBeTruthy();
-    expect(screen.queryByText(/Maintenance has been on/)).toBeNull();
-    expect(screen.queryByText("Bypass access")).toBeNull();
-  });
-
-  it("starts at the page's left edge, under its title, not in a centred column", async () => {
-    renderPage(live);
-    const column = (await screen.findByText("The site is live.")).closest(
-      ".max-w-4xl",
-    );
-    expect(column).not.toBeNull();
-    expect(column).not.toHaveClass("mx-auto");
-  });
-
-  it("says since when, by whom and what learners see while it is on", async () => {
-    renderPage(offline());
-
-    const line = await stateLine();
-    expect(line.textContent).toContain(
-      "Maintenance has been on since 11 Dec 2026, 2:10 pm IST (started by you). Learners see the maintenance page.",
-    );
-    expect(screen.queryByText("The site is live.")).toBeNull();
-  });
-
-  it("links to the other operator's account when someone else started it", async () => {
-    renderPage(offline("admin-2"));
-
-    const link = await screen.findByRole("link", { name: "another admin" });
-    expect(link.getAttribute("href")).toBe("/dashboard/admin/users/admin-2");
-    expect(screen.queryByText(/started by you/)).toBeNull();
-  });
-
-  it("says a degraded site stays open", async () => {
-    const status = offline();
-    status.state.phase = "DEGRADED";
-    status.history[0].phase = "DEGRADED";
-    renderPage(status);
-
-    const line = await stateLine();
-    expect(line.textContent).toContain(
-      "Learners see a warning banner and the site stays open.",
-    );
-  });
-});
-
-describe("the bypass secret", () => {
-  it("is masked until Show is pressed, and Hide masks it again", async () => {
-    renderPage(offline());
-    await screen.findByText("Bypass access");
-
-    expect(document.body.textContent).not.toContain(SECRET);
-    expect(document.body.textContent).not.toContain(COOKIE);
-
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
-    expect(document.body.textContent).toContain(
-      `x-maintenance-bypass: ${SECRET}`,
-    );
-    expect(document.body.textContent).toContain(`maintenance_bypass=${COOKIE}`);
-
-    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
-    expect(document.body.textContent).not.toContain(SECRET);
-  });
-
-  it("copies the value while it stays masked", async () => {
-    const writeText = jest.fn(async () => undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
-    renderPage(offline());
-    await screen.findByText("Bypass access");
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy header" }));
-    fireEvent.click(screen.getByRole("button", { name: "Copy cookie" }));
-
-    expect(writeText.mock.calls).toEqual([[SECRET], [COOKIE]]);
-    expect(document.body.textContent).not.toContain(SECRET);
-    // Showing or copying is this page alone: nothing is sent.
-    expect(sent()).toEqual([]);
-  });
-});
-
-describe("the preflight figures", () => {
-  it("link to the list that counts the same rows, and stay plain where there is none", async () => {
-    renderPage(live);
-    fireEvent.click(await screen.findByRole("button", { name: /Run check/ }));
-    await screen.findByText("Risky");
-
-    const hrefOf = (label: string) => {
-      const figure = screen.getByText(label).parentElement;
-      if (!figure) throw new Error(`no figure for ${label}`);
-      return within(figure).queryByRole("link")?.getAttribute("href") ?? null;
-    };
-    expect(hrefOf("Pending payments")).toBe(
-      "/dashboard/admin/money/payments?status=PENDING",
-    );
-    expect(hrefOf("Pending payouts")).toBe(
-      "/dashboard/admin/money/payouts?status=awaiting",
-    );
-    expect(hrefOf("Disputes needing a response")).toBe(
-      "/dashboard/admin/money/disputes?state=needs_response",
-    );
-    expect(hrefOf("Active calls")).toBeNull();
-    expect(hrefOf("Sessions in the next 4 hours")).toBeNull();
+describe("the first line", () => {
+  it("says the site is open, or since when, by whom and what people find", async () => {
+    open(OPEN);
+    expect(await screen.findByText("The site is open")).toBeInTheDocument();
+    open(closed());
     expect(
-      within(screen.getByText("Pending payments").parentElement!).getByText(
-        "3",
+      (await screen.findByText("The site is offline")).closest("output"),
+    ).toHaveTextContent(/Since 11 Dec 2026, 2:10 pm IST, by you/);
+    expect(
+      screen.getByText(/Everyone sees a closed page, and every job stops/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("People read: “Moving to a faster database”"),
+    ).toBeInTheDocument();
+  });
+
+  it("never says a paused site can still be booked or paid on", async () => {
+    open(closed("DEGRADED", { startedBy: "admin-2" }));
+    expect(
+      await screen.findByText(
+        /can’t book, pay, cancel or join a call\. Refunds and payouts wait too/,
       ),
-    ).toBeTruthy();
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "another admin" })).toHaveAttribute(
+      "href",
+      "/dashboard/admin/users/admin-2",
+    );
+  });
+
+  it("offers no step while the state can't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    open(reply(503, {}));
+    expect(
+      await screen.findByText("We couldn’t read if the site is open"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Take it|Pause|Open/ }),
+    ).toBeNull();
+    vi.restoreAllMocks();
   });
 });
 
-describe("the reason before a change", () => {
-  it("keeps Start off until five characters are typed, then sends it with the phase", async () => {
-    renderPage(live);
-    const start = await screen.findByRole("button", {
-      name: "Start degraded mode",
-    });
-    expect(start).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Start offline mode" }),
-    ).toBeDisabled();
-
-    fireEvent.change(screen.getByLabelText(/^Reason/), {
-      target: { value: "abcd" },
-    });
-    expect(start).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/^Reason/), {
-      target: { value: "Database migration" },
-    });
-    expect(start).toBeEnabled();
-
-    fireEvent.click(start);
-    await waitFor(() =>
-      expect(sent()).toEqual([
-        {
-          url: "/api/admin/maintenance",
-          method: "POST",
-          body: { phase: "DEGRADED", reason: "Database migration" },
-        },
-      ]),
-    );
-  });
-
-  it("takes the site offline only after OFFLINE is typed, with a warning, and sends the word", async () => {
-    renderPage(live);
-    fireEvent.change(await screen.findByLabelText(/^Reason/), {
-      target: { value: "Database migration" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Start offline mode" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("note")).toHaveTextContent(
-      /until you end maintenance/,
-    );
-    const go = within(dialog).getByRole("button", { name: "Go offline" });
+describe("the steps", () => {
+  it("pause needs words of five letters, and sends them with the India end time", async () => {
+    open(OPEN);
+    await start("Pause booking and payments");
+    const shown = await dialog();
+    const go = shown.getByRole("button", { name: "Pause them" });
+    type("What people read", "abcd");
     expect(go).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
-      target: { value: "OFFLINE" },
-    });
-    fireEvent.click(go);
-    await waitFor(() =>
-      expect(sent()).toEqual([
-        {
-          url: "/api/admin/maintenance",
-          method: "POST",
-          body: {
-            phase: "OFFLINE",
-            reason: "Database migration",
-            confirm: "OFFLINE",
-          },
-        },
-      ]),
-    );
-  });
-
-  it("retries offline setup only through the typed OFFLINE dialog; the hook adds no word itself", async () => {
-    renderPage(offline());
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Retry offline setup" }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    expect(sent()).toEqual([]);
-    const go = within(dialog).getByRole("button", { name: "Go offline" });
-    expect(go).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
-      target: { value: "OFFLINE" },
-    });
-    fireEvent.click(go);
-    await waitFor(() =>
-      expect(sent()).toEqual([
-        expect.objectContaining({
-          method: "PATCH",
-          body: expect.objectContaining({
-            phase: "OFFLINE",
-            confirm: "OFFLINE",
-          }),
-        }),
-      ]),
-    );
-  });
-
-  it("downgrades to degraded without any typed word", async () => {
-    renderPage(offline());
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Downgrade to degraded" }),
-    );
+    type("What people read", "Back in an hour");
+    type("When it should be over (India time)", "2026-12-20T10:00");
+    await confirm("Pause them");
     await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toEqual({
+      method: "POST",
+      url: API,
+      body: {
+        expected: { windowId: null, phase: "OFF" },
+        phase: "DEGRADED",
+        reason: "Back in an hour",
+        estimatedEnd: "2026-12-20T04:30:00.000Z",
+      },
+    });
+    await waitFor(() => expect(refreshBanner).toHaveBeenCalled());
+  });
+
+  it.each([
+    ["Take it offline", OPEN, "POST"],
+    ["Take it offline", closed("DEGRADED"), "PATCH"],
+    ["Try the closing again", closed(), "PATCH"],
+  ])(
+    "%s sends nothing until OFFLINE is typed",
+    async (name, status, method) => {
+      open(status);
+      await start(name);
+      const shown = await dialog();
+      expect(shown.getByRole("note")).toHaveTextContent(
+        /until you open the site again/,
+      );
+      type("What people read", "Moving house");
+      expect(
+        shown.getByRole("button", { name: "Take it offline" }),
+      ).toBeDisabled();
+      expect(sent()).toEqual([]);
+      type(/to confirm/, "OFFLINE");
+      await confirm("Take it offline");
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]).toMatchObject({
+        method,
+        body: {
+          phase: "OFFLINE",
+          reason: "Moving house",
+          confirm: "OFFLINE",
+          expected:
+            status === OPEN
+              ? { windowId: null, phase: "OFF" }
+              : { windowId: "w-1", phase: status.state.phase },
+        },
+      });
+    },
+  );
+
+  it.each([
+    [
+      "Let people look around",
+      "Let them in",
+      { method: "PATCH", body: { phase: "DEGRADED" } },
+    ],
+    ["Open the site", "Open it", { method: "DELETE" }],
+  ])("%s needs no word, only a reason", async (name, button, sends) => {
+    open(closed());
+    await start(name);
+    await confirm(button);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject(sends);
     expect(sent()[0].body).not.toHaveProperty("confirm");
   });
 
-  it("keeps End off until the reason is there, then sends it", async () => {
-    const status = offline();
-    status.state.reason = "";
-    renderPage(status);
-    const end = await screen.findByRole("button", { name: "End maintenance" });
-    expect(end).toBeDisabled();
-
-    fireEvent.change(screen.getByLabelText(/^Reason/), {
-      target: { value: "Migration finished" },
-    });
-    expect(end).toBeEnabled();
-    fireEvent.click(end);
-
+  it("keeps the dialog with the refusal, and says when only a part of it worked", async () => {
+    let answer: unknown = reply(409, { error: "Someone changed it first." });
+    open(OPEN, { [`POST ${API}`]: () => answer });
+    await start("Pause booking and payments");
+    type("What people read", "Back in an hour");
+    await confirm("Pause them");
+    expect(
+      await screen.findByText("Someone changed it first."),
+    ).toBeInTheDocument();
+    answer = { setupErrors: ["The banner did not update."] };
+    await confirm("Pause them");
     await waitFor(() =>
-      expect(sent()).toEqual([
-        {
-          url: "/api/admin/maintenance",
-          method: "DELETE",
-          body: { reason: "Migration finished" },
-        },
-      ]),
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "The notice is up, but one part didn’t work",
+          description: "The banner did not update.",
+        }),
+      ),
     );
   });
 });
 
-describe("the history", () => {
-  it("is a table of windows with India times", async () => {
-    renderPage(offline());
+describe("when the site changes under an open step", () => {
+  /** A step whose request is refused, after which the site reads as `after`. */
+  async function refusedStep(
+    before: unknown,
+    after: unknown,
+    [button, go, method]: [string, string, string],
+  ) {
+    let status = before;
+    open(() => status, {
+      [`${method} ${API}`]: () => {
+        status = after;
+        return reply(409, { error: "Another maintenance change is running" });
+      },
+    });
+    await start(button);
+    type("What people read", "Moving house");
+    if (go === "Take it offline") type(/to confirm/, "OFFLINE");
+    await confirm(go);
+    return screen.findByText(/Another maintenance change is running/);
+  }
 
-    const table = await screen.findByRole("table");
+  it("never turns closing an open site into closing a paused one", async () => {
+    await refusedStep(OPEN, closed("DEGRADED", { id: "w-2" }), [
+      "Take it offline",
+      "Take it offline",
+      "POST",
+    ]);
+    const shown = await dialog();
     expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((th) => th.textContent),
-    ).toEqual(["Phase", "Reason", "Started", "Ended"]);
-    expect(within(table).getByText("11 Dec 2026, 2:10 pm IST")).toBeTruthy();
-    expect(within(table).getByText("Offline")).toBeTruthy();
+      shown.getByText(/Booking and payments are paused now/),
+    ).toBeInTheDocument();
+    expect(shown.queryByRole("button", { name: "Take it offline" })).toBeNull();
+    await confirm("Start again");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent()).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Open the site" })).toBeEnabled();
   });
+
+  it("never acts on a window opened after the step was", async () => {
+    await refusedStep(closed("DEGRADED"), closed("DEGRADED", { id: "w-2" }), [
+      "Change the words",
+      "Save it",
+      "PATCH",
+    ]);
+    expect(
+      (await dialog()).queryByRole("button", { name: "Save it" }),
+    ).toBeNull();
+  });
+
+  it("keeps the refusal when the state can't be read afterwards, and offers no step", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const refusal = await refusedStep(OPEN, reply(503, {}), [
+      "Pause booking and payments",
+      "Pause them",
+      "POST",
+    ]);
+    expect(refusal).toHaveAttribute("role", "alert");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Pause|Take it/ })).toBeNull();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("cancelling the bookings people couldn't have", () => {
+  const REMEDIATION = `${API}/booking-remediation`;
+  const list = (token: string, ids: string[]) => ({
+    token,
+    appointmentIds: ids,
+    confirmation: `CANCEL ${ids.length} BOOKINGS`,
+    bookings: ids.map((id) => ({
+      id,
+      type: "CONSULTATION",
+      startsAt: "2026-12-11T08:40:00.000Z",
+      endsAt: "2026-12-11T09:40:00.000Z",
+      sessions: 1,
+      participants: ["Priya"],
+      participantCount: 1,
+    })),
+  });
+
+  it("can't start from a list that is being read again, nor from one read for other times", async () => {
+    const { MaintenanceBookingRemediation } = await vi.importActual<
+      typeof import("@/components/dashboard/MaintenanceBookingRemediation")
+    >("@/components/dashboard/MaintenanceBookingRemediation");
+    const answers: ((list: object) => void)[] = [];
+    serve({
+      [REMEDIATION]: { requests: [] },
+      [`POST ${REMEDIATION}`]: () =>
+        new Promise((resolve) => answers.push(resolve)),
+    });
+    renderConsole(<MaintenanceBookingRemediation windowId="w-1" />);
+    type("From (India time)", "2026-12-11T14:00");
+    type("Until", "2026-12-11T15:00");
+    press("Show the bookings");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    answers[0](list("t-1", ["a"]));
+    const cancel = await screen.findByRole("button", {
+      name: "Cancel 1 booking",
+    });
+    await waitFor(() => expect(cancel).toBeEnabled());
+
+    press("Show the bookings");
+    expect(cancel).toBeDisabled();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    type("Until", "2026-12-11T16:00");
+    answers[1](list("t-2", ["a", "b"]));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Show the bookings" }),
+      ).toBeEnabled(),
+    );
+    expect(screen.queryByRole("button", { name: /^Cancel/ })).toBeNull();
+  });
+});
+
+describe("getting past the closed page", () => {
+  it("keeps the secret masked until Show, and copies it masked, sending nothing", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    open(closed());
+    await screen.findByText("Get past the closed page");
+    const page = () => document.body.textContent ?? "";
+    expect(page()).not.toContain(SECRET);
+    press("Copy header");
+    press("Copy cookie");
+    expect(writeText.mock.calls).toEqual([[SECRET], [COOKIE]]);
+    expect(page()).not.toContain(SECRET);
+    press("Show");
+    expect(page()).toContain(`x-maintenance-bypass: ${SECRET}`);
+    expect(page()).toContain(`maintenance_bypass=${COOKIE}`);
+    press("Hide");
+    expect(page()).not.toContain(SECRET);
+    expect(sent()).toEqual([]);
+  });
+});
+
+it("links each figure to the list that counts the same rows, and none where there is no such list", async () => {
+  open(OPEN, {
+    [`${API}/preflight`]: {
+      activeCalls: 1,
+      pendingPayments: 3,
+      upcomingAppointments: 4,
+      pendingPayouts: 2,
+      openDisputes: 5,
+      recommendation: "RISKY",
+      warnings: [],
+      checkedAt: "2026-12-11T08:30:00.000Z",
+    },
+  });
+  await start("Look now");
+  await screen.findByText("Wait if you can");
+  for (const [count, path] of [
+    ["3", "money/payments?status=PENDING"],
+    ["2", "money/payouts?status=awaiting"],
+    ["5", "money/disputes?state=needs_response"],
+  ])
+    expect(screen.getByRole("link", { name: count })).toHaveAttribute(
+      "href",
+      `/dashboard/admin/${path}`,
+    );
+  expect(screen.queryByRole("link", { name: "1" })).toBeNull();
+  expect(reads(`${API}/preflight`)).toHaveLength(1);
 });

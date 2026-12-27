@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { expect, it } from "vitest";
 import { z } from "zod";
 import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
 import {

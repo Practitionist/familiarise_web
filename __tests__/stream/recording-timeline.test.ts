@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import type { LibraryRecording } from "@/lib/library/library-query";
 import {
   retentionText,
@@ -68,6 +69,7 @@ function view(kind: string, slots: RecordingSlot[]): RecordingBookingView {
     audience: kind === "CLASS" ? "batch" : "one_to_one",
     sharedAcrossRuns: null,
     instanceId: null,
+    pageAppointmentId: "a1",
     expertName: "Ananya Anderson",
     learnerName: null,
     organizationName: "LearnPro",
@@ -159,7 +161,7 @@ describe("recordings timeline", () => {
     });
     expect(
       header("MENTORSHIP", [slot(1, "recorded"), slot(2, "upcoming")]),
-    ).toEqual({ kind: "SUBSCRIPTION_ACTIVE" });
+    ).toEqual({ kind: "MENTORSHIP_ACTIVE" });
     expect(
       retentionText(
         header("CLASS", [slot(1, "recorded"), slot(2, "upcoming")])!,
@@ -193,6 +195,22 @@ describe("recordings timeline", () => {
     );
     expect(facts("MENTORSHIP", two)).toBe("Started 2026-10-01 · 2 sessions");
     expect(facts("TRIAL", [slot(1, "recorded")])).toBe("2026-10-01");
+  });
+
+  it("tells a past, a current and a coming batch apart", () => {
+    const phase = (kind: string, slots: RecordingSlot[], now: string) => {
+      const v = view(kind, slots);
+      return timelineOf(v, timelineRows(v), new Date(now)).phase;
+    };
+    const two = [slot(1, "recorded"), slot(4, "upcoming")];
+    expect(phase("CLASS", two, "2026-10-02T00:00:00Z")).toBe("running");
+    // A cancelled last session does not keep a finished batch running.
+    const ended = [slot(1, "recorded"), slot(4, "cancelled")];
+    expect(phase("CLASS", ended, "2026-10-02T00:00:00Z")).toBe("finished");
+    // Recordings shared ahead of the first session do not start the batch.
+    const shared = [slot(4, "shared"), slot(5, "upcoming")];
+    expect(phase("CLASS", shared, "2026-10-02T00:00:00Z")).toBe("not_started");
+    expect(phase("WEBINAR", two, "2026-10-02T00:00:00Z")).toBeNull();
   });
 
   it("labels a shared slot by its source batch, with a marker for the host", () => {

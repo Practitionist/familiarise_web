@@ -93,11 +93,11 @@ export function atomIsos(interval: TestInterval): string[] {
 // Mirrors the production key format on purpose: a test-side copy pins the
 // namespace, so silently re-keying the locks fails these scenarios (#1169 §1).
 export function atomKeys(
-  consultantProfileId: string,
+  expertProfileId: string,
   interval: TestInterval,
 ): string[] {
   return atomIsos(interval).map(
-    (iso) => `slot-booking:${consultantProfileId}:${iso}`,
+    (iso) => `slot-booking:${expertProfileId}:${iso}`,
   );
 }
 
@@ -195,7 +195,7 @@ export async function attemptIntervalLock(
 ): Promise<BookingResult> {
   const {
     userId,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     interval,
     ttlMs = 15000,
     holdMs = 0,
@@ -208,7 +208,7 @@ export async function attemptIntervalLock(
 
   try {
     locks = await lockSlotInterval(
-      consultantProfileId,
+      expertProfileId,
       interval.start,
       interval.end,
       ttlMs,
@@ -247,7 +247,7 @@ export async function attemptIntervalLock(
 // Atom-granular booking registry (the validation layer the lock protects)
 // ============================================================================
 
-// Key format: "consultantProfileId:atomIso" → userId that booked it.
+// Key format: "expertProfileId:atomIso" → userId that booked it.
 const bookedAtoms = new Map<string, string>();
 
 export function resetIntervalRegistry(): void {
@@ -267,7 +267,7 @@ export async function attemptIntervalBooking(
 ): Promise<BookingResult> {
   const {
     userId,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     interval,
     ttlMs = 15000,
     writeMs = 100,
@@ -278,7 +278,7 @@ export async function attemptIntervalBooking(
 
   try {
     locks = await lockSlotInterval(
-      consultantProfileId,
+      expertProfileId,
       interval.start,
       interval.end,
       ttlMs,
@@ -286,7 +286,7 @@ export async function attemptIntervalBooking(
 
     const isos = atomIsos(interval);
     const taken = isos.find((iso) =>
-      bookedAtoms.has(`${consultantProfileId}:${iso}`),
+      bookedAtoms.has(`${expertProfileId}:${iso}`),
     );
 
     if (taken) {
@@ -301,9 +301,7 @@ export async function attemptIntervalBooking(
     }
 
     await sleep(writeMs);
-    isos.forEach((iso) =>
-      bookedAtoms.set(`${consultantProfileId}:${iso}`, userId),
-    );
+    isos.forEach((iso) => bookedAtoms.set(`${expertProfileId}:${iso}`, userId));
 
     return {
       userId,

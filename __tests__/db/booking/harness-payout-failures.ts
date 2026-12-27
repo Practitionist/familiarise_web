@@ -3,6 +3,7 @@
  * send path, and RazorpayX's failure delivered through the real webhook handler: what the payout failure,
  * retry and debt suites share. The suite mocks RazorpayX's client, Redis and the live-payouts flag.
  */
+import { expect, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
@@ -11,11 +12,11 @@ import {
   createPayoutBatch,
   processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 export async function seedPayee() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const account = await seedVerifiedAccount(host.expertProfileId);
   return { host, buyer, account };
 }
@@ -89,7 +90,7 @@ export async function mintApproved(expertProfileId: string) {
 /** Sends an APPROVED payout through the real send path; RazorpayX's mock answers `createPayout`. */
 export async function send(
   payoutId: string,
-  createPayout: jest.Mock,
+  createPayout: Mock,
 ): Promise<string> {
   const providerPayoutId = `pout_${randomUUID()}`;
   createPayout.mockResolvedValueOnce({
@@ -135,7 +136,7 @@ export async function bellMessageFor(payoutId: string): Promise<string[]> {
 }
 
 /** An expert with one READY earning of `sharePaise`, batched, approved and sent through the real send path. */
-export async function sentPayout(sharePaise: number, createPayout: jest.Mock) {
+export async function sentPayout(sharePaise: number, createPayout: Mock) {
   const { host, buyer, account } = await seedPayee();
   const earning = await seedReadyEarning(
     host.expertProfileId,

@@ -2,11 +2,12 @@
  * The leave guard: while there are unsaved picks, closing the tab asks first
  * and a click on an in-app link is held until the expert chooses to leave.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const push = jest.fn();
-jest.mock("next/navigation", () => ({
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
 }));
 

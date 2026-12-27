@@ -4,6 +4,7 @@
  * INVALID_EMAIL_OR_PASSWORD / "Invalid email or password", which the old
  * string match read as a malformed address.
  */
+import { describe, expect, it } from "vitest";
 import {
   humanizeAuthError,
   isPasskeyCancellation,

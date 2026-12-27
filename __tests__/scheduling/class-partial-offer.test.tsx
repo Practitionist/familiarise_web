@@ -4,15 +4,16 @@
  * that it cannot be sold until then.
  */
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-jest.mock("../../hooks/scheduling/useCalendarData", () => ({
+vi.mock("../../hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => calendarData,
 }));
 
-jest.mock("../../hooks/scheduling/useScheduling", () => ({
+vi.mock("../../hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: () => null,
   useEventSlotAllocation: () => allocation,
 }));
@@ -34,8 +35,8 @@ const FOCUS_AT = new Date(Date.UTC(2030, 5, 12, 14, 0));
 
 let calendarData: Record<string, unknown>;
 let allocation: Record<string, unknown>;
-const manualAllocate = jest.fn();
-const autoAllocate = jest.fn();
+const manualAllocate = vi.fn();
+const autoAllocate = vi.fn();
 
 beforeEach(() => {
   manualAllocate.mockClear();
@@ -61,7 +62,7 @@ function renderGrid(
   allocation.partialOffer = offer;
   render(
     <UnifiedCalendar
-      consultantId="consultant-1"
+      expertId="expert-1"
       eventType={eventType}
       eventId="event-1"
       mode="allocate"
@@ -77,7 +78,7 @@ function renderGrid(
 
 describe("a mentorship", () => {
   it("is offered the sessions that fit, placed with the partial save", () => {
-    const dialog = renderGrid("subscription", {
+    const dialog = renderGrid("mentorship", {
       placeableSessions: 2,
       requiredSessions: 3,
       mode: "auto",
@@ -114,7 +115,7 @@ describe("a class", () => {
     });
     expect(dialog).toHaveTextContent("Only 25 of 36 sessions fit");
     expect(dialog).toHaveTextContent(
-      "add the other 11 later from Timings. The class cannot be sold until every session is scheduled.",
+      "add the other 11 later with Set times. The class cannot be sold until every session is scheduled.",
     );
     expect(dialog).not.toHaveTextContent("nothing was saved");
     expect(within(dialog).queryByRole("link")).toBeNull();

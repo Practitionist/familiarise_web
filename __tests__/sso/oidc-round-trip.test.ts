@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,7 +14,7 @@
  * `provisionUser` JIT hook running the real `provisionSsoMembership`.
  *
  * Not real, and why:
- * - BetterAuth's memory adapter replaces prismaAdapter (no database in jest),
+ * - BetterAuth's memory adapter replaces prismaAdapter (no database in the unit tier),
  *   so Prisma-level behaviour (unique constraints, the SsoProvider secret
  *   encryption extension) and lib/auth.ts's other plugins and databaseHooks
  *   (SSO enforcement veto, welcome email, customSession) are not exercised.
@@ -28,6 +28,7 @@
  *   dials private hosts that are allowlisted).
  */
 
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { generateKeyPair, exportJWK } from "jose";
 import { OAuth2Server } from "oauth2-mock-server";
 import { betterAuth } from "better-auth";
@@ -40,10 +41,10 @@ type MembershipRow = {
   role: string;
   status: string;
 };
-const memberships: MembershipRow[] = [];
+const memberships: MembershipRow[] = vi.hoisted(() => []);
 /** False once the account was erased while its callback was under way. */
-let accountLive = true;
-const fakePrisma = {
+let accountLive = vi.hoisted(() => true);
+const fakePrisma = vi.hoisted(() => ({
   $queryRaw: async () => (accountLive ? [{ id: "user" }] : []),
   orgMembership: {
     findUnique: async ({
@@ -95,32 +96,34 @@ const fakePrisma = {
     updateMany: async () => ({ count: 0 }),
   },
   $transaction: async (fn: (tx: unknown) => unknown) => fn(fakePrisma),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return fakePrisma;
   },
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
-  deleteSubscriber: jest.fn(async () => true),
+vi.mock("../../lib/novu/subscriber", () => ({
+  deleteSubscriber: vi.fn(async () => true),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(async () => {}),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEvent: vi.fn(async () => {}),
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/api/organizations/membership-transitions", () => ({
+vi.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipPersonaEffects: async () => ({
     persona: "LEARNER",
-    learnerProfileId: "consultee_1",
+    learnerProfileId: "learner_1",
     expertProfileId: null,
     payoutRecipient: "SELF",
   }),
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", () => ({
-  ...jest.requireActual("../../lib/enterprise/outbound-webhooks/ssrf-guard"),
+vi.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/enterprise/outbound-webhooks/ssrf-guard")
+  >("../../lib/enterprise/outbound-webhooks/ssrf-guard")),
   assertPublicUrl: async () => {},
 }));
 
@@ -247,15 +250,17 @@ async function completeRoundTrip() {
 beforeAll(async () => {
   idp = new OAuth2Server();
   // Added rather than `keys.generate()`d: the generated JWK fails the mock's
-  // plain-object check across jest's VM realm boundary.
+  // plain-object check across the test VM's realm boundary.
   const { privateKey } = await generateKeyPair("RS256", { extractable: true });
   await idp.issuer.keys.add({
     ...(await exportJWK(privateKey)),
     alg: "RS256",
     kid: "test-key",
   });
-  await idp.start(0, "localhost");
-  issuer = idp.issuer.url!;
+  await idp.start(0, "127.0.0.1");
+  // One exact address: "localhost" can be two, and a busy process then gives up on the one that listens.
+  issuer = `http://127.0.0.1:${idp.address().port}`;
+  idp.issuer.url = issuer;
 
   idp.service.on(
     "beforeTokenSigning",
@@ -366,7 +371,7 @@ it("signs a user in through the IdP, creates the session and JIT-joins the org",
       role: "MEMBER",
       status: "ACTIVE",
       persona: "LEARNER",
-      learnerProfileId: "consultee_1",
+      learnerProfileId: "learner_1",
       expertProfileId: null,
       payoutRecipient: "SELF",
     },
@@ -489,3 +494,21 @@ it("refuses a returning login whose IdP omits the id_token", async () => {
   expect(db.session).toEqual([earlier]);
   expect(db.account).toHaveLength(1);
 });
+
+it.each(["SUSPENDED", "DEACTIVATED"])(
+  "mints no session for a returning login once the organisation is %s",
+  async (status) => {
+    await completeRoundTrip();
+    const [earlier] = db.session;
+    db.ssoProvider[0].organization = { status };
+
+    const { done, jar } = await completeRoundTrip();
+
+    expect(done.status).toBe(302);
+    expect(done.headers.get("location")).toMatch(
+      /^\/auth\/signin\?error=SSO_ORGANIZATION_INACTIVE/,
+    );
+    expect(jar.get("better-auth.session_token")).toBeUndefined();
+    expect(db.session).toEqual([earlier]);
+  },
+);

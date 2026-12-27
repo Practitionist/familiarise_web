@@ -2,10 +2,11 @@
  * Feasibility: can a plan's weekly cadence be delivered from published hours?
  *
  * Worked example used throughout: an expert in Asia/Kolkata publishes Mon, Wed
- * and Fri 18:00–20:00. A 60-minute, 3-a-week subscription (one a day) fits
+ * and Fri 18:00–20:00. A 60-minute, 3-a-week mentorship (one a day) fits
  * exactly; a 4-a-week plan can never fit; a 150-minute session fits nowhere.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   assessFeasibility,
   buyerFeasibilityNotice,

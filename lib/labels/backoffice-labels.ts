@@ -87,18 +87,18 @@ export const ORG_STATUS: Record<OrgStatus, ToneLabel> = {
 export const orgStatus = (v: string | null | undefined) =>
   resolve(ORG_STATUS, v);
 
-/** The subscription list's derived plan state, as the route sends it (lower case). */
-export const SUBSCRIPTION_DISPLAY_STATUS: Record<
+/** The mentorship list's derived plan state, as the route sends it (lower case). */
+export const MENTORSHIP_DISPLAY_STATUS: Record<
   "active" | "expiring_soon" | "expired" | "cancelled",
   ToneLabel
 > = {
-  active: { label: "Active", tone: "success" },
-  expiring_soon: { label: "Expiring soon", tone: "warning" },
-  expired: { label: "Expired", tone: "neutral" },
+  active: { label: "Running", tone: "success" },
+  expiring_soon: { label: "Ends soon", tone: "warning" },
+  expired: { label: "Ended", tone: "neutral" },
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
-export const subscriptionDisplayStatus = (v: string | null | undefined) =>
-  resolve(SUBSCRIPTION_DISPLAY_STATUS, v?.toLowerCase());
+export const mentorshipDisplayStatus = (v: string | null | undefined) =>
+  resolve(MENTORSHIP_DISPLAY_STATUS, v?.toLowerCase());
 
 export const ORG_INVOICE_STATUS: Record<OrgInvoiceStatus, ToneLabel> = {
   DRAFT: { label: "Draft", tone: "neutral" },
@@ -126,9 +126,9 @@ export const consumerInvoiceStatus = (v: string | null | undefined) =>
 /** Where a declared incident's settle run stands. */
 export type IncidentPhase = "VOIDING" | "REMEDYING" | "SETTLED";
 export const INCIDENT_PHASE: Record<IncidentPhase, ToneLabel> = {
-  VOIDING: { label: "Voiding sessions", tone: "warning" },
-  REMEDYING: { label: "Remedies in progress", tone: "info" },
-  SETTLED: { label: "Settled", tone: "success" },
+  VOIDING: { label: "Just started", tone: "warning" },
+  REMEDYING: { label: "Being put right", tone: "info" },
+  SETTLED: { label: "Done", tone: "success" },
 };
 export function incidentPhase(i: {
   settledAt: string | null;

@@ -58,7 +58,7 @@ export const CATEGORY_SWITCH: Record<EmailCategoryColumn, SwitchCopy> = {
   mentorshipAlerts: {
     label: "Mentorships",
     description: `Turns off mentorship starts, renewals and cancellations. ${alwaysEmailed(
-      SERVICE_EMAIL_LABEL.SUBSCRIPTION_STARTED,
+      SERVICE_EMAIL_LABEL.MENTORSHIP_STARTED,
     )}`,
   },
   orgBillingAlerts: {

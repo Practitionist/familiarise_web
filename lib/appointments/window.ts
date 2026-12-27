@@ -1,5 +1,5 @@
 /**
- * The consultant Appointments list's read windows. Kept out of lib/data so
+ * The expert Appointments list's read windows. Kept out of lib/data so
  * the client page can import them without pulling prisma into the bundle.
  *
  * "recent" is every live row (a session still to end, or none placed yet),
@@ -8,16 +8,16 @@
  * pages never repeat or skip a row.
  */
 
-export const CONSULTANT_APPOINTMENTS_WINDOWS = ["recent", "older"] as const;
-export type ConsultantAppointmentsWindow =
-  (typeof CONSULTANT_APPOINTMENTS_WINDOWS)[number];
+export const EXPERT_APPOINTMENTS_WINDOWS = ["recent", "older"] as const;
+export type ExpertAppointmentsWindow =
+  (typeof EXPERT_APPOINTMENTS_WINDOWS)[number];
 
 /** Live rows the recent read holds; past it the page says so. */
-export const CONSULTANT_APPOINTMENTS_RECENT_CAP = 500;
+export const EXPERT_APPOINTMENTS_RECENT_CAP = 500;
 /** Past rows the recent read holds: the first page of the past keyset. */
-export const CONSULTANT_APPOINTMENTS_RECENT_PAST = 500;
+export const EXPERT_APPOINTMENTS_RECENT_PAST = 500;
 /** Past rows one "Load older" page reads. */
-export const CONSULTANT_APPOINTMENTS_PAGE = 100;
+export const EXPERT_APPOINTMENTS_PAGE = 100;
 
 export interface AppointmentsCursor {
   createdAt: Date;

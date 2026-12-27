@@ -10,10 +10,7 @@ import {
 } from "@/components/ui/tooltip";
 
 export type VerificationStatus =
-  | "PENDING_VERIFICATION"
-  | "UNDER_REVIEW"
-  | "VERIFIED"
-  | "REJECTED";
+  "PENDING_VERIFICATION" | "UNDER_REVIEW" | "VERIFIED" | "REJECTED";
 
 interface VerificationStatusBadgeProps {
   status: VerificationStatus;
@@ -137,7 +134,7 @@ export function VerifiedBadge({
           </div>
         </TooltipTrigger>
         <TooltipContent>
-          <p>Verified Consultant</p>
+          <p>Verified Expert</p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

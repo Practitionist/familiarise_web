@@ -66,7 +66,7 @@ export function accountFacetLinks(
   return { links, loading: remote.status === "loading" };
 }
 
-/** My library and Settings, always present. Sign out is rendered by the caller. */
+/** My library, Settings and Help Center, always present. Sign out is rendered by the caller. */
 export function accountBaseLinks(user: AccountHrefUser): AccountMenuLink[] {
   return [
     { key: "library", label: "My library", href: goLibraryHref() },
@@ -75,5 +75,6 @@ export function accountBaseLinks(user: AccountHrefUser): AccountMenuLink[] {
       label: "Settings",
       href: accountSettingsHref(user) ?? "/dashboard",
     },
+    { key: "help", label: "Help Center", href: "/support" },
   ];
 }

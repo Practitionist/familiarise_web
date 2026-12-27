@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,21 +8,22 @@
  * everyone else get the same 404 as a missing session.
  */
 
-const mockAttendanceDb = {
-  appointment: { findUnique: jest.fn() },
-  appointmentOccurrence: { findFirst: jest.fn() },
-  webinarPlan: { findUnique: jest.fn() },
-  expertProfile: { findFirst: jest.fn() },
-  collaborator: { findFirst: jest.fn() },
-  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
-};
-const mockAttendanceAuth = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockAttendanceDb = vi.hoisted(() => ({
+  appointment: { findUnique: vi.fn() },
+  appointmentOccurrence: { findFirst: vi.fn() },
+  webinarPlan: { findUnique: vi.fn() },
+  expertProfile: { findFirst: vi.fn() },
+  collaborator: { findFirst: vi.fn() },
+  orgMembership: { findUnique: vi.fn(), count: vi.fn() },
+}));
+const mockAttendanceAuth = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockAttendanceDb,
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...a: unknown[]) => mockAttendanceAuth(...a),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
@@ -92,7 +93,7 @@ function seedWebinar(organizationId: string | null = null) {
 
 async function readAs(id: string) {
   mockAttendanceAuth.mockResolvedValue({
-    session: { user: { id, role: "CONSULTANT" } },
+    session: { user: { id, role: "EXPERT" } },
   });
   const { GET } =
     await import("../../app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/attendance/route");
@@ -105,7 +106,7 @@ async function readAs(id: string) {
   };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("session attendance audience", () => {
   it.each(["host-user", "cohost-user"])(

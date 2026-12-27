@@ -22,7 +22,7 @@ import type { CollaboratorRole } from "@prisma/client";
 
 /**
  * Type for appointment with ownership relations
- * Used for checking if a consultant owns a recording/session
+ * Used for checking if an expert owns a recording/session
  */
 export interface OwnedPlan {
   expertProfileId: string | null;
@@ -35,13 +35,16 @@ export interface AppointmentWithOwnership {
   webinar?: { webinarPlan?: OwnedPlan | null } | null;
   class?: { classPlan?: OwnedPlan | null } | null;
   // #1134 P1-6 — 1:1 was simply absent here, which is why recording a
-  // consultation or a subscription was impossible rather than merely disabled:
+  // consultation or a mentorship was impossible rather than merely disabled:
   // isAppointmentOwner returned false for the actual owner, so start-recording
   // 403'd, and isRecordingEnabledForAppointment reported false regardless of
   // what the plan said.
   consultation?: { consultationPlan?: OwnedPlan | null } | null;
   mentorship?: { mentorshipPlan?: OwnedPlan | null } | null;
-  trial?: { mentorshipPlan?: OwnedPlan | null } | null;
+  trial?: {
+    expertProfileId?: string | null;
+    mentorshipPlan?: OwnedPlan | null;
+  } | null;
 }
 
 /**
@@ -63,43 +66,51 @@ export function resolveAppointmentPlan(
   );
 }
 
+/** The expert profiles that host a session: the plan's owner, a trial's expert and whoever the occurrence is assigned to. */
+export function hostProfileIds(
+  appointment: AppointmentWithOwnership | null | undefined,
+  occurrenceExpertProfileId: string | null | undefined,
+): string[] {
+  const ids = [
+    resolveAppointmentPlan(appointment)?.expertProfileId,
+    appointment?.trial?.expertProfileId,
+    occurrenceExpertProfileId,
+  ];
+  return [...new Set(ids.flatMap((id) => id ?? []))];
+}
+
 /**
- * Check if a consultant may act as the appointment's host: the plan owner,
- * an occurrence-assigned enterprise org consultant, or an ACCEPTED co-presenter
+ * Check if an expert may act as the appointment's host: the plan owner,
+ * an occurrence-assigned enterprise org expert, or an ACCEPTED co-presenter
  * on a webinar/class plan (#1580 C-P1-4). Crew roles are members of the call
  * but never hold the recording controls.
  *
  * @param appointment - The appointment with plan relations
- * @param consultantProfileId - The consultant's profile ID to check against
- * @param occurrenceConsultantProfileId - Optional occurrence-level assigned consultant profile ID
- * @returns true if the consultant owns, delivers, or co-presents the appointment
+ * @param expertProfileId - The expert's profile ID to check against
+ * @param occurrenceExpertProfileId - Optional occurrence-level assigned expert profile ID
+ * @returns true if the expert owns, delivers, or co-presents the appointment
  */
 export function isAppointmentOwner(
   appointment: AppointmentWithOwnership | null | undefined,
-  consultantProfileId: string | null | undefined,
-  occurrenceConsultantProfileId?: string | null,
+  expertProfileId: string | null | undefined,
+  occurrenceExpertProfileId?: string | null,
 ): boolean {
-  if (!consultantProfileId) return false;
+  if (!expertProfileId) return false;
   if (
-    occurrenceConsultantProfileId &&
-    occurrenceConsultantProfileId === consultantProfileId
+    occurrenceExpertProfileId &&
+    occurrenceExpertProfileId === expertProfileId
   ) {
     return true;
   }
   const plan = resolveAppointmentPlan(appointment);
   if (!plan) return false;
-  if (plan.expertProfileId === consultantProfileId) return true;
+  if (plan.expertProfileId === expertProfileId) return true;
   return (plan.collaborators ?? []).some(
-    (c) => c.expertProfileId === consultantProfileId && isPresenterRole(c.role),
+    (c) => c.expertProfileId === expertProfileId && isPresenterRole(c.role),
   );
 }
 
-/**
- * Check if recording is enabled for an appointment
- *
- * @param appointment - The appointment with webinar/class plan relations
- * @returns true if recording is enabled for this appointment's plan
- */
+/** Whether the session's room can be recorded: its plan allows it. An extra session is read with its parent's plan (`withParentPlan`). */
 export function isRecordingEnabledForAppointment(
   appointment: AppointmentWithOwnership | null | undefined,
 ): boolean {
@@ -110,7 +121,7 @@ export function isRecordingEnabledForAppointment(
  * Get ownership info from a recording with nested relations
  *
  * @param recording - Recording with meeting -> occurrence -> appointment relations
- * @param consultantProfileId - The consultant's profile ID to check against
+ * @param expertProfileId - The expert's profile ID to check against
  * @returns Object with isOwner and recordingEnabled flags
  */
 export function getRecordingOwnershipInfo(
@@ -122,7 +133,7 @@ export function getRecordingOwnershipInfo(
       } | null;
     } | null;
   } | null,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): { isOwner: boolean; recordingEnabled: boolean } {
   const occurrence = recording?.meeting?.occurrence;
   const appointment = occurrence?.appointment;
@@ -130,7 +141,7 @@ export function getRecordingOwnershipInfo(
   return {
     isOwner: isAppointmentOwner(
       appointment,
-      consultantProfileId,
+      expertProfileId,
       occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),
@@ -141,7 +152,7 @@ export function getRecordingOwnershipInfo(
  * Get ownership info from a meeting session with nested relations
  *
  * @param meeting - Meeting with occurrence -> appointment relations
- * @param consultantProfileId - The consultant's profile ID to check against
+ * @param expertProfileId - The expert's profile ID to check against
  * @returns Object with isOwner and recordingEnabled flags
  */
 /**
@@ -153,6 +164,8 @@ interface AppointmentWithTitles {
   consultation?: { consultationPlan?: { title?: string } | null } | null;
   mentorship?: { mentorshipPlan?: { title?: string } | null } | null;
   trial?: { mentorshipPlan?: { title?: string } | null } | null;
+  /** Set on an extra session, whose plan above is its parent's. */
+  extraOf?: unknown;
 }
 
 /**
@@ -172,10 +185,12 @@ export function generateRecordingTitle(
   } else if (appointment?.consultation?.consultationPlan?.title) {
     title = `Consultation: ${appointment.consultation.consultationPlan.title}`;
   } else if (appointment?.mentorship?.mentorshipPlan?.title) {
-    title = `Subscription: ${appointment.mentorship.mentorshipPlan.title}`;
+    title = `Mentorship: ${appointment.mentorship.mentorshipPlan.title}`;
   } else if (appointment?.trial?.mentorshipPlan?.title) {
     title = `Trial: ${appointment.trial.mentorshipPlan.title}`;
   }
+
+  if (appointment?.extraOf) title += " (extra session)";
 
   const dateStr = recordedAt.toLocaleDateString("en-US", {
     month: "short",
@@ -186,8 +201,15 @@ export function generateRecordingTitle(
   return `${title} - ${dateStr}`;
 }
 
-/** The class session that dates slot `ordinal`, when the class hides past sessions from late joiners; else null. */
-async function sessionHiddenFromLateJoiners(classId: string, ordinal: number) {
+/**
+ * The session that dates slot `ordinal`, when the class hides past sessions from late joiners; else null.
+ * An extra is dated by its own session: it shares its number with one the class sold.
+ */
+async function sessionHiddenFromLateJoiners(
+  classId: string,
+  ordinal: number,
+  extraId: string | null,
+) {
   const run = await prisma.class.findUnique({
     relationLoadStrategy: "join",
     where: { id: classId },
@@ -205,13 +227,21 @@ async function sessionHiddenFromLateJoiners(classId: string, ordinal: number) {
     },
   });
   if (!run || run.classPlan.lateJoinersGetPastRecordings) return null;
-  return slotSession(run.appointment?.occurrences ?? []) ?? null;
+  const sessions = extraId
+    ? await prisma.appointmentOccurrence.findMany({
+        where: { appointmentId: extraId, ordinal, deletedAt: null },
+        orderBy: { startsAt: "asc" },
+        select: { startsAt: true, completionStatus: true },
+      })
+    : (run.appointment?.occurrences ?? []);
+  return slotSession(sessions) ?? null;
 }
 
 /**
  * The live seat holders of the meeting's booking who may play its recordings: the two sides of a 1:1,
  * or a run's hosts and the learners playback admits by seat, payment and refund. With the recorded session's
  * `ordinal`, a class that hides past sessions from late joiners leaves out the seats its slot is hidden from.
+ * An extra session's seats are those of the class or mentorship it follows.
  */
 export async function getEventAttendeeIds(
   appointment:
@@ -219,6 +249,7 @@ export async function getEventAttendeeIds(
         id: string;
         webinar?: { id: string } | null;
         class?: { id: string } | null;
+        extraOf?: { id: string } | null;
       }
     | null
     | undefined,
@@ -230,7 +261,7 @@ export async function getEventAttendeeIds(
     ? { appointment: { webinarId: appointment.webinar.id } }
     : appointment.class
       ? { appointment: { classId: appointment.class.id } }
-      : { appointmentId: appointment.id };
+      : { appointmentId: appointment.extraOf?.id ?? appointment.id };
 
   const seats = await prisma.appointmentParticipant.findMany({
     where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
@@ -296,7 +327,11 @@ export async function getEventAttendeeIds(
   );
   const slot =
     appointment.class && ordinal !== undefined
-      ? await sessionHiddenFromLateJoiners(appointment.class.id, ordinal)
+      ? await sessionHiddenFromLateJoiners(
+          appointment.class.id,
+          ordinal,
+          appointment.extraOf ? appointment.id : null,
+        )
       : null;
   const entitled = seats.filter((seat) => {
     const own = payments.filter(
@@ -326,7 +361,7 @@ export function getMeetingOwnershipInfo(
       appointment?: AppointmentWithOwnership | null;
     } | null;
   } | null,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): { isOwner: boolean; recordingEnabled: boolean } {
   const occurrence = meeting?.occurrence;
   const appointment = occurrence?.appointment;
@@ -334,7 +369,7 @@ export function getMeetingOwnershipInfo(
   return {
     isOwner: isAppointmentOwner(
       appointment,
-      consultantProfileId,
+      expertProfileId,
       occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),

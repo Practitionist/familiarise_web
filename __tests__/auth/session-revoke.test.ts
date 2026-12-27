@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,8 +9,9 @@
  * 0-count successes.
  */
 
-const deleteMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const deleteMany = vi.fn();
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
@@ -26,7 +27,7 @@ const db = { session: { deleteMany } } as unknown as Parameters<
 >[0];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("revokeSessionById (#1856)", () => {

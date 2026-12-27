@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * Pure modules only — no Prisma or server-only imports here.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   canUploadVerificationDoc,
   resolveOnboardingEmailUpdate,
@@ -78,18 +79,18 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expertProfileId: "cp_1",
   };
 
-  it("normal mode requires a consultant profile", () => {
+  it("normal mode requires an expert profile", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: false,
-        hasConsultantProfile: true,
+        hasExpertProfile: true,
         user: expert,
       }),
     ).toBe(true);
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: false,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: onboarding,
       }),
     ).toBe(false);
@@ -99,7 +100,7 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: true,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: onboarding,
       }),
     ).toBe(true);
@@ -109,7 +110,7 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: true,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: learner,
       }),
     ).toBe(true);
@@ -119,7 +120,7 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: true,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: { role: "STAFF", onboardingCompleted: true },
       }),
     ).toBe(false);

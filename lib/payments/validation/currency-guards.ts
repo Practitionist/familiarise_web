@@ -63,7 +63,7 @@ export function toSettlementCurrency(
 
 /**
  * The last gate before a gateway mints an order. Settlement is INR-only by
- * design (ADR 15 + #783: the ledger is INR-denominated), and every amount
+ * design (the ledger is INR-denominated; docs/finance/10-money-in/04-razorpay-gateway-and-currency.md), and every amount
  * handed to a gateway is INR paise.
  *
  * #1396 — `createRazorpayOrder` forwarded whatever currency its caller read

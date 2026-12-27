@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * by a delayed or replayed webhook.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   isLegalDisputeTransition,
   mapDisputeStatus,

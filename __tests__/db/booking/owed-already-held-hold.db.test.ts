@@ -1,7 +1,7 @@
 /**
  * A door whose refund another door's owed refund already holds (first writer
  * wins) adds no marker; on real Postgres it records one needs-human event and
- * holds the payment's unpaid earnings, consultant and host organisation, under
+ * holds the payment's unpaid earnings, expert and host organisation, under
  * an OPERATOR hold keyed on that event, in the door's own transaction. A replay
  * adds neither a second event nor a second hold. The payment stays on the
  * needs-human list, with the amount to refund by hand, until it is paid and an
@@ -9,15 +9,16 @@
  * earnings stays); a payment with nothing left to hold leaves the list once
  * another refund lands on it.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
-jest.mock("../../../lib/payments/payouts/earnings-holds", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/earnings-holds",
-  );
-  return { ...actual, placeEarningsHolds: jest.fn(actual.placeEarningsHolds) };
+vi.mock("../../../lib/payments/payouts/earnings-holds", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/earnings-holds")
+  >("../../../lib/payments/payouts/earnings-holds");
+  return { ...actual, placeHoldPerEarning: vi.fn(actual.placeHoldPerEarning) };
 });
 
 import {
@@ -37,7 +38,7 @@ async function seedHeldPayment(
   opts: { heldPaise?: number | null } = {},
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   // The first door's marker; the key is unique across payments.
   const heldKey = `occ:${randomUUID()}:pay:held`;
   const org = await prisma.organization.create({
@@ -76,7 +77,7 @@ async function seedHeldPayment(
       refundOwedAt: new Date(),
     },
   });
-  const consultantEarning = await prisma.expertEarnings.create({
+  const expertEarning = await prisma.expertEarnings.create({
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
@@ -103,7 +104,7 @@ async function seedHeldPayment(
   return {
     heldKey,
     paymentId: payment.id,
-    consultantEarningId: consultantEarning.id,
+    expertEarningId: expertEarning.id,
     orgEarningId: orgEarning.id,
     adminUserId: host.userId,
   };
@@ -147,21 +148,21 @@ const activeHolds = (sourceRef: string) =>
   prisma.earningsHold.count({ where: { sourceRef, releasedAt: null } });
 
 async function statusOf(s: Seeded) {
-  const consultant = await prisma.expertEarnings.findUniqueOrThrow({
-    where: { id: s.consultantEarningId },
+  const expert = await prisma.expertEarnings.findUniqueOrThrow({
+    where: { id: s.expertEarningId },
     select: { status: true },
   });
   const org = await prisma.organizationEarnings.findUniqueOrThrow({
     where: { id: s.orgEarningId },
     select: { status: true },
   });
-  return { consultant: consultant.status, org: org.status };
+  return { expert: expert.status, org: org.status };
 }
 
 const losingMarker = (s: Seeded): RefundOwedMarker => ({
   paymentId: s.paymentId,
   amountPaise: 25_000,
-  key: `consultant-no-show:${s.paymentId}`,
+  key: `expert-no-show:${s.paymentId}`,
   reason: "the expert did not join",
 });
 
@@ -205,15 +206,15 @@ describe("a door whose refund another door's owed refund holds", () => {
     expect(holds).toHaveLength(2);
     expect(holds.every((h) => h.reason === "OPERATOR")).toBe(true);
     expect(holds.every((h) => h.releasedAt === null)).toBe(true);
-    const consultant = await prisma.expertEarnings.findUniqueOrThrow({
-      where: { id: s.consultantEarningId },
+    const expert = await prisma.expertEarnings.findUniqueOrThrow({
+      where: { id: s.expertEarningId },
       select: { status: true },
     });
     const org = await prisma.organizationEarnings.findUniqueOrThrow({
       where: { id: s.orgEarningId },
       select: { status: true },
     });
-    expect(consultant.status).toBe("HELD");
+    expect(expert.status).toBe("HELD");
     expect(org.status).toBe("HELD");
 
     expect(await listed(s)).toEqual([
@@ -230,7 +231,7 @@ describe("a door whose refund another door's owed refund holds", () => {
       prisma.$transaction((tx) =>
         releaseHeldEarnings(
           tx,
-          s.consultantEarningId,
+          s.expertEarningId,
           "released for another reason",
           s.adminUserId,
         ),
@@ -255,7 +256,7 @@ describe("a door whose refund another door's owed refund holds", () => {
     await release(correlationOf(s), s.adminUserId);
     expect(await listed(s)).toEqual([]);
     expect(await statusOf(s)).toEqual({
-      consultant: "PENDING",
+      expert: "PENDING",
       org: "PENDING",
     });
   });
@@ -283,11 +284,11 @@ describe("a door whose refund another door's owed refund holds", () => {
     await release(refA, s.adminUserId);
     expect(await activeHolds(refA)).toBe(0);
     expect(await activeHolds(refB)).toBe(2);
-    expect(await statusOf(s)).toEqual({ consultant: "HELD", org: "HELD" });
+    expect(await statusOf(s)).toEqual({ expert: "HELD", org: "HELD" });
 
     await release(refB, s.adminUserId);
     expect(await statusOf(s)).toEqual({
-      consultant: "PENDING",
+      expert: "PENDING",
       org: "PENDING",
     });
   });
@@ -404,18 +405,23 @@ describe("a door whose refund another door's owed refund holds", () => {
 
   it("a hold that races rolls the door back: no earning is left HELD without an active hold", async () => {
     const s = await seedHeldPayment("PENDING");
-    const place = jest.requireMock(
+    const place = (await import("../../../lib/payments/payouts/earnings-holds"))
+      .placeHoldPerEarning as Mock;
+    const actual = (await vi.importActual<
+      typeof import("../../../lib/payments/payouts/earnings-holds")
+    >(
       "../../../lib/payments/payouts/earnings-holds",
-    ).placeEarningsHolds as jest.Mock;
-    const actual = jest.requireActual(
-      "../../../lib/payments/payouts/earnings-holds",
-    ) as typeof import("../../../lib/payments/payouts/earnings-holds");
-    // The consultant rail holds its row; the org rail's row keeps moving.
+    )) as typeof import("../../../lib/payments/payouts/earnings-holds");
+    // The expert rail holds its row; the org rail's row keeps moving.
     place
-      .mockImplementationOnce(actual.placeEarningsHolds)
+      .mockImplementationOnce(actual.placeHoldPerEarning)
       .mockImplementationOnce(
-        async (_db: unknown, side: "org", ids: string[]) => {
-          throw new actual.EarningsHoldRaceError(side, ids);
+        async (
+          _db: unknown,
+          side: "org",
+          holds: ReadonlyMap<string, unknown>,
+        ) => {
+          throw new actual.EarningsHoldRaceError(side, [...holds.keys()]);
         },
       );
 
@@ -424,11 +430,11 @@ describe("a door whose refund another door's owed refund holds", () => {
       httpStatus: 409,
     });
 
-    const consultant = await prisma.expertEarnings.findUniqueOrThrow({
-      where: { id: s.consultantEarningId },
+    const expert = await prisma.expertEarnings.findUniqueOrThrow({
+      where: { id: s.expertEarningId },
       select: { status: true, preHoldStatus: true },
     });
-    expect(consultant).toEqual({ status: "PENDING", preHoldStatus: null });
+    expect(expert).toEqual({ status: "PENDING", preHoldStatus: null });
     expect(
       await prisma.earningsHold.count({
         where: { sourceRef: correlationOf(s) },

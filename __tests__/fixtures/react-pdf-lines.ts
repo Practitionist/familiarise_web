@@ -1,7 +1,7 @@
 /**
  * A react-pdf stand-in that keeps each rendered document tree, and a walker
  * that reads every Text line from it. Use with
- * `jest.mock("@react-pdf/renderer", () => require("../fixtures/react-pdf-lines").reactPdfMock)`.
+ * `vi.mock("@react-pdf/renderer", async () => (await vi.importActual("../fixtures/react-pdf-lines")).reactPdfMock)`.
  */
 
 type Node = unknown;

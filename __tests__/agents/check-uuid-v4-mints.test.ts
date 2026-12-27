@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { expect, it } from "vitest";
 import {
   countV4Mints,
   findV4Violations,
@@ -58,7 +59,7 @@ it("skips a block comment across lines and counts code after one closes", () => 
 it("scans application code and SQL, not tests or docs", () => {
   expect(isScanned("lib/ids/new-id.ts")).toBe(true);
   expect(isScanned("prisma/sql/uuidv7.sql")).toBe(true);
-  expect(isScanned("__tests__/lib/new-id.vt.test.ts")).toBe(false);
+  expect(isScanned("__tests__/lib/new-id.test.ts")).toBe(false);
   expect(isScanned("docs/decisions/x.md")).toBe(false);
 });
 

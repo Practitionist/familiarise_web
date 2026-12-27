@@ -141,7 +141,7 @@ to a specification that has not been issued. †
 
 **A citation correction worth carrying:** several secondary sources cite this
 as "Rule 12(4)". That is wrong — Rule 12 deals with processing of children's
-data. If a vendor questionnaire or a consultant's memo gives you Rule 12(4),
+data. If a vendor questionnaire or an expert's memo gives you Rule 12(4),
 you are reading a document that misidentified the only rule in the Act that
 could have mattered, which is reasonable evidence that the rest of it was not
 read carefully either.
@@ -416,7 +416,7 @@ reasons, and any one of them is enough to sink a design that relies on it:
    consent flow is not wired to a send hook, it is a UI affordance and not a
    control, and it should not be described as one.
 4. **B2B breaks a single checkbox.** Where an organisation sponsors a booking,
-   the consultant or participant is a **separate data principal** from the
+   the expert or participant is a **separate data principal** from the
    organisation, with their own consent position, and a signup checkbox on the
    organisation's account says nothing about them. Any B2B consent design has
    to answer per-person, and "per-person" is the expensive version.

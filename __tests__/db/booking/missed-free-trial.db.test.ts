@@ -2,22 +2,25 @@
  * A free trial whose expert never came, confirmed by an operator on real Postgres: the pair's one-trial index lets the
  * learner ask the same expert again, one strike is on record, and confirming twice changes nothing.
  */
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+import { expect, it, vi } from "vitest";
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks.
-jest.mock("../../../lib/email/render", () => ({
+// The rendered email is not this suite's subject.
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
 
 import prisma from "../../../lib/prisma";
 import { confirmSessionOutcome } from "../../../lib/backoffice/session-outcomes";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 
 async function missedTrial() {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Missed trial plan",

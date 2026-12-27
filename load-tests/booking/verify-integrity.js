@@ -8,7 +8,7 @@
 //
 // Two invariants:
 //
-//   1. No consultant-minute holds two confirmed bookings.
+//   1. No expert-minute holds two confirmed bookings.
 //   2. No event holds more registrations than it has seats.
 //
 // Neither can be read from a purpose-built endpoint, because none exists. There
@@ -18,16 +18,16 @@
 // route reports only FREE slots — a booked minute simply vanishes from it, with
 // no flag distinguishing a confirmed booking from a tentative hold — so the
 // double-booking check runs against `GET /api/slots/appointments`, which is
-// self-scoped and needs the consultant's own session.
+// self-scoped and needs the expert's own session.
 //
 // Run after every storm:
 //   k6 run --env BASE_URL=... --env VERIFY_COOKIE=... \
-//          --env CONSULTANT_PROFILE_IDS=... load-tests/booking/verify-integrity.js
+//          --env EXPERT_PROFILE_IDS=... load-tests/booking/verify-integrity.js
 
 import { check } from "k6";
 import { Counter } from "k6/metrics";
 import {
-  CONSULTANT_PROFILE_IDS,
+  EXPERT_PROFILE_IDS,
   EVENT_CAPACITY,
   EVENT_EXCLUDE_USER_IDS,
   EVENT_ID,
@@ -51,7 +51,7 @@ export const options = {
 };
 
 /**
- * A slot counts against the consultant-minute only when it is a live, confirmed
+ * A slot counts against the expert-minute only when it is a live, confirmed
  * hold. `isTentative` false means the payment landed; a CANCELLED or RESCHEDULED
  * completion status and a non-null `deletedAt` are the two tombstones this
  * codebase uses, and a tombstoned slot releases the minute.
@@ -65,11 +65,11 @@ function isConfirmed(slot) {
   );
 }
 
-function checkConsultantMinutes() {
+function checkExpertMinutes() {
   const startDate = new Date(windowStartMs()).toISOString();
   const endDate = new Date(windowEndMs()).toISOString();
 
-  for (const profileId of CONSULTANT_PROFILE_IDS) {
+  for (const profileId of EXPERT_PROFILE_IDS) {
     const res = get(
       `/api/slots/appointments?expertProfileId=${profileId}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
       { cookie: VERIFY_COOKIE, tag: "verify_slots" },
@@ -78,7 +78,7 @@ function checkConsultantMinutes() {
       [`slot oracle readable for ${profileId}`]: (r) => r.status === 200,
     });
     if (!ok) {
-      // A 403 here means VERIFY_COOKIE is not the consultant who owns this
+      // A 403 here means VERIFY_COOKIE is not the expert who owns this
       // profile and is not ADMIN/STAFF — the route refuses any other filter.
       console.error(
         `verify: /api/slots/appointments answered ${res.status} for ${profileId}; VERIFY_COOKIE must own the profile or be ADMIN/STAFF`,
@@ -106,11 +106,11 @@ function checkConsultantMinutes() {
     if (doubled.length > 0) {
       violations.add(doubled.length);
       console.error(
-        `verify: consultant ${profileId} holds ${doubled.length} double-booked minute(s): ${doubled.join(", ")}`,
+        `verify: expert ${profileId} holds ${doubled.length} double-booked minute(s): ${doubled.join(", ")}`,
       );
     } else {
       console.log(
-        `verify: consultant ${profileId} — ${Object.keys(byMinute).length} confirmed minute(s), none doubled`,
+        `verify: expert ${profileId} — ${Object.keys(byMinute).length} confirmed minute(s), none doubled`,
       );
     }
   }
@@ -178,12 +178,12 @@ export default function () {
   // With neither oracle configured this script checks nothing and then reports
   // PASS, because `integrity_violations` stays at zero. A verdict nobody
   // measured is worse than no verdict at all.
-  if (CONSULTANT_PROFILE_IDS.length === 0 && !EVENT_ID) {
+  if (EXPERT_PROFILE_IDS.length === 0 && !EVENT_ID) {
     throw new Error(
-      "No integrity oracle configured — set CONSULTANT_PROFILE_IDS (the double-booking sweep), EVENT_ID (the capacity check), or both.",
+      "No integrity oracle configured — set EXPERT_PROFILE_IDS (the double-booking sweep), EVENT_ID (the capacity check), or both.",
     );
   }
-  checkConsultantMinutes();
+  checkExpertMinutes();
   checkEventCapacity();
 }
 

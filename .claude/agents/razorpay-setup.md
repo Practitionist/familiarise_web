@@ -70,4 +70,4 @@ Confirm that these portable safety invariants are intact:
    ```bash
    bash .claude/skills/finance/references/razorpay/scripts/check-doc-drift.sh
    ```
-3. When cutting over to Live Mode (`rzp_live_*`), follow the canonical checklist `docs/finance/70-operations/07-go-live-checklist.md`: the live ₹1 collection tests in 1.6 (checkout and full refund, no tax invoice while unregistered), the ₹1 reverse penny drop in 2.1, and the ₹250 payout canary in 2.3 (the consultant rail mints no payout below ₹250, so no payout is tested at ₹1). If anything goes wrong, roll back with 1.8, which keeps the live keys; never switch back to test keys after a live payment.
+3. When cutting over to Live Mode (`rzp_live_*`), follow the canonical checklist `docs/finance/70-operations/07-go-live-checklist.md`: the live ₹1 collection tests in 1.6 (checkout and full refund, no tax invoice while unregistered), the ₹1 reverse penny drop in 2.1, and the ₹250 payout canary in 2.3 (the expert rail mints no payout below ₹250, so no payout is tested at ₹1). If anything goes wrong, roll back with 1.8, which keeps the live keys; never switch back to test keys after a live payment.

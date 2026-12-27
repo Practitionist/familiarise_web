@@ -1,7 +1,7 @@
 /**
  * Payment-Earning Sync - Core Logic
  *
- * Syncs ConsultantEarnings records with Payment records.
+ * Syncs ExpertEarnings records with Payment records.
  * Finds all payments where status = SUCCEEDED but no corresponding earnings exists.
  *
  * This catches cases where:
@@ -49,26 +49,18 @@ const BATCH_SIZE = 100;
  * ordering is oldest-first because the payments that have gone unaccrued
  * longest are the ones somebody has been waiting on.
  *
- * Refunded and charged-back money is out of the cohort (#1583 C-P0-05): the
- * money already left, and the refund cascade ran before any earning existed,
- * so healing such a payment would mint an earning nothing will ever claw back.
+ * A refunded payment accrues in full and gives the refunded part of every
+ * share back in the same transaction. Charged-back money is out of the cohort:
+ * its reversal ran before any earning existed and nothing here repeats it.
  */
 const MAX_PAYMENTS_PER_RUN = 500;
 
-/** Refund rows that have taken money out, or are about to (refund.ts:237). */
-const RETURNED_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
-
-/** A refund that took money off the sale; goodwill is the platform's own cost, so its sale still accrues in full. */
-const TOOK_FROM_SALE = {
-  status: { in: [...RETURNED_REFUND_STATUSES] },
-  OR: [{ purpose: null }, { purpose: "PART_OF_OWED" }],
-} satisfies Prisma.RefundWhereInput;
-
-/** #1583 C-P0-05 — the money that left, so the cohort must never re-accrue it. */
-const REFUNDED_OR_DISPUTED: Prisma.PaymentWhereInput = {
+/**
+ * What an accrual cannot take back from the shares: a returned dispute, and goodwill that covered money owed. A
+ * settled refund is not here: the accrual takes its part back itself (`settleLateAccrualTx`).
+ */
+const RETURNED_OUTSIDE_REFUNDS: Prisma.PaymentWhereInput = {
   OR: [
-    { refunds: { some: TOOK_FROM_SALE } },
-    // Goodwill that covered money owed took the shares of it, which an earning made now would not know.
     { goodwillCoveredPaise: { gt: 0 } },
     { disputes: { some: RETURNED_DISPUTE_WHERE } },
   ],
@@ -92,26 +84,21 @@ const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   // An appointment-less row is never healed here, so it must not hold a cohort slot.
   appointmentId: { not: null },
   ...NO_EARNINGS,
-  refunds: { none: TOOK_FROM_SALE },
   goodwillCoveredPaise: 0,
   disputes: { none: RETURNED_DISPUTE_WHERE },
   // A parked capture's cash sits in UNAPPLIED_RECEIPTS; booking it would count CASH twice.
   AND: [notSettledElsewhereWhere],
 };
 
-/**
- * Unearned payments some or all of whose money already left; the run reports
- * them every time while any exist. Accruing one in full would pay a share of
- * money the bank or a refund took, and nothing here reverses that part.
- */
-const REFUNDED_UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
+/** Unearned payments this job leaves to a person; the run reports them every time while any exist. */
+const RETURNED_UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   paymentStatus: PaymentStatus.SUCCEEDED,
   appointmentId: { not: null },
   ...NO_EARNINGS,
-  ...REFUNDED_OR_DISPUTED,
+  ...RETURNED_OUTSIDE_REFUNDS,
 };
 
-/** True when the run would accrue a payment or report a refunded unearned one. */
+/** True when the run would accrue a payment or report one it leaves unearned. */
 export async function hasPaymentEarningsSyncWork(
   db: PrismaLike,
   _now: Date,
@@ -119,7 +106,7 @@ export async function hasPaymentEarningsSyncWork(
 ): Promise<boolean> {
   if (outOfTime()) return true;
   const row = await db.payment.findFirst({
-    where: { OR: [UNEARNED_PAYMENT_WHERE, REFUNDED_UNEARNED_PAYMENT_WHERE] },
+    where: { OR: [UNEARNED_PAYMENT_WHERE, RETURNED_UNEARNED_PAYMENT_WHERE] },
     select: { id: true },
   });
   return row !== null;
@@ -151,7 +138,7 @@ export interface SyncPaymentEarningsOptions {
   limit?: number;
 }
 
-/** A payment that has a booking but no consultant anyone could ever pay. */
+/** A payment that has a booking but no expert anyone could ever pay. */
 type UnaccruablePayment = {
   id: string;
   appointmentId: string | null;
@@ -175,10 +162,10 @@ function unaccruedAlertKey(paymentId: string, now: Date): string {
  * Escalate the payments this sweep can never heal (#1319).
  *
  * `createEarningsFromPayment` returns null with a `console.warn` when it cannot
- * resolve a consultant, and the sweep counted that as "skipped" — so a payment
+ * resolve an expert, and the sweep counted that as "skipped" — so a payment
  * that no run will ever accrue was re-read every hour, forever, and said so
  * only into a log nobody reads. A booking that exists but resolves no
- * consultant is unambiguous: nobody can be paid for it, and the data needs a
+ * expert is unambiguous: nobody can be paid for it, and the data needs a
  * human.
  *
  * A payment with no appointment AT ALL is deliberately not paged here. That
@@ -235,8 +222,8 @@ async function pageUnaccruablePayments(
         severity: "ERROR",
         message:
           `Payment ${payment.id} has been SUCCEEDED for ${ageHours}h with no ` +
-          `consultant earnings and no consultant to accrue them to; the sync ` +
-          `sweep cannot heal it: EARNINGS_UNACCRUABLE_NO_CONSULTANT`,
+          `expert earnings and no expert to accrue them to; the sync ` +
+          `sweep cannot heal it: EARNINGS_UNACCRUABLE_NO_EXPERT`,
         context: {
           paymentId: payment.id,
           appointmentId: payment.appointmentId,
@@ -261,7 +248,7 @@ async function pageUnaccruablePayments(
 
   if (newlyPagedIds.length > 0) {
     reportSentryMessage(
-      "EARNINGS_UNACCRUABLE_NO_CONSULTANT: SUCCEEDED payment(s) with no consultant to accrue earnings to",
+      "EARNINGS_UNACCRUABLE_NO_EXPERT: SUCCEEDED payment(s) with no expert to accrue earnings to",
       {
         subsystem: "payments",
         op: "sync-payment-earnings.unaccruable",
@@ -299,7 +286,7 @@ async function retireUnaccruablePayments(
         },
         data: {
           description: [
-            `${MANUAL_RECOVERY_PREFIX} EARNINGS_UNACCRUABLE_NO_CONSULTANT; no consultant to accrue earnings to.`,
+            `${MANUAL_RECOVERY_PREFIX} EARNINGS_UNACCRUABLE_NO_EXPERT; no expert to accrue earnings to.`,
             payment.description ? `Was: ${payment.description}` : null,
           ]
             .filter(Boolean)
@@ -332,6 +319,8 @@ function mapAppointmentType(type: AppointmentsType): AppointmentType {
     case AppointmentsType.CLASS:
       return "CLASS";
     case AppointmentsType.MENTORSHIP:
+    case AppointmentsType.TRIAL:
+      // A paid trial settles on its plan's own rate card, as at capture.
       return "MENTORSHIP";
     default:
       return "CONSULTATION"; // Default to consultation hold period
@@ -371,7 +360,7 @@ async function syncPaymentEarningsUnlocked(
   );
   /** Collected across batches so the whole run pages in one indexed read. */
   const unaccruable: UnaccruablePayment[] = [];
-  const skippedRefundedIds: string[] = [];
+  const skippedReturnedIds: string[] = [];
 
   // FIX #571: Use cursor-based pagination instead of skip-based.
   // Skip-based pagination on a mutating result set (earnings: { none: {} })
@@ -403,6 +392,12 @@ async function syncPaymentEarningsUnlocked(
                 mentorshipPlan: {
                   select: { expertProfileId: true },
                 },
+              },
+            },
+            trial: {
+              select: {
+                id: true,
+                mentorshipPlan: { select: { expertProfileId: true } },
               },
             },
             webinar: {
@@ -477,23 +472,24 @@ async function syncPaymentEarningsUnlocked(
       }
 
       const appointment = payment.appointment;
-      const consultantProfileId =
+      const expertProfileId =
         appointment?.consultation?.consultationPlan?.expertProfileId ||
         appointment?.mentorship?.mentorshipPlan?.expertProfileId ||
+        appointment?.trial?.mentorshipPlan.expertProfileId ||
         appointment?.webinar?.webinarPlan?.expertProfileId ||
         appointment?.class?.classPlan?.expertProfileId;
 
       // A webinar or class plan may be owned by an organisation with no
-      // consultant; its seat settles to that organisation, as at capture.
+      // expert; its seat settles to that organisation, as at capture.
       const groupPlan =
         appointment?.webinar?.webinarPlan ?? appointment?.class?.classPlan;
       const ownerOrganizationId =
-        consultantProfileId || !groupPlan
+        expertProfileId || !groupPlan
           ? null
           : (groupPlan.organizationId ?? appointment?.organizationId ?? null);
 
-      if (!appointment || (!consultantProfileId && !ownerOrganizationId)) {
-        // A booking that resolves no consultant and no owning organisation
+      if (!appointment || (!expertProfileId && !ownerOrganizationId)) {
+        // A booking that resolves no expert and no owning organisation
         // will not heal on the next run either, so it is escalated rather
         // than skipped in silence. Fresh payments are left alone: settlement
         // runs post-commit and may still be in flight.
@@ -508,21 +504,21 @@ async function syncPaymentEarningsUnlocked(
           });
         }
         console.log(
-          `⏭️ Skipping payment ${payment.id} - no consultant profile found`,
+          `⏭️ Skipping payment ${payment.id} - no expert profile found`,
         );
         skippedCount++;
         continue;
       }
 
-      // The cohort read is one snapshot; a refund can land between it and
+      // The cohort read is one snapshot; a dispute can be lost between it and
       // the earnings write. Re-ask the same predicate immediately before the
       // create so the window is the write itself, not the whole batch.
-      const refundedSince = await prisma.payment.findFirst({
-        where: { id: payment.id, ...REFUNDED_OR_DISPUTED },
+      const returnedSince = await prisma.payment.findFirst({
+        where: { id: payment.id, ...RETURNED_OUTSIDE_REFUNDS },
         select: { id: true },
       });
-      if (refundedSince) {
-        skippedRefundedIds.push(payment.id);
+      if (returnedSince) {
+        skippedReturnedIds.push(payment.id);
         skippedCount++;
         continue;
       }
@@ -532,8 +528,8 @@ async function syncPaymentEarningsUnlocked(
           payment: {
             ...payment,
             appointment: {
-              ...(consultantProfileId
-                ? { expertProfile: { id: consultantProfileId } }
+              ...(expertProfileId
+                ? { expertProfile: { id: expertProfileId } }
                 : {}),
               organizationId: ownerOrganizationId,
               webinar: appointment.webinar
@@ -542,6 +538,7 @@ async function syncPaymentEarningsUnlocked(
               class: appointment.class
                 ? { classPlanId: appointment.class.classPlanId }
                 : null,
+              trial: appointment.trial ? { id: appointment.trial.id } : null,
             },
           },
           appointmentType: mapAppointmentType(appointment.appointmentType),
@@ -566,15 +563,15 @@ async function syncPaymentEarningsUnlocked(
     }
   }
 
-  if (skippedRefundedIds.length > 0) {
+  if (skippedReturnedIds.length > 0) {
     // Keep message string static so Sentry groups all occurrences into one issue; IDs live in extra.
     reportSentryMessage(
-      "EARNINGS_SKIPPED_REFUNDED: payment(s) refunded or charged back after the cohort read; not accrued",
+      "EARNINGS_SKIPPED_RETURNED: payment(s) charged back or covered by goodwill after the cohort read; not accrued",
       {
         subsystem: "payments",
         op: "sync-payment-earnings.race",
         expected: true,
-        extra: { paymentIds: skippedRefundedIds },
+        extra: { paymentIds: skippedReturnedIds },
       },
     );
   }
@@ -590,19 +587,18 @@ async function syncPaymentEarningsUnlocked(
   const retiredCount = await retireUnaccruablePayments(known, errors, signal);
   errorCount += errors.length - errorsBeforeRetire;
 
-  // One message per run, not per row: the excluded volume is what an operator
-  // needs to see when a cascade starts running ahead of the accrual (#1583 C-P0-05).
-  const skippedRefunded = await prisma.payment.count({
-    where: REFUNDED_UNEARNED_PAYMENT_WHERE,
+  // One message per run, not per row: the excluded volume is what an operator needs to see.
+  const skippedReturned = await prisma.payment.count({
+    where: RETURNED_UNEARNED_PAYMENT_WHERE,
   });
-  if (skippedRefunded > 0) {
+  if (skippedReturned > 0) {
     reportSentryMessage(
-      `EARNINGS_SKIPPED_REFUNDED: ${skippedRefunded} SUCCEEDED payment(s) without earnings were left unaccrued because a refund or a dispute already returned some or all of the money; this job accrues nothing for the part a partly returned payment kept`,
+      `EARNINGS_SKIPPED_RETURNED: ${skippedReturned} SUCCEEDED payment(s) without earnings were left unaccrued because a dispute returned some or all of the money or goodwill covered money owed; this job accrues nothing for the part such a payment kept`,
       {
         subsystem: "payments",
         op: "sync-payment-earnings",
         expected: true,
-        extra: { skippedRefunded },
+        extra: { skippedReturned },
       },
     );
   }

@@ -67,7 +67,7 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 **Probe further:**
 
 - Does the make-up keep the class's weekly look (the batch card) or show as an odd one-off?
-- No session ahead: on a class of its own, `qa-CL-53` (sold like `qa-CL-51`, one session already run by an owner-approved clock shift; never `qa-CL-51`, whose sessions CL-54 to CL-58 still need), cancel every session still ahead (Appointments then files it under Past) and expand the past sessions on its detail page. Each row reading "Cancelled by the host · make-up owed" must still carry **Schedule make-up**, and the make-up saves; **Move upcoming sessions** is not offered there. A missing make-up action is a **BUG** (P1): after 14 days every seat is refunded for that session.
+- No session ahead: on a class of its own, `qa-CL-53` (sold like `qa-CL-51`, one session already run by an owner-approved clock shift; never `qa-CL-51`, whose sessions CL-54 to CL-58 still need), cancel every session still ahead (Appointments then files it under Past) and expand the past sessions on its detail page. Each row reading "Cancelled by the host · make-up owed" must still carry **Schedule make-up**, and the make-up saves; **Move** is not offered there. A missing make-up action is a **BUG** (P1): after 14 days every seat is refunded for that session.
 
 ## CL-54 — Make-up refusals
 
@@ -102,10 +102,12 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 **Expect:**
 
-- DB: one `Refund` for B3 of one unit (⌊seat paid ÷ sessionsPurchased⌋ = ₹100 for an on-time seat), `dedupeKey = occ:<session 5 occurrence id>:pay:<B3 payment>`; B3 keeps the seat for the rest of the series; B3 is not expected at the make-up (record how attendance shows).
+- DB: one `Refund` for B3 of one unit (seat paid ÷ sessionsPurchased = ₹100 for an on-time seat; the last session sold carries the paise that do not divide), `dedupeKey = occ:<session 5 occurrence id>:pay:<B3 payment>`; B3 keeps the seat for the rest of the series; B3 is not expected at the make-up (record how attendance shows).
 - Step 2 → 409 `MAKEUP_NOT_SKIPPABLE`, "This session has no upcoming make-up to skip, or you do not hold it."
 
 **Cross-check:** B3's Payments shows a partial refund; H2's Earnings reduce by B3's unit share only.
+
+**After a part:** as an admin, refund ₹25 of session 5 before the skip (`POST /api/admin/refunds/issue` with session 5's `occurrenceId`; the dialog names a session only when it opens from a Needs human row). The skip then returns ₹75, ₹100 in all.
 
 **Probe further:** a late joiner (CL-31) skipping a make-up for a session before their seat → 409 "This session was before your seat was bought."
 
@@ -187,7 +189,7 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 ## CL-62 — The host can't cancel and move the same session at once
 
-**Steps:** cancel session 9, then try **Move upcoming sessions** while session 9 is cancelled and unmade-up.
+**Steps:** cancel session 9, then try **Move** while session 9 is cancelled and unmade-up.
 
 **Expect:** the series move counts only live, confirmed sessions at least 24 h away (`MOVABLE_SESSION_WHERE`), so session 9 isn't moved; its make-up machine still owes it. Record the GET count.
 

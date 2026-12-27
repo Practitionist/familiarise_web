@@ -9,7 +9,7 @@
  * a named member.
  *
  * It now answers the question an enterprise buyer actually has — *which of our
- * experts is worth re-booking* — with a PER-CONSULTANT breakdown rather than one
+ * experts is worth re-booking* — with a PER-EXPERT breakdown rather than one
  * org-wide number. That is still aggregate and still metadata under ADR 20, and it
  * is the same line BetterUp's employer dashboard draws. What makes it safe is the
  * cohort floor and the secondary suppression in `lib/enterprise/quality-thresholds`:
@@ -54,9 +54,9 @@ export async function GET(
   const since30d = new Date(Date.now() - 30 * 24 * 3_600_000);
 
   // #1554 / #1550 — per-call ratings only, and grouped in the database by the
-  // consultant column the feedback row now carries: no row leaves Postgres. The
+  // expert column the feedback row now carries: no row leaves Postgres. The
   // group key includes the rater because the floors are counted in PEOPLE, so
-  // each (consultant, rater) pair comes back once with its count and sum.
+  // each (expert, rater) pair comes back once with its count and sum.
   const attendeeRatings = orgQualitySignalWhere(orgId, "occurrence");
   const grouped = (where: Prisma.AppointmentFeedbackWhereInput) =>
     prisma.appointmentFeedback.groupBy({
@@ -96,7 +96,7 @@ export async function GET(
   const round1 = (n: number) => Math.round(n * 10) / 10;
 
   /** Respondents are PEOPLE, never rows. Feedback is one row per CALL, so a single
-   *  member rating three sessions of one subscription would clear a row-counted
+   *  member rating three sessions of one mentorship would clear a row-counted
    *  floor alone — and the "average" handed back would be their own rating. */
   const summarise = (pairs: Pair[]) => {
     const raters = new Set(pairs.map((p) => p.userId));
@@ -113,23 +113,23 @@ export async function GET(
   const overall = summarise(allTime);
   const last30 = summarise(recent);
 
-  // Per consultant. Rows whose call carries no consultant (a group plan with no
+  // Per expert. Rows whose call carries no expert (a group plan with no
   // named expert) form their own cohort under a sentinel key: never a line in
   // the breakdown, but in the suppression arithmetic, because they are exactly
   // what "total minus the published lines" would otherwise isolate.
   const UNATTRIBUTED = "";
-  const byConsultant = new Map<string, Pair[]>();
+  const byExpert = new Map<string, Pair[]>();
   for (const pair of allTime) {
     const id = pair.expertProfileId ?? UNATTRIBUTED;
-    const entry = byConsultant.get(id);
+    const entry = byExpert.get(id);
     if (entry) entry.push(pair);
-    else byConsultant.set(id, [pair]);
+    else byExpert.set(id, [pair]);
   }
 
   // One query for the names, keyed by the ids we actually have. A name is
   // metadata the organisation already sees on its own appointments feed, so it
   // crosses the ADR 20 line the same way a plan title does.
-  const namedIds = [...byConsultant.keys()].filter((k) => k !== UNATTRIBUTED);
+  const namedIds = [...byExpert.keys()].filter((k) => k !== UNATTRIBUTED);
   const names = namedIds.length
     ? new Map(
         (
@@ -141,10 +141,10 @@ export async function GET(
       )
     : new Map<string, string | null>();
 
-  const cohorts = [...byConsultant.entries()]
-    .map(([consultantProfileId, cohortRows]) => ({
-      expertProfileId: consultantProfileId,
-      name: names.get(consultantProfileId) ?? null,
+  const cohorts = [...byExpert.entries()]
+    .map(([expertProfileId, cohortRows]) => ({
+      expertProfileId,
+      name: names.get(expertProfileId) ?? null,
       ...summarise(cohortRows),
     }))
     .sort((a, b) => b.respondents - a.respondents);
@@ -154,7 +154,7 @@ export async function GET(
     (c) => c.expertProfileId !== UNATTRIBUTED,
   );
   // Named cohorts only: the unattributed one is not an expert being withheld.
-  const consultantsSuppressed =
+  const expertsSuppressed =
     suppression.suppressed === 0
       ? 0
       : suppression.hidden.filter((c) => c.expertProfileId !== UNATTRIBUTED)
@@ -186,7 +186,7 @@ export async function GET(
    *  the difference — the people who answered longer ago, and their mean, by
    *  subtraction. Six all-time respondents beside five recent ones is one
    *  person's exact rating. Same attack `applyCohortSuppression` handles for the
-   *  per-consultant breakdown; it did not cover the two windows. */
+   *  per-expert breakdown; it did not cover the two windows. */
   // The people with a response OUTSIDE the window, counted from the rows rather
   // than subtracted: somebody who answered both before and inside it belongs to
   // both cohorts, so a subtraction only lower-bounds this.
@@ -206,8 +206,8 @@ export async function GET(
       /** The floor itself, so the UI can say "needs 5 responses" rather than
        *  rendering an unexplained blank. */
       minRespondents: ORG_QUALITY_MIN_RESPONDENTS,
-      /** Per consultant, already floored and secondarily suppressed. */
-      byConsultant: published.map((c) => ({
+      /** Per expert, already floored and secondarily suppressed. */
+      byExpert: published.map((c) => ({
         expertProfileId: c.expertProfileId,
         name: c.name,
         ...reportable(c),
@@ -215,7 +215,7 @@ export async function GET(
       /** How many experts are hidden: the difference between "no data on them"
        *  and "not telling you". Stated only when the hidden people themselves
        *  clear the floor; below that it is 0 and nothing is published at all. */
-      consultantsSuppressed,
+      expertsSuppressed,
     },
   });
 }

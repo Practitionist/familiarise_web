@@ -33,7 +33,7 @@ export function RowOverflowMenu({
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+          className="h-10 w-10 shrink-0 text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={keepRowKeys}
           aria-label={context ? `More actions for ${context}` : "More actions"}
@@ -80,7 +80,14 @@ export function RowOverflowMenu({
                   "text-red-600 focus:text-red-600 dark:text-red-400 dark:focus:text-red-400",
               )}
             >
-              {item.label}
+              {item.disabled && item.blockedBecause ? (
+                <span className="flex max-w-64 flex-col">
+                  {item.label}{" "}
+                  <span className="text-xs">{item.blockedBecause}</span>
+                </span>
+              ) : (
+                item.label
+              )}
             </DropdownMenuItem>
           );
         })}

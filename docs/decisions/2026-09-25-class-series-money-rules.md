@@ -46,7 +46,7 @@ seats sold after the edit — a buyer's terms are fixed at the moment they
 paid.
 
 Superseded for classes by rule 9 of the
-[plans and classes record](2026-11-25-plans-and-classes-when-life-changes.md):
+[leaving and removal](../booking/27-leaving-removal-and-freezes.md):
 a class leave is priced on the platform ladder and the window applies to
 webinars only.
 
@@ -59,13 +59,28 @@ mid-series joiner who buys after four of eight sessions have already run
 counts four, not eight). The unit is computed once, in
 `lib/booking/class-series.ts`'s `seatLedger`, and every other rule that owes
 a seat money — the host-cancel sweep, skip-a-make-up, and a series-wide
-cancellation — reads the same number. The rounding cuts both ways, and
-precisely so. Every per-session amount (the host-cancel sweep,
-skip-a-make-up, an operator's credit return) pays the floored unit, so each
-one can be up to one paisa less than an exact division, and that remainder
-stays with the platform. A series-wide cancellation instead refunds
-`amount − unit × delivered`, which hands the whole remainder back, so at the
-series level the buyer is never short.
+cancellation — reads the same number.
+
+**The rounding remainder is shared out once** (2026-12-24, replacing "the
+remainder of a per-session amount stays with the platform").
+`sessionPrices` in `lib/booking/class-series.ts` gives every session number
+the seat was sold one unit, and the highest number also the whole remainder,
+so the prices add up to exactly what the seat paid. Every door, preview and
+reader takes a session's price from it, so sessions refunded one by one and
+sessions refunded together return the same sum. A ₹1,000 seat of three
+sessions is 33,333, 33,333 and 33,334 paise.
+
+- **Why the highest number.** Sessions run in number order, so the last one is
+  the last to be delivered. While it is undelivered, the undelivered sessions
+  are worth `amount − unit × delivered`, the figure a series-wide refund
+  always paid, so the allocation moves no series-wide amount of a class that
+  ran in order.
+- **What was refunded before.** A refund already sent, and an amount already
+  stamped as owed, are stored figures and are never priced again. A session
+  returned at the plain unit counts as returned; the paise its number carried
+  go with the next session of the seat that is returned
+  (`sessionOutstandingPaise` in `lib/booking/session-number-refunds.ts`). The
+  sum is the price, never more, whatever the order.
 
 ### 4. A host moving a session waives that session's window
 
@@ -109,7 +124,7 @@ seat that joined late and attended nothing yet is refunded in full.
 ### 8. The exit right trips at three misses or a quarter of the series
 
 > **Superseded** for the threshold by decision 11 of
-> [`2026-11-04-booking-v2-train-b.md`](2026-11-04-booking-v2-train-b.md): the
+> [plans and classes](../booking/16-recurring-events-journey.md): the
 > exit right now opens at 3 host misses inside any rolling 30 days, or total
 > misses ≥ max(3, 15 % of N). The rest of this decision (who is notified,
 > the flag and its clear) still holds.
@@ -162,6 +177,19 @@ re-flagging the reliability flag, and leaving a note are staff actions
 make-up, cancelling the whole series with refunds, and the credit and cash
 refund doors are admin-only (`classSeries.money`), because every one of
 them does.
+
+### 12. A session judged against the expert after its class was cancelled: staff decide
+
+(Accepted by the owner on 24 December 2026.) A class can be cancelled while a
+session that has already ended still waits for its verdict. The cancel counts
+that session as delivered. If a confirmed verdict then says the expert was
+absent or cut it short, by attendance or by a staff ruling, no make-up can
+come. Staff decide that session's share for each seat that had it, because
+either side, or both, could arrange such a case. Nothing is refunded
+automatically, no notice promises a refund, and the expert's earnings on the
+payment wait for the answer. An outage keeps its automatic refund, and it
+answers the question if it is found later. See
+[the cancellation flow](../booking/08-cancellation-flow.md).
 
 ## Consequences
 

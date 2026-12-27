@@ -1,16 +1,17 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // The back-office Products loaders: URL filters map to the `where`, pages are
 // bounded, counts read only succeeded sales and open reports, and no object key
 // reaches the output.
 
-const mockFindMany = jest.fn();
-const mockFindUnique = jest.fn();
-const mockCount = jest.fn();
-const mockAssetFindMany = jest.fn();
-const mockReviewFindMany = jest.fn();
-const mockGroupBy = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
+const mockAssetFindMany = vi.hoisted(() => vi.fn());
+const mockReviewFindMany = vi.hoisted(() => vi.fn());
+const mockGroupBy = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProduct: {

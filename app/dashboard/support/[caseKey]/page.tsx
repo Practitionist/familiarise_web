@@ -46,11 +46,11 @@ export default async function CaseLink({
   const [persona] = personasOf(user);
   if (persona === "EXPERT")
     redirect(
-      `/dashboard/consultant/${user.expertProfileId}/support/requests/${key}`,
+      `/dashboard/expert/${user.expertProfileId}/support/requests/${key}`,
     );
   if (persona === "LEARNER")
     redirect(
-      `/dashboard/consultee/${user.learnerProfileId}/support/requests/${key}`,
+      `/dashboard/learner/${user.learnerProfileId}/support/requests/${key}`,
     );
   redirect("/dashboard");
 }

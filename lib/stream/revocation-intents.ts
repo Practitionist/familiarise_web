@@ -3,7 +3,11 @@
  * can commit the intent it owes with its own rows. `access-revocation` drives them.
  */
 
-import type { CollaboratorType, StreamRevocationKind } from "@prisma/client";
+import type {
+  CollaboratorType,
+  Prisma,
+  StreamRevocationKind,
+} from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
@@ -70,6 +74,167 @@ const INTENT_SWEEP_GRACE_MS = 2 * 60_000;
 
 export const intentNotBefore = () =>
   new Date(Date.now() + INTENT_SWEEP_GRACE_MS);
+
+type RecordingOrderKind = "RECORDING_STOP" | "RECORDING_START_CHECK";
+
+/** Longer than a request can live, so the sweep never judges one that is still running. */
+const START_CHECK_GRACE_MS = 5 * 60_000;
+
+const recordingOrders = (meetingId: string, kinds: RecordingOrderKind[]) => ({
+  erasureRequestId: null,
+  kind: { in: kinds },
+  planId: meetingId,
+  status: { in: [...OUTBOX_OWED] },
+});
+
+/** One person's recording order for a room, at the generation its writer holds. */
+export interface RecordingOrder {
+  kind: RecordingOrderKind;
+  meetingId: string;
+  userId: string;
+  generation: Date;
+}
+
+/**
+ * Writes a recording order in the transaction that makes it necessary. A stop this person
+ * already owes keeps its row and its attempts, so asking again never hides how long it is owed.
+ */
+export async function orderRecordingInTx(
+  tx: Tx,
+  kind: RecordingOrderKind,
+  meetingId: string,
+  userId: string,
+): Promise<RecordingOrder> {
+  if (kind === "RECORDING_STOP") {
+    const open = await tx.streamRevocationOutbox.findFirst({
+      where: { ...recordingOrders(meetingId, [kind]), userId },
+      select: { nextRetryAt: true },
+    });
+    if (open?.nextRetryAt) {
+      return { kind, meetingId, userId, generation: open.nextRetryAt };
+    }
+  }
+  const generation =
+    kind === "RECORDING_STOP"
+      ? intentNotBefore()
+      : new Date(Date.now() + START_CHECK_GRACE_MS);
+  await enqueueStreamRevocationRetries(
+    [{ kind, userId, planId: meetingId }],
+    generation,
+    tx,
+  );
+  return { kind, meetingId, userId, generation };
+}
+
+/** Settles one writer's own order; false when it was settled or written again meanwhile. */
+export async function settleRecordingOrder(
+  db: Tx,
+  { kind, meetingId, userId, generation }: RecordingOrder,
+): Promise<boolean> {
+  const { count } = await db.streamRevocationOutbox.updateMany({
+    where: {
+      ...recordingOrders(meetingId, [kind]),
+      userId,
+      nextRetryAt: generation,
+    },
+    data: { status: "SENT", completedAt: new Date() },
+  });
+  return count > 0;
+}
+
+/** Settles every recording order of a room whose recording is over. */
+export async function settleRecordingOrders(
+  tx: Tx,
+  meetingId: string,
+): Promise<void> {
+  await tx.streamRevocationOutbox.updateMany({
+    where: recordingOrders(meetingId, [
+      "RECORDING_STOP",
+      "RECORDING_START_CHECK",
+    ]),
+    data: { status: "SENT", completedAt: new Date() },
+  });
+}
+
+/** Whether a stop is still owed for the room, by anyone or by this person. */
+export async function recordingStopOwed(
+  db: Tx,
+  meetingId: string,
+  userId?: string,
+): Promise<boolean> {
+  const owed = await db.streamRevocationOutbox.count({
+    where: {
+      ...recordingOrders(meetingId, ["RECORDING_STOP"]),
+      ...(userId ? { userId } : {}),
+    },
+  });
+  return owed > 0;
+}
+
+const VOICE_CHECK = "CLASS_VOICE_CHECK" satisfies StreamRevocationKind;
+
+/** When the sweep may judge a voice check written now; it is also the check's generation. */
+export const voiceCheckDue = () => new Date(Date.now() + START_CHECK_GRACE_MS);
+
+/**
+ * Owes the sweep a look at these class learners, whose voice is being taken, until the caller settles
+ * this generation. An open order may belong to a grant still on its way, which can land after the
+ * revoke, so it is left to that grant's writer.
+ */
+export async function orderVoiceChecksInTx(
+  tx: Tx,
+  meetingId: string,
+  userIds: readonly string[],
+): Promise<Date> {
+  const generation = voiceCheckDue();
+  await tx.streamRevocationOutbox.createMany({
+    data: userIds.map((userId) => ({
+      kind: VOICE_CHECK,
+      userId,
+      planId: meetingId,
+      nextRetryAt: generation,
+    })),
+    skipDuplicates: true,
+  });
+  return generation;
+}
+
+const openVoiceChecks = (meetingId: string) =>
+  ({
+    erasureRequestId: null,
+    kind: VOICE_CHECK,
+    planId: meetingId,
+    status: { in: [...OUTBOX_OWED] },
+  }) satisfies Prisma.StreamRevocationOutboxWhereInput;
+
+/** Settles the caller's own voice orders; one written again since stays owed. */
+export async function settleVoiceChecks(
+  meetingId: string,
+  userIds: string[],
+  generation: Date,
+): Promise<void> {
+  if (userIds.length === 0) return;
+  await prisma.streamRevocationOutbox.updateMany({
+    where: {
+      ...openVoiceChecks(meetingId),
+      userId: { in: userIds },
+      nextRetryAt: generation,
+    },
+    data: { status: "SENT", completedAt: new Date() },
+  });
+}
+
+/** The class learners whose voice Stream has not confirmed yet. */
+export async function voiceChecksOwed(
+  tx: Tx,
+  meetingId: string,
+): Promise<string[]> {
+  const rows = await tx.streamRevocationOutbox.findMany({
+    where: openVoiceChecks(meetingId),
+    select: { userId: true },
+  });
+  return rows.flatMap(({ userId }) => userId ?? []);
+}
 
 /** A refund that ended a seat: its `Refund` row and the payer. */
 export interface RefundRevocationIntent {

@@ -101,12 +101,12 @@ export function generateBio(): string {
  */
 export function generateHeadline(domain: string): string {
   const headlines = [
-    `Senior ${domain} Expert | Helping Professionals Excel`,
+    `Senior ${domain} Consultant | Helping Professionals Excel`,
     `${domain} Consultant | Career Coach | Mentor`,
     `Experienced ${domain} Professional | Building Future Leaders`,
     `${domain} Specialist | 10+ Years Experience`,
     `${domain} Mentor | Transforming Careers`,
-    `Award-winning ${domain} Consultant | Speaker`,
+    `Award-winning ${domain} Expert | Speaker`,
     `${domain} Strategist | Executive Coach`,
     `Certified ${domain} Expert | Industry Leader`,
   ];
@@ -221,7 +221,7 @@ export function generateMentoringStyle(): string {
 }
 
 /**
- * Generate skills to develop for consultees
+ * Generate skills to develop for learners
  */
 export function generateSkillsToDevelop(): string[] {
   const skills = [
@@ -246,7 +246,7 @@ export function generateSkillsToDevelop(): string[] {
 }
 
 /**
- * Generate industries for consultees
+ * Generate industries for learners
  */
 export function generateIndustry(): string {
   const industries = [
@@ -830,9 +830,9 @@ export function weightedRandom<T>(
 export const PLATFORM_FEE_PERCENTAGE = 0.2;
 
 /**
- * Consultant share percentage (80%)
+ * Expert share percentage (80%)
  */
-export const CONSULTANT_SHARE_PERCENTAGE = 0.8;
+export const EXPERT_SHARE_PERCENTAGE = 0.8;
 
 /**
  * Calculate platform fee from gross amount
@@ -840,15 +840,15 @@ export const CONSULTANT_SHARE_PERCENTAGE = 0.8;
  */
 export function calculatePlatformFee(grossAmount: number): number {
   // #778 §C-2 — same integer floor as createEarningsFromPayment (prorate);
-  // the consultant share absorbs the remainder.
+  // the expert share absorbs the remainder.
   return prorate(grossAmount, PLATFORM_FEE_PERCENTAGE * 100, 100);
 }
 
 /**
- * Calculate consultant share from gross amount
+ * Calculate expert share from gross amount
  * @param grossAmount Amount in smallest currency unit (paise/cents)
  */
-export function calculateConsultantShare(grossAmount: number): number {
+export function calculateExpertShare(grossAmount: number): number {
   // Complement of the fee — two independent roundings could miss gross by a
   // paisa and unbalance the seeded booking journal (#773).
   return grossAmount - calculatePlatformFee(grossAmount);

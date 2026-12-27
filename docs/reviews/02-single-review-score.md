@@ -6,7 +6,7 @@ An expert has one published score, and each webinar plan and class plan has its 
 
 Every score is computed by two pure functions in `lib/reviews.ts`, so the recompute, the dry run and the moderation preview share one piece of arithmetic.
 
-1. **The pool.** For an expert: every live review on that expert (`expertProfileId`, `deletedAt IS NULL`), from every bookable product (consultation, subscription, trial, webinar, class). For a plan: every live review whose booking is a run of that `WebinarPlan` or `ClassPlan` (`appointment.webinar.webinarPlanId` or `appointment.class.classPlanId`), across all its runs, whichever expert the review is filed on. Digital product reviews are a separate system and never enter either pool.
+1. **The pool.** For an expert: every live review on that expert (`expertProfileId`, `deletedAt IS NULL`), from every bookable product (consultation, mentorship, trial, webinar, class). For a plan: every live review whose booking is a run of that `WebinarPlan` or `ClassPlan` (`appointment.webinar.webinarPlanId` or `appointment.class.classPlanId`), across all its runs, whichever expert the review is filed on. Digital product reviews are a separate system and never enter either pool.
 2. **What counts.** Only the reviews `countsTowardScore` accepts (below): charged above zero, not fully refunded, a booking on record, not excluded by staff.
 3. **One vote per reviewer.** `reviewerVotes` groups the counted reviews by `learnerProfileId`; a reviewer's vote is the unrounded mean of their counted reviews in the pool. A reviewer with a 5 for a consultation and a 3 and a 4 for two webinar runs votes 4.0. A two-run attendee of one plan votes once in that plan.
 4. **Equal weight.** Every vote weighs the same, a 1:1 client or one of 120 webinar attendees. Five clients averaging 4.8 and 120 attendees averaging 4.0 give (24 + 480) / 125 = 4.03, from 125 reviewers.
@@ -48,7 +48,7 @@ A review that does not count stays published and keeps its place in every list; 
 
 ## The recompute
 
-`recomputeConsultantRating(tx, expertProfileId, now?)` keeps its name and every caller (review create and edit, author withdrawal, staff removal and exclusion, appeal reversal, the catch-up job, the manual and seed runs). On the transaction it is given it runs:
+`recomputeExpertRating(tx, expertProfileId, now?)` keeps its name and every caller (review create and edit, author withdrawal, staff removal and exclusion, appeal reversal, the catch-up job, the manual and seed runs). On the transaction it is given it runs:
 
 1. **Read A**, joined: every review on the expert, removed ones included, with `scorableReviewSelect` (the engagement facts, the reviewer, removal, the exclusion, and the booking's webinar or class plan). The person score comes from the live counted rows; the touched plans are every plan any of those rows belongs to, so a plan whose last review was just withdrawn is still written back to `NULL` and 0.
 2. **Read B**, joined, only when plans are touched: the live reviews of those plans (`planReviewsWhere`), wherever filed.
@@ -81,7 +81,7 @@ Every recompute writes `scoringRulesVersion = SCORING_RULES_VERSION` (1 for the 
 | `WebinarPlan`   | `publishedRating`, `ratedReviewerCount`                                                                     | The plan's score across all its runs and its distinct reviewers.                                                                                                                          |
 | `ClassPlan`     | `publishedRating`, `ratedReviewerCount`                                                                     | The same for a class plan.                                                                                                                                                                |
 
-CHECKs on all three tables hold `publishedRating` to `NULL` or 1 to 5 and `ratedReviewerCount` to zero or more; the expand folder adds them `NOT VALID` and `…_single_review_score_validate` validates them, so no table is scanned under its exclusive lock. `ExpertProfile_publishedRating_idx` serves the directory sort and the minimum-rating filter; no list sorts programs by rating, so the plan columns have no index. Consultation, subscription and trial plans have no plan score: a 1:1 review is one per expert and client, and its `appointmentId` moves to the latest booking on each edit, so its plan is not a stable fact.
+CHECKs on all three tables hold `publishedRating` to `NULL` or 1 to 5 and `ratedReviewerCount` to zero or more; the expand folder adds them `NOT VALID` and `…_single_review_score_validate` validates them, so no table is scanned under its exclusive lock. `ExpertProfile_publishedRating_idx` serves the directory sort and the minimum-rating filter; no list sorts programs by rating, so the plan columns have no index. Consultation, mentorship and trial plans have no plan score: a 1:1 review is one per expert and client, and its `appointmentId` moves to the latest booking on each edit, so its plan is not a stable fact.
 
 ## Where the scores are shown
 
@@ -104,7 +104,7 @@ A digital product's rating is a separate number with the same gate: its page and
 
 ## What the seed produces
 
-The review seed writes one review per held (expert, client) pair for 1:1 work and one per attendee per run for group work, with replies, low-score causes, anonymous reviews and a few revisions, plus private `AppointmentFeedback` rows. About 70 percent of group reviewers get their own settled seat payment at the plan's price, so their reviews count and a plan with five or more of them publishes. The seed ends by running `recomputeAllConsultantRatings` and prints how many experts, webinar plans and class plans publish. The 1:1 reviews are written before the payment seed runs, so they show "Free session" until the payment seed and a later recompute.
+The review seed writes one review per held (expert, client) pair for 1:1 work and one per attendee per run for group work, with replies, low-score causes, anonymous reviews and a few revisions, plus private `AppointmentFeedback` rows. About 70 percent of group reviewers get their own settled seat payment at the plan's price, so their reviews count and a plan with five or more of them publishes. The seed ends by running `recomputeAllExpertRatings` and prints how many experts, webinar plans and class plans publish. The 1:1 reviews are written before the payment seed runs, so they show "Free session" until the payment seed and a later recompute.
 
 ## Related
 

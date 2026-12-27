@@ -2,29 +2,43 @@
  * "New message": lists the people you can message, searches them, and opens one
  * through the server so the booking check stays the only gate.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-const setActiveChannel = jest.fn();
-const openPane = jest.fn();
-const watch = jest.fn(async () => undefined);
-const channelFor = jest.fn((type: string, id: string) => ({
-  cid: `${type}:${id}`,
-  type,
-  id,
-  watch,
-}));
+const setActiveChannel = vi.hoisted(() => vi.fn());
+const openPane = vi.hoisted(() => vi.fn());
+const watch = vi.hoisted(() => vi.fn(async () => undefined));
+const channelFor = vi.hoisted(() =>
+  vi.fn(function (type: string, id: string) {
+    return {
+      cid: `${type}:${id}`,
+      type,
+      id,
+      watch,
+    };
+  }),
+);
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
     client: { userID: "me", channel: channelFor },
     setActiveChannel,
   }),
 }));
-jest.mock("../../components/chat/ChatPaneContext", () => ({
+vi.mock("../../components/chat/ChatPaneContext", () => ({
   useChatPane: () => ({ openConversation: openPane }),
 }));
-jest.mock("next/image", () => ({ __esModule: true, default: () => null }));
+vi.mock("next/image", () => ({ __esModule: true, default: () => null }));
 
 import { NewMessageDialog } from "../../components/chat/NewMessageDialog";
 
@@ -43,8 +57,8 @@ const person = (
   ...extra,
 });
 
-let fetchMock: jest.Mock;
-let onOpened: jest.Mock;
+let fetchMock: Mock;
+let onOpened: Mock;
 
 /** Answers `search-appointments` with `people`, and `/open` with `openResponse`. */
 function serve(
@@ -54,7 +68,7 @@ function serve(
     body: { channelType: "messaging", channelId: "dm-me-karen" },
   },
 ) {
-  fetchMock = jest.fn(async (url: string) =>
+  fetchMock = vi.fn(async (url: string) =>
     url.includes("/api/stream/channels/open")
       ? { ok: openResponse.ok, json: async () => openResponse.body }
       : { ok: true, json: async () => people },
@@ -90,13 +104,13 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.clearAllMocks();
-  onOpened = jest.fn();
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  onOpened = vi.fn();
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("listing people", () => {
@@ -123,7 +137,7 @@ describe("listing people", () => {
 
   it("shows loading placeholders until the first answer lands", async () => {
     let release: (rows: unknown[]) => void = () => {};
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       () =>
         new Promise((resolve) => {
           release = (rows) =>
@@ -151,10 +165,12 @@ describe("listing people", () => {
   });
 
   it("says so when the list could not be loaded, rather than claiming it is empty", async () => {
-    global.fetch = jest.fn(async () => ({
-      ok: false,
-    })) as unknown as typeof fetch;
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    global.fetch = vi.fn(async function () {
+      return {
+        ok: false,
+      };
+    }) as unknown as typeof fetch;
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await openDialog();
     expect(await screen.findByText(/could not be loaded/)).toBeTruthy();
     expect(screen.queryByText(/No one to message yet/)).toBeNull();
@@ -175,7 +191,7 @@ describe("searching", () => {
     expect(searchCalls()).toHaveLength(1);
 
     await act(async () => {
-      jest.advanceTimersByTime(350);
+      vi.advanceTimersByTime(350);
       await Promise.resolve();
     });
     expect(searchCalls()).toHaveLength(2);
@@ -195,7 +211,7 @@ describe("searching", () => {
     expect(screen.queryByText(/No one matches/)).toBeNull();
 
     await act(async () => {
-      jest.advanceTimersByTime(350);
+      vi.advanceTimersByTime(350);
       await Promise.resolve();
       await Promise.resolve();
     });

@@ -5,6 +5,7 @@
  * without it. The payment's seat row asks a person to size the rest; a ban's
  * refund not yet sent is held for them, and one already sent stays sent.
  */
+import { describe, expect, it } from "vitest";
 import { mockRefundAnswers } from "./harness-guard-mocks";
 import { banLearner } from "./harness-ban";
 import { gateHolder } from "./harness-gates";
@@ -29,7 +30,7 @@ import {
 } from "./harness-guard-races";
 import { seatShareRowKey } from "../../../lib/payments/operations/seat-share-row";
 
-realWriterEachTest();
+await realWriterEachTest();
 
 /** The seat after a declined ₹1,000 hand refund and a ban whose ₹6,000 drive goes as `drive` says. */
 async function bannedAfterDeclinedRefund(drive: "sent" | "failed" | "pending") {

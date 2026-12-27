@@ -1,17 +1,18 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockCaptureMessage = jest.fn();
-const mockCaptureException = jest.fn();
-const mockMetricsGauge = jest.fn();
-const mockMetricsCount = jest.fn();
-const mockPostOpsChat = jest.fn();
-const mockNewsletterUnsubscribe = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockCaptureMessage = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
+const mockMetricsGauge = vi.hoisted(() => vi.fn());
+const mockMetricsCount = vi.hoisted(() => vi.fn());
+const mockPostOpsChat = vi.hoisted(() => vi.fn());
+const mockNewsletterUnsubscribe = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual<typeof import("@sentry/core")>("@sentry/core"),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/core")>("@sentry/core")),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
   captureException: (...args: unknown[]) => mockCaptureException(...args),
   metrics: {
@@ -20,11 +21,11 @@ jest.mock("@sentry/nextjs", () => ({
   },
 }));
 
-jest.mock("../../lib/observability/ops-chat", () => ({
+vi.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...args: unknown[]) => mockPostOpsChat(...args),
 }));
 
-jest.mock("../../lib/newsletter/service", () => ({
+vi.mock("../../lib/newsletter/service", () => ({
   unsubscribe: (...args: unknown[]) => mockNewsletterUnsubscribe(...args),
 }));
 
@@ -55,7 +56,7 @@ const OLD_DELIVERY_MODE = process.env.EMAIL_DELIVERY_MODE;
 beforeEach(() => {
   process.env.BETTER_AUTH_SECRET = "test-auth-secret-at-least-32-chars-long";
   process.env.EMAIL_DELIVERY_MODE = "live";
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -138,13 +139,13 @@ describe("2. Row-scoped Idempotency-Key (<EMAIL_TYPE>/failed-email/<row.id>)", (
     let seq = 0;
     const tx = {
       emailOutbox: {
-        create: jest.fn().mockImplementation(async () => {
+        create: vi.fn().mockImplementation(async () => {
           seq += 1;
           return { id: `row-${seq}` };
         }),
       },
       emailSuppression: {
-        findUnique: jest.fn().mockResolvedValue(null),
+        findUnique: vi.fn().mockResolvedValue(null),
       },
     } as never;
 
@@ -357,7 +358,7 @@ describe("5. Per-tick Sentry dead-letter aggregation, metrics gauge & Ops Chat a
         captureCallsDuringRowLoop = mockCaptureMessage.mock.calls.length;
         throw new Error("Upstream 502 Bad Gateway");
       },
-      jest.fn().mockImplementation(async () => {
+      vi.fn().mockImplementation(async () => {
         captureCallsDuringRowLoop = mockCaptureMessage.mock.calls.length;
         return {
           data: null,

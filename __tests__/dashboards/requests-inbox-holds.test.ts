@@ -1,13 +1,18 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an unpaid direct checkout is the buyer's purchase in flight. It is
 // listed under "Waiting on them" as "Checkout in progress" with no action, and
 // no requests-to-answer count includes it; a paid one is a real request.
 
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).inboxPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -16,7 +21,7 @@ import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
 import {
   countRequestsToAnswer,
   pendingConsultationWhere,
-  pendingSubscriptionWhere,
+  pendingMentorshipWhere,
 } from "@/lib/data/needs-you";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import { assertExpectedTentativeSlotCount } from "@/lib/booking/allocation/guards";
@@ -35,7 +40,7 @@ import {
   serve,
 } from "../fixtures/requests-inbox";
 
-const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const m = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const person = (id: string, name: string) => ({
   id,
@@ -98,7 +103,7 @@ const inFlight = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   const consultations = serve([inFlight]);
   m.consultation.findMany.mockImplementation(consultations.findMany);
   m.consultation.count.mockImplementation(consultations.count);
@@ -114,7 +119,7 @@ describe("direct checkout holds", () => {
   it("the request predicates every counter reads exclude an unpaid checkout", () => {
     for (const where of [
       pendingConsultationWhere(CP, { kind: "personal" }),
-      pendingSubscriptionWhere(CP, { kind: "personal" }),
+      pendingMentorshipWhere(CP, { kind: "personal" }),
     ]) {
       expect(where.AND).toEqual(
         expect.arrayContaining([

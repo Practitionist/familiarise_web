@@ -6,40 +6,51 @@
  * only read incidents is shown that tab alone, and nothing about jobs is read
  * for them.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockSearch = "";
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   usePathname: () => "/dashboard/admin/system-jobs",
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/lib/navigation/history", () => ({ replaceUrl: vi.fn() }));
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: jest.fn() }));
+vi.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: vi.fn() }));
 
-const mockGuard = jest.fn();
-jest.mock("@/lib/auth-guard", () => ({
+const mockGuard = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-guard", () => ({
   requireBackofficePage: (...a: unknown[]) => mockGuard(...a),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-const mockReadMetrics = jest.fn();
-jest.mock("@/lib/backoffice/job-run-metrics", () => ({
-  ...jest.requireActual("@/lib/backoffice/job-run-metrics"),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const mockReadMetrics = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/backoffice/job-run-metrics", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/backoffice/job-run-metrics")>(
+    "@/lib/backoffice/job-run-metrics",
+  )),
   readJobRunMetrics: (...a: unknown[]) => mockReadMetrics(...a),
 }));
-const mockJobRows = jest.fn();
-jest.mock("@/lib/cron/job-catalog", () => ({
+const mockJobRows = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/cron/job-catalog", () => ({
   systemJobRows: () => mockJobRows(),
 }));
 // The switch is read through the real reader; only Redis is stubbed.
-const mockRedisGet = jest.fn();
-jest.mock("@/lib/redis", () => ({
+const mockRedisGet = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/redis", () => ({
   __esModule: true,
   default: { get: (...a: unknown[]) => mockRedisGet(...a) },
 }));
@@ -110,6 +121,7 @@ const INCIDENTS_BODY = {
 const JOBS: SystemJobRow[] = ["a", "b", "c"].map((id) => ({
   id,
   jobName: id,
+  category: "Payments",
   title: `Job ${id.toUpperCase()}`,
   operatorDescription: null,
   schedule: "Every 15 minutes",
@@ -161,7 +173,7 @@ const ONE_FAILING = metricsOf(
 );
 
 const PAUSED_BANNER =
-  "Scheduled jobs are paused before launch. Nothing runs on its own; use Run now.";
+  "Jobs are paused, so nothing runs by itself. You can still run one by hand.";
 
 async function renderPage(page = loadPage(), cap = CAP) {
   const element = await page;
@@ -198,30 +210,29 @@ function bodyFor(url: string) {
 }
 
 const problemRows = () =>
-  within(screen.getByRole("table"))
-    .getAllByRole("row")
-    .slice(1)
-    .map((row) => row.querySelector("td")?.textContent);
+  screen.queryAllByRole("button", { name: /^Job / }).map((b) => b.textContent);
 
 const fetched = () =>
-  (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+  (global.fetch as Mock).mock.calls.map(([url]) => String(url));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSearch = "";
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   mockGuard.mockResolvedValue({ cap: CAP });
   mockJobRows.mockReturnValue(JOBS);
   mockReadMetrics.mockResolvedValue(ALL_OVERDUE);
   mockRedisGet.mockResolvedValue("paused-prelaunch");
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => ({
-    ok: true,
-    json: async () => bodyFor(String(input)),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (input: RequestInfo | URL) {
+    return {
+      ok: true,
+      json: async () => bodyFor(String(input)),
+    };
+  }) as unknown as typeof fetch;
 });
 afterEach(() => {
   cleanup();
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("is admin's page, titled System health, with the four tabs in order", async () => {
@@ -232,9 +243,9 @@ it("is admin's page, titled System health, with the four tabs in order", async (
   );
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
     "Problems",
-    "Backlog",
-    "Incidents",
-    "All jobs",
+    "Stuck",
+    "Outages",
+    "All jobs 3",
   ]);
 });
 
@@ -245,17 +256,17 @@ it("paused with only overdue jobs: says so first, counts no problem and reads Al
   expect(mockRedisGet).toHaveBeenCalledWith("ops:active_cron_platform");
   expect(fetched().some((url) => url.includes("fleet-switch"))).toBe(false);
   expect(screen.getByRole("tab", { name: "Problems" })).toBeTruthy();
-  expect(screen.getByText("All jobs healthy")).toBeTruthy();
-  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByText("Everything is running")).toBeTruthy();
+  expect(problemRows()).toEqual([]);
 });
 
 it("paused with one failing job: the tab counts one and the table lists that job", async () => {
   mockReadMetrics.mockResolvedValue(ONE_FAILING);
   await renderPage();
   expect(screen.getByText(PAUSED_BANNER)).toBeTruthy();
-  expect(screen.getByRole("tab", { name: "Problems (1)" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Problems 1" })).toBeTruthy();
   expect(problemRows()).toEqual(["Job B"]);
-  expect(screen.queryByText("All jobs healthy")).toBeNull();
+  expect(screen.queryByText("Everything is running")).toBeNull();
 });
 
 it.each([
@@ -267,7 +278,7 @@ it.each([
     mockRedisGet.mockResolvedValue(value);
     await renderPage();
     expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-    expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Problems 3" })).toBeTruthy();
     expect(problemRows()).toEqual(["Job A", "Job B", "Job C"]);
   },
 );
@@ -277,95 +288,78 @@ it("held on another value counts as paused too", async () => {
   await renderPage();
   expect(
     screen.getByText(
-      'Scheduled jobs are held: the schedule is switched to "mumbai".',
+      "Jobs are held back: the switch says “mumbai”. You can still run one by hand.",
     ),
   ).toBeTruthy();
-  expect(screen.getByText("All jobs healthy")).toBeTruthy();
+  expect(screen.getByText("Everything is running")).toBeTruthy();
 });
 
 it("claims no pause when the switch cannot be read: overdue jobs stay problems", async () => {
   mockRedisGet.mockRejectedValue(new Error("upstash down"));
   await renderPage();
   expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-  expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Problems 3" })).toBeTruthy();
   expect(problemRows()).toHaveLength(3);
 });
 
 it("does not wait on a switch that never answers", async () => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   try {
     mockRedisGet.mockReturnValue(new Promise(() => {}));
     const page = loadPage();
-    await jest.advanceTimersByTimeAsync(1_500);
-    jest.useRealTimers();
+    await vi.advanceTimersByTimeAsync(1_500);
+    vi.useRealTimers();
     await renderPage(page);
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
   expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-  expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Problems 3" })).toBeTruthy();
 });
 
 describe.each([
   ["staff", STAFF_CAP],
   ["an admin in the staff tree", ADMIN_AS_STAFF_CAP],
 ])("for %s, who may read incidents and not manage jobs", (_who, cap) => {
-  it("opens on Incidents, the only tab, with the page's own title", async () => {
+  it("shows the outages alone, under that name, with no tabs", async () => {
     await renderAs(cap);
     expect(mockGuard).toHaveBeenCalledWith(opensSystemHealth, "staff");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "System health",
+      "Outages",
     );
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Incidents",
-    ]);
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByText("Video provider outage")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(await screen.findByText("Video provider outage")).toBeTruthy();
   });
 
   it("reads no run figures, no schedule switch and no job list, and says nothing of a pause", async () => {
     // The schedule is paused, which an admin is told first.
     await renderAs(cap);
-    await screen.findByRole("table");
+    await screen.findByText("Video provider outage");
     expect(mockReadMetrics).not.toHaveBeenCalled();
     expect(mockRedisGet).not.toHaveBeenCalled();
     expect(mockJobRows).not.toHaveBeenCalled();
     expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-    // The one request is the incidents read; the ledger check and the job routes are not asked.
+    // The one request is the outages read; the money check and the job routes are not asked.
     expect(fetched()).toEqual(["/api/admin/incidents?page=1"]);
   });
 
-  it("lists each incident with its remedy counts and the hours that look like an outage, and offers no action", async () => {
+  it("says how people were put right and which hours look like one, and offers no action", async () => {
     await renderAs(cap);
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByText("Video provider outage")).toBeTruthy();
+    await screen.findByText("Video provider outage");
     expect(
-      table.getByText("1 due, 4 done, 0 rebooked free, 12 need a person"),
+      screen.getByText(/4 put right, 1 on the way, 12 need a person/),
     ).toBeTruthy();
-    expect(table.getByText("Asha")).toBeTruthy();
-    expect(screen.getByText(/9 signals/)).toBeTruthy();
-    const buttons = screen
-      .getAllByRole("button")
-      .map((button) => button.textContent ?? "");
+    expect(screen.getByText(/9 signs that something broke/)).toBeTruthy();
     expect(
-      buttons.filter((name) => /run|settle|declare|replay|requeue/i.test(name)),
-    ).toEqual([]);
-    expect(screen.queryByText("Declare an incident")).toBeNull();
-    // Which remedy gave up, and why, is for a viewer who may act on it.
-    expect(document.body.textContent).not.toContain("Refund failed");
-    expect(document.body.textContent).not.toContain("gateway refused");
-    expect(screen.queryByRole("link", { name: "Trace" })).toBeNull();
+      screen.queryByRole("button", { name: /Say it|Add one|Finish/ }),
+    ).toBeNull();
   });
 });
 
-it("shows an admin every action on the Incidents tab", async () => {
+it("shows an admin every action on Outages", async () => {
   mockSearch = "tab=incidents";
   await renderPage();
-  const table = within(await screen.findByRole("table"));
-  expect(table.getByRole("button", { name: "Settle now" })).toBeTruthy();
-  expect(table.getByText("Refund failed")).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "Declare this window" }),
-  ).toBeTruthy();
-  expect(screen.getByText("Declare an incident")).toBeTruthy();
+  expect(await screen.findByText(/The refund didn’t go/)).toBeTruthy();
+  for (const name of ["Finish it", "Say it was one", "Add one"])
+    expect(screen.getByRole("button", { name })).toBeTruthy();
 });

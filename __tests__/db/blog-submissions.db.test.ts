@@ -2,6 +2,7 @@
  * Blog submissions on real Postgres: the constraints and row-level security, the author's writes
  * (cap, ownership, versions, the sensitive flag), decisions that race, erasure and retention.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { BlogSubmissionFileKind, Prisma } from "@prisma/client";
@@ -10,17 +11,21 @@ import prisma from "../../lib/prisma";
 import { seedHost, type SeededHost } from "./booking/harness";
 import { seedUser } from "./seed";
 
-const mockActor = { id: "", role: "STAFF" };
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+const mockActor = vi.hoisted(() => ({ id: "", role: "STAFF" }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({
     session: { user: { id: mockActor.id, role: mockActor.role } },
   }),
 }));
 
 // Only the rows are under test; no object exists to delete.
-jest.mock("../../lib/supabase-storage-core", () => ({
-  ...jest.requireActual("../../lib/supabase-storage-core"),
+vi.mock("../../lib/supabase-storage-core", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/supabase-storage-core")>(
+    "../../lib/supabase-storage-core",
+  )),
   deleteAsset: async () => true,
 }));
 
@@ -443,7 +448,7 @@ it("lists the queue longest waiting first, with its author", async () => {
   expect(
     submissions.filter((row) => row.author.userId === host.userId),
   ).toMatchObject([
-    { id: first, author: { name: "Database tier consultant" } },
+    { id: first, author: { name: "Database tier expert" } },
     { id: later },
   ]);
 });

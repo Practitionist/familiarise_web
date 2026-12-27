@@ -1,4 +1,5 @@
 /** A stored Razorpay event keeps its raw payload when dispatch cannot read its shape; real Postgres, disposable CI database only. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { logWebhookEvent } from "../../lib/webhooks/event-log";

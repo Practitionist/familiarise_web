@@ -46,14 +46,14 @@ export class AllocationRaceError extends AllocationConflictError {
 
 /**
  * Every profile an allocation makes busy: the host, each ACCEPTED co-host of a
- * webinar/class plan, and the consultee's own profile when they are an expert
+ * webinar/class plan, and the learner's own profile when they are an expert
  * too (their own calendar is their buyer-side calendar).
  */
 export async function allocationBatchProfiles(args: {
   eventType: EventType;
   planId: string | null | undefined;
   expertProfileId: string;
-  consulteeUserId: string | null | undefined;
+  learnerUserId: string | null | undefined;
 }): Promise<string[]> {
   const profiles = new Set<string>([args.expertProfileId]);
   if (
@@ -66,9 +66,9 @@ export async function allocationBatchProfiles(args: {
     );
     for (const id of cohosts) profiles.add(id);
   }
-  if (args.consulteeUserId) {
+  if (args.learnerUserId) {
     const self = await prisma.expertProfile.findUnique({
-      where: { userId: args.consulteeUserId },
+      where: { userId: args.learnerUserId },
       select: { id: true },
     });
     if (self) profiles.add(self.id);
@@ -81,9 +81,9 @@ export function allocationBatchEntries(
   slotStarts: readonly Date[],
   profileIds: readonly string[],
 ): SlotBatchEntry[] {
-  return profileIds.flatMap((consultantProfileId) =>
+  return profileIds.flatMap((expertProfileId) =>
     slotStarts.map((startsAt) => ({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       startsAt,
       endsAt: new Date(startsAt.getTime() + SCHEDULING_INTERVAL_MS),
     })),

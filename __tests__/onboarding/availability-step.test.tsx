@@ -4,16 +4,26 @@
  * Availability page, with the wizard's own stored hours going in and coming out.
  */
 // TextEncoder for the draft's size gate; jsdom has none.
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../booking-algorithm/setup";
 import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
-let mockDeviceZone: string | null = "America/Los_Angeles";
-jest.mock("../../hooks/useTimezone", () => ({
+let mockDeviceZone: string | null = vi.hoisted(() => "America/Los_Angeles");
+vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: mockDeviceZone, isLoading: false }),
 }));
 
-import ConsultantAvailabilityStep from "@/app/form/onboarding/components/ConsultantAvailabilityStep";
+import ExpertAvailabilityStep from "@/app/form/onboarding/components/ExpertAvailabilityStep";
 import {
   PreferredScheduleFormSchema,
   type OnboardingFormData,
@@ -41,10 +51,10 @@ import {
 type Stored = Partial<OnboardingFormData>;
 
 function renderStep(initialData: Stored = {}) {
-  const onNext = jest.fn<void, [Stored]>();
-  const onBack = jest.fn();
+  const onNext = vi.fn<(...args: [Stored]) => void>();
+  const onBack = vi.fn();
   const view = render(
-    <ConsultantAvailabilityStep
+    <ExpertAvailabilityStep
       onNext={onNext}
       onBack={onBack}
       initialData={initialData}
@@ -56,7 +66,7 @@ function renderStep(initialData: Stored = {}) {
 const continueButton = () => screen.getByRole("button", { name: "Continue" });
 
 /** Presses Continue and returns what the step handed the wizard. */
-function continued(onNext: jest.Mock<void, [Stored]>): Stored {
+function continued(onNext: Mock<(...args: [Stored]) => void>): Stored {
   fireEvent.click(continueButton());
   expect(onNext).toHaveBeenCalledTimes(1);
   return onNext.mock.calls[0][0];
@@ -120,7 +130,7 @@ describe("the weekly arm in the wizard", () => {
     typeSlot("Monday", 2, "11:00", "12:00");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Delete slot 1 for Monday" }),
+      screen.getByRole("button", { name: "Remove slot 1 for Monday" }),
     );
     expect(shownTimes("Monday")).toEqual(["11:00-12:00"]);
   });
@@ -246,7 +256,7 @@ describe("the wizard's stored hours and the step", () => {
     typeSlot("Monday", 1, "09:00", "11:30");
 
     rerender(
-      <ConsultantAvailabilityStep
+      <ExpertAvailabilityStep
         onNext={onNext}
         onBack={onBack}
         initialData={{ ...stored }}
@@ -260,13 +270,13 @@ describe("the wizard's stored hours and the step", () => {
     addSlot("Monday");
     typeSlot("Monday", 1, "09:00", "10:00");
 
-    chooseScheduleType("Custom Schedule");
+    chooseScheduleType("Only on chosen dates");
     expect(
       screen.getByText(
-        "Only the selected schedule type is saved. The 1 slot typed here is kept while you edit and discarded once your hours are saved.",
+        'Only the chosen type is saved. The 1 time range under "Same hours every week" is kept while you edit and discarded once your hours are saved.',
       ),
     ).toBeTruthy();
-    chooseScheduleType("Weekly Recurring");
+    chooseScheduleType("Same hours every week");
     expect(shownTimes("Monday")).toEqual(["09:00-10:00"]);
   });
 
@@ -281,14 +291,14 @@ describe("the wizard's stored hours and the step", () => {
 describe("the custom-dates arm in the wizard", () => {
   // Friday 2 January 2026, midday in Los Angeles.
   beforeEach(() => freezeNow("2026-01-02T20:00:00.000Z"));
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   const pickDate = (name: string) =>
     fireEvent.click(screen.getByRole("button", { name }));
 
   it("names the zone, and hands the wizard instants of the typed date and time", () => {
     const { onNext } = renderStep();
-    chooseScheduleType("Custom Schedule");
+    chooseScheduleType("Only on chosen dates");
     expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
       "Dates and times are in America/Los_Angeles.",
     );
@@ -310,7 +320,7 @@ describe("the custom-dates arm in the wizard", () => {
 
   it("does not offer a day that is already over, and names it as past", () => {
     renderStep();
-    chooseScheduleType("Custom Schedule");
+    chooseScheduleType("Only on chosen dates");
     const yesterday = screen.getByRole("button", {
       name: "Thursday, January 1, 2026, in the past",
     });
@@ -321,7 +331,7 @@ describe("the custom-dates arm in the wizard", () => {
 
   it("shows stored dates again under the days they were typed under", () => {
     const first = renderStep();
-    chooseScheduleType("Custom Schedule");
+    chooseScheduleType("Only on chosen dates");
     pickDate("Tuesday, January 6, 2026");
     typeSlot("Tuesday, January 6", 1, "20:00", "23:30");
     const stored = continued(first.onNext);
@@ -391,12 +401,12 @@ describe("an account that already has a time zone, on a device in another", () =
   });
 
   describe("custom dates", () => {
-    afterEach(() => jest.useRealTimers());
+    afterEach(() => vi.useRealTimers());
 
     it("are typed in the account's zone too, under the same kind of line", () => {
       freezeNow("2026-01-02T20:00:00.000Z");
       const { onNext } = renderStep(ACCOUNT);
-      chooseScheduleType("Custom Schedule");
+      chooseScheduleType("Only on chosen dates");
       expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
         "Dates and times are in Asia/Kolkata. This is your account's time zone.",
       );
@@ -440,7 +450,7 @@ describe("an account that already has a time zone, on a device in another", () =
       // 01:30 on Tuesday 6 January in Kolkata; still midday Monday in Los Angeles.
       freezeNow("2026-01-05T20:00:00.000Z");
       renderStep(ACCOUNT);
-      chooseScheduleType("Custom Schedule");
+      chooseScheduleType("Only on chosen dates");
       expect(
         screen
           .getByRole("button", { name: /^Monday, January 5, 2026/ })
@@ -457,7 +467,7 @@ describe("an account that already has a time zone, on a device in another", () =
       // 00:30 on 1 February in Kolkata; 11:00 on 31 January in Los Angeles.
       freezeNow("2026-01-31T19:00:00.000Z");
       renderStep(ACCOUNT);
-      chooseScheduleType("Custom Schedule");
+      chooseScheduleType("Only on chosen dates");
       expect(screen.getByText("February 2026")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
       expect(screen.getByText("January 2026")).toBeTruthy();
@@ -473,7 +483,7 @@ describe("an account that already has a time zone, on a device in another", () =
     freezeNow("2026-01-02T20:00:00.000Z");
     try {
       const { onNext } = renderStep({ timezone: "Asia/Kathmandu" });
-      chooseScheduleType("Custom Schedule");
+      chooseScheduleType("Only on chosen dates");
       fireEvent.click(
         screen.getByRole("button", { name: "Tuesday, January 6, 2026" }),
       );
@@ -493,7 +503,7 @@ describe("an account that already has a time zone, on a device in another", () =
         },
       ]);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -503,7 +513,7 @@ describe("an account that already has a time zone, on a device in another", () =
     freezeNow("2026-03-02T18:00:00.000Z");
     try {
       const { onNext } = renderStep({ timezone: "America/Los_Angeles" });
-      chooseScheduleType("Custom Schedule");
+      chooseScheduleType("Only on chosen dates");
       for (const day of ["Saturday, March 7", "Sunday, March 8"]) {
         fireEvent.click(screen.getByRole("button", { name: `${day}, 2026` }));
         typeSlot(day, 1, "09:00", "11:00");
@@ -520,7 +530,7 @@ describe("an account that already has a time zone, on a device in another", () =
         },
       ]);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -544,20 +554,20 @@ describe("an account that already has a time zone, on a device in another", () =
 });
 
 describe("the step by keyboard", () => {
-  it("names the schedule-type group and both of its radios", () => {
+  it("names the schedule-type group and both of its choices", () => {
     renderStep();
-    const group = screen.getByRole("radiogroup", { name: "Schedule type" });
+    const group = screen.getByRole("group", { name: "Schedule type" });
     expect(
       within(group)
-        .getAllByRole("radio")
-        .map((radio) => radio.getAttribute("aria-checked")),
-    ).toEqual(["true", "false"]);
-    expect(
-      within(group).getByRole("radio", { name: /^Weekly Recurring/ }),
-    ).toBeTruthy();
-    expect(
-      within(group).getByRole("radio", { name: /^Custom Schedule/ }),
-    ).toBeTruthy();
+        .getAllByRole("button")
+        .map((choice) => [
+          choice.textContent,
+          choice.getAttribute("aria-pressed"),
+        ]),
+    ).toEqual([
+      ["Same hours every week", "true"],
+      ["Only on chosen dates", "false"],
+    ]);
   });
 
   it("every control is a named tab stop, in reading order", () => {
@@ -567,22 +577,29 @@ describe("the step by keyboard", () => {
 
     const stops = tabStops(container);
     expect(stops).not.toContain("");
-    // The schedule-type group is one stop; it hands focus to the chosen radio.
-    expect(stops.slice(0, 6)).toEqual([
-      "Schedule type",
-      "Add Slot for Monday",
+    expect(stops.slice(0, 8)).toEqual([
+      "Same hours every week",
+      "Only on chosen dates",
+      "Open on Monday",
       "Monday start, slot 1",
       "Monday end, slot 1",
-      "Delete slot 1 for Monday",
-      "Copy these hours to other days (Monday)",
+      "Remove slot 1 for Monday",
+      "Add hours for Monday",
+      "Copy Monday's hours to other days",
     ]);
-    expect(stops.slice(6)).toEqual([
-      "Add Slot for Tuesday",
-      "Add Slot for Wednesday",
-      "Add Slot for Thursday",
-      "Add Slot for Friday",
-      "Add Slot for Saturday",
-      "Add Slot for Sunday",
+    expect(stops.slice(8)).toEqual([
+      "Open on Tuesday",
+      "Add hours for Tuesday",
+      "Open on Wednesday",
+      "Add hours for Wednesday",
+      "Open on Thursday",
+      "Add hours for Thursday",
+      "Open on Friday",
+      "Add hours for Friday",
+      "Open on Saturday",
+      "Add hours for Saturday",
+      "Open on Sunday",
+      "Add hours for Sunday",
       "Back",
       "Continue",
     ]);
@@ -592,12 +609,12 @@ describe("the step by keyboard", () => {
     freezeNow("2026-01-02T20:00:00.000Z");
     try {
       const { container } = renderStep();
-      chooseScheduleType("Custom Schedule");
+      chooseScheduleType("Only on chosen dates");
       const stops = tabStops(container);
       expect(stops).not.toContain("");
       expect(stops).toEqual(
         expect.arrayContaining([
-          "Schedule type",
+          "Only on chosen dates",
           "Previous month",
           "Next month",
           "Friday, January 2, 2026",
@@ -605,7 +622,7 @@ describe("the step by keyboard", () => {
         ]),
       );
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 });

@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@prisma/client";
 import { HELD_TIER_WHERE, type QuotaUsage } from "@/lib/email/mail-tier";
 import {
@@ -74,9 +75,11 @@ const usage = (dailyUsed: number, limit: number | null = 100): QuotaUsage => ({
 
 describe("releaseReservedMail", () => {
   it("makes due again, in tier order, only the reserved mail of tiers with room", async () => {
-    const updateMany = jest.fn(
-      async (_args: Prisma.EmailOutboxUpdateManyArgs) => ({ count: 2 }),
-    );
+    const updateMany = vi.fn(async function (
+      _args: Prisma.EmailOutboxUpdateManyArgs,
+    ) {
+      return { count: 2 };
+    });
     // 60 of 100: campaigns are still held; the rest has room.
     const released = await releaseReservedMail(
       { $queryRaw: async () => [], emailOutbox: { updateMany } },
@@ -114,9 +117,11 @@ describe("releaseReservedMail", () => {
 
 describe("releaseReservedMail while a stop holds", () => {
   it("leaves mail the stop held where it is", async () => {
-    const updateMany = jest.fn(
-      async (_args: Prisma.EmailOutboxUpdateManyArgs) => ({ count: 0 }),
-    );
+    const updateMany = vi.fn(async function (
+      _args: Prisma.EmailOutboxUpdateManyArgs,
+    ) {
+      return { count: 0 };
+    });
     await releaseReservedMail(
       { $queryRaw: async () => [], emailOutbox: { updateMany } },
       {

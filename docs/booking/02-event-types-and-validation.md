@@ -1,395 +1,201 @@
-# Event Types & Validation
-
-## Event Type Comparison
-
-| Aspect                   | Consultation                     | Subscription                                             | Webinar                   | Class                                                       | Trial                            |
-| ------------------------ | -------------------------------- | -------------------------------------------------------- | ------------------------- | ----------------------------------------------------------- | -------------------------------- |
-| **Relationship**         | 1:1                              | 1:1                                                      | 1:many                    | 1:many                                                      | 1:1                              |
-| **Frequency**            | One-time                         | Recurring                                                | One-time                  | Recurring                                                   | One-time (free)                  |
-| **Duration field**       | `durationInHours` (total)        | `sessionDurationInHours` (per call) + `durationInMonths` | `durationInHours` (total) | `sessionDurationInHours` (per session) + `durationInMonths` | Fixed 0.5h (1 slot)              |
-| **Slot grouping**        | Consecutive (may cross midnight) | 1 call/day max, consecutive within day                   | Consecutive               | Max 2-3 sessions/day, consecutive within session            | Single slot                      |
-| **Scheduling period**    | None                             | Required [startDate, endDate]                            | None                      | Required [startDate, endDate]                               | None                             |
-| **Appointments created** | 1                                | 1 per call (many)                                        | 1                         | 1 per session (many)                                        | 1                                |
-| **Weekly limit**         | N/A                              | `sessionsPerWeek` (0-7)                                  | N/A                       | None (two a day at most)                                    | N/A                              |
-| **Status field**         | `status`                         | `status`                                                 | `status`                  | `status`                                                    | `status` (TrialStatus)           |
-| **Allocation modes**     | auto, manual, requested          | auto, manual, requested                                  | auto, manual              | auto, manual                                                | Consultant-scheduled             |
-| **Min duration**         | 0.5h                             | 0.5h per session                                         | 0.5h                      | 0.5h per session                                            | 0.5h (fixed)                     |
-| **Payment**              | Required                         | Required                                                 | Required                  | Required                                                    | Free                             |
-| **Uniqueness**           | Multiple allowed                 | Multiple allowed                                         | Multiple allowed          | Multiple allowed                                            | One per consultant per consultee |
-
+---
+title: Offerings, what an expert can sell
+type: explanation
+audience: engineers changing plans, events, their publishing or who may buy them
+status: live
+last-reviewed: 2026-12-24
 ---
 
-## Consultation
+# Offerings: what an expert can sell
 
-Single one-time session between consultant and consultee.
+What can an expert sell, and what must be true first? A plan is the offer and its price; a webinar or class also has an event, one dated run of it. Every gate below must pass.
 
-**Config**: `durationInHours` (0.5-4 hours) on the plan. Each request keeps the price it was made at in `Consultation.agreedPricePaise`; the length is read from the booked session (see "Agreed price and booked length" in [the booking lifecycle](./06-booking-lifecycle.md)).
-**Slots**: `slotsPerSession = Math.ceil(minutes / 30)`, where the minutes are the length of the session the booking holds (`bookedSessionMinutes` in `lib/appointments/occurrences.ts`), or the plan's length when the booking has no session row at all.
-**Rules**: The slots must be one consecutive block of exactly the booked length. The block may cross midnight, because contiguity and length, not the calendar day, keep it one session. Exactly one Appointment is created. `validateConsultation` (`utils/scheduling-engine/ScheduleValidationService.ts`) enforces this on the server, and `validateConsultationSelection` (`lib/scheduling/intervalSelectionValidation.ts`) applies the same rule in the browser.
+## 1. The products
 
-**Example.** Hannah Anderson sells a 1-hour consultation. Priya Anderson requests Mon 16 Nov 2026 from 23:30 to 00:30 IST. That is two half-hour atoms, back to back, one on each side of midnight. The server accepts it as one session. The old rule judged the day in Asia/Kolkata for every host, so a session that crossed 18:30 UTC was refused on allocate, reschedule-accept and incident rebook even though the request door had accepted it.
+| Product       | Who attends                  | What is sold                                                   | Limits a plan must keep                                                           |
+| ------------- | ---------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Consultation  | One learner                  | One session, bought at checkout or after the expert approves   | 30 minutes to 8 hours, in half-hour steps                                         |
+| Mentorship    | One learner                  | A plan of sessions over weeks or months, paid at purchase      | 1 to 7 sessions a week of 30 minutes to 4 hours; 1 to 24 months, or 1 to 52 weeks |
+| Webinar       | Up to 200 seats              | One session                                                    | 30 minutes to 8 hours; needs a time to be published                               |
+| Class         | Up to 200 seats              | A series of sessions; a late joiner pays for the sessions left | 1 to 7 sessions a week of 30 minutes to 4 hours; 1 to 24 months                   |
+| Trial         | One learner                  | One session that lets a learner try a mentorship, free or paid | 30 or 60 minutes ([trials](./09-trials.md))                                       |
+| Extra session | The sold class or mentorship | A free session a host adds after the sale                      | See [extra sessions](#7-extra-sessions)                                           |
+
+**Enforced by** `schemas/plans.ts` and `schemas/trial-length.ts`. Prices are in paise. 1:1 plans and short mentorship packs also have a price floor (`assertPlanPriceWithinBounds()`), and a trial's price a platform floor held in `PlatformPricingConfig`.
+
+A mentorship holds sessions a week times weeks, a month counting as four (`planWeeksOf()`); a class the same over its months (`planTotalSessions()`). Terms are frozen at purchase, with no monthly cycle ([plans and classes](./16-recurring-events-journey.md)).
+
+Every plan has a `subtitle`, `targetAudience` and `whatsIncluded` bullets, FAQs, a level and its own detail page; classes and mentorships add a session outline.
+
+### Why offerings are described by structured content
+
+One free-text description could not say who a programme is for or what happens each week. **Enforced by** the plan schemas. Class and mentorship outlines stay two tables, since a syllabus module and a 1:1 appointment differ; one shared table was rejected. `sectionLabel` is free text, not a week number, and only adjacent items with the same label group. A modal for 1:1 detail was rejected, because it has no link to share.
+
+**Example.** Two sessions labelled "Week 1" render under one heading.
+
+Many thin consultation pages were accepted as a search risk.
+
+**Look again when** experts need a structure the label cannot express, or search quality suffers; mark plans without positioning text `noindex` then.
+
+## 2. Sellable or refused
+
+The first refusing gate answers, before any gateway order.
 
 ```mermaid
 flowchart TD
-    A[Validate consultation slots] --> B{Duration valid?}
-    B -->|No| X1[Error: invalid duration]
-    B -->|Yes| C{Correct slot count?}
-    C -->|No| X2[Error: wrong number of slots]
-    C -->|Yes| E{All consecutive?}
-    E -->|No| X4[Error: must be consecutive]
-    E -->|Yes| F[Valid]
+  accTitle: Sellable or refused
+  accDescr: Checkout refuses a paused or review-first expert, a draft plan or event, an unverified expert, a withdrawn plan, a full event, and a webinar or class that cannot be sold on its times. Only then is the order created.
+  Buy["Checkout"] --> P{"Paused, or review-first<br/>consultation?"}
+  P -->|yes| R1["409 the expert's<br/>switch"]
+  P -->|no| D{"Plan or event<br/>a draft?"}
+  D -->|yes| R2["409 PLAN_NOT_PUBLISHED"]
+  D -->|no| V{"Expert verified?"}
+  V -->|no| R3["409 EXPERT_NOT_VERIFIED"]
+  V -->|yes| A{"Archived, or not sold<br/>to this buyer?"}
+  A -->|yes| R4["409 PLAN_ARCHIVED or<br/>PLAN_NOT_AVAILABLE_TO_ORG"]
+  A -->|no| S{"Webinar or class<br/>full?"}
+  S -->|yes| R5["409 EVENT_FULL"]
+  S -->|no| T{"Its times no longer<br/>sellable?"}
+  T -->|yes| R6["WEBINAR_STARTED,<br/>CLASS_NOT_SCHEDULED or<br/>ENROLMENT_CLOSED"]
+  T -->|no| OK["Order created"]
 ```
 
-**Booking flows**:
+A 1:1 then takes the time lock ([checkout](./10-checkout-payment-integration.md)).
 
-- **Direct checkout**: Consultee selects slot, pays. Appointment created with `isTentative: true`, confirmed on payment webhook.
-- **Request-based**: Consultee submits preferred slots. Consultant approves/rejects via "Use Requested Slots" mode.
+| Gate                                                                                                                                   | Code                                                  | Enforced by                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------- |
+| A paused expert sells no 1:1 or mentorship; a review-first expert sells no consultation directly. Webinar and class seats keep selling | `NOT_ACCEPTING_BOOKINGS`, `REQUEST_APPROVAL_REQUIRED` | `assertExpertTakesDirectCheckout()`                      |
+| A new sale of a draft plan or event is refused. Pay links for approved requests skip this                                              | `PLAN_NOT_PUBLISHED`                                  | `planSaleRefusal()`, `assertEventPublished()`            |
+| The expert is verified and not deleted                                                                                                 | `EXPERT_NOT_VERIFIED`, or "not found" when deleted    | `assertExpertVerified()`                                 |
+| The plan is not archived, and an organisation-only plan is bought for that organisation                                                | `PLAN_ARCHIVED`, `PLAN_NOT_AVAILABLE_TO_ORG`          | `assertPlanOnSale()`                                     |
+| A webinar is sold until its session starts, and a completed or cancelled one is not                                                    | `WEBINAR_STARTED`                                     | `webinarSaleClosed()`, the webinar handler               |
+| A class sells once every session number has been placed, and until its late-join cutoff                                                | `CLASS_NOT_SCHEDULED`, `ENROLMENT_CLOSED`             | `classEnrolmentFrom()`, `assertClassEnrolmentOpen()`     |
+| A mentorship's first week can hold a session, and the expert has room for another client                                               | `NOT_PLACEABLE`, `PLAN_CLIENTS_FULL`                  | `assertMentorshipDemandRoom()`, `assertPlanClientRoom()` |
 
----
+They run again under the lock or at commit.
 
-## Subscription
+## 3. Publishing
 
-Recurring sessions over a period of months. Most complex event type.
-
-**Config**: `sessionDurationInHours` (per call) + `durationInMonths` + `sessionsPerWeek` (0-7) + `schedulingPeriodStartsAt/EndsAt`
-**Total calls**: `Subscription.sessionsTotal`, the entitlement frozen at purchase (#1766); a pre-#1766 row falls back to `plan.totalSessions`
-**Slots this run**: `nextBatch * Math.ceil(sessionDurationInHours / 0.5)`, where `nextBatch` is the current cycle's remaining capacity from `subscriptionEntitlement`
-
-Since #1766 the stored `schedulingPeriodStartsAt/EndsAt` describe the first cycle only, and the validated period is the current cycle's window, which starts at the latest of the stored start, the last held session's end and now and runs one cycle in the scheduling timezone. The plan-total gate compares every live call plus the proposed ones against `sessionsTotal`, so a call delivered in an earlier cycle still draws down the entitlement even though it sits outside the window in view.
-
-**Rules**:
-
-- All slots within the current cycle's window (`SubscriptionValidationResult.subscriptionPeriod`)
-- Max 1 call per **scheduling-timezone** day (consecutive slots within that call). The same-day check buckets by `ScheduleCalculationService.dayKey()` in the event's `schedulingTimezone` (default Asia/Kolkata) on both the client and the server (ADR B9), so the verdict is identical everywhere; the old browser-local `toDateString()` bucketing disagreed with the server's for slots near day boundaries.
-- Weekly limit: `sessionsPerWeek` calls per Sunday-Saturday **scheduling-timezone** week (`ScheduleCalculationService.weekKey()`)
-- Weekly distribution validation counts **calls** (complete session groups), not raw slots
-
-**Important**: The weekly cap still buckets by Sunday-to-Saturday scheduling-timezone weeks, while a cycle window is seven zone-days from wherever the last held session ended. A window that straddles two Sunday weeks therefore only has room in the days of the week that is not already at its cap.
+A 1:1 plan can go back to draft; a published event cannot.
 
 ```mermaid
-flowchart TD
-    A[Validate subscription slots] --> B{Within scheduling period?}
-    B -->|No| X1[Error: outside period]
-    B -->|Yes| C[Group slots by day]
-    C --> D{Each day has complete session?}
-    D -->|No| X2[Error: incomplete call]
-    D -->|Yes| E{Consecutive within each day?}
-    E -->|No| X3[Error: gaps in call]
-    E -->|Yes| F[Group by week]
-    F --> G{Weekly limit respected?}
-    G -->|No| X4[Error: too many calls/week]
-    G -->|Yes| H{Max 1 call per scheduling-timezone day?}
-    H -->|No| X5[Error: multiple calls on one day]
-    H -->|Yes| I[Valid]
+stateDiagram-v2
+  accTitle: A 1 to 1 or mentorship plan
+  accDescr: A consultation or mentorship plan is published by default, can be saved as a draft, and can be moved both ways by the expert.
+  direction LR
+  [*] --> PUBLISHED: default
+  [*] --> DRAFT: Save draft
+  DRAFT --> PUBLISHED: Publish
+  PUBLISHED --> DRAFT: Unpublish, asks first if booked
 ```
-
-**Delegates to**: `SubscriptionValidationService` for full validation.
-
----
-
-## Webinar
-
-Single one-time event with multiple attendees.
-
-**Config**: `durationInHours` (0.5-4 hours)
-**Slots**: `slotsPerSession = Math.ceil(durationInHours / 0.5)`
-**Rules**: Consecutive slots required. Exactly one Appointment created. Consultant-scheduled (no request-based flow).
-
-**Setting its time**: the host picks the start on their own calendar with the single-session picker (`SingleSessionPicker`). The picker lists every half-hour start of a day, labelled Free (inside published hours, unbooked), Outside your hours (allowed for an event), Outside a co-host's hours (never selectable), Busy or Too soon, in the host's zone. The server applies `eventTimeRefusal` (`lib/booking/event-time-rules.ts`) on create and on a changed time: the start must be on the UTC half hour and at least an hour away, or it answers 400 `EVENT_TIME_INVALID`. The end is the start plus whole minutes, so a 90-minute webinar's slot (and its co-host check) covers 90 minutes. For example, an IST host picks Thu 18:30, a 1.5 h webinar, and the session is stored as 13:00–14:30 UTC.
-
-**After it sells**: once any buyer seat is live, the webinar is never re-planned through Manage timings (409 `USE_RETIME`); the host re-times it at least 24 hours out, and every attendee may leave with a full refund until `retimeDeadlineAt`.
-
-**Enrollment**: Consultees enroll via checkout. A full event is sold out — registration closes until the organizer raises its capacity.
-
----
-
-## Class
-
-Recurring sessions with multiple attendees over months.
-
-**Config**: `sessionDurationInHours` (per session) + `durationInMonths` + `sessionsPerWeek`
-**Total sessions**: `countWeeks(startDate, endDate) * sessionsPerWeek`
-**Rules**: Complete sessions per day (slot count % slotsPerSession == 0), consecutive within day, at most two sessions a day, scheduling period. There is no weekly limit: a host may run a class faster than the plan's `sessionsPerWeek`, and only the per-day cap limits it. This is a deliberate owner decision (2026-11-12); "enforce the plan's cadence" is the fallback if learners complain. Subscriptions keep their plan-week rules. Auto-schedule still spreads sessions at the plan's cadence.
 
 ```mermaid
-flowchart LR
-    A[Validate class slots] --> B[Group by day]
-    B --> C{Complete sessions?}
-    C -->|No| X1[Error]
-    C -->|Yes| D{Consecutive?}
-    D -->|No| X2[Error]
-    D -->|Yes| E[Group by day]
-    E --> F{At most 2 sessions a day?}
-    F -->|No| X3[Error]
-    F -->|Yes| G[Valid]
+stateDiagram-v2
+  accTitle: A webinar or class event
+  accDescr: A webinar or class is created as a draft or published. It is published once, completed after its sessions end, and can be cancelled from draft or published. Nothing returns to draft.
+  direction LR
+  [*] --> DRAFT: saved without publishing
+  [*] --> SCHEDULED: created published
+  DRAFT --> SCHEDULED: publish
+  SCHEDULED --> COMPLETED: auto-complete
+  DRAFT --> CANCELLED: cancel
+  SCHEDULED --> CANCELLED: cancel
 ```
 
-Consultant-scheduled. Consultees enroll via checkout; a full event reads as sold out.
+**Enforced by** `OfferingPlanStatus` on consultation and mentorship plans, and `EVENT_ALLOWED_FROM` and `EVENT_PUBLISHABLE_FROM` (`lib/booking/transitions.ts`) on events. The webinar and class editors may only write `DRAFT` or `SCHEDULED`; a `status` sent to their update routes is refused (409 `USE_CANCEL_ROUTE`), because cancel owns refunds and history.
 
-**Scheduling a class**: the host schedules from a weekly pattern on the Manage timings page (`ClassPatternScheduler`): a first possible day plus weekday and time rows ("Mon and Thu at 18:00"). The pattern is projected into the plan's N sessions on the host's wall clock (`projectPattern` in `lib/booking/class-pattern.ts`), so a daylight-saving change keeps 18:00 at 18:00. Each session is labelled against the host's calendar before saving, and saving sends exactly those times through the allocator's manual mode, which re-checks overlap, co-hosts and the two-a-day cap. A pattern is checked against the UTC half-hour grid, so a host in a :45-offset zone such as Asia/Kathmandu is offered :15 and :45 local times (see the DST and timezone posture page). The week grid stays available as the calendar view. The editor's start date produces the default series through the same projection (`seriesStartsFrom`). The offering card's "Schedule now" link opens the scheduler for a class with no sessions yet.
+- **Unpublishing** a 1:1 plan stops new sales only. Booked sessions, approved unpaid requests and pay links carry on. A draft answers 404 to everyone but its owner, who previews it.
+- **Archiving** (`archivedAt`) also stops new sales only. An organisation's plan is archived from the organisation's catalog; the expert's own door answers 403 `PLAN_ORG_GOVERNED`.
+- **Delete** works only while nothing ever booked, paid for or took a seat on the offering, else 409 `OFFERING_IN_USE`. The check is inside the delete (`lib/offerings/delete-guard.ts`), as a delete would cascade to payments.
+- **A published mentorship must fit the expert's hours.** A first publish, or a change of cadence, is refused with 422 `PLAN_NOT_FEASIBLE` when no week of published hours can hold it (`planPublishFeasibility()`). A draft saves with warnings.
 
-**Creating a class takes two steps.** The class editor asks for no date. A save sends none, so it never touches the sessions a class already has. When the saved class has no session, the editor opens its Manage timings page, where "Do this later" leads back to the Classes list (`nextStepAfterSave` in `components/offerings/editor/next-step.ts`). "Set times" on the class's card and on its Appointments row leads there again.
+### Why a 1:1 plan has a draft status
 
-**A published class without times** is public and cannot be bought. For example, a host publishes an eight-session class on Friday and sets its times on Sunday: until then the page says "Dates to be announced" and offers "Notify me when dates are set". The same holds while only some of the eight have times, because checkout sells a class only once every session is placed (409 `CLASS_NOT_SCHEDULED`, `assertClassEnrolmentOpen`). Publishing gives the class its booking row with no sessions (`ensureClassBooking`), which is what people wait on. The save that places the last missing session tells everyone still waiting, once (`stageClassDatesSetNotices`). See [the decision](../decisions/2026-12-23-a-class-is-created-without-a-calendar.md). A webinar still needs its time before it is published.
+**Decided** 27 September 2026 by the owner. **Enforced by** `OfferingPlanStatus` and `planSaleRefusal()`.
 
-**Creating a class with a start**: the class create route (`app/api/bookings/classes/crud-with-plan/route.ts`) refuses with 400 `EVENT_TIME_INVALID`, before any write, a start that is off the UTC half-hour grid, less than an hour ahead, or unable to place every session of the series. The editor sends no start; this rule is for other callers of the route.
+"Save draft" used to publish for want of a status column. It defaults to `PUBLISHED`, so old rows stayed on sale. A screen-only draft was rejected.
 
-**A draft given a start holds its times.** The editor checks a draft class's or webinar's times as publishing does and stores the sessions confirmed, exactly as Manage timings does: the host and every accepted co-host must be free, and each co-host's published hours must cover the time (`assertEditorTimesFree` in `lib/booking/editor-event-times.ts`). The host may run outside their own hours. A refusal is a 409, `SCHEDULE_CONFLICT` or `COHOST_OUTSIDE_HOURS`, that names the time and who is busy; nothing is saved and the form keeps what was typed. For example, a host saves a draft class for Mondays at 15:30 IST from 3 March and already has a 1:1 on Monday 24 March at 15:30: the save answers "You already have something booked at Mon 24 Mar, 3:30 PM. Pick another time."
+**Example.** Hannah drafts her ₹1,000.00 (100,000 paise) consultation. Priya cannot see or buy it, but a request Hannah approved last week can still be paid.
 
-Giving a draft another date replaces its sessions, and clearing the date frees them; both keep the same booking row, so links to it still work. A save that leaves the date alone leaves the sessions alone, wherever Manage timings has moved them since. A draft with no date saves with no sessions. A booking with a payment or a learner's seat is refused as before. So is a save that moves or clears the date of an event another tab has published since: it answers 409 `ILLEGAL_TRANSITION` and the published sessions stay.
-
-A draft holds time and runs nothing. No reminder, outcome, completion, incident void or maintenance cancel reads it (`NOT_DRAFT_EVENT` in `utils/scheduling-engine/occupancyPolicy.ts`), and its room cannot be opened.
-
-**Cancelling a draft**: a `DRAFT` webinar or class, including one with sessions already placed, can move to `CANCELLED` through the normal cancel door (`EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`), so the host is never stuck with it. `SCHEDULED` is still reachable from `DRAFT` only by publishing.
-
-**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), moves chosen sessions once each (`moveClassSessions`, "Move this session"), or cancels one session and schedules a make-up within 14 days with the single-session picker; all three hold the two-a-day cap in the class's scheduling zone (`assertClassDailyCap`). A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a move of one session records no miss either and lets a learner take back only that session's share; a cancel counts as a miss toward learners' exit right.
-
----
-
-## Capacity
-
-Capacity applies to the two group event types, webinars and classes. It lives in
-two places, and the difference matters.
-
-`WebinarPlan.maxParticipants` and `ClassPlan.maxParticipants` are the plan's
-default: the number a newly created instance starts with.
-`Webinar.maxParticipants` and `Class.maxParticipants` are nullable per-instance
-overrides. The effective capacity of an event is its own value when it has one
-and the plan's otherwise, which is what `effectiveMaxParticipants` in
-`lib/events/capacity.ts` computes. Every surface that counts seats — the
-checkout gates, the explore pages, the planner cards, the participants screen —
-reads from that module, so there is one answer to "is this event full".
+**Look again when** an offering needs a third state, such as scheduled.
 
-A seat is a live `AppointmentParticipant` row with the `LEARNER` role, whether
-or not its payment has settled: a `HELD` seat holds its place for the checkout
-window, and an abandoned checkout releases it when
-`scripts/payments/cleanup-abandoned-payments.ts` flips the row to `CANCELLED`
-(or immediately, if the buyer cancels the pending checkout). The host's own row
-has another role, so it never takes a seat.
-
-Two readers count seats, and they read different things on purpose:
-
-- **The server gates** (checkout, the allocation lock, the revalidation) read
-  the roster inside the lock through `getWebinarCapacity` and `getClassCapacity`.
-- **Public payloads** (the plan detail routes, and the explore detail and
-  checkout pages built from them) carry a seat _count_ per event, taken with
-  `seatHoldingParticipant(now)` so a lapsed unpaid hold stops counting, and turn
-  it into capacity with `eventCapacityFromCount`. The plan list routes carry no
-  seat data. No public payload carries who holds the seats: those responses are
-  public and CDN-cached, so an attendee id in them would be readable by anyone.
-
-"Am I enrolled" is the viewer's own and is read on their own request. The
-explore detail pages are server components that look up the signed-in viewer's
-seats with `viewerSeatAppointmentIds` and pass the result down;
-the explore list asks `GET /api/participants/event-seats`, which answers
-`private, no-store` with only the caller's plan ids.
-
-The organizer edits capacity from the planner, which submits to
-`PATCH /api/bookings/{webinars,classes}/crud-with-plan`. Raising it simply
-reopens registration; there is no queue to notify. Lowering it below the number
-of people already registered is rejected with a 400 and a message naming the
-current count, and the check runs inside the update transaction so a booking
-cannot slip in between the check and the write. Nobody is ever removed from an
-event by a capacity change.
-
----
-
-## Sharing
-
-A webinar or class plan page is built to be shared in a chat.
-
-- **Link-preview tags.** `generateMetadata` on both detail pages (through
-  `lib/seo/event-plan-share.ts`) sets the tab title, a description (the
-  subtitle, else the opening of the description), the canonical URL and the
-  Open Graph and Twitter tags. It runs behind the same `canViewPlanDetail`
-  gate as the page, so a hidden plan gets a generic title and `noindex`
-  instead of leaking its name.
-- **Preview image.** Each page's `opengraph-image` route draws a 1200x630 PNG
-  with `renderEventPlanShareImage`, about 20 to 50 KB, because WhatsApp drops
-  large images; a host-uploaded cover can be several MB. The image is drawn for
-  an anonymous visitor, so it names the plan only when anyone may see it. It
-  carries no price, date or seats left, because messaging apps cache a preview
-  for days. Responses are cacheable for five minutes.
-- **Search.** `app/sitemap.ts` lists the plans that are publicly discoverable
-  (`eventPlanDiscoverableWhere`), owned by a profile that is not erased and
-  still holding a session that has not finished (`lib/data/indexable-plans.ts`,
-  capped at 5,000 per kind). It is read at request time so a build never
-  queries the database, and a database failure leaves the static routes.
-- **No `Event` markup.** Google's Event structured-data documentation says
-  virtual-only events are not supported (checked 2026-11-01), so these pages
-  carry no schema.org `Event`.
-
----
-
-## Trial
-
-Free one-time session that lets a consultee try a subscription plan before committing.
-
-**Config**: Fixed 0.5h (1 slot), no payment
-**Slots**: 1 slot per trial
-**Rules**: At most one live or delivered trial per consultant and consultee (`trial_one_blocking_per_pair_key`, a partial unique index in `prisma/sql/check-constraints.sql`); a cancelled trial stays as history and the learner may request again. Concurrency: `lockTrialPick` (`lib/trials/book-trial.ts`) takes the consultee lock, then the shared slot-batch atoms over the expert's calendar (and the buyer's own, when the buyer is also an expert), in checkout's global lock order after the expert's request-cap lock; `bookTrialInTx` re-checks the pair inside the transaction.
-
-**Status lifecycle**: `AWAITING_PAYMENT` (paid) or `SCHEDULED` (free) at request -> `SCHEDULED` -> `COMPLETED` -> `CONVERTED`, with a `CANCELLED` branch
-
-```mermaid
-flowchart TD
-    A[Validate trial request] --> B{Live or delivered trial with this consultant?}
-    B -->|Yes| X1[Error: trial already requested]
-    B -->|No| C{Consultant approved?}
-    C -->|No| X2[Refused: no trial is created]
-    C -->|Yes| D[Lock via lockTrialPick: consultee lock, then slot batch]
-    D --> E{Slot available?}
-    E -->|No| X3[Error: slot conflict]
-    E -->|Yes| F[Create appointment, status: SCHEDULED]
-    F --> G[Session happens]
-    G --> H[Auto-complete cron marks COMPLETED]
-    H --> I{Consultee subscribes?}
-    I -->|Yes| J[Status: CONVERTED, link to subscription]
-    I -->|No| K[Remains COMPLETED]
-```
-
-**Data model**: `Trial` links to `LearnerProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
-
-For full details see [09-trials.md](./09-trials.md).
-
----
-
-## Extra session
-
-A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. A host adds and cancels one on a class (`lib/booking/class-extra-session.ts`) from the "Extra sessions" section of the class page (`components/appointments/detail/ClassExtraSessions.tsx`), where everybody in the class also sees the times and joins. There is none for a mentorship yet.
-
-- **Who may add one:** the plan's named expert, or an operator of the organisation on its class (`resolveEventHostActor`).
-- **On which class:** a published one with at least one paid or free seat confirmed. A class that has finished still counts, until the 14 days below run out.
-- **How many:** one for every four sold session numbers, rounded up (`extraSessionUse`, `lib/booking/extra-session-rules.ts`). A number counts once, missed or made up. An extra that started or was missed stays used. A cancel before the start gives its place back, but never its number.
-- **When:** on the half hour, at least 24 hours ahead, and at most 14 days after the last sold session ends.
-- **How long:** half-hour steps, and no longer than most of the class's own sessions (`usualSessionMinutes`).
-- **Whose time:** inside the published hours of the host and every accepted co-host, and free for all of them. No override. A learner who is busy then is counted in `attendeesWithClash` and never blocks it. It is not counted in the two-a-day class cap.
-- **When the class is cancelled:** `transitionClassEvent` cancels every extra still ahead in the same transaction. A class that completes leaves them alone.
-- **Who is in it:** the seat on the class or mentorship decides, read when the person joins (`resolveMeetingAccess`). A learner who left, was refunded or has a payment under a bank dispute can't enter.
-- **When that place ends:** the person leaves the extra's open room too. Every job that empties or refills a booking's rooms finds them through `withExtraSessions` (`lib/booking/extra-sessions.ts`): a seat that ends (leave, removal, refund, lost dispute, cancel), a conduct block, a co-host who leaves the team, a member who leaves the organisation, and an account that is suspended or erased. The seat or team place on the class or mentorship decides, never the extra's learner copy.
-- **Fifteen more minutes:** an extra extends as a session of its parent does. A class's extra checks the host and the presenters, not the learners; a mentorship's checks its learner.
-- **Its room:** shaped like the class's own (stage, muted learners, the class's capacity) or, for a mentorship, a 1:1 room (`roomAppointmentType`, `lib/meetings/room-type.ts`). The host and co-hosts are the class's. The "host is live" bell goes to the class's seats and opens the class.
-- **Learner copies:** each extra still ahead holds one participant row per confirmed learner, which only marks the learner busy. `syncExtraSeats` (`lib/booking/extra-session-seats.ts`) runs where a class seat is confirmed or ended.
-- **Money:** none. It has no payment, and no price, refund, earning, class end or public count reads it.
-- **Time:** it is busy time for the expert, accepted co-hosts and its seats, also after the class or mentorship has completed.
-- **After it ends:** it closes as completed, whether anybody came or not. Nothing is reported, voided or made up.
-- **Everything else** (reminders, recording retention, calendar file, support, erasure, a maintenance freeze) reads the class or mentorship behind it. `lib/booking/extra-sessions.ts` holds the shared helpers.
-
-## Validation Layers
-
-### Layer 1: Zod Schemas
-
-**File**: `schemas/slotAllocation/validationSchemas.ts`
+## 4. Classes and webinars with times
 
-Input format validation at the API boundary. Runs before any business logic.
+The class editor asks for no date. A save opens "Set times", which offers "Do this later". A published class without times shows "Dates to be announced" and "Notify me when dates are set"; it sells once every session is placed, and that save tells those waiting, once. A webinar needs its time before it can be published ("Set a time for this webinar before you publish it"). The mentorship editor reads "Your open hours can fit about N sessions a week"; both 1:1 editors warn when there are none. An undated class sorts after dated batches, is left out of the sitemap, and keeps taking names even if the sold-out waitlist is off.
 
-**Schemas**:
+### Why a class is created without a calendar
 
-```typescript
-// Allocation request (PATCH /allocate)
-allocationRequestSchema = z
-  .object({
-    isAuto: z.boolean(), // Required
-    useRequestedSlots: z.boolean().optional(),
-    slots: z.array(z.string().datetime()).optional(),
-  })
-  .refine((data) => {
-    if (data.isAuto) return true; // Auto: no slots needed
-    if (data.useRequestedSlots) return true; // Requested: no slots needed
-    return data.slots && data.slots.length > 0; // Manual: slots required
-  });
+**Decided** 23 December 2026 by the owner. **Enforced by** `assertClassEnrolmentOpen()` and `ensureClassBooking()` (`lib/booking/editor-event-times.ts`).
 
-// Validation request (POST /validate)
-validationRequestSchema = z.object({
-  slots: z.array(z.string().datetime()).min(1),
-});
+The editor's one first session was repeated, then picked again on Set times. Now sessions are placed once. Older classes are not altered.
 
-// Event ID (URL parameter): the shared id rule, isId from schemas/common/id.ts
-// (a uuid of any version, or a Prisma cuid of 24 or 25 characters)
-eventIdSchema = z
-  .string()
-  .min(1)
-  .refine((id) => isEventIdFormat(id));
-```
+**Example.** On Friday Hannah publishes an eight-session class and presses "Do this later". Grace opens it and asks to be told. On Sunday Hannah sets Mondays and Thursdays at 18:00 IST. Grace gets one bell and one email with a link to enrol.
 
-**Error handling**: `formatZodError()` converts Zod errors to `"field: message; field2: message2"` format. `safeParse()` wrapper returns `{success, data}` or `{success: false, error}`.
+**Look again when** a host asks to sell a class before all sessions have times.
 
-### Layer 2: Business Rules (ScheduleValidationService)
+**Setting times.** A host schedules a class from a weekly pattern: a first day plus weekday and time rows ([plans and classes](./16-recurring-events-journey.md), [time zones](./19-dst-and-timezone-posture.md)). Saving sends exactly those times through manual allocation, which re-checks overlap, co-hosts and the two-a-day cap. A webinar start, a re-time and a make-up must be on the UTC half hour and at least one hour ahead, or 24 hours when a sold event is moved (400 `EVENT_TIME_INVALID`, `eventTimeRefusal()`). The end is the start plus whole minutes. A class created with a start that cannot place every session is refused the same way. An organisation plans its expert's class on the organisation's own page, inside the expert's published hours only; only the expert may go outside them. That page has no week grid, because an organisation may not read the expert's calendar, so the class's own saved sessions also read as booked there.
 
-**File**: `utils/scheduling-engine/ScheduleValidationService.ts`
+**A draft with a start holds its time** as a published event does: host and co-hosts must be free, and co-hosts inside their published hours (409 `SCHEDULE_CONFLICT` or `COHOST_OUTSIDE_HOURS`). A draft runs nothing: no reminder, outcome, completion, incident void or maintenance cancel reads it (`NOT_DRAFT_EVENT`), and its room cannot be opened. A new date replaces its sessions and clearing the date frees them, both keeping the booking row; a save that leaves the date alone leaves the sessions alone. A save that moves a draft another tab has since published answers 409 `ILLEGAL_TRANSITION`.
 
-Server-side enforcement of all business rules. Runs inside the allocation transaction.
+**After it sells**, a live learner seat locks the time (409 `USE_RETIME`), and the host moves or cancels from the booking page ([rescheduling](./07-rescheduling-flow.md)). A payment whose buyer left locks nothing.
 
-```mermaid
-flowchart TD
-    A[validate] --> B[validateSlotsInFuture]
-    B --> C[validateMatchesSchedule]
-    C --> D[validateNoConflicts]
-    D --> E{Has scheduling period?}
-    E -->|Yes| F[validateSchedulingPeriod]
-    E -->|No| G[Event-specific validation]
-    F --> G
+## 5. Capacity
 
-    G --> H{eventType}
-    H -->|consultation| I[validateConsultation]
-    H -->|subscription| J[validateSubscription]
-    H -->|webinar| K[validateWebinar]
-    H -->|class| L[validateClass]
-```
+A plan holds the default `maxParticipants`; an event may override it. The event's own number wins (`effectiveMaxParticipants()`, `lib/events/capacity.ts`). A seat is a live `LEARNER` participant row, paid or still held for checkout; the host takes none. A lapsed unpaid hold stops counting at once.
 
-**Conflict detection** uses range overlap, not exact match:
+- **Server gates** read the roster inside the checkout lock. **Public pages** get only a seat count, never who holds the seats, because those responses are CDN-cached.
+- **Raising** capacity above the current value and the seats taken reopens sales and tells the waitlist. **Lowering** it below the people already in it is refused with a 400, checked inside the update. Nobody is ever removed.
+- A save equal to the plan's default stores no override.
 
-```
-slotStart < existingSlotEnd AND existingSlotStart < slotEnd
-```
+A viewer's own seat is read uncached (`GET /api/participants/event-seats`). Link previews show no price or seats and are drawn for an anonymous visitor, so a hidden plan gets a generic title and `noindex`. The sitemap lists public, verified plans with a session ahead (5,000 of each kind). There is no `Event` markup, which Google does not support for online-only events.
 
-This catches partial overlaps that exact-match would miss.
+## 6. An unverified expert
 
-**Schedule matching** (weekly availability):
+Platform staff verify an expert's identity and credentials. Until then no consultation, plan, seat, trial, request or pay link can be sold. They may still write and publish plans, which are shown to them only, and their planner reads "Live once verified". An organisation's admin sees "Waiting for verification" on the Members page.
 
-- Projects each row from its local columns (`timezone`, `localStartDay`, `localStartMinutes`, `localEndMinutes`, `localEndDay`) through `createWeeklyCoverage` (`utils/schedule/weekly-projection.ts`), the same generator the grid and the allocator use, so a row keeps its local clock across DST.
-- Handles overnight rows, whose end lands on the next local day.
-- Each 30-minute slot must sit wholly inside one occurrence of a published row.
-- Refuses a row whose local columns are NULL, reported once per validation.
+A late payment on a 1:1 or plan that ended `EXPIRED` or `REJECTED` unconfirmed reads "This booking closed before your payment arrived", never "paid" (`capturedState()`).
 
-### Layer 3: Database Constraints
+**Enforced by** `assertExpertVerified()` at pricing, the in-lock re-read, the trial and request doors and pay-link pricing; `assertUnpaidApprovalVerified()` before an unpaid request, free or priced, is approved; `assertExpertStandsInTx()`, which re-reads the standing under a share lock in the sale's own write; and `publicExpertProfileWhere` on every public list, plan page, organisation catalog, sitemap and waitlist.
 
-Prisma enforces:
+### Why an unverified expert cannot be booked
 
-- Foreign key relationships (appointment -> event, slot -> appointment)
-- NOT NULL constraints on required fields
-- Enum constraints (`AppointmentsType`, `AppointmentStatus`, `DayOfWeek`)
-- All appointment creation runs inside one Prisma transaction. On a request path its connection wait and run are cut from what is left of the 22 s request budget ([Request budgets](./12-concurrency-and-locking.md#request-budgets)), never a fixed timeout
+**Decided** 20 and 21 November 2026 by the owner. The platform sells under its own name and holds the money, so it verifies first, and the RBI's 2025 direction on payment aggregators bars a marketplace from taking payments for a seller it has not onboarded. Open listing with a badge was rejected, and so was cancelling paid bookings on a rejection: suspend or ban is the tool for that.
 
----
+**Example.** Moderation rejects Hannah. Priya, who paid ₹1,500.00 (150,000 paise) for a session next Tuesday, keeps it. Grace's request, approved yesterday and unpaid, expires and her order is closed. If Grace's bank captures that order an hour later, the money is refunded and the booking stays expired.
 
-## Availability Types
+**Look again when** slow verification stops organisations onboarding experts.
 
-Consultants configure one of two schedule types:
+### What a reject ends
 
-### Weekly
+`endUnverifiedExpertSales()` (`lib/booking/unverified-expert-notices.ts`) runs after the reject commits. It asks the gateway about every open order first, 4 at a time for at most 15 seconds; an unread order keeps its sale open and the step is recorded unfinished. A live payment keeps its sale open for reconciliation, and a gateway that cannot answer closes nothing for that sale. It then ends every cleared sale in one Serializable transaction, stages each learner's notice with it, and reads each closed order once more so a capture that slipped in is refunded.
 
-Recurring weekly patterns stored in `AvailabilityWindowWeekly`:
+| State before the reject                                              | After                                             |
+| -------------------------------------------------------------------- | ------------------------------------------------- |
+| Approved and unpaid 1:1 or plan                                      | `EXPIRED`, tentative holds released, order closed |
+| Unanswered and unpaid request, or a checkout still open              | `REJECTED`, holds and seats released              |
+| Unpaid trial (`AWAITING_PAYMENT`)                                    | `CANCELLED`                                       |
+| Unpaid webinar or class seat                                         | Seat released; the event and paid seats stay      |
+| Anything paid, a free trial already scheduled, or an order unsettled | Unchanged; a paid request can still be placed     |
 
-- `startDay`: DayOfWeek enum (SUNDAY, MONDAY, ..., SATURDAY) -- **source of truth** for which day, expressed in the consultant's own local calendar
-- `startTimeUtc`: Int (minutes since midnight UTC, 0-1439)
-- `endTimeUtc`: Int (minutes since midnight UTC, 0-1439)
-- `endDay`: DayOfWeek enum recording whether the row crosses midnight **in UTC**, which is a narrower question than whether it crosses midnight locally; an Asia/Kolkata 23:00–02:00 row is 17:30–20:30 UTC and is therefore stored as a single same-day row
-- `utcOffsetMinutes`: Int frozen at write time, derived from the consultant's `User.timezone` by `lib/scheduling/weeklyUtcOffset.ts` and never accepted from the request body
+Each ending gives back what checkout used (credits, code use, organisation engagement). The learner reads "<expert> isn't taking bookings right now, so your request was closed. No payment was taken.", or "If you were charged, the money is refunded automatically." when a gateway order existed. Neither says why, and the history reason is the neutral `EXPERT_UNAVAILABLE`, because learners read it. A free rebook after a platform incident is left alone. Cached pages are purged, and a shared webinar or class plan lasts at most 60 seconds. Explore topic and language counts still include every plan.
 
-### Custom
+**If it does not finish**, the action row already says the ending is owed, and the moderation enforcement retry sweep (`retryUnpaidSalesEnding`) runs it again once the marker is 5 minutes old, within its attempt and age budget. Anything left unsettled is reported once (`REJECT_SALES_UNSETTLED`); a capture on a closed order is picked up by the payment reconciler's 72-hour window.
 
-Specific date/time ranges stored in `AvailabilityWindowCustom`:
+## 7. Extra sessions
 
-- `startsAt`: Exact DateTime
-- `endsAt`: Exact DateTime
-- Validated using overlap detection: `proposedStart < availEnd AND availStart < proposedEnd`
+A host of a sold class or mentorship may add free sessions, one for every four sold, rounded up, as bookings of their own with no payment, refund or earning. Who may add, move or cancel one, and when, is on [extra sessions](./28-extra-sessions.md).
 
-The `scheduleType` field on `ConsultantProfile` determines which availability set is used.
+## Where in code
 
-Every write of a schedule to either table — the onboarding wizard and the settings page's whole-schedule save — validates through the one contract in `lib/scheduling/availability-contract.ts` (window length, order, overlap, no already-ended custom window, at least one window for the chosen type). The WEEKLY↔CUSTOM switch is blocked while anything is booked; shrinking hours within a type is allowed and reported. The rules and the switch guard are documented in [docs/onboarding/03-availability-contract.md](../onboarding/03-availability-contract.md).
+- Plans and limits: `schemas/plans.ts`, `schemas/trial-length.ts`, `lib/payments/pricing/price-bounds.ts`, `app/api/plans/`
+- Sale gates: `lib/payments/checkout/pricing.ts`, `lib/booking/booking-rule-error.ts`, `lib/booking/class-enrolment.ts`, `lib/booking/webinar-sale.ts`
+- Visibility and publishing: `lib/api/plans/visibility.ts`, `lib/booking/transitions.ts`, `lib/offerings/delete-guard.ts`
+- Events: `app/api/bookings/{webinars,classes}/crud-with-plan/route.ts`, `lib/booking/{editor-event-times,event-time-rules}.ts`, `lib/events/capacity.ts`
+- Unverified experts: `lib/booking/expert-standing.ts`, `lib/booking/unverified-expert-sales.ts`, `lib/profiles/public-profile.ts`
 
 ## Deprecated & Superseded Approaches
 
-- **A first session in the class editor.** The editor asked for one start and repeated its weekday and time, and a class could not be published without it. Manage timings did the same job again with a real weekly pattern. The editor now has no calendar and a class can be published first.
-- **A draft's editor times stored tentative and unchecked.** They held nothing until publishing checked them, while the same draft placed from Manage timings held its times at once, and changing a draft class's start moved its period but not its sessions. A draft saved that way still publishes: its sessions are checked and confirmed then.
+- A required first session in the class editor and organisation form. The route still accepts a `startDate` from other callers.
+- Draft editor times stored tentative and unchecked; such a draft is checked when published.
+- Trials as free, fixed 30-minute sessions that the expert approves.
+- Class totals counted from calendar weeks, and a mentorship cycle measured from the last held session.

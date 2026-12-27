@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,68 +9,78 @@
  */
 
 /** Every call the transaction receives, in order. */
-const txLog: string[] = [];
-const PLAN_LOCK = "plan row";
-const mockTx = new Proxy(
-  {},
-  {
-    get: (_tx, model) => {
-      if (typeof model !== "string" || model === "then") return undefined;
-      if (model === "$executeRaw") {
-        return async (sql: TemplateStringsArray) => {
-          txLog.push(`${PLAN_LOCK}: ${sql.join("?").trim()}`);
-          return 1;
-        };
-      }
-      return new Proxy(
-        {},
-        {
-          get: (_model, method) => async () => {
-            txLog.push(`${model}.${String(method)}`);
-            // Inside the transaction the team holds an expert accepted since the batch was taken.
-            return model === "collaborator"
-              ? [{ expertProfileId: "cp-accepted-since" }]
-              : null;
-          },
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const txLog: string[] = vi.hoisted(() => []);
+const PLAN_LOCK = vi.hoisted(() => "plan row");
+const mockTx = vi.hoisted(
+  () =>
+    new Proxy(
+      {},
+      {
+        get: (_tx, model) => {
+          if (typeof model !== "string" || model === "then") return undefined;
+          if (model === "$executeRaw") {
+            return async (sql: TemplateStringsArray) => {
+              txLog.push(`${PLAN_LOCK}: ${sql.join("?").trim()}`);
+              return 1;
+            };
+          }
+          return new Proxy(
+            {},
+            {
+              get: (_model, method) => async () => {
+                txLog.push(`${model}.${String(method)}`);
+                // Inside the transaction the team holds an expert accepted since the batch was taken.
+                return model === "collaborator"
+                  ? [{ expertProfileId: "cp-accepted-since" }]
+                  : null;
+              },
+            },
+          );
         },
-      );
-    },
-  },
+      },
+    ),
 );
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (callback: (tx: unknown) => unknown) =>
       callback(mockTx),
-    webinarPlan: { findUnique: jest.fn() },
-    webinar: { findFirst: jest.fn() },
-    classPlan: { findUnique: jest.fn() },
-    class: { findFirst: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
+    webinarPlan: { findUnique: vi.fn() },
+    webinar: { findFirst: vi.fn() },
+    classPlan: { findUnique: vi.fn() },
+    class: { findFirst: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn(), count: vi.fn() },
     // The team as the editor reads it before it takes its batch: the host alone.
-    collaborator: { findMany: jest.fn(async () => []) },
-    orgMembership: { count: jest.fn(async () => 0) },
+    collaborator: { findMany: vi.fn(async () => []) },
+    orgMembership: { count: vi.fn(async () => 0) },
   },
 }));
-jest.mock("../../lib/booking/host-slot-batch", () => ({
-  ...jest.requireActual("../../lib/booking/host-slot-batch"),
+vi.mock("../../lib/booking/host-slot-batch", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/host-slot-batch")>(
+    "../../lib/booking/host-slot-batch",
+  )),
   withHostSlotBatch: (
     _entries: unknown,
     run: (renew: () => Promise<void>) => unknown,
   ) => run(async () => {}),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn().mockResolvedValue({ user: { id: "user-1" } }),
+  getSession: vi.fn().mockResolvedValue({ user: { id: "user-1" } }),
 }));
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
-jest.mock("../../lib/topics", () => ({
+vi.mock("../../lib/topics", () => ({
   __esModule: true,
-  findOrCreateTopics: jest.fn(),
-  transformNestedPlanTopics: jest.fn((row: unknown) => row),
+  findOrCreateTopics: vi.fn(),
+  transformNestedPlanTopics: vi.fn((row: unknown) => row),
 }));
 
 import "../fixtures/host-time-locks-free";
@@ -78,7 +88,7 @@ import prisma from "@/lib/prisma";
 import { PATCH as patchClass } from "@/app/api/bookings/classes/crud-with-plan/route";
 import { PATCH as patchWebinar } from "@/app/api/bookings/webinars/crud-with-plan/route";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const SESSION = {
   startsAt: new Date("2031-03-03T10:00:00.000Z"),

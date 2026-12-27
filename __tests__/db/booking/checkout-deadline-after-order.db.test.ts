@@ -4,6 +4,7 @@
  * is left on an EXPIRED tombstone for a late capture, and the same key's retry
  * books once. A seat's commit ends 6 s early, for its mint and fill.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { futureAt, seedHost } from "./harness";
@@ -22,14 +23,16 @@ import {
 } from "./harness-seats";
 
 /** How long the commit stalls inside its transaction before writing the payment row. */
-const mockStall = { ms: 0 };
-jest.mock("../../../lib/payments/checkout/commit/payment-row", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/commit/payment-row",
-  );
+const mockStall = vi.hoisted(() => ({ ms: 0 }));
+vi.mock("../../../lib/payments/checkout/commit/payment-row", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/commit/payment-row")
+  >("../../../lib/payments/checkout/commit/payment-row");
   return {
     ...actual,
-    writeCheckoutPayment: async (...args: unknown[]) => {
+    writeCheckoutPayment: async (
+      ...args: Parameters<typeof actual.writeCheckoutPayment>
+    ) => {
       if (mockStall.ms > 0) {
         await new Promise((resolve) => setTimeout(resolve, mockStall.ms));
       }
@@ -37,14 +40,22 @@ jest.mock("../../../lib/payments/checkout/commit/payment-row", () => {
     },
   };
 });
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -58,10 +69,11 @@ import {
   PaymentError,
 } from "../../../lib/payments/core/types";
 
-const { createPaymentIntent, cancelPaymentIntent } = jest.requireMock<{
-  createPaymentIntent: jest.Mock;
-  cancelPaymentIntent: jest.Mock;
-}>("../../../lib/payments/index");
+const { createPaymentIntent, cancelPaymentIntent } =
+  (await import("../../../lib/payments/index")) as unknown as {
+    createPaymentIntent: Mock;
+    cancelPaymentIntent: Mock;
+  };
 
 const seatAppointments = closeUnpaidSeatOrdersAfterAll();
 

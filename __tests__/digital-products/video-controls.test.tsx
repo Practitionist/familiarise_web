@@ -7,6 +7,7 @@
  * Play control reads the play route's answer, hides Download unless the
  * expert allows it, and points a paid buyer whose video won't play to support.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 
 import {
@@ -19,8 +20,10 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // Parts start above 8 bytes here, so a fixture-sized MP4 takes the multipart path.
-jest.mock("@/lib/digital-products/constants", () => ({
-  ...jest.requireActual("@/lib/digital-products/constants"),
+vi.mock("@/lib/digital-products/constants", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/digital-products/constants")>(
+    "@/lib/digital-products/constants",
+  )),
   DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES: 8,
 }));
 
@@ -77,7 +80,7 @@ function mockApi(fileSize: number, contentFingerprint: string | null = null) {
     recordingId: null,
     contentFingerprint,
   };
-  global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+  global.fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
     sent.push({ method, url, body });
@@ -128,7 +131,7 @@ function mockApi(fileSize: number, contentFingerprint: string | null = null) {
   }) as unknown as typeof fetch;
 }
 
-const onChanged = jest.fn(async () => undefined);
+const onChanged = vi.fn(async () => undefined);
 const renderManager = (allowVideoDownload = false) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -174,7 +177,7 @@ const pendingVideo = (sizeBytes: number) => ({
   multipartUpload: { status: "OPEN" as const },
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   Object.defineProperty(globalThis, "crypto", {
     configurable: true,
@@ -184,7 +187,7 @@ afterEach(() => {
 
 /** Counts the SHA-256 digests the fingerprint takes; the local checks hash nothing. */
 function countDigests() {
-  const digest = jest.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
+  const digest = vi.fn((algorithm: string, data: Uint8Array<ArrayBuffer>) =>
     webcrypto.subtle.digest(algorithm, data),
   );
   Object.defineProperty(globalThis, "crypto", {

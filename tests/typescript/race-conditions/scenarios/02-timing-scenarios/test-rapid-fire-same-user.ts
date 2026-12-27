@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -38,25 +38,25 @@ async function runTest() {
     category: "02-timing-scenarios",
     concurrentUsers: 3,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 2,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 9, 30); // 9:30 AM
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
   const userId = generateUserId(1); // Same user ID for all requests
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Rapid Requests": config.concurrentUsers,
     "User ID": userId,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts (same user)`,
   });
 
@@ -64,9 +64,9 @@ async function runTest() {
 
   // Simulate rapid-fire requests from the same user
   const results: BookingResult[] = await Promise.all([
-    simulateBookingAttempt(slot.start, consultantId, userId),
-    simulateBookingAttempt(slot.start, consultantId, userId),
-    simulateBookingAttempt(slot.start, consultantId, userId),
+    simulateBookingAttempt(slot.start, expertId, userId),
+    simulateBookingAttempt(slot.start, expertId, userId),
+    simulateBookingAttempt(slot.start, expertId, userId),
   ]);
 
   const duration = Date.now() - startTime;

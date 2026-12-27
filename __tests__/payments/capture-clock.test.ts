@@ -3,6 +3,7 @@
  * 09:53 and the webinar starts at 10:00: an in-time capture happened by 10:00, so a door that decides late
  * waits until 10:15 for its signed event, whenever the payment started.
  */
+import { describe, expect, it } from "vitest";
 import type { Tx } from "@/lib/prisma";
 import {
   captureClock,

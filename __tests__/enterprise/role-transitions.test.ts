@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { isBlockedPersonaTransition } from "@/lib/enterprise/role-transitions";
 
 describe("isBlockedPersonaTransition", () => {

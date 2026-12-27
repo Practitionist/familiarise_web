@@ -2,7 +2,7 @@
  * #1527 decision 6 / #1846 CT-02 — Delete on an offering exists only while
  * nothing has ever touched it, and it is decided in the database, not in a read.
  *
- * `Payment.appointment` and every `Appointment.{consultation,subscription,
+ * `Payment.appointment` and every `Appointment.{consultation,mentorship,
  * webinar,class}Id` foreign key cascade on delete, so the old read-then-delete
  * routes had a window: a checkout that minted a PENDING Payment between the
  * guard's read and the delete had that Payment (and its legs) cascaded away,
@@ -46,7 +46,7 @@ export class OfferingInUseError extends Error {
 export {
   UNTOUCHED_CONSULTATION_PLAN,
   UNTOUCHED_EVENT,
-  UNTOUCHED_SUBSCRIPTION_PLAN,
+  UNTOUCHED_MENTORSHIP_PLAN,
 } from "@/lib/offerings/delete-guard";
 
 /**
@@ -113,7 +113,7 @@ async function deleteCascadedRecordingAssets(
  * transaction. `remove` returns the deleted row, `null` when the offering is
  * missing or not the caller's, and throws OfferingInUseError when the guard
  * matched nothing. Checkout keys its lock by webinar or class id and by
- * subscription plan id; a consultation plan has no checkout key (checkout
+ * mentorship plan id; a consultation plan has no checkout key (checkout
  * locks its slot atoms instead), so there the Serializable transaction and the
  * in-WHERE guard carry the race on their own. Recording objects of the
  * cascaded rows are deleted after the commit.

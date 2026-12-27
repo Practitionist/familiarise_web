@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * test over a stubbed tx, the helper's only prisma surface.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   recordTdsReversal,
   getIndianFinancialYear,
@@ -26,17 +27,17 @@ function makeTx(
   const adjustments: Row[] = [];
   const tx = {
     tDSRecord: {
-      findFirst: jest.fn(async () => original),
-      findMany: jest.fn(async () => priorReversals),
-      create: jest.fn(async ({ data }: { data: Row }) => {
+      findFirst: vi.fn(async () => original),
+      findMany: vi.fn(async () => priorReversals),
+      create: vi.fn(async ({ data }: { data: Row }) => {
         created.push(data);
         return { id: "tdsr_new", ...data };
       }),
     },
-    expertEarnings: { findUnique: jest.fn(async () => earning) },
+    expertEarnings: { findUnique: vi.fn(async () => earning) },
     // #778 §D — every reversal also emits the TdsAdjustment filing artifact.
     tdsAdjustment: {
-      create: jest.fn(async ({ data }: { data: Row }) => {
+      create: vi.fn(async ({ data }: { data: Row }) => {
         adjustments.push(data);
         return { id: "tdsadj_new", ...data };
       }),
@@ -209,7 +210,7 @@ describe("recordTdsReversal", () => {
 
 describe("two reversals on one payout in one quarter", () => {
   it("both commit, and the one reversal row the unique key allows sums them", async () => {
-    // A stateful tx that enforces (consultant, FY, quarter, payout, isReversal).
+    // A stateful tx that enforces (expert, FY, quarter, payout, isReversal).
     const rows: Row[] = [{ ...ORIGINAL, challanNumber: null }];
     const earning = { ...EARNING, refundedSharePaise: 0 };
     const adjustments: Row[] = [];
@@ -223,9 +224,9 @@ describe("two reversals on one payout in one quarter", () => {
       ].join("|");
     const tx = {
       tDSRecord: {
-        findFirst: jest.fn(async () => rows.find((r) => !r.isReversal) ?? null),
-        findMany: jest.fn(async () => rows.filter((r) => r.isReversal)),
-        create: jest.fn(async ({ data }: { data: Row }) => {
+        findFirst: vi.fn(async () => rows.find((r) => !r.isReversal) ?? null),
+        findMany: vi.fn(async () => rows.filter((r) => r.isReversal)),
+        create: vi.fn(async ({ data }: { data: Row }) => {
           if (rows.some((r) => key(r) === key(data))) {
             throw Object.assign(new Error("Unique constraint failed"), {
               code: "P2002",
@@ -240,7 +241,7 @@ describe("two reversals on one payout in one quarter", () => {
           rows.push(row);
           return row;
         }),
-        updateMany: jest.fn(
+        updateMany: vi.fn(
           async ({
             where,
             data,
@@ -261,9 +262,13 @@ describe("two reversals on one payout in one quarter", () => {
           },
         ),
       },
-      expertEarnings: { findUnique: jest.fn(async () => ({ ...earning })) },
+      expertEarnings: {
+        findUnique: vi.fn(async function () {
+          return { ...earning };
+        }),
+      },
       tdsAdjustment: {
-        create: jest.fn(async ({ data }: { data: Row }) => {
+        create: vi.fn(async ({ data }: { data: Row }) => {
           adjustments.push(data);
           return data;
         }),

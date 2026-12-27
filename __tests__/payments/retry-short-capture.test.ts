@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,13 +7,17 @@
  * less than the order, the retry must ask for what was captured (still parked),
  * never the ordered amount the gateway would refuse.
  */
-const mockRefundBookingPayment = jest.fn();
-const mockPaymentFindMany = jest.fn();
-const mockPaymentFindUnique = jest.fn();
-const mockLedgerEntryFindMany = jest.fn();
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentFindUnique = vi.hoisted(() => vi.fn());
+const mockLedgerEntryFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => {
-  const { memTable } = jest.requireActual("../fixtures/mem-db");
+vi.mock("@/lib/prisma", async () => {
+  const { memTable } =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   // The row-failure findings recorded so far; the ledger a fresh process reads.
   const systemEvent = memTable([], "event");
   return {
@@ -22,7 +26,9 @@ jest.mock("@/lib/prisma", () => {
       payment: {
         findMany: (...a: unknown[]) => mockPaymentFindMany(...a),
         findUnique: (...a: unknown[]) => mockPaymentFindUnique(...a),
-        updateMany: jest.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
       ledgerEntry: {
         findMany: (...a: unknown[]) => mockLedgerEntryFindMany(...a),
@@ -34,44 +40,48 @@ jest.mock("@/lib/prisma", () => {
     },
   };
 });
-const mockStampDisputeShares = jest.fn(async () => 0);
-jest.mock("@/lib/payments/operations/dispute-share-follow-up", () => ({
+const mockStampDisputeShares = vi.hoisted(() => vi.fn(async () => 0));
+vi.mock("@/lib/payments/operations/dispute-share-follow-up", () => ({
   hasDisputeShareToStamp: async () => false,
   stampDisputeSharesAfterIncidents: (...a: unknown[]) =>
     mockStampDisputeShares(...(a as [])),
 }));
-jest.mock("@/lib/payments/operations/booking-refund", () => ({
+vi.mock("@/lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
-jest.mock("@/lib/payments/operations/refund", () => ({
+vi.mock("@/lib/payments/operations/refund", () => ({
   RefundValidationError: class extends Error {},
   RefundGatewayError: class extends Error {},
   findDedupedRefund: async () => null,
 }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemError: jest.fn(),
-  recordSystemErrorSafe: jest.fn(),
-  recordSystemEvent: jest.fn(),
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemError: vi.fn(),
+  recordSystemErrorSafe: vi.fn(),
+  recordSystemEvent: vi.fn(),
   insertSystemEventsTx: (
     tx: { systemEvent: { createMany: (a: unknown) => Promise<unknown> } },
     events: unknown[],
   ) => tx.systemEvent.createMany({ data: events }),
   emitSystemEventsTelemetry: () => {},
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
-  reportSentryMessageDelivered: jest.fn(async () => "accepted"),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
+  reportSentryMessageDelivered: vi.fn(async () => "accepted"),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/payments/webhooks/handlers", () => ({
-  releaseBlockedBookingHold: jest.fn(),
-  settleAutoRefundMarker: jest.fn(),
+vi.mock("@/lib/payments/webhooks/handlers", () => ({
+  releaseBlockedBookingHold: vi.fn(),
+  settleAutoRefundMarker: vi.fn(),
 }));
-jest.mock("@/lib/trials/cancellation", () => ({
-  stampTrialEarningsOnCancel: jest.fn(),
+vi.mock("@/lib/trials/cancellation", () => ({
+  stampTrialEarningsOnCancel: vi.fn(),
 }));
 
 import { retryAutoRefunds } from "@/scripts/payments/retry-auto-refunds";
@@ -143,7 +153,7 @@ describe("auto-refund retry of a short capture", () => {
 describe("a refund row that keeps failing", () => {
   it("pages its failure once across three ticks and counts the two repeats", async () => {
     (prisma.systemEvent as unknown as { rows: unknown[] }).rows.length = 0;
-    (reportSentryMessageDelivered as jest.Mock).mockClear();
+    (reportSentryMessageDelivered as Mock).mockClear();
     mockLedgerEntryFindMany.mockRejectedValue(
       new Error("ledger read timed out"),
     );
@@ -165,7 +175,7 @@ describe("a refund row that keeps failing", () => {
     expect(runs.reduce((sum, r) => sum + (r.repeatFailures ?? 0), 0)).toBe(2);
     // Reporting waits for the deadline-bound money work, the dispute shares included.
     expect(mockStampDisputeShares.mock.invocationCallOrder[0]).toBeLessThan(
-      (reportSentryMessageDelivered as jest.Mock).mock.invocationCallOrder[0],
+      (reportSentryMessageDelivered as Mock).mock.invocationCallOrder[0],
     );
   });
 });

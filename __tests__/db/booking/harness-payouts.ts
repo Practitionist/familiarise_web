@@ -17,14 +17,14 @@ import {
  * `tds`, it withheld `tds.paise` at `tds.rateBps` under 194-O and sent the rest.
  */
 export async function seedCompletedPayout(
-  consultantProfileId: string,
+  expertProfileId: string,
   amountPaise: number,
   tds?: { paise: number; rateBps: number },
 ) {
   const tdsPaise = tds?.paise ?? 0;
   const payout = await prisma.expertPayout.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       provider: "RAZORPAY",
       providerPayoutId: `pout_dbtier_${randomUUID()}`,
       amountPaise: BigInt(amountPaise),
@@ -45,7 +45,7 @@ export async function seedCompletedPayout(
       {
         account: {
           kind: "EXPERT_PAYABLE",
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         },
         direction: "DEBIT",
         amountPaise,
@@ -69,7 +69,7 @@ export async function seedCompletedPayout(
   if (tds) {
     await prisma.tDSRecord.create({
       data: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         payoutId: payout.id,
         financialYear: getIndianFinancialYear(),
         quarter: getIndianFYQuarter(),
@@ -119,11 +119,11 @@ export const clawbacksAgainst = (payoutId: string) =>
 /** The expert's balance on `kind`, read on the side the account normally carries, in paise. */
 export async function balancePaise(
   kind: "EXPERT_PAYABLE" | "EXPERT_RECEIVABLE",
-  consultantProfileId: string,
+  expertProfileId: string,
 ) {
   const normal = kind === "EXPERT_RECEIVABLE" ? "DEBIT" : "CREDIT";
   const entries = await prisma.ledgerEntry.findMany({
-    where: { account: { kind, expertProfileId: consultantProfileId } },
+    where: { account: { kind, expertProfileId } },
     select: { direction: true, amountPaise: true },
   });
   return entries.reduce(

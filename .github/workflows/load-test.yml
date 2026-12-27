@@ -17,7 +17,7 @@ on:
         description: "Target base URL (staging clone — never production)"
         required: true
       consultant_id:
-        description: "A consultantProfile id with availability in the target DB"
+        description: "An expertProfile id with availability in the target DB"
         required: true
 
 jobs:
@@ -42,7 +42,7 @@ jobs:
       - name: Run smoke test
         env:
           BASE_URL: ${{ github.event.inputs.base_url }}
-          CONSULTANT_ID: ${{ github.event.inputs.consultant_id }}
+          EXPERT_ID: ${{ github.event.inputs.consultant_id }}
           TEST_EMAIL: ${{ secrets.LOAD_TEST_EMAIL }}
           TEST_PASSWORD: ${{ secrets.LOAD_TEST_PASSWORD }}
         run: |
@@ -50,5 +50,5 @@ jobs:
             --env BASE_URL="$BASE_URL" \
             --env TEST_EMAIL="$TEST_EMAIL" \
             --env TEST_PASSWORD="$TEST_PASSWORD" \
-            --env CONSULTANT_ID="$CONSULTANT_ID" \
+            --env EXPERT_ID="$EXPERT_ID" \
             load-tests/smoke.js

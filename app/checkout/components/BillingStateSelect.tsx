@@ -10,11 +10,11 @@
  *
  * Submits the 2-digit NUMERIC code, which is what the GST portal, the invoice
  * and `lib/compliance/gst.ts` all compare on. Once a buyer picks a state,
- * checkout remembers it on their consultee profile and this field arrives
+ * checkout remembers it on their learner profile and this field arrives
  * pre-filled next time.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { Label } from "@/components/ui/label";
 import {
@@ -83,7 +83,9 @@ export function BillingStateSelect({
       </Select>
       {error ? (
         <p id="billing-state-help" className="text-xs text-destructive">
-          {error}
+          {gstRegistered
+            ? error
+            : "Choose your billing state. It is needed for your receipt."}
         </p>
       ) : (
         <p id="billing-state-help" className="text-xs text-muted-foreground">
@@ -115,9 +117,8 @@ export interface UseBillingStateResult {
  * pre-fill from the buyer's remembered profile state, whether the rail needs
  * one, and the body field the page sends.
  *
- * The pre-fill needs the latch: the checkout context resolves after first
- * paint, so without one, a buyer who answers before it lands would have their
- * answer overwritten by the stored value a moment later.
+ * The buyer's own answer always wins: the checkout context resolves after first
+ * paint, so it may bring the remembered state after they have answered.
  */
 export function useBillingState(
   /** The checkout context: the remembered state. */
@@ -126,15 +127,13 @@ export function useBillingState(
   organizationId: string | null,
 ): UseBillingStateResult {
   const { billingStateCode: initial } = taxContext;
-  const [value, setValue] = useState<string | null>(null);
-  const [answered, setAnswered] = useState(false);
+  const [answer, setAnswer] = useState<{ stateCode: string | null } | null>(
+    null,
+  );
+  // Read while rendering, so a press as soon as the pay button is ready finds the remembered state.
+  const value = answer ? answer.stateCode : initial;
   const [submitBlocked, setSubmitBlocked] = useState(false);
   const { data: session } = useSession();
-
-  useEffect(() => {
-    if (answered) return;
-    setValue(initial);
-  }, [initial, answered]);
 
   // Only WALLET/INVOICE/LICENSE bill the org; an org with no rail falls back to PERSONAL.
   const orgFunded = useMemo(() => {
@@ -151,15 +150,19 @@ export function useBillingState(
   const required = !orgFunded;
 
   const onChange = useCallback((stateCode: string | null) => {
-    setAnswered(true);
-    setValue(stateCode);
+    setAnswer({ stateCode });
   }, []);
 
   const validate = useCallback(() => {
     const ok = !required || value !== null;
     setSubmitBlocked(!ok);
     // The field sits in the other column from the pay button; focus brings its error into view.
-    if (!ok) document.getElementById("billing-state")?.focus();
+    if (!ok) {
+      const field = document.getElementById("billing-state");
+      field?.focus();
+      // Centred, so a phone's pay bar does not sit over it.
+      field?.scrollIntoView?.({ block: "center" });
+    }
     return ok;
   }, [required, value]);
 

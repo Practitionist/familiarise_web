@@ -5,13 +5,14 @@
  * and two never scheduled, is owed ₹2,000 at class end. Real Postgres, the real
  * completing sweep.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-class-end";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";

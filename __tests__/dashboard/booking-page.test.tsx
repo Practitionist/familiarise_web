@@ -1,3 +1,4 @@
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -14,26 +15,26 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
  * it always sent and saying once what happened.
  */
 
-const mockRefresh = jest.fn();
-const mockSurfaces = new Set<string>();
-const mockToast = jest.fn();
+const mockRefresh = vi.hoisted(() => vi.fn());
+const mockSurfaces = vi.hoisted(() => new Set<string>());
+const mockToast = vi.hoisted(() => vi.fn());
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/appointments/x",
-  useRouter: () => ({ push: jest.fn(), refresh: mockRefresh }),
+  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/lib/auth/reauth-client", () => ({
+vi.mock("@/lib/auth/reauth-client", () => ({
   fetchWithReauth: (url: string, init: RequestInit) => fetch(url, init),
 }));
-jest.mock("@/components/dashboard/shared/AppointmentTimeline", () => ({
+vi.mock("@/components/dashboard/shared/AppointmentTimeline", () => ({
   AppointmentTimeline: () => <div>booking history</div>,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -42,12 +43,9 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
-  "@/components/dashboard/backoffice/money/BookingDocumentsOps",
-  () => ({
-    BookingDocumentsOps: () => <div>booking documents</div>,
-  }),
-);
+vi.mock("@/components/dashboard/backoffice/money/BookingDocumentsOps", () => ({
+  BookingDocumentsOps: () => <div>booking documents</div>,
+}));
 
 import { BookingPage } from "@/components/dashboard/backoffice/appointments/BookingPage";
 import {
@@ -67,10 +65,10 @@ const NEXT_END = new Date(Date.now() + 3 * DAY + 30 * 60 * 1000).toISOString();
 
 const booking: StaffAppointment = {
   id: ID,
-  type: "subscription",
+  type: "mentorship",
   title: "Career coaching",
-  consultant: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
-  consultee: { id: "u1", name: "Ravi", email: "ravi@x.test", avatar: null },
+  expert: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
+  learner: { id: "u1", name: "Ravi", email: "ravi@x.test", avatar: null },
   scheduledAt: "2026-11-20T10:00:00.000Z",
   endsAt: "2026-11-20T10:30:00.000Z",
   outcome: null,
@@ -101,6 +99,7 @@ const opsView: BookingOpsView = {
   type: "MENTORSHIP",
   classId: null,
   mentorshipId: "plan-1",
+  cancellable: true,
   sessions: [
     {
       id: "s1",
@@ -135,7 +134,7 @@ const opsView: BookingOpsView = {
   removedSeats: [],
 };
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 let answers: Record<string, unknown> = {};
 
 function renderPage(row: StaffAppointment = booking, url = `/x`) {
@@ -167,7 +166,7 @@ async function posted(suffix: string) {
 }
 
 const typeReason = (text: string) =>
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: text },
   });
 
@@ -221,12 +220,24 @@ it("heads the page with the title, the session time in IST, the status, the full
 
   const href = (name: string) =>
     within(header).getByRole("link", { name }).getAttribute("href");
-  expect(href("Open learner")).toBe("/dashboard/admin/users/u1");
-  expect(href("Open expert")).toBe("/dashboard/admin/users/c1");
-  expect(href("Open payment")).toBe("/dashboard/admin/payments/p1");
-  expect(href("Open in Trace")).toBe(
+  // The people on the booking are named beside it, each linking to their page.
+  expect(
+    screen
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"))
+      .filter((to) => to?.startsWith("/dashboard/admin/users/")),
+  ).toEqual(["/dashboard/admin/users/c1", "/dashboard/admin/users/u1"]);
+  fireEvent.keyDown(
+    within(header).getByRole("button", { name: "More actions" }),
+    { key: "Enter" },
+  );
+  const item = (name: string) =>
+    screen.getByRole("menuitem", { name }).getAttribute("href");
+  expect(item("Open payment")).toBe("/dashboard/admin/payments/p1");
+  expect(item("Follow the money and events")).toBe(
     `/dashboard/admin/trace?kind=appointment&id=${ID}`,
   );
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   // Back returns to the list as the operator left it.
   expect(href("Appointments")).toBe(
     "/dashboard/admin/appointments?tab=past&q=asha",
@@ -325,6 +336,13 @@ it("Release for rescheduling opens the release dialog and posts the session and 
 });
 
 it("Release booking for rescheduling posts no session list", async () => {
+  fetchMock.mockImplementation(async (_input, init?: RequestInit) => ({
+    ok: true,
+    json: async () =>
+      init?.method
+        ? {}
+        : { ...opsView, type: "CONSULTATION", mentorshipId: null },
+  }));
   renderPage();
   fireEvent.click(
     await screen.findByRole("button", {
@@ -395,20 +413,26 @@ it("words the two settlement answers from the route's own figures", () => {
 });
 
 it("a class booking links to its series page and keeps the series actions off this page", async () => {
-  fetchMock.mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({
-      ...opsView,
-      type: "CLASS",
-      classId: "class-9",
-      mentorshipId: null,
-    }),
-  }));
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({
+        ...opsView,
+        type: "CLASS",
+        classId: "class-9",
+        mentorshipId: null,
+      }),
+    };
+  });
   renderPage({ ...booking, type: "class", seriesId: "class-9" });
   await screen.findByText(/#1 ·/);
+  fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), {
+    key: "Enter",
+  });
   expect(
-    screen.getByRole("link", { name: "Open class series" }),
+    screen.getByRole("menuitem", { name: "All sessions of this class" }),
   ).toHaveAttribute("href", "/dashboard/admin/appointments/series/class-9");
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   expect(
     fetchMock.mock.calls.some(([url]) =>
       String(url).includes("/api/admin/class-series/"),

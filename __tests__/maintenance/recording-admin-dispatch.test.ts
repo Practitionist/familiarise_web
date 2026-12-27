@@ -1,32 +1,33 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  flush: jest.fn().mockResolvedValue(true),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-  getIsolationScope: () => ({ setTag: jest.fn() }),
+/** @vitest-environment node */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  flush: vi.fn().mockResolvedValue(true),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  getIsolationScope: () => ({ setTag: vi.fn() }),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import { NextRequest, NextResponse } from "next/server";
 
-const dispatch = jest.fn();
-const audit = jest.fn().mockResolvedValue({ id: "audit" });
-const authorize = jest.fn();
-const maintenance = jest.fn();
-const windowPhase = jest.fn();
-const guard = jest.fn();
-const after = jest.fn();
-const create = jest.fn();
-const findOpen = jest.fn();
-const findByKey = jest.fn();
-const statusWrite = jest.fn();
-const runRequest = jest.fn();
+const dispatch = vi.fn();
+const audit = vi.fn().mockResolvedValue({ id: "audit" });
+const authorize = vi.fn();
+const maintenance = vi.fn();
+const windowPhase = vi.fn();
+const guard = vi.fn();
+const after = vi.fn();
+const create = vi.fn();
+const findOpen = vi.fn();
+const findByKey = vi.fn();
+const statusWrite = vi.fn();
+const runRequest = vi.fn();
 const tx = { adminRunRequest: { create } };
 const db = {
-  $transaction: jest.fn<Promise<unknown>, [(client: typeof tx) => unknown]>(
-    async (fn) => fn(tx),
-  ),
+  $transaction: vi.fn<
+    (...args: [(client: typeof tx) => unknown]) => Promise<unknown>
+  >(async (fn) => fn(tx)),
   adminRunRequest: {
     findFirst: findOpen,
     findUnique: findByKey,
@@ -38,7 +39,7 @@ let registry: typeof import("../../lib/cron/cleanup-registry");
 let schedule: typeof import("../../lib/cron/schedule");
 
 beforeAll(async () => {
-  const dependencies = new Map<string, unknown>([
+  const dependencies = new Map<string, object>([
     ["@/lib/prisma", { __esModule: true, default: db }],
     ["@/lib/auth-helpers", { requireBackofficeSurface: authorize }],
     ["@/lib/backoffice/ops-action-log", { recordOpsAction: audit }],
@@ -55,26 +56,36 @@ beforeAll(async () => {
     [
       "@/lib/cron/dispatch-background",
       {
-        ...jest.requireActual("@/lib/cron/dispatch-background"),
+        ...(await vi.importActual<
+          typeof import("@/lib/cron/dispatch-background")
+        >("@/lib/cron/dispatch-background")),
         dispatchBackgroundJob: dispatch,
       },
     ],
-    ["@/lib/observability/report", { reportSentryError: jest.fn() }],
+    ["@/lib/observability/report", { reportSentryError: vi.fn() }],
     ["@/lib/api/after-safe", { scheduleAfter: after }],
     [
       "@/lib/cron/schedule",
       {
-        ...jest.requireActual("@/lib/cron/schedule"),
-        latestWindowStart: jest.fn(
-          jest.requireActual("@/lib/cron/schedule").latestWindowStart,
+        ...(await vi.importActual<typeof import("@/lib/cron/schedule")>(
+          "@/lib/cron/schedule",
+        )),
+        latestWindowStart: vi.fn(
+          (
+            await vi.importActual<typeof import("@/lib/cron/schedule")>(
+              "@/lib/cron/schedule",
+            )
+          ).latestWindowStart,
         ),
       },
     ],
   ]);
-  for (const [name, mock] of dependencies) jest.doMock(name, () => mock);
+  for (const [name, mock] of dependencies) vi.doMock(name, () => mock);
   // Lazy, so the actual module loads behind the mocks above.
-  jest.doMock("@/lib/cron/admin-run-requests", () => ({
-    ...jest.requireActual("@/lib/cron/admin-run-requests"),
+  vi.doMock("@/lib/cron/admin-run-requests", async () => ({
+    ...(await vi.importActual<typeof import("@/lib/cron/admin-run-requests")>(
+      "@/lib/cron/admin-run-requests",
+    )),
     runAdminRunRequest: runRequest,
   }));
   post = (await import("../../app/api/admin/system-jobs/run/route")).POST;
@@ -83,7 +94,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   authorize.mockResolvedValue({
     session: {
       user: { id: "admin", role: "ADMIN", name: "Admin" },
@@ -208,7 +219,7 @@ it.each([
   async (jobId, word, otherWord) => {
     const handlers = registry.getCleanupJobHandlers(jobId);
     if (!handlers) throw new Error(`${jobId} is not registered`);
-    const invoke = jest
+    const invoke = vi
       .spyOn(handlers, "invoke")
       .mockResolvedValue(NextResponse.json({}));
     create.mockImplementation(created);
@@ -306,7 +317,7 @@ it("does not dispatch when authentication or maintenance refuses the request", a
 it("repeats a windowed job's latest due window and refuses when none has come due", async () => {
   const handlers = registry.getCleanupJobHandlers("settle-invoice-accruals");
   if (!handlers) throw new Error("settle-invoice-accruals is not registered");
-  const invoke = jest
+  const invoke = vi
     .spyOn(handlers, "invoke")
     .mockResolvedValue(
       NextResponse.json({}, { headers: { "X-Job-Outcome": "success" } }),
@@ -320,7 +331,9 @@ it("repeats a windowed job's latest due window and refuses when none has come du
   );
   expect(sent.get("limit")).toBe("10");
 
-  jest.mocked(schedule.latestWindowStart).mockReturnValueOnce(null);
+  vi.mocked(schedule.latestWindowStart, { deep: true }).mockReturnValueOnce(
+    null,
+  );
   const refused = await post(request("settle-invoice-accruals"));
   expect(refused.status).toBe(409);
   expect(await refused.json()).toMatchObject({ code: "NO_DUE_WINDOW" });
@@ -334,7 +347,7 @@ it.each([
 ])("audits a %s run as %s", async (runOutcome, httpStatus, auditStatus) => {
   const handlers = registry.getCleanupJobHandlers("reconcile-refunds");
   if (!handlers) throw new Error("reconcile-refunds is not registered");
-  jest.spyOn(handlers, "invoke").mockResolvedValueOnce(
+  vi.spyOn(handlers, "invoke").mockResolvedValueOnce(
     NextResponse.json(
       {},
       {

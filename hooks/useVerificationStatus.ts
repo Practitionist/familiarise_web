@@ -44,7 +44,7 @@ async function fetchVerificationStatus(): Promise<VerificationStatusData | null>
     throw new Error(json.error ?? "Failed to fetch verification status");
   }
   const data = json.data;
-  // A consultant who has never submitted (or a payload without data) must
+  // An expert who has never submitted (or a payload without data) must
   // resolve to null, not crash on data.latestRequest.
   if (!data) return null;
   return {
@@ -75,11 +75,11 @@ async function fetchVerificationStatus(): Promise<VerificationStatusData | null>
 }
 
 /**
- * Latest verification submission for the signed-in consultant, including
+ * Latest verification submission for the signed-in expert, including
  * the reviewer feedback (`rejectionReason` / `feedbackDetails` / per-document
  * `staffFeedback`) from `GET /api/verification/status`.
  *
- * The layout threads this into the REJECTED gate so consultants finally see
+ * The layout threads this into the REJECTED gate so experts finally see
  * WHY they were rejected (the overlay always supported the props; nothing
  * fetched them). The Settings verification section consumes the same query,
  * so the two surfaces can never disagree again.

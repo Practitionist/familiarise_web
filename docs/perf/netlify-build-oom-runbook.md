@@ -13,10 +13,10 @@ build cooks at once.
 
 ## The two deaths — learn to tell them apart
 
-| Signal in the log | Killer | Meaning | Fix direction |
-|---|---|---|---|
-| `Killed`, exit 137, dies mid `Generating static pages (N/M)`, no stack trace | Linux OOM killer on container RSS | Whole-box memory exhausted | Use LESS at once: fewer workers, fewer pages, less retained per page |
-| `FATAL ERROR: Reached heap limit`, `Abounded`/exit 2, JS stack trace, dies in `Creating an optimized production build` | V8 heap limit | One Node process exceeded its heap cap | RAISE the heap cap (or shrink what compile loads) |
+| Signal in the log                                                                                                      | Killer                            | Meaning                                | Fix direction                                                        |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------- | -------------------------------------------------------------------- |
+| `Killed`, exit 137, dies mid `Generating static pages (N/M)`, no stack trace                                           | Linux OOM killer on container RSS | Whole-box memory exhausted             | Use LESS at once: fewer workers, fewer pages, less retained per page |
+| `FATAL ERROR: Reached heap limit`, `Abounded`/exit 2, JS stack trace, dies in `Creating an optimized production build` | V8 heap limit                     | One Node process exceeded its heap cap | RAISE the heap cap (or shrink what compile loads)                    |
 
 Rule of thumb: **137 = lower the parallelism; heap-limit = raise the cap.**
 They point in opposite directions. Getting this backwards fails the build the
@@ -42,15 +42,15 @@ other way — proven below.
 
 ## Knobs that exist (all verified against next@15.5.15)
 
-| Knob | Scope | Effect |
-|---|---|---|
-| `NODE_OPTIONS=--max-old-space-size` (`netlify.toml`) | Parent/compile only | Raise for heap-limit deaths; lowering starves compile |
-| `experimental.staticGenerationMaxConcurrency` | Static phase, per worker | Fewer pages in flight per worker |
-| `experimental.cpus` | Compile AND static (`getNumberOfWorkers`) | Fewer worker processes overall |
-| `experimental.enablePrerenderSourceMaps: false` | Static phase | Drops source-map retention during prerender (Next memory guide) |
-| `widenClientFileUpload: false` (Sentry, #1792) | Finalize phase | Skips holding full client source-map set in memory |
-| `webpackMemoryOptimizations: true` | Compile | Already on |
-| On-demand ISR (no `generateStaticParams` + `revalidate`) | Build total | Page skips build-time prerender; generated on first request, then cached. Crawler-safe on the Netlify v5 plugin (blocking render, sitemap-listed). Repo precedent: `explore/experts/[consultantId]`, `explore/enterprise/organisations/[orgSlug]` |
+| Knob                                                     | Scope                                     | Effect                                                                                                                                                                                                                                        |
+| -------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_OPTIONS=--max-old-space-size` (`netlify.toml`)     | Parent/compile only                       | Raise for heap-limit deaths; lowering starves compile                                                                                                                                                                                         |
+| `experimental.staticGenerationMaxConcurrency`            | Static phase, per worker                  | Fewer pages in flight per worker                                                                                                                                                                                                              |
+| `experimental.cpus`                                      | Compile AND static (`getNumberOfWorkers`) | Fewer worker processes overall                                                                                                                                                                                                                |
+| `experimental.enablePrerenderSourceMaps: false`          | Static phase                              | Drops source-map retention during prerender (Next memory guide)                                                                                                                                                                               |
+| `widenClientFileUpload: false` (Sentry, #1792)           | Finalize phase                            | Skips holding full client source-map set in memory                                                                                                                                                                                            |
+| `webpackMemoryOptimizations: true`                       | Compile                                   | Already on                                                                                                                                                                                                                                    |
+| On-demand ISR (no `generateStaticParams` + `revalidate`) | Build total                               | Page skips build-time prerender; generated on first request, then cached. Crawler-safe on the Netlify v5 plugin (blocking render, sitemap-listed). Repo precedent: `explore/experts/[expertId]`, `explore/enterprise/organisations/[orgSlug]` |
 
 ## Chronology (#1795)
 
@@ -59,7 +59,7 @@ other way — proven below.
    for all 49 support URLs (index stays static). Sound first steps, insufficient
    alone.
 3. Wrong move: heap 6144 → 4096. Next build died EARLIER with `Reached heap
-   limit` in compile — the flag binds compile, which needs >4 GB.
+limit` in compile — the flag binds compile, which needs >4 GB.
 4. Reverted heap to 6144 with the corrected comment.
 5. Applied: `enablePrerenderSourceMaps: false` (Netlify only).
 6. Applied: `cpus: 1` + `staticGenerationMaxConcurrency: 2` (Netlify only) →
@@ -77,7 +77,7 @@ other way — proven below.
    purges on writes + post-deploy warming; deploys invalidate the cache).
 4. Escape hatch, not a fix: bigger builder (Netlify Pro 11 GB) or build on GH
    Actions and ship the artifact. Masks growth; page count keeps climbing.
-5. Hard guardrail: Netlify also enforces a build *time* limit. If serial builds
+5. Hard guardrail: Netlify also enforces a build _time_ limit. If serial builds
    approach it, raise `maxConcurrency` before touching anything else.
 
 ## References

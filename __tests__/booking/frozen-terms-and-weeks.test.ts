@@ -2,6 +2,7 @@
  * Frozen purchase terms and weeks plans: what a purchase stamps, what a sold
  * plan reads, and how a support refund shrinks the schedulable total.
  */
+import { describe, expect, it } from "vitest";
 import { formatInTimeZone } from "date-fns-tz";
 import {
   activeClientsNotice,
@@ -13,9 +14,9 @@ import {
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
   planTotalHours,
-  subscriptionPlanTotals,
+  mentorshipPlanTotals,
   weeksPlanEndOf,
 } from "../../lib/booking/entitlement";
 
@@ -77,7 +78,7 @@ describe("weeksPlanEndOf", () => {
     expect(formatInTimeZone(end, "Asia/Kolkata", "yyyy-MM-dd HH:mm")).toBe(
       "2026-07-07 00:00",
     );
-    const entitlement = subscriptionEntitlement({
+    const entitlement = mentorshipEntitlement({
       sessionsTotal: 78,
       sessionsRefunded: 0,
       sessionsPerWeek: 3,
@@ -126,7 +127,7 @@ describe("plan length copy", () => {
 
   it("stores weeks × sessions a week and the derived months", () => {
     expect(
-      subscriptionPlanTotals({
+      mentorshipPlanTotals({
         durationInWeeks: 26,
         durationInMonths: 1,
         sessionsPerWeek: 3,
@@ -134,7 +135,7 @@ describe("plan length copy", () => {
       }),
     ).toEqual({ durationInMonths: 6, totalSessions: 78 });
     expect(
-      subscriptionPlanTotals({
+      mentorshipPlanTotals({
         durationInWeeks: null,
         durationInMonths: 6,
         sessionsPerWeek: 3,
@@ -219,14 +220,14 @@ describe("a support refund shrinks the schedulable total", () => {
 
   it("caps the last week's batch at what is still schedulable", () => {
     const occurrences = [2, 3, 4, 9, 10, 11, 16].map(held);
-    const before = subscriptionEntitlement({
+    const before = mentorshipEntitlement({
       ...base,
       sessionsRefunded: 0,
       occurrences,
     });
     expect(before.remaining).toBe(5);
     expect(before.cycle.nextBatch).toBe(3);
-    const after = subscriptionEntitlement({
+    const after = mentorshipEntitlement({
       ...base,
       sessionsRefunded: 4,
       occurrences,

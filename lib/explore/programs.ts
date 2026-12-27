@@ -48,7 +48,7 @@ export interface ClassInstance {
   appointment?: { id: string; _count?: { participants: number } } | null;
 }
 
-type ProgramConsultantProfile = {
+type ProgramExpertProfile = {
   /** The host's published person score; NULL below the reviewer gate, never 0.0. */
   publishedRating?: number | null;
   ratedReviewerCount?: number;
@@ -65,7 +65,7 @@ type ProgramConsultantProfile = {
 };
 
 type ProgramCollaborator = {
-  expertProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramExpertProfile | null;
 };
 
 // pricePaise reaches here as number (extended-client read → JSON), never bigint
@@ -75,7 +75,7 @@ export type ClassPlanProgram = Omit<PrismaClassPlan, "pricePaise"> & {
   type: "class";
   imageUrl: string;
   isRegistered?: boolean;
-  expertProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramExpertProfile | null;
   collaborators?: ProgramCollaborator[];
 };
 
@@ -85,7 +85,7 @@ export type WebinarPlanProgram = Omit<PrismaWebinarPlan, "pricePaise"> & {
   type: "webinar";
   imageUrl: string;
   isRegistered?: boolean;
-  expertProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramExpertProfile | null;
   collaborators?: ProgramCollaborator[];
 };
 

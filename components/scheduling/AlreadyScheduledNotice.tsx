@@ -6,9 +6,9 @@ import { ALREADY_SCHEDULED_COPY } from "@/lib/scheduling/allocationMessages";
  * a confirmed one: the learner holds that time, so only Reschedule moves it.
  */
 export function AlreadyScheduledNotice({
-  consultantId,
+  expertId,
   appointmentId,
-}: Readonly<{ consultantId: string; appointmentId: string }>) {
+}: Readonly<{ expertId: string; appointmentId: string }>) {
   return (
     <DashboardViewportFill className="gap-4">
       <div className="shrink-0 rounded-lg border border-border bg-card p-6">
@@ -16,7 +16,7 @@ export function AlreadyScheduledNotice({
         <p className="mt-1 text-sm text-muted-foreground">
           <a
             className="underline"
-            href={`/dashboard/consultant/${encodeURIComponent(consultantId)}/appointments/${encodeURIComponent(appointmentId)}/reschedule`}
+            href={`/dashboard/expert/${encodeURIComponent(expertId)}/appointments/${encodeURIComponent(appointmentId)}/reschedule`}
           >
             Reschedule
           </a>

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,7 +8,8 @@
  * read, refused for a row that is not terminal.
  */
 
-type Tx = { webhookEvent: { findUnique: jest.Mock; updateMany: jest.Mock } };
+import { beforeAll, beforeEach, expect, it, vi, type Mock } from "vitest";
+type Tx = { webhookEvent: { findUnique: Mock; updateMany: Mock } };
 type Door = {
   mode: string;
   run: (
@@ -21,8 +22,10 @@ type Door = {
     response: unknown;
   }>;
 };
-const mockDoors: { surface: string; action: string; door: Door }[] = [];
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+const mockDoors: { surface: string; action: string; door: Door }[] = vi.hoisted(
+  () => [],
+);
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   withOpsAction: (
     surface: string,
     action: string,
@@ -30,15 +33,15 @@ jest.mock("../../lib/backoffice/ops-action-log", () => ({
     door: Door,
   ) => {
     mockDoors.push({ surface, action, door });
-    return jest.fn();
+    return vi.fn();
   },
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 
 const tx: Tx = {
-  webhookEvent: { findUnique: jest.fn(), updateMany: jest.fn() },
+  webhookEvent: { findUnique: vi.fn(), updateMany: vi.fn() },
 };
 const requeue = () =>
   mockDoors[0].door.run(tx, {
@@ -58,7 +61,7 @@ beforeAll(async () => {
   await import("@/app/api/admin/webhook-events/[webhookEventId]/requeue/route");
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
 });
 

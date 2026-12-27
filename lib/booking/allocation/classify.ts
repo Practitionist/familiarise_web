@@ -66,14 +66,14 @@ export function classifyError(error: unknown): {
   // #1775 C-1 — an unpaid plan; the allocation rolled back.
   if (
     error instanceof BookingRuleError &&
-    (error.code === "SUBSCRIPTION_UNPAID" ||
+    (error.code === "MENTORSHIP_UNPAID" ||
       error.code === "CHECKOUT_IN_PROGRESS" ||
       error.code === "TOO_CLOSE_TO_START" ||
       error.code === "EXPERT_NOT_VERIFIED")
   ) {
     return { errorCode: error.code, httpStatus: error.httpStatus };
   }
-  // #836 — consultee cancelled (or request expired) while the consultant
+  // #836 — learner cancelled (or request expired) while the expert
   // was allocating; the whole allocation tx rolled back.
   if (error instanceof IllegalTransitionError) {
     return { errorCode: "ILLEGAL_TRANSITION", httpStatus: error.httpStatus };
@@ -132,7 +132,7 @@ export function classifyError(error: unknown): {
 const LOCK_BUSY_CODES: ReadonlySet<string> = new Set([
   "APPOINTMENT_BUSY",
   "AUTO_ALLOCATE_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   "EVENT_CHECKOUT_BUSY",
   "LOCK_CONTENTION",
   "LOCK_LOST",
@@ -145,7 +145,7 @@ function lockErrorCode(error: unknown): string | null {
 
 /** The busy lock is the learner's calendar, shared with their other bookings. */
 export function isLearnerCalendarBusy(error: unknown): boolean {
-  return lockErrorCode(error) === "CONSULTEE_BOOKING_BUSY";
+  return lockErrorCode(error) === "LEARNER_BOOKING_BUSY";
 }
 
 function isLockBusy(error: unknown): boolean {

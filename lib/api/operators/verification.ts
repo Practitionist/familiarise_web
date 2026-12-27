@@ -111,7 +111,7 @@ function toVerificationItem(v: VerificationRow): VerificationItem {
     rejectionReason: v.rejectionReason,
     feedbackDetails: v.feedbackDetails,
     // The profile and its user, flattened into the shape the review page reads.
-    consultant: {
+    expert: {
       profileId: v.expertProfile.id,
       userId: v.expertProfile.user.id,
       name: v.expertProfile.user.name,

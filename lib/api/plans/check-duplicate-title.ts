@@ -13,7 +13,7 @@ import prisma from "@/lib/prisma";
 const TITLE_CHECK_FAILED = "We couldn't check that title. Try again.";
 
 export type DuplicateTitlePlanKind =
-  "consultation" | "subscription" | "webinar" | "class";
+  "consultation" | "mentorship" | "webinar" | "class";
 
 const Query = z.object({
   title: z.string().trim().min(1),
@@ -34,7 +34,7 @@ async function titleTaken(
   switch (kind) {
     case "consultation":
       return !!(await prisma.consultationPlan.findFirst({ where, select }));
-    case "subscription":
+    case "mentorship":
       return !!(await prisma.mentorshipPlan.findFirst({ where, select }));
     case "webinar":
       return !!(await prisma.webinarPlan.findFirst({ where, select }));
@@ -44,8 +44,8 @@ async function titleTaken(
 }
 
 /**
- * GET `?title&consultantProfileId[&excludeId]` for the plan editors. Signed-in
- * only, and a consultant may ask only about their own plans (staff excepted).
+ * GET `?title&expertProfileId[&excludeId]` for the plan editors. Signed-in
+ * only, and an expert may ask only about their own plans (staff excepted).
  */
 export async function checkDuplicateTitle(
   req: NextRequest,
@@ -63,13 +63,9 @@ export async function checkDuplicateTitle(
       { status: 400 },
     );
   }
-  const {
-    title,
-    expertProfileId: consultantProfileId,
-    excludeId,
-  } = parsed.data;
+  const { title, expertProfileId, excludeId } = parsed.data;
   if (
-    consultantProfileId !== session.user.expertProfileId &&
+    expertProfileId !== session.user.expertProfileId &&
     !isPrivileged(session.user.role)
   ) {
     return NextResponse.json(
@@ -83,7 +79,7 @@ export async function checkDuplicateTitle(
   try {
     const isDuplicate = await titleTaken(kind, {
       title: { equals: title, mode: "insensitive" },
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...(excludeId ? { id: { not: excludeId } } : {}),
     });
     return NextResponse.json({ isDuplicate }, { status: 200 });

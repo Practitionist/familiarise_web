@@ -76,7 +76,7 @@ export function buildAvailabilityIndex(
  *
  * Binary search for the last interval that STARTS at or before the atom, then
  * one containment test. No allocation, and the answer does not depend on how
- * many rows the consultant published.
+ * many rows the expert published.
  */
 export function indexCoversAtom(
   index: readonly AvailabilityInterval[],

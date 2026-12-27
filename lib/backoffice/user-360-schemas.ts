@@ -19,17 +19,6 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
-/** The page's tabs, in order; Expert shows only for an account with an expert profile. */
-export const USER_360_TABS = [
-  "overview",
-  "bookings",
-  "payments",
-  "cases",
-  "reports",
-  "expert",
-] as const;
-export type User360Tab = (typeof USER_360_TABS)[number];
-
 /** What `GET /api/admin/users/<id>/sections/<section>` reads, each on selection. */
 export const USER_360_SECTIONS = [
   "bookings",
@@ -41,7 +30,7 @@ export const USER_360_SECTIONS = [
 ] as const;
 export type User360Section = (typeof USER_360_SECTIONS)[number];
 
-/** How many rows a list tab shows before its "See all" link. */
+/** How many rows a list shows beside its "All" link. */
 export const USER_360_ROWS = 10;
 
 const instant = z.string();
@@ -191,6 +180,8 @@ export const user360ExpertSchema = z.object({
   verifications: z.array(expertVerificationSchema).nullable(),
   pan: expertPanSchema.nullable(),
   panFailed: z.boolean(),
+  /** A payout account frozen from the bank-change email; an admin lifts it. Null when it could not be read. */
+  payoutsFrozen: z.boolean().nullable(),
   strikes: expertStrikesSchema.nullable(),
   collaborations: z.array(expertCollaborationSchema).nullable(),
 });

@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { describe, expect, it, vi } from "vitest";
 import { unverifiedUserPurgeWhere } from "../../lib/auth/purge-unverified-users";
 import {
   ERASED_SUPPORT_TEXT,
@@ -7,7 +8,7 @@ import {
   supportRetainedHistoryCount,
 } from "../../lib/support/erasure";
 
-const count = (n: number) => ({ count: jest.fn(async () => n) });
+const count = (n: number) => ({ count: vi.fn(async () => n) });
 
 describe("support history routes an erasure to the scrub path", () => {
   it("counts cases with decisions, evidence or files plus support rows the user authored", async () => {
@@ -65,15 +66,35 @@ describe("support history routes an erasure to the scrub path", () => {
 
 describe("scrubSupportPiiTx", () => {
   const tx = {
-    moderationReport: { updateMany: jest.fn(async () => ({ count: 1 })) },
-    moderationAction: { updateMany: jest.fn(async () => ({ count: 1 })) },
-    supportCase: { updateMany: jest.fn(async () => ({ count: 1 })) },
-    supportCaseMessage: { updateMany: jest.fn(async () => ({ count: 2 })) },
+    moderationReport: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    moderationAction: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    supportCase: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    supportCaseMessage: {
+      updateMany: vi.fn(async function () {
+        return { count: 2 };
+      }),
+    },
     supportCaseEvidenceRequest: {
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     supportCaseAttachment: {
-      updateMany: jest.fn(async () => ({ count: 2 })),
+      updateMany: vi.fn(async function () {
+        return { count: 2 };
+      }),
     },
   };
 

@@ -2,6 +2,7 @@
  * The heat map is a valid ARIA grid with one roving tab stop the keyboard
  * moves, drawn on a canvas that follows the theme, one glyph per run.
  */
+import { describe, expect, it, vi } from "vitest";
 import React, { useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
@@ -141,7 +142,7 @@ describe("WeekGrid hidden rows", () => {
   });
 
   it("reports which run to reveal when its control is clicked", () => {
-    const onReveal = jest.fn();
+    const onReveal = vi.fn();
     render(<Harness tracks={TRACKS} onReveal={onReveal} />);
     const grid = screen.getByRole("grid");
     fireEvent.click(
@@ -271,7 +272,7 @@ describe("WeekGrid keyboard", () => {
   });
 
   it("pages weeks with PageUp/PageDown", () => {
-    const onPageWeek = jest.fn();
+    const onPageWeek = vi.fn();
     render(<Harness onPageWeek={onPageWeek} />);
     const grid = screen.getByRole("grid");
     const cell = cellAt(grid, 1, 3);

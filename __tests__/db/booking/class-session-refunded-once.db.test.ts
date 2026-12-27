@@ -3,6 +3,7 @@
  * Postgres through the real skip, sweep and operator doors: the ₹8,000 class of 8 sessions, session 2
  * cancelled by the host and owed its make-up, and Ada's ₹7,000 seat sold sessions 2 to 8 (₹1,000 each).
  */
+import { expect, it, vi, type Mock } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -24,11 +25,15 @@ import {
   type Cls,
 } from "./harness-sold-seats";
 
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
 
 import {
@@ -173,9 +178,10 @@ it("session 2's refund is answered PENDING and later fails at the bank, after th
   const makeUp = await makeUpOf(cls, cls.session2, 2);
   await hostCancels(cls, makeUp.id);
   // The gateway takes session 2's refund but has not settled it.
-  const door = jest.requireMock(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: jest.Mock };
+  const door =
+    (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+      refundBookingPayment: Mock;
+    };
   door.refundBookingPayment.mockImplementationOnce(
     async (args: {
       paymentId: string;

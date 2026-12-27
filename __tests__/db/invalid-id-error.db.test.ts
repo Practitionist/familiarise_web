@@ -1,4 +1,5 @@
 /** The error a real `uuid` column raises for a malformed id is the one the shared error path maps to 400. */
+import { beforeAll, expect, it } from "vitest";
 import { apiError } from "../../lib/errors/api-error";
 import { isInvalidUuidInput } from "../../lib/db/pg-errors";
 import prisma from "../../lib/prisma";

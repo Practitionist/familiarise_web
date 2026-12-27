@@ -3,13 +3,14 @@
  * id, or no value at all. A uuid column raises on each, so each reader must
  * answer as it does for an id no row holds.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => false,
-  getStreamChatClient: jest.fn(),
-  getStreamVideoClient: jest.fn(),
-  withStreamCircuitBreaker: jest.fn(),
+  getStreamChatClient: vi.fn(),
+  getStreamVideoClient: vi.fn(),
+  withStreamCircuitBreaker: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -19,7 +20,7 @@ import { handlePayoutWebhook } from "../../lib/payments/payouts/payout-service";
 import { readAvailabilityGridMarker } from "../../lib/scheduling/availabilityGridMarker";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./booking/harness";
@@ -33,17 +34,17 @@ it("the availability grid of a signed-out visitor, who names no learner and no e
     null,
     { startsAt: new Date(), endsAt: new Date(Date.now() + HOUR_MS) },
   );
-  expect(marker?.consultantUserId).toBe(host.userId);
+  expect(marker?.expertUserId).toBe(host.userId);
 });
 
 it("a room rebuilt under a new call id still opens by it", async () => {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + HOUR_MS);
   const { occurrenceId } = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     { status: "APPROVED", isTentative: false },
   );

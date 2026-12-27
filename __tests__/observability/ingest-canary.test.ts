@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The canary reads `stats_v2` grouped by outcome and reason; a quota or
  * rate-limit rejection, or an unreadable answer, is unhealthy.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   checkSentryIngest,
   isQuotaExhausted,
@@ -45,7 +46,7 @@ describe("sentry-ingest-canary stats verdict", () => {
     ).toBe("accepted");
     expect(judgeStats({ data: [] }).verdict).toBe("stats-unreadable");
 
-    const fetch403 = jest.fn(async () => new Response("{}", { status: 403 }));
+    const fetch403 = vi.fn(async () => new Response("{}", { status: 403 }));
     await expect(
       checkSentryIngest("tok", fetch403 as unknown as typeof fetch),
     ).resolves.toMatchObject({

@@ -4,6 +4,7 @@
  * of 8 sessions, session 2 cancelled by the host and made up five days ago; Ada owns sessions 2 to 8, Ben 3 to 8,
  * and Cy's paid seat stores no list, so it holds none.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
@@ -18,8 +19,10 @@ import {
   UNIT,
 } from "./harness-sold-seats";
 
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 
 import { skipClassMakeUp } from "../../../lib/booking/class-sessions";

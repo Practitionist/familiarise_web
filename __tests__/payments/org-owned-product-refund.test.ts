@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * mirrors the BOOKING journal (₹500 + 18% GST, default 20% fee).
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   mockPostLedgerTxn,
   refundCascadeTx,
@@ -76,14 +77,14 @@ function txStub() {
   const payment = paymentRow();
   return refundCascadeTx(() => payment, {
     organizationEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     digitalProductPurchase: {
-      findUnique: jest.fn().mockResolvedValue({ id: "dpp-1" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ id: "dpp-1" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   });
 }
@@ -94,7 +95,7 @@ function postings(): Posting[] {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPostLedgerTxn.mockResolvedValue({ id: "txn-1" });
 });
 
@@ -119,9 +120,11 @@ describe("a full refund of an organisation's product sale", () => {
       }),
     );
     // The organisation's owner earning is reversed in full by CAS.
-    const orgReversal = tx.organizationEarnings.updateMany.mock.calls.find(
-      ([args]: [{ where: { id?: string } }]) => args.where.id === "oe-1",
-    );
+    const orgReversal = (
+      tx.organizationEarnings.updateMany.mock.calls as [
+        { where: { id?: string } },
+      ][]
+    ).find(([args]: [{ where: { id?: string } }]) => args.where.id === "oe-1");
     expect(orgReversal?.[0]).toMatchObject({
       where: { id: "oe-1" },
       data: expect.objectContaining({ refundedAmountPaise: ORG_SHARE }),

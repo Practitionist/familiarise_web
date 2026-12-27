@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * restarts the request's hold clock (`requestedAt`), so the row reads the
  * row's creation time, through the detail page's real query.
  */
+import { expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 import {
   later,
@@ -18,7 +19,7 @@ import {
 
 type Row = Record<string, unknown>;
 let mockStored: Row;
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -92,7 +93,7 @@ async function storedTimeline() {
   const { timeline } = deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: null,
-      names: { payer: "Charlotte", consultant: "Hannah" },
+      names: { payer: "Charlotte", expert: "Hannah" },
       sponsorOrgName: null,
     }),
     "EXPERT",

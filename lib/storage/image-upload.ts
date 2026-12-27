@@ -49,7 +49,7 @@ import {
 /** An authorised image subject; every storage path is derived from it. */
 export type ImageOwner =
   | { target: "AVATAR" | "DISPLAY_IMAGE"; userId: string }
-  | { target: "CONSULTANT_COVER"; expertProfileId: string; userId: string }
+  | { target: "EXPERT_COVER"; expertProfileId: string; userId: string }
   | {
       target: "PLAN_COVER";
       planType: PlanImageType;
@@ -77,7 +77,7 @@ function imageFolder(owner: ImageOwner): string {
       return profileFolder("avatars", owner.userId);
     case "DISPLAY_IMAGE":
       return profileFolder("display", owner.userId);
-    case "CONSULTANT_COVER":
+    case "EXPERT_COVER":
       return profileFolder("covers", owner.expertProfileId);
     case "PLAN_COVER":
       return coverFolder(owner.planType, owner.planId);
@@ -132,7 +132,7 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
         null
       );
     }
-    case "CONSULTANT_COVER": {
+    case "EXPERT_COVER": {
       const profile = await prisma.expertProfile.findUnique({
         where: { id: owner.expertProfileId },
         select: { coverImagePath: true },
@@ -167,7 +167,7 @@ async function readPlanCover(
       return (await prisma.webinarPlan.findUnique(args))?.imageUrl ?? null;
     case "consultation-plans":
       return (await prisma.consultationPlan.findUnique(args))?.imageUrl ?? null;
-    case "subscription-plans":
+    case "mentorship-plans":
       return (await prisma.mentorshipPlan.findUnique(args))?.imageUrl ?? null;
     case "digital-products":
       return (
@@ -226,7 +226,7 @@ async function swapColumn(
           data: { profileDisplayImage: next },
         }),
       );
-    case "CONSULTANT_COVER": {
+    case "EXPERT_COVER": {
       // The owner predicate rides in the same statement as the swap.
       const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
         tx.expertProfile.updateMany({
@@ -275,7 +275,7 @@ function swapPlanCover(
       return tx.webinarPlan.updateMany(args);
     case "consultation-plans":
       return tx.consultationPlan.updateMany(args);
-    case "subscription-plans":
+    case "mentorship-plans":
       return tx.mentorshipPlan.updateMany(args);
     case "digital-products":
       return tx.digitalProduct.updateMany({
@@ -304,7 +304,7 @@ async function purgeCoverSurfaces(
       return;
     }
     case "consultation-plans":
-    case "subscription-plans":
+    case "mentorship-plans":
       return;
     case "digital-products": {
       const product = await prisma.digitalProduct.findUnique({

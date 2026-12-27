@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,11 +18,12 @@
  * the list's WHERE clause to the predicate.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findFirst: jest.fn() },
-    orgMembership: { findUnique: jest.fn() },
+    payment: { findFirst: vi.fn() },
+    orgMembership: { findUnique: vi.fn() },
   },
 }));
 
@@ -38,7 +39,7 @@ import {
 import { buildWhere } from "../../lib/api/scope/list-appointments";
 
 const m = prisma as unknown as {
-  payment: { findFirst: jest.Mock };
+  payment: { findFirst: Mock };
 };
 
 function listWhereClause(): unknown {
@@ -149,7 +150,7 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
     expect(where.deletedAt).toBeNull();
   });
 
-  it("uses the subscription key for a subscription booking", async () => {
+  it("uses the mentorship key for a mentorship booking", async () => {
     m.payment.findFirst.mockResolvedValue({
       legs: [{ source: "INVOICE_ACCRUAL" }],
     });

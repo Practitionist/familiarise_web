@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,12 +15,13 @@
  * happy-path and zero-subscriber path are the load-bearing cases.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import type { PrismaLike } from "@/lib/prisma";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 
 function makePrismaStub() {
-  const findMany = jest.fn();
-  const createMany = jest.fn();
+  const findMany = vi.fn();
+  const createMany = vi.fn();
   return {
     prisma: {
       webhookEndpoint: { findMany },

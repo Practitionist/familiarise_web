@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,16 @@
  * filters, shows and orders by one session predicate.
  */
 
-const mockCount = jest.fn(async (_args: unknown) => 0);
-const mockFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
-const mockGroupBy = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockCount = vi.hoisted(() => vi.fn(async (_args: unknown) => 0));
+const mockFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
+const mockGroupBy = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -26,7 +31,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "STAFF" } },
   }),
@@ -37,7 +42,7 @@ import { GET } from "../../app/api/staff/appointments/route";
 import { getStaffAppointments } from "../../lib/data/staff-appointments";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockResolvedValue([]);
   mockGroupBy.mockResolvedValue([]);
 });
@@ -148,8 +153,8 @@ describe("the Upcoming tab reads only standing sessions still to end", () => {
     lt: new Date("2026-11-18T18:30:00.000Z"),
   };
   const now = new Date("2026-11-17T12:00:00Z");
-  beforeEach(() => jest.useFakeTimers({ now, doNotFake: ["nextTick"] }));
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers({ now, toNotFake: ["nextTick"] }));
+  afterEach(() => vi.useRealTimers());
 
   const lapsedMove = (extra: object = {}) => ({
     rescheduleRequests: {

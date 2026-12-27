@@ -3,30 +3,35 @@
  * channel it opened, and clears the box only when it worked.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const setActiveChannel = jest.fn();
-const openPane = jest.fn();
-const watch = jest.fn(async () => undefined);
-const channelFor = jest.fn((type: string, id: string) => ({
-  cid: `${type}:${id}`,
-  type,
-  id,
-  watch,
-}));
+const setActiveChannel = vi.hoisted(() => vi.fn());
+const openPane = vi.hoisted(() => vi.fn());
+const watch = vi.hoisted(() => vi.fn(async () => undefined));
+const channelFor = vi.hoisted(() =>
+  vi.fn(function (type: string, id: string) {
+    return {
+      cid: `${type}:${id}`,
+      type,
+      id,
+      watch,
+    };
+  }),
+);
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
     client: { userID: "me", channel: channelFor },
     setActiveChannel,
   }),
 }));
-jest.mock("../../components/chat/ChatPaneContext", () => ({
+vi.mock("../../components/chat/ChatPaneContext", () => ({
   useChatPane: () => ({ openConversation: openPane }),
 }));
-jest.mock("next/image", () => ({ __esModule: true, default: () => null }));
+vi.mock("next/image", () => ({ __esModule: true, default: () => null }));
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -47,7 +52,7 @@ const row = {
 };
 
 function serve(openResponse: { ok: boolean; body: unknown }) {
-  const fetchMock = jest.fn(async (url: string) =>
+  const fetchMock = vi.fn(async (url: string) =>
     url.includes("/channels/open")
       ? { ok: openResponse.ok, json: async () => openResponse.body }
       : { ok: true, json: async () => [row] },
@@ -71,7 +76,7 @@ async function type(value: string) {
 async function search(term: string) {
   await type(term);
   await act(async () => {
-    jest.advanceTimersByTime(350);
+    vi.advanceTimersByTime(350);
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -88,8 +93,8 @@ const clickResult = () =>
   });
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.clearAllMocks();
+  vi.useFakeTimers();
+  vi.clearAllMocks();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -98,7 +103,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("opens through the server, reports the channel, and empties the box", async () => {
@@ -106,7 +111,7 @@ it("opens through the server, reports the channel, and empties the box", async (
     ok: true,
     body: { channelType: "messaging", channelId: "dm-me-karen" },
   });
-  const onOpened = jest.fn();
+  const onOpened = vi.fn();
   await act(async () => root.render(<ChannelSearch onOpened={onOpened} />));
   await search("karen");
   await clickResult();
@@ -133,7 +138,7 @@ it("keeps the search and says why when the server refuses", async () => {
     ok: false,
     body: { error: "No booking ties this conversation to that organization." },
   });
-  const onOpened = jest.fn();
+  const onOpened = vi.fn();
   await act(async () => root.render(<ChannelSearch onOpened={onOpened} />));
   await search("karen");
   await clickResult();

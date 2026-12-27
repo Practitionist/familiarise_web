@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 4 November 2026 (second-admin proposals, the own-remedy rule, the payout maker-checker, the fee-schedule wait, the STAFF caps and the large-action digest), on 15 December 2026 (appeal self-review) and on 17 December 2026 (the starter of an organisation batch co-approves it).
 - **Date**: 2026-12-15
 - **Author**: Platform engineering
-- **Related**: `docs/finance/70-operations/02-admin-money-doors.md` ("One admin decides", "Large-action digest"), `docs/finance/40-payouts/03-consultant-payouts.md`, `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md`, `docs/support/05-money-remedies.md`, `docs/support/03-decisions-appeals-and-supersede.md` ("Self-review"), `docs/start-here/05-support-system-design.md`
+- **Related**: `docs/finance/70-operations/02-admin-money-doors.md` ("One admin decides", "Large-action digest"), `docs/finance/40-payouts/03-expert-payouts.md`, `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md`, `docs/support/05-money-remedies.md`, `docs/support/03-decisions-appeals-and-supersede.md` ("Self-review"), `docs/start-here/05-support-system-design.md`
 
 ## Context
 
@@ -40,4 +40,4 @@ A multi-admin model (owner and admin bundles, policy-based dual control, break-g
 - The audit trail replaces the second pair of eyes: every money action has its ops-log row and reason, and a self-reviewed appeal is marked on its decision.
 - The appellant of a self-reviewed appeal is told so, with routes outside the platform; that copy is information only and waits for counsel's confirmation.
 - An organisation's own approver is still never the platform's approver on an organisation payout, and neither is a creator from the organisation's side: that rule separates two parties, not two of our admins. The admin who started a batch from the back office co-approves it.
-- Organisation payouts above ₹50,000 still need the platform's approval, from one ADMIN.
+- Organisation payouts above ₹50,000, counting approved payouts not paid yet and those paid in the last 30 days, still need the platform's approval, from one ADMIN.

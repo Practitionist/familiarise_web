@@ -307,7 +307,7 @@ export function emailPayUrl(
 export const sendPaymentLinkEmail = defineDirectEmailSender<{
   email: string;
   name: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: AppointmentType;
   amount: number;
   currency: string;
@@ -319,7 +319,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
   ({
     email,
     name,
-    consultantName,
+    expertName,
     appointmentType,
     amount,
     currency,
@@ -331,7 +331,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
     emailType: reminder ? PAYMENT_LINK_REMINDER_EMAIL_TYPE : "PAYMENT_LINK",
     element: PaymentLinkEmail({
       name,
-      consultantName,
+      expertName,
       appointmentType,
       amount,
       currency,
@@ -343,8 +343,8 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
       from: SENDERS.payments,
       to: email,
       subject: reminder
-        ? `Reminder: payment due - ${capitalize(appointmentType)} with ${consultantName}`
-        : `Payment Required - ${capitalize(appointmentType)} with ${consultantName}`,
+        ? `Reminder: payment due - ${capitalize(appointmentType)} with ${expertName}`
+        : `Payment Required - ${capitalize(appointmentType)} with ${expertName}`,
     },
     defaults: {
       entityRef: paymentRef(paymentId),
@@ -356,7 +356,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
 export interface PaymentSuccessEmailArgs {
   email: string;
   name: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: AppointmentType;
   amount: number;
   currency: string;
@@ -368,7 +368,7 @@ export interface PaymentSuccessEmailArgs {
 export async function renderPaymentSuccessEmail({
   email,
   name,
-  consultantName,
+  expertName,
   appointmentType,
   amount,
   currency,
@@ -379,7 +379,7 @@ export async function renderPaymentSuccessEmail({
   const rendered = await renderEmail(
     PaymentSuccessEmail({
       name,
-      consultantName,
+      expertName,
       appointmentType,
       amount,
       currency,
@@ -391,7 +391,7 @@ export async function renderPaymentSuccessEmail({
   return {
     from: SENDERS.payments,
     to: email,
-    subject: `Payment Confirmed - ${capitalize(appointmentType)} with ${consultantName}`,
+    subject: `Payment Confirmed - ${capitalize(appointmentType)} with ${expertName}`,
     ...rendered,
   };
 }
@@ -399,7 +399,7 @@ export async function renderPaymentSuccessEmail({
 export interface PaymentFailedEmailArgs {
   email: string;
   name: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: AppointmentType;
   amount: number;
   currency: string;
@@ -412,7 +412,7 @@ export interface PaymentFailedEmailArgs {
 export async function renderPaymentFailedEmail({
   email,
   name,
-  consultantName,
+  expertName,
   appointmentType,
   amount,
   currency,
@@ -423,7 +423,7 @@ export async function renderPaymentFailedEmail({
   const rendered = await renderEmail(
     PaymentFailedEmail({
       name,
-      consultantName,
+      expertName,
       appointmentType,
       amount,
       currency,
@@ -435,7 +435,7 @@ export async function renderPaymentFailedEmail({
   return {
     from: SENDERS.payments,
     to: email,
-    subject: `Payment Failed - ${capitalize(appointmentType)} with ${consultantName}`,
+    subject: `Payment Failed - ${capitalize(appointmentType)} with ${expertName}`,
     ...rendered,
   };
 }

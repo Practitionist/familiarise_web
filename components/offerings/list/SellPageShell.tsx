@@ -20,13 +20,13 @@ export interface SellTabs<T extends SellTab> {
  * renders only the active panel), and that panel.
  */
 export function SellPageShell<T extends SellTab>({
-  consultantId,
+  expertId,
   title,
   description,
   tabs,
   children,
 }: Readonly<{
-  consultantId: string;
+  expertId: string;
   title: string;
   description: string;
   /** Omitted on a page with a single list. */
@@ -38,11 +38,11 @@ export function SellPageShell<T extends SellTab>({
       <DashboardHeader
         title={title}
         description={description}
-        actions={<NewOfferingMenu consultantId={consultantId} />}
+        actions={<NewOfferingMenu expertId={expertId} />}
       />
       {tabs ? (
         <SellTabLinks
-          consultantId={consultantId}
+          expertId={expertId}
           title={title}
           page={tabs.page}
           options={tabs.options}

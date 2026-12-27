@@ -164,7 +164,7 @@ export interface ManageTimingsSubject {
 }
 
 export function buildManageTimingsSubject(
-  consultantId: string,
+  expertId: string,
   appointment: ManageTimingsAppointmentLike,
   completedSessions?: number,
   groupTotalSessions?: number,
@@ -190,7 +190,7 @@ export function buildManageTimingsSubject(
           }
         : undefined,
     subject: {
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       eventType: eventDetails.eventType,
       eventId: eventDetails.eventId,
       durationInMonths: eventDetails.durationInMonths,

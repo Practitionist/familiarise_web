@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The issue door's session key: the right booking; a retry with no amount replays, a different amount is a reused key. */
 
-const db = {
+import { expect, it, vi } from "vitest";
+const db = vi.hoisted(() => ({
   occurrenceAppt: "apt-1",
   occurrenceStart: new Date("2026-10-08T10:00:00Z"),
   prior: null as {
@@ -16,8 +17,8 @@ const db = {
   liveSeat: true,
   /** The seat's paid hold; null on a row older than the stamp. */
   holdStartedAt: null as Date | null,
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {

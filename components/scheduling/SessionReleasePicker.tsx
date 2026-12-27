@@ -33,7 +33,7 @@ export interface ReleasableSession {
 
 /**
  * The booking's live sessions, earliest first. Each occurrence is one
- * session (a subscription or class is one appointment carrying many), so a
+ * session (a mentorship or class is one appointment carrying many), so a
  * released, cancelled or tombstoned row is not offered.
  */
 export function groupReleasableSessions(
@@ -241,7 +241,7 @@ export function SessionReleasePicker({
 }: Readonly<{
   /** The zone the page draws times in, so the list matches the grid. */
   zone: string;
-  /** A subscription's plan weeks; a release stays inside one of them. */
+  /** A mentorship's plan weeks; a release stays inside one of them. */
   planWeek?: PlanWeekInput;
   sessions: ReleasableSession[];
   minLeadHours: number;

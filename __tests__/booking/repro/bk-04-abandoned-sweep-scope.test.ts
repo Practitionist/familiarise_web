@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the abandoned sweep touches only lapsed PENDING payments and releases only HELD seats of those payers.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Row = Record<string, unknown>;
 
 // Minimal Prisma-where evaluator for the filters these fixtures need.
@@ -27,41 +28,37 @@ function matches(row: Row, where: Row | undefined): boolean {
 const LAPSED = new Date(Date.now() - 60 * 60 * 1000);
 const LIVE_HOLD = new Date(Date.now() + 20 * 60 * 1000);
 
-const payments: Row[] = [];
-const participants: Row[] = [];
-const cancelledIntents: string[] = [];
+const payments: Row[] = vi.hoisted(() => []);
+const participants: Row[] = vi.hoisted(() => []);
+const cancelledIntents: string[] = vi.hoisted(() => []);
 
-jest.mock("../../../lib/prisma", () => {
+vi.mock("../../../lib/prisma", () => {
   const tx = {
     payment: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
           payments.find((p) => p.id === where.id) ?? null,
       ),
-      updateMany: jest.fn(
-        async ({ where, data }: { where: Row; data: Row }) => {
-          const hit = payments.filter((p) => matches(p, where));
-          hit.forEach((p) => Object.assign(p, data));
-          return { count: hit.length };
-        },
-      ),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const hit = payments.filter((p) => matches(p, where));
+        hit.forEach((p) => Object.assign(p, data));
+        return { count: hit.length };
+      }),
     },
     appointmentParticipant: {
-      updateMany: jest.fn(
-        async ({ where, data }: { where: Row; data: Row }) => {
-          const hit = participants.filter((p) => matches(p, where));
-          hit.forEach((p) => Object.assign(p, data));
-          return { count: hit.length };
-        },
-      ),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const hit = participants.filter((p) => matches(p, where));
+        hit.forEach((p) => Object.assign(p, data));
+        return { count: hit.length };
+      }),
     },
-    bookingUtilization: { findUnique: jest.fn(async () => null) },
+    bookingUtilization: { findUnique: vi.fn(async () => null) },
   };
   return {
     __esModule: true,
     default: {
       appointment: {
-        findMany: jest.fn(
+        findMany: vi.fn(
           async (args: { include: { payments: { where: Row } } }) => [
             {
               id: "apt-w",
@@ -82,38 +79,42 @@ jest.mock("../../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(async () => 0),
+vi.mock("../../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(async () => 0),
 }));
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  cancelRazorpayOrder: jest.fn(async (intent: string) => {
+vi.mock("../../../lib/payments/core/razorpay", () => ({
+  cancelRazorpayOrder: vi.fn(async (intent: string) => {
     cancelledIntents.push(intent);
     return "no_live_payment";
   }),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/booking/backup-interest", () => ({
+vi.mock("../../../lib/booking/backup-interest", () => ({
   flushBackupInterestNotices: async () => undefined,
   stageNoticesForAppointmentHolds: async () => null,
 }));
-jest.mock("../../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: jest.fn(),
+vi.mock("../../../lib/booking/expiry-notices", () => ({
+  notifyLearnerRequestExpired: vi.fn(),
   PAY_LINK_LAPSED_REASON: "lapsed",
 }));
-jest.mock("../../../lib/email", () => ({
+vi.mock("../../../lib/email", () => ({
   PAYMENT_LINK_REMINDER_EMAIL_TYPE: "x",
-  sendPaymentLinkEmail: jest.fn(),
+  sendPaymentLinkEmail: vi.fn(),
 }));
-jest.mock("../../../lib/novu/service", () => ({
-  notifyPaymentLink: jest.fn(),
+vi.mock("../../../lib/novu/service", () => ({
+  notifyPaymentLink: vi.fn(),
 }));
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("../../../lib/booking/lapse-approved-request", () => ({
-  lapseApprovedRequest: jest.fn(),
+vi.mock("../../../lib/booking/lapse-approved-request", () => ({
+  lapseApprovedRequest: vi.fn(),
 }));
 
 import { cleanupAbandonedPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
@@ -142,11 +143,11 @@ beforeEach(() => {
   payments.length = 0;
   participants.length = 0;
   cancelledIntents.length = 0;
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("abandoned sweep on a shared webinar appointment", () => {
   it("leaves buyer B (hold still live) untouched while expiring buyer A", async () => {

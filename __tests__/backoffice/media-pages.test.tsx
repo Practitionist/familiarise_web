@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The back-office Recordings and product pages behind the real page guard:
@@ -9,6 +9,7 @@
  * before it answers.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,23 +17,25 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 
-const mockSession = jest.fn();
-jest.mock("@/lib/auth-session-lookup", () => ({
+const mockSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-session-lookup", () => ({
   lookupSession: async () => ({ kind: "found", session: mockSession() }),
 }));
-jest.mock("@sentry/nextjs", () => ({}));
-const mockReportError = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
-  ...jest.requireActual("@/lib/observability/report"),
+vi.mock("@sentry/nextjs", () => ({}));
+const mockReportError = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/observability/report")>(
+    "@/lib/observability/report",
+  )),
   reportSentryError: (...args: unknown[]) => mockReportError(...args),
 }));
-jest.mock("@/lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
-  setSentryOrgContext: jest.fn(),
+vi.mock("@/lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
+  setSentryOrgContext: vi.fn(),
 }));
-const mockOrgAuditCreate = jest.fn();
-const mockOrgAuditCreateMany = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+const mockOrgAuditCreate = vi.hoisted(() => vi.fn());
+const mockOrgAuditCreateMany = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgAuditLog: {
@@ -41,27 +44,27 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
-const mockSystemEvent = jest.fn();
-jest.mock("@/lib/enterprise/system-events", () => ({
+const mockSystemEvent = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/enterprise/system-events", () => ({
   recordSystemEvent: (...args: unknown[]) => mockSystemEvent(...args),
 }));
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-pathname": "/dashboard/staff/x" }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT ${url}`);
   },
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
-  useRouter: () => ({ refresh: jest.fn() }),
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 // The real matrix, with one surface taken from STAFF when a test asks.
-const mockRevoked = new Set<string>();
-jest.mock("@/lib/auth/backoffice-permissions", () => {
-  const actual = jest.requireActual<
+const mockRevoked = vi.hoisted(() => new Set<string>());
+vi.mock("@/lib/auth/backoffice-permissions", async () => {
+  const actual = await vi.importActual<
     typeof import("@/lib/auth/backoffice-permissions")
   >("@/lib/auth/backoffice-permissions");
   return {
@@ -75,57 +78,64 @@ jest.mock("@/lib/auth/backoffice-permissions", () => {
   };
 });
 
-jest.mock("@/lib/stream/recording-transfer-service", () => ({
+vi.mock("@/lib/stream/recording-transfer-service", () => ({
   MAX_TRANSFER_ATTEMPTS: 12,
 }));
 // The real audit helper, watched, so its writes reach the prisma mock above.
-const mockAudit = jest.fn();
-jest.mock("@/lib/stream/recording-operator-access", () => ({
-  ...jest.requireActual("@/lib/stream/recording-operator-access"),
+const mockAudit = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/stream/recording-operator-access", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/stream/recording-operator-access")
+  >("@/lib/stream/recording-operator-access")),
   auditOperatorRecordingAccess: (...args: unknown[]) => mockAudit(...args),
 }));
-const mockReadList = jest.fn();
-jest.mock("@/lib/backoffice/recordings-read", () => ({
-  ...jest.requireActual("@/lib/backoffice/recordings-read"),
+const mockReadList = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/backoffice/recordings-read", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/backoffice/recordings-read")>(
+    "@/lib/backoffice/recordings-read",
+  )),
   readRecordingList: (...args: unknown[]) => mockReadList(...args),
 }));
 // The list's route is gated apart from the page; a test names who is asking.
-const mockApiAuth = jest.fn();
-jest.mock("@/lib/auth-helpers", () => ({
-  ...jest.requireActual("@/lib/auth-helpers"),
+const mockApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/auth-helpers")>(
+    "@/lib/auth-helpers",
+  )),
   requireBackofficeSurface: (surface: string) => mockApiAuth(surface),
 }));
 // The page hands the client list what the server found; the stub prints it.
-jest.mock(
-  "@/components/dashboard/backoffice/recordings/RecordingsPage",
-  () => ({
-    RecordingsPage: (props: Record<string, unknown>) => (
-      <pre>{JSON.stringify(props)}</pre>
-    ),
-  }),
-);
-const mockRefusedCursors = jest.fn();
-jest.mock("@/lib/backoffice/refused-orphan-pages", () => ({
+vi.mock("@/components/dashboard/backoffice/recordings/RecordingsPage", () => ({
+  RecordingsPage: (props: Record<string, unknown>) => (
+    <pre>{JSON.stringify(props)}</pre>
+  ),
+}));
+const mockRefusedCursors = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/backoffice/refused-orphan-pages", () => ({
   ORPHAN_DELETE_SURFACE: "systemJobs.manage",
   refusedOrphanCursors: () => mockRefusedCursors(),
 }));
-const mockReadDetail = jest.fn();
-jest.mock("@/lib/backoffice/products-read", () => ({
-  ...jest.requireActual("@/lib/backoffice/products-read"),
+const mockReadDetail = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/backoffice/products-read", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/backoffice/products-read")>(
+    "@/lib/backoffice/products-read",
+  )),
   readProductDetail: (...args: unknown[]) => mockReadDetail(...args),
 }));
 
 import { NextRequest } from "next/server";
 
 import { GET as recordingsGet } from "@/app/api/admin/recordings/route";
-import RecordingsPage from "@/app/dashboard/(backoffice)/[tree]/recordings/page";
+import AppointmentsPage from "@/app/dashboard/(backoffice)/[tree]/appointments/page";
 import ProductDetailPage from "@/app/dashboard/(backoffice)/[tree]/products/[productId]/page";
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
 
-const realAudit = jest.requireActual<
-  typeof import("@/lib/stream/recording-operator-access")
->("@/lib/stream/recording-operator-access").auditOperatorRecordingAccess;
+const realAudit = (
+  await vi.importActual<
+    typeof import("@/lib/stream/recording-operator-access")
+  >("@/lib/stream/recording-operator-access")
+).auditOperatorRecordingAccess;
 
 const NOW = new Date("2026-11-29T06:00:00Z");
 const operator = (role: "ADMIN" | "STAFF") => ({
@@ -226,12 +236,13 @@ const detail = {
 
 const tree = (role: "ADMIN" | "STAFF") =>
   role === "ADMIN" ? "admin" : "staff";
-const recordingsPage = async () =>
-  renderToStaticMarkup(
-    await RecordingsPage({
+/** What the Appointments page hands its Recordings tab; absent without the right. */
+const recordingsTab = async (): Promise<unknown> =>
+  (
+    await AppointmentsPage({
       params: Promise.resolve({ tree: tree(mockSession().user.role) }),
-    }),
-  );
+    })
+  ).props.children.props.recordings;
 // The decision column reads the query client, as it does under the console's shell.
 const detailPage = async (productId = "dp-1") =>
   renderToStaticMarkup(
@@ -248,9 +259,11 @@ const detailPage = async (productId = "dp-1") =>
 beforeEach(() => {
   mockRevoked.clear();
   mockReadList.mockReset().mockResolvedValue(listed());
-  mockApiAuth.mockReset().mockImplementation(async () => ({
-    session: { user: { id: "u-STAFF", role: "STAFF" } },
-  }));
+  mockApiAuth.mockReset().mockImplementation(async function () {
+    return {
+      session: { user: { id: "u-STAFF", role: "STAFF" } },
+    };
+  });
   mockReportError.mockReset();
   mockAudit.mockReset();
   mockAudit.mockImplementation(realAudit);
@@ -265,7 +278,7 @@ describe("access", () => {
   it("sends a non-operator to their dashboard before any loader runs", async () => {
     mockSession.mockReturnValue(learner);
     const params = Promise.resolve({ tree: "staff" });
-    await expect(RecordingsPage({ params })).rejects.toThrow(
+    await expect(AppointmentsPage({ params })).rejects.toThrow(
       "REDIRECT /dashboard",
     );
     await expect(
@@ -278,12 +291,10 @@ describe("access", () => {
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
-  it("sends an operator without recordings.read to their landing, unread and unaudited", async () => {
+  it("gives an operator without recordings.read no Recordings tab, unread and unaudited", async () => {
     mockSession.mockReturnValue(operator("STAFF"));
     mockRevoked.add("recordings.read");
-    await expect(recordingsPage()).rejects.toThrow(
-      "REDIRECT /dashboard/staff/support",
-    );
+    expect(await recordingsTab()).toBeUndefined();
     expect(mockRefusedCursors).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
@@ -292,7 +303,7 @@ describe("access", () => {
     mockSession.mockReturnValue(operator("STAFF"));
     mockRevoked.add("moderation.manage");
     await expect(detailPage()).rejects.toThrow(
-      "REDIRECT /dashboard/staff/support",
+      "REDIRECT /dashboard/staff/home",
     );
     expect(mockReadDetail).not.toHaveBeenCalled();
   });
@@ -304,35 +315,30 @@ describe("access", () => {
         .map((i) => i.path);
     for (const role of ["ADMIN", "STAFF"] as const) {
       expect(paths(role)).toEqual(
-        expect.arrayContaining(["recordings", "moderation"]),
+        expect.arrayContaining(["appointments", "moderation"]),
       );
-      // Products are a tab of Moderation, not an item of their own.
+      // Recordings are a tab of Appointments, products one of Moderation.
+      expect(paths(role)).not.toContain("recordings");
       expect(paths(role)).not.toContain("products");
     }
-    mockRevoked.add("recordings.read");
     mockRevoked.add("moderation.manage");
-    expect(paths("STAFF")).not.toContain("recordings");
     expect(paths("STAFF")).not.toContain("moderation");
   });
 });
 
-describe("Recordings page", () => {
+describe("the Recordings tab", () => {
   it("hands the client list what it found of storage files with no recording, and reads no list itself", async () => {
     mockSession.mockReturnValue(operator("STAFF"));
-    expect(await recordingsPage()).toContain(
-      JSON.stringify({ orphanFiles: "none", canDeleteOrphans: false }).replace(
-        /"/g,
-        "&quot;",
-      ),
-    );
+    expect(await recordingsTab()).toEqual({
+      orphanFiles: "none",
+      canDeleteOrphans: false,
+    });
     mockRefusedCursors.mockResolvedValue([""]);
     mockSession.mockReturnValue(operator("ADMIN"));
-    expect(await recordingsPage()).toContain(
-      JSON.stringify({ orphanFiles: "some", canDeleteOrphans: true }).replace(
-        /"/g,
-        "&quot;",
-      ),
-    );
+    expect(await recordingsTab()).toEqual({
+      orphanFiles: "some",
+      canDeleteOrphans: true,
+    });
     // The list is read, and audited, by its own route.
     expect(mockReadList).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
@@ -341,7 +347,7 @@ describe("Recordings page", () => {
   it("says so when the files with no recording cannot be checked, and reports it once", async () => {
     mockSession.mockReturnValue(operator("ADMIN"));
     mockRefusedCursors.mockRejectedValue(new Error("checkpoint unreadable"));
-    expect(await recordingsPage()).toContain("unreadable");
+    expect(await recordingsTab()).toMatchObject({ orphanFiles: "unreadable" });
     expect(mockReportError).toHaveBeenCalledTimes(1);
   });
 });

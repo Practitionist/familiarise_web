@@ -1,7 +1,7 @@
 import prisma, { type Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   buildDeadHoldFilter,
   buildOccupiedAppointmentFilter,
   OCCUPYING_OCCURRENCE_WHERE,
@@ -50,16 +50,16 @@ export class CollaboratorUnavailableError extends Error {
 /**
  * #2010 — host schedule-conflict error when a webinar or class time-commit
  * overlaps an existing confirmed session, live tentative hold, or accepted
- * co-host commitment on the consultant's calendar.
+ * co-host commitment on the expert's calendar.
  */
-export class ConsultantScheduleConflictError extends Error {
+export class ExpertScheduleConflictError extends Error {
   constructor(
     message = "That time conflicts with another confirmed session on your calendar.",
     /** The caller's own window that met the conflict, when the check knows it; never the commitment it met. */
     readonly window: CollaboratorWindow | null = null,
   ) {
     super(message);
-    this.name = "ConsultantScheduleConflictError";
+    this.name = "ExpertScheduleConflictError";
   }
 }
 
@@ -69,28 +69,28 @@ export class ConsultantScheduleConflictError extends Error {
  * collaboration on, or hold a seat on as someone else's client.
  */
 function commitmentClauses(
-  consultantProfileId: string,
-  consultantUserId: string,
+  expertProfileId: string,
+  expertUserId: string,
   now: Date,
 ): Prisma.AppointmentWhereInput[] {
   return [
-    { participants: { some: timeHoldingParticipant(now, consultantUserId) } },
+    { participants: { some: timeHoldingParticipant(now, expertUserId) } },
     {
       consultation: {
-        consultationPlan: { expertProfileId: consultantProfileId },
+        consultationPlan: { expertProfileId },
       },
     },
     {
-      mentorship: { mentorshipPlan: { expertProfileId: consultantProfileId } },
+      mentorship: { mentorshipPlan: { expertProfileId } },
     },
-    { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
-    { class: { classPlan: { expertProfileId: consultantProfileId } } },
-    { trial: { is: { expertProfileId: consultantProfileId } } },
+    { webinar: { webinarPlan: { expertProfileId } } },
+    { class: { classPlan: { expertProfileId } } },
+    { trial: { is: { expertProfileId } } },
     {
       webinar: {
         webinarPlan: {
           collaborators: {
-            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId, status: "ACCEPTED" },
           },
         },
       },
@@ -99,7 +99,7 @@ function commitmentClauses(
       class: {
         classPlan: {
           collaborators: {
-            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId, status: "ACCEPTED" },
           },
         },
       },
@@ -111,7 +111,7 @@ function commitmentClauses(
             classPlan: {
               collaborators: {
                 some: {
-                  expertProfileId: consultantProfileId,
+                  expertProfileId,
                   status: "ACCEPTED",
                 },
               },
@@ -123,7 +123,7 @@ function commitmentClauses(
     {
       occurrences: {
         some: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           ...OCCUPYING_OCCURRENCE_WHERE,
         },
       },
@@ -473,21 +473,21 @@ export async function assertCollaboratorsAvailable(
 }
 
 /**
- * #2010 — Throws ConsultantScheduleConflictError if the host consultant has ANY
+ * Throws ExpertScheduleConflictError if the host expert has ANY
  * live overlapping commitment across all 5 offering types (Consultation,
- * Subscription, Webinar, Class, Trial), live tentative checkout holds, or
+ * Mentorship, Webinar, Class, Trial), live tentative checkout holds, or
  * accepted co-host commitments on another plan.
  *
  * Complements the PostgreSQL `occurrence_no_confirmed_overlap` GiST exclusion
  * constraint, which only sees non-tentative occurrences whose
- * `consultantProfileId` equals this consultant (missing live tentative holds
- * and co-hosted events where another consultant is the plan owner).
+ * `expertProfileId` equals this expert (missing live tentative holds
+ * and co-hosted events where another expert is the plan owner).
  */
-export async function assertConsultantAvailableForWindows(
+export async function assertExpertAvailableForWindows(
   db: Tx | typeof prisma,
   params: {
     expertProfileId: string;
-    consultantUserId?: string;
+    expertUserId?: string;
     windows: CollaboratorWindow[];
     excludeAppointmentIds?: string[];
   },
@@ -510,9 +510,9 @@ export async function assertConsultantAvailableForWindows(
       })),
       ...OCCUPYING_OCCURRENCE_WHERE,
       ...(excluded.length > 0 ? { appointmentId: { notIn: excluded } } : {}),
-      appointment: buildConsultantOccupancyWhere(
+      appointment: buildExpertOccupancyWhere(
         params.expertProfileId,
-        params.consultantUserId ?? NO_ROW_ID,
+        params.expertUserId ?? NO_ROW_ID,
         now,
       ),
     },
@@ -521,7 +521,7 @@ export async function assertConsultantAvailableForWindows(
   });
 
   if (conflict) {
-    throw new ConsultantScheduleConflictError(
+    throw new ExpertScheduleConflictError(
       undefined,
       earliestClash(params.windows, [conflict]),
     );

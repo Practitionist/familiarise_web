@@ -1,58 +1,60 @@
 /**
- * Pricing & referrals is one page of tabs. One function decides who is shown
+ * Prices and referrals is one page of tabs. One function decides who is shown
  * each tab; the page guard and the sidebar item both ask it, and `?tab=` opens
  * a tab the viewer holds.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-let mockRole: "ADMIN" | "STAFF" = "ADMIN";
-let mockSearch = "";
+let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
+let mockSearch = vi.hoisted(() => "");
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/referral-credits",
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      basePath: "/dashboard/admin",
-      can: (surface: BackofficeSurface) =>
-        jest
-          .requireActual<typeof import("@/lib/auth/backoffice-permissions")>(
-            "@/lib/auth/backoffice-permissions",
-          )
-          .hasBackofficePermission(mockRole, surface),
-    }),
-  }),
+  async () => {
+    const { hasBackofficePermission } = await vi.importActual<
+      typeof import("@/lib/auth/backoffice-permissions")
+    >("@/lib/auth/backoffice-permissions");
+    return {
+      useBackofficeCapability: () => ({
+        basePath: "/dashboard/admin",
+        can: (surface: BackofficeSurface) =>
+          hasBackofficePermission(mockRole, surface),
+      }),
+    };
+  },
 );
-jest.mock("@/components/dashboard/backoffice/pricing/FeeScheduleTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/FeeScheduleTab", () => ({
   FeeScheduleTab: () => <p>fee schedule body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/pricing/TrialPricingTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/TrialPricingTab", () => ({
   TrialPricingTab: () => <p>trial pricing body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/pricing/DiscountCodesTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/DiscountCodesTab", () => ({
   DiscountCodesTab: () => <p>discount codes body</p>,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/referrals/ProgramEconomicsTab",
   () => ({ ProgramEconomicsTab: () => <p>programme economics body</p> }),
 );
-jest.mock("@/components/dashboard/backoffice/referrals/FeeWaiversTab", () => ({
+vi.mock("@/components/dashboard/backoffice/referrals/FeeWaiversTab", () => ({
   FeeWaiversTab: () => <p>fee waivers body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/referrals/CreditsTab", () => ({
+vi.mock("@/components/dashboard/backoffice/referrals/CreditsTab", () => ({
   CreditsTab: () => <p>credits body</p>,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/referrals/HeldReferralsPanel",
   () => ({ HeldReferralsPanel: () => <p>held referrals body</p> }),
 );
 
-const mockPageGate = jest.fn();
-jest.mock("@/lib/auth-guard", () => ({
+const mockPageGate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-guard", () => ({
   requireBackofficePage: (...args: unknown[]) => mockPageGate(...args),
 }));
 
@@ -127,14 +129,14 @@ describe("the page guard and the sidebar item", () => {
   });
 
   it.each(["admin", "staff"] as const)(
-    "lists one Pricing & referrals item in the %s tree, because that role is shown a tab",
+    "lists one Prices and referrals item in the %s tree, because that role is shown a tab",
     (tree) => {
       const role = tree === "admin" ? "ADMIN" : "STAFF";
       const items = buildBackofficeNav(
         resolveBackofficeCapability(role, tree)!,
       ).flatMap((group) => group.items);
       expect(
-        items.filter((item) => item.name === "Pricing & referrals"),
+        items.filter((item) => item.name === "Prices and referrals"),
       ).toEqual([expect.objectContaining({ path: "referral-credits" })]);
       expect(opensPricingReferrals(as(role))).toBe(true);
       expect(items.map((item) => item.name)).not.toContain("Platform fees");
@@ -144,31 +146,32 @@ describe("the page guard and the sidebar item", () => {
 });
 
 describe("the rendered tabs", () => {
-  it("shows an admin the seven tabs and opens Fee schedule first", () => {
+  it("shows an admin the three groups and opens our fee first", () => {
     render(<PricingReferralsPage />);
     expect(
-      screen.getByRole("heading", { name: "Pricing & referrals" }),
+      screen.getByRole("heading", { name: "Prices and referrals" }),
     ).toBeInTheDocument();
+    // The three groups, then the tabs of the open one.
     expect(tabNames()).toEqual([
-      "Fee schedule",
-      "Trial pricing",
-      "Discount codes",
-      "Programme economics",
-      "Fee waivers",
-      "Credits",
-      "Held referrals",
+      "Prices",
+      "Codes",
+      "Referrals",
+      "Our fee",
+      "Trial price",
     ]);
     expect(screen.getByText("fee schedule body")).toBeInTheDocument();
   });
 
-  it("shows staff no Trial pricing, Discount codes or Held referrals tab", () => {
+  it("shows staff no trial price, discount codes or held referrals", () => {
     mockRole = "STAFF";
+    mockSearch = "tab=credits";
     render(<PricingReferralsPage />);
     expect(tabNames()).toEqual([
-      "Fee schedule",
-      "Programme economics",
-      "Fee waivers",
-      "Credits",
+      "Prices",
+      "Referrals",
+      "Programme",
+      "Free sessions",
+      "Credit",
     ]);
   });
 
@@ -176,7 +179,7 @@ describe("the rendered tabs", () => {
     mockSearch = "tab=held";
     render(<PricingReferralsPage />);
     expect(screen.getByText("held referrals body")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Held referrals" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Held" })).toHaveAttribute(
       "aria-selected",
       "true",
     );

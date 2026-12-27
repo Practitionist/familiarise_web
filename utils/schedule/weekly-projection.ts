@@ -361,7 +361,7 @@ export function createWeeklyCoverage(
 /**
  * The calendar date the weekly save path converts local times on. Every stored
  * `startTimeUtc`/`endTimeUtc` is the typed wall clock minus the zone's offset on
- * this date, so that offset (not today's) recovers what the consultant typed.
+ * this date, so that offset (not today's) recovers what the expert typed.
  */
 export const WEEKLY_SAVE_PROBE_DATE = "1970-01-01";
 const WEEKLY_SAVE_PROBE_MS = Date.UTC(1970, 0, 1, 12);
@@ -387,7 +387,7 @@ const toMinuteOfDay = (minutes: number) =>
 /**
  * The five DST columns for a row about to be written. `offsetMinutes` must be
  * the offset its UTC minutes were derived with (`weeklySaveProbeOffsetMinutes`
- * for the save path). `startDay` is already the consultant's local day.
+ * for the save path). `startDay` is already the expert's local day.
  */
 export function weeklyRowLocalColumns(
   row: WeeklyRowTimes,

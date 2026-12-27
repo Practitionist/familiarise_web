@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,14 @@
  * note saying why, and keeps private notes available.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+vi.mock(
+  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({ useBackofficeCapability: () => ({ viewerId: "op-1" }) }),
+);
 import {
   CaseConversation,
   type ComposerMode,
@@ -32,15 +37,16 @@ function render(status: string, mode: ComposerMode): string {
       <CaseConversation
         data={data}
         mode={mode}
-        onModeChange={jest.fn()}
+        onModeChange={vi.fn()}
         replyDraft="Thanks for waiting"
-        onReplyDraftChange={jest.fn()}
+        onReplyDraftChange={vi.fn()}
+        onReplySent={vi.fn()}
         sending={false}
-        onSend={jest.fn()}
+        onSend={vi.fn()}
         replies={[]}
         suggested={[]}
         helpArticles={[]}
-        onInsert={jest.fn()}
+        onInsert={vi.fn()}
       />
     </QueryClientProvider>,
   );

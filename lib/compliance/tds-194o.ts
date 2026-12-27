@@ -32,7 +32,7 @@ export const TDS_194O_EXEMPTION_PAISE = 50_000_000;
  * Entity types eligible for the 194-O ₹5L exemption (limb 1). Everything else
  * in TaxEntityType — PARTNERSHIP, LLP, COMPANY — is withheld from the first
  * rupee. A null/unknown entity type is treated as ineligible: withholding too
- * much is recoverable by the consultant at assessment, withholding too little
+ * much is recoverable by the expert at assessment, withholding too little
  * is our s.201 liability.
  */
 export const TDS_194O_EXEMPT_ENTITY_TYPES = ["INDIVIDUAL", "HUF"] as const;

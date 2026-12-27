@@ -80,7 +80,7 @@ The reverse direction is accepted, not handled (owner decision, 2026-12-07). A p
 
 ### Guards
 
-`__tests__/lib/prisma-money-extension.vt.test.ts` asserts every `BigInt` column appears in the result map in `lib/prisma-extensions.ts` and pins `Payment.amountPaise` on the `amount` column. `__tests__/money/client-money-fields-match-schema.test.ts` requires each hand-written client type over a money model to name the field the model declares. `scripts/ci/check-money-columns.ts` fails an `Int` field whose name reads as money; its name pattern still lists the bare names of the groups not yet renamed.
+`__tests__/lib/prisma-money-extension.test.ts` asserts every `BigInt` column appears in the result map in `lib/prisma-extensions.ts` and pins `Payment.amountPaise` on the `amount` column. `__tests__/money/client-money-fields-match-schema.test.ts` requires each hand-written client type over a money model to name the field the model declares. `scripts/ci/check-money-columns.ts` fails an `Int` field whose name reads as money; its name pattern still lists the bare names of the groups not yet renamed.
 
 ## Alternatives not chosen
 

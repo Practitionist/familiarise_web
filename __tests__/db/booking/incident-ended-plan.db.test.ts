@@ -1,4 +1,5 @@
 /** A paid session an incident takes from a plan that can no longer be extended is refunded its share exactly once, on real Postgres. */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -144,7 +145,7 @@ it.each(["held", "already voided for another reason"])(
 it("an organisation-wallet plan past its end gets the session's share back in the wallet, through the real refund door, and the learner keeps the seat", async () => {
   const plan = await seedHalfHeldPlan(PAST());
   const billingAccountId = await payFromWallet(plan);
-  const writer = jest.requireActual<
+  const writer = await vi.importActual<
     typeof import("../../../lib/payments/operations/booking-refund")
   >("../../../lib/payments/operations/booking-refund");
   refundDoor.refundBookingPayment.mockImplementation(

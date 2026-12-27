@@ -50,6 +50,14 @@ const guard =
     return date ? format(date) : EMPTY;
   };
 
+/** "24 Sept 2026, 2:00 pm IST": a dated record keeps its year and names its zone. */
+export function datedStamp(at: ClockInstant, zone: string): string {
+  const date = toDate(at);
+  if (!date) return EMPTY;
+  const canonical = canonicalZone(zone);
+  return `${formatDateLabel(date, { zone: canonical })}, ${gridClock(date, canonical)} ${zoneLabel(date, canonical)}`;
+}
+
 /** The clock for `zone`; every time names its zone (IST, UTC, PST…). */
 export function zoneClock(zone: string): ZoneClock {
   const canonical = canonicalZone(zone);

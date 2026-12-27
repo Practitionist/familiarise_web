@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockVerificationDeleteMany = jest.fn();
-const mockUserUpdateMany = jest.fn();
-const mockConsentCreate = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockVerificationDeleteMany = vi.hoisted(() => vi.fn());
+const mockUserUpdateMany = vi.hoisted(() => vi.fn());
+const mockConsentCreate = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     verification: {
@@ -18,12 +19,12 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/email", () => ({
-  sendWelcomeEmail: jest.fn(),
-  sendPasswordChangedEmail: jest.fn(),
+vi.mock("../../lib/email", () => ({
+  sendWelcomeEmail: vi.fn(),
+  sendPasswordChangedEmail: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/compliance/dpdp", () => ({
   buildSignupConsentArtifacts: () => [{ purpose: "signup" }],
 }));
 
@@ -35,7 +36,7 @@ import {
 const user = { id: "u1", email: "Asha@Example.com", name: "Asha Rao" };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockVerificationDeleteMany.mockResolvedValue({ count: 0 });
   mockUserUpdateMany.mockResolvedValue({ count: 1 });
 });

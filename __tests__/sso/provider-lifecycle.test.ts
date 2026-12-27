@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,62 +9,75 @@
  * the proof, refusing while it is the only proven provider of an enforcing org.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgSsoProviderDeleted: jest.fn(async () => undefined),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgSsoProviderDeleted: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "m_owner" },
-    org: { name: "Acme" },
-    session: {
-      session: { id: "sess_owner" },
-      user: { name: "Owner", email: "o@acme.com" },
-    },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "m_owner" },
+      org: { name: "Acme" },
+      session: {
+        session: { id: "sess_owner" },
+        user: { name: "Owner", email: "o@acme.com" },
+      },
+    };
+  }),
 }));
-jest.mock("../../lib/enterprise/governance", () => ({
+vi.mock("../../lib/enterprise/governance", () => ({
   DomainVerificationRequiredError: class extends Error {},
-  hasVerifiedDomain: jest.fn(async () => true),
+  hasVerifiedDomain: vi.fn(async () => true),
 }));
-const revokeEnforcedDomainSessions = jest.fn(async (..._a: unknown[]) => ({
-  revoked: 0,
-  ended: [],
-}));
-jest.mock("../../lib/sso/session-sweeps", () => ({
+const revokeEnforcedDomainSessions = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      revoked: 0,
+      ended: [],
+    };
+  }),
+);
+vi.mock("../../lib/sso/session-sweeps", () => ({
   revokeEnforcedDomainSessions: (...a: unknown[]) =>
     revokeEnforcedDomainSessions(...a),
 }));
-jest.mock("../../lib/sso/secret-crypto", () => ({
+vi.mock("../../lib/sso/secret-crypto", () => ({
   isEncryptionKeyUsable: () => true,
   encryptSecretPayload: (payload: unknown) =>
     `sso:v1:${JSON.stringify(payload)}`,
 }));
 
-const tx = {
+const tx = vi.hoisted(() => ({
   ssoProvider: {
-    count: jest.fn(),
-    findFirst: jest.fn(),
-    findMany: jest.fn(async () => []),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    count: vi.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
   organizationSSOSettings: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    upsert: jest.fn(async () => ({
-      enforceSSO: true,
-      defaultRoleForAutoJoin: "LEARNER",
-    })),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    upsert: vi.fn(async function () {
+      return {
+        enforceSSO: true,
+        defaultRoleForAutoJoin: "LEARNER",
+      };
+    }),
   },
-  orgDomainClaim: { findMany: jest.fn(async () => []) },
-  orgAuditLog: { create: jest.fn() },
-};
-const db = {
+  orgDomainClaim: { findMany: vi.fn(async () => []) },
+  orgAuditLog: { create: vi.fn() },
+}));
+const db = vi.hoisted(() => ({
   ...tx,
-  orgMembership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: vi.fn() },
   $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -83,7 +96,7 @@ const req = (body: unknown) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.organizationSSOSettings.findUnique.mockResolvedValue({
     enforceSSO: false,
     defaultRoleForAutoJoin: "LEARNER",

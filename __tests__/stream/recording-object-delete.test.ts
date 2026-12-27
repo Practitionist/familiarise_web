@@ -1,20 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const deleteR2Object = jest.fn();
-const listR2Keys = jest.fn();
-let r2Configured = false;
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const deleteR2Object = vi.hoisted(() => vi.fn());
+const listR2Keys = vi.hoisted(() => vi.fn());
+let r2Configured = vi.hoisted(() => false);
 
-jest.mock("../../lib/storage/r2-client", () => ({
-  createR2PresignedGetUrl: jest.fn(),
+vi.mock("../../lib/storage/r2-client", () => ({
+  createR2PresignedGetUrl: vi.fn(),
   deleteR2Object: (...args: unknown[]) => deleteR2Object(...args),
   listR2Keys: (...args: unknown[]) => listR2Keys(...args),
   isR2Configured: () => r2Configured,
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { error: jest.fn(), info: jest.fn(), warn: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 
 import {
@@ -24,7 +25,7 @@ import {
 import { streamLogger } from "../../lib/stream-logger";
 import type { RunFailureReporter } from "../../lib/observability/run-failures";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it.each(["result", "throw"])(
   "delegates an R2 %s failure to the invocation reporter",
@@ -36,7 +37,7 @@ it.each(["result", "throw"])(
         success: false,
         error: error.message,
       });
-    const reporter: RunFailureReporter = { add: jest.fn(), flush: jest.fn() };
+    const reporter: RunFailureReporter = { add: vi.fn(), flush: vi.fn() };
     await expect(deleteRecordingObject("object-a", reporter)).resolves.toEqual({
       success: false,
       error: error.message,
@@ -87,7 +88,7 @@ describe("deleteRecordingAssets", () => {
     deleteR2Object
       .mockResolvedValueOnce({ success: true })
       .mockResolvedValueOnce({ success: false, error: "R2 DELETE failed" });
-    const reporter: RunFailureReporter = { add: jest.fn(), flush: jest.fn() };
+    const reporter: RunFailureReporter = { add: vi.fn(), flush: vi.fn() };
 
     const result = await deleteRecordingAssets(
       { id: "rec-1", storagePath: null },
@@ -119,7 +120,7 @@ describe("deleteRecordingAssets", () => {
 
     const result = await deleteRecordingAssets(
       { id: "rec-1", storagePath: null },
-      { add: jest.fn(), flush: jest.fn() },
+      { add: vi.fn(), flush: vi.fn() },
     );
 
     expect(result.success).toBe(false);

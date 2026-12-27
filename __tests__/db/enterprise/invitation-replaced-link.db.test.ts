@@ -1,21 +1,24 @@
 /** "Send again" on an expired invitation, on real Postgres: only the new link joins, whenever the old one was read. */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { invitationAcceptBody } from "../../../schemas/organizations";
 
-const mockCaller = {
+const mockCaller = vi.hoisted(() => ({
   id: "",
   email: "",
   name: "Invitee",
   role: "USER",
   emailVerified: true,
   onboardingCompleted: true,
-};
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+}));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: { ...mockCaller } } }),
 }));
-jest.mock("../../../lib/api/after-safe", () => ({
+vi.mock("../../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
 

@@ -19,17 +19,17 @@ const FIELDS: Record<string, [OnboardingStepKey, string]> = {
   gender: ["personal", "Gender"],
   city: ["personal", "City"],
   country: ["personal", "Country"],
-  linkedinUrl: ["personal", "LinkedIn URL"],
+  linkedinUrl: ["personal", "LinkedIn profile"],
   bio: ["personal", "Short bio"],
   dateOfBirth: ["personal", "Date of birth"],
   image: ["personal", "Profile photo"],
-  path: ["personal", "How you'll use Familiarise"],
-  // Consultant professional profile (expertise + background tabs).
-  description: ["professional", "About your expertise"],
-  headline: ["professional", "Professional headline"],
+  path: ["personal", "What brings you here"],
+  // Expert professional profile (expertise + background tabs).
+  description: ["professional", "About your work"],
+  headline: ["professional", "Headline"],
   experience: ["professional", "Years of experience"],
-  domain: ["professional", "Field of expertise"],
-  domainId: ["professional", "Field of expertise"],
+  domain: ["professional", "Field"],
+  domainId: ["professional", "Field"],
   subDomains: ["professional", "Specialties"],
   tags: ["professional", "Skills"],
   languages: ["professional", "Languages"],
@@ -43,7 +43,7 @@ const FIELDS: Record<string, [OnboardingStepKey, string]> = {
   scheduleType: ["availability", "Schedule type"],
   weeklySlots: ["availability", "Weekly hours"],
   customSlots: ["availability", "Custom dates"],
-  // Agreement (+ verification for consultants; + profile for consultees).
+  // Agreement (+ verification for experts; + profile for learners).
   termsAccepted: ["agreement", "Terms of service"],
   privacyAccepted: ["agreement", "Privacy policy"],
   marketingConsent: ["agreement", "Marketing emails"],

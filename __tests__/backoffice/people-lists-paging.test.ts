@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,28 +9,29 @@
  * malformed one is refused (the screen shows its error state).
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { z } from "zod";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../lib/moderation/review-context", () => ({
+vi.mock("../../lib/moderation/review-context", () => ({
   readReviewReportSignals: async () => ({}),
 }));
 
-const AT = new Date("2026-11-16T09:15:00.000Z");
-const person = {
+const AT = vi.hoisted(() => new Date("2026-11-16T09:15:00.000Z"));
+const person = vi.hoisted(() => ({
   id: "u-1",
   name: "Priya Anderson",
   email: "priya@example.test",
-};
+}));
 
 /** One realistic row per model, shaped as each route's select returns it. */
-const ROWS: Record<string, unknown[]> = {
+const ROWS: Record<string, unknown[]> = vi.hoisted(() => ({
   user: [
     {
       ...person,
@@ -204,10 +205,10 @@ const ROWS: Record<string, unknown[]> = {
       createdAt: AT,
     },
   ],
-};
+}));
 
-const mockFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => {
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => {
   const model = (name: string) => ({
     findMany: async (args: unknown) => {
       mockFindMany(name, args);
@@ -340,7 +341,9 @@ type FindArgs = {
   orderBy?: unknown;
 };
 
-beforeEach(() => mockFindMany.mockClear());
+beforeEach(() => {
+  mockFindMany.mockClear();
+});
 
 describe.each(cases)("$name", (c) => {
   it("reads page 1 for a bad page, clamps the page size and ends its order on id", async () => {

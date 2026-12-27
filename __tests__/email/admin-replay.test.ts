@@ -1,11 +1,12 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-const mockFind = jest.fn();
-const mockMove = jest.fn();
-const mockAudit = jest.fn();
-const mockSuppression = jest.fn();
-const mockUserRead = jest.fn();
-const mockTx = {
+const mockFind = vi.hoisted(() => vi.fn());
+const mockMove = vi.hoisted(() => vi.fn());
+const mockAudit = vi.hoisted(() => vi.fn());
+const mockSuppression = vi.hoisted(() => vi.fn());
+const mockUserRead = vi.hoisted(() => vi.fn());
+const mockTx = vi.hoisted(() => ({
   user: { findMany: (...args: unknown[]) => mockUserRead(...args) },
   emailOutbox: {
     findMany: (...args: unknown[]) => mockFind(...args),
@@ -15,19 +16,21 @@ const mockTx = {
     findMany: (...args: unknown[]) => mockSuppression(...args),
   },
   opsActionLog: { create: (...args: unknown[]) => mockAudit(...args) },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (run: (tx: typeof mockTx) => Promise<unknown>) =>
       run(mockTx),
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "admin1", role: "ADMIN" } },
-  })),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin1", role: "ADMIN" } },
+    };
+  }),
 }));
 import { POST } from "@/app/api/admin/failed-emails/route";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -63,7 +66,7 @@ function post(body: unknown) {
   );
 }
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFind.mockResolvedValue([row]);
   mockMove.mockResolvedValue({ count: 1 });
   mockAudit.mockResolvedValue({ id: "audit1" });

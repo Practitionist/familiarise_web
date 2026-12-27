@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,21 +8,22 @@
  * (an in-person session has no outcome) keeps its rating.
  */
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+import { expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
     data: queryKey[0] === "appointment-detail" ? mockDetail.current : [],
     isLoading: false,
     isError: false,
     error: null,
-    refetch: jest.fn(),
+    refetch: vi.fn(),
   }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useMutation: () => ({ mutate: jest.fn(), isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: { id: "u-patrick", name: "Patrick", organizationMemberships: [] },
@@ -30,28 +31,28 @@ jest.mock("../../lib/auth-client", () => ({
   }),
 }));
 // Both sessions are rateable and already rated 4 stars.
-jest.mock("../../hooks/useSessionFeedback", () => ({
+vi.mock("../../hooks/useSessionFeedback", () => ({
   useSessionFeedback: () => ({
     ratings: { "occ-parked": 4, "occ-verifying": 4 },
     rateable: new Set(["occ-parked", "occ-verifying"]),
     isError: false,
-    retry: jest.fn(),
+    retry: vi.fn(),
   }),
 }));
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
+vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
-jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
+vi.mock("../../components/support/AppointmentSupportStatusCard", () => ({
   AppointmentSupportStatusCard: () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: () => null,
   SessionFiles: () => null,
 }));
 // Every session's extra, as the page supplies it; the real list folds past rows away.
-jest.mock("../../components/appointments/detail/SessionSchedule", () => {
-  const ReactInMock = jest.requireActual<typeof import("react")>("react");
+vi.mock("../../components/appointments/detail/SessionSchedule", async () => {
+  const ReactInMock = await vi.importActual<typeof import("react")>("react");
   return {
     SessionSchedule: (props: {
       occurrences: { occurrenceId: string }[];
@@ -70,15 +71,15 @@ jest.mock("../../components/appointments/detail/SessionSchedule", () => {
       ),
   };
 });
-jest.mock("../../components/reviews/SessionRatingRow", () => {
-  const ReactInMock = jest.requireActual<typeof import("react")>("react");
+vi.mock("../../components/reviews/SessionRatingRow", async () => {
+  const ReactInMock = await vi.importActual<typeof import("react")>("react");
   return {
     SessionRatingRow: (props: { occurrenceId: string }) =>
       ReactInMock.createElement("i", { "data-stars": props.occurrenceId }),
   };
 });
 
-const mockDetail: { current: unknown } = { current: null };
+const mockDetail: { current: unknown } = vi.hoisted(() => ({ current: null }));
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -150,7 +151,7 @@ function detail() {
 }
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultee",
+  role: "learner",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [],
@@ -162,7 +163,7 @@ it("a parked session shows no stars; a verifying one the reviews rule allows kee
   const html = renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
-      role="consultee"
+      role="learner"
       adapter={adapter}
       backHref="/back"
       resourceHrefs={{
@@ -170,7 +171,7 @@ it("a parked session shows no stars; a verifying one the reviews rule allows kee
         recordings: "/back/appt-1/recordings",
       }}
       supportRequestsBase="/support/requests"
-      consultantId="cp-1"
+      expertId="cp-1"
       operatorView={false}
     />,
   );

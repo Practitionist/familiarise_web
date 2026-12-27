@@ -2,8 +2,9 @@
 // first sent, and a retry resends that binding; a new intent names only the
 // page's session.
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import * as React from "react";
@@ -35,7 +36,7 @@ const shown = (id: string, occurrence: string): ThreadData => ({
 
 function mockFetch(firstRead: ThreadData) {
   let threadReads = 0;
-  global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       turnBodies.push(JSON.parse(String(init.body)));
       if (failNextTurn) {
@@ -176,7 +177,7 @@ it("retries a failed answer on the case and session it was first sent for after 
 it("moves the page to the booking thread a fresh intent landed on, keeps it there through the refetch, and sends a reply typed afterwards to that case", async () => {
   const reads: string[] = [];
   let threadReads = 0;
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       turnBodies.push(JSON.parse(String(init.body)));
       return {
@@ -319,7 +320,7 @@ function mockSessionReads(
 ) {
   const reads: string[] = [];
   let turned = false;
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       turnBodies.push(JSON.parse(String(init.body)));
       turned = true;
@@ -420,7 +421,7 @@ it("starts a session's report on its page beside an open human payment case", as
 it("a turn still pending when the page moves to another session completes into the thread it was sent from, and leaves the other session's thread and actions alone", async () => {
   // Session A has no report yet; session B shows its own case.
   let answerTurn: (response: unknown) => void = () => undefined;
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       turnBodies.push(JSON.parse(String(init.body)));
       return new Promise((resolve) => (answerTurn = resolve));
@@ -489,7 +490,7 @@ it("a turn still pending when the page moves to another session completes into t
 
 it("keeps a session's action cards and unsent messages with that session's thread: another session's page shows none of them, and they are there again on return", async () => {
   let turns = 0;
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       // The first turn is answered with an action card; the second never reaches the server.
       if (turns++ > 0)
@@ -558,7 +559,7 @@ function mockReadsAndTurns(opts: {
   onSessionRead?: () => unknown;
   onTurn: () => unknown;
 }) {
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       turnBodies.push(JSON.parse(String(init.body)));
       return opts.onTurn();

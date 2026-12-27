@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,13 +9,13 @@
  * onto a mocked Prisma), so a reader that spreads a row without the key fails.
  */
 
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { projectRow } from "../fixtures/prisma-projection";
-import { storedConsultation, wrapper } from "../fixtures/stored-bookings";
 
 type Row = Record<string, unknown>;
-const mockAt = new Date("2026-10-01T10:00:00Z");
-const mockRefund = {
+const mockAt = vi.hoisted(() => new Date("2026-10-01T10:00:00Z"));
+const mockRefund = vi.hoisted(() => ({
   id: "r-1",
   amountPaise: 20_000,
   status: "SUCCEEDED",
@@ -25,59 +25,62 @@ const mockRefund = {
   deletedAt: null,
   createdAt: mockAt,
   updatedAt: mockAt,
-};
-const mockDispute = {
+}));
+const mockDispute = vi.hoisted(() => ({
   id: "d-1",
   disputeId: "disp_1",
   amountPaise: 50_000,
   status: "NEEDS_RESPONSE",
   reason: "fraud",
   createdAt: mockAt,
-};
-const { consultation: mockConsultation } = storedConsultation(
-  "APPROVED",
-  "paid",
-);
+}));
+const { consultation: mockConsultation } = await vi.hoisted(async () => {
+  const { storedConsultation } = await import("../fixtures/stored-bookings");
+  return storedConsultation("APPROVED", "paid");
+});
 /** One captured 1:1 Payment as the tables hold it: no currency column. */
-const mockPayment = {
-  id: "pay-1",
-  userId: "u-l",
-  amountPaise: 50_000,
-  originalAmountPaise: 50_000,
-  taxAmountPaise: 0,
-  welcomeDiscountPaise: 0,
-  description: null,
-  paymentStatus: "SUCCEEDED",
-  paymentMethod: "CARD",
-  paymentGateway: "RAZORPAY",
-  paymentIntent: "order_1",
-  isMockPayment: false,
-  receiptUrl: null,
-  expiresAt: null,
-  createdAt: mockAt,
-  deletedAt: null,
-  parentPaymentId: null,
-  organizationId: null,
-  organization: null,
-  gstRegime: "UNREGISTERED",
-  user: { id: "u-l", name: "Asha", email: "asha@example.test" },
-  discountCode: null,
-  consumerInvoice: null,
-  digitalProductPurchase: null,
-  legs: [],
-  earnings: [],
-  refunds: [mockRefund],
-  disputes: [mockDispute],
-  childPayments: [],
-  appointment: wrapper({
-    appointmentType: "CONSULTATION",
-    consultationId: "c-1",
-    consultation: mockConsultation,
-    statusHistory: [],
-    supportCases: [],
-  }),
-};
-const mockCredit = {
+const mockPayment = await vi.hoisted(async () => {
+  const { wrapper } = await import("../fixtures/stored-bookings");
+  return {
+    id: "pay-1",
+    userId: "u-l",
+    amountPaise: 50_000,
+    originalAmountPaise: 50_000,
+    taxAmountPaise: 0,
+    welcomeDiscountPaise: 0,
+    description: null,
+    paymentStatus: "SUCCEEDED",
+    paymentMethod: "CARD",
+    paymentGateway: "RAZORPAY",
+    paymentIntent: "order_1",
+    isMockPayment: false,
+    receiptUrl: null,
+    expiresAt: null,
+    createdAt: mockAt,
+    deletedAt: null,
+    parentPaymentId: null,
+    organizationId: null,
+    organization: null,
+    gstRegime: "UNREGISTERED",
+    user: { id: "u-l", name: "Asha", email: "asha@example.test" },
+    discountCode: null,
+    consumerInvoice: null,
+    digitalProductPurchase: null,
+    legs: [],
+    earnings: [],
+    refunds: [mockRefund],
+    disputes: [mockDispute],
+    childPayments: [],
+    appointment: wrapper({
+      appointmentType: "CONSULTATION",
+      consultationId: "c-1",
+      consultation: mockConsultation,
+      statusHistory: [],
+      supportCases: [],
+    }),
+  };
+});
+const mockCredit = vi.hoisted(() => ({
   id: "cr-1",
   userId: "u-l",
   amountPaise: 10_000,
@@ -87,22 +90,22 @@ const mockCredit = {
   state: "VESTED",
   expiresAt: null,
   createdAt: mockAt,
-};
-const mockUsage = {
+}));
+const mockUsage = vi.hoisted(() => ({
   id: "cu-1",
   amountPaise: 5_000,
   createdAt: mockAt,
   credit: { source: "REFERRAL" },
   payment: mockPayment,
-};
-const mockBillingAccount = {
+}));
+const mockBillingAccount = vi.hoisted(() => ({
   id: "ba-1",
   fundingSource: "WALLET",
   walletBalancePaise: 90_000,
   minBalancePaise: 0,
   creditLimitPaise: null,
-};
-const mockOrg = {
+}));
+const mockOrg = vi.hoisted(() => ({
   id: "org-1",
   name: "Acme",
   slug: "acme",
@@ -119,13 +122,21 @@ const mockOrg = {
   invoices: [],
   purchaseOrders: [],
   auditLogs: [],
-};
+}));
 
-const project = (row: Row) => (args: Row) =>
-  Promise.resolve(projectRow(row, args));
-const projectAll = (rows: Row[]) => (args: Row) =>
-  Promise.resolve(rows.map((r) => projectRow(r, args)));
-const mockModels: Record<string, Record<string, (a: Row) => unknown>> = {
+const project = await vi.hoisted(async () => {
+  const { projectRow } = await import("../fixtures/prisma-projection");
+  return (row: Row) => (args: Row) => Promise.resolve(projectRow(row, args));
+});
+const projectAll = await vi.hoisted(async () => {
+  const { projectRow } = await import("../fixtures/prisma-projection");
+  return (rows: Row[]) => (args: Row) =>
+    Promise.resolve(rows.map((r) => projectRow(r, args)));
+});
+const mockModels: Record<
+  string,
+  Record<string, (a: Row) => unknown>
+> = vi.hoisted(() => ({
   payment: {
     findUnique: project(mockPayment),
     findMany: projectAll([mockPayment]),
@@ -152,8 +163,8 @@ const mockModels: Record<string, Record<string, (a: Row) => unknown>> = {
       { id: "m-1", role: "OWNER", status: "ACTIVE", organization: mockOrg },
     ]),
   },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -170,16 +181,18 @@ jest.mock("@/lib/prisma", () => ({
     },
   ),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({ error: null })),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return { error: null };
+  }),
 }));
-jest.mock("@/lib/observability/sentry-issues", () => ({
-  findUserIssues: jest.fn(async () => []),
+vi.mock("@/lib/observability/sentry-issues", () => ({
+  findUserIssues: vi.fn(async () => []),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET as adminPaymentDetail } from "@/app/api/admin/payments/[paymentId]/route";
-import { readConsulteePayments } from "@/lib/data/consultee-payments";
+import { readLearnerPayments } from "@/lib/data/learner-payments";
 import {
   orgDetailsInclude,
   redactOrgDetailsForRole,
@@ -206,8 +219,8 @@ it("the admin payment detail names INR on the payment, its refunds and its dispu
 });
 
 it("the learner's payment history names INR on rows, presented payments and credits", async () => {
-  const history = await readConsulteePayments({
-    consulteeId: "cee-1",
+  const history = await readLearnerPayments({
+    learnerId: "cee-1",
     userId: "u-l",
     orgScope: { kind: "personal" },
   });

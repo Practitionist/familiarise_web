@@ -5,9 +5,9 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 
@@ -54,9 +54,9 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
   });
 }
 
-/** A consultee who can check out (billing state recorded). */
-export async function seedBuyer(): Promise<SeededConsultee> {
-  const buyer = await seedConsultee();
+/** A learner who can check out (billing state recorded). */
+export async function seedBuyer(): Promise<SeededLearner> {
+  const buyer = await seedLearner();
   await prisma.learnerProfile.update({
     where: { id: buyer.learnerProfileId },
     data: { billingStateCode: "29" },
@@ -67,7 +67,7 @@ export async function seedBuyer(): Promise<SeededConsultee> {
 /** A paid trial holding its time five days out, with its 200-rupee card order PENDING until `expiresAt`. */
 export async function seedPaidTrialHold(
   host: SeededHost,
-  subscriptionPlanId: string,
+  mentorshipPlanId: string,
   expiresAt: Date,
 ) {
   // Lazy: the trial booking graph loads only for suites that seed one.
@@ -78,10 +78,10 @@ export async function seedPaidTrialHold(
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
       expertProfileId: host.expertProfileId,
-      mentorshipPlanId: subscriptionPlanId,
+      mentorshipPlanId,
       organizationId: null,
-      consulteeUserId: buyer.userId,
-      consultantUserId: host.userId,
+      learnerUserId: buyer.userId,
+      expertUserId: host.userId,
       paid: true,
       agreedPricePaise: 20_000,
       startsAt,
@@ -160,8 +160,8 @@ export async function seedScheduledFreeTrial(planTitle: string) {
       expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       organizationId: null,
-      consulteeUserId: buyer.userId,
-      consultantUserId: host.userId,
+      learnerUserId: buyer.userId,
+      expertUserId: host.userId,
       paid: false,
       agreedPricePaise: 0,
       startsAt,
@@ -172,15 +172,12 @@ export async function seedScheduledFreeTrial(planTitle: string) {
 }
 
 /** A consultation request awaiting its times (no appointment yet). */
-export async function seedRequest(
-  host: SeededHost,
-  consultee: SeededConsultee,
-) {
+export async function seedRequest(host: SeededHost, learner: SeededLearner) {
   const plan = await seedConsultationPlan(host, "Database tier request");
   const consultation = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: consultee.learnerProfileId,
+      requestedById: learner.learnerProfileId,
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
     },

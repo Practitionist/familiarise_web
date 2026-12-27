@@ -5,6 +5,7 @@
  * the sale had left, the other ₹500 is listed once as a late refund, and the make-up's own key gets nothing more:
  * the door refuses it as fully refunded, and the session check would refuse it too.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -18,7 +19,7 @@ import {
   UNIT,
 } from "./harness-sold-seats";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   // The gateway takes each refund and settles it later.
   createRefund: async (params: { amount: number }) => ({
@@ -47,9 +48,11 @@ type RefundWriter = (input: {
   keepSeat: boolean;
 }) => Promise<{ amountRefundedPaise: number }>;
 
-const writer = jest.requireActual(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: RefundWriter };
+const writer = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>("../../../lib/payments/operations/booking-refund")) as {
+  refundBookingPayment: RefundWriter;
+};
 
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();

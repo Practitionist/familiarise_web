@@ -2,11 +2,13 @@
  * The rooms of extra sessions follow the class's or mentorship's membership, on real Postgres through the real
  * doors: who leaves an extra's open room, who stays in it, and what the extension of an extra checks.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import "./harness-room-routes";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -17,48 +19,29 @@ import {
   seedClassUnderWay,
 } from "../booking/harness-class-series";
 import {
+  caller,
   duringGrant,
   inRoom,
   openExtra,
   openRooms,
 } from "./harness-open-rooms";
 
-jest.mock("../../../lib/stream-client", () =>
-  jest.requireActual("./harness-open-rooms").openRoomsClient(),
-);
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("../booking/harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/backoffice/maintenance-gate", () => ({
-  ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
+vi.mock("../../../lib/backoffice/maintenance-gate", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/backoffice/maintenance-gate")
+  >("../../../lib/backoffice/maintenance-gate")),
   assertMoneyDoorsOpen: async () => undefined,
 }));
-jest.mock("../../../lib/maintenance-money-gate", () => ({
+vi.mock("../../../lib/maintenance-money-gate", () => ({
   moneyEffectRefusal: async () => null,
 }));
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("../booking/harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  ...jest.requireActual("../../../lib/compliance/dpdp"),
-  checkConsent: async () => true,
+const mockHostSession: { user: object | null } = vi.hoisted(() => ({
+  user: null,
 }));
-jest.mock("../../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
-}));
-const mockCaller = { id: "" };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
-  requireApiAuth: async () => ({ session: { user: { id: mockCaller.id } } }),
-}));
-const mockHostSession: { user: object | null } = { user: null };
-jest.mock("../../../lib/auth-server", () => ({
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => mockHostSession,
 }));
-jest.mock("../../../lib/maintenance", () => ({
+vi.mock("../../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF" }),
 }));
 
@@ -91,7 +74,7 @@ beforeEach(() => {
 
 /** A learner on a price-free seat of the class. */
 async function seatLearner(appointmentId: string) {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   await prisma.appointmentParticipant.create({
     data: { appointmentId, userId, role: "LEARNER", status: "CONFIRMED" },
   });
@@ -126,7 +109,7 @@ const seatStatus = async (appointmentId: string, userId: string) =>
   ).status;
 
 async function joinAs(userId: string, callId: string) {
-  mockCaller.id = userId;
+  caller.id = userId;
   const res = await join(
     new NextRequest(`http://localhost/api/meetings/${callId}/join`, {
       method: "POST",
@@ -276,10 +259,10 @@ describe("a co-host whose place on the class's team ends", () => {
 /** A mentorship and the extra its learner is in; an extra of a mentorship copies no seat. */
 async function mentorshipInExtra(room: { closed?: boolean } = {}) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
   const mentorship = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -402,7 +385,7 @@ describe("fifteen more minutes for an extra", () => {
     const booking = await seedOneToOne(
       "consultation",
       elsewhere,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: endsAt, endsAt: new Date(endsAt.getTime() + HOUR_MS) },
       { status: "APPROVED", isTentative: false },
     );
@@ -416,7 +399,7 @@ describe("fifteen more minutes for an extra", () => {
     });
   }
   async function extendAs(host: SeededHost, callId: string) {
-    mockCaller.id = host.userId;
+    caller.id = host.userId;
     const res = await extend(
       new NextRequest(`http://localhost/api/meetings/${callId}/extend`, {
         method: "POST",

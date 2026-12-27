@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,60 +17,71 @@
  * admin keeps playback, and either one reaching in leaves a trail.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 // Best-effort HTTP sink inside recordSystemEvent. Stubbed so the suite never
 // depends on Better Stack config; the DB row is the assertion that matters.
-jest.mock("../../lib/observability/betterstack-telemetry", () => ({
+vi.mock("../../lib/observability/betterstack-telemetry", () => ({
   __esModule: true,
-  emitTelemetryLog: jest.fn(async () => "skipped"),
-  setTelemetryOutcomeSink: jest.fn(),
+  emitTelemetryLog: vi.fn(async () => "skipped"),
+  setTelemetryOutcomeSink: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: async () => ({ session: await getSession() }),
 }));
 
-jest.mock("../../lib/stream/recording-service", () => ({
+vi.mock("../../lib/stream/recording-service", () => ({
   __esModule: true,
-  RecordingService: { getRecordingById: jest.fn() },
+  RecordingService: { getRecordingById: vi.fn() },
 }));
 
-jest.mock("../../lib/stream/recording-storage", () => ({
+vi.mock("../../lib/stream/recording-storage", () => ({
   __esModule: true,
-  getBestRecordingUrl: jest.fn(() => "https://signed.example/play.mp4"),
-  generateSignedUrl: jest.fn(() => "https://signed.example/play.mp4"),
-  isDurablyOurs: jest.fn(() => true),
-  durablyOursWhere: jest.fn(() => ({})),
+  getBestRecordingUrl: vi.fn(() => "https://signed.example/play.mp4"),
+  generateSignedUrl: vi.fn(() => "https://signed.example/play.mp4"),
+  isDurablyOurs: vi.fn(() => true),
+  durablyOursWhere: vi.fn(function () {
+    return {};
+  }),
 }));
 
 // The viewer rule (host, own slot, catch-up or shared slot) has its own suite; this
 // suite controls its answer.
-const mockViewerPlaybackAccess = jest.fn();
-jest.mock("../../lib/stream/recording-slots", () => ({
+const mockViewerPlaybackAccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/recording-slots", () => ({
   __esModule: true,
   viewerPlaybackAccess: (...args: unknown[]) =>
     mockViewerPlaybackAccess(...args),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findFirst: jest.fn(async () => null) },
-    payment: { findMany: jest.fn(async () => []) },
-    collaborator: { findFirst: jest.fn(async () => null) },
-    orgAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
-    systemEvent: { create: jest.fn(async () => ({ id: "evt-1" })) },
+    orgMembership: { findFirst: vi.fn(async () => null) },
+    payment: { findMany: vi.fn(async () => []) },
+    collaborator: { findFirst: vi.fn(async () => null) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return { id: "audit-1" };
+      }),
+    },
+    systemEvent: {
+      create: vi.fn(async function () {
+        return { id: "evt-1" };
+      }),
+    },
   },
 }));
 
@@ -88,13 +99,13 @@ import { RecordingService } from "../../lib/stream/recording-service";
 import { getBestRecordingUrl } from "../../lib/stream/recording-storage";
 import { GET } from "../../app/api/stream/recordings/[recordingId]/route";
 
-const mockedGetSession = getSession as jest.Mock;
-const mockedGetRecording = RecordingService.getRecordingById as jest.Mock;
-const mockedBestUrl = getBestRecordingUrl as unknown as jest.Mock;
+const mockedGetSession = getSession as Mock;
+const mockedGetRecording = RecordingService.getRecordingById as Mock;
+const mockedBestUrl = getBestRecordingUrl as unknown as Mock;
 const db = prisma as unknown as {
-  orgAuditLog: { create: jest.Mock };
-  systemEvent: { create: jest.Mock };
-  payment: { findMany: jest.Mock };
+  orgAuditLog: { create: Mock };
+  systemEvent: { create: Mock };
+  payment: { findMany: Mock };
 };
 
 const RECORDING_ID = "rec-1";
@@ -131,7 +142,7 @@ const sessionFor = (role: string) => ({
   user: {
     id: `user-${role.toLowerCase()}`,
     role,
-    // No consultant profile and no seat: every ownership and entitlement
+    // No expert profile and no seat: every ownership and entitlement
     // path below the operator branch must fail.
     expertProfileId: null,
     learnerProfileId: null,
@@ -152,7 +163,7 @@ const callAs = async (role: string) => {
 beforeEach(() => {
   // Call history, not just return values — otherwise a later assertion can
   // pass on a call an earlier test made.
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockViewerPlaybackAccess.mockReset();
   mockViewerPlaybackAccess.mockResolvedValue({
     allowed: false,
@@ -187,7 +198,7 @@ describe("the recordings permission matrix", () => {
     // Including the shapes that are not PlatformRole values. A session minted
     // before a role rename must not index into the matrix and throw, and it
     // must certainly not be treated as an operator.
-    for (const role of ["CONSULTANT", "LEARNER", "", null, undefined]) {
+    for (const role of ["EXPERT", "LEARNER", "", null, undefined]) {
       expect(resolveOperatorRecordingAccess(role)).toEqual({
         canRead: false,
         canPlay: false,
@@ -251,7 +262,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(mockedBestUrl).not.toHaveBeenCalled();
   });
 
-  it("still refuses an unrelated consultee", async () => {
+  it("still refuses an unrelated learner", async () => {
     // The guard against "fixed it by opening it to everyone".
     const { res } = await callAs("LEARNER");
     expect(res.status).toBe(403);

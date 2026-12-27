@@ -2,6 +2,7 @@
  * Stuck work lists every captured top-up the wallet never received, at any age, so one the sweep
  * stopped retrying after 30 days stays in front of ops for a manual refund.
  */
+import { expect, it } from "vitest";
 import { uncreditedTopUpWhere } from "@/lib/backoffice/queue-predicates";
 
 const NOW = new Date("2026-12-12T10:00:00Z");

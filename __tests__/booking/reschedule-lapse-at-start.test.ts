@@ -1,39 +1,40 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a short-notice proposal nobody accepted is over at the session's
 // start; the join gate ends it and restores the original there and then,
 // without waiting for the expiry job.
 
-const findFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const findFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: { findFirst: (...a: unknown[]) => findFirst(...a) },
     $transaction: (run: (tx: unknown) => unknown) => run({}),
   },
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, run: () => unknown) => run(),
   AppointmentBusyError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
 }));
-const transitionRescheduleRequest = jest.fn();
-jest.mock("../../lib/booking/transitions", () => ({
+const transitionRescheduleRequest = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/transitions", () => ({
   transitionRescheduleRequest: (...a: unknown[]) =>
     transitionRescheduleRequest(...a),
 }));
-const restoreRescheduledBooking = jest.fn();
-jest.mock("../../lib/booking/reschedule-restore", () => ({
+const restoreRescheduledBooking = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/reschedule-restore", () => ({
   isRestoreMiss: () => false,
   restoreRescheduledBooking: (...a: unknown[]) =>
     restoreRescheduledBooking(...a),
 }));
-jest.mock("../../lib/booking/reschedule-outcome-notice", () => ({
-  notifyRescheduleRestored: jest.fn(),
+vi.mock("../../lib/booking/reschedule-outcome-notice", () => ({
+  notifyRescheduleRestored: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({ EMAIL_BUDGET_MS: { REQUEST: 1 } }));
+vi.mock("../../lib/email", () => ({ EMAIL_BUDGET_MS: { REQUEST: 1 } }));
 
 import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
 

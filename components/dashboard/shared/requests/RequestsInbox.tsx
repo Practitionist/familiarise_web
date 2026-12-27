@@ -28,7 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
@@ -65,10 +65,10 @@ import { InboxBuckets } from "./InboxBuckets";
 import {
   InboxRow,
   answerableProposal,
-  formatDateTime,
   isDialogFreeApproval,
   type RowAction,
 } from "./InboxRow";
+import { formatDateTime } from "./request-facts";
 import { InboxSortControl } from "./InboxSort";
 import {
   RequestedSlotsDialog,
@@ -142,14 +142,14 @@ async function postLifecycle(
 }
 
 const requestType = (row: InboxRowInput): AppointmentsType =>
-  row.kind === "subscription" || row.kind === "next-cycle"
+  row.kind === "mentorship" || row.kind === "next-cycle"
     ? AppointmentsType.MENTORSHIP
     : AppointmentsType.CONSULTATION;
 
 const requestPath = (row: InboxRowInput) =>
   `/api/bookings/${
     requestType(row) === AppointmentsType.MENTORSHIP
-      ? "subscriptions"
+      ? "mentorships"
       : "consultations"
   }/${encodeURIComponent(row.id)}`;
 
@@ -194,14 +194,14 @@ function useInboxUrlState(landingType: InboxType | undefined) {
 }
 
 /**
- * The consultant Requests inbox: type tabs, chips, sort and deadline buckets
+ * The expert Requests inbox: type tabs, chips, sort and deadline buckets
  * over `readRequestsInbox`, every word from the presentation layer, one
  * primary action per row. State lives in the URL; the RSC page seeds the
  * query and this component keeps it fresh (30 s stale, cache-first: no
  * mount/focus refetch — manual Refresh is the truth).
  */
 export function RequestsInbox({
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   orgScope = "personal",
   viewerZone,
   landingType,
@@ -214,7 +214,7 @@ export function RequestsInbox({
 
   const chip = params.chip;
   const queryArgs = {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     scope: orgScope,
     type: params.type,
     chip,
@@ -246,8 +246,8 @@ export function RequestsInbox({
   const rows = useMemo(() => data?.rows ?? [], [data]);
 
   const invalidate = useCallback(() => {
-    invalidateRequestReads(queryClient, consultantProfileId);
-  }, [consultantProfileId, queryClient]);
+    invalidateRequestReads(queryClient, expertProfileId);
+  }, [expertProfileId, queryClient]);
 
   // "N new · Refresh": a return to the tab (throttled to a stale cache) reads
   // the inbox into a pending slot without touching the rows on screen. A
@@ -338,7 +338,7 @@ export function RequestsInbox({
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = setTimeout(() => {
         const args = {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           scope: orgScope,
           type,
           chip,
@@ -365,7 +365,7 @@ export function RequestsInbox({
           });
       }, 150);
     },
-    [consultantProfileId, orgScope, params.sort, queryClient],
+    [expertProfileId, orgScope, params.sort, queryClient],
   );
 
   // ---- selection + batch -------------------------------------------------
@@ -517,7 +517,7 @@ export function RequestsInbox({
       toast({ title: approvedToast(outcome, { zone: viewer.zone }) });
       setConfirmation({
         appointmentHref: outcome.appointmentId
-          ? `/dashboard/consultant/${consultantProfileId}/appointments/${outcome.appointmentId}`
+          ? `/dashboard/expert/${expertProfileId}/appointments/${outcome.appointmentId}`
           : null,
         awaitingPayment: outcome.awaitingPayment,
         payExpiresAt: outcome.payExpiresAt,
@@ -847,7 +847,7 @@ export function RequestsInbox({
           ? query.error.message
           : "Something went wrong.";
       return (
-        <div className="rounded-lg border border-border p-6">
+        <div className="rounded-xl border border-border bg-card p-6 shadow-elevation-1">
           <p className="font-medium text-foreground">
             Couldn&apos;t load requests
           </p>
@@ -865,7 +865,7 @@ export function RequestsInbox({
         <div role="status" aria-live="polite" className="space-y-3">
           <span className="sr-only">Loading requests</span>
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-lg" />
+            <Skeleton key={i} className="h-24 w-full rounded-xl" />
           ))}
         </div>
       );
@@ -937,6 +937,7 @@ export function RequestsInbox({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
+          className="max-w-full overflow-x-auto"
           value={params.type}
           onValueChange={(next) => {
             setSelected(new Set());
@@ -1055,10 +1056,10 @@ export function RequestsInbox({
         confirming={approve.isPending}
         allocateHref={
           approveTarget?.hrefs.allocate ??
-          `/dashboard/consultant/${consultantProfileId}/requests`
+          `/dashboard/expert/${expertProfileId}/requests`
         }
         appointmentHrefFor={(appointmentId) =>
-          `/dashboard/consultant/${consultantProfileId}/appointments/${appointmentId}`
+          `/dashboard/expert/${expertProfileId}/appointments/${appointmentId}`
         }
         rescheduleNeedsAllocator={
           !!approveTarget &&
@@ -1096,7 +1097,7 @@ export function RequestsInbox({
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={decline.isPending}
-              className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600 dark:bg-red-700 dark:hover:bg-red-600"
+              className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 event.preventDefault();
                 if (declineTarget) decline.mutate(declineTarget);
@@ -1135,7 +1136,7 @@ export function RequestsInbox({
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={withdraw.isPending}
-              className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600 dark:bg-red-700 dark:hover:bg-red-600"
+              className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 event.preventDefault();
                 if (withdrawTarget) withdraw.mutate(withdrawTarget);

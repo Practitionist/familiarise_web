@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -24,12 +24,18 @@
  *         capture webhook confirmed them between the scan and the delete.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { mergeConsecutiveSlots } from "@/utils/scheduling-engine/intervals";
 import { confirmExistingAppointment } from "@/lib/payments/webhooks/handlers";
 import { replayByIdempotencyKey } from "@/lib/payments/operations/checkout-replay";
 import { reconcileOrphanedConfirmations } from "@/scripts/payments/reconcile-orphaned-confirmations";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import {
+  notSettledElsewhereWhere,
+  unreturnedCaptureWhere,
+} from "@/lib/payments/webhooks/auto-refund-marker";
+import {
+  buildCohostCommitmentFilter,
   buildDeadHoldFilter,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
@@ -42,51 +48,57 @@ import {
 } from "../fixtures/draft-hold-world";
 import type { Row } from "../fixtures/mem-db";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findFirst: jest.fn(), findMany: jest.fn() },
-    appointment: { findMany: jest.fn() },
+    payment: { findFirst: vi.fn(), findMany: vi.fn() },
+    appointment: { findMany: vi.fn() },
   },
 }));
 // The #830 sweep's own plumbing; the pin below reads its selector only.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
 }));
 // handlers.ts pulls heavy transitive deps; stub everything the confirm path
 // doesn't exercise.
-jest.mock("../../lib/email", () => ({
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
+vi.mock("../../lib/email", () => ({
+  sendPaymentSuccessEmail: vi.fn(),
+  sendPaymentFailedEmail: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  createEarningsFromPayment: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  createEarningsFromPayment: vi.fn(),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyPaymentSuccess: vi.fn(),
+  notifyPaymentFailed: vi.fn(),
+  notifyAppointmentBooked: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
-  qualifyReferralOnFirstBooking: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
+  qualifyReferralOnFirstBooking: vi.fn(),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
-jest.mock("@sentry/core", () => ({
-  ...jest.requireActual("@sentry/core"),
-  addBreadcrumb: jest.fn(),
+vi.mock("@sentry/core", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/core")>("@sentry/core")),
+  addBreadcrumb: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
@@ -99,12 +111,12 @@ import { reportSentryError } from "../../lib/observability/report";
 import { recordSystemError } from "../../lib/enterprise/system-events";
 
 const mockPaymentFindFirst = (
-  prisma as unknown as { payment: { findFirst: jest.Mock } }
+  prisma as unknown as { payment: { findFirst: Mock } }
 ).payment.findFirst;
-const mockSystemError = recordSystemError as jest.Mock;
-const addBreadcrumb = addBreadcrumbFn as jest.Mock;
+const mockSystemError = recordSystemError as Mock;
+const addBreadcrumb = addBreadcrumbFn as Mock;
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 // ---------------------------------------------------------------------------
 // #788 — same-source merge guard
@@ -135,7 +147,7 @@ describe("#788 → #1320 — mergeConsecutiveSlots merges across rows and keeps 
     expect(merged[0].endsAt).toBe("2026-06-26T16:00:00.000Z");
     // The first row's id stays for compatibility; the mis-bind #788 feared is
     // harmless now that checkout validates the window against the union of
-    // the consultant's rows, and the full set is available to any reader.
+    // the expert's rows, and the full set is available to any reader.
     expect(merged[0].availabilityWindowId).toBe("row-A");
     expect(merged[0].availabilityWindowIds).toEqual(["row-A", "row-B"]);
   });
@@ -162,37 +174,45 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     /** The users holding a live seat on the booking being paid for. */
     roster?: string[];
   }) {
-    const slotUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const slotFindMany = jest.fn().mockResolvedValue([
+    const slotUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const slotFindMany = vi.fn().mockResolvedValue([
       {
         id: "slot-1",
         startsAt: new Date("2036-06-26T15:00:00Z"),
         endsAt: new Date("2036-06-26T16:00:00Z"),
       },
     ]);
-    const conflictFindFirst = jest
+    const conflictFindFirst = vi
       .fn()
       .mockResolvedValue(
         opts.conflict ? { id: "slot-other", appointmentId: "appt-2" } : null,
       );
+    const trialUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     return {
       slotUpdateMany,
       slotFindMany,
       conflictFindFirst,
+      trialUpdateMany,
       tx: {
-        expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+        $executeRaw: vi.fn().mockResolvedValue(0),
+        trial: {
+          findUnique: vi.fn().mockResolvedValue(null),
+          updateMany: trialUpdateMany,
+        },
+        expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
         appointmentParticipant: {
-          createMany: jest.fn().mockResolvedValue({ count: 1 }),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          createMany: vi.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           // #1554 — the roster read: both parties hold a live seat.
-          findMany: jest.fn().mockResolvedValue(
-            (opts.roster ?? ["booker", "consultant"]).map((userId) => ({
+          findMany: vi.fn().mockResolvedValue(
+            (opts.roster ?? ["booker", "expert"]).map((userId) => ({
               userId,
             })),
           ),
         },
         appointment: {
-          findUnique: jest.fn().mockResolvedValue({
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValue({
             id: "appt-1",
             consultation: opts.trial
               ? null
@@ -205,6 +225,9 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
             mentorship: null,
             webinar: null,
             class: null,
+            trial: opts.trial
+              ? { id: "t1", expertProfileId: "trial-expert" }
+              : null,
           }),
         },
         appointmentOccurrence: {
@@ -212,19 +235,19 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           findFirst: conflictFindFirst,
           updateMany: slotUpdateMany,
           // The hold release on a capture after the session started.
-          updateManyAndReturn: jest.fn().mockResolvedValue([]),
+          updateManyAndReturn: vi.fn().mockResolvedValue([]),
         },
         systemEvent: {
-          findFirst: jest
+          findFirst: vi
             .fn()
             .mockResolvedValue(opts.alreadyRecorded ? { id: "se-1" } : null),
         },
         // #1846 SM-B13 — the capture's consultation CAS now appends history.
-        bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+        bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
         consultation: {
-          update: jest.fn().mockResolvedValue({}),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-          findUnique: jest.fn().mockResolvedValue({
+          update: vi.fn().mockResolvedValue({}),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValue({
             id: "c1",
             status: "APPROVED_PENDING_PAYMENT",
           }),
@@ -257,6 +280,23 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     );
   });
 
+  it("cancels a trial whose session already started, so no re-drive leaves it holding", async () => {
+    const m = mockTx({ conflict: false, trial: true });
+    await expect(
+      confirmExistingAppointment(m.tx, "appt-1", "booker", {
+        now: new Date("2036-06-26T15:05:00Z"),
+      }),
+    ).resolves.toMatchObject({
+      sessionStarted: true,
+      trialClosed: expect.anything(),
+    });
+    expect(m.trialUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "CANCELLED" }),
+      }),
+    );
+  });
+
   it("blocks confirmation (occurrences stay tentative) when an overlapping confirmed occurrence exists", async () => {
     const m = mockTx({ conflict: true });
     await confirmExistingAppointment(m.tx, "appt-1", "booker");
@@ -270,7 +310,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           appointment: expect.objectContaining({
             participants: {
               some: expect.objectContaining({
-                userId: { in: ["booker", "consultant"] },
+                userId: { in: ["booker", "expert"] },
                 status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
               }),
             },
@@ -288,7 +328,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     );
   });
 
-  it("blocks a capture when the payer booked another consultant for the same time during the hold", async () => {
+  it("blocks a capture when the payer booked another expert for the same time during the hold", async () => {
     const m = mockTx({ conflict: false });
     // Only the payer's own seat matches: their other booking at this time.
     m.conflictFindFirst.mockImplementation(
@@ -298,7 +338,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
         };
       }) =>
         args.where.appointment.participants.some.userId.in.includes("booker")
-          ? { id: "slot-elsewhere", appointmentId: "appt-other-consultant" }
+          ? { id: "slot-elsewhere", appointmentId: "appt-other-expert" }
           : null,
     );
     await expect(
@@ -379,7 +419,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     };
     const HOST_BUYS = {
       sellerProfileId: "another-expert",
-      roster: [HOST.userId, "consultant"],
+      roster: [HOST.userId, "expert"],
     };
     const HOST_SELLS = {
       sellerProfileId: HOST.profileId,
@@ -455,17 +495,19 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     expect(mockSystemError).not.toHaveBeenCalled();
 
     const paymentFindMany = (
-      prisma as unknown as { payment: { findMany: jest.Mock } }
+      prisma as unknown as { payment: { findMany: Mock } }
     ).payment.findMany;
     paymentFindMany.mockResolvedValue([]);
     (
-      prisma as unknown as { appointment: { findMany: jest.Mock } }
+      prisma as unknown as { appointment: { findMany: Mock } }
     ).appointment.findMany.mockResolvedValue([]);
     await reconcileOrphanedConfirmations();
     expect(paymentFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           appointment: { occurrences: { some: live } },
+          // A capture returned, on its way back or disputed is never re-driven into a booking.
+          AND: [notSettledElsewhereWhere, unreturnedCaptureWhere],
         }),
       }),
     );
@@ -510,23 +552,63 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     );
   });
 
-  // The overlap re-check covers consultations and mentorships only. A trial's
-  // hold must therefore keep occupying until its order is EXPIRED: no dead-hold arm frees it by the clock.
-  it("confirms a trial hold without the overlap re-check, even past its pay window with the time taken", async () => {
-    const m = mockTx({ conflict: true, trial: true });
+  // A trial's host is read off the trial itself, not a plan.
+  it("re-checks a trial hold like a consultation: a confirmed session blocks it in its window, a live hold past it", async () => {
+    const now = new Date("2036-06-26T14:50:00Z");
+    const inWindow = mockTx({ conflict: true, trial: true });
     await expect(
-      confirmExistingAppointment(m.tx, "appt-1", "booker", {
-        holdExpired: true,
-        now: new Date("2036-06-26T14:50:00Z"),
+      confirmExistingAppointment(inWindow.tx, "appt-1", "booker", { now }),
+    ).resolves.toMatchObject({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+    });
+    // The same commit ends the trial, whichever door asked for the confirmation.
+    expect(inWindow.trialUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: "CANCELLED",
+          pendingPaymentUrl: null,
+          paymentDueAt: null,
+        },
       }),
-    ).resolves.toEqual({ capturedAfterTerminal: false });
-    expect(m.conflictFindFirst).not.toHaveBeenCalled();
-    expect(m.slotUpdateMany).toHaveBeenCalledWith(
+    );
+    expect(inWindow.slotUpdateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({ data: { isTentative: false } }),
     );
-    expect(mockSystemError).not.toHaveBeenCalled();
-    expect(JSON.stringify(buildDeadHoldFilter(new Date()))).not.toContain(
-      "trial",
+    const [{ where }] = inWindow.conflictFindFirst.mock.calls[0];
+    expect(where).toMatchObject({
+      isTentative: false,
+      ...OCCUPYING_OCCURRENCE_WHERE,
+    });
+    // The expert's co-host seats count, not only the two seats on the trial.
+    expect(where.appointment.AND[1].OR).toEqual(
+      expect.arrayContaining(buildCohostCommitmentFilter("trial-expert")),
+    );
+
+    const lapsed = mockTx({ conflict: true, trial: true });
+    await confirmExistingAppointment(lapsed.tx, "appt-1", "booker", {
+      holdExpired: true,
+      now,
+    });
+    expect(lapsed.conflictFindFirst.mock.calls[0][0].where.OR).toEqual([
+      { isTentative: false, ...OCCUPYING_OCCURRENCE_WHERE },
+      {
+        isTentative: true,
+        ...OCCUPYING_OCCURRENCE_WHERE,
+        appointmentId: { not: "appt-1" },
+        appointment: { NOT: buildDeadHoldFilter(now) },
+      },
+    ]);
+
+    const free = mockTx({ conflict: false, trial: true });
+    await expect(
+      confirmExistingAppointment(free.tx, "appt-1", "booker", {
+        holdExpired: true,
+        now,
+      }),
+    ).resolves.toEqual({ capturedAfterTerminal: false });
+    expect(free.slotUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { isTentative: false } }),
     );
   });
 });
@@ -537,18 +619,18 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
 describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
   function mockTx(consultationStatus: string, casCount: number) {
     return {
-      expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+      expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
       // #1846 SM-B13 — the capture's consultation CAS now appends history.
-      bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+      bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
       appointmentParticipant: {
-        createMany: jest.fn().mockResolvedValue({ count: 1 }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findMany: jest
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findMany: vi
           .fn()
-          .mockResolvedValue([{ userId: "booker" }, { userId: "consultant" }]),
+          .mockResolvedValue([{ userId: "booker" }, { userId: "expert" }]),
       },
       appointment: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: "appt-1",
           consultation: { id: "c1" },
           mentorship: null,
@@ -557,20 +639,20 @@ describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
         }),
       },
       appointmentOccurrence: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: "slot-1",
             startsAt: new Date("2036-06-26T15:00:00Z"),
             endsAt: new Date("2036-06-26T16:00:00Z"),
           },
         ]),
-        findFirst: jest.fn().mockResolvedValue(null), // no #827 overlap
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue(null), // no #827 overlap
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       consultation: {
-        update: jest.fn().mockResolvedValue({}),
-        updateMany: jest.fn().mockResolvedValue({ count: casCount }),
-        findUnique: jest
+        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: casCount }),
+        findUnique: vi
           .fn()
           .mockResolvedValue({ id: "c1", status: consultationStatus }),
       },

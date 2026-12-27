@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,38 +8,45 @@
  * and to the count behind it, and refuses a value it does not know.
  */
 
-const mockErasureFind = jest.fn();
-const mockErasureCount = jest.fn();
-const mockAnnouncementFind = jest.fn();
-const mockAnnouncementCount = jest.fn();
-const mockAnnouncementUnique = jest.fn();
-const mockAnnouncementUpdate = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockErasureFind = vi.hoisted(() => vi.fn());
+const mockErasureCount = vi.hoisted(() => vi.fn());
+const mockAnnouncementFind = vi.hoisted(() => vi.fn());
+const mockAnnouncementCount = vi.hoisted(() => vi.fn());
+const mockAnnouncementUnique = vi.hoisted(() => vi.fn());
+const mockAnnouncementUpdate = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    erasureRequest: {
-      findMany: (...args: unknown[]) => mockErasureFind(...args),
-      count: (...args: unknown[]) => mockErasureCount(...args),
+vi.mock("@/lib/prisma", () => {
+  const announcement = {
+    findMany: (...args: unknown[]) => mockAnnouncementFind(...args),
+    count: (...args: unknown[]) => mockAnnouncementCount(...args),
+    findUnique: (...args: unknown[]) => mockAnnouncementUnique(...args),
+    update: (...args: unknown[]) => mockAnnouncementUpdate(...args),
+  };
+  const opsActionLog = { create: async () => ({ id: "log-1" }) };
+  return {
+    __esModule: true,
+    default: {
+      erasureRequest: {
+        findMany: (...args: unknown[]) => mockErasureFind(...args),
+        count: (...args: unknown[]) => mockErasureCount(...args),
+      },
+      announcement,
+      $transaction: (run: (tx: unknown) => unknown) =>
+        run({ announcement, opsActionLog }),
     },
-    announcement: {
-      findMany: (...args: unknown[]) => mockAnnouncementFind(...args),
-      count: (...args: unknown[]) => mockAnnouncementCount(...args),
-      findUnique: (...args: unknown[]) => mockAnnouncementUnique(...args),
-      update: (...args: unknown[]) => mockAnnouncementUpdate(...args),
-    },
-  },
-}));
-jest.mock("@/lib/auth-helpers", () => ({
+  };
+});
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "admin-1", role: "ADMIN" } }),
 }));
-jest.mock("next/cache", () => ({ revalidateTag: jest.fn() }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as erasureList } from "@/app/api/admin/erasure-requests/route";
@@ -51,7 +58,7 @@ import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 const get = (path: string) => new NextRequest(`http://localhost${path}`);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockErasureFind.mockResolvedValue([]);
   mockErasureCount.mockResolvedValue(0);
   mockAnnouncementFind.mockResolvedValue([]);

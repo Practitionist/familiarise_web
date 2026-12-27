@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { buildGridBlocks, type BlockCell } from "@/lib/scheduling/grid-blocks";
 import type { SlotStatusKey } from "@/lib/scheduling/interval-status-tokens";
 

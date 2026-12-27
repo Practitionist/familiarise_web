@@ -3,20 +3,27 @@
  * row's own period, and an ending writes the order to take access back in the
  * same commit as the status change. Real Postgres, disposable CI database only.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
 
-jest.mock("../../../lib/collaborators/notifications", () => ({
-  stageCollaboratorNotifications: jest.fn(async () => ({})),
+vi.mock("../../../lib/collaborators/notifications", () => ({
+  stageCollaboratorNotifications: vi.fn(async function () {
+    return {};
+  }),
 }));
-jest.mock("../../../lib/stream-client", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream-client", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/event-channel-service", () => ({}));
-jest.mock("../../../lib/stream/dm-eligibility", () => ({}));
-jest.mock("../../../lib/stream/collaborator-access", () => ({}));
-jest.mock("../../../lib/stream/conduct-call-block", () => ({}));
+vi.mock("../../../lib/stream/event-channel-service", () => ({}));
+vi.mock("../../../lib/stream/dm-eligibility", () => ({}));
+vi.mock("../../../lib/stream/collaborator-access", () => ({}));
+vi.mock("../../../lib/stream/conduct-call-block", () => ({}));
 
 import { endCollaboration } from "../../../lib/collaborators/ending";
 import { teamAsOf, type PlanRef } from "../../../lib/collaborators/team";

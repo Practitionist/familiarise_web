@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,13 @@
  * refactor or an upstream default cannot loosen them unnoticed.
  */
 
-const mockFindUser = jest.fn();
-const mockDeletePasskey = jest.fn();
-const mockSendReset = jest.fn();
-const mockSendCode = jest.fn();
-const mockSendExisting = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockFindUser = vi.hoisted(() => vi.fn());
+const mockDeletePasskey = vi.hoisted(() => vi.fn());
+const mockSendReset = vi.hoisted(() => vi.fn());
+const mockSendCode = vi.hoisted(() => vi.fn());
+const mockSendExisting = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: (...a: unknown[]) => mockFindUser(...a) },
@@ -20,22 +21,23 @@ jest.mock("../../lib/prisma", () => ({
     $queryRaw: async () => [],
   },
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   sendPasswordResetEmail: (...a: unknown[]) => mockSendReset(...a),
   sendVerificationEmail: (...a: unknown[]) => mockSendCode(...a),
   sendExistingAccountEmail: (...a: unknown[]) => mockSendExisting(...a),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: jest.fn() }));
-jest.mock("../../lib/api/after-safe", () => ({
-  scheduleAfter: jest.fn(() => Promise.resolve()),
+vi.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: vi.fn() }));
+vi.mock("../../lib/api/after-safe", () => ({
+  scheduleAfter: vi.fn(() => Promise.resolve()),
 }));
-jest.mock("@sentry/nextjs", () => {
-  const actual = jest.requireActual("@sentry/nextjs");
+vi.mock("@sentry/nextjs", async () => {
+  const actual =
+    await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
   return {
     ...actual,
-    captureMessage: jest.fn(),
-    captureException: jest.fn(),
-    logger: { ...actual.logger, warn: jest.fn() },
+    captureMessage: vi.fn(),
+    captureException: vi.fn(),
+    logger: { ...actual.logger, warn: vi.fn() },
   };
 });
 
@@ -132,7 +134,7 @@ describe("lib/auth.ts config pin", () => {
   });
 
   it("starts no reset, code or existing-account work until the response is sent", async () => {
-    const after = jest.mocked(scheduleAfter);
+    const after = vi.mocked(scheduleAfter, { deep: true });
     after.mockClear();
     mockFindUser.mockResolvedValue({ emailVerified: false });
     const otp = plugin("email-otp") as unknown as {
@@ -245,11 +247,12 @@ describe("lib/auth.ts config pin", () => {
 
   it("boots a production runtime without keys with a log line, never a Sentry issue", () => {
     const nodeEnv = process.env.NODE_ENV;
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     Object.defineProperty(process.env, "NODE_ENV", {
       value: "production",
       configurable: true,
       writable: true,
+      enumerable: true,
     });
     try {
       expect(
@@ -260,6 +263,7 @@ describe("lib/auth.ts config pin", () => {
         value: nodeEnv,
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       error.mockRestore();
     }
@@ -271,7 +275,7 @@ describe("lib/auth.ts config pin", () => {
   });
 
   it("verifies with the always-fail secret when production holds a test key", () => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const verifiesWith = (
       secretKey: string,
       siteKey: string,

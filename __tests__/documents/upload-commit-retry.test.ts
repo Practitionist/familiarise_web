@@ -4,6 +4,7 @@
  * 4xx is a definite refusal and is not resent.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { uploadBookingDocument } from "@/lib/documents/direct-upload";
 import {
   addPlanMaterial,
@@ -59,7 +60,7 @@ beforeEach(() => {
     configurable: true,
     writable: true,
   });
-  globalThis.fetch = jest.fn(
+  globalThis.fetch = vi.fn(
     async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url);
       if (href.endsWith("/upload-url")) {

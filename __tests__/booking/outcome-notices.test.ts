@@ -1,47 +1,56 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a proposed negative verdict, and an ops review of one, reach every
 // host and live learner seat once: one bell row per person keyed to the verdict,
 // dated in that person's own zone, and one email built from the same words.
 
-const findAppointment = jest.fn();
-const findUsers = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const findAppointment = vi.hoisted(() => vi.fn());
+const findUsers = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findUnique: (...a: unknown[]) => findAppointment(...a) },
     user: { findMany: (...a: unknown[]) => findUsers(...a) },
-    recording: { count: jest.fn(async () => 0) },
+    recording: { count: vi.fn(async () => 0) },
     // The session's number, which a class seat's stored list is read against.
     appointmentOccurrence: {
-      findUnique: jest.fn(async () => ({ ordinal: 1 })),
+      findUnique: vi.fn(async function () {
+        return { ordinal: 1 };
+      }),
     },
   },
 }));
 // The bell policy's own read: both users may receive the bell, each in their zone.
-jest.mock("../../lib/novu/policy", () => ({
-  bellRecipientZones: jest.fn(
+vi.mock("../../lib/novu/policy", () => ({
+  bellRecipientZones: vi.fn(
     async (_w: string, ids: string[]) =>
       new Map(ids.map((id) => [id, ZONES[id]])),
   ),
 }));
-jest.mock("../../lib/novu/client", () => ({
-  ...jest.requireActual("../../lib/novu/client"),
+vi.mock("../../lib/novu/client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/client")>(
+    "../../lib/novu/client",
+  )),
   isNovuConfigured: () => true,
 }));
-const prepareEmails = jest.fn(async (_args: unknown) => ({
-  prepared: {
-    emailType: "SESSION_OUTCOME_PROPOSED",
-    entityRef: "appointment:apt-1",
-    messages: [],
-    skipped: 0,
-    failed: 0,
-  },
-  screened: [],
-}));
-jest.mock("../../lib/email/senders/booking", () => ({
+const prepareEmails = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return {
+      prepared: {
+        emailType: "SESSION_OUTCOME_PROPOSED",
+        entityRef: "appointment:apt-1",
+        messages: [],
+        skipped: 0,
+        failed: 0,
+      },
+      screened: [],
+    };
+  }),
+);
+vi.mock("../../lib/email/senders/booking", () => ({
   prepareSessionOutcomeNoticeEmails: (args: unknown) => prepareEmails(args),
 }));
 
@@ -55,10 +64,10 @@ import type { SessionOutcomeNoticeEmailArgs } from "@/lib/email/senders/booking"
 import type { Tx } from "@/lib/prisma";
 import { SupportThreadCategoryEnum } from "@/schemas/enums";
 
-const ZONES: Record<string, string> = {
+const ZONES: Record<string, string> = vi.hoisted(() => ({
   host: "America/New_York",
   learner: "Asia/Kolkata",
-};
+}));
 
 const plan = (title: string) => ({
   title,
@@ -134,19 +143,19 @@ const SESSION = {
 const OUTCOME_AT = new Date("2026-11-23T11:45:00Z");
 
 const txWith = () => {
-  const createManyAndReturn = jest.fn(
+  const createManyAndReturn = vi.fn(
     async ({ data }: { data: { transactionId: string }[] }) =>
       data.map((row, i) => ({ id: `nb-${i}`, ...row })),
   );
   const tx = {
     notificationOutbox: { createManyAndReturn },
-    emailOutbox: { createManyAndReturn: jest.fn(async () => []) },
+    emailOutbox: { createManyAndReturn: vi.fn(async () => []) },
   } as unknown as Tx;
   return { tx, createManyAndReturn };
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   findAppointment.mockResolvedValue(consultation);
   findUsers.mockResolvedValue([
     { id: "host", expertProfile: { id: "cp-1" }, learnerProfile: null },
@@ -181,7 +190,7 @@ it("stages one proposed-verdict bell per side, dated in each recipient's zone, w
     windowClosesAt: "Wed, 25 Nov 2026 · 5:15 PM IST",
     windowClosesAtIso: "2026-11-25T11:45:00.000Z",
     reportUrl:
-      "http://localhost:3000/dashboard/consultee/ce-1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-1",
+      "http://localhost:3000/dashboard/learner/ce-1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-1",
   });
   expect(learner.payload.message).toContain(
     "We'll refund ₹1,500.00 automatically after Wed, 25 Nov 2026 · 5:15 PM IST, or sooner if you confirm the expert didn't join.",
@@ -190,7 +199,7 @@ it("stages one proposed-verdict bell per side, dated in each recipient's zone, w
   const host = byUser.get("host")!;
   expect(host.payload.windowClosesAt).toBe("Wed, 25 Nov 2026 · 6:45 AM EST");
   expect(host.payload.reportUrl).toContain(
-    "/dashboard/consultant/cp-1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-1",
+    "/dashboard/expert/cp-1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-1",
   );
   expect(host.payload.message).toContain("only you and our team see");
   // The request page seeds its turn from `?intent=`, which must name a flow category.
@@ -267,7 +276,10 @@ it("names each group seat's refund destination from its own funding: the organis
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("sponsored"), seat("carded")],
     payments: [sponsored, cardPayment("carded", 50_000)],
   } satisfies OutcomePartiesRow);
@@ -319,7 +331,10 @@ it("promises a session's refund only to a seat that held it, and tells a seat ta
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("early"), seat("late", late, null, [2, 3, 4])],
     payments: [cardPayment("early", 80_000), lateWallet],
   } satisfies OutcomePartiesRow);
@@ -366,7 +381,10 @@ it("promises nothing more to a seat already refunded for this session, and still
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("refunded"), seat("partial")],
     payments: [refunded, partial],
   } satisfies OutcomePartiesRow);
@@ -409,7 +427,10 @@ it("tells a seat whose refund for this session is still in progress that it is b
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("moving")],
     payments: [moving],
   } satisfies OutcomePartiesRow);
@@ -440,7 +461,10 @@ it("scopes each group seat's notice to that seat's own organisation, and the hos
     ...consultation,
     organizationId: "org-host",
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [
       seat("sponsored", BOOKED, "org-sponsor"),
       seat("personal", BOOKED, null),
@@ -518,6 +542,7 @@ it("tells the hosts the session had: a co-host removed since still hears of it, 
     ...consultation,
     consultation: null,
     class: {
+      status: "SCHEDULED",
       classPlan: {
         ...plan("Python cohort"),
         collaborators: [

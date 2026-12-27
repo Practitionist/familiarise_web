@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import { CREDENTIAL_EMAIL_TYPES } from "@/lib/email/classify";
 import {
   heldTiers,

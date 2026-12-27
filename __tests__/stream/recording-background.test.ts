@@ -1,68 +1,41 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-jest.mock("../../lib/stream/recording-transfer-service", () => ({
-  transferRecordings: jest.fn(),
+vi.mock("../../lib/stream/recording-transfer-service", () => ({
+  transferRecordings: vi.fn(),
 }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceActiveError: class extends Error {},
   MaintenanceUnavailableError: class extends Error {},
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
-jest.mock("../../lib/observability/job-sentry", () => ({
-  initJobSentry: jest.fn(),
-  flushJobSentry: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/observability/job-sentry", () => ({
+  initJobSentry: vi.fn(),
+  flushJobSentry: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  logger: { info: jest.fn() },
-  flush: jest.fn().mockResolvedValue(true),
+vi.mock("@sentry/nextjs", () => ({
+  logger: { info: vi.fn() },
+  flush: vi.fn().mockResolvedValue(true),
 }));
 
 import { transferRecordings } from "../../lib/stream/recording-transfer-service";
 import { assertNotInMaintenance } from "../../lib/maintenance-cron";
+import * as workerModule from "../../netlify/functions/recording-transfer-background.mjs";
 import {
   initJobSentry,
   flushJobSentry,
 } from "../../lib/observability/job-sentry";
 
-function loadWorker() {
-  const file = path.join(
-    __dirname,
-    "../../netlify/functions/recording-transfer-background.mts",
-  );
-  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const exports: Partial<
-    typeof import("../../netlify/functions/recording-transfer-background.mjs")
-  > = {};
-  vm.runInNewContext(outputText, {
-    module: { exports },
-    exports,
-    require,
-    process,
-  });
-  if (!exports.default || !exports.config)
-    throw new Error("Missing worker exports");
-  return { run: exports.default, config: exports.config };
-}
-
-const worker = loadWorker();
-const runTransfer = jest.mocked(transferRecordings);
-const guard = jest.mocked(assertNotInMaintenance);
+const worker = { run: workerModule.default, config: workerModule.config };
+const runTransfer = vi.mocked(transferRecordings, { deep: true });
+const guard = vi.mocked(assertNotInMaintenance, { deep: true });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.CRON_SECRET = "worker-test-secret";
   runTransfer.mockResolvedValue({
     success: true,
@@ -118,7 +91,7 @@ it("refuses a bearer that only the removed VERCEL_CRON_SECRET would have accepte
 });
 
 it("records a failed run without throwing into Netlify's retries", async () => {
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   runTransfer.mockResolvedValueOnce({
     success: false,
     reclaimedStale: 0,
@@ -133,7 +106,7 @@ it("records a failed run without throwing into Netlify's retries", async () => {
 });
 
 it("does not run the copy when the maintenance guard rejects admission", async () => {
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   guard.mockRejectedValueOnce(new Error("maintenance state unavailable"));
   await expect(worker.run(request())).resolves.toBeUndefined();
   expect(runTransfer).not.toHaveBeenCalled();

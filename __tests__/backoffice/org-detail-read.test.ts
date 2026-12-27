@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,53 +8,56 @@
  * the ten newest rows, and the section route gates, validates and reports.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" } = { role: "ADMIN" };
-const mockGate = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockViewer: { role: "ADMIN" | "STAFF" } = vi.hoisted(() => ({
+  role: "ADMIN",
+}));
+const mockGate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async (surface: BackofficeSurface) => {
     mockGate(surface);
-    return jest
-      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
-        "../../lib/auth/backoffice-permissions",
-      )
-      .hasBackofficePermission(mockViewer.role, surface)
+    return (
+      await vi.importActual<
+        typeof import("../../lib/auth/backoffice-permissions")
+      >("../../lib/auth/backoffice-permissions")
+    ).hasBackofficePermission(mockViewer.role, surface)
       ? { session: { user: { id: "op-1", role: mockViewer.role } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         };
   },
 }));
 
-const mockDb = {
-  organization: { findUnique: jest.fn() },
-  ssoProvider: { findMany: jest.fn() },
-  orgDomainClaim: { findMany: jest.fn() },
-  orgMembership: { findMany: jest.fn() },
-  appointment: { findMany: jest.fn() },
-  organizationInvoice: { findMany: jest.fn() },
-  payment: { findMany: jest.fn() },
-  organizationPayout: { findMany: jest.fn() },
-  contract: { findMany: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+const mockDb = vi.hoisted(() => ({
+  organization: { findUnique: vi.fn() },
+  ssoProvider: { findMany: vi.fn() },
+  orgDomainClaim: { findMany: vi.fn() },
+  orgMembership: { findMany: vi.fn() },
+  appointment: { findMany: vi.fn() },
+  organizationInvoice: { findMany: vi.fn() },
+  payment: { findMany: vi.fn() },
+  organizationPayout: { findMany: vi.fn() },
+  contract: { findMany: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-const mockFrozen = jest.fn();
-jest.mock("../../lib/payments/wallet-freeze", () => ({
+const mockFrozen = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/wallet-freeze", () => ({
   isWalletFrozen: (...args: unknown[]) => mockFrozen(...args),
 }));
 
@@ -102,7 +105,7 @@ const orgRow = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockViewer.role = "ADMIN";
   mockDb.organization.findUnique.mockResolvedValue(orgRow());
   mockDb.ssoProvider.findMany.mockResolvedValue([]);

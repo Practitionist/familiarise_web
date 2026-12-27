@@ -1,9 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * Session tokens never reach the browser in JSON (#1856, ADR 35).
+ * Session tokens never reach the browser in JSON.
  *
  * A session token is the cookie's value — a bearer credential for the
  * whole account. BetterAuth hands it out from `/list-sessions`, the admin
@@ -14,6 +14,7 @@
  * instance instead.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { betterAuth } from "better-auth";

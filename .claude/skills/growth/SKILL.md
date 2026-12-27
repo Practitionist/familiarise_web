@@ -54,7 +54,7 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 | Slot backup interest           | `lib/booking/backup-interest.ts`                                                                                                                                                                                           |
 | Shared lifecycle and keys      | `lib/booking/interest/lifecycle.ts`, `lib/booking/interest/query-keys.ts`, `schemas/interest.ts`                                                                                                                           |
 | Capacity                       | `lib/events/capacity.ts`                                                                                                                                                                                                   |
-| Host counts and learner list   | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `components/appointments/consultee/MyAlerts.tsx`                                                                                                     |
+| Host counts and learner list   | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `components/appointments/learner/MyAlerts.tsx`                                                                                                       |
 | Referrals                      | `lib/referrals/**`, `app/api/referrals/**`, `app/api/admin/referrals/**`                                                                                                                                                   |
 | Sweep for expiry and purge     | `scripts/appointments/expire-stale-requests.ts`                                                                                                                                                                            |
 
@@ -83,14 +83,14 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 1. Store it as a keyed hash (`hashSignal` in `lib/referrals/signal-hash.ts`); never store the raw value.
 2. Read it in `reviewHoldReason` or the void checks of `lib/referrals/vesting.ts`.
 3. Put any threshold on `ReferralProgramConfig` as a nullable field (null means off) and edit it through `PATCH /api/admin/referrals/config` with a reason; the value goes in the Notion register (Familiarise / Growth & Marketing / Growth & Marketing Lever Register).
-4. Add a case to `__tests__/referrals/referral-fraud-controls.vt.test.ts`.
+4. Add a case to `__tests__/referrals/referral-fraud-controls.test.ts`.
 5. Update `docs/referrals/01-architecture.md` and the control table in `docs/growth/03-referrals.md`.
 
 ## Verification
 
 ```bash
 npx tsc --noEmit
-npx jest __tests__/newsletter __tests__/growth __tests__/booking/event-waitlist.test.ts __tests__/booking-algorithm/backup-interest.test.ts && npx vitest run __tests__/referrals
+npx vitest run __tests__/newsletter __tests__/growth __tests__/booking/event-waitlist.test.ts __tests__/booking-algorithm/backup-interest.test.ts __tests__/referrals
 npm run lint
 rg -n "waitlist" app/api lib emails            # must show only the appointment waitlist
 rg -n "WAITLIST_HMAC_SECRET" .                 # must find nothing outside the decision record and deprecated sections

@@ -1,44 +1,59 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: manual allocation refuses the same half-hour sent twice with a
 // typed 400 that says so, before it takes the slot batch or writes anything.
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/booking/allocation/idempotency", () => ({
-  findIdempotentAllocation: jest.fn(async () => null),
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/booking/allocation/idempotency", () => ({
+  findIdempotentAllocation: vi.fn(async () => null),
 }));
-jest.mock("../../lib/booking/allocation/identity", () => ({
-  getConsultantProfileId: jest.fn(async () => "cp-1"),
-  getConsulteeUserId: jest.fn(async () => null),
-  getEventRelationField: jest.fn(),
+vi.mock("../../lib/booking/allocation/identity", () => ({
+  getExpertProfileId: vi.fn(async () => "cp-1"),
+  getLearnerUserId: vi.fn(async () => null),
 }));
-jest.mock("../../lib/booking/allocation/guards", () => ({
-  ...jest.requireActual("../../lib/booking/allocation/guards"),
-  probeConfirmedOverlap: jest.fn(async () => undefined),
-  mustBeUnscheduled: jest.fn(() => false),
+vi.mock("../../lib/booking/allocation/guards", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/allocation/guards")
+  >("../../lib/booking/allocation/guards")),
+  probeConfirmedOverlap: vi.fn(async () => undefined),
+  mustBeUnscheduled: vi.fn(() => false),
 }));
-jest.mock("../../lib/booking/allocation/event-data", () => ({
-  ...jest.requireActual("../../lib/booking/allocation/event-data"),
-  fetchEventData: jest.fn(async () => ({
-    consultant: { id: "cp-1" },
-    config: { sessionDurationInHours: 0.5 },
-    consulteeUserId: null,
-    organizationId: null,
-    planId: "plan-1",
-    settled: false,
-    checkoutInProgress: false,
-  })),
+vi.mock("../../lib/booking/allocation/event-data", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/allocation/event-data")
+  >("../../lib/booking/allocation/event-data")),
+  fetchEventData: vi.fn(async function () {
+    return {
+      expert: { id: "cp-1" },
+      config: { sessionDurationInHours: 0.5 },
+      learnerUserId: null,
+      organizationId: null,
+      planId: "plan-1",
+      settled: false,
+      checkoutInProgress: false,
+    };
+  }),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  lockAutoAllocate: jest.fn(async () => ({ key: "auto", token: "t" })),
-  unlockAutoAllocate: jest.fn(async () => undefined),
+vi.mock("../../utils/appointmentlock", async () => ({
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  ...(
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).lockDoubles(),
+  lockAutoAllocate: vi.fn(async function () {
+    return { key: "auto", token: "t" };
+  }),
+  unlockAutoAllocate: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/booking/allocation/slot-batch", () => ({
-  ...jest.requireActual("../../lib/booking/allocation/slot-batch"),
-  lockPickedSlots: jest.fn(),
+vi.mock("../../lib/booking/allocation/slot-batch", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/allocation/slot-batch")
+  >("../../lib/booking/allocation/slot-batch")),
+  lockPickedSlots: vi.fn(),
 }));
 
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";

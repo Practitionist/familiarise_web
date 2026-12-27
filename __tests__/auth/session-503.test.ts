@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,17 +9,18 @@
  * its last session.
  */
 
-const handlerGet = jest.fn();
-jest.mock("better-auth/next-js", () => ({
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+const handlerGet = vi.hoisted(() => vi.fn());
+vi.mock("better-auth/next-js", () => ({
   toNextJsHandler: () => ({
     GET: (...a: unknown[]) => handlerGet(...a),
-    POST: jest.fn(),
+    POST: vi.fn(),
   }),
 }));
-jest.mock("../../lib/auth", () => ({ __esModule: true, auth: {} }));
+vi.mock("../../lib/auth", () => ({ __esModule: true, auth: {} }));
 
-const sessionFindUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const sessionFindUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     session: { findUnique: (...a: unknown[]) => sessionFindUnique(...a) },
@@ -43,7 +44,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   handlerGet.mockImplementation(
     async () =>
       new Response("null", {

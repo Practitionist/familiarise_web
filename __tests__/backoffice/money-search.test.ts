@@ -5,6 +5,7 @@
  * says so, so the list can cap its count.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   disputeSearch,
   PARTIAL_SEARCH_COUNT_CAP,
@@ -30,7 +31,7 @@ describe("searchAmountPaise", () => {
   });
 
   it.each(["pay_Abc123", "asha@example.com", "12.345", "1200 rupees", ""])(
-    "does not read %p as an amount",
+    "does not read %j as an amount",
     (text) => {
       expect(searchAmountPaise(text)).toBeNull();
     },

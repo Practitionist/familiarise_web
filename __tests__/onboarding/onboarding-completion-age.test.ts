@@ -1,14 +1,15 @@
-jest.mock("@/lib/compliance/dpdp", () => ({
-  ensureConsentPurposes: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/compliance/dpdp", () => ({
+  ensureConsentPurposes: vi.fn(),
 }));
-jest.mock("@/lib/newsletter/consent-link", () => ({
-  subscribeForMarketingConsent: jest.fn(),
+vi.mock("@/lib/newsletter/consent-link", () => ({
+  subscribeForMarketingConsent: vi.fn(),
 }));
 
 import { claimOnboardingCompletion } from "@/utils/onboarding-completion";
 import type { Tx } from "@/lib/prisma";
 
-const updateMany = jest.fn();
+const updateMany = vi.fn();
 const tx = { user: { updateMany } } as unknown as Tx;
 
 function yearsAgo(years: number): Date {
@@ -18,7 +19,7 @@ function yearsAgo(years: number): Date {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   updateMany.mockResolvedValue({ count: 1 });
 });
 

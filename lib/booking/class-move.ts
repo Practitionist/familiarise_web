@@ -12,6 +12,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { followClassSessions } from "@/lib/booking/allocation/event-data";
+import { stageNoticesForFreedWindows } from "@/lib/booking/backup-interest";
 import prisma, { type Tx } from "@/lib/prisma";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
@@ -259,6 +260,15 @@ export async function commitClassMove<Outcome>(
         organizationId: hosted.appointment.organizationId,
       });
       await followClassSessions(tx, hosted.cls.id);
+      for (const profileId of profiles) {
+        await stageNoticesForFreedWindows(
+          tx,
+          profileId,
+          windows.map(({ session }) => session),
+          windows,
+          now,
+        );
+      }
 
       const seats = await tx.appointmentParticipant.findMany({
         where: { appointmentId, ...seatHoldingParticipant(now) },
@@ -287,8 +297,8 @@ export async function commitClassMove<Outcome>(
         oldDateTime: moves[0].from.toISOString(),
         newDateTime: moves[0].to.toISOString(),
         appointmentType: "class" as const,
-        consultantName: plan.expertProfile?.user.name ?? "Your host",
-        consulteeName: "Participant",
+        expertName: plan.expertProfile?.user.name ?? "Your host",
+        learnerName: "Participant",
         planTitle: planTitleOrSessionLabel(plan.title, "class"),
         dashboardUrl,
         ...(move.onlySessions ? { onlySessions: true as const } : {}),
@@ -377,16 +387,14 @@ export async function commitClassMove<Outcome>(
 }
 
 /** Co-hosts free and open, the host open when the move asks it, and the host free, at every new time. */
-export async function assertTimesOpen(
+async function assertTimesOpen(
   tx: Tx,
   move: Pick<ClassMove<unknown>, "hosted" | "viewer" | "withinHostHours"> & {
     windows: readonly { startsAt: Date; endsAt: Date }[];
-    /** A session the class does not have yet, so the class's own sessions are in its way too. */
-    isNew?: true;
   },
   hostProfileId: string | null,
 ): Promise<void> {
-  const appointmentId = move.isNew ? null : move.hosted.appointment.id;
+  const appointmentId = move.hosted.appointment.id;
   const plan = move.hosted.cls.classPlan;
   const windows = [...move.windows];
   await verifyCohostsFreeForMove(tx, {
@@ -403,7 +411,7 @@ export async function assertTimesOpen(
   for (const { startsAt, endsAt } of windows) {
     await verifyHostFreeForMove(tx, {
       expertProfileId: hostProfileId,
-      consultantUserId: plan.expertProfile?.user.id ?? "",
+      expertUserId: plan.expertProfile?.user.id ?? "",
       startsAt,
       endsAt,
       appointmentId,

@@ -3,12 +3,13 @@
  * tax head, the tax due on everything returned so far less what the stored
  * notes already carried, so the notes sum to the invoice's to the paisa.
  */
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -29,7 +30,7 @@ afterAll(() => {
 /** A registered supply with no buyer state, charged `amount` with `taxAmount` of it GST. */
 async function seedInvoicedSale(amount = 99_999, taxAmount = 15_254) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(3, 10);
   const booking = await seedOneToOne(
     "consultation",

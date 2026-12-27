@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,9 @@
  * the column is a uuid, so a typed id matches exactly and every other term searches the text fields.
  */
 
-const calls: Array<{ model: string; method: string; args: unknown }> = [];
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const calls: Array<{ model: string; method: string; args: unknown }> =
+  vi.hoisted(() => []);
 
 function defaultFor(method: string): unknown {
   if (method === "findMany" || method === "groupBy") return [];
@@ -16,7 +18,7 @@ function defaultFor(method: string): unknown {
   return null;
 }
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const model = (name: string) =>
     new Proxy(
       {},
@@ -44,12 +46,12 @@ jest.mock("@/lib/prisma", () => {
   );
   return { __esModule: true, default: client };
 });
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as invoicesGet } from "@/app/api/admin/invoices/route";

@@ -1243,7 +1243,7 @@ export async function readEntityTrace(args: {
     { targetKind: "Appointment", ids: [A] },
     { targetKind: "AppointmentOccurrence", ids: occurrenceIds },
     { targetKind: "Dispute", ids: disputeIds },
-    { targetKind: "ConsultantPayout", ids: payoutIds },
+    { targetKind: "ExpertPayout", ids: payoutIds },
     { targetKind: "OrganizationPayout", ids: orgPayoutIds },
     { targetKind: "SupportCase", ids: caseIds },
     { targetKind: "SupportFinancialRecommendation", ids: recommendationIds },

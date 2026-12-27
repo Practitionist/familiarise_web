@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a report moves a negative verdict only when the right side filed
 // it, on a personal case, between the booked end and the window's close; any
 // counted dispute wins, and a neutral reason changes nothing.
 
+import { describe, expect, it } from "vitest";
 import {
   judgeReports,
   type OutcomeReport,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,20 +17,21 @@
  * See `prompts/a.txt` rows 68 + 73 + 120 for the original analysis.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    contract: { findUnique: jest.fn() },
+    contract: { findUnique: vi.fn() },
     // #751 — the overlap guard probes ACTIVE siblings before creating; none
     // exist in these fixtures.
-    program: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    $transaction: jest.fn(),
-    $disconnect: jest.fn(),
+    program: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    $transaction: vi.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => {
+vi.mock("../../lib/auth-helpers", () => {
   const RANK: Record<string, number> = {
     OWNER: 5,
     MAINTAINER: 4,
@@ -40,7 +41,7 @@ jest.mock("../../lib/auth-helpers", () => {
     LEARNER: 1,
   };
   return {
-    requireOrgAccess: jest.fn(),
+    requireOrgAccess: vi.fn(),
     orgRoleSatisfies: (caller: string, minimum: string) =>
       (RANK[caller] ?? 0) >= (RANK[minimum] ?? 0),
   };
@@ -52,12 +53,12 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { POST as programsPOST } from "@/app/api/organizations/[orgId]/programs/route";
 
 const mockedPrisma = prisma as unknown as {
-  contract: { findUnique: jest.Mock };
-  program: { create: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  $transaction: jest.Mock;
+  contract: { findUnique: Mock };
+  program: { create: Mock };
+  orgAuditLog: { create: Mock };
+  $transaction: Mock;
 };
-const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
+const mockedRequireOrgAccess = requireOrgAccess as Mock;
 
 function maintainerAccess() {
   return {
@@ -77,7 +78,7 @@ function makeRequest(body: unknown) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedRequireOrgAccess.mockResolvedValue(maintainerAccess());
   mockedPrisma.$transaction.mockImplementation(async (fn: unknown) => {
     const tx = {

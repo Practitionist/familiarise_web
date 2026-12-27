@@ -1,13 +1,12 @@
 "use client";
 
-import { CloudOff, Loader2, UsersRound, TriangleAlert } from "lucide-react";
-
-import { Button } from "@/components/ui/button";
 import {
   JOIN_FAILURE_COPY,
   MAX_PROVIDER_AUTO_RETRIES,
   type JoinFailureKind,
 } from "../join-failure";
+import { APPOINTMENTS_HREF, SUPPORT_HREF } from "./booking-links";
+import { roomButton, RoomPage, Spinner } from "./ui";
 
 interface JoinFailureCardProps {
   kind: JoinFailureKind;
@@ -22,12 +21,6 @@ interface JoinFailureCardProps {
   variant?: "page" | "inline";
 }
 
-const ICONS = {
-  provider_unavailable: CloudOff,
-  room_full: UsersRound,
-  unknown: TriangleAlert,
-} as const;
-
 /** The designed face for a join that failed for a reason other than a typed refusal. */
 export function JoinFailureCard({
   kind,
@@ -38,65 +31,73 @@ export function JoinFailureCard({
   variant = "page",
 }: Readonly<JoinFailureCardProps>) {
   const copy = JOIN_FAILURE_COPY[kind];
-  const Icon = ICONS[kind];
+  const inline = variant === "inline";
   const autoRetrying =
     kind === "provider_unavailable" &&
     autoRetryCount !== undefined &&
     autoRetryCount < MAX_PROVIDER_AUTO_RETRIES;
+  const retryLabel = kind === "provider_unavailable" ? "Try now" : "Try again";
 
-  const body = (
-    <div
-      data-testid="join-failure-card"
-      data-failure-kind={kind}
-      role="alert"
-      className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-xl"
-    >
-      <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
-        <Icon className="h-8 w-8 text-amber-600 dark:text-amber-400" />
-      </div>
-      <h2 className="mb-2 text-xl font-bold text-foreground">{copy.title}</h2>
-      <p className="mb-3 text-muted-foreground">{copy.guidance}</p>
-      {kind === "unknown" && detail && (
-        <p className="mb-3 text-xs text-muted-foreground/70">{detail}</p>
-      )}
+  const words = (
+    <>
+      <p>{copy.guidance}</p>
+      {kind === "unknown" && detail && <p className="text-sm">{detail}</p>}
       {autoRetrying && (
-        <p
-          data-testid="join-failure-auto-retry"
-          className="mb-3 text-xs text-muted-foreground"
-        >
+        <p data-testid="join-failure-auto-retry">
           {isRetrying
             ? "Trying again…"
-            : `Retrying automatically (${(autoRetryCount ?? 0) + 1} of ${MAX_PROVIDER_AUTO_RETRIES})…`}
+            : `We’re trying again by ourselves, ${(autoRetryCount ?? 0) + 1} of ${MAX_PROVIDER_AUTO_RETRIES}.`}
         </p>
       )}
-      <div className="flex flex-col gap-2">
-        <Button
-          onClick={onRetry}
-          disabled={isRetrying}
-          data-testid="join-retry"
-        >
-          {isRetrying ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Retrying…
-            </>
-          ) : (
-            "Retry"
-          )}
-        </Button>
-        {variant === "page" && (
-          <Button variant="outline" onClick={() => window.history.back()}>
-            Go Back
-          </Button>
-        )}
-      </div>
-    </div>
+    </>
+  );
+  const retry = (
+    <button
+      type="button"
+      onClick={onRetry}
+      disabled={isRetrying}
+      data-testid="join-retry"
+      className={roomButton("main", inline ? "rm-ink text-white" : undefined)}
+    >
+      {isRetrying && <Spinner />}
+      {isRetrying ? "Trying again…" : retryLabel}
+    </button>
   );
 
-  if (variant === "inline") return body;
+  if (inline) {
+    return (
+      <div
+        data-testid="join-failure-card"
+        data-failure-kind={kind}
+        role="alert"
+        className="grid gap-3"
+      >
+        <h2 className="text-lg font-bold">{copy.title}</h2>
+        <div className="space-y-2 text-zinc-700">{words}</div>
+        {retry}
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-muted p-4">
-      {body}
-    </div>
+    <RoomPage
+      testId="join-failure-card"
+      failureKind={kind}
+      role="alert"
+      title={copy.title}
+      back={{ href: APPOINTMENTS_HREF, label: "Back to your appointments" }}
+      actions={
+        <>
+          {retry}
+          {(kind === "unknown" || kind === "room_full") && (
+            <a href={SUPPORT_HREF} className={roomButton("ghost")}>
+              Get help
+            </a>
+          )}
+        </>
+      }
+    >
+      {words}
+    </RoomPage>
   );
 }

@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A conduct removal's order marker on its case events reads as plain words to staff, and never reaches the learner. */
+import { expect, it } from "vitest";
 import {
   learnerCaseEventValues,
   readableCaseEvent,

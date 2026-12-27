@@ -3,36 +3,37 @@
  * dashboard, so it works whether or not the expert's public profile is live.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReviewableSession } from "@/lib/reviews";
 
-const mockSessionUser: Record<string, unknown> = {
+const mockSessionUser: Record<string, unknown> = vi.hoisted(() => ({
   id: "u_daniel",
   role: "LEARNER",
   timezone: "Asia/Kolkata",
   learnerProfileId: "ce_daniel",
   expertProfileId: null,
   organizationMemberships: [],
-};
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
-  usePathname: () => "/dashboard/consultee/ce_daniel/home",
+  usePathname: () => "/dashboard/learner/ce_daniel/home",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockSessionUser }, isPending: false }),
 }));
 
-import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 
 // The reviewable-sessions route's row for a held session with an expert whose profile is not public.
 const reviewable: ReviewableSession = {
   appointmentId: "appt_held",
   expertProfileId: "cp_pending_verification",
-  consultantName: "Michael Anderson",
+  expertName: "Michael Anderson",
   track: "ONE_TO_ONE",
   ratingUnitId: null,
   appointmentType: "CONSULTATION",
@@ -59,13 +60,15 @@ const answerFor = (url: string): unknown => {
 };
 const originalFetch = global.fetch;
 beforeEach(() => {
-  global.fetch = jest
-    .fn()
-    .mockImplementation(async (input: RequestInfo | URL) => ({
+  global.fetch = vi.fn().mockImplementation(async function (
+    input: RequestInfo | URL,
+  ) {
+    return {
       ok: true,
       status: 200,
       json: async () => answerFor(String(input)),
-    }));
+    };
+  });
 });
 afterEach(() => {
   global.fetch = originalFetch;
@@ -83,12 +86,12 @@ function renderHome() {
         viewerOwnsProfile
         eventsData={{
           consultations: [],
-          subscriptions: [],
+          mentorships: [],
           webinars: [],
           classes: [],
           trials: [],
         }}
-        consulteeId="ce_daniel"
+        learnerId="ce_daniel"
         viewerZone={{ zone: "Asia/Kolkata", own: true }}
       />
     </QueryClientProvider>,
@@ -106,7 +109,7 @@ describe("learner Home rate prompt", () => {
       screen.getByRole("link", { name: /How was your session with Michael/ }),
     ).toHaveAttribute(
       "href",
-      "/dashboard/consultee/ce_daniel/appointments/appt_held#review",
+      "/dashboard/learner/ce_daniel/appointments/appt_held#review",
     );
     // The profile is not served yet, so the card does not promise other learners will read it.
     expect(
@@ -126,9 +129,7 @@ describe("learner Home rate prompt", () => {
 
   it("offers no prompt when the reviewable-sessions answer does not parse", async () => {
     reviewableAnswer = {
-      data: [
-        { appointmentId: "appt_held", consultantName: "Michael Anderson" },
-      ],
+      data: [{ appointmentId: "appt_held", expertName: "Michael Anderson" }],
     };
     renderHome();
     await screen.findByText("₹1,500.00");

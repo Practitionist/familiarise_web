@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -11,12 +12,12 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-const toast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 import { ActiveCollaborationCard } from "@/components/collaborators/ActiveCollaborationCard";
 import { CollaboratorsTab } from "@/components/collaborators/CollaboratorsTab";
-import { ConsultantSearchInput } from "@/components/collaborators/ConsultantSearchInput";
+import { ExpertSearchInput } from "@/components/collaborators/ExpertSearchInput";
 import { EndCollaborationDialog } from "@/components/collaborators/EndCollaborationDialog";
 import {
   InviteDialog,
@@ -56,13 +57,13 @@ beforeEach(() => {
     matches: true,
     media: query,
     onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
   });
-  globalThis.fetch = jest.fn(
+  globalThis.fetch = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? "GET";
@@ -243,9 +244,7 @@ it("a plan the viewer helps deliver lists peers by name and role with no share, 
   const peer = screen.getByText("Arjun").closest("li");
   expect(peer).toHaveTextContent("Moderator");
   expect(peer).not.toHaveTextContent("%");
-  expect(
-    container.querySelector('a[href*="/dashboard/consultant/"]'),
-  ).toBeNull();
+  expect(container.querySelector('a[href*="/dashboard/expert/"]')).toBeNull();
   // The viewer's own share is the only one on the card.
   expect(screen.getByText("25%")).toBeInTheDocument();
 });
@@ -325,7 +324,7 @@ it("the editor tab says a failed load failed, and loads on a second try", async 
 });
 
 it("an invite is found by keyboard, reviewed with a rupee example, then sent as the route accepts it; a refusal says what is left", async () => {
-  answers["GET /api/consultants/search?q=pri"] = [
+  answers["GET /api/experts/search?q=pri"] = [
     {
       status: 200,
       body: {
@@ -427,7 +426,7 @@ it("an invite is found by keyboard, reviewed with a rupee example, then sent as 
 });
 
 it("the expert search opens finished results only while its field has focus", async () => {
-  answers["GET /api/consultants/search?q=pri"] = [
+  answers["GET /api/experts/search?q=pri"] = [
     {
       status: 200,
       body: {
@@ -435,12 +434,12 @@ it("the expert search opens finished results only while its field has focus", as
       },
     },
   ];
-  const onListOpenChange = jest.fn();
+  const onListOpenChange = vi.fn();
   render(
-    <ConsultantSearchInput
+    <ExpertSearchInput
       label="Expert"
       selected={null}
-      onSelect={jest.fn()}
+      onSelect={vi.fn()}
       onListOpenChange={onListOpenChange}
     />,
   );

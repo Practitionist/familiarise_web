@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,12 +9,13 @@
  * off either wire shape.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+import { afterAll, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import * as Sentry from "@sentry/nextjs";
 import { apiError } from "../../lib/errors/api-error";
@@ -26,13 +27,11 @@ import {
 } from "../../lib/errors/client-refusal";
 import { ApiResponseError } from "../../lib/fetch-helpers";
 
-const captureException = Sentry.captureException as jest.Mock;
+const captureException = Sentry.captureException as Mock;
 
 describe("apiError with a Refusal", () => {
-  const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-  const error = jest
-    .spyOn(console, "error")
-    .mockImplementation(() => undefined);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
   afterAll(() => {
     warn.mockRestore();
     error.mockRestore();
@@ -44,19 +43,19 @@ describe("apiError with a Refusal", () => {
       error: new Refusal({
         code: "NOT_OWNER",
         httpStatus: 403,
-        userMessage: "Only this consultant can see their appointment details.",
-        devMessage: "Forbidden: consultant c-1 is not owned by user u-1",
+        userMessage: "Only this expert can see their appointment details.",
+        devMessage: "Forbidden: expert c-1 is not owned by user u-1",
       }),
     });
     expect(res.status).toBe(403);
     await expect(res.json()).resolves.toEqual({
-      error: "Only this consultant can see their appointment details.",
+      error: "Only this expert can see their appointment details.",
       errorType: "NOT_OWNER",
       code: "NOT_OWNER",
     });
     expect(captureException).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Forbidden: consultant c-1"),
+      expect.stringContaining("Forbidden: expert c-1"),
     );
   });
 

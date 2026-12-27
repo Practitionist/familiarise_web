@@ -3,6 +3,7 @@
  * the real refund writer and two pooled connections: the ₹8,000 class of 8 sessions, session 2 cancelled by the host
  * and its make-up placed, and a ₹7,000 seat sold sessions 2 to 8 (₹1,000 each).
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -20,7 +21,7 @@ import {
   type Cls,
 } from "./harness-sold-seats";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   // The gateway takes each refund and settles it later.
   createRefund: async (params: { amount: number }) => ({
@@ -52,9 +53,11 @@ type RefundWriter = (input: {
   keepSeat: boolean;
 }) => Promise<{ amountRefundedPaise: number }>;
 
-const writer = jest.requireActual(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: RefundWriter };
+const writer = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>("../../../lib/payments/operations/booking-refund")) as {
+  refundBookingPayment: RefundWriter;
+};
 
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();

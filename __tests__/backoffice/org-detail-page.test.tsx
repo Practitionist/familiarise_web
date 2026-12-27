@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,15 @@
  * "See all" only where a list reads an organisation from its URL.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -19,21 +28,21 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockRefresh = jest.fn();
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: mockRefresh }),
+const mockRefresh = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh }),
   usePathname: () => "/dashboard/admin/organizations/org-1",
   useSearchParams: () => mockSearch,
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockReauthFetch = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockReauthFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockReauthFetch(...args),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({
     StaffSupportComposeDialog: ({
@@ -47,7 +56,7 @@ jest.mock(
     ),
   }),
 );
-jest.mock("../../components/organization/billing/InvoiceComposer", () => ({
+vi.mock("../../components/organization/billing/InvoiceComposer", () => ({
   InvoiceComposer: () => null,
 }));
 
@@ -98,6 +107,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
     },
     kybVerification: { kybVerifiedAt: LATE },
     ssoSettings: null,
+    purchaseOrders: [],
     owner: {
       id: "u-1",
       name: "Rhea Mehta",
@@ -109,10 +119,13 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
       fundingSource: "INVOICE",
       currency: "INR",
       walletBalancePaise: 12_000_000,
+      creditLimitPaise: null,
+      subscription: null,
     },
     counts: { members: 42, contracts: 3, overdueInvoices: 1 },
     walletFrozen: false,
     ssoProviders: [],
+    openLicence: [],
     ...over,
   };
 }
@@ -199,7 +212,7 @@ const originalFetch = global.fetch;
 let requests: string[] = [];
 function serve() {
   requests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     requests.push(url);
     const section = /\/sections\/(\w+)$/.exec(url)?.[1];
@@ -234,7 +247,7 @@ const ready = async () => within(await screen.findByRole("table"));
 const seeAll = () => screen.queryByRole("link", { name: /^See all/ });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serve();
 });
 afterEach(() => {
@@ -243,7 +256,7 @@ afterEach(() => {
 
 describe("the header", () => {
   it("names the organisation, how it pays, its status, its GSTIN to copy and its owner as a link", () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderPage();
 
@@ -259,7 +272,7 @@ describe("the header", () => {
       "/dashboard/admin/users/u-1",
     );
     expect(
-      header().getByRole("link", { name: "Organizations" }),
+      header().getByRole("link", { name: "Organisations" }),
     ).toHaveAttribute("href", "/dashboard/admin/organizations");
   });
 
@@ -275,14 +288,16 @@ describe("the header", () => {
       header().queryByRole("button", { name: "Copy GSTIN" }),
     ).not.toBeInTheDocument();
     expect(
-      header().queryByRole("button", { name: "Open case" }),
+      header().queryByRole("button", { name: "Write to the owner" }),
     ).not.toBeInTheDocument();
   });
 
-  it("Open case starts a case for the owner", () => {
+  it("Write to the owner starts a case for them", () => {
     renderPage();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(header().getByRole("button", { name: "Open case" }));
+    fireEvent.click(
+      header().getByRole("button", { name: "Write to the owner" }),
+    );
     expect(
       screen.getByRole("dialog", { name: "Compose a case" }),
     ).toHaveTextContent("u-1 rhea@acme.test");
@@ -292,7 +307,9 @@ describe("the header", () => {
     renderPage();
     openMenu();
     const items = await screen.findAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Audit log"]);
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Everything we did here",
+    ]);
     expect(items[0]).toHaveAttribute(
       "href",
       "/dashboard/admin/money/audit?targetId=org-1",
@@ -341,39 +358,42 @@ describe("the header", () => {
 });
 
 describe("the tabs", () => {
+  const sections = () =>
+    within(screen.getByRole("navigation", { name: "Sections" }));
+
   it("are Overview, Members, Bookings, Invoices, Payments, Payouts and Contracts, with the counts the page read", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    expect(
+      sections()
+        .getAllByRole("link")
+        .map((tab) => tab.textContent),
+    ).toEqual([
       "Overview",
-      "Members (42)",
+      "Members42",
       "Bookings",
       "Invoices",
       "Payments",
       "Payouts",
-      "Contracts (3)",
+      "Contracts3",
     ]);
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(sections().getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
     // The Overview arrives with the page.
     expect(requests).toEqual([]);
   });
 
-  it("puts the chosen tab in the URL, and an unknown one opens the Overview", () => {
-    const replaceState = jest.spyOn(window.history, "replaceState");
+  it("gives each tab its own address, and an unknown one opens the Overview", () => {
     renderPage(organisation(), "tab=notes");
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(sections().getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Payouts" }));
-    expect(replaceState).toHaveBeenLastCalledWith(
-      null,
-      "",
+    expect(sections().getByRole("link", { name: "Payouts" })).toHaveAttribute(
+      "href",
       "/dashboard/admin/organizations/org-1?tab=payouts",
     );
-    replaceState.mockRestore();
   });
 
   it.each([
@@ -489,9 +509,8 @@ describe("dates", () => {
 });
 
 describe("the Overview", () => {
-  it("shows the wallet balance and links overdue invoices to the Invoices tab", () => {
+  it("links overdue invoices to the Invoices tab", () => {
     renderPage();
-    expect(screen.getByText("₹1,20,000.00")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "1 invoice" })).toHaveAttribute(
       "href",
       "/dashboard/admin/organizations/org-1?tab=invoices",
@@ -512,7 +531,7 @@ describe("the Overview", () => {
     renderPage();
     expect(screen.getByRole("button", { name: "Suspend" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Deactivate" }),
+      screen.getByRole("button", { name: "Close it" }),
     ).toBeInTheDocument();
   });
 });

@@ -3,20 +3,21 @@
  * does to the person's files, recordings, products and complaints, as `scrubUser`
  * does it, and the complaint form sends what its route accepts and shows the case it filed.
  */
+import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: { user: { id: "u_1", email: "asha@example.com" } },
   }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/auth/sign-out", () => ({ signOutEverywhere: jest.fn() }));
-jest.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: jest.fn() }));
+vi.mock("@/lib/auth/sign-out", () => ({ signOutEverywhere: vi.fn() }));
+vi.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: vi.fn() }));
 // The list and the dialog's sentence are pinned here; the dialog's own behaviour has its own suites.
-jest.mock("@/components/dashboard/ConfirmDialog", () => ({
+vi.mock("@/components/dashboard/ConfirmDialog", () => ({
   ConfirmDialog: ({ description }: { description: string }) => (
     <p data-testid="confirm-description">{description}</p>
   ),
@@ -69,12 +70,15 @@ it("says class and webinar recordings are kept, and the dialog names the excepti
 });
 
 it("sends a complaint the route accepts and shows its reference and where to follow it", async () => {
-  const send = jest.fn(
-    async (_url: RequestInfo | URL, _init?: RequestInit) => ({
+  const send = vi.fn(async function (
+    _url: RequestInfo | URL,
+    _init?: RequestInit,
+  ) {
+    return {
       ok: true,
       json: async () => ({ referenceNumber: "FAM-2026-000042" }),
-    }),
-  );
+    };
+  });
   // jsdom has no Response; the form reads only `ok` and `json()`.
   globalThis.fetch = send as unknown as typeof fetch;
   render(<GrievanceSection />);

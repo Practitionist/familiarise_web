@@ -3,6 +3,7 @@
  * in an event channel the owner can't remove anyone (Stream refuses it too),
  * and in a DM it is never the user that "Report" or "Block" targets.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
@@ -11,30 +12,30 @@ import {
   SUPPORT_STREAM_USER_NAME,
 } from "@/lib/stream/support-user";
 
-const flagUser = jest.fn();
-let viewerId = "host";
+const flagUser = vi.hoisted(() => vi.fn());
+let viewerId = vi.hoisted(() => "host");
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
     client: { userID: viewerId, flagUser },
-    setActiveChannel: jest.fn(),
+    setActiveChannel: vi.fn(),
   }),
 }));
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("../../actions/stream/chat/member.action", () => ({
-  addMemberToChannel: jest.fn(),
+vi.mock("../../actions/stream/chat/member.action", () => ({
+  addMemberToChannel: vi.fn(),
 }));
-const removeUserFromEventChannel = jest.fn();
-jest.mock("../../components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+const removeUserFromEventChannel = vi.fn();
+vi.mock("../../components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("../../components/chat/AddMembersDialog", () => ({
+vi.mock("../../components/chat/AddMembersDialog", () => ({
   AddMembersDialog: () => null,
 }));
 
@@ -58,7 +59,7 @@ function fakeChannel(
       ),
     },
     muteStatus: () => ({ muted: false }),
-    removeMembers: jest.fn(),
+    removeMembers: vi.fn(),
   } as unknown as Channel;
 }
 
@@ -146,10 +147,12 @@ describe("DM with support present", () => {
   beforeEach(() => {
     viewerId = "me";
     flagUser.mockResolvedValue({});
-    global.fetch = jest.fn(async () => ({
-      ok: true,
-      json: async () => ({}),
-    })) as unknown as typeof fetch;
+    global.fetch = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => ({}),
+      };
+    }) as unknown as typeof fetch;
   });
 
   function supportDm() {

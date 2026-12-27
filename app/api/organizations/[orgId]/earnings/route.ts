@@ -3,17 +3,21 @@
  *
  * Lists `OrganizationEarnings` rows for a hosting org, optionally filtered
  * by status and time window. Earnings are the per-payment 3-way split
- * artifact (platform / org / consultant shares) and carry the rate-card
+ * artifact (platform / org / expert shares) and carry the rate-card
  * snapshot that was applied. Unlike payouts (which aggregate earnings),
  * each earnings row is immutable once written — the rate snapshot fields
  * ensure a later RateCard bump cannot retroactively rewrite settlement.
  *
+ * Each row names what was booked and the expert who gave it, never the buyer.
+ *
  * Query params:
- *   status=PENDING|HELD|READY|PAID|REFUNDED   optional single status filter
+ *   status=PENDING|HELD|READY|BATCHED|PAID|REFUNDED|PENDING_TRUST
+ *                                              optional single status filter
  *   from=ISO-8601                              createdAt >= from
  *   to=ISO-8601                                createdAt <  to
  *   payoutId=...                               rows rolled into a given payout
  *   limit=1..200                               default 50
+ *   page=1..                                   1-based page of `limit` rows
  *   cursor=...                                 opaque cursor (last row id)
  */
 
@@ -21,6 +25,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
@@ -32,6 +37,7 @@ const EarningStatusSchema = z.enum([
   "BATCHED", // #837 — batched, cash not yet disbursed; filterable + distinct from PAID
   "PAID",
   "REFUNDED",
+  "PENDING_TRUST",
 ]);
 
 const QuerySchema = z.object({
@@ -40,6 +46,7 @@ const QuerySchema = z.object({
   to: z.coerce.date().optional(),
   payoutId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  page: z.coerce.number().int().min(1).default(1),
   cursor: z.string().uuid().optional(),
 });
 
@@ -78,24 +85,30 @@ export async function GET(
   }
   const q = parsedQuery.data;
 
-  const [earnings, aggregates] = await Promise.all([
+  const where = {
+    organizationId: orgId,
+    ...(q.status && { status: q.status }),
+    ...(q.payoutId !== undefined && { orgPayoutId: q.payoutId }),
+    ...(q.from || q.to
+      ? {
+          createdAt: {
+            ...(q.from && { gte: q.from }),
+            ...(q.to && { lt: q.to }),
+          },
+        }
+      : {}),
+  };
+
+  const [earnings, total, aggregates] = await Promise.all([
     prisma.organizationEarnings.findMany({
-      where: {
-        organizationId: orgId,
-        ...(q.status && { status: q.status }),
-        ...(q.payoutId !== undefined && { orgPayoutId: q.payoutId }),
-        ...(q.from || q.to
-          ? {
-              createdAt: {
-                ...(q.from && { gte: q.from }),
-                ...(q.to && { lt: q.to }),
-              },
-            }
-          : {}),
-      },
-      orderBy: { createdAt: "desc" },
+      relationLoadStrategy: "join",
+      where,
+      // The id settles rows written in the same moment, so no page repeats one.
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: q.limit + 1,
-      ...(q.cursor && { cursor: { id: q.cursor }, skip: 1 }),
+      ...(q.cursor
+        ? { cursor: { id: q.cursor }, skip: 1 }
+        : { skip: (q.page - 1) * q.limit }),
       include: {
         payment: {
           select: {
@@ -105,13 +118,19 @@ export async function GET(
             paymentStatus: true,
             appointmentId: true,
             createdAt: true,
+            appointment: { select: BOOKING_TITLE_SELECT },
+            digitalProductPurchase: {
+              select: { product: { select: { title: true } } },
+            },
           },
         },
+        expertProfile: { select: { user: { select: { name: true } } } },
         orgPayout: {
           select: { id: true, status: true, processedAt: true },
         },
       },
     }),
+    prisma.organizationEarnings.count({ where }),
     prisma.organizationEarnings.groupBy({
       by: ["status"],
       where: { organizationId: orgId },
@@ -130,11 +149,18 @@ export async function GET(
   const nextCursor = hasMore ? (rows[rows.length - 1]?.id ?? null) : null;
 
   return NextResponse.json({
-    data: rows.map((e) => ({
-      ...withSettlementCurrency(e),
-      payment: e.payment && withSettlementCurrency(e.payment),
-    })),
-    pagination: { hasMore, nextCursor, limit: q.limit },
+    data: rows.map(({ expertProfile, payment, ...e }) => {
+      const { appointment, digitalProductPurchase, ...paid } = payment;
+      return {
+        ...withSettlementCurrency(e),
+        payment: withSettlementCurrency(paid),
+        title: appointment
+          ? bookingTitleOf(appointment)
+          : (digitalProductPurchase?.product.title ?? null),
+        expertName: expertProfile?.user.name ?? null,
+      };
+    }),
+    pagination: { hasMore, nextCursor, limit: q.limit, page: q.page, total },
     aggregates: aggregates.map((g) => ({
       status: g.status,
       count: g._count._all,

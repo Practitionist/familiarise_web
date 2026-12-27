@@ -5,6 +5,7 @@
  * a foreign refund that may still match a capture yet to be parked waits. A
  * padded or lower-case INR code is INR.
  */
+import { describe, expect, it } from "vitest";
 import { seedCapturedConsultation } from "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

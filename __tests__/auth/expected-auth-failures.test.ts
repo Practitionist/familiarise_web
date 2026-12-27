@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  * worth having.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   isUnreachableTransportError,
   markExpectedUnreachable,

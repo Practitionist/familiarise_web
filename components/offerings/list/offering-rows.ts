@@ -7,6 +7,7 @@
 
 import type { ScheduledEventStatus } from "@prisma/client";
 
+import type { RunPhase } from "@/components/dashboard/RunPhaseBadge";
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import type { Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -16,7 +17,7 @@ import type {
   Event,
   PlannerClassEvent,
   PlannerWebinarEvent,
-  SubscriptionPlanEvent,
+  MentorshipPlanEvent,
 } from "@/types/planner-events";
 import type { OfferingPlanType } from "@/lib/offerings/stats";
 import { offeringStatKey } from "@/lib/offerings/stats";
@@ -24,14 +25,14 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export const OFFERING_TYPE_LABEL: Record<OfferingPlanType, string> = {
   consultation: "1:1",
-  subscription: "Subscription",
+  mentorship: "Mentorship",
   webinar: "Webinar",
   class: "Class",
 };
 
 const PUBLIC_SEGMENT: Record<OfferingPlanType, string> = {
   consultation: "consultations",
-  subscription: "subscriptions",
+  mentorship: "mentorships",
   webinar: "webinars",
   class: "classes",
 };
@@ -74,7 +75,7 @@ export interface OfferingRow {
   batch: { index: number; total: number } | null;
   trialEnabled: boolean;
   trialIsFree: boolean;
-  /** Open appointment-waitlist rows on this event; 0 for 1:1 and subscription plans. */
+  /** Open appointment-waitlist rows on this event; 0 for 1:1 and mentorship plans. */
   waitingCount: number;
   event: Event;
 }
@@ -157,8 +158,8 @@ function consultationRow(event: ConsultationPlanEvent): OfferingRow {
   };
 }
 
-function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
-  const plan = event.subscriptionPlan;
+function mentorshipRow(event: MentorshipPlanEvent): OfferingRow {
+  const plan = event.mentorshipPlan;
   const planId = plan.id ?? event.id;
   const status = planStatus(plan.status, plan.archivedAt);
   const legacyCallsPerWeek = (plan as { callsPerWeek?: number }).callsPerWeek;
@@ -167,8 +168,8 @@ function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
   const trialEnabled = plan.trialEnabled ?? false;
   return {
     key: `subscription:${planId ?? plan.title}`,
-    statKey: planId ? offeringStatKey("subscription", planId) : null,
-    type: "subscription",
+    statKey: planId ? offeringStatKey("mentorship", planId) : null,
+    type: "mentorship",
     planId,
     instanceId: undefined,
     title: plan.title,
@@ -282,7 +283,14 @@ function classRows(
       batchOf.set(event.id, { index: i + 1, total: ordered.length }),
     );
   }
-  return events.map((event) => {
+  // A plan's batches sit together, in batch order.
+  const ordered = [...byPlan.values()].flatMap((list) =>
+    [...list].sort(
+      (a, b) =>
+        (batchOf.get(a.id)?.index ?? 0) - (batchOf.get(b.id)?.index ?? 0),
+    ),
+  );
+  return ordered.map((event) => {
     const plan = event.classPlan;
     const status = eventStatus(event.status, plan.archivedAt);
     const batch = batchOf.get(event.id) ?? null;
@@ -322,9 +330,24 @@ function classRows(
   });
 }
 
+/**
+ * Where one batch of a class stands. Null unless its status says it is over, or
+ * it is on sale with a placed first session: a scheduling window alone is not a
+ * session.
+ */
+export function batchPhase(row: OfferingRow, now: Date): RunPhase | null {
+  if (row.type !== "class" || !row.batch) return null;
+  const event = row.event as PlannerClassEvent;
+  if (event.status === "COMPLETED") return "finished";
+  if (event.status !== "SCHEDULED" || !event.firstSessionAt) return null;
+  const endsAt = event.schedulingPeriodEndsAt;
+  if (endsAt && new Date(endsAt) <= now) return "finished";
+  return new Date(event.firstSessionAt) > now ? "not_started" : "running";
+}
+
 export interface OfferingSources {
   consultationPlans: ConsultationPlanEvent[];
-  subscriptionPlans: SubscriptionPlanEvent[];
+  mentorshipPlans: MentorshipPlanEvent[];
   webinars: PlannerWebinarEvent[];
   classes: PlannerClassEvent[];
   participantCounts: Record<string, number>;
@@ -333,7 +356,7 @@ export interface OfferingSources {
 export function buildOfferingRows(sources: Readonly<OfferingSources>) {
   return [
     ...sources.consultationPlans.map(consultationRow),
-    ...sources.subscriptionPlans.map(subscriptionRow),
+    ...sources.mentorshipPlans.map(mentorshipRow),
     ...sources.webinars.map((w) => webinarRow(w, sources.participantCounts)),
     ...classRows(sources.classes, sources.participantCounts),
   ];

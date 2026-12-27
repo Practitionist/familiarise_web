@@ -4,6 +4,7 @@ import { backofficeNavItemName } from "@/lib/dashboard/backoffice-nav";
 export const RECORD_LIST_PATHS = {
   payment: "money/payments",
   dispute: "money/disputes",
+  payout: "money/payouts",
   supportCase: "support",
   user: "users",
   organization: "organizations",

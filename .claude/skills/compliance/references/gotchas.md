@@ -226,8 +226,8 @@ make it a mutable stub so the test can drive both branches. Then verify the
 suite under **both** states:
 
 ```bash
-mv .env .env.off && npx jest --maxWorkers=2   # what CI sees
-mv .env.off .env     && npx jest --maxWorkers=2   # what you see
+mv .env .env.off && npx vitest run --maxWorkers=2   # what CI sees
+mv .env.off .env     && npx vitest run --maxWorkers=2   # what you see
 ```
 
 If the results differ, the difference is a test defect, not a CI problem.

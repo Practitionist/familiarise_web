@@ -1,7 +1,7 @@
 /**
  * Verification Resubmission API
  * POST /api/verification/resubmit
- * Re-files a REJECTED consultant's request with the previous request's
+ * Re-files a REJECTED expert's request with the previous request's
  * unflagged documents carried forward. Same writer as /submit
  * (lib/verification/submit-request.ts); kept as its own route because the
  * dashboard's REJECTED gate links here with notes only.

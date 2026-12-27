@@ -62,12 +62,12 @@ const FEEDBACK_TEMPLATES: Record<
       "Enable recurring appointment booking",
       "Add payment plan options",
       "Show seats remaining on event cards",
-      "Add consultant comparison feature",
+      "Add expert comparison feature",
       "Enable session notes sharing",
     ],
     descriptions: [
       "It would be great to have a dark mode option for the dashboard. Many of us work late hours and the bright interface can be straining on the eyes.",
-      "Please consider adding support for group consultation sessions. This would allow consultants to host sessions with multiple consultees at once, which would be more cost-effective.",
+      "Please consider adding support for group consultation sessions. This would allow experts to host sessions with multiple learners at once, which would be more cost-effective.",
       "While Google Calendar integration works well, many enterprise users prefer Outlook. Adding Outlook calendar integration would greatly improve the experience for corporate users.",
       "Having the ability to record sessions (with consent) would be incredibly valuable for revisiting advice and recommendations shared during consultations.",
       "As someone who works with international clients, having better timezone support with automatic conversion would save a lot of confusion when booking appointments.",
@@ -77,19 +77,19 @@ const FEEDBACK_TEMPLATES: Record<
     titles: [
       "Great experience overall",
       "Suggestion for onboarding process",
-      "Question about subscription plans",
+      "Question about mentorship plans",
       "Feedback on recent updates",
       "Appreciation for customer support",
       "Thoughts on the new dashboard",
       "Comments on the booking flow",
-      "Feedback on consultant profiles",
+      "Feedback on expert profiles",
       "General platform feedback",
       "User experience observations",
     ],
     descriptions: [
-      "I've been using the platform for 3 months now and wanted to share my overall positive experience. The consultant matching has been excellent and I've learned so much.",
+      "I've been using the platform for 3 months now and wanted to share my overall positive experience. The expert matching has been excellent and I've learned so much.",
       "The onboarding process could be more streamlined. Consider adding a progress indicator and allowing users to skip optional steps to complete setup faster.",
-      "I'm confused about the difference between the monthly and quarterly subscription plans. Could you clarify what additional benefits come with longer commitments?",
+      "I'm confused about the difference between the monthly and quarterly mentorship plans. Could you clarify what additional benefits come with longer commitments?",
       "The recent dashboard update is a significant improvement! The new layout is much more intuitive and I can find everything I need much faster now.",
       "I want to commend your customer support team. They resolved my issue within hours and were extremely professional and helpful throughout the process.",
     ],
@@ -110,8 +110,8 @@ const FEEDBACK_TEMPLATES: Record<
     descriptions: [
       "The navigation menu has too many nested levels. It takes too many clicks to reach commonly used features. Consider flattening the menu structure.",
       "On mobile devices, some buttons are too small to tap accurately. The responsive design could use some attention, especially for the booking calendar.",
-      "Some text has poor contrast against the background, making it difficult to read. This is particularly noticeable in the consultant cards on the explore page.",
-      "The 'Book Now' button on consultant profiles is below the fold. Moving it higher would make the booking process more intuitive for new users.",
+      "Some text has poor contrast against the background, making it difficult to read. This is particularly noticeable in the expert cards on the explore page.",
+      "The 'Book Now' button on expert profiles is below the fold. Moving it higher would make the booking process more intuitive for new users.",
       "The date picker for scheduling is hard to use on mobile. Consider using a native date picker or a more touch-friendly design.",
     ],
   },
@@ -194,7 +194,7 @@ export async function createPlatformFeedback(
 ): Promise<void> {
   console.log(`Creating ${NUM_FEEDBACKS} feedback entries...`);
 
-  // Filter to users who can submit feedback (consultees and consultants)
+  // Filter to users who can submit feedback (learners and experts)
   const eligibleUsers = users.filter((user) => user.role === "USER");
 
   if (eligibleUsers.length === 0) {

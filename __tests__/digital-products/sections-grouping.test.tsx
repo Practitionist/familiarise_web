@@ -4,9 +4,10 @@
  * section last under "More files" only when a section is shown, and a product
  * with no section shown listed exactly as before.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../components/digital-products/VideoPlayButton", () => ({
+import { expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../components/digital-products/VideoPlayButton", () => ({
   VideoPlayButton: () => null,
 }));
 

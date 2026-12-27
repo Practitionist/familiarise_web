@@ -13,6 +13,7 @@
  * — that is what a learner passing their own org id actually means.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveOrgScope } from "@/lib/api/scope/parse";

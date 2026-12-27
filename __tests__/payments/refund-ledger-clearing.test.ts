@@ -1,40 +1,41 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A refund of a parked capture returns only the cash from UNAPPLIED_RECEIPTS;
 // a booked payment keeps the full fee/GST/earnings reversal, and a parked
 // capture never accrues earnings.
 
-const mockPostLedgerTxn = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
-  reverseBookingUtilization: jest.fn(),
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
+  reverseBookingUtilization: vi.fn(),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  recordTdsReversal: jest.fn(),
+vi.mock("../../lib/payments/tax/tds-service", () => ({
+  recordTdsReversal: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  walletCredit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  walletCredit: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn(),
+vi.mock("../../lib/payments/billing/overage-transitions", () => ({
+  transitionOverage: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn().mockResolvedValue(0),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn().mockResolvedValue(0),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEventSafe: jest.fn(),
-  recordSystemErrorSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEventSafe: vi.fn(),
+  recordSystemErrorSafe: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Posting } from "../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
@@ -50,29 +51,32 @@ const TAX = 18_000;
 
 function txStub(payment: Record<string, unknown>, parked: boolean) {
   return {
-    refund: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    refund: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     payment: {
-      findUniqueOrThrow: jest.fn().mockResolvedValue(payment),
-      findUnique: jest.fn().mockResolvedValue(payment),
+      findUniqueOrThrow: vi.fn().mockResolvedValue(payment),
+      findUnique: vi.fn().mockResolvedValue(payment),
     },
     expertEarnings: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    expertEarningsReversal: { create: jest.fn(async () => ({})) },
-    organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    creditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerCreditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    overageEvent: { findMany: jest.fn().mockResolvedValue([]) },
+    expertEarningsReversal: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+    organizationInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
+    creditNote: { findUnique: vi.fn().mockResolvedValue(null) },
+    consumerCreditNote: { findUnique: vi.fn().mockResolvedValue(null) },
+    consumerInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
+    overageEvent: { findMany: vi.fn().mockResolvedValue([]) },
     ledgerTransaction: {
-      findUnique: jest.fn(
-        async (args: { where: { idempotencyKey: string } }) =>
-          parked && args.where.idempotencyKey === "unapplied:pay-1"
-            ? { id: "txn-u" }
-            : null,
+      findUnique: vi.fn(async (args: { where: { idempotencyKey: string } }) =>
+        parked && args.where.idempotencyKey === "unapplied:pay-1"
+          ? { id: "txn-u" }
+          : null,
       ),
     },
-    ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    ledgerEntry: { findMany: vi.fn().mockResolvedValue([]) },
   };
 }
 
@@ -106,7 +110,7 @@ function cardPayment(earnings: unknown[]) {
 const postings = (): Posting[] => mockPostLedgerTxn.mock.calls[0][1].postings;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPostLedgerTxn.mockResolvedValue({ transactionId: "t", created: true });
 });
 

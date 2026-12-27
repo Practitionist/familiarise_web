@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The class-reliability flag is the latest `class-reliability:` SystemEvent; its
  * context is parsed, never cast, so only `{ cleared: true }` reads as an ops
  * clear and any malformed context reads as a flag still applied.
  */
+import { describe, expect, it } from "vitest";
 import { isReliabilityClear } from "@/lib/booking/reliability-flag";
 
 describe("isReliabilityClear", () => {

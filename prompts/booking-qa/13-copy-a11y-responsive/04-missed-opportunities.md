@@ -41,9 +41,9 @@ The questions every checklist starts with:
 
 **Expect:** yes to each.
 
-**Probe further:** the subscription checkout's room hint: does it say which weeks are short and what the expert will do about them?
+**Probe further:** the mentorship checkout's room hint: does it say which weeks are short and what the expert will do about them?
 
-## UX-80 — Allocate page (consultant)
+## UX-80 — Allocate page (expert)
 
 **Surface-specific questions:**
 
@@ -61,7 +61,7 @@ The questions every checklist starts with:
 
 **Surface-specific questions:**
 
-1. Moves left for this session (consultee) or booking (expert)?
+1. Moves left for this session (learner) or booking (expert)?
 2. The 24-h rule and the session's own deadline?
 3. Whether the new time confirms now or waits, and the respond-by time if it waits?
 4. The other party's local time for the proposed slot?
@@ -78,7 +78,7 @@ The questions every checklist starts with:
 
 1. The refund amount in ₹, the tier, and the time it drops to the next tier?
 2. Who is told, and what they're told?
-3. For a subscription: which sessions are refunded at which tier, and what happens to sessions under 24 h?
+3. For a mentorship: which sessions are refunded at which tier, and what happens to sessions under 24 h?
 4. For an expert cancel: the strike and the 3-in-90-days public notice?
 5. After confirm: when the money arrives (5–7 working days for cards; credited at once for org wallets)?
 6. An alternative before cancelling (reschedule, return a session, skip a make-up)?
@@ -102,7 +102,7 @@ The questions every checklist starts with:
 
 **Probe further:** after a re-time, does the host's detail page show the free-leave deadline and any seats that left?
 
-## UX-84 — Appointment detail (consultee and consultant)
+## UX-84 — Appointment detail (learner and expert)
 
 **Surface-specific questions:**
 
@@ -110,13 +110,13 @@ The questions every checklist starts with:
 2. Next deadline for this booking (pay, free cancel, reschedule cut-off)?
 3. The other party's name, local time and notes?
 4. History: who moved or cancelled what, when?
-5. Money: what was paid, refunded, pending, and (consultant) earned and held until?
+5. Money: what was paid, refunded, pending, and (expert) earned and held until?
 6. For a parked booking (CO-91): what's wrong and what each side should do?
-7. Add to calendar (consultee) and its equivalent for the consultant (TZ-46)?
+7. Add to calendar (learner) and its equivalent for the expert (TZ-46)?
 
 **Expect:** yes to each.
 
-**Probe further:** for a subscription, does the detail show each session's state (held, upcoming, released, returned, refunded) and the plan's remaining count?
+**Probe further:** for a mentorship, does the detail show each session's state (held, upcoming, released, returned, refunded) and the plan's remaining count?
 
 ## UX-85 — Requests inbox and Home
 
@@ -143,7 +143,7 @@ The questions every checklist starts with:
 
 **Expect:** yes to each.
 
-**Probe further:** does the consultee payment detail link back to the booking, and the booking back to the payment?
+**Probe further:** does the learner payment detail link back to the booking, and the booking back to the payment?
 
 ## UX-87 — Plan editors and availability
 

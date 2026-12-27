@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   WALLET_REASON_LABEL,
   type WalletEntryReason,

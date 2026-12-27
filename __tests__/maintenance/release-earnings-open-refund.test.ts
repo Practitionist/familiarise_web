@@ -1,18 +1,25 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an earning is not released while a cash refund on its payment is
 // PENDING, or SUCCEEDED with its cascade not yet applied; the claim restates it.
 
-jest.mock("../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("../fixtures/earnings-release-world").cronLockModule(),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).cronLockModule(),
 );
 
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/earnings-release-world")
-    .earningsPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).earningsPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -39,7 +46,7 @@ function seedWithRefund(refund: Row) {
   seedEarnings({ expertEarnings, organizationEarnings }, "PENDING", payment);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it.each([
   ["a PENDING refund", { status: "PENDING", cascadedAt: null }, 0],

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,27 +9,36 @@
  * first login removes only the user row that callback created.
  */
 
-const providerFindUnique = jest.fn(async (_a: unknown) => ({
-  domain: "acme.co.in,acme.com",
-}));
-const userDeleteMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const providerFindUnique = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return {
+      domain: "acme.co.in,acme.com",
+    };
+  }),
+);
+const userDeleteMany = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { count: 1 };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     ssoProvider: { findUnique: (a: unknown) => providerFindUnique(a) },
     user: { deleteMany: (a: unknown) => userDeleteMany(a) },
   },
 }));
-const deleteSubscriber = jest.fn(async (_id: string) => true);
-jest.mock("../../lib/novu/subscriber", () => ({
+const deleteSubscriber = vi.hoisted(() => vi.fn(async (_id: string) => true));
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: (id: string) => deleteSubscriber(id),
 }));
-const provisionSsoMembership = jest.fn();
-jest.mock("../../lib/sso/jit-membership", () => ({
+const provisionSsoMembership = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/sso/jit-membership", () => ({
   provisionSsoMembership: (a: unknown) => provisionSsoMembership(a),
 }));
-const stampProviderProven = jest.fn();
-jest.mock("../../lib/sso/provider-proof", () => ({
+const stampProviderProven = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/sso/provider-proof", () => ({
   stampProviderProven: (a: unknown) => stampProviderProven(a),
 }));
 
@@ -70,7 +79,7 @@ describe("assertIdpClaims", () => {
   const ENTRA = "https://login.microsoftonline.com/tid/v2.0";
 
   it.each([true, "true"])(
-    "accepts a generic IdP with email_verified=%p",
+    "accepts a generic IdP with email_verified=%j",
     (v) => {
       expect(
         codeOf(() => assertIdpClaims(claims({ email_verified: v }), COVERED)),
@@ -79,7 +88,7 @@ describe("assertIdpClaims", () => {
   );
 
   it.each([false, "false", undefined])(
-    "refuses a generic IdP with email_verified=%p",
+    "refuses a generic IdP with email_verified=%j",
     (v) => {
       expect(
         codeOf(() => assertIdpClaims(claims({ email_verified: v }), COVERED)),
@@ -93,7 +102,7 @@ describe("assertIdpClaims", () => {
   });
 
   it.each([undefined, "evil.com"])(
-    "refuses Google with hd=%p (a personal or foreign account)",
+    "refuses Google with hd=%j (a personal or foreign account)",
     (hd) => {
       const c = claims({ iss: GOOGLE, email_verified: true, hd });
       expect(codeOf(() => assertIdpClaims(c, COVERED))).toBe(
@@ -102,7 +111,7 @@ describe("assertIdpClaims", () => {
     },
   );
 
-  it.each([true, 1, "1"])("accepts Entra with xms_edov=%p", (v) => {
+  it.each([true, 1, "1"])("accepts Entra with xms_edov=%j", (v) => {
     const c = claims({ iss: ENTRA, xms_edov: v });
     expect(codeOf(() => assertIdpClaims(c, COVERED))).toBeUndefined();
   });
@@ -131,7 +140,7 @@ describe("decodeIdTokenClaims", () => {
   });
 
   it.each([undefined, "not-a-jwt", "a.%%%.c"])(
-    "refuses a missing or unreadable token (%p)",
+    "refuses a missing or unreadable token (%j)",
     (token) => {
       expect(codeOf(() => decodeIdTokenClaims(token))).toBe(
         "SSO_ID_TOKEN_MISSING",
@@ -141,7 +150,7 @@ describe("decodeIdTokenClaims", () => {
 });
 
 describe("assertSsoAccountClaims", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("accepts a verified identity on a covered domain", async () => {
     await expect(
@@ -172,7 +181,7 @@ describe("assertSsoAccountClaims", () => {
 });
 
 describe("discardUnfinishedSsoUser", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("deletes only a fresh user with no account and no session", async () => {
     await discardUnfinishedSsoUser("u_new");
@@ -203,7 +212,7 @@ describe("provisionUser", () => {
   const user = { id: "u_1", email: "asha@acme.co.in" };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     provisionSsoMembership.mockResolvedValue({
       kind: "joined",
       organizationId: "org_1",

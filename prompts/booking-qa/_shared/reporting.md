@@ -23,7 +23,7 @@ Tag every finding with one type. These go in addition to the verdict.
 | Type | What to report | Example |
 | --- | --- | --- |
 | **BUG** | Wrong behaviour against the expected result. | Cancel 30 h ahead refunded 50% instead of 100%. |
-| **INCONSISTENCY** | Two surfaces, or a surface and the DB, disagree. Name both sides and both values. | Consultee list says "Scheduled", consultant list says "Pending"; DB `SCHEDULED`. |
+| **INCONSISTENCY** | Two surfaces, or a surface and the DB, disagree. Name both sides and both values. | Learner list says "Scheduled", expert list says "Pending"; DB `SCHEDULED`. |
 | **FALSE-INFO** | The UI states something untrue: a wrong number, date, zone, count, refund amount, policy or promise. | Tray says "3 of 3 this week" when the plan allows 2. |
 | **COPY / AI-SLOP** | Generic, padded, robotic or meaningless text; raw enums, cuids, paise or ISO timestamps shown to users; inconsistent terms for one thing; placeholder or lorem text; "Something went wrong" with no next step. | "Your journey awaits! Seamlessly elevate your learning experience." on a refund screen. |
 | **MISSED-OPPORTUNITY** | The screen had a chance to tell the user something useful and didn't: why an action is disabled, what happens next, the deadline, the refund they'll get, the other party's local time, what to do after an error. | Reschedule button disabled with no reason; cancel dialog doesn't show the refund before confirming. |
@@ -62,7 +62,7 @@ Tag every finding with one type. These go in addition to the verdict.
 **Steps run:** 1… 2… 3…
 **Expected:** …
 **Actual:** …
-**Surfaces checked:** consultant appts ✅ · consultee appts ✅ · bell ❌ (no notification) · staff ✅ · DB ✅
+**Surfaces checked:** expert appts ✅ · learner appts ✅ · bell ❌ (no notification) · staff ✅ · DB ✅
 **Findings:**
 - [BUG P1] …
 - [MISSED-OPPORTUNITY] …

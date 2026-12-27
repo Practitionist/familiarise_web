@@ -1,31 +1,34 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Pins for the payout and GST review round: the shared refund gate ignores
  * zero-amount credit restorations, a failed payout re-opens its clawback
  * recovery in the same transaction, and commercial credit notes stay out of
  * the GSTR-1 register.
  */
-const mockPostLedgerTxn = jest
-  .fn()
-  .mockResolvedValue({ transactionId: "txn", created: true });
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+import { beforeEach, expect, it, vi } from "vitest";
+const mockPostLedgerTxn = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ transactionId: "txn", created: true }),
+);
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   __esModule: true,
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
-  ledgerAccountId: jest.fn(),
-  ledgerBalancePaise: jest.fn(),
+  ledgerAccountId: vi.fn(),
+  ledgerBalancePaise: vi.fn(),
 }));
 
-const mockCreditNoteFindMany = jest.fn();
-const mockConsumerNoteFindMany = jest.fn();
+const mockCreditNoteFindMany = vi.hoisted(() => vi.fn());
+const mockConsumerNoteFindMany = vi.hoisted(() => vi.fn());
 // The register refuses to write without the platform's own supplier identity;
 // here it is configured, so the run proceeds.
-jest.mock("../../lib/pdf/supplier", () => ({
-  ...jest.requireActual("../../lib/pdf/supplier"),
+vi.mock("../../lib/pdf/supplier", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/pdf/supplier")>(
+    "../../lib/pdf/supplier",
+  )),
   platformSupplierForJob: () => ({
     name: "Practitionist (OPC) Private Limited",
     gstin: "06AAFCF1234Q1ZN",
@@ -34,39 +37,44 @@ jest.mock("../../lib/pdf/supplier", () => ({
     email: "billing@familiarise.test",
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findMany: jest.fn().mockResolvedValue([]) },
+    payment: { findMany: vi.fn().mockResolvedValue([]) },
     consumerInvoice: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn(),
     },
     organizationInvoice: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn(),
     },
     consumerCreditNote: {
       findMany: (...a: unknown[]) => mockConsumerNoteFindMany(...a),
-      count: jest.fn().mockResolvedValue(0),
-      updateMany: jest.fn(),
+      count: vi.fn().mockResolvedValue(0),
+      updateMany: vi.fn(),
     },
     creditNote: {
       findMany: (...a: unknown[]) => mockCreditNoteFindMany(...a),
-      count: jest.fn().mockResolvedValue(1),
-      updateMany: jest.fn(),
+      count: vi.fn().mockResolvedValue(1),
+      updateMany: vi.fn(),
     },
-    $transaction: jest.fn().mockResolvedValue([]),
+    $transaction: vi.fn().mockResolvedValue([]),
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerInvoice: jest.fn(),
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  CONSUMER_INVOICEABLE_PAYMENT_WHERE: undefined,
+  mintConsumerInvoice: vi.fn(),
 }));
-jest.mock("../../lib/storage/private-finance-object", () => ({
-  uploadPrivateFinanceObject: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/storage/private-finance-object", () => ({
+  uploadPrivateFinanceObject: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { RefundStatus } from "@prisma/client";
@@ -76,7 +84,7 @@ import { runGstOutwardRegisterExport } from "@/jobs/compliance/gst-outward-regis
 import { txDouble } from "../fixtures/tx-double";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCreditNoteFindMany.mockResolvedValue([]);
   mockConsumerNoteFindMany.mockResolvedValue([]);
 });
@@ -115,7 +123,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
       },
     ],
   };
-  const findMany = jest.fn().mockResolvedValueOnce([recovery]);
+  const findMany = vi.fn().mockResolvedValueOnce([recovery]);
   const tx = txDouble({ ledgerTransaction: { findMany } });
 
   await releaseClawbackRecovery(tx, "po_1");
@@ -157,8 +165,8 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
 });
 
 it("keeps commercial credit notes out of the GSTR-1 register", async () => {
-  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
 
   await runGstOutwardRegisterExport({ limit: 25 });
 

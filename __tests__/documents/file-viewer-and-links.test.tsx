@@ -1,20 +1,22 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockCreateSignedStorageUrl = jest.fn();
+const mockCreateSignedStorageUrl = vi.hoisted(() => vi.fn());
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: jest.fn() }));
-jest.mock("../../lib/documents/storage-verify", () => ({
+vi.mock("server-only", () => ({}));
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: vi.fn() }));
+vi.mock("../../lib/documents/storage-verify", () => ({
   createSignedStorageUrl: (...args: unknown[]) =>
     mockCreateSignedStorageUrl(...args),
 }));
-jest.mock("../../components/recordings/RecordingPlayerModal", () => ({
+vi.mock("../../components/recordings/RecordingPlayerModal", () => ({
   RecordingPlayerModal: () => null,
 }));
 
@@ -39,7 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 async function render(node: React.ReactNode) {
@@ -52,17 +54,19 @@ const pdf: AuthorizedFile = {
   mimeType: "application/pdf",
   previewable: true,
   viewerIsUploader: false,
-  viewerRole: "consultee",
+  viewerRole: "learner",
   appointmentId: "apt-1",
 };
 
 describe("file viewer route", () => {
   it("signs a fresh link on every load, so a reload never shows an expired one", async () => {
     let n = 0;
-    mockCreateSignedStorageUrl.mockImplementation(async () => ({
-      ok: true,
-      signedUrl: `https://storage.example.com/cv.pdf?token=${++n}`,
-    }));
+    mockCreateSignedStorageUrl.mockImplementation(async function () {
+      return {
+        ok: true,
+        signedUrl: `https://storage.example.com/cv.pdf?token=${++n}`,
+      };
+    });
     const access = { ok: true as const, file: pdf };
 
     await render(
@@ -89,7 +93,7 @@ describe("file viewer route", () => {
       />,
     );
     expect(container.textContent).toContain(
-      "You were signed out. Sign in again to open this file.",
+      "It belongs to a booking, so we need to know it’s you.",
     );
     expect(container.querySelector("a")?.getAttribute("href")).toBe(
       "/auth/signin?callbackUrl=%2Ffiles%2Fdocuments%2Fdoc-1",
@@ -111,12 +115,15 @@ describe("file viewer route", () => {
     expect(container.textContent).toContain(
       "Ask your expert to upload it again.",
     );
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(
+      "/dashboard/go/auto/appointments/apt-1/documents",
+    );
   });
 });
 
 describe("Open is a plain new-tab link to the viewer", () => {
   it("links every version to /files/documents/:id in a new tab, without fetching", async () => {
-    const fetchMock = jest.fn();
+    const fetchMock = vi.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
     const at = new Date("2026-10-01T00:00:00Z");
     const base = {

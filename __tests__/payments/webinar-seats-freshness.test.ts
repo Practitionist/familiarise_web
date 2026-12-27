@@ -1,5 +1,6 @@
 /** Seats left on the webinar checkout is re-read soon and whenever the tab regains focus. */
-jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
 
 import { WEBINAR_SEATS_FRESHNESS } from "@/app/checkout/plans/adapters/use-webinar-checkout";
 

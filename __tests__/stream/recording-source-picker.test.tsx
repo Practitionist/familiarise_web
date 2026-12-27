@@ -3,13 +3,14 @@
  * its error with Retry instead of hiding the control; a non-owner's empty
  * answer and a plan with nothing to share still show nothing.
  */
+import { describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { RecordingSourcePicker } from "@/components/recordings/RecordingSourcePicker";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 const json = (body: unknown, status = 200) =>
@@ -47,7 +48,7 @@ const view = {
 
 describe("RecordingSourcePicker", () => {
   it("shows a failed load with Retry, and Retry shows the control once the load succeeds", async () => {
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(json({ code: "SERVER_ERROR" }, 500))
       .mockResolvedValue(json(view));
@@ -67,7 +68,7 @@ describe("RecordingSourcePicker", () => {
   });
 
   it("shows nothing to a non-owner, or when no other run has anything to share", async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValueOnce(json({ code: "FORBIDDEN" }, 403))
       .mockResolvedValue(

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,6 +13,7 @@
  * up a whole reconciler run.
  */
 
+import { describe, expect, it } from "vitest";
 import { clawbackDualWriteGapFindings } from "../../scripts/reconcile/reconcile-ledgers";
 
 const PAYOUT = {

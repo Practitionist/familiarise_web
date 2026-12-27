@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,30 +10,31 @@
  * row, or a 401 from the refresh hook ending the session, is "none" (401).
  */
 
-const getSession = jest.fn();
-jest.mock("../../lib/auth", () => ({
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+const getSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth", () => ({
   __esModule: true,
   auth: { api: { getSession: (...a: unknown[]) => getSession(...a) } },
 }));
 
-const cookieGet = jest.fn();
-const requestHeaders = { current: new Headers() };
-jest.mock("next/headers", () => ({
+const cookieGet = vi.hoisted(() => vi.fn());
+const requestHeaders = vi.hoisted(() => ({ current: new Headers() }));
+vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => cookieGet(name) }),
   headers: async () => requestHeaders.current,
 }));
 
-const sessionFindUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const sessionFindUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     session: { findUnique: (...a: unknown[]) => sessionFindUnique(...a) },
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
 
 import { APIError } from "better-auth/api";
@@ -63,7 +64,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   requestHeaders.current = new Headers();
   cookieGet.mockImplementation((name: string) =>
     name === "__Secure-better-auth.session_token" ? liveCookie : undefined,

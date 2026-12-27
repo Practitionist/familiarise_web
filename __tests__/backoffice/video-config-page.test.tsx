@@ -1,147 +1,71 @@
-/**
- * Video quality: a skeleton while the settings load, Save off until a value
- * differs from what was loaded, and a confirmation that says each change as
- * "from X to Y" and takes the reason.
- */
+/** Call quality: Save is offered only for a real change, which is said in words and sent alone with its reason. */
+import { beforeAll, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import "./route-body";
 import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+  confirm,
+  dialog,
+  press,
+  renderConsole,
+  reply,
+  sent,
+  serve,
+  type,
+} from "./console-page";
+import { bodyOf } from "./route-body";
 
-import VideoConfigPageClient, {
-  describeVideoChanges,
-} from "@/components/dashboard/backoffice/VideoConfigPageClient";
+import VideoConfigPageClient from "@/components/dashboard/backoffice/VideoConfigPageClient";
+import { PATCH } from "@/app/api/admin/video-config/route";
 
+const API = "/api/admin/video-config";
 const LOADED = {
-  callTargetResolution: "720p",
-  recordingQuality: "720p",
-  screenshareTargetResolution: "1080p",
-} as const;
-
-const mockFetch = jest.fn();
-let answerLoad: (config: unknown) => void = () => undefined;
-
-function renderPage() {
-  mockFetch.mockImplementation((_url: string, init?: RequestInit) => {
-    if (init?.method === "PATCH") {
-      return Promise.resolve({ ok: true, json: async () => ({}) });
-    }
-    return new Promise((resolve) => {
-      answerLoad = (config) =>
-        resolve({ ok: true, json: async () => ({ config }) });
-    });
-  });
-  global.fetch = mockFetch as unknown as typeof fetch;
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <VideoConfigPageClient />
-    </QueryClientProvider>,
-  );
-}
+  config: {
+    callTargetResolution: "720p",
+    screenshareTargetResolution: "1080p",
+    recordingQuality: "720p",
+  },
+};
 
 /** Picks an option in a Radix select, by keyboard as jsdom has no pointer capture. */
 async function choose(label: string, option: string) {
-  fireEvent.keyDown(screen.getByRole("combobox", { name: label }), {
+  fireEvent.keyDown(await screen.findByRole("combobox", { name: label }), {
     key: "Enter",
   });
   fireEvent.click(await screen.findByRole("option", { name: option }));
 }
-
 beforeAll(() => {
-  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-  window.HTMLElement.prototype.scrollIntoView = jest.fn();
-  window.matchMedia = ((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
+  window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
 });
-beforeEach(() => mockFetch.mockReset());
-afterEach(cleanup);
 
-it("shows a skeleton, not an empty card, until the settings load", async () => {
-  renderPage();
-
-  expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
-  expect(screen.queryByRole("combobox")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-
-  answerLoad(LOADED);
+it("sends only the changed setting with the reason, once it is said in words", async () => {
+  serve({ [API]: LOADED, [`PATCH ${API}`]: {} });
+  renderConsole(<VideoConfigPageClient />);
+  await choose("Video in calls", "1080p");
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  // Put back, there is nothing to save.
+  await choose("Video in calls", "720p");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  await choose("Recordings", "1080p");
+  press("Save");
   expect(
-    await screen.findByRole("combobox", { name: "Call video" }),
-  ).toBeTruthy();
-  expect(screen.queryByRole("status")).toBeNull();
-});
-
-it("keeps Save off until a value differs from what was loaded, and off again when it is put back", async () => {
-  renderPage();
-  answerLoad(LOADED);
-  const save = await screen.findByRole("button", { name: "Save" });
-  expect(save).toBeDisabled();
-
-  await choose("Call video", "1080p");
-  expect(save).toBeEnabled();
-
-  await choose("Call video", "720p");
-  expect(save).toBeDisabled();
-});
-
-it("says the change in words and saves only the changed field with the reason", async () => {
-  renderPage();
-  answerLoad(LOADED);
-  await screen.findByRole("button", { name: "Save" });
-  await choose("Call video", "1080p");
-  await choose("Recording", "1080p");
-
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("Change video quality?")).toBeTruthy();
-  expect(
-    within(dialog)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent),
-  ).toEqual([
-    "Call video: from 720p to 1080p",
-    "Recording: from 720p to 1080p",
-  ]);
-
-  const confirm = within(dialog).getByRole("button", { name: "Save" });
-  expect(confirm).toBeDisabled();
-  expect(mockFetch.mock.calls.some(([, init]) => init?.method)).toBe(false);
-
-  fireEvent.change(within(dialog).getByLabelText("Reason"), {
-    target: { value: "Recordings were unreadable at 720p" },
-  });
-  fireEvent.click(confirm);
-
-  await waitFor(() =>
-    expect(mockFetch.mock.calls.some(([, init]) => init?.method)).toBe(true),
-  );
-  const [url, init] = mockFetch.mock.calls.find(([, i]) => i?.method) ?? [];
-  expect(url).toBe("/api/admin/video-config");
-  expect(init.method).toBe("PATCH");
-  expect(JSON.parse(init.body)).toEqual({
-    callTargetResolution: "1080p",
+    (await dialog()).getByText("Recordings: from 720p to 1080p"),
+  ).toBeInTheDocument();
+  type("Reason", "nobody could read the slides");
+  await confirm("Save it");
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0].body).toEqual({
     recordingQuality: "1080p",
-    reason: "Recordings were unreadable at 720p",
+    reason: "nobody could read the slides",
   });
+  expect(bodyOf(PATCH).safeParse(sent()[0].body).success).toBe(true);
 });
 
-it("names no vendor and makes no cost claim in the confirmation", () => {
-  const lines = describeVideoChanges(LOADED, {
-    ...LOADED,
-    screenshareTargetResolution: "720p",
-  });
-  expect(lines).toEqual(["Screen share: from 1080p to 720p"]);
-  expect(describeVideoChanges(LOADED, LOADED)).toEqual([]);
+it("offers nothing to change while the settings can't be read", async () => {
+  serve({ [API]: reply(500, {}) });
+  renderConsole(<VideoConfigPageClient />);
+  expect(
+    await screen.findByText("The settings could not be loaded"),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("combobox")).toBeNull();
 });

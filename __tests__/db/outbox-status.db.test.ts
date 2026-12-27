@@ -3,23 +3,30 @@
  * row without a due time, a dead-lettered revocation still holds its target's
  * open key, and a dead-lettered vendor step keeps its erasure request open.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
 import { seedUser } from "./seed";
 
 // The sweep's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../../lib/stream-client"),
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/stream-client")>(
+    "../../lib/stream-client",
+  )),
   isStreamConfigured: () => false,
 }));
 // Razorpay answers for the vendor step; the outbox rows stay real.
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
-  ...jest.requireActual("../../lib/compliance/erasure/scrub-user"),
+vi.mock("../../lib/compliance/erasure/scrub-user", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/compliance/erasure/scrub-user")
+  >("../../lib/compliance/erasure/scrub-user")),
   offboardPaymentVendors: async () => [],
 }));
 

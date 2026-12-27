@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { recordVendorChange } from "@/lib/backoffice/shared-route-log";
 import { pairBookingContexts } from "@/lib/stream/dm-eligibility";
 import { DM_ELIGIBLE_STATUSES } from "@/lib/stream/dm-eligibility-statuses";
 import { applyRateLimit, streamApiLimiter } from "@/lib/rate-limit";
@@ -164,6 +165,19 @@ export async function POST(request: NextRequest) {
       target,
     );
     if (!opened.ok) return refusal(parsed.data.kind, opened);
+    // Staff may enter any team chat: joining one they were not in leaves a row.
+    if (opened.joined) {
+      await recordVendorChange(
+        auth.session.user,
+        {
+          surface: "threads.manage",
+          action: "chat.team.join",
+          targetKind: "StreamChannel",
+          targetId: opened.channelId,
+        },
+        { status: "SUCCEEDED" },
+      );
+    }
     await showForCaller(opened.channelType, opened.channelId, userId);
     return NextResponse.json({
       channelType: opened.channelType,

@@ -7,6 +7,7 @@ import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyN
 import { deriveBatchCards } from "@/lib/booking/batch-cards";
 import { sessionsBoughtLabel } from "@/lib/booking/class-enrolment";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
+import { SEAT_GATEWAY_TIMEOUT_MS } from "@/lib/payments/constants";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { searchParamsSchema, type SearchParams } from "@/schemas/checkout";
@@ -27,9 +28,15 @@ import type {
 
 import {
   CheckoutDetailRow,
+  CheckoutWhen,
+  hoursText,
+} from "@/app/checkout/components/CheckoutSplit";
+import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
+import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
+import { useBuyerClashes } from "../useBuyerClashes";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import type { CheckoutApiError } from "../utils";
 import {
@@ -106,8 +113,8 @@ export function classIncludes(
   const hours = soldCount * (plan?.sessionDurationInHours ?? 1);
   return planIncludes(plan?.whatsIncluded, [
     soldCount < sessionCount
-      ? `${soldCount} of the class's ${sessionCount} sessions (${hours} hours)`
-      : `${sessionCount} total sessions (${hours} hours)`,
+      ? `${soldCount} of the class's ${sessionCount} sessions (${hoursText(hours)})`
+      : `${sessionCount} total sessions (${hoursText(hours)})`,
     `${sessionsPerWeek} sessions per week`,
     plan?.materialProvided && "Course materials",
     plan?.recordingEnabled && "Session recordings",
@@ -146,8 +153,8 @@ export function useClassCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -231,6 +238,13 @@ export function useClassCheckout(
     [batch, planDetails],
   );
 
+  const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
+  const hasOtherBatch =
+    !!planDetails &&
+    deriveBatchCards(planDetails, planDetails.classes, new Date(), {
+      timeZone: viewer.zone,
+    }).some((c) => c.canEnrol && c.classId !== availableClassId);
+
   // Checkout sold nothing because the sessions on sale moved: read the offer
   // again now. The shell still shows the refusal's own sentence.
   const { refetch: readOfferAgain } = checkoutPlanQuery;
@@ -240,12 +254,13 @@ export function useClassCheckout(
         setSessionsChanged(true);
         void readOfferAgain();
       }
+      readAgain();
       return false;
     },
-    [readOfferAgain],
+    [readOfferAgain, readAgain],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const complete = planData && planDetails && expertDetails && userDetails;
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
@@ -258,17 +273,19 @@ export function useClassCheckout(
     missingMessage: complete
       ? null
       : "Essential class data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Class",
       title: planDetails?.title || "Online Class",
     },
-    detailsTitle: "Class Details",
+    back: {
+      href: `/explore/programs/plans/classes/${planId}`,
+      label: "Back to the class",
+    },
+    detailsTitle: "Class details",
     detailsBanner: sessionsChanged ? (
       <div
         role="alert"
@@ -280,40 +297,57 @@ export function useClassCheckout(
     ) : undefined,
     detailRows: (
       <>
+        {nextClassSession && (
+          <CheckoutWhen
+            label="Your first session"
+            value={formatForViewer(
+              nextClassSession.startsAt,
+              viewer,
+              "EEEE, d MMMM yyyy",
+            )}
+            detail={timeRange(
+              new Date(nextClassSession.startsAt),
+              new Date(nextClassSession.endsAt),
+              viewer.zone,
+              { named: true },
+            )}
+            // The busy notice carries the same link when it shows.
+            change={
+              hasOtherBatch && clashes.length === 0
+                ? {
+                    label: "See other batches",
+                    href: `/explore/programs/plans/classes/${planId}`,
+                  }
+                : null
+            }
+          />
+        )}
         {batch && (
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-muted-foreground">Batch</div>
-            <div className="text-right">{batch.label}</div>
-          </div>
+          <CheckoutDetailRow label="Batch">{batch.label}</CheckoutDetailRow>
         )}
         {batch?.enrolment.state === "open" && batch.enrolment.isLateJoin && (
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-muted-foreground">You are buying</div>
-            <div className="text-right">
-              {sessionsBoughtLabel(
-                batch.enrolment.soldOrdinals,
-                batch.enrolment.N,
-              )}
-            </div>
-          </div>
+          <CheckoutDetailRow label="You are buying">
+            {sessionsBoughtLabel(
+              batch.enrolment.soldOrdinals,
+              batch.enrolment.N,
+            )}
+          </CheckoutDetailRow>
         )}
         {nextClassSession && (
           <>
-            <CheckoutDetailRow label="Your first session">
-              {formatForViewer(
-                nextClassSession.startsAt,
-                viewer,
-                "EEEE, d MMMM yyyy",
-              )}
-            </CheckoutDetailRow>
-            <CheckoutDetailRow label="Time">
-              {timeRange(
-                new Date(nextClassSession.startsAt),
-                new Date(nextClassSession.endsAt),
-                viewer.zone,
-                { named: true },
-              )}
-            </CheckoutDetailRow>
+            <BuyerBusyNotice
+              clashes={clashes}
+              zone={viewer.zone}
+              many
+              another={
+                hasOtherBatch
+                  ? {
+                      label: "See other batches",
+                      href: `/explore/programs/plans/classes/${planId}`,
+                    }
+                  : null
+              }
+            />
           </>
         )}
         <CheckoutDetailRow label="Class length">
@@ -321,10 +355,10 @@ export function useClassCheckout(
           {planDetails?.durationInMonths !== 1 ? "s" : ""} (
           {totalSessions || (planDetails?.durationInMonths ?? 0) * 4} sessions)
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Sessions per Week">
+        <CheckoutDetailRow label="Sessions per week">
           {sessionsPerWeek}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Max Participants">
+        <CheckoutDetailRow label="Largest group">
           {batch?.seats ?? planDetails?.maxParticipants}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Language">
@@ -336,15 +370,16 @@ export function useClassCheckout(
         <CheckoutDetailRow label="Prerequisites">
           {planDetails?.prerequisites || "None"}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Material Provided">
+        <CheckoutDetailRow label="Material provided">
           {planDetails?.materialProvided || "None"}
         </CheckoutDetailRow>
       </>
     ),
     groupDisclosure: true,
     basePricePaise: batchPricePaise,
-    pricingTitle: "Class Pricing",
-    feeLabel: "Enrollment Fee",
+    pricingTitle: "Class pricing",
+    feeLabel: "Enrollment fee",
+    holdNote: `We hold your place while you pay, for up to ${SEAT_GATEWAY_TIMEOUT_MS / 60_000} minutes.`,
     includes: classIncludes(
       planDetails,
       sessionCount,
@@ -361,7 +396,7 @@ export function useClassCheckout(
           eventStartsAt={nextClassSession?.startsAt}
           funding={ctx.purchaseFunding}
           viewerZone={viewer}
-          className="border-t border-border pt-3 text-xs text-muted-foreground"
+          className="border-t border-border pt-4"
         />
         <CheckoutTotalNotes
           totalPaise={ctx.pricing.total}

@@ -1,27 +1,28 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The inbox batch route runs the single-case write once per case: every case
  * answers with its own outcome, and a refusal or a failure never stops the rest.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 const ASSIGNEE_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
-const mockGate = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockGate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireBackofficeSurface: (surface: string) => mockGate(surface),
 }));
-jest.mock("../../lib/support/case-patch", () => ({
+vi.mock("../../lib/support/case-patch", () => ({
   __esModule: true,
-  patchCaseAndNotify: jest.fn(),
+  patchCaseAndNotify: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { supportCase: { findMany: jest.fn() } },
+  default: { supportCase: { findMany: vi.fn() } },
 }));
 
 import { NextRequest, NextResponse } from "next/server";
@@ -31,8 +32,8 @@ import { POST } from "../../app/api/staff/support-inbox/batch/route";
 import { reportSentryError } from "../../lib/observability/report";
 import { patchCaseAndNotify } from "../../lib/support/case-patch";
 
-const db = jest.mocked(prisma, { shallow: false });
-const patch = jest.mocked(patchCaseAndNotify);
+const db = vi.mocked(prisma, { deep: true });
+const patch = vi.mocked(patchCaseAndNotify, { deep: true });
 
 const id = (n: number) =>
   `0193a1b2-c3d4-7e5f-8a9b-${String(n).padStart(12, "0")}`;
@@ -53,7 +54,7 @@ const post = (body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGate.mockResolvedValue({
     session: {
       user: { id: "op-1", role: "STAFF" },

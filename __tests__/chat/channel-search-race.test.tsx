@@ -16,23 +16,24 @@
  */
 
 // Silences React's "not wrapped in act" warning; every render here is.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const setActiveChannel = jest.fn();
-const openConversation = jest.fn();
+const setActiveChannel = vi.hoisted(() => vi.fn());
+const openConversation = vi.hoisted(() => vi.fn());
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
-    client: { userID: "me", channel: jest.fn() },
+    client: { userID: "me", channel: vi.fn() },
     setActiveChannel,
   }),
 }));
-jest.mock("../../components/chat/ChatPaneContext", () => ({
+vi.mock("../../components/chat/ChatPaneContext", () => ({
   useChatPane: () => ({ openConversation }),
 }));
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: () => null,
 }));
@@ -65,7 +66,7 @@ function deferredFetch() {
     resolve: (rows: ReturnType<typeof row>[]) => void;
   }> = [];
 
-  const fetchMock = jest.fn((url: string, init?: RequestInit) => {
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     const query = new URL(url, "http://localhost").searchParams.get("q") ?? "";
     return new Promise((resolve, reject) => {
       // `new DOMException(msg, name)` already sets `.name`. Do NOT then
@@ -102,13 +103,13 @@ async function type(value: string) {
 /** Advance past the 300ms debounce and let promises flush. */
 async function settleDebounce() {
   await act(async () => {
-    jest.advanceTimersByTime(350);
+    vi.advanceTimersByTime(350);
     await Promise.resolve();
   });
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -117,8 +118,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("the empty state does not fire before a search has run", () => {

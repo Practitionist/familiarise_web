@@ -10,10 +10,13 @@
  *    it waited) and retried stages one notice, at the retried attempt's
  *    instant, even when that instant falls in the next renotice bucket.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
-jest.mock("../../../lib/cron/run-counters", () => {
-  const actual = jest.requireActual("../../../lib/cron/run-counters");
-  return { ...actual, noteRunCounter: jest.fn(actual.noteRunCounter) };
+vi.mock("../../../lib/cron/run-counters", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/cron/run-counters")
+  >("../../../lib/cron/run-counters");
+  return { ...actual, noteRunCounter: vi.fn(actual.noteRunCounter) };
 });
 import { HOUR_MS } from "./harness";
 import { refundOnRowsEachTest } from "./harness-refunds";
@@ -29,19 +32,17 @@ import {
 } from "./harness-seat-leave-route";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import prisma from "../../../lib/prisma";
+import { noteRunCounter } from "../../../lib/cron/run-counters";
 
 refundOnRowsEachTest();
 
 /** Transactions retried after a serialization failure so far. */
 const serializationRetries = () =>
-  (
-    jest.requireMock("../../../lib/cron/run-counters") as {
-      noteRunCounter: jest.Mock;
-    }
-  ).noteRunCounter.mock.calls.filter(([c]) => c === "serializationRetry")
-    .length;
+  vi
+    .mocked(noteRunCounter)
+    .mock.calls.filter(([c]) => c === "serializationRetry").length;
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** A paid one-seat webinar starting at `startsAt`, its attendee, and one learner waiting for the seat. */
 async function fullWebinarWithWaiter(startsAt: Date) {

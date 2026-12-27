@@ -6,7 +6,7 @@ Let me highlight the key areas you need to focus on for production-grade impleme
 
 ```typescript
 - Implement aggressive caching using Redis for:
-  - Consultant availability
+  - Expert availability
   - User session data
   - Common query results
 - Use database indexing on frequently queried fields

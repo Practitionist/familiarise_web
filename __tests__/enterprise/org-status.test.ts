@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * "is this org billable" / "is onboarding blocked" filters.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   BILLABLE_ORG_STATUSES,
   isBillable,

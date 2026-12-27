@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * lives in __tests__/db/scope/org-scoping.db.test.ts.
  */
 
+import { describe, expect, it } from "vitest";
 import { buildWhere } from "@/lib/api/scope/list-appointments";
 
 const live = { in: ["HELD", "CONFIRMED", "ATTENDED"] };

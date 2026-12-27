@@ -27,7 +27,7 @@ type StaffIssueType = (typeof STAFF_ISSUE_TYPES)[number];
 
 const STAFF_TYPE: Record<AppointmentsType, StaffAppointmentType> = {
   CONSULTATION: "consultation",
-  MENTORSHIP: "subscription",
+  MENTORSHIP: "mentorship",
   WEBINAR: "webinar",
   CLASS: "class",
   TRIAL: "trial",
@@ -183,8 +183,8 @@ export function formatStaffAppointment(
     id: apt.id,
     type: STAFF_TYPE[apt.appointmentType],
     title: headline.title,
-    consultant: participantOf(headline.expert),
-    consultee: participantOf(learner),
+    expert: participantOf(headline.expert),
+    learner: participantOf(learner),
     scheduledAt: slot ? slot.startsAt.toISOString() : null,
     endsAt: slot ? slot.endsAt.toISOString() : undefined,
     outcome: slot?.outcome ?? null,

@@ -2,18 +2,19 @@
  * A click on a sidebar or mobile-tab item makes it the active item at once;
  * the spinner appears only if the navigation is still pending after 100 ms.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Inbox, MessageSquare, Calendar } from "lucide-react";
 
-let mockPendingHref: string | null = null;
+let mockPendingHref: string | null = vi.hoisted(() => null);
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ prefetch: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ prefetch: vi.fn() }),
 }));
 
-jest.mock("next/link", () => {
-  const ReactActual = jest.requireActual<typeof import("react")>("react");
+vi.mock("next/link", async () => {
+  const ReactActual = await vi.importActual<typeof import("react")>("react");
   const PendingContext = ReactActual.createContext(false);
   const Link = ({
     href,
@@ -45,11 +46,11 @@ jest.mock("next/link", () => {
   };
 });
 
-jest.mock("@/components/dashboard/DashboardShellParts", () => ({
+vi.mock("@/components/dashboard/DashboardShellParts", () => ({
   HELP_CENTER_HREF: "/help",
   HeaderCta: () => null,
 }));
-jest.mock("@/components/dashboard/FindDialog", () => ({
+vi.mock("@/components/dashboard/FindDialog", () => ({
   FindButton: () => null,
 }));
 
@@ -59,7 +60,7 @@ import {
 } from "@/components/dashboard/CollapsibleSidebar";
 import { MobileNav } from "@/components/dashboard/MobileNav";
 
-const BASE = "/dashboard/consultee/c1";
+const BASE = "/dashboard/learner/c1";
 const GROUPS: CollapsibleSidebarGroup[] = [
   {
     items: [
@@ -109,10 +110,10 @@ const spinner = (name: string) => link(name).querySelector("svg.animate-spin");
 
 beforeEach(() => {
   mockPendingHref = null;
-  jest.useFakeTimers();
+  vi.useFakeTimers();
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe.each(SURFACES)("%s", (_surface, Surface) => {
@@ -178,11 +179,11 @@ describe.each(SURFACES)("%s", (_surface, Surface) => {
 
     expect(spinner("Messages")).toBeNull();
     act(() => {
-      jest.advanceTimersByTime(99);
+      vi.advanceTimersByTime(99);
     });
     expect(spinner("Messages")).toBeNull();
     act(() => {
-      jest.advanceTimersByTime(1);
+      vi.advanceTimersByTime(1);
     });
     expect(spinner("Messages")).not.toBeNull();
     expect(spinner("Library")).toBeNull();
@@ -192,12 +193,12 @@ describe.each(SURFACES)("%s", (_surface, Surface) => {
     mockPendingHref = `${BASE}/messages`;
     const { rerender } = render(<Surface pathname={at} />);
     act(() => {
-      jest.advanceTimersByTime(60);
+      vi.advanceTimersByTime(60);
     });
     mockPendingHref = null;
     rerender(<Surface pathname={at} />);
     act(() => {
-      jest.advanceTimersByTime(200);
+      vi.advanceTimersByTime(200);
     });
     expect(spinner("Messages")).toBeNull();
   });

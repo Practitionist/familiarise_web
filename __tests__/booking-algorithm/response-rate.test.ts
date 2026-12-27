@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,8 +8,9 @@
  * answer with no creation row is left out of both counts; nothing measured
  * means null, never 0 %.
  */
-const mockHistoryFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockHistoryFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     bookingStatusHistory: {
@@ -21,7 +22,7 @@ jest.mock("../../lib/prisma", () => ({
 import {
   computeResponseRate,
   EMPTY_RESPONSE_RATE,
-  getConsultantResponseRate,
+  getExpertResponseRate,
   RESPONSE_RATE_TARGET_MS,
 } from "@/lib/booking/response-rate";
 
@@ -56,12 +57,10 @@ describe("computeResponseRate", () => {
   });
 });
 
-describe("getConsultantResponseRate", () => {
+describe("getExpertResponseRate", () => {
   it("reads personal history only (#1345): org-funded rows are pinned out", async () => {
     mockHistoryFindMany.mockResolvedValueOnce([]);
-    expect(await getConsultantResponseRate("cp_1")).toEqual(
-      EMPTY_RESPONSE_RATE,
-    );
+    expect(await getExpertResponseRate("cp_1")).toEqual(EMPTY_RESPONSE_RATE);
     const where = mockHistoryFindMany.mock.calls[0][0].where;
     expect(where.appointment.organizationId).toBeNull();
     expect(where.fromStatus).toBe("PENDING");

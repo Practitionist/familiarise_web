@@ -28,7 +28,7 @@
       "Bash(npm * db:seed*)",
       "Bash(npm * db:recompute-ratings*)",
       "Bash(npm * db:studio*)",
-      "Bash(*tsx *scripts/db/recompute-consultant-ratings*)",
+      "Bash(*tsx *scripts/db/recompute-expert-ratings*)",
       "Bash(*tsx *prisma/seed.ts*)",
       "Bash(npm run dev*)",
       "Bash(npx next dev*)",

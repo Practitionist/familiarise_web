@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,26 +8,26 @@
  * body is compared against the same rows the save reads.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { expertProfile: { findUnique: jest.fn() } },
+  default: { expertProfile: { findUnique: vi.fn() } },
 }));
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { GET } from "@/app/api/user/consultants/[id]/route";
+import { GET } from "@/app/api/user/experts/[id]/route";
 import { readAvailabilityDigest } from "@/lib/scheduling/availability-digest";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
-const findUnique = (
-  prisma.expertProfile as unknown as { findUnique: jest.Mock }
-).findUnique;
+const findUnique = (prisma.expertProfile as unknown as { findUnique: Mock })
+  .findUnique;
 
 const custom = (id: string, startsAt: string, endsAt: string) => ({
   id,
@@ -50,7 +50,7 @@ let stored: ReturnType<typeof custom>[];
 
 const read = async () => {
   const res = await GET(
-    new NextRequest(`http://localhost/api/user/consultants/${ID}`),
+    new NextRequest(`http://localhost/api/user/experts/${ID}`),
     { params: Promise.resolve({ id: ID }) },
   );
   expect(res.status).toBe(200);
@@ -73,7 +73,7 @@ const digestAtSave = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   stored = [ENDED, UPCOMING];
   findUnique.mockImplementation(
     async ({ select }: { select: Record<string, unknown> }) =>
@@ -90,9 +90,9 @@ beforeEach(() => {
   );
 });
 
-describe("GET /api/user/consultants/[id] with an ended custom date", () => {
+describe("GET /api/user/experts/[id] with an ended custom date", () => {
   it("gives the owner only the dates that have not ended", async () => {
-    (getSession as jest.Mock).mockResolvedValue({ user: { id: "u-1" } });
+    (getSession as Mock).mockResolvedValue({ user: { id: "u-1" } });
     const data = await read();
     expect(data.availabilityWindowsCustom.map((row) => row.id)).toEqual([
       "row-upcoming",
@@ -100,7 +100,7 @@ describe("GET /api/user/consultants/[id] with an ended custom date", () => {
   });
 
   it("names every stored row in the owner's digest, so the save is not refused as changed", async () => {
-    (getSession as jest.Mock).mockResolvedValue({ user: { id: "u-1" } });
+    (getSession as Mock).mockResolvedValue({ user: { id: "u-1" } });
     const data = await read();
     expect(data.availabilityDigest).toBe(await digestAtSave());
 
@@ -109,7 +109,7 @@ describe("GET /api/user/consultants/[id] with an ended custom date", () => {
   });
 
   it("gives the owner an empty list once every date has ended", async () => {
-    (getSession as jest.Mock).mockResolvedValue({ user: { id: "u-1" } });
+    (getSession as Mock).mockResolvedValue({ user: { id: "u-1" } });
     stored = [ENDED];
     const data = await read();
     expect(data.availabilityWindowsCustom).toEqual([]);
@@ -117,7 +117,7 @@ describe("GET /api/user/consultants/[id] with an ended custom date", () => {
   });
 
   it("gives a signed-out reader no ended date and no digest", async () => {
-    (getSession as jest.Mock).mockResolvedValue(null);
+    (getSession as Mock).mockResolvedValue(null);
     const data = await read();
     expect(data.availabilityWindowsCustom.map((row) => row.id)).toEqual([
       "row-upcoming",

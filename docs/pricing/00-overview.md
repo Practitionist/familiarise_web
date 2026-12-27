@@ -1,117 +1,115 @@
 ---
-title: Pricing — Overview and current state
+title: Pricing overview
 type: explanation
 status: live
-last-reviewed: 2026-11-11
+last-reviewed: 2026-12-24
 ---
 
-# Pricing: overview and current state
+# Pricing overview
 
-This page describes every pricing lever as it exists on `dev` today. Each lever names the file and function that implement it, so a reader can find the rule without searching. Behaviour that is decided but not built is marked **(planned)**; everything else is on `dev`. How the levers combine on one order is on the next page, [one order, one pipeline](./01-one-order-pipeline.md).
+An expert sets one **list price** per plan, before GST. An order starts there and passes through up to four steps (one pre-tax discount, GST, referral credits) before the buyer pays, and the platform fee then comes out of the expert's side. Money is integer paise (₹1 is 100 paise), in rupees only. This page names every lever, where it is set and what enforces it. The order of the steps is on [one order, one pipeline](01-one-order-pipeline.md).
 
-## The shape of a price
+## The modules
 
-An expert sets one **list price** per plan, before GST. A buyer's order starts there and passes through up to five steps: an optional discount, GST, optional referral credits, and the platform fee that is taken out of the expert's side. All money is integer paise (₹1 = 100 paise). The platform charges in INR only.
+Look for the one function that every priced order goes through.
 
-A buyer-facing price is shown in one of two ways, chosen by whether the platform is GST-registered:
+```mermaid
+flowchart LR
+  accTitle: Modules around the price derivation
+  accDescr: Checkout, pay links, digital products and the pending checkout page call deriveCheckoutAmount, which takes a code, attribution, the GST regime and credits. The checkout preview repeats the same steps in the browser.
+  Pre["Checkout preview<br/>calculatePricing"]
+  Chk["Plan checkout<br/>read and commit"]
+  Lnk["Approval pay link"]
+  Prd["Digital product"]
+  Pnd["Pending checkout page"]
+  D["deriveCheckoutAmount"]
+  Code["Discount code"]
+  Att["Referral and fee<br/>attribution"]
+  Reg["currentGstRegime"]
+  Crd["Referral credits"]
+  Chk --> D
+  Lnk --> D
+  Prd --> D
+  Pnd --> D
+  Pre -.->|"same stages<br/>and caps"| D
+  Code --> D
+  Att --> D
+  Reg --> D
+  Crd --> D
+```
 
-- **Unregistered:** the list price is the all-in price, and no GST text appears.
-- **Registered (a valid `PLATFORM_GSTIN`):** every buyer price is shown all-in, for example "₹1,180 incl. GST" for a ₹1,000 list price. The expert still types the ex-GST price.
+A pay link and a digital product pass no code and no credits. Parity of the preview with the server is held by `__tests__/payments/checkout-price-parity.test.ts`.
 
-The display is computed by `buyerDisplayPricePaise()` in `lib/payments/pricing/display-price.ts`, which rounds the GST exactly as the checkout does (`determineTax()` in `lib/payments/tax/tax-engine.ts`), so the number on a card equals the number the buyer is charged. The registration flag is read on the server with `isPlatformGstRegistered()` in `lib/pdf/supplier.ts` and handed to client components through `BuyerPriceProvider` (`components/pricing/BuyerPriceProvider.tsx`), mounted by `app/explore/layout.tsx` and `app/checkout/layout.tsx`. A client component never reads `PLATFORM_GSTIN` itself.
+## The levers
 
-## The levers today
+| Lever                        | Set where                                                 | Carried by                                               | Enforcer                                                                                     |
+| ---------------------------- | --------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| List price                   | The expert, in the offering editor                        | `pricePaise` on each plan                                | Price floors below                                                                           |
+| Platform discount code       | Admin, Discount codes tab                                 | `DiscountCode`                                           | `discount_code_value_matches_type`, `discount_code_uses_within_cap`, the profitability floor |
+| Welcome discount and credits | Admin, referral programme config                          | `ReferralProgramConfig`                                  | `resolveCheckoutAttribution` and the floor                                                   |
+| Platform fee rates           | Admin, fee schedules                                      | `PlatformFeeSchedule` (`marketplaceBps`, `ownLinkBps`)   | The approve door and `readActiveFeeSchedule`                                                 |
+| Fee waivers                  | The referral programme, or an admin founding-expert grant | `ExpertFeeWaiver`                                        | `consumeFeeWaiver`, compare-and-set in the capture                                           |
+| Host organisation split      | The organisation's rate card                              | `RateCard` (`platformBps`, `orgBps`, `expertBps`)        | `rate_card_bps_sum_is_whole` ([rate cards](../finance/50-b2b/03-rate-cards-and-overage.md))  |
+| GST                          | `PLATFORM_GSTIN`                                          | `Payment.gstRegime`                                      | `currentGstRegime` ([the regimes](../finance/60-tax/05-gst-registration-and-tax-regime.md))  |
+| Payout holds and minimum     | A reviewed code change                                    | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`) | `computeHoldUntil`, `withNewExpertHold`                                                      |
 
-### The derivation pipeline
+**Codes.** A code is platform-funded, platform-wide and has no owner, plan scope, minimum order or per-buyer limit. It applies to consultations, mentorships, webinars and classes, and never to digital products. Only an admin (`discounts.manage`) creates or edits codes, with a reason, audited. A code is stored upper-case and trimmed (`normalizeDiscountCode`), is 3 to 32 letters, digits, hyphens or underscores, and is paused, never deleted. A percentage is above 0 and at most 100 % with an optional cap; a fixed amount takes no cap. Once a code has a counted use or a payment that references it, its code, type and value are locked (409 `CODE_IN_USE`); the edit is a compare-and-set on the row read (409 `CODE_CHANGED`). Uses are counted inside the payment transaction and returned when a pending payment ends unpaid (`returnDiscountUse`); a paid order keeps its use after a refund. A buyer's own open order does not block their reload of a one-use code. There is no per-use audit row. The rules of applying a code are in [checkout](../finance/10-money-in/01-checkout-and-pricing.md). The pricing read does not count the buyer's own open order against the limit, but the check at commit does (`lib/payments/checkout/commit/payment-legs.ts`).
 
-`deriveCheckoutAmount()` in `lib/payments/pricing/derive-checkout-amount.ts` is the single order of operations, used by checkout, the price preview, digital products and replays. It is a pure function of its inputs apart from one callback that resolves the credit balance. The order is fixed:
+**Welcome discount and credits.** A buyer referred by a consumer code gets a pre-tax discount on their first marketplace purchase, at `min(discountBps, fee bps)`, with a rupee ceiling and a minimum order. Credits are spent after tax, up to `min(redemptionCapBps, fee bps)` of the list price less the welcome discount, and only when the taxed total is at least ₹500.00 (`MIN_CREDIT_REDEMPTION_PAISE`). One live welcome-discounted order exists per buyer (`Payment_live_welcome_discount_user_key`). See [referrals](../referrals/00-overview.md).
 
-1. Start from `basePaise`, the list price (stored as `Payment.originalAmountPaise`).
-2. Subtract the discount: the code discount (`computeDiscountPaise()`) plus the welcome discount. A welcome discount is dropped whenever a code is present, so at most one pre-tax modifier applies.
-3. Charge GST on the discounted base (`determineTax()`); stored as `Payment.taxAmountPaise`.
-4. Subtract referral credits from the tax-inclusive total; the result is `Payment.amountPaise`, the gateway charge.
+**Fees and attribution.** The sale's source picks the rate: `OWN_LINK` (the expert's signed `?via=` link) takes `ownLinkBps`; `MARKETPLACE` and `CONSUMER_REFERRAL` take `marketplaceBps`. The first source for an expert and buyer pair is permanent (`ExpertCustomerRelationship`). While no schedule is approved both rates are 20 %. Any administrator approves a schedule, its author included, by typing APPROVE; the audit row records a self-approval. The public `/pricing` and `/become-an-expert` pages read the same schedule, regenerated hourly. A founding-expert waiver is for a verified expert, once each, with session count, validity and the total number of holders from the referral config.
 
-### Discount codes
+**Price floors.** `lib/payments/pricing/price-bounds.ts` holds the lowest and a suggested price for a 1:1 session by length, and no maximum. A short pack (a weeks-based mentorship of at most four weeks, `PACK_MAX_WEEKS`) may sit at most 25 % (`MAX_PACK_DISCOUNT_BPS`) below the single-session floor per session; longer and month-based mentorships are unfloored until mentorships launch. The floor binds when a consultation or mentorship plan is created, or an edit changes its price or length (`assertPlanPriceWithinBounds`, `assertMentorshipPlanFloor`), and answers 400 `PLAN_PRICE_BELOW_FLOOR`; a plan saved before it keeps its price until next edited. Checkout charges the saved price, so there is no second guard. A ₹0 price is offered only where no floor binds. The other formats have suggestions only (`SUGGESTED_DEFAULT_PRICE_PAISE`), and trials keep `PlatformPricingConfig.minTrialPricePaise`.
 
-The `DiscountCode` model (`prisma/schema.prisma`) holds `code`, `discountType` (`PERCENTAGE` or `FIXED_AMOUNT`), `discountValue` (whole percent or paise by type; on the `feat/cutover-baseline` branch it is split into `percentBps`, 2100 for 21 percent, and `amountPaise`, exactly one of them set by the sidecar CHECK `discount_code_value_matches_type`), `currency`, `isActive`, `expiresAt`, `maxUses`, `currentUses` and `maxDiscountPaise`. Its limits are the ones a reader should know before relying on it:
+**Display.** While unregistered the list price is the all-in price. Once registered, buyers see it with 18 % GST and "incl. GST" (`buyerDisplayPricePaise`, rounded as `determineTax` rounds), so a ₹1,000.00 price shows ₹1,180.00. The expert still types the ex-GST price. Server pages read the flag from `isPlatformGstRegistered()` and pass it to clients through `BuyerPriceProvider`; a client never reads `PLATFORM_GSTIN`. Public copy states only what the code does.
 
-- A code is platform-wide. It has no owner, no funder, no plan or expert scope, no minimum order and no per-buyer limit.
-- `maxDiscountPaise` caps a percentage code only; a fixed code is capped by the list price. The platform-funded cap (`platformFundedCapPaise`) holds the code discount, the welcome discount and the credits together to the platform fee minus the gateway estimate, so no code can push an order's platform margin below zero. A code is refused with `DISCOUNT_NOT_APPLICABLE` on an order whose take cannot fund promo.
-- Use is counted in `currentUses`, incremented inside the payment transaction (`lib/payments/checkout/commit/payment-legs.ts`) and returned by `returnDiscountUse()` (`lib/payments/checkout/discount-use.ts`) when a pending payment ends unpaid, by every unpaid exit including an expert declining the request. The "code exhausted" check (`DISCOUNT_EXHAUSTED`) does not count the use that the buyer's own open order for the same item holds, so a reload or second tab can still use a one-use code; another buyer's pending use still exhausts it. There is no per-use audit row.
-- An admin creates and edits codes on the Discount codes tab of Pricing & referrals, through `GET` and `POST /api/admin/discount-codes` and `PATCH /api/admin/discount-codes/[codeId]`, all gated on `discounts.manage` (ADMIN only). The writes are audited (`discountCode.create`, `discountCode.update`) and need a reason. There is no delete; a code is paused (`isActive: false`).
-  - A code is stored in the form checkout looks it up, `normalizeDiscountCode()` in `lib/payments/pricing/discount-code.ts` (upper case, trimmed), which the preview route and `calculateAmountAndValidate()` also call. The console accepts 3 to 32 letters, digits, hyphens or underscores.
-  - A create accepts what checkout prices: a percentage of a whole 1 to 100 with an optional cap, or a fixed amount of positive paise with no cap; INR only; an optional use limit and an expiry in the future. A duplicate code answers 409 from the unique index.
-  - Once a code has a counted use or a payment that references it, its code, type, value and currency are locked (409 `CODE_IN_USE`); the description, the active state, the expiry, the use limit (never below `currentUses`) and the cap can still change.
-  - An edit carries only the fields that change. The write is one `updateMany` with every value the route read in its `WHERE`, so an edit or a checkout use that landed in between answers 409 `CODE_CHANGED`; an edit that changes nothing answers 409 `CODE_UNCHANGED` and writes no audit row.
-- Codes apply to consultations, subscriptions, webinars and classes. Digital products and replays call `deriveCheckoutAmount()` with no discount, so a code cannot be used on them.
-- The code is validated twice: the preview route `POST /api/payments/discounts/validate` and again, authoritatively, inside `calculateAmountAndValidate()` (`lib/payments/checkout/pricing.ts`).
-- The discount is platform-funded: the expert's earnings base is `Payment.originalAmountPaise`, the undiscounted list price, so the expert is paid as if no code were used.
+### Why lever values live in Notion
 
-### The referral welcome discount
+**Decided** 11 November 2026 by the owner. **Enforced by** the admin routes and code in the table above; no repository document quotes an approved value.
 
-A buyer who signed up through a consumer referral gets a pre-tax discount on their first marketplace purchase. `resolveCheckoutAttribution()` (`lib/referrals/attribution.ts`) decides eligibility and builds the `WelcomeDiscount` (basis points, a rupee ceiling and a minimum order); `computeWelcomeDiscountPaise()` and `keepsWelcomeDiscount()` (`lib/referrals/promo-math.ts`) apply it. Its percentage is `min(ReferralProgramConfig.discountBps, platform fee bps)`, so it never exceeds the order's take rate. The amount is stored in `Payment.welcomeDiscountPaise`. The database holds the "one live welcome-discounted order per buyer" slot as the unique index `Payment_live_welcome_discount_user_key`; losing the race returns the typed 409 `WELCOME_DISCOUNT_IN_USE`. The program thresholds are configuration; their approved values are kept in Notion (Familiarise / Growth & Marketing / Growth & Marketing Lever Register).
+Two registers in Notion are the only home of a tunable value, its bounds, its alternatives and its revisit trigger: the Finance Lever Register (Familiarise / Finance and Pricing) and the Growth & Marketing Lever Register (Familiarise / Growth & Marketing). The owner changes the row first, then the admin configuration or the code that carries it. Fee and referral values are admin configuration because they change often and need no deploy. Payout holds are code because a wrong hold releases money early, so a change should pass review and tests. Price floors are the one exception: the owner chose to enforce them in code, so the file is their home and the Notion row names it and keeps the reasoning.
 
-### Referral credits
+Vendor plans are bought when a measurable trigger fires, not on a date (Familiarise / Finance and Pricing / Vendors & Spend); the one technical constraint is that the database has backups before it holds real customer data. Company, tax and registration steps follow the law and the accountant (Familiarise / Tax & CA Working Notes / Tax, Legal & Regulatory Register). The monthly health bands on Unit Economics & Financial Model are warnings for the owner; nothing in code reads them.
 
-Credits are money a referrer has earned, spent after tax. `creditCapPaise()` (`lib/referrals/promo-math.ts`) limits credits plus the welcome discount to `creditCapBps` of the list price, where `creditCapBps = min(ReferralProgramConfig.redemptionCapBps, platform fee bps)`. Credits are redeemable only when the tax-inclusive total reaches `MIN_CREDIT_REDEMPTION_PAISE` (₹500, `lib/referrals/constants.ts`). A spent credit is a `REFERRAL_CREDIT` payment leg. The leg is excluded from the `payment_legs_sum_to_amount` trigger sum because `Payment.amountPaise` is already net of it (`prisma/sql/payment-legs-triggers.sql`). Credits do not reduce the GST base: they are consideration, so GST stays on the pre-credit value.
+| Considered                             | Why not                                                         |
+| -------------------------------------- | --------------------------------------------------------------- |
+| Every value in the repository          | A competitor learns the economics, and a change needs a deploy  |
+| Every value in Notion, prices included | An advisory minimum price cannot be enforced                    |
+| Payout holds as an admin setting       | A wrong hold releases money early, and a setting gets no review |
 
-### The platform fee: two rates and attribution
+**Example.** A new own-link rate is a schedule in the admin console; a new consultation hold is a pull request to `constants.ts`.
 
-`PlatformFeeSchedule` holds two rates in basis points, `marketplaceBps` and `ownLinkBps`, versioned with a maker and a checker; the active row is the latest approved one whose `effectiveFrom` has passed (`readActiveFeeSchedule()` in `lib/payments/pricing/platform-fee.ts`). While no row is approved both rates fall back to 20%. The owner approving a schedule is a go-live step; the approved values are kept in Notion (Familiarise / Finance and Pricing / Finance Lever Register) and the reasoning in Notion (Familiarise / Finance and Pricing / Pricing Strategy).
-
-Which rate applies to an order depends on **attribution**, stamped on the payment as `attributionSource`:
-
-- `MARKETPLACE`: the buyer found the expert through the platform.
-- `OWN_LINK`: the buyer arrived through the expert's signed `?via=` link.
-- `CONSUMER_REFERRAL`: a consumer referral on the buyer's first purchase.
-
-`ExpertCustomerRelationship` makes the first attribution for an expert and buyer pair permanent: a later purchase from the same buyer keeps the original source. `feeBpsForSource()` picks `ownLinkBps` for `OWN_LINK` and `marketplaceBps` for the other two.
-
-The public `become-an-expert` page renders both rates from the active schedule through `describeFeeRates()` and `readActiveFeeSchedule()`, so the page states "You keep 80–90%" only when the schedule says so, and "You keep 80%" while both rates are the fallback. The page is incrementally regenerated hourly, so a newly approved schedule appears within the hour. The `/pricing` page (`app/(pages)/pricing/page.tsx`) reads the marketplace rate from the same schedule through `readActiveFeeSchedule()` and `describeFeeRates()`, wrapped in `withBuildTimeRetry`, with the same hourly regeneration (`revalidate = 3600`); it no longer hard-codes `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`.
-
-### Fee waivers
-
-`ConsultantFeeWaiver` grants an expert a 0% platform fee on their next N sessions, created by the referral program for the referred and the referring expert, or by an ADMIN founding-expert grant (`POST /api/admin/referrals/founding-waivers`). A waiver is consumed by compare-and-set in the capture transaction (`consumeFeeWaiver()` in `lib/payments/pricing/platform-fee.ts`). An order that carries a welcome discount or a credit leg does not consume a waiver, because the platform's take must fund that promo. Conversely `takeCannotFundPromo()` in `lib/referrals/attribution.ts` removes the welcome discount and the credit cap from any order whose expert has a live waiver, or belongs to a host organisation while `ENABLE_HOST_ORGS` is on.
-
-### Host-organisation rate cards
-
-When an expert sells under a hosting organisation, the split is set by the organisation's `RateCard` (`platformBps`, `orgBps`, `expertBps`, summing to 10,000) rather than by the marketplace fee. The effective card is resolved by `resolveEffectiveRateCard()` in `lib/api/organizations/rate-card.ts`, and settlement is in `lib/payments/payouts/earnings-service.ts`. The detail is in [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md).
-
-### Price bounds
-
-`lib/payments/pricing/price-bounds.ts` holds, in code, the lowest price and a suggested default for a 1:1 session by its length, and the pack rule for short packs (≤ 4 weeks): a subscription plan sold in weeks (`durationInWeeks` set) for at most `PACK_MAX_WEEKS` weeks has its price divided by `totalSessions` held to at most `MAX_PACK_DISCOUNT_BPS` below the single-session floor for its `sessionDurationInHours`. `isShortPack()` decides it; a month-based plan or a plan longer than four weeks is a subscription and has no floor until subscriptions launch. There is no maximum. `minPriceForSession()`, `defaultPriceForSession()` and `minPriceForPack()` are pure, so the offering editor imports the default too: a new consultation plan opens at the suggested 60-minute price.
-
-`assertPlanPriceWithinBounds()` throws `PlanPriceBelowFloorError` (400, `PLAN_PRICE_BELOW_FLOOR`) with a plain sentence naming the floor. Four routes call it: the consultation plan `POST` (`app/api/plans/consultations/route.ts`) and `PUT` (`app/api/plans/consultations/[consultationPlanId]/route.ts`), and the subscription plan `POST` (`app/api/plans/subscriptions/route.ts`) and `PUT` (`app/api/plans/subscriptions/[subscriptionPlanId]/route.ts`). The subscription routes call it only for a short pack. A `PUT` checks only an edit that sets the price or the length terms, against the plan as it would be saved. Checkout charges a 1:1 or a pack only from the saved plan price (`calculateAmountAndValidate()` in `lib/payments/checkout/pricing.ts`, and the pay-link in `lib/payments/operations/approval-payment.ts`), so it has no second guard; a plan saved before the floor existed keeps its price until it is next edited. `SUGGESTED_DEFAULT_PRICE_PAISE` holds the defaults for webinars, classes, monthly subscriptions, digital products and replays, which are suggestions only until each format launches. Trials keep their own floor, `PlatformPricingConfig.minTrialPricePaise`. The offering editor's price field names the same floor for the length typed so far (`components/offerings/editor/price-lead.ts`), and offers ₹0 only where no floor binds.
-
-### GST on the order
-
-`determineTax()` (`lib/payments/tax/tax-engine.ts`) takes the regime from `currentGstRegime()` (`lib/payments/tax/gst-regime.ts`), which reads `PLATFORM_GSTIN` alone. Registered, it charges 18% GST on the discounted base for an Indian buyer. Unregistered, it charges 0%, the payment is stamped `Payment.gstRegime = UNREGISTERED`, and the buyer gets a receipt instead of a tax invoice. A payment with no stamp predates the column and is treated as unregistered, so only a `REGISTERED` stamp is ever tax-invoiced. A GSTIN that is set but malformed or from another state refuses checkout with `GST_CONFIG_INVALID` rather than charging 0%; `GET /api/checkout/context` answers the same typed refusal (503) without a Sentry event. The rules and the turnover alarm are in [GST registration and the tax regime](../finance/60-tax/05-gst-registration-and-tax-regime.md).
+**Look again when** a format with only a suggested price launches (its price becomes a floor), a health band stays red for two reviews, or the accountant's answers change the GST model.
 
 ## What does not exist yet
 
-- Host-funded (expert) coupons, a `DiscountCodeUse` audit row and per-buyer use limits **(planned)**; see [coupons and early-bird](./02-coupons-and-early-bird.md).
-- An early-bird price with a real deadline **(planned)**.
-- Codes on digital products and replays **(planned)**.
-- A struck-through "was" price, and the 30-day offered-price history (the lowest price offered, not charged) that would have to back it **(planned, with early-bird)**.
-- Country-based pricing, a cart, pay-what-you-want and order bumps. These are deliberately not built.
+- Seller-funded codes, and any code on digital products **(planned)**.
+- Expert coupons on booking plans, with a per-use record and a per-buyer limit **(planned)**.
+- An early-bird price with a real deadline **(planned)**. Both are in [coupons and early-bird](02-coupons-and-early-bird.md).
+- A struck-through "was" price on sessions, webinars or classes. Only digital products show one, from their recorded price history ([digital products](../digital-products/01-architecture.md)).
+- Post-sale discounts on organisation invoices as section 15(3)(b) credit notes. The amended rule has applied since 1 November 2026.
+- Lower per-month prices for a longer mentorship term.
+- Deferred: e-invoicing is built but waits for registration and ClearTax keys, and is not switched on until turnover nears ₹5 crore; selling to consumers abroad (and the LUT exports it needs); country-based prices; an order bump; mixed packages.
+- Not planned: a cart, pay-what-you-want, platform-run gateway offers and any fake urgency.
+- Owner steps with no code: approve a fee schedule, deactivate the seed codes, and sign the annual dark-pattern self-audit, which publishes the certificate page ([go-live](../finance/70-operations/07-go-live-checklist.md), [self-audit](../compliance/06-dark-pattern-self-audit.md)).
 
 ## Where in code
 
-| Concern                                   | File and function                                                                                                                                                      |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Buyer display price and its note          | `lib/payments/pricing/display-price.ts`, `components/pricing/BuyerPriceProvider.tsx`                                                                                   |
-| Registration flag (server only)           | `isPlatformGstRegistered()` in `lib/pdf/supplier.ts`                                                                                                                   |
-| The pipeline                              | `deriveCheckoutAmount()`, `computeDiscountPaise()`                                                                                                                     |
-| Discount validation                       | `app/api/payments/discounts/validate/route.ts`, `calculateAmountAndValidate()`                                                                                         |
-| Welcome discount and credit cap           | `lib/referrals/attribution.ts`, `lib/referrals/promo-math.ts`                                                                                                          |
-| Fee schedule, waiver, attribution         | `lib/payments/pricing/platform-fee.ts`, `ExpertCustomerRelationship`                                                                                                   |
-| Host-organisation rate card               | `lib/api/organizations/rate-card.ts`                                                                                                                                   |
-| Price floors and suggested defaults       | `lib/payments/pricing/price-bounds.ts`, called by the consultation and subscription plan routes under `app/api/plans/`                                                 |
-| The checkout page for all four plan types | `PlanCheckoutShell` and the per-type adapters in `app/checkout/plans/` (`adapters/`, `components/`), with `DiscountCodeField` for the code input and its inline errors |
-| Buyer payment detail (discount amounts)   | `paymentDiscountBreakdown()` in `lib/appointments/payment-display.ts`                                                                                                  |
+| Concern                          | File and function                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------- |
+| Price derivation                 | `lib/payments/pricing/derive-checkout-amount.ts`, `platform-funded-cap.ts`                  |
+| Pricing read and commit          | `lib/payments/checkout/pricing.ts` (`calculateAmountAndValidate`), `commit/payment-legs.ts` |
+| Code preview                     | `app/api/payments/discounts/validate/route.ts`, `app/checkout/plans/math.ts`                |
+| Code admin                       | `app/api/admin/discount-codes/`, `lib/backoffice/discount-codes.ts`                         |
+| Fee schedule, waiver, fee        | `lib/payments/pricing/platform-fee.ts`, `app/api/admin/fee-schedules/`                      |
+| Attribution and welcome discount | `lib/referrals/attribution.ts`, `lib/referrals/promo-math.ts`                               |
+| Price floors                     | `lib/payments/pricing/price-bounds.ts`, `lib/api/plans/plan-edit-guard.ts`                  |
+| Display price                    | `lib/payments/pricing/display-price.ts`, `components/pricing/BuyerPriceProvider.tsx`        |
+| Discount shown after payment     | `paymentDiscountBreakdown` (`lib/appointments/payment-display.ts`)                          |
 
 ## Deprecated & Superseded Approaches
 
-- **Per-page price formatting for buyers.** Each explore and plan page used to format `plan.pricePaise` itself, so no page could say "incl. GST". Buyer prices now go through `useBuyerPrice()` or `BuyerPrice` on the client, and `buyerPriceLabelInr()` in server components. Do not format a buyer-facing list price directly.
-- **A "+ GST" suffix on digital product cards.** `productPriceLabel()` used to print the list price followed by "+ GST" whatever the platform's registration. It now returns the all-in price with "incl. GST" once registered and the plain price before.
-- **Treating the welcome discount as a discount code.** The welcome discount is its own field (`Payment.welcomeDiscountPaise`) and is dropped when a code is present. Do not store it as a `DiscountCode` row or add it to `discountCodeId`.
+- **Per-page price formatting for buyers.** Buyer prices go through `useBuyerPrice`, `BuyerPrice` or `buyerPriceLabelInr`, so they can say "incl. GST". Do not format a list price yourself.
+- **A "+ GST" suffix on digital product cards** whatever the registration.
+- **The welcome discount as a discount code.** It is its own field (`Payment.welcomeDiscountPaise`) and is dropped when a code is present; do not store it as a `DiscountCode`.
+- **Lever values quoted in decision records and docs**, and vendor plans bought "at go-live". Both moved to the registers and to triggers.

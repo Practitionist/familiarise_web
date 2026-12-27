@@ -83,7 +83,7 @@ Run the repo's doc-drift script and webhook dispatch test suite:
 
 ```bash
 bash .claude/skills/finance/references/razorpay/scripts/check-doc-drift.sh
-npx jest __tests__/enterprise/webhook-dispatch-gaps.test.ts --coverage=false
+npx vitest run __tests__/enterprise/webhook-dispatch-gaps.test.ts
 ```
 
 ---

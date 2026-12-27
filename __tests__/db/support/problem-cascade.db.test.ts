@@ -1,4 +1,5 @@
 /** The resolved-problem cascade racing a problem reopen, on real Postgres. */
+import { expect, it, vi } from "vitest";
 import type * as StageBellModule from "../../../lib/novu/stage-bell";
 import prisma from "../../../lib/prisma";
 import { stageBell } from "../../../lib/novu/stage-bell";
@@ -10,16 +11,16 @@ import { failOnQueuedPgQueries } from "../pg-queue-guard";
 failOnQueuedPgQueries();
 
 // A pass-through spy: staging stays real; the test uses it as the seam to reopen mid-run.
-jest.mock("../../../lib/novu/stage-bell", () => {
-  const actual = jest.requireActual<typeof StageBellModule>(
+vi.mock("../../../lib/novu/stage-bell", async () => {
+  const actual = await vi.importActual<typeof StageBellModule>(
     "../../../lib/novu/stage-bell",
   );
-  return { __esModule: true, ...actual, stageBell: jest.fn(actual.stageBell) };
+  return { __esModule: true, ...actual, stageBell: vi.fn(actual.stageBell) };
 });
 
-const { stageBell: realStageBell } = jest.requireActual<typeof StageBellModule>(
-  "../../../lib/novu/stage-bell",
-);
+const { stageBell: realStageBell } = await vi.importActual<
+  typeof StageBellModule
+>("../../../lib/novu/stage-bell");
 
 it("does not resolve an incident whose problem was reopened after the scan", async () => {
   const staff = await seedUser("STAFF");
@@ -55,7 +56,7 @@ it("does not resolve an incident whose problem was reopened after the scan", asy
   // Both incidents are in the scan; the problem is reopened inside the first incident's transaction.
   let reopened: Awaited<ReturnType<typeof patchSupportCaseLifecycle>> | null =
     null;
-  jest.mocked(stageBell).mockImplementation(async (tx, args) => {
+  vi.mocked(stageBell, { deep: true }).mockImplementation(async (tx, args) => {
     if (!reopened && args.entityRef?.startsWith(`case-status:${first.id}:`))
       reopened = await patchSupportCaseLifecycle({
         caseId: problem.id,

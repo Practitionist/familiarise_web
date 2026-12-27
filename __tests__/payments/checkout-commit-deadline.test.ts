@@ -1,24 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The booking commit ends by the request deadline on every rail: each attempt
 // gets what is left, a serialization retry needs 3 s of it, and an attempt
 // whose connection arrives past the deadline starts no statement.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const T0 = Date.UTC(2026, 11, 1, 9);
 const clock = { now: T0 };
 
-const $transaction = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const $transaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (...a: unknown[]) => $transaction(...a) },
 }));
 /** The callback's first statement; reaching it means the attempt went on to write. */
-const lockHostTimeInTx = jest.fn(async () => {
-  throw new Error("first statement reached");
-});
-jest.mock("../../lib/booking/allocation/host-time-locks", () => ({
+const lockHostTimeInTx = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error("first statement reached");
+  }),
+);
+vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
   lockHostTimeInTx: () => lockHostTimeInTx(),
 }));
 
@@ -71,12 +74,12 @@ const writeConflict = () =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   clock.now = T0;
-  jest.spyOn(Date, "now").mockImplementation(() => clock.now);
+  vi.spyOn(Date, "now").mockImplementation(() => clock.now);
   // The retry helper's backoff spends the request clock instead of real time.
-  jest.spyOn(Math, "random").mockReturnValue(0);
-  jest.spyOn(global, "setTimeout").mockImplementation(((
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  vi.spyOn(global, "setTimeout").mockImplementation(((
     resolve: () => void,
     ms: number,
   ) => {
@@ -85,7 +88,7 @@ beforeEach(() => {
     return 0;
   }) as unknown as typeof setTimeout);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("an order minted at 11 s commits on what is left of the 22 s", async () => {
   const deadline = checkoutDeadline(T0);

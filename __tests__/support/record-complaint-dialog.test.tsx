@@ -1,15 +1,16 @@
 /** While a complaint is being recorded, nothing in the dialog can change or close it. */
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({ useBackofficeCapability: () => ({ basePath: "/dashboard/staff" }) }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/UserSearchCombobox",
   () => ({ UserSearchCombobox: () => null }),
 );
@@ -38,10 +39,10 @@ afterEach(() => {
 
 it("locks the fields, Cancel and dismissal while the request is in flight", async () => {
   // A request that never settles: the first submit may still commit.
-  global.fetch = jest.fn(
+  global.fetch = vi.fn(
     () => new Promise<Response>(() => undefined),
   ) as unknown as typeof fetch;
-  const onOpenChange = jest.fn();
+  const onOpenChange = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
       <RecordComplaintDialog open onOpenChange={onOpenChange} />
@@ -66,12 +67,12 @@ it("locks the fields, Cancel and dismissal while the request is in flight", asyn
 });
 
 it("sends the time a complaint was received, as the door parses it", async () => {
-  global.fetch = jest.fn(
+  global.fetch = vi.fn(
     () => new Promise<Response>(() => undefined),
   ) as unknown as typeof fetch;
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RecordComplaintDialog open onOpenChange={jest.fn()} />
+      <RecordComplaintDialog open onOpenChange={vi.fn()} />
     </QueryClientProvider>,
   );
   const type = (label: RegExp, value: string) =>
@@ -86,7 +87,7 @@ it("sends the time a complaint was received, as the door parses it", async () =>
   fireEvent.click(screen.getByRole("button", { name: /Record complaint/ }));
 
   await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
-  const [, init] = jest.mocked(global.fetch).mock.calls[0];
+  const [, init] = vi.mocked(global.fetch, { deep: true }).mock.calls[0];
   const sent = z
     .object(StaffComplaintShape)
     .extend({ reason: opsReasonSchema })

@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { expect, it } from "vitest";
 import {
   classifySessionOutcome,
   RECONNECT_GRACE_MINUTES,

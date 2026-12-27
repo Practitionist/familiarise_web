@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,49 +8,78 @@
  * keeps the seat, and the owed refund it settled by hand is reported.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").adminSurfaceModule(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).adminSurfaceModule(),
 );
-jest.mock("../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
+vi.mock("../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).moneyBudgetModule(),
 );
-jest.mock("../../lib/backoffice/refund-eligibility", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").openRefundDoorModule(),
+vi.mock("../../lib/backoffice/refund-eligibility", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).openRefundDoorModule(),
 );
 /** Today's figures: the refundable balance and the ladder quote the run re-prices against. */
-const mockRefundable = jest.fn(async (_paymentId: string) => 0);
-const mockLadder = jest.fn(async (_paymentId: string, _pct: number) => ({
-  amountPaise: 0,
-  proratedBasePaise: 0,
-}));
-jest.mock("../../lib/backoffice/refund-doors", () => ({
-  ...jest.requireActual("../../lib/backoffice/refund-doors"),
+const mockRefundable = vi.hoisted(() => vi.fn(async (_paymentId: string) => 0));
+const mockLadder = vi.hoisted(() =>
+  vi.fn(async function (_paymentId: string, _pct: number) {
+    return {
+      amountPaise: 0,
+      proratedBasePaise: 0,
+    };
+  }),
+);
+vi.mock("../../lib/backoffice/refund-doors", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/backoffice/refund-doors")>(
+    "../../lib/backoffice/refund-doors",
+  )),
   refundablePaymentPaise: (paymentId: string) => mockRefundable(paymentId),
   ladderOverrideAmount: (paymentId: string, pct: number) =>
     mockLadder(paymentId, pct),
 }));
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
 /** The refund row a key or id lookup finds: by default only the owed refund it settled by hand. */
-const mockRefundRow = jest.fn(
-  async (_a: unknown): Promise<Record<string, unknown> | null> => ({
-    metadata: {
-      settledOwed: {
-        key: "cancel:appt_1:pay_1",
-        reason: "cancellation",
-        owedPaise: 5_000,
-        settledPaise: 100,
-        stillOwedPaise: 4_900,
-        note: "Settled ₹1.00 of the owed ₹50.00; ₹49.00 still owed and retrying.",
+const mockRefundRow = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown): Promise<Record<string, unknown> | null> {
+    return {
+      metadata: {
+        settledOwed: {
+          key: "cancel:appt_1:pay_1",
+          reason: "cancellation",
+          owedPaise: 5_000,
+          settledPaise: 100,
+          stillOwedPaise: 4_900,
+          note: "Settled ₹1.00 of the owed ₹50.00; ₹49.00 still owed and retrying.",
+        },
       },
-    },
+    };
   }),
 );
 /** The payment a ₹0 full refund is checked against: credit-funded unless a case says otherwise. */
-const mockPaymentRow = jest.fn(async (_a: unknown) => ({
-  paymentIntent: "free_credit_1" as string | null,
-}));
-jest.mock("../../lib/prisma", () => ({
+const mockPaymentRow = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return {
+      paymentIntent: "free_credit_1" as string | null,
+    };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findUnique: (a: unknown) => mockPaymentRow(a) },
@@ -60,11 +89,11 @@ jest.mock("../../lib/prisma", () => ({
     refund: { findUnique: (a: unknown) => mockRefundRow(a) },
   },
 }));
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...a),
 }));
-jest.mock("../../lib/payments/operations/refund", () => {
+vi.mock("../../lib/payments/operations/refund", () => {
   class RefundGatewayError extends Error {
     constructor(
       message: string,
@@ -324,8 +353,7 @@ describe("a refund sends the figure its pricing cleared", () => {
   });
 
   it("a replay sends no amount and may only answer the stored refund", async () => {
-    jest
-      .mocked(assertRefundDoorOpen)
+    vi.mocked(assertRefundDoorOpen, { deep: true })
       .mockResolvedValueOnce({ amountPaise: 2_000_000 })
       .mockResolvedValueOnce({ amountPaise: 2_000_000 });
     expect((await direct({})).status).toBe(200);
@@ -339,8 +367,7 @@ describe("a refund sends the figure its pricing cleared", () => {
   // A double-click: the first click's refund lands between pricing and the run's door check.
   it("a replay the run sees but pricing did not may still only answer the stored refund", async () => {
     mockRefundable.mockResolvedValue(2_000_000);
-    jest
-      .mocked(assertRefundDoorOpen)
+    vi.mocked(assertRefundDoorOpen, { deep: true })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ amountPaise: 2_000_000 });
     expect((await direct({})).status).toBe(200);
@@ -352,8 +379,7 @@ describe("a refund sends the figure its pricing cleared", () => {
 
   it("the legacy door sends a replay the run sees but pricing did not as replay-only", async () => {
     mockRefundable.mockResolvedValue(2_000_000);
-    jest
-      .mocked(assertRefundDoorOpen)
+    vi.mocked(assertRefundDoorOpen, { deep: true })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ amountPaise: 2_000_000 });
     const res = await legacy(

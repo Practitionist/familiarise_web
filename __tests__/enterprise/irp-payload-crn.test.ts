@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * the NIC schema anyway. Pins the gate and the typed output.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   buildIrpPayload,
   type BuildIrpPayloadInput,
@@ -66,8 +67,8 @@ function crnBase(): BuildIrpPayloadInput {
 describe("buildIrpPayload — docType CRN", () => {
   it("defaults to INV (historical behavior unchanged)", () => {
     const r = buildIrpPayload(crnBase());
-    // Throw-then-assert keeps jest/no-conditional-expect happy while making
-    // a shape regression fail loudly instead of skipping the assertion.
+    // Throw-then-assert keeps the assertion unconditional while making
+    // a shape regression fail loudly instead of skipping it.
     if (!r.ok) throw new Error(`expected ok, got: ${r.reason}`);
     const p = r.payload as { DocDtls: { Typ: string } };
     expect(p.DocDtls.Typ).toBe("INV");

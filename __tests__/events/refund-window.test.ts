@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * then the 24 h default.
  */
 
+import { expect, it } from "vitest";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
 import { eventRefundWindowHours } from "@/lib/payments/operations/cancellation-policy";
 

@@ -7,47 +7,60 @@
  * failure, and a confirmation behind theirs misses its compare-and-set, rolls
  * back and applies on the next run.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
-jest.mock("../../../lib/email/render", () => ({
+// The staged row is what is pinned, not the rendered email.
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
 // Both writers reach their transactions, so Postgres alone orders them.
-jest.mock("../../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../../utils/appointmentlock"),
+vi.mock("../../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../../utils/appointmentlock")>(
+    "../../../utils/appointmentlock",
+  )),
   withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) => fn({}),
 }));
 /** Runs once inside the next return's or drop's transaction, after its write to the plan. */
-const mockAfterPlanWrite = { current: null as null | (() => Promise<void>) };
-const mockRunAfterPlanWrite = async () => {
+const mockAfterPlanWrite = vi.hoisted(() => ({
+  current: null as null | (() => Promise<void>),
+}));
+const mockRunAfterPlanWrite = await vi.hoisted(async () => async () => {
   const hook = mockAfterPlanWrite.current;
   mockAfterPlanWrite.current = null;
   await hook?.();
-};
+});
 // The return's first step after its plan write.
-jest.mock("../../../lib/email/senders/booking", () => {
-  const actual = jest.requireActual("../../../lib/email/senders/booking");
+vi.mock("../../../lib/email/senders/booking", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/email/senders/booking")
+  >("../../../lib/email/senders/booking");
   return {
     ...actual,
-    stageAppointmentCancelledEmail: async (...args: unknown[]) => {
+    stageAppointmentCancelledEmail: async (
+      ...args: Parameters<typeof actual.stageAppointmentCancelledEmail>
+    ) => {
       await mockRunAfterPlanWrite();
       return actual.stageAppointmentCancelledEmail(...args);
     },
   };
 });
 // The drop's first step after its plan write.
-jest.mock("../../../lib/booking/plan-session-notices", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/plan-session-notices",
-  );
+vi.mock("../../../lib/booking/plan-session-notices", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/plan-session-notices")
+  >("../../../lib/booking/plan-session-notices");
   return {
     ...actual,
-    stagePlanSessionNotices: async (...args: unknown[]) => {
+    stagePlanSessionNotices: async (
+      ...args: Parameters<typeof actual.stagePlanSessionNotices>
+    ) => {
       await mockRunAfterPlanWrite();
       return actual.stagePlanSessionNotices(...args);
     },
@@ -159,7 +172,7 @@ it.each(Object.keys(RACERS))(
     expect(await confirmedAt(missed)).not.toBeNull();
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 14,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
   },
 );
@@ -192,7 +205,7 @@ it.each(Object.keys(RACERS))(
 
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 14,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
   },
 );

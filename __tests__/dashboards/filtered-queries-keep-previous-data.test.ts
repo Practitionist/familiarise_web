@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,6 +19,7 @@
  * every dashboard would cost far more than it catches.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -32,12 +33,16 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const FILTER_DRIVEN_QUERIES = [
   // The filtered query moved into the Summary panel when Analytics folded onto
   // this route as a tab (ADR 19); `page.tsx` is now a server wrapper.
-  "app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSummaryPanel.tsx",
+  "app/dashboard/expert/[expertId]/(features)/earnings/EarningsSummaryPanel.tsx",
   "app/dashboard/organization/[orgId]/payouts/PayoutRunsPanel.tsx",
+  "app/dashboard/organization/[orgId]/payouts/OrgEarningsPanel.tsx",
   // The Earnings and Organisations tabs of Payouts; its Payouts tab reads through useMoneyList.
   "components/dashboard/backoffice/payouts/EarningsTab.tsx",
   "components/dashboard/backoffice/payouts/OrgPayoutsTab.tsx",
-  "app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel.tsx",
+  "app/dashboard/organization/[orgId]/billing/InvoicesPanel.tsx",
+  "app/dashboard/organization/[orgId]/billing/TopUpsPanel.tsx",
+  "app/dashboard/organization/[orgId]/billing/WalletTab.tsx",
+  "app/dashboard/organization/[orgId]/reimbursements/MemberSpendPanel.tsx",
   "components/dashboard/backoffice/appointments/useAppointmentsList.ts",
   // Already correct before this sweep — kept so they cannot regress.
   // The Payments, Mentorships, Refunds and Disputes lists share this hook.
@@ -72,7 +77,7 @@ describe("filter-driven dashboard queries keep the previous page on screen", () 
     // keepPreviousData `data` is populated on a tab switch, so `!data` is false
     // and the page keeps its header, stat cards and tabs.
     const src = read(
-      "app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSummaryPanel.tsx",
+      "app/dashboard/expert/[expertId]/(features)/earnings/EarningsSummaryPanel.tsx",
     );
     expect(src).toContain("isPlaceholderData");
     expect(src).toMatch(/isLoading && !data/);

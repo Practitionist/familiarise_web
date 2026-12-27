@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,13 +7,14 @@
  * and before the request, so a throw sends nothing; the check refuses while payouts are stopped, while the
  * expert is paused, and when it cannot read either.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { RazorpayPayoutsService } from "../../lib/payments/payouts/razorpay-payouts";
 import {
   lastBrakeCheck,
   SendRefusedBeforeRequest,
 } from "../../lib/payments/payouts/payout-controls";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeEach(() => {
   delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
   fetchMock.mockReset();

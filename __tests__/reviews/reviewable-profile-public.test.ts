@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,15 +7,16 @@
  * by the profile page's gate, without sending the verification status itself.
  */
 
-const findMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const findMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: (...a: unknown[]) => findMany(...a) },
-    orgMembership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: vi.fn(async () => []) },
     // No ended room is waiting for Stream's record.
-    meeting: { findMany: jest.fn(async () => []) },
-    expertReview: { findMany: jest.fn(async () => []) },
+    meeting: { findMany: vi.fn(async () => []) },
+    expertReview: { findMany: vi.fn(async () => []) },
   },
 }));
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,7 +9,8 @@
  * is not stranded once no payment is left to drive.
  */
 
-jest.mock("@/lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -20,7 +21,7 @@ jest.mock("@/lib/prisma", () => ({
     },
   ),
 }));
-jest.mock("@/lib/payments/operations/dispute-share-follow-up", () => ({
+vi.mock("@/lib/payments/operations/dispute-share-follow-up", () => ({
   hasDisputeShareToStamp: async () => false,
   stampDisputeSharesAfterIncidents: async () => 0,
 }));
@@ -51,7 +52,7 @@ function dbWithPendingReport(job: string, claimedAt: Date) {
     "event",
   );
   return {
-    payment: { findFirst: jest.fn(async () => null) },
+    payment: { findFirst: vi.fn(async () => null) },
     systemEvent: events,
   } as unknown as PrismaLike;
 }

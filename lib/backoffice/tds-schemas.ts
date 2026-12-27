@@ -51,7 +51,7 @@ export function recentFinancialYears(now: Date = new Date()): string[] {
 const quarterSummarySchema = z.object({
   financialYear: z.string(),
   quarter: z.number().int(),
-  totalConsultants: z.number().int().nonnegative(),
+  totalExperts: z.number().int().nonnegative(),
   /** Paise. */
   totalAmountCredited: z.number(),
   /** Paise. */

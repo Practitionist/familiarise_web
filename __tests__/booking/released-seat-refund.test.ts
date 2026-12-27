@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * fixed at purchase: the seat's stored count, or for a seat without one what
  * checkout would have sold then. It never moves with the rows placed later.
  */
+import { describe, expect, it } from "vitest";
 import {
   incidentReturnsUndeliveredPaise,
   releasedSeatOwedPaise,

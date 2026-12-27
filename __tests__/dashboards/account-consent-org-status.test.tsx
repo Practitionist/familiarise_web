@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,18 +8,27 @@
  * a deactivated one (the consent route answers 403) is named in one line.
  */
 
-jest.mock("../../hooks/use-toast", () => {
-  const toast = jest.fn();
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../hooks/use-toast", () => {
+  const toast = vi.fn();
   return { __esModule: true, useToast: () => ({ toast }) };
 });
 
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   useSession: () => ({ data: { user: { id: "user-1" } } }),
 }));
 
 // jsdom has no matchMedia for the real dialog; the trigger is what is asserted.
-jest.mock("../../components/dashboard/ConfirmDialog", () => ({
+vi.mock("../../components/dashboard/ConfirmDialog", () => ({
   __esModule: true,
   ConfirmDialog: ({ trigger }: { trigger: React.ReactNode }) => trigger,
 }));
@@ -70,12 +79,12 @@ describe("ConsentSection organisation rows", () => {
   const realFetch = global.fetch;
   let container: HTMLDivElement;
   let root: Root;
-  let fetchMock: jest.Mock;
+  let fetchMock: Mock;
 
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
-    fetchMock = jest.fn((url: string) => {
+    fetchMock = vi.fn((url: string) => {
       if (url.startsWith("/api/user/org-memberships")) return json(MEMBERSHIPS);
       if (url.startsWith("/api/organizations/org-gone/consent")) {
         return Promise.resolve({

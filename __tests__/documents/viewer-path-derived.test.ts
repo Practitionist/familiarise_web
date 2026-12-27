@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * id at read time, so it can never disagree with the id.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { documentRowData } from "@/lib/documents/upload-pipeline";
 import { getDocumentViewerUrl } from "@/lib/documents/urls";

@@ -28,7 +28,7 @@ You are a PR executor for this repo. Follow `AGENTS.md` strictly. You receive a 
 
 First `git fetch origin` and merge `origin/dev`, so the checks describe the head you push; if a later fetch brings new commits, merge again and re-run the checks that the merge touches. CI runs the whole unit suite, the cold type check and, when the change can break it, the database tier on every ready pull request (`.claude/skills/workflow/references/model-orchestration.md` section 7), so run only what proves your change, then push:
 
-1. The affected suites (those the branch touched and those that import the changed modules): `scripts/dev/heavy.sh --mem <MB> -- node_modules/.bin/jest <files> --coverage=false`. Re-run a UI test that timed out under load alone before you call it a failure or a flake, and report both runs.
+1. The affected suites (those the branch touched and those that import the changed modules): `scripts/dev/heavy.sh --mem <MB> -- node_modules/.bin/vitest run <files>`. Re-run a UI test that timed out under load alone before you call it a failure or a flake, and report both runs.
 2. `node_modules/.bin/eslint --max-warnings=0` and `node_modules/.bin/prettier --check` on the changed files; CI fails on a warning in a changed file.
 3. The database suites that prove the fix, when it changes database behaviour: `scripts/dev/db-tier-local.sh <log-file> <test files>`, which uses a disposable Postgres container and refuses any URL that is not `@localhost:<port>/ci` (`.claude/skills/booking/references/verification.md` section 11). Never point it at the shared database.
 

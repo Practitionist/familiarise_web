@@ -2,24 +2,25 @@
  * The database's arbitration of an expert's time: the atoms a set of windows
  * maps to, the order they are taken in, and the refusal when one is held.
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   lockHostTimeInTx,
   type HeldHostTime,
 } from "@/lib/booking/allocation/host-time-locks";
 import { learnerTimeKeys, slotBatchKeys } from "@/utils/appointmentlock";
 
-jest.mock("@/lib/redis", () => ({
+vi.mock("@/lib/redis", () => ({
   __esModule: true,
   default: {},
-  withCircuitBreaker: jest.fn(),
-  checkRedisHealth: jest.fn(),
+  withCircuitBreaker: vi.fn(),
+  checkRedisHealth: vi.fn(),
 }));
 
 const HOST = "cp_host";
 const COHOST = "cp_cohost";
 
 function txReturning(rows: Array<{ i: number }>) {
-  const $queryRaw = jest.fn(
+  const $queryRaw = vi.fn(
     async (_strings: TemplateStringsArray, ..._values: unknown[]) => rows,
   );
   return { tx: { $queryRaw } as never, $queryRaw };

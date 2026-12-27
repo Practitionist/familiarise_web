@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import { namesKnownObligation } from "@/lib/payments/operations/refund-purpose";
-import { handRefundPaidSchema } from "@/lib/payments/operations/top-up-record";
+import { handRecordedPaise } from "@/lib/payments/operations/top-up-record";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import {
   refundPaidForPaise,
@@ -52,12 +52,10 @@ export function moneyOnlyPaise(refund: PlanRefund): number {
     support ? support.sessionsRemoved : namesKnownObligation(refund.dedupeKey)
   )
     return 0;
-  const hand = handRefundPaidSchema.safeParse(refund.metadata);
-  const recorded = hand.success
-    ? (hand.data.settledOwed?.settledPaise ?? 0) +
-      (hand.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
-    : 0;
-  return Math.max(0, Number(refund.amountPaise) - recorded);
+  return Math.max(
+    0,
+    Number(refund.amountPaise) - handRecordedPaise(refund.metadata),
+  );
 }
 
 /**

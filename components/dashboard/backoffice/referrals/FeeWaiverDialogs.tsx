@@ -1,351 +1,162 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  Facts,
+  plural,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import { Choice, TextField } from "@/components/dashboard/form/fields";
+import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
+import {
+  UserSearchCombobox,
+  type FoundUser,
+} from "@/components/dashboard/backoffice/support/UserSearchCombobox";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Label } from "@/components/ui/label";
-import {
-  ResponsiveModal,
-  ResponsiveModalContent,
-  ResponsiveModalFooter,
-  ResponsiveModalHeader,
-  ResponsiveModalTitle,
-} from "@/components/ui/responsive-modal";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { istDayEnd } from "@/lib/backoffice/list-date-range";
+import { formatPerson } from "@/lib/backoffice/person";
+import { OperatorTime } from "@/lib/time/operator-time";
 
 import {
-  MIN_AUDIT_REASON_LENGTH,
-  sendReferralAction,
+  WAIVER_KIND_LABEL,
+  WAIVERS_QUERY_KEY,
   type FeeWaiverItem,
 } from "./referral-shared";
 
 const WAIVERS_ENDPOINT = "/api/admin/referrals/waivers";
-const WAIVERS_QUERY_KEY = ["admin-fee-waivers"];
-const REASON_TOO_SHORT = "Reason must be at least 5 characters.";
+const MOST_SESSIONS = 50;
 
 type GrantableReason = "REFERRED_EXPERT" | "REFERRING_EXPERT";
 
-/** The grant as the route takes it; `consultantUserId` is the route's name for the expert. */
-interface GrantWaiverPayload extends Record<string, unknown> {
-  action: "GRANT";
-  consultantUserId: string;
-  waiverReason: GrantableReason;
-  sessionsGranted: number;
-  expiresAt?: string;
-  reason: string;
-}
-
-/** The form as the payload the route takes, or the message that says what to fix. */
-function grantPayload(form: {
-  expert: string;
-  waiverReason: GrantableReason;
-  sessionsGranted: string;
-  expiresAt: string;
-  reason: string;
-}): GrantWaiverPayload | string {
-  const expert = form.expert.trim();
-  if (!expert) return "Expert email, user ID or profile ID is required.";
-  const sessions = Number.parseInt(form.sessionsGranted, 10);
-  if (!Number.isInteger(sessions) || sessions < 1 || sessions > 50) {
-    return "Sessions granted must be between 1 and 50.";
-  }
-  const reason = form.reason.trim();
-  if (reason.length < MIN_AUDIT_REASON_LENGTH) return REASON_TOO_SHORT;
-  let expiresAt: string | undefined;
-  if (form.expiresAt.trim()) {
-    // The typed day is an India day, and the grant lasts until that day ends.
-    const end = istDayEnd(form.expiresAt);
-    if (!end || end <= new Date()) {
-      return "Expiry date must be today or later.";
-    }
-    expiresAt = end.toISOString();
-  }
-  return {
-    action: "GRANT",
-    consultantUserId: expert,
-    waiverReason: form.waiverReason,
-    sessionsGranted: sessions,
-    expiresAt,
-    reason,
-  };
-}
-
-/** Admin only: grants an expert sessions with no platform fee. */
+/** Admin only: gives an expert sessions on which we take no fee, for a referral they have. */
 export function GrantFeeWaiverDialog({
-  open,
-  onOpenChange,
-}: Readonly<{
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-}>) {
-  const queryClient = useQueryClient();
-  const [expert, setExpert] = useState("");
-  const [waiverReason, setWaiverReason] =
-    useState<GrantableReason>("REFERRED_EXPERT");
-  const [sessionsGranted, setSessionsGranted] = useState("3");
-  const [expiresAt, setExpiresAt] = useState("");
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  onClose,
+}: Readonly<{ onClose: () => void }>) {
+  const door = useDoor([WAIVERS_QUERY_KEY]);
+  const [expert, setExpert] = useState<FoundUser | null>(null);
+  const [kind, setKind] = useState<GrantableReason>("REFERRED_EXPERT");
+  const [sessions, setSessions] = useState("3");
+  const [until, setUntil] = useState("");
 
-  const reset = () => {
-    setExpert("");
-    setWaiverReason("REFERRED_EXPERT");
-    setSessionsGranted("3");
-    setExpiresAt("");
-    setReason("");
-    setError(null);
-  };
-
-  const grantMutation = useMutation({
-    mutationFn: (payload: GrantWaiverPayload) =>
-      sendReferralAction(
-        WAIVERS_ENDPOINT,
-        "POST",
-        payload,
-        "Failed to grant fee waiver",
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: WAIVERS_QUERY_KEY });
-      reset();
-      onOpenChange(false);
-    },
-    onError: (err: Error) => setError(err.message),
-  });
-
-  const handleSubmit = () => {
-    setError(null);
-    const payload = grantPayload({
-      expert,
-      waiverReason,
-      sessionsGranted,
-      expiresAt,
-      reason,
-    });
-    if (typeof payload === "string") {
-      setError(payload);
-      return;
-    }
-    grantMutation.mutate(payload);
-  };
+  const count = /^\d+$/.test(sessions.trim()) ? Number(sessions) : 0;
+  const countOk = count >= 1 && count <= MOST_SESSIONS;
+  // The typed day is an India day, and the grant lasts until that day ends.
+  const end = until === "" ? null : istDayEnd(until);
+  const untilOk = until === "" || (end !== null && end > new Date());
 
   return (
-    <ResponsiveModal
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) reset();
-        onOpenChange(v);
+    <ConfirmDialog
+      open
+      wide
+      onOpenChange={(open) => !open && onClose()}
+      title="Give an expert free sessions"
+      description="We take no fee on these sessions, so the expert keeps it. It only works for an expert who has a referral that counts."
+      confirmLabel={
+        countOk ? `Give ${plural(count, "free session")}` : "Give them"
+      }
+      canConfirm={expert !== null && countOk && untilOk}
+      requireReason={{ placeholder: "For example: agreed when they joined" }}
+      onConfirm={async ({ reason }) => {
+        await door(
+          WAIVERS_ENDPOINT,
+          {
+            action: "GRANT",
+            expertUserId: expert?.id,
+            waiverReason: kind,
+            sessionsGranted: count,
+            expiresAt: end?.toISOString(),
+            reason,
+          },
+          "Free sessions given",
+        );
       }}
     >
-      <ResponsiveModalContent className="sm:max-w-md">
-        <ResponsiveModalHeader>
-          <ResponsiveModalTitle>Grant fee waiver</ResponsiveModalTitle>
-        </ResponsiveModalHeader>
-
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="waiver-expert">
-              Expert email, user ID or profile ID *
-            </Label>
-            <Input
-              id="waiver-expert"
-              value={expert}
-              onChange={(e) => setExpert(e.target.value)}
-              placeholder="expert@example.com or user_123"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="waiver-sessions">Sessions granted *</Label>
-              <Input
-                id="waiver-sessions"
-                type="number"
-                min={1}
-                max={50}
-                value={sessionsGranted}
-                onChange={(e) => setSessionsGranted(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="waiver-reason-kind">Kind *</Label>
-              <Select
-                value={waiverReason}
-                onValueChange={(val) => {
-                  if (val === "REFERRED_EXPERT" || val === "REFERRING_EXPERT") {
-                    setWaiverReason(val);
-                  }
-                }}
-              >
-                <SelectTrigger id="waiver-reason-kind">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="REFERRED_EXPERT">
-                    Referred expert
-                  </SelectItem>
-                  <SelectItem value="REFERRING_EXPERT">
-                    Referring expert
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="waiver-expires">Expires on (optional)</Label>
-            <Input
-              id="waiver-expires"
-              type="date"
-              value={expiresAt}
-              onChange={(e) => setExpiresAt(e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="waiver-audit-reason">Reason *</Label>
-            <Input
-              id="waiver-audit-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Fee waiver agreed at onboarding"
-            />
-          </div>
-
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-
-        <ResponsiveModalFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={handleSubmit} disabled={grantMutation.isPending}>
-            {grantMutation.isPending ? (
-              <>
-                <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Granting…
-              </>
-            ) : (
-              "Grant waiver"
-            )}
-          </Button>
-        </ResponsiveModalFooter>
-      </ResponsiveModalContent>
-    </ResponsiveModal>
+      <div className="space-y-1.5">
+        <Label htmlFor="waiver-expert">Which expert</Label>
+        <UserSearchCombobox
+          id="waiver-expert"
+          value={expert}
+          onChange={setExpert}
+        />
+      </div>
+      <Choice<GrantableReason>
+        hideLegend
+        legend="Why they get them"
+        value={kind}
+        onChange={setKind}
+        options={[
+          {
+            value: "REFERRED_EXPERT",
+            title: WAIVER_KIND_LABEL.REFERRED_EXPERT,
+          },
+          {
+            value: "REFERRING_EXPERT",
+            title: WAIVER_KIND_LABEL.REFERRING_EXPERT,
+          },
+        ]}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          id="waiver-sessions"
+          label="How many sessions"
+          inputMode="numeric"
+          value={sessions}
+          onChange={setSessions}
+          hint="If they still have some from the same referral, this number replaces them."
+          problem={countOk ? null : `A number from 1 to ${MOST_SESSIONS}.`}
+        />
+        <TextField
+          id="waiver-expires"
+          label="Until which day"
+          type="date"
+          value={until}
+          onChange={setUntil}
+          hint="Leave it empty for the programme’s usual time."
+          problem={untilOk ? null : "Pick today or a later day."}
+        />
+      </div>
+    </ConfirmDialog>
   );
 }
 
-/** Admin only: removes the sessions a waiver still holds, with a reason. */
+/** Admin only: takes away the free sessions an expert has left. */
 export function RevokeFeeWaiverDialog({
   waiver,
-  open,
-  onOpenChange,
-}: Readonly<{
-  waiver: FeeWaiverItem;
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-}>) {
-  const queryClient = useQueryClient();
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const revokeMutation = useMutation({
-    mutationFn: (auditReason: string) =>
-      sendReferralAction(
-        WAIVERS_ENDPOINT,
-        "POST",
-        { action: "REVOKE", waiverId: waiver.id, reason: auditReason },
-        "Failed to revoke fee waiver",
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: WAIVERS_QUERY_KEY });
-      setReason("");
-      setError(null);
-      onOpenChange(false);
-    },
-    onError: (err: Error) => setError(err.message),
-  });
-
-  const handleConfirm = () => {
-    setError(null);
-    const trimmed = reason.trim();
-    if (trimmed.length < MIN_AUDIT_REASON_LENGTH) {
-      setError(REASON_TOO_SHORT);
-      return;
-    }
-    revokeMutation.mutate(trimmed);
-  };
-
-  const expert = waiver.expertProfile;
+  onClose,
+}: Readonly<{ waiver: FeeWaiverItem; onClose: () => void }>) {
+  const door = useDoor([WAIVERS_QUERY_KEY]);
+  const { user } = waiver.expertProfile;
+  const left = plural(waiver.sessionsRemaining, "free session");
   return (
-    <ResponsiveModal open={open} onOpenChange={onOpenChange}>
-      <ResponsiveModalContent className="sm:max-w-md">
-        <ResponsiveModalHeader>
-          <ResponsiveModalTitle>Revoke fee waiver</ResponsiveModalTitle>
-        </ResponsiveModalHeader>
-
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            This removes the remaining{" "}
-            <strong className="text-foreground">
-              {waiver.sessionsRemaining} fee-free sessions
-            </strong>{" "}
-            from{" "}
-            <strong className="text-foreground">
-              {expert.user.email || expert.user.name || expert.userId}
-            </strong>
-            .
-          </p>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="revoke-waiver-reason">Reason *</Label>
-            <Input
-              id="revoke-waiver-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Referral disqualified"
-            />
-          </div>
-
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-
-        <ResponsiveModalFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="destructive"
-            onClick={handleConfirm}
-            disabled={revokeMutation.isPending}
-          >
-            {revokeMutation.isPending ? (
-              <>
-                <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Revoking…
-              </>
-            ) : (
-              "Revoke waiver"
-            )}
-          </Button>
-        </ResponsiveModalFooter>
-      </ResponsiveModalContent>
-    </ResponsiveModal>
+    <ConfirmDialog
+      open
+      wide
+      tone="destructive"
+      onOpenChange={(open) => !open && onClose()}
+      title={`Take away ${left}?`}
+      confirmLabel="Take them away"
+      requireReason={{ placeholder: "For example: the referral wasn’t real" }}
+      warning="We take our normal fee from their next session on. Sessions already paid for stay free."
+      onConfirm={async ({ reason }) => {
+        await door(
+          WAIVERS_ENDPOINT,
+          { action: "REVOKE", waiverId: waiver.id, reason },
+          "Free sessions taken away",
+        );
+      }}
+    >
+      <Facts
+        items={[
+          ["Expert", formatPerson(user).primary, user.email],
+          ["They have left", left],
+          ["Until", <OperatorTime key="until" value={waiver.expiresAt} />],
+          waiver.reason === "FOUNDING_EXPERT" && [
+            "Their founding place",
+            "Stays used, and they can’t get another",
+          ],
+        ]}
+      />
+    </ConfirmDialog>
   );
 }

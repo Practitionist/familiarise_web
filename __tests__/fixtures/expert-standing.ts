@@ -1,4 +1,5 @@
 /** The expert's standing as the locked read in `lib/booking/expert-standing.ts` returns it. */
+import { vi } from "vitest";
 export interface StandingFacts {
   verificationStatus: string;
   deletedAt: Date | null;
@@ -14,7 +15,7 @@ export const VERIFIED_STANDING: StandingFacts = {
 
 /** A `$queryRaw` double answering the share-locked standing read with `facts`. */
 export function standingRead(facts: StandingFacts = VERIFIED_STANDING) {
-  return jest.fn(async () => [
+  return vi.fn(async () => [
     {
       verificationStatus: facts.verificationStatus,
       deletedAt: facts.deletedAt,

@@ -1,32 +1,45 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Notify-me on a sold-out event: the join refusals, the one compare-and-set
 // that notifies every eligible waiter, the bell scope, and the shared seat rule.
 
-const findUnique = jest.fn();
-const appointmentFindMany = jest.fn();
-const waitlistFindMany = jest.fn();
-const waitlistFindUnique = jest.fn();
-const waitlistCount = jest.fn();
-const waitlistUpsert = jest.fn();
-const waitlistUpdateMany = jest.fn(async () => ({ count: 0 }));
-const updateManyAndReturn = jest.fn();
-const membershipFindMany = jest.fn(async () => [] as { userId: string }[]);
-const paymentFindMany = jest.fn(async () => [] as unknown[]);
-const seatHistoryFindMany = jest.fn(async () => [] as unknown[]);
-const participantFindMany = jest.fn(
-  async (_args: { where: Record<string, unknown> }) =>
-    [] as { userId: string }[],
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const findUnique = vi.hoisted(() => vi.fn());
+const appointmentFindMany = vi.hoisted(() => vi.fn());
+const waitlistFindMany = vi.hoisted(() => vi.fn());
+const waitlistFindUnique = vi.hoisted(() => vi.fn());
+const waitlistCount = vi.hoisted(() => vi.fn());
+const waitlistUpsert = vi.hoisted(() => vi.fn());
+const waitlistUpdateMany = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 0 };
+  }),
 );
-const createManyAndReturn = jest.fn(async ({ data }: { data: unknown[] }) =>
-  data.map((row, i) => ({ id: `row-${i}`, ...(row as object) })),
+const updateManyAndReturn = vi.hoisted(() => vi.fn());
+const membershipFindMany = vi.hoisted(() =>
+  vi.fn(async () => [] as { userId: string }[]),
 );
-const webinarFindUnique = jest.fn();
-const classFindUnique = jest.fn();
+const paymentFindMany = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
+const seatHistoryFindMany = vi.hoisted(() =>
+  vi.fn(async () => [] as unknown[]),
+);
+const participantFindMany = vi.hoisted(() =>
+  vi.fn(
+    async (_args: { where: Record<string, unknown> }) =>
+      [] as { userId: string }[],
+  ),
+);
+const createManyAndReturn = vi.hoisted(() =>
+  vi.fn(async ({ data }: { data: unknown[] }) =>
+    data.map((row, i) => ({ id: `row-${i}`, ...(row as object) })),
+  ),
+);
+const webinarFindUnique = vi.hoisted(() => vi.fn());
+const classFindUnique = vi.hoisted(() => vi.fn());
 
-const tx = {
+const tx = vi.hoisted(() => ({
   appointment: { findUnique, findMany: appointmentFindMany },
   webinar: { findUnique: webinarFindUnique },
   class: { findUnique: classFindUnique },
@@ -44,8 +57,8 @@ const tx = {
   bookingStatusHistory: { findMany: seatHistoryFindMany },
   appointmentParticipant: { findMany: participantFindMany },
   notificationOutbox: { createManyAndReturn },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     webinar: { findUnique: (...a: unknown[]) => webinarFindUnique(...a) },
@@ -56,20 +69,22 @@ jest.mock("@/lib/prisma", () => ({
     $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
   },
 }));
-jest.mock("@/lib/novu/policy", () => ({
-  resolveRecipientBellPolicy: jest.fn(async (_w: string, ids: string[]) => ({
-    allowedRecipients: ids,
-  })),
+vi.mock("@/lib/novu/policy", () => ({
+  resolveRecipientBellPolicy: vi.fn(async function (_w: string, ids: string[]) {
+    return {
+      allowedRecipients: ids,
+    };
+  }),
 }));
-jest.mock("@/lib/data/plan-viewable", () => ({
-  canViewPlanDetail: jest.fn(async () => true),
+vi.mock("@/lib/data/plan-viewable", () => ({
+  canViewPlanDetail: vi.fn(async () => true),
 }));
-jest.mock("@/lib/email/senders/booking", () => ({
+vi.mock("@/lib/email/senders/booking", () => ({
   EVENT_SEAT_OPENED_EMAIL_TYPE: "EVENT_SEAT_OPENED",
-  stageEventSeatOpenedEmails: jest.fn(async () => []),
+  stageEventSeatOpenedEmails: vi.fn(async () => []),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 import {
@@ -187,7 +202,7 @@ const waiters = (n: number) =>
 
 /** Every delegate call, by name, in order. */
 function txCalls(): string[] {
-  const named: [string, jest.Mock][] = [
+  const named: [string, Mock][] = [
     ["appointment.findUnique", findUnique],
     ["waitlist.findMany", waitlistFindMany],
     ["waitlist.updateMany", waitlistUpdateMany],
@@ -201,7 +216,7 @@ function txCalls(): string[] {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   updateManyAndReturn.mockImplementation(
     async ({ where }: { where: { id: { in: string[] } } }) =>
       where.id.in.map((id) => ({ userId: id.replace("wl-", "w-") })),
@@ -214,7 +229,7 @@ describe("stageSeatOpenedNotices", () => {
     waitlistFindMany.mockResolvedValueOnce(waiters(1));
     await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
     const one = txCalls();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     waitlistFindMany.mockResolvedValueOnce(waiters(200));
     const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
 
@@ -314,7 +329,8 @@ describe("stageSeatOpenedNotices", () => {
     await finishSeatOpenedNotices(staged);
 
     const bucket = Math.floor(NOW.getTime() / INTEREST_RENOTIFY_COOLDOWN_MS);
-    const claim = jest.mocked(stageEventSeatOpenedEmails).mock.calls[0][1];
+    const claim = vi.mocked(stageEventSeatOpenedEmails, { deep: true }).mock
+      .calls[0][1];
     expect(claim.scope).toBe("event-waitlist.seat-opened");
     expect(claim.key("w-0")).toBe(`appt-1:${bucket}:w-0`);
     expect(claim.ttlMs).toBe(2 * INTEREST_RENOTIFY_COOLDOWN_MS);
@@ -325,7 +341,7 @@ describe("joinEventWaitlist", () => {
   const join = (over: Record<string, unknown> = {}) =>
     joinEventWaitlist({
       userId: "u-1",
-      viewerConsultantProfileId: null,
+      viewerExpertProfileId: null,
       session: null,
       kind: "WEBINAR",
       eventId: "web-1",
@@ -356,7 +372,7 @@ describe("joinEventWaitlist", () => {
       httpStatus: 404,
     });
     soldOut();
-    jest.mocked(canViewPlanDetail).mockResolvedValueOnce(false);
+    vi.mocked(canViewPlanDetail, { deep: true }).mockResolvedValueOnce(false);
     await expect(join()).rejects.toMatchObject({
       code: "EVENT_NOT_FOUND",
       httpStatus: 404,
@@ -374,7 +390,7 @@ describe("joinEventWaitlist", () => {
     [
       "the caller hosts it",
       {},
-      { viewerConsultantProfileId: "cp-host" },
+      { viewerExpertProfileId: "cp-host" },
       "SELF_BOOKING",
     ],
     ["the caller holds a seat", {}, { userId: "seat-0" }, "ALREADY_REGISTERED"],
@@ -561,7 +577,7 @@ describe("availability is re-read inside the join transaction", () => {
     await expect(
       joinEventWaitlist({
         userId: "u-1",
-        viewerConsultantProfileId: null,
+        viewerExpertProfileId: null,
         session: null,
         kind: "WEBINAR",
         eventId: "web-1",
@@ -577,7 +593,7 @@ describe("a running class with late join open counts as on sale", () => {
   const joinClass = () =>
     joinEventWaitlist({
       userId: "u-1",
-      viewerConsultantProfileId: null,
+      viewerExpertProfileId: null,
       session: null,
       kind: "CLASS",
       eventId: "cls-1",
@@ -649,7 +665,7 @@ describe("a published class whose dates are not all set", () => {
   const join = () =>
     joinEventWaitlist({
       userId: "u-1",
-      viewerConsultantProfileId: null,
+      viewerExpertProfileId: null,
       session: null,
       kind: "CLASS",
       eventId: "cls-1",

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,11 +9,14 @@
  * the commit.
  */
 
-const mockAlarm = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/enterprise/system-events", () => ({
+import { expect, it, vi } from "vitest";
+const mockAlarm = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) => mockAlarm(...a),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
 
@@ -27,17 +30,19 @@ it("records the alarm with the transaction client it was handed", async () => {
   });
   const tx = {
     appointment: {
-      findFirst: jest.fn(async () => ({
-        id: "appt-1",
-        cancellationPolicy: null,
-        payments: [payment("pay-1"), payment("pay-2")],
-        mentorship: null,
-        occurrences: [],
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "appt-1",
+          cancellationPolicy: null,
+          payments: [payment("pay-1"), payment("pay-2")],
+          mentorship: null,
+          occurrences: [],
+        };
+      }),
     },
-    refund: { findMany: jest.fn(async () => []) },
-    appointmentOccurrence: { findMany: jest.fn(async () => []) },
-    rescheduleRequest: { findMany: jest.fn(async () => []) },
+    refund: { findMany: vi.fn(async () => []) },
+    appointmentOccurrence: { findMany: vi.fn(async () => []) },
+    rescheduleRequest: { findMany: vi.fn(async () => []) },
   };
 
   const ctx = await resolveBookingRefundContext(

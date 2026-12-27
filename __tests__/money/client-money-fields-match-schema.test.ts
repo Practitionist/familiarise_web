@@ -18,6 +18,7 @@
  * requiring them to name the same field.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { execFileSync } from "child_process";
@@ -95,8 +96,8 @@ describe("client money interfaces name the field the schema declares", () => {
 
 describe("paise values reach a paise formatter", () => {
   const PAISE_PAGES = [
-    "components/dashboard/backoffice/refunds/refund-columns.tsx",
-    "components/dashboard/backoffice/disputes/dispute-columns.tsx",
+    "components/dashboard/backoffice/refunds/RefundsList.tsx",
+    "components/dashboard/shared/DisputesPage.tsx",
     "components/dashboard/shared/DisputeDetailPage.tsx",
   ];
 
@@ -146,13 +147,13 @@ describe("paise values reach a paise formatter", () => {
     expect(offenders).toBe("");
   });
 
-  it("the admin home page formats its paise aggregates instead of printing them raw", () => {
+  it("the office home page formats its paise aggregates instead of printing them raw", () => {
     // Today's figures are `sumPaise(...)` totals: plain numbers in paise. A
     // total interpolated straight into a template literal reads 100x too
     // large, and a plausible-looking number that is 100x off gets believed
     // and acted on, where ₹NaN is obviously broken and gets reported.
     const src = read(
-      "app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx",
+      "app/dashboard/(backoffice)/[tree]/home/HomePageClient.tsx",
     );
     expect(src).toContain(
       'const rupees = (paise: number) => formatCurrencyAmount(paise, "INR");',

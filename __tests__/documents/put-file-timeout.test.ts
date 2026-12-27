@@ -3,6 +3,7 @@
  * timed-out or aborted PUT rejects as a network failure the callers already show.
  */
 
+import { beforeEach, expect, it } from "vitest";
 import {
   asFileActionError,
   putFileWithProgress,

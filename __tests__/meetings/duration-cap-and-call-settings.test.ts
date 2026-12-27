@@ -1,20 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetSession = jest.fn();
-const mockUpsertUsersToStream = jest.fn();
-const mockGetOrCreate = jest.fn();
-const mockCallIds: string[] = [];
-const mockSlotFindUnique = jest.fn();
-const mockMeetingFindUnique = jest.fn();
-const mockMeetingCreate = jest.fn();
-const mockMeetingFindFirst = jest.fn();
-const mockUpdateCallMembers = jest.fn();
-const mockParticipantFindMany = jest.fn();
-const mockAppointmentFindUnique = jest.fn();
-const mockVideoConfigFindUnique = jest.fn();
-const mockCaptureException = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockUpsertUsersToStream = vi.hoisted(() => vi.fn());
+const mockGetOrCreate = vi.hoisted(() => vi.fn());
+const mockCallIds: string[] = vi.hoisted(() => []);
+const mockSlotFindUnique = vi.hoisted(() => vi.fn());
+const mockMeetingFindUnique = vi.hoisted(() => vi.fn());
+const mockMeetingCreate = vi.hoisted(() => vi.fn());
+const mockMeetingFindFirst = vi.hoisted(() => vi.fn());
+const mockUpdateCallMembers = vi.hoisted(() => vi.fn());
+const mockParticipantFindMany = vi.hoisted(() => vi.fn());
+const mockAppointmentFindUnique = vi.hoisted(() => vi.fn());
+const mockVideoConfigFindUnique = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 // The row as the database returns it: the enum's names.
 const configuredQuality = {
   callTargetResolution: "P1080",
@@ -33,39 +34,42 @@ const configuredSettings = {
   recording: { mode: "available", quality: "1080p" },
 };
 
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
 
-jest.mock("../../lib/maintenance", () => ({
-  getMaintenanceState: jest.fn().mockResolvedValue({ phase: "OFF" }),
+vi.mock("../../lib/maintenance", () => ({
+  getMaintenanceState: vi.fn().mockResolvedValue({ phase: "OFF" }),
 }));
 
-jest.mock("../../actions/stream/chat/user.action", () => ({
+vi.mock("../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: (...a: unknown[]) => mockUpsertUsersToStream(...a),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
-  getStreamVideoClient: jest.fn(() => ({
-    video: {
-      call: (_type: string, id: string) => {
-        mockCallIds.push(id);
-        return {
-          getOrCreate: (...a: unknown[]) => mockGetOrCreate(...a),
-          updateCallMembers: (payload: unknown) =>
-            mockUpdateCallMembers(id, payload),
-        };
+  getStreamChatClient: () => ({ upsertUser: async () => ({}) }),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        call: (_type: string, id: string) => {
+          mockCallIds.push(id);
+          return {
+            getOrCreate: (...a: unknown[]) => mockGetOrCreate(...a),
+            updateCallMembers: (payload: unknown) =>
+              mockUpdateCallMembers(id, payload),
+          };
+        },
       },
-    },
-  })),
+    };
+  }),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: {
@@ -88,18 +92,20 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockSettleLapsed = jest.fn(async (_appointmentId: string) => false);
-jest.mock("../../lib/booking/reschedule-lapse", () => ({
+const mockSettleLapsed = vi.hoisted(() =>
+  vi.fn(async (_appointmentId: string) => false),
+);
+vi.mock("../../lib/booking/reschedule-lapse", () => ({
   settleLapsedProposal: (appointmentId: string) =>
     mockSettleLapsed(appointmentId),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
@@ -117,7 +123,7 @@ import { DEFAULT_VIDEO_CONFIG } from "../../lib/stream/video-quality";
 import { provisionAppointmentMeeting } from "../../actions/stream/meetings/meeting.action";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCallIds.length = 0;
   mockVideoConfigFindUnique.mockResolvedValue(null);
 });
@@ -272,7 +278,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -315,12 +321,12 @@ describe("provisionAppointmentMeeting", () => {
       },
     });
     mockParticipantFindMany.mockResolvedValue([
-      { user: { id: "consultee-no-consent", name: "Consultee" } },
+      { user: { id: "learner-no-consent", name: "Learner" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({
-      droppedIds: ["consultee-no-consent"],
+      droppedIds: ["learner-no-consent"],
     });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockVideoConfigFindUnique.mockResolvedValue(configuredQuality);
 
     const res = await provisionAppointmentMeeting({
@@ -337,7 +343,7 @@ describe("provisionAppointmentMeeting", () => {
     expect(mockGetOrCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          members: [{ user_id: "host-1", role: "call_member" }],
+          members: [{ user_id: "host-1", role: "host" }],
           settings_override: expect.objectContaining({
             ...configuredSettings,
             limits: { max_duration_seconds: 4500, max_participants: 6 },
@@ -353,7 +359,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -405,7 +411,7 @@ describe("provisionAppointmentMeeting", () => {
     });
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
 
     const results = await Promise.all([
       provisionAppointmentMeeting({ id: "slot-1" }),
@@ -429,7 +435,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -479,7 +485,7 @@ describe("provisionAppointmentMeeting", () => {
     });
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
 
     const res = await provisionAppointmentMeeting({ id: "slot-1" });
 
@@ -493,7 +499,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
       },
     });
@@ -536,7 +542,7 @@ describe("provisionAppointmentMeeting", () => {
       { user: { id: "client-1", name: "Client" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockUpdateCallMembers.mockResolvedValue({});
 
     await expect(
@@ -563,7 +569,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
       },
     });
@@ -615,7 +621,7 @@ describe("provisionAppointmentMeeting", () => {
       { user: { id: "client-1", name: "Client" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockUpdateCallMembers.mockResolvedValue({});
 
     const res = await provisionAppointmentMeeting({
@@ -654,7 +660,7 @@ describe("provisionAppointmentMeeting", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "host-1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-host",
         },
       });
@@ -708,7 +714,7 @@ describe("provisionAppointmentMeeting", () => {
         { user: { id: "client-1", name: "Client" } },
       ]);
       mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-      mockGetOrCreate.mockResolvedValue({});
+      mockGetOrCreate.mockResolvedValue({ members: [] });
       mockUpdateCallMembers.mockResolvedValue({});
 
       await expect(
@@ -729,14 +735,14 @@ describe("provisionAppointmentMeeting", () => {
     },
   );
 
-  it("caps a webinar room at the instance override plus headroom, excluding owner and presenter roles", async () => {
+  it("caps a webinar room at the instance override plus headroom, excluding host and presenter roles", async () => {
     const startsAt = new Date(Date.now() + 5 * 60 * 1000);
     const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
 
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -778,7 +784,7 @@ describe("provisionAppointmentMeeting", () => {
       },
     });
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockVideoConfigFindUnique.mockResolvedValue(configuredQuality);
 
     await provisionAppointmentMeeting({
@@ -797,8 +803,7 @@ describe("provisionAppointmentMeeting", () => {
             limits: {
               max_duration_seconds: 6300,
               max_participants: 155,
-              max_participants_exclude_owner: true,
-              max_participants_exclude_roles: ["co_presenter", "admin"],
+              max_participants_exclude_roles: ["host", "co_presenter", "admin"],
             },
           }),
         }),
@@ -872,7 +877,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -917,7 +922,7 @@ describe("provisionAppointmentMeeting", () => {
     });
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({});
-    mockGetOrCreate.mockResolvedValue({ created: true });
+    mockGetOrCreate.mockResolvedValue({ created: true, members: [] });
 
     const res = await provisionAppointmentMeeting({
       id: "slot-2",
@@ -930,7 +935,7 @@ describe("provisionAppointmentMeeting", () => {
     expect(mockGetOrCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          created_by_id: "host-1",
+          created_by_id: "system-video",
           settings_override: expect.objectContaining({
             backstage: expect.objectContaining({ enabled: true }),
           }),

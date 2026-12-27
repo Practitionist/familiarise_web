@@ -24,7 +24,7 @@ Copy and verify these **15 universal invariants** in **any** company or codebase
        WHERE "razorpayContactId" IS NOT NULL OR "razorpayFundAccountId" IS NOT NULL;
      COMMIT;
      ```
-   - `PayoutAccount` (consultant rail) has `isVerified`; `OrganizationPayoutAccount` has `status` and `verifiedAt` instead, so the reset sets `status` back to `PENDING_VERIFICATION`.
+   - `PayoutAccount` (expert rail) has `isVerified`; `OrganizationPayoutAccount` has `status` and `verifiedAt` instead, so the reset sets `status` back to `PENDING_VERIFICATION`.
    - **In this repo production is today's project, wiped and rebuilt before the live keys**, so the expected state is zero stored ids and the reset is not run. The read-only count, and the narrow case where the reset applies, are in checklist 1.5 of `docs/finance/70-operations/07-go-live-checklist.md`.
 2. **Self-Heal Stale `customer_id` at Order Creation**:
    - Even with a pre-cutover SQL purge, if `orders.create({ customer_id })` returns `400`/`404` ("does not exist"), clear the stale customer pointer in DB and retry `orders.create` without `customer_id` so returning users are never blocked from paying.
@@ -101,8 +101,8 @@ The steps, queries and expected rows live in the canonical checklist, `docs/fina
 
 1. **₹1.00 Checkout and Full Refund (checklist 1.6)**: Pay a ₹1 paid trial (100 paise, the smallest order `createRazorpayOrder` accepts) by UPI and by card, then refund each in full. While `PLATFORM_GSTIN` is unset expect `gstRegime = UNREGISTERED`, tax `0`, **no** `ConsumerInvoice` and **no** `ConsumerCreditNote`; the `Refund` reaches `SUCCEEDED` through the live `refund.processed` webhook.
 2. **Ledger Balance (checklist 1.6, Test 2)**: `LedgerEntry` has one `direction` and one `amountPaise` per row, so the imbalance is `SUM(CASE WHEN direction = 'DEBIT' THEN "amountPaise" ELSE -"amountPaise" END)` and must be `0`.
-3. **₹1.00 Reverse Penny Drop `upi_intent` (checklist 2.1)**: After the static egress proxy is live, complete a mobile UPI Intent RPD → confirm `fund_account.validation.completed` verifies under `RAZORPAYX_WEBHOOK_SECRET` and `name_match_score` parses; on the consultant rail `PayoutAccount.isVerified` becomes true, on the organisation rail `OrganizationPayoutAccount.status` becomes `VERIFIED` with `verifiedAt` set. RazorpayX refunds the ₹1.
-4. **₹250 Payout Canary (checklist 2.3)**: The consultant rail mints no payout below `MINIMUM_PAYOUT_AMOUNT` (25,000 paise), so the payout proof is one canary of at least ₹250 from an unrefunded real sale, about five days after its session ends (48-hour hold plus 3 new-expert days) → the live `payout.processed` webhook stores the bank reference and the ledger imbalance stays `0`.
+3. **₹1.00 Reverse Penny Drop `upi_intent` (checklist 2.1)**: After the static egress proxy is live, complete a mobile UPI Intent RPD → confirm `fund_account.validation.completed` verifies under `RAZORPAYX_WEBHOOK_SECRET` and `name_match_score` parses; on the expert rail `PayoutAccount.isVerified` becomes true, on the organisation rail `OrganizationPayoutAccount.status` becomes `VERIFIED` with `verifiedAt` set. RazorpayX refunds the ₹1.
+4. **₹250 Payout Canary (checklist 2.3)**: The expert rail mints no payout below `MINIMUM_PAYOUT_AMOUNT` (25,000 paise), so the payout proof is one canary of at least ₹250 from an unrefunded real sale, about five days after its session ends (48-hour hold plus 3 new-expert days) → the live `payout.processed` webhook stores the bank reference and the ledger imbalance stays `0`.
 5. **T+2 Settlement (checklist 1.6, Test 5)**: Two working days after the tests, the settlement reaches the bank account and `reconcile-gateway-settlements` marks each test line `MATCHED`.
 
 ---
@@ -118,6 +118,6 @@ The steps, queries and expected rows live in the canonical checklist, `docs/fina
 
 ## Deprecated & Superseded Approaches
 
-- **A ₹1 live consultant payout as the payout proof.** The consultant rail refuses payouts below ₹250; the proof is the ₹250 canary in Part 3. <!-- drift-ok -->
+- **A ₹1 live expert payout as the payout proof.** The expert rail refuses payouts below ₹250; the proof is the ₹250 canary in Part 3. <!-- drift-ok -->
 - **`SUM(debit) - SUM(credit)` as the ledger check.** `LedgerEntry` has no debit or credit column; use the signed `direction`/`amountPaise` sum. <!-- drift-ok -->
 - **Clearing `isVerified` on `OrganizationPayoutAccount`.** That table has `status` and `verifiedAt`, not `isVerified`.

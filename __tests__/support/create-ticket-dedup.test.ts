@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,17 +9,18 @@
  * organization ticket for the same issue type.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    supportCase: { findFirst: jest.fn(async () => null) },
+    supportCase: { findFirst: vi.fn(async () => null) },
   },
 }));
 
 import prisma from "../../lib/prisma";
 import { findRecentOpenEscalation } from "../../lib/support/create-ticket";
 
-const mockedFind = prisma.supportCase.findFirst as jest.Mock;
+const mockedFind = prisma.supportCase.findFirst as Mock;
 
 beforeEach(() => {
   mockedFind.mockClear();

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * INVOICE credit limit.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   DomainVerificationRequiredError,
   UNVERIFIED_ORG_SEAT_CAP,
@@ -31,7 +32,7 @@ describe("hasVerifiedDomain", () => {
   function makeDb(verifiedClaim: { id: string } | null) {
     return {
       orgDomainClaim: {
-        findFirst: jest.fn().mockResolvedValue(verifiedClaim),
+        findFirst: vi.fn().mockResolvedValue(verifiedClaim),
       },
     };
   }

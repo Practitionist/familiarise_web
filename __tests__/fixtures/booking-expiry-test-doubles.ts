@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 export const refundOwedTestModule = {
   REFUND_OWED_SELECT: {
     id: true,
@@ -33,26 +34,26 @@ export const refundOwedTestModule = {
 export function bookingExpiryPrismaModels() {
   return {
     consultation: {
-      findMany: jest.fn(),
-      findFirst: jest.fn().mockResolvedValue(null),
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     mentorship: {
-      findMany: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      findMany: jest.fn().mockResolvedValue([]),
+      create: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    appointment: { findMany: jest.fn() },
+    appointment: { findMany: vi.fn() },
   };
 }
 
@@ -60,10 +61,10 @@ export function bookingExpiryPrismaModels() {
 export function bookingExpiryPrismaModule() {
   const db: Record<string, unknown> = {
     ...bookingExpiryPrismaModels(),
-    $queryRaw: jest.fn(async () => []),
-    $disconnect: jest.fn(),
+    $queryRaw: vi.fn(async () => []),
+    $disconnect: vi.fn(),
   };
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
 }
 

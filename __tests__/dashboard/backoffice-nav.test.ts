@@ -6,6 +6,7 @@
  * a nav item must never appear for a role whose guard would then reject it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   BACKOFFICE_PERMISSIONS,
   hasBackofficePermission,
@@ -39,7 +40,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.read",
       "disputes.read",
       "invoices.read",
-      "subscriptions.read",
+      "mentorships.read",
       "payouts.read",
     ] as BackofficeSurface[]) {
       expect(hasBackofficePermission("STAFF", surface)).toBe(true);
@@ -52,7 +53,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.manage",
       "disputes.manage",
       "invoices.manage",
-      "subscriptions.manage",
+      "mentorships.manage",
       "payouts.manage",
       "approvalPayments.manage",
       "tds.read",
@@ -114,7 +115,6 @@ describe("buildBackofficeNav", () => {
       "maintenance",
       "leads",
       "newsletter",
-      "home",
     ];
     const staffPaths = flatten(nav("staff"));
     for (const path of forbidden) {
@@ -130,8 +130,6 @@ describe("buildBackofficeNav", () => {
       "feedback",
       "moderation",
       "appointments",
-      "recordings",
-      "newsletter",
       "users",
       // Each money section is its own item at its /money/<key> URL.
       "money/payments",
@@ -141,7 +139,6 @@ describe("buildBackofficeNav", () => {
       "invoices",
       "verification",
       "compliance",
-      "metrics",
       "organizations",
       "announcements",
       "maintenance",
@@ -150,76 +147,32 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("groups the admin tree as Home, Queues, Customers, Money, Growth, Platform", () => {
-    expect(nav("admin").map((g) => g.label)).toEqual([
-      undefined,
-      "Queues",
-      "Customers",
-      "Money",
-      "Growth",
-      "Platform",
-    ]);
-    expect(nav("admin")[0].items.map((i) => i.path)).toEqual(["home"]);
+  it("groups both trees under the same headings, after Home", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      expect(nav(tree).map((g) => g.label)).toEqual([
+        undefined,
+        "Waiting for an answer",
+        "Look someone up",
+        "Money",
+        "Reaching people",
+        "Running the site",
+      ]);
+      expect(nav(tree)[0].items.map((i) => i.path)).toEqual(["home"]);
+    }
   });
 
-  it("groups the staff tree the same way, without Home", () => {
-    expect(nav("staff").map((g) => g.label)).toEqual([
-      "Queues",
-      "Customers",
-      "Money",
-      "Growth",
-      "Platform",
-    ]);
-  });
-
-  it("lists each admin group's items in order", () => {
-    const groups = nav("admin");
-    const paths = (label: string) =>
-      groups.find((g) => g.label === label)?.items.map((i) => i.path);
-    expect(paths("Queues")).toEqual([
-      "support",
-      "moderation",
-      "verification",
-      "blog-submissions",
-      "compliance",
-    ]);
-    expect(paths("Customers")).toEqual([
-      "users",
-      "organizations",
-      "appointments",
-      "recordings",
-    ]);
-    expect(paths("Money")).toEqual([
-      "money/payments",
-      "money/refunds",
-      "money/disputes",
-      "money/payouts",
-      "invoices",
-      "referral-credits",
-    ]);
-    expect(paths("Growth")).toEqual([
-      "announcements",
-      "newsletter",
-      "feedback",
-    ]);
-    expect(paths("Platform")).toEqual([
-      "system-jobs",
-      "maintenance",
-      "video-config",
-      "team",
-      "metrics",
-      "money/audit",
-    ]);
-    expect(
-      groups.find((g) => g.label === "Platform")?.items.map((i) => i.name),
-    ).toEqual([
-      "System health",
-      "Maintenance",
-      "Video quality",
-      "Team",
-      "Metrics",
-      "Audit log",
-    ]);
+  it("has no entry of its own for a page that is now a tab or under another", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      const paths = flatten(nav(tree));
+      for (const gone of [
+        "recordings",
+        "newsletter",
+        "video-config",
+        "metrics",
+      ]) {
+        expect(paths).not.toContain(gone);
+      }
+    }
   });
 
   it("has one System health item in place of Stuck work, System jobs, Reconcile and Incidents", () => {
@@ -241,32 +194,30 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("keeps the Audit log out of Money, last under Platform, at its /money URL", () => {
+  it("keeps the Activity log out of Money, last in the menu, at its /money URL", () => {
     for (const tree of ["admin", "staff"] as const) {
       const groups = nav(tree);
       const money = groups.find((g) => g.label === "Money");
-      const platform = groups.find((g) => g.label === "Platform");
       expect(money?.items.map((i) => i.path)).not.toContain("money/audit");
-      expect(platform?.items.at(-1)?.path).toBe("money/audit");
+      expect(groups.at(-1)?.items.at(-1)?.path).toBe("money/audit");
     }
   });
 
-  it("counts 25 items for an admin and 18 for staff", () => {
-    expect(flatten(nav("admin"))).toHaveLength(25);
-    expect(flatten(nav("staff"))).toHaveLength(18);
+  it("counts 21 items for an admin and 17 for staff", () => {
+    expect(flatten(nav("admin"))).toHaveLength(21);
+    expect(flatten(nav("staff"))).toHaveLength(17);
   });
 
-  it("lists System health first under Platform for staff, who are shown its Incidents tab", () => {
-    for (const tree of ["admin", "staff"] as const) {
-      const platform = nav(tree).find((g) => g.label === "Platform");
-      expect(platform?.items[0]).toMatchObject({
-        name: "System health",
-        path: "system-jobs",
-      });
+  it("calls the site page Outages for staff, who are shown only that part", () => {
+    for (const [tree, name] of [
+      ["admin", "System health"],
+      ["staff", "Outages"],
+    ] as const) {
+      const site = nav(tree).find((g) => g.label === "Running the site");
+      expect(site?.items[0]).toMatchObject({ name, path: "system-jobs" });
     }
-    // Maintenance and Video quality stay admin's.
+    // Site settings stay admin's.
     expect(flatten(nav("staff"))).not.toContain("maintenance");
-    expect(flatten(nav("staff"))).not.toContain("video-config");
   });
 
   it("has no Leads item: the lead pipeline is a tab of Organizations", () => {
@@ -292,11 +243,11 @@ describe("buildBackofficeNav", () => {
     ).toBe(false);
   });
 
-  it("has one Pricing & referrals item, last in Money, and no Platform fees item", () => {
+  it("has one Prices and referrals item, last in Money, and no Platform fees item", () => {
     for (const tree of ["admin", "staff"] as const) {
       const money = nav(tree).find((g) => g.label === "Money");
       expect(money?.items.at(-1)).toMatchObject({
-        name: "Pricing & referrals",
+        name: "Prices and referrals",
         path: "referral-credits",
       });
       expect(flatten(nav(tree))).not.toContain("platform-fees");
@@ -312,14 +263,6 @@ describe("buildBackofficeNav", () => {
     for (const tree of ["admin", "staff"] as const) {
       expect(flatten(nav(tree))).not.toContain("products");
       expect(flatten(nav(tree))).toContain("moderation");
-    }
-  });
-
-  it("shows Metrics under Platform in both trees", () => {
-    for (const tree of ["admin", "staff"] as const) {
-      const platform = nav(tree).find((g) => g.label === "Platform");
-      expect(platform?.items.map((i) => i.path)).toContain("metrics");
-      expect(flatten(nav(tree))).not.toContain("analytics");
     }
   });
 
@@ -345,11 +288,11 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("has one Invoices & tax item in both trees and no TDS item", () => {
+  it("has one Invoices and tax item in both trees and no TDS item", () => {
     for (const tree of ["admin", "staff"] as const) {
       const items = nav(tree).flatMap((g) => g.items);
       expect(items.find((i) => i.path === "invoices")?.name).toBe(
-        "Invoices & tax",
+        "Invoices and tax",
       );
       expect(items.map((i) => i.path)).not.toContain("tds");
       expect(items.map((i) => i.name)).not.toContain("TDS");
@@ -359,66 +302,50 @@ describe("buildBackofficeNav", () => {
     ).toBe(false);
   });
 
-  it("is the final sidebar: every group's items by name, at most 25 for an admin", () => {
+  it("is the final sidebar: every group's items by name", () => {
     const named = (tree: BackofficeTree) =>
       nav(tree).map((g) => [g.label ?? "", g.items.map((i) => i.name)]);
+    const money = [
+      "Money",
+      [
+        "Payments",
+        "Refunds",
+        "Disputes",
+        "Payouts",
+        "Invoices and tax",
+        "Prices and referrals",
+      ],
+    ];
     expect(named("admin")).toEqual([
       ["", ["Home"]],
       [
-        "Queues",
+        "Waiting for an answer",
         [
-          "Support inbox",
-          "Moderation",
+          "Support",
+          "Reported content",
           "Verification",
-          "Blog submissions",
-          "Compliance",
+          "Blog articles",
+          "Data and privacy",
         ],
       ],
-      ["Customers", ["Users", "Organizations", "Appointments", "Recordings"]],
+      ["Look someone up", ["People", "Organisations", "Appointments"]],
+      money,
+      ["Reaching people", ["Announcements", "Feedback"]],
       [
-        "Money",
-        [
-          "Payments",
-          "Refunds",
-          "Disputes",
-          "Payouts",
-          "Invoices & tax",
-          "Pricing & referrals",
-        ],
-      ],
-      ["Growth", ["Announcements", "Newsletter", "Feedback"]],
-      [
-        "Platform",
-        [
-          "System health",
-          "Maintenance",
-          "Video quality",
-          "Team",
-          "Metrics",
-          "Audit log",
-        ],
+        "Running the site",
+        ["System health", "Site settings", "Team", "Activity log"],
       ],
     ]);
-    expect(flatten(nav("admin")).length).toBeLessThanOrEqual(25);
     expect(named("staff")).toEqual([
+      ["", ["Home"]],
       [
-        "Queues",
-        ["Support inbox", "Moderation", "Verification", "Blog submissions"],
+        "Waiting for an answer",
+        ["Support", "Reported content", "Verification", "Blog articles"],
       ],
-      ["Customers", ["Users", "Appointments", "Recordings"]],
-      [
-        "Money",
-        [
-          "Payments",
-          "Refunds",
-          "Disputes",
-          "Payouts",
-          "Invoices & tax",
-          "Pricing & referrals",
-        ],
-      ],
-      ["Growth", ["Feedback"]],
-      ["Platform", ["System health", "Team", "Metrics", "Audit log"]],
+      ["Look someone up", ["People", "Appointments"]],
+      money,
+      ["Reaching people", ["Feedback"]],
+      ["Running the site", ["Outages", "Team", "Activity log"]],
     ]);
   });
 

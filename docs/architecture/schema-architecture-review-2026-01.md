@@ -36,9 +36,9 @@ Your schema is **overbuilt for launch**, but **under-instrumented for learning**
 You have:
 
 ```prisma
-role UserRole? @default(CONSULTEE)
+role UserRole? @default(LEARNER)
 
-consultantProfile ConsultantProfile?
+expertProfile ExpertProfile?
 learnerProfile LearnerProfile?
 staffProfile StaffProfile?
 adminProfile AdminProfile?
@@ -49,7 +49,7 @@ adminProfile AdminProfile?
 - Nothing enforces consistency between `role` and profile presence
 - A user could have:
 
-  - role = CONSULTANT
+  - role = EXPERT
   - but only `learnerProfile` filled
 
 **Suggestion**
@@ -74,7 +74,7 @@ Either:
 You already note it:
 
 ```prisma
-// Application logic must ensure exactly one of consultantProfileId or
+// Application logic must ensure exactly one of expertProfileId or
 // learnerProfileId is set
 ```
 
@@ -87,8 +87,8 @@ You already note it:
 
 - Split into:
 
-  - `ConsultantEducation`
-  - `ConsulteeEducation`
+  - `ExpertEducation`
+  - `LearnerEducation`
 
 Yes, duplication is worth the safety.
 
@@ -129,8 +129,8 @@ user User[] @relation("AppointmentParticipant")
 
 - Who are these users?
 
-  - Consultant?
-  - Consultee?
+  - Expert?
+  - Learner?
   - Staff observer?
 
 - No role or metadata
@@ -142,7 +142,7 @@ Introduce join table:
 SlotParticipant {
   slotId
   userId
-  role (CONSULTANT | CONSULTEE | HOST | OBSERVER)
+  role (EXPERT | LEARNER | HOST | OBSERVER)
 }
 ```
 
@@ -217,7 +217,7 @@ This is a **marketplace**, not a social network.
 Your relationships are:
 
 - Transactional
-- Contextual (consultation, class, subscription)
+- Contextual (consultation, class, mentorship)
 - Time-bound
 
 Friend requests introduce:
@@ -228,22 +228,22 @@ Friend requests introduce:
 
 **What users actually want instead**
 
-- Save consultants
-- Re-book consultants
+- Save experts
+- Re-book experts
 - Message within context
 - Follow updates _passively_
 
 ### Replace friend requests with:
 
 ```text
-SavedConsultant
+SavedExpert
 RecentlyWorkedWith
 PastConsultationHistory
 ```
 
 If later:
 
-- Consultants want to “build audience” → introduce **Followers**, not friends
+- Experts want to “build audience” → introduce **Followers**, not friends
 
 ---
 
@@ -398,7 +398,7 @@ Before adding _anything_ else, ask:
 - What is the ONE core flow?
 
   - 1:1 consultation booking?
-  - Subscription mentoring?
+  - Mentorship mentoring?
 
 - What happens in first 10 minutes of user onboarding?
 
@@ -419,7 +419,7 @@ Your risk is launching **nothing clearly**.
 
 ### After launch
 
-1. Save consultants / re-book UX
+1. Save experts / re-book UX
 2. Feedback analytics
 3. Smart defaults & ranking
 4. Light recommendations (rules)

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * live, expired or unreachable answer is never an empty list.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 type Row = {
   user_id: string;
   user_session_id: string;
@@ -20,7 +21,7 @@ type Session = {
   counts: { live_sessions: number; sessions: number; participants: number };
 };
 
-const stream = {
+const stream = vi.hoisted(() => ({
   calls: [] as { type: string; id: string }[],
   callsNext: undefined as string | undefined,
   sessions: new Map<string, Session[]>(),
@@ -35,9 +36,9 @@ const stream = {
   configured: true,
   /** Participant pages per `callId/session`, each with the total Stream reported on it. */
   pages: new Map<string, { rows: Row[]; total: number }[]>(),
-};
+}));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => stream.configured,
   withStreamCircuitBreaker: (op: () => Promise<unknown>) => op(),
   streamHttpStatus: (e: { status?: number }) => e?.status ?? null,
@@ -257,7 +258,7 @@ it.each([
   [new Error("socket hang up"), false],
   [{ status: 429 }, true],
 ])(
-  "a request that fails with %p is unavailable, and says whether Stream throttled it (%p)",
+  "a request that fails with %j is unavailable, and says whether Stream throttled it (%j)",
   async (failure, throttled) => {
     stream.failParticipants = failure as { status: number };
     expect(await read()).toEqual({ kind: "unavailable", throttled });

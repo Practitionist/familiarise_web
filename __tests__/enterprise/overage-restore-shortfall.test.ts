@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,28 +7,33 @@
  * below the base: the claim commits, the wallet gives what it holds, the rest
  * books as ORG_RECEIVABLE, and the run carries on past any row that throws.
  */
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    overageEvent: { findMany: jest.fn() },
-    $transaction: jest.fn(),
+    overageEvent: { findMany: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/email/senders/money", () => ({
-  sendOrgOperationalEmail: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/email/senders/money", () => ({
+  sendOrgOperationalEmail: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyMemberOverageTimedOut: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyMemberOverageTimedOut: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -158,8 +163,8 @@ describe("timed-out member overage on a short wallet", () => {
       },
     };
     const mocked = prisma as unknown as {
-      overageEvent: { findMany: jest.Mock };
-      $transaction: jest.Mock;
+      overageEvent: { findMany: Mock };
+      $transaction: Mock;
     };
     mocked.overageEvent.findMany.mockResolvedValue(
       ["ov1", "ov3", "ov2"].map((id) => ({
@@ -193,9 +198,7 @@ describe("timed-out member overage on a short wallet", () => {
       ["DISCOUNT", "CREDIT", 40_000],
     ]);
     expect(recordSystemErrorSafe).toHaveBeenCalledTimes(1);
-    expect(
-      (recordSystemErrorSafe as jest.Mock).mock.calls[0][0].context,
-    ).toEqual({
+    expect((recordSystemErrorSafe as Mock).mock.calls[0][0].context).toEqual({
       receivableOverageEventIds: ["ov1"],
       errors: [{ overageEventId: "ov3", error: "serialization failure" }],
     });

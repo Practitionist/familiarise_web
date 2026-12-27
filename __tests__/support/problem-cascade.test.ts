@@ -1,62 +1,82 @@
-/** @jest-environment node */
-const mockStageBell = jest.fn(
-  async (_tx: unknown, args: { dedupeKey: string }) => ({
-    transactionId: args.dedupeKey,
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+const mockStageBell = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, args: { dedupeKey: string }) {
+    return {
+      transactionId: args.dedupeKey,
+    };
   }),
 );
-const mockStageEmail = jest.fn(async (..._args: unknown[]) => [
-  { staged: { id: "email-row" }, message: { to: "c@example.test" } },
-]);
-const mockStageExternal = jest.fn(async (..._args: unknown[]) => ({
-  staged: { id: "ext-row" },
-  message: { to: "ext@example.test" },
-}));
-const mockReleaseHolds = jest.fn(async (..._args: unknown[]) => []);
-const mockHoldEvents = jest.fn(async (..._args: unknown[]) => [] as unknown[]);
-const mockOpenRecommendation = jest.fn(async (..._args: unknown[]) => null);
-const mockCsat = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("../../lib/novu/stage-bell", () => ({
+const mockStageEmail = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [
+    { staged: { id: "email-row" }, message: { to: "c@example.test" } },
+  ]),
+);
+const mockStageExternal = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      staged: { id: "ext-row" },
+      message: { to: "ext@example.test" },
+    };
+  }),
+);
+const mockReleaseHolds = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => []),
+);
+const mockHoldEvents = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [] as unknown[]),
+);
+const mockOpenRecommendation = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => null),
+);
+const mockCsat = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (tx: unknown, args: { dedupeKey: string }) =>
     mockStageBell(tx, args),
 }));
-jest.mock("../../lib/email/senders/people", () => ({
+vi.mock("../../lib/email/senders/people", () => ({
   stageSupportTicketUpdateEmail: (...args: unknown[]) =>
     mockStageEmail(...args),
 }));
-jest.mock("../../lib/support/external-requester", () => ({
+vi.mock("../../lib/support/external-requester", () => ({
   stageExternalRequesterEmail: (...args: unknown[]) =>
     mockStageExternal(...args),
 }));
-jest.mock("../../lib/support/case-holds", () => ({
+vi.mock("../../lib/support/case-holds", () => ({
   caseHoldEvents: (...args: unknown[]) => mockHoldEvents(...args),
   activeHolds: (events: unknown[]) => events,
   releaseAllCaseHolds: (...args: unknown[]) => mockReleaseHolds(...args),
 }));
-jest.mock("../../lib/support/case-service", () => ({
+vi.mock("../../lib/support/case-service", () => ({
+  NOT_UNDECIDED_APPEAL: undefined,
   stageCaseResolutionCsatPromptTx: (...args: unknown[]) => mockCsat(...args),
   openRecommendationTx: (...args: unknown[]) => mockOpenRecommendation(...args),
   moneyDoorsRefusal: async () => null,
   recordLifecycleHoldReleaseTx: async () => undefined,
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  caseCorrespondentIds: jest.fn(async () => ["customer"]),
+vi.mock("../../lib/support/case-access", () => ({
+  caseCorrespondentIds: vi.fn(async () => ["customer"]),
 }));
-jest.mock("../../lib/novu/resolve-href", () => ({
+vi.mock("../../lib/novu/resolve-href", () => ({
   supportRequestHref: (key: string) => `/dashboard/support/${key}`,
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
-    supportCase: { updateMany: jest.fn() },
-    supportCaseEvent: { findFirst: jest.fn(), create: jest.fn() },
-    supportCaseMessage: { create: jest.fn() },
+    supportCase: { updateMany: vi.fn() },
+    supportCaseEvent: { findFirst: vi.fn(), create: vi.fn() },
+    supportCaseMessage: { create: vi.fn() },
     supportCaseChatAccess: {
-      findMany: jest.fn(async () => [{ id: "g1", kind: "READ" }]),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async () => [{ id: "g1", kind: "READ" }]),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
   };
   const db = {
-    supportCase: { findMany: jest.fn() },
-    $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    supportCase: { findMany: vi.fn() },
+    $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     tx,
   };
   return {
@@ -67,19 +87,21 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma from "../../lib/prisma";
 import { cascadeResolvedProblems } from "../../lib/support/problem-cascade";
 
-const db = prisma as unknown as {
-  supportCase: { findMany: jest.Mock };
-  $transaction: jest.Mock;
-  tx: {
-    supportCase: { updateMany: jest.Mock };
-    supportCaseEvent: { findFirst: jest.Mock; create: jest.Mock };
-    supportCaseMessage: { create: jest.Mock };
-    supportCaseChatAccess: { findMany: jest.Mock; updateMany: jest.Mock };
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return prisma as unknown as {
+    supportCase: { findMany: Mock };
+    $transaction: Mock;
+    tx: {
+      supportCase: { updateMany: Mock };
+      supportCaseEvent: { findFirst: Mock; create: Mock };
+      supportCaseMessage: { create: Mock };
+      supportCaseChatAccess: { findMany: Mock; updateMany: Mock };
+    };
   };
-};
+});
 const now = new Date("2026-10-22T00:00:00Z");
 const problemResolvedAt = new Date("2026-10-21T00:00:00Z");
 const incident = (id: string, overrides: Record<string, unknown> = {}) => ({
@@ -102,7 +124,7 @@ const incident = (id: string, overrides: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.tx.supportCase.updateMany.mockResolvedValue({ count: 1 });
   db.tx.supportCaseEvent.findFirst.mockResolvedValue({
     actorId: "staff",

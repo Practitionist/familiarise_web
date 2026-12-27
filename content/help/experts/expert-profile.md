@@ -2,7 +2,7 @@
 title: How do I set up my expert profile?
 excerpt: Your expertise, headline, background, and credentials — and where each one lives.
 updated: September 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - experts/become-expert
   - experts/create-offerings

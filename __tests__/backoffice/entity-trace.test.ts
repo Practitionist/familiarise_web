@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 const calls: Record<string, unknown[]> = {};
 function mockFindMany(model: string, rows: () => unknown[]) {
-  return jest.fn(async (args: unknown) => {
+  return vi.fn(async (args: unknown) => {
     calls[model] = [...(calls[model] ?? []), args];
     return rows();
   });
 }
-const mockAt = new Date("2026-10-01T10:00:00Z");
-const mockRefundRow = (i: number) => ({
+const mockAt = vi.hoisted(() => new Date("2026-10-01T10:00:00Z"));
+const mockRefundRow = vi.hoisted(() => (i: number) => ({
   id: `r${i}`,
   amountPaise: 100,
   status: "SUCCEEDED",
@@ -22,43 +23,48 @@ const mockRefundRow = (i: number) => ({
   deletedAt: null,
   createdAt: mockAt,
   updatedAt: mockAt,
-});
+}));
 
-const mockPayment = (id: string, over: Record<string, unknown> = {}) => ({
-  id,
-  amountPaise: 50000,
-  paymentStatus: "SUCCEEDED",
-  paymentGateway: "RAZORPAY",
-  paymentIntent: `order_${id}`,
-  gatewayPaymentId: `rzp_${id}`,
-  userId: "user_1",
-  appointmentId: null,
-  organizationId: null,
-  hostOrganizationId: null,
-  billableToOrgInvoiceId: null,
-  parentPaymentId: null,
-  refundOwedPaise: null,
-  refundOwedReason: null,
-  refundOwedAt: null,
-  capturedAt: mockAt,
-  lastReconciledAt: null,
-  deletedAt: null,
-  createdAt: mockAt,
-  updatedAt: mockAt,
-  user: { name: "Asha" },
-  ...over,
-});
-let mockRoot: Record<string, unknown> = {};
-let mockChildren: unknown[] = [];
+const mockPayment = vi.hoisted(
+  () =>
+    (id: string, over: Record<string, unknown> = {}) => ({
+      id,
+      amountPaise: 50000,
+      paymentStatus: "SUCCEEDED",
+      paymentGateway: "RAZORPAY",
+      paymentIntent: `order_${id}`,
+      gatewayPaymentId: `rzp_${id}`,
+      userId: "user_1",
+      appointmentId: null,
+      organizationId: null,
+      hostOrganizationId: null,
+      billableToOrgInvoiceId: null,
+      parentPaymentId: null,
+      refundOwedPaise: null,
+      refundOwedReason: null,
+      refundOwedAt: null,
+      capturedAt: mockAt,
+      lastReconciledAt: null,
+      deletedAt: null,
+      createdAt: mockAt,
+      updatedAt: mockAt,
+      user: { name: "Asha" },
+      ...over,
+    }),
+);
+let mockRoot: Record<string, unknown> = vi.hoisted(() => ({}));
+let mockChildren: unknown[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
-      findUnique: jest.fn(async () => ({
-        ...mockPayment("0190a000-0000-7000-8000-000000000001", mockRoot),
-        childPayments: mockChildren,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          ...mockPayment("0190a000-0000-7000-8000-000000000001", mockRoot),
+          childPayments: mockChildren,
+        };
+      }),
     },
     paymentLeg: { findMany: mockFindMany("paymentLeg", () => []) },
     refund: {
@@ -67,7 +73,7 @@ jest.mock("../../lib/prisma", () => ({
       ),
     },
     dispute: {
-      findMany: jest.fn(async () => {
+      findMany: vi.fn(async () => {
         throw new Error("boom");
       }),
     },
@@ -85,11 +91,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockRequirePage = jest.fn();
-jest.mock("@/lib/auth-guard", () => ({
+const mockRequirePage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-guard", () => ({
   requireBackofficePage: (...a: unknown[]) => mockRequirePage(...a),
 }));
-jest.mock("@/components/dashboard/backoffice/EntityTraceView", () => ({
+vi.mock("@/components/dashboard/backoffice/EntityTraceView", () => ({
   EntityTraceView: () => null,
 }));
 
@@ -137,7 +143,7 @@ it("merges oldest first, breaks ties by source order then key, and drops duplica
 });
 
 it("caps every source, reports the cut and a failure, and scopes staff reads", async () => {
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const trace = await readEntityTrace({
     kind: "payment",
     id: "0190a000-0000-7000-8000-000000000001",
@@ -165,7 +171,7 @@ it("caps every source, reports the cut and a failure, and scopes staff reads", a
 });
 
 it("reports the payment source as cut past the child-payment cap and keeps a zero amount", async () => {
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   mockRoot = { refundOwedPaise: 0, refundOwedAt: mockAt };
   mockChildren = Array.from({ length: TRACE_PAYMENT_CAP + 1 }, (_, i) =>
     mockPayment(`child_${i}`, {
@@ -192,7 +198,7 @@ it("reports the payment source as cut past the child-payment cap and keeps a zer
 });
 
 it("names the settlement currency on every row with an amount, though no row stores one", async () => {
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   mockRoot = { refundOwedPaise: 2500, refundOwedAt: mockAt };
   const trace = await readEntityTrace({
     kind: "payment",

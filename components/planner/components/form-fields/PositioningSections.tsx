@@ -19,7 +19,7 @@ import { FaqEditor } from "./FaqEditor";
  * The buyer-facing positioning block, identical on all four plan types.
  *
  * Lives in one component so the copy, limits and ordering cannot drift between
- * the consultation, subscription, webinar and class forms — which is what
+ * the consultation, mentorship, webinar and class forms — which is what
  * happened to the level/language fields before `LanguageLevelFields`.
  */
 interface PositioningSectionsProps<T extends FieldValues = FieldValues> {

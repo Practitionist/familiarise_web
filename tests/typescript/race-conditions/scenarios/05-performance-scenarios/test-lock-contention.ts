@@ -20,7 +20,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -37,14 +37,14 @@ async function runTest() {
     category: "05-performance-scenarios",
     concurrentUsers: 10,
     slotTime: "multiple",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 5, // 1 per slot
     expectedConflicts: 5, // 1 per slot
     expectedErrors: 0,
   };
 
-  const consultantId = generateConsultantId();
-  config.consultantId = consultantId;
+  const expertId = generateExpertId();
+  config.expertId = expertId;
 
   // 5 different slots, 2 users each
   const slots = [
@@ -60,7 +60,7 @@ async function runTest() {
     "Concurrent Users": config.concurrentUsers,
     Slots: `${slots.length} different slots`,
     Contention: "2 users per slot",
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} successes, ${config.expectedConflicts} conflicts`,
   });
 
@@ -73,14 +73,14 @@ async function runTest() {
     promises.push(
       simulateBookingAttempt(
         slot.start,
-        consultantId,
+        expertId,
         generateUserId(slotIndex * 2 + 1),
       ),
     );
     promises.push(
       simulateBookingAttempt(
         slot.start,
-        consultantId,
+        expertId,
         generateUserId(slotIndex * 2 + 2),
       ),
     );

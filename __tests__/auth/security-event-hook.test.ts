@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,36 +8,41 @@
  * locks two-factor sign-in. The sender and template are checked directly.
  */
 
-const mockSendSecurityEventEmail = jest.fn();
-const mockDeliver = jest.fn();
-const mockFindMany = jest.fn();
-const mockCaptureException = jest.fn();
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+const mockSendSecurityEventEmail = vi.hoisted(() => vi.fn());
+const mockDeliver = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth/security-email", () => ({
+vi.mock("../../lib/auth/security-email", () => ({
   sendSecurityEventEmail: (...args: unknown[]) =>
     mockSendSecurityEventEmail(...args),
 }));
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
   deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
   },
 }));
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: jest.fn(async (element: unknown) => {
-    const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: vi.fn(async (element: ReactNode) => {
+    const { renderToStaticMarkup } =
+      await vi.importActual<typeof import("react-dom/server")>(
+        "react-dom/server",
+      );
     return { html: renderToStaticMarkup(element), text: "" };
   }),
 }));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -270,7 +275,7 @@ describe("notifySecurityEvents", () => {
 
   it("never throws: a send failure is reported once at warning", async () => {
     mockSendSecurityEventEmail.mockRejectedValue(new Error("boom"));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await call("/passkey/verify-registration", { userId });
     expect(res.status).toBe(200);
     expect(mockCaptureException).toHaveBeenCalledTimes(1);
@@ -395,11 +400,11 @@ describe("security notice email", () => {
   });
 
   it("wrapper never throws when the send fails", async () => {
-    const { sendSecurityEventEmail } = jest.requireActual<
+    const { sendSecurityEventEmail } = await vi.importActual<
       typeof import("../../lib/auth/security-email")
     >("../../lib/auth/security-email");
     mockFindMany.mockRejectedValue(new Error("db down"));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
       sendSecurityEventEmail(
         { id: userId, email: EMAIL },

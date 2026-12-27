@@ -2,15 +2,16 @@
  * Recording a TDS filing marks the records the quarter's return export read, and
  * no others: a record written after the export stays due for a later return.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { seedHost } from "../booking/harness";
 import { seedUser } from "../seed";
 
-const mockStored = new Map<string, Buffer>();
+const mockStored = vi.hoisted(() => new Map<string, Buffer>());
 /** Fails the next upload of a path that ends with this. */
-let mockFailUploadOf: string | null = null;
-jest.mock("../../../lib/storage/private-finance-object", () => ({
+let mockFailUploadOf: string | null = vi.hoisted(() => null);
+vi.mock("../../../lib/storage/private-finance-object", () => ({
   uploadPrivateFinanceObject: async (o: {
     storagePath: string;
     body: Buffer;
@@ -26,16 +27,24 @@ jest.mock("../../../lib/storage/private-finance-object", () => ({
   createPrivateFinanceSignedUrl: async (path: string) =>
     `https://storage.test/${path}`,
 }));
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("../booking/harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).rateLimitMock(),
 );
-const mockOperator = { id: "", role: "ADMIN" };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+const mockOperator = vi.hoisted(() => ({ id: "", role: "ADMIN" }));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({ session: { user: mockOperator } }),
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_TDS_ADMIN_VIEW: true,
 }));
 

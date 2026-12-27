@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,30 +7,31 @@
  * (`organizationId: null`), so an active per-org row is never the match.
  */
 
-const recordOpsAction = jest.fn();
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const recordOpsAction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   recordOpsAction: (...args: unknown[]) => recordOpsAction(...args),
 }));
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   maintenanceRedis: {
-    eval: jest.fn(async () => 1),
-    mget: jest.fn(async () => [null, null]),
+    eval: vi.fn(async () => 1),
+    mget: vi.fn(async () => [null, null]),
   },
-  withCircuitBreaker: jest.fn(),
+  withCircuitBreaker: vi.fn(),
 }));
 
-const findFirst = jest.fn();
-const update = jest.fn();
-const updateMany = jest.fn();
-const create = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const findFirst = vi.hoisted(() => vi.fn());
+const update = vi.hoisted(() => vi.fn());
+const updateMany = vi.hoisted(() => vi.fn());
+const create = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => Promise<void>) =>
       fn({
-        $executeRaw: jest.fn(),
-        opsActionLog: { findMany: jest.fn(async () => []) },
+        $executeRaw: vi.fn(),
+        opsActionLog: { findMany: vi.fn(async () => []) },
         maintenanceWindow: { findFirst, update, updateMany, create },
       }),
   },
@@ -47,7 +48,7 @@ process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
 const rows = [{ id: "win_org", phase: "DEGRADED", organizationId: "org_1" }];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   findFirst.mockImplementation(async ({ where }) => {
     const orgFilter = "organizationId" in where ? where.organizationId : "*";
     return (

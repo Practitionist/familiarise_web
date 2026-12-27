@@ -1,48 +1,53 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const storage = {
-  info: jest.fn(),
-  createSignedUrl: jest.fn(),
-};
-jest.mock("../../lib/supabase-storage-core", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const storage = vi.hoisted(() => ({
+  info: vi.fn(),
+  createSignedUrl: vi.fn(),
+}));
+vi.mock("../../lib/supabase-storage-core", () => ({
   __esModule: true,
   adminStorage: () => ({ from: () => storage }),
-  ensureBucketExists: jest.fn(async () => true),
-  removeObjects: jest.fn(async () => true),
+  ensureBucketExists: vi.fn(async () => true),
+  removeObjects: vi.fn(async () => true),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "uploader", role: "LEARNER" } },
-  })),
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "uploader", role: "LEARNER" } },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   documentUploadLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/case-actions", () => ({
+vi.mock("../../lib/support/case-actions", () => ({
   __esModule: true,
   CaseActionError: class extends Error {},
-  evidenceRecipients: jest.fn(async () => []),
+  evidenceRecipients: vi.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
     },
     supportCaseAttachment: {
-      findFirst: jest.fn(),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findFirst: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    supportCaseEvidenceRequest: { findUnique: jest.fn() },
-    orgMembership: { findUnique: jest.fn() },
+    supportCaseEvidenceRequest: { findUnique: vi.fn() },
+    orgMembership: { findUnique: vi.fn() },
   };
   return {
     __esModule: true,
-    default: { ...db, $transaction: jest.fn(async (fn) => fn(db)) },
+    default: { ...db, $transaction: vi.fn(async (fn) => fn(db)) },
   };
 });
 
@@ -98,11 +103,11 @@ describe("support attachment magic bytes", () => {
 describe("PUT completes an upload only when its bytes match", () => {
   const db = prisma as unknown as {
     supportCase: {
-      findFirst: jest.Mock;
-      findUnique: jest.Mock;
-      updateMany: jest.Mock;
+      findFirst: Mock;
+      findUnique: Mock;
+      updateMany: Mock;
     };
-    supportCaseAttachment: { findFirst: jest.Mock; updateMany: jest.Mock };
+    supportCaseAttachment: { findFirst: Mock; updateMany: Mock };
   };
   const pending = {
     id: "file-1",
@@ -122,7 +127,7 @@ describe("PUT completes an upload only when its bytes match", () => {
     });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     db.supportCaseAttachment.findFirst.mockResolvedValue(pending);
     db.supportCase.findFirst.mockResolvedValue({
       id: "case-1",
@@ -143,7 +148,7 @@ describe("PUT completes an upload only when its bytes match", () => {
   });
 
   it("removes the object and tombstones the row when a PDF is really HTML", async () => {
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       async () => new Response("<html><script>", { status: 206 }),
     ) as typeof fetch;
 
@@ -167,7 +172,7 @@ describe("PUT completes an upload only when its bytes match", () => {
   });
 
   it("asks only for the head of the object", async () => {
-    const fetchMock = jest.fn(
+    const fetchMock = vi.fn(
       async () => new Response("<html>", { status: 206 }),
     );
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -195,7 +200,7 @@ describe("PUT completes an upload only when its bytes match", () => {
   });
 
   it("keeps the upload for a retry when storage cannot be reached", async () => {
-    global.fetch = jest.fn(async () => {
+    global.fetch = vi.fn(async () => {
       throw new TypeError("fetch failed");
     }) as typeof fetch;
 
@@ -208,7 +213,7 @@ describe("PUT completes an upload only when its bytes match", () => {
   });
 
   it("keeps the upload for a retry when the head cannot be read", async () => {
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       async () => new Response("", { status: 503 }),
     ) as typeof fetch;
 

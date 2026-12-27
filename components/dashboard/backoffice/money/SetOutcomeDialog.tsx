@@ -4,8 +4,13 @@ import type { OccurrenceOutcome } from "@prisma/client";
 import { useState } from "react";
 
 import { Label } from "@/components/ui/label";
-import { useVoidWarning } from "@/components/dashboard/backoffice/door-impact";
+import {
+  SessionRefundNote,
+  useSessionRefund,
+  useVoidWarning,
+} from "@/components/dashboard/backoffice/door-impact";
 import { voidWord } from "@/lib/backoffice/void-word";
+import { COMPLETION_FOR_OUTCOME } from "@/lib/booking/session-outcome";
 import { SESSION_OUTCOME_LABEL } from "@/lib/labels/session-labels";
 import { ReasonDialog } from "./ReasonDialog";
 import { useOpsDoor } from "./ops-door";
@@ -23,6 +28,21 @@ export const OUTCOME_SET_TOAST: Record<OccurrenceOutcome, string> = {
   INCONCLUSIVE: "Session left waiting on a decision",
   OFFLINE: "Session marked as having no call on record",
 };
+
+/** What the chosen outcome does to this booking, and nothing else. */
+function outcomeEffect(
+  outcome: OccurrenceOutcome,
+  isGroupSession: boolean,
+): string {
+  if (outcome === "INCONCLUSIVE") return "It stays waiting on a decision.";
+  if (COMPLETION_FOR_OUTCOME[outcome] !== "VOIDED") {
+    return "No make-up or refund is owed.";
+  }
+  if (outcome === "HOST_ABSENT" && !isGroupSession) {
+    return "On a one-to-one consultation the expert gets a strike and the booking is refunded in full now. A booking still running, whose every live session was missed, is cancelled with that refund. A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now. An unpaid booking has nothing to refund, and a cancelled one keeps what its cancellation paid.";
+  }
+  return "The learner is owed a make-up or a refund.";
+}
 
 /**
  * The `session.set-outcome` door for one session. A void that was
@@ -47,6 +67,7 @@ export function SetOutcomeDialog({
   const [outcome, setOutcome] = useState<OccurrenceOutcome>(initial);
   const word = voidWord(isGroupSession, outcome);
   const warning = useVoidWarning(occurrenceId, word !== undefined);
+  const refund = useSessionRefund(occurrenceId, outcome);
   const door = useOpsDoor({
     success: () => OUTCOME_SET_TOAST[outcome],
     invalidate,
@@ -57,9 +78,10 @@ export function SetOutcomeDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title="Set this session's outcome"
-      description={`A voided outcome owes the learner a make-up or a refund; a held or forfeit one does not. On a 1:1 consultation, "${SESSION_OUTCOME_LABEL.HOST_ABSENT}" records a strike for the expert and refunds the booking in full now. A booking still running, whose every live session is expert absent, is cancelled with that refund. A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now. An unpaid booking has nothing to refund, and a cancelled one keeps what its cancellation paid. Where none of these fits, the change is refused and the reason is shown.`}
+      description="If the change can't be made, you're told why and nothing moves."
       confirmLabel="Set outcome"
       pending={door.isPending}
+      canConfirm={refund.canConfirm}
       requireTyped={word}
       confirmFor={outcome}
       warning={warning}
@@ -74,7 +96,7 @@ export function SetOutcomeDialog({
         <Label htmlFor="session-outcome">Outcome</Label>
         <select
           id="session-outcome"
-          className="w-full rounded-md border border-border bg-background px-2 py-1.5"
+          className="min-h-10 w-full rounded-md border border-border bg-background px-2 py-1.5"
           value={outcome}
           onChange={(e) => setOutcome(e.target.value as OccurrenceOutcome)}
         >
@@ -84,7 +106,11 @@ export function SetOutcomeDialog({
             </option>
           ))}
         </select>
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          {outcomeEffect(outcome, isGroupSession)}
+        </p>
       </div>
+      <SessionRefundNote refund={refund} />
     </ReasonDialog>
   );
 }

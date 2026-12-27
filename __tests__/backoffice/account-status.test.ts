@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * User 360: erased, banned, suspended, erasure pending, active, in that order.
  */
 
+import { describe, expect, it } from "vitest";
 import { accountStateWhere } from "@/lib/backoffice/account-state-where";
 import {
   ACCOUNT_STATES,

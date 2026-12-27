@@ -4,6 +4,7 @@
  * schedule reads the split from the rows. An earning changed before the rows were
  * kept (a plain UPDATE, as the build before this one does) reads as incomplete.
  */
+import { expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   payOut,

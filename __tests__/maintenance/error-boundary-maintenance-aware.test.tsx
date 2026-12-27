@@ -4,12 +4,13 @@
 // exempt /api/health endpoint once on mount and swaps in the maintenance
 // message for DEGRADED/OFFLINE, keeping the generic card for OFF.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("../../lib/observability/client-capture", () => ({
-  captureClientException: jest.fn(),
+vi.mock("../../lib/observability/client-capture", () => ({
+  captureClientException: vi.fn(),
 }));
 
 import React, { act } from "react";
@@ -39,14 +40,14 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   delete (global as { fetch?: unknown }).fetch;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("app/error.tsx — maintenance-aware rendering", () => {
   it.each(["DEGRADED", "OFFLINE"])(
     "renders the maintenance message when /api/health reports %s",
     async (phase) => {
-      global.fetch = jest.fn().mockResolvedValue({
+      global.fetch = vi.fn().mockResolvedValue({
         json: async () => ({
           maintenance: {
             phase,
@@ -76,7 +77,7 @@ describe("app/error.tsx — maintenance-aware rendering", () => {
   );
 
   it("renders the generic card when /api/health reports OFF", async () => {
-    global.fetch = jest.fn().mockResolvedValue({
+    global.fetch = vi.fn().mockResolvedValue({
       json: async () => ({
         maintenance: { phase: "OFF", reason: null, estimatedEnd: null },
       }),
@@ -100,7 +101,7 @@ describe("app/error.tsx — maintenance-aware rendering", () => {
   });
 
   it("renders the generic card when the health call fails", async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockRejectedValue(new Error("network down")) as unknown as typeof fetch;
 

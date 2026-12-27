@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,30 +8,31 @@
  * an earlier window was dropped as a stored date that has ended.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: { findUnique: jest.fn() },
-    availabilityWindowCustom: { findMany: jest.fn() },
+    expertProfile: { findUnique: vi.fn() },
+    availabilityWindowCustom: { findMany: vi.fn() },
   },
 }));
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { PUT } from "@/app/api/user/consultants/[id]/route";
+import { PUT } from "@/app/api/user/experts/[id]/route";
 import { availabilityDigest } from "@/lib/scheduling/availability-digest";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
 const DOMAIN = "6f1d8a52-3b8e-4c34-9a55-0b6f3d1c2e10";
 const db = prisma as unknown as {
-  expertProfile: { findUnique: jest.Mock };
-  availabilityWindowCustom: { findMany: jest.Mock };
+  expertProfile: { findUnique: Mock };
+  availabilityWindowCustom: { findMany: Mock };
 };
 
 const hour = (startsAt: string) => ({
@@ -50,7 +51,7 @@ const stored = [STORED_ENDED, STORED_UPCOMING];
 
 const save = (windows: { startsAt: Date; endsAt: Date }[]) =>
   PUT(
-    new NextRequest(`http://localhost/api/user/consultants/${ID}`, {
+    new NextRequest(`http://localhost/api/user/experts/${ID}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -73,8 +74,8 @@ const save = (windows: { startsAt: Date; endsAt: Date }[]) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (getSession as jest.Mock).mockResolvedValue({ user: { id: "u-1" } });
+  vi.clearAllMocks();
+  (getSession as Mock).mockResolvedValue({ user: { id: "u-1" } });
   db.expertProfile.findUnique.mockImplementation(
     async ({ select }: { select: Record<string, unknown> }) =>
       "userId" in select

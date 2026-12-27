@@ -4,6 +4,15 @@
  * when too little fits, and both modes read the co-host's hours again inside
  * the write, so hours removed in between refuse the save by name.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -28,7 +37,7 @@ import { freezeDateAt } from "../fixtures/frozen-date";
 import { groupAllocationTx, weeklyRow } from "../fixtures/group-allocation-tx";
 import { memTable, type Row } from "../fixtures/mem-db";
 
-const { ScheduleValidationService: RealValidator } = jest.requireActual<
+const { ScheduleValidationService: RealValidator } = await vi.importActual<
   typeof import("../../utils/scheduling-engine/ScheduleValidationService")
 >("../../utils/scheduling-engine/ScheduleValidationService");
 
@@ -109,7 +118,7 @@ function buildWorld(input: {
   const rowsOf = (
     key: "availabilityWindowsWeekly" | "availabilityWindowsCustom",
   ) => ({
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({ where }: { where: { expertProfileId: string } }) => [
         ...(people.find((p) => p.id === where.expertProfileId)?.[key] ?? []),
       ],
@@ -120,8 +129,8 @@ function buildWorld(input: {
     collaborator: memTable(team),
     availabilityWindowWeekly: rowsOf("availabilityWindowsWeekly"),
     availabilityWindowCustom: rowsOf("availabilityWindowsCustom"),
-    class: { findUnique: jest.fn(async () => event) },
-    webinar: { findUnique: jest.fn(async () => event) },
+    class: { findUnique: vi.fn(async () => event) },
+    webinar: { findUnique: vi.fn(async () => event) },
     expertProfile: memTable(people),
   };
   const tx = groupAllocationTx();
@@ -136,12 +145,12 @@ function buildWorld(input: {
       ...reads.appointmentOccurrence,
     },
   };
-  const beforeWrite = jest.fn();
+  const beforeWrite = vi.fn();
   Object.assign(prisma, {
     ...reads,
     appointmentOccurrence: {
       ...reads.appointmentOccurrence,
-      count: jest.fn(async () => 0),
+      count: vi.fn(async () => 0),
     },
     $transaction: async (run: (t: unknown) => unknown) => {
       beforeWrite();
@@ -174,7 +183,7 @@ const schedule = (request: Partial<AllocationRequest> = {}) =>
 
 /** The session starts the run locked for the host, which are the ones it placed. */
 const placedStarts = () => {
-  const [entries] = (tryLockSlotBatch as jest.Mock).mock.calls.at(-1) as [
+  const [entries] = (tryLockSlotBatch as Mock).mock.calls.at(-1) as [
     { expertProfileId: string; startsAt: Date }[],
   ];
   return entries
@@ -219,13 +228,13 @@ const hostCustom = [
 const cohostWednesdays = [weeklyRow("WEDNESDAY", 10, 14)];
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (tryLockSlotBatch as jest.Mock)
+  vi.clearAllMocks();
+  (tryLockSlotBatch as Mock)
     .mockReset()
     .mockResolvedValue({ ok: true, grant: [] });
   freezeDateAt(NOW.toISOString());
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** What this run reads with no co-host on the plan. */
 const BASELINE_READS = 22;
@@ -318,7 +327,7 @@ describe("the automatic search", () => {
         cohost: { weekly: cohostWednesdays },
       });
       for (let i = 0; i < refusals; i += 1) {
-        (tryLockSlotBatch as jest.Mock).mockResolvedValueOnce({
+        (tryLockSlotBatch as Mock).mockResolvedValueOnce({
           ok: false,
           heldKeys: [],
         });
@@ -343,7 +352,7 @@ describe("the automatic search", () => {
     });
     world.reads.availabilityWindowWeekly.findMany.mockImplementationOnce(
       async () => {
-        jest.setSystemTime(NOW.getTime() + 11_000);
+        vi.setSystemTime(NOW.getTime() + 11_000);
         return cohostWednesdays;
       },
     );
@@ -386,7 +395,7 @@ describe("the automatic search", () => {
       .flatMap((delegate) => Object.values(delegate))
       .reduce(
         (sum: number, read) =>
-          sum + (jest.isMockFunction(read) ? read.mock.calls.length : 0),
+          sum + (vi.isMockFunction(read) ? read.mock.calls.length : 0),
         0,
       );
     expect(count).toBe(BASELINE_READS);

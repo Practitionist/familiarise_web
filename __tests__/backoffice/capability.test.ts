@@ -3,6 +3,7 @@
  * role caps it) and the staff twin of an admin URL.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   backofficeLandingHref,
   can,
@@ -13,7 +14,7 @@ import {
 
 describe("resolveBackofficeCapability / can", () => {
   it("admits only operators, and never STAFF into the admin tree", () => {
-    expect(resolveBackofficeCapability("CONSULTANT", "staff")).toBeNull();
+    expect(resolveBackofficeCapability("EXPERT", "staff")).toBeNull();
     expect(resolveBackofficeCapability(null, "admin")).toBeNull();
     expect(resolveBackofficeCapability("STAFF", "admin")).toBeNull();
     expect(resolveBackofficeCapability("STAFF", "staff")).toEqual({
@@ -22,7 +23,7 @@ describe("resolveBackofficeCapability / can", () => {
       role: "STAFF",
       audience: "STAFF",
     });
-    expect(isBackofficeTree("consultant")).toBe(false);
+    expect(isBackofficeTree("expert")).toBe(false);
   });
 
   it.each([
@@ -43,12 +44,12 @@ describe("resolveBackofficeCapability / can", () => {
     );
   });
 
-  it("lands admin on Home and staff on the Support inbox (Q12)", () => {
+  it("lands both trees on Home", () => {
     expect(backofficeLandingHref({ tree: "admin" })).toBe(
       "/dashboard/admin/home",
     );
     expect(backofficeLandingHref({ tree: "staff" })).toBe(
-      "/dashboard/staff/support",
+      "/dashboard/staff/home",
     );
   });
 });
@@ -58,7 +59,7 @@ describe("staffTwinHref", () => {
     expect(staffTwinHref("/dashboard/admin/money/payments?x=1")).toBe(
       "/dashboard/staff/money/payments?x=1",
     );
-    expect(staffTwinHref("/dashboard/admin")).toBe("/dashboard/staff/support");
-    expect(staffTwinHref(null)).toBe("/dashboard/staff/support");
+    expect(staffTwinHref("/dashboard/admin")).toBe("/dashboard/staff/home");
+    expect(staffTwinHref(null)).toBe("/dashboard/staff/home");
   });
 });

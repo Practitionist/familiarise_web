@@ -18,6 +18,7 @@
  * showing them makes the report explain itself.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -104,9 +105,10 @@ describe("both routes net, and agree with each other", () => {
   it("the screen's headline figure is the net, not the gross", () => {
     const src = read(UI);
     expect(src).toContain("totalNetPaise");
-    expect(src).toContain("Net reimbursable");
-    // The card is labelled "Total to reimburse"; reading the gross there
-    // over-stated the transfer by every refund.
-    expect(src).toContain("totalNetRupees");
+    expect(src).toMatch(
+      /label: "To pay back",\s+value: rupees\(totalNetPaise\)/,
+    );
+    // The gross would over-state the transfer by every refund, so the page never reads it.
+    expect(src).not.toMatch(/\btotalPaise\b/);
   });
 });

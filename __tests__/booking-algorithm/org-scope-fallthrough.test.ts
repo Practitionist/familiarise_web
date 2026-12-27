@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * which are the only code that knows which kinds pin. One case per site here.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import fs from "fs";
 import path from "path";
 import {
@@ -83,17 +84,19 @@ describe("fall-through 1 — the chat sidebar's Stream filter", () => {
   });
 });
 
-describe("fall-through 2 — the consultee events read", () => {
+describe("fall-through 2 — the learner events read", () => {
   it("pins every booking model to the org for an orgMember", async () => {
-    jest.resetModules();
-    // Typed as jest.Mock so `.mock.calls[n][0]` is readable — the inferred
+    vi.resetModules();
+    // Typed as Mock so `.mock.calls[n][0]` is readable — the inferred
     // empty-tuple return would make every argument index a type error.
-    const findMany: jest.Mock = jest.fn(async () => []);
-    jest.doMock("../../lib/prisma", () => ({
+    const findMany: Mock = vi.fn(async () => []);
+    vi.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
         learnerProfile: {
-          findUnique: jest.fn(async () => ({ userId: USER })),
+          findUnique: vi.fn(async function () {
+            return { userId: USER };
+          }),
         },
         consultation: { findMany },
         mentorship: { findMany },
@@ -102,10 +105,10 @@ describe("fall-through 2 — the consultee events read", () => {
         trial: { findMany },
       },
     }));
-    const { readConsulteeEvents } =
-      await import("../../lib/data/consultee-events-read");
+    const { readLearnerEvents } =
+      await import("../../lib/data/learner-events-read");
 
-    await readConsulteeEvents("consultee-1", resolveAsLearner());
+    await readLearnerEvents("learner-1", resolveAsLearner());
 
     // Five reads, every one carrying the org pin somewhere in its where.
     expect(findMany).toHaveBeenCalledTimes(5);
@@ -117,32 +120,34 @@ describe("fall-through 2 — the consultee events read", () => {
 
 describe("fall-through 3 — the trial list", () => {
   it("pins the where clause to the org for an orgMember", async () => {
-    jest.resetModules();
-    const trialFindMany: jest.Mock = jest.fn(async () => []);
-    jest.doMock("../../lib/prisma", () => ({
+    vi.resetModules();
+    const trialFindMany: Mock = vi.fn(async () => []);
+    vi.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        orgMembership: { findMany: jest.fn(async () => learnerAt(ORG)) },
+        orgMembership: { findMany: vi.fn(async () => learnerAt(ORG)) },
         trial: {
           findMany: trialFindMany,
-          count: jest.fn(async () => 0),
+          count: vi.fn(async () => 0),
         },
       },
     }));
-    jest.doMock("../../lib/auth-server", () => ({
+    vi.doMock("../../lib/auth-server", () => ({
       __esModule: true,
-      getSession: jest.fn(async () => ({
-        user: {
-          id: USER,
-          role: "LEARNER",
-          learnerProfileId: "consultee-1",
-        },
-      })),
+      getSession: vi.fn(async function () {
+        return {
+          user: {
+            id: USER,
+            role: "LEARNER",
+            learnerProfileId: "learner-1",
+          },
+        };
+      }),
     }));
-    jest.doMock("../../lib/rate-limit", () => ({
+    vi.doMock("../../lib/rate-limit", () => ({
       __esModule: true,
       trialRequestLimiter: {},
-      applyRateLimit: jest.fn(async () => null),
+      applyRateLimit: vi.fn(async () => null),
     }));
     const { GET } = await import("../../app/api/trials/route");
 
@@ -154,35 +159,37 @@ describe("fall-through 3 — the trial list", () => {
     // The learner's own trials are pinned to the org's tag.
     const where = trialFindMany.mock.calls[0][0].where;
     expect(JSON.stringify(where)).toContain(`"organizationId":"${ORG}"`);
-    expect(JSON.stringify(where)).toContain('"learnerProfileId":"consultee-1"');
+    expect(JSON.stringify(where)).toContain('"learnerProfileId":"learner-1"');
   });
 });
 
 describe("fall-through 4 — the consultation request list", () => {
   it("pins the appointment to the org for an orgMember", async () => {
-    jest.resetModules();
-    const consultationFindMany: jest.Mock = jest.fn(async () => []);
-    jest.doMock("../../lib/prisma", () => ({
+    vi.resetModules();
+    const consultationFindMany: Mock = vi.fn(async () => []);
+    vi.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        orgMembership: { findMany: jest.fn(async () => learnerAt(ORG)) },
+        orgMembership: { findMany: vi.fn(async () => learnerAt(ORG)) },
         consultation: {
           findMany: consultationFindMany,
-          count: jest.fn(async () => 0),
+          count: vi.fn(async () => 0),
         },
       },
     }));
-    jest.doMock("../../lib/auth-helpers", () => ({
+    vi.doMock("../../lib/auth-helpers", () => ({
       __esModule: true,
-      requireApiAuth: jest.fn(async () => ({
-        session: {
-          user: {
-            id: USER,
-            role: "LEARNER",
-            learnerProfileId: "consultee-1",
+      requireApiAuth: vi.fn(async function () {
+        return {
+          session: {
+            user: {
+              id: USER,
+              role: "LEARNER",
+              learnerProfileId: "learner-1",
+            },
           },
-        },
-      })),
+        };
+      }),
       isPrivileged: () => false,
       forbiddenResponse: (m: string) =>
         new Response(JSON.stringify({ error: m }), { status: 403 }),
@@ -201,46 +208,50 @@ describe("fall-through 4 — the consultation request list", () => {
   });
 });
 
-describe("fall-through 5 — the consultant appointments list", () => {
+describe("fall-through 5 — the expert appointments list", () => {
   it("hands the resolved Scope down whole rather than a hand-rolled filter", async () => {
-    jest.resetModules();
-    const readConsultantAppointmentsPage: jest.Mock = jest.fn(async () => ({
-      rows: [],
-      nextCursor: null,
-    }));
-    jest.doMock("../../lib/prisma", () => ({
+    vi.resetModules();
+    const readExpertAppointmentsPage: Mock = vi.fn(async function () {
+      return {
+        rows: [],
+        nextCursor: null,
+      };
+    });
+    vi.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        orgMembership: { findMany: jest.fn(async () => learnerAt(ORG)) },
+        orgMembership: { findMany: vi.fn(async () => learnerAt(ORG)) },
       },
     }));
-    jest.doMock("../../lib/auth-helpers", () => ({
+    vi.doMock("../../lib/auth-helpers", () => ({
       __esModule: true,
-      requireApiAuth: jest.fn(async () => ({
-        session: {
-          user: {
-            id: USER,
-            role: "LEARNER",
-            learnerProfileId: "consultee-1",
+      requireApiAuth: vi.fn(async function () {
+        return {
+          session: {
+            user: {
+              id: USER,
+              role: "LEARNER",
+              learnerProfileId: "learner-1",
+            },
           },
-        },
-      })),
+        };
+      }),
       isPrivileged: () => false,
     }));
-    jest.doMock("../../lib/data/consultant-appointments", () => ({
+    vi.doMock("../../lib/data/expert-appointments", () => ({
       __esModule: true,
-      readConsultantAppointmentsPage,
+      readExpertAppointmentsPage,
     }));
     const { GET } = await import("../../app/api/scheduling/appointments/route");
 
     const res = await GET(
       new Request(
-        `http://localhost/api/scheduling/appointments?learnerProfileId=consultee-1&orgScope=${ORG}`,
+        `http://localhost/api/scheduling/appointments?learnerProfileId=learner-1&orgScope=${ORG}`,
       ) as never,
     );
 
     expect(res.status).toBe(200);
-    const args = readConsultantAppointmentsPage.mock.calls[0][0];
+    const args = readExpertAppointmentsPage.mock.calls[0][0];
     expect(args.scope).toEqual({
       kind: "orgMember",
       orgId: ORG,

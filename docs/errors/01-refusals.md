@@ -12,9 +12,9 @@ A `Refusal` is an `Error` subclass that carries two messages for two audiences. 
 throw new Refusal({
   code: "NOT_OWNER",
   httpStatus: 403,
-  userMessage: "Only this consultant can see their appointment details.",
-  devMessage: "Forbidden: appointment details require consultant ownership",
-  context: { consultantId, userId },
+  userMessage: "Only this expert can see their appointment details.",
+  devMessage: "Forbidden: appointment details require expert ownership",
+  context: { expertId, userId },
 });
 ```
 

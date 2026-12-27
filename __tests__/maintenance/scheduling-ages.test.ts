@@ -1,11 +1,17 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The scheduling gauges: each is one `findFirst` over the cohort its sweep
  * reads, oldest first, and its age is the seconds that row is past its due
  * point. A gauge's `where` is the one its sweep's idle probe sends.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
+  __esModule: true,
+  default: {},
+}));
 
 import { readSchedulingAges } from "@/lib/cron/scheduling-ages";
 import { hasAutoCompleteWork } from "@/scripts/appointments/auto-complete-appointments";
@@ -235,7 +241,7 @@ describe("readSchedulingAges", () => {
   });
 
   it("stops at a read that throws, keeps what it had read, and logs one line", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db, reads } = recordingDb({
       trial: { paymentDueAt: secondsAgo(2 * HOUR), createdAt: secondsAgo(DAY) },
       payment: new Error("canceling statement due to statement timeout"),

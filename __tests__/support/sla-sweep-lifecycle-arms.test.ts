@@ -1,65 +1,70 @@
-/** @jest-environment node */
-const mockCascade = jest.fn();
-const mockPurge = jest.fn();
-const mockChatSweep = jest.fn();
-const mockConductRemovals = jest.fn();
-const mockFlush = jest.fn(async (..._args: unknown[]) => undefined);
-const mockReportSentryError = jest.fn();
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const mockCascade = vi.hoisted(() => vi.fn());
+const mockPurge = vi.hoisted(() => vi.fn());
+const mockChatSweep = vi.hoisted(() => vi.fn());
+const mockConductRemovals = vi.hoisted(() => vi.fn());
+const mockFlush = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn(
     async (_job: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
   ),
 }));
-jest.mock("../../lib/support/problem-cascade", () => ({
+vi.mock("../../lib/support/problem-cascade", () => ({
   HELD_OPEN_SCAN_FACTOR: 2,
   cascadeResolvedProblems: (...args: unknown[]) => mockCascade(...args),
 }));
-jest.mock("../../lib/support/evidence-retention", () => ({
+vi.mock("../../lib/support/evidence-retention", () => ({
   purgeExpiredSupportEvidence: (...args: unknown[]) => mockPurge(...args),
 }));
-jest.mock("../../lib/support/chat-sweep", () => ({
+vi.mock("../../lib/support/chat-sweep", () => ({
   sweepSupportChatAccess: (...args: unknown[]) => mockChatSweep(...args),
 }));
-jest.mock("../../lib/support/conduct-removal-case", () => ({
+vi.mock("../../lib/support/conduct-removal-case", () => ({
   hasConductRemovalLapse: async () => false,
   sweepConductRemovalDeadlines: (...args: unknown[]) =>
     mockConductRemovals(...args),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...args: unknown[]) => mockFlush(...args),
 }));
-jest.mock("../../lib/email", () => ({
-  deliver: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/email", () => ({
+  deliver: vi.fn(async function () {
+    return { success: true };
+  }),
   DEFAULT_FROM_ADDRESS: "support@example.test",
   EMAIL_BUDGET_MS: { JOB: 1000 },
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/observability/standing-finding", () => ({
-  reportStandingFinding: jest.fn(async () => true),
+vi.mock("../../lib/observability/standing-finding", () => ({
+  reportStandingFinding: vi.fn(async () => true),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findMany: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
       fields: { resolvedAt: "resolvedAt" },
     },
-    dispute: { findMany: jest.fn(async () => []) },
-    user: { findMany: jest.fn(async () => []) },
+    dispute: { findMany: vi.fn(async () => []) },
+    user: { findMany: vi.fn(async () => []) },
     notificationOutbox: {
-      findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => null),
-      findUnique: jest.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () => null),
     },
-    emailOutbox: { findFirst: jest.fn(async () => null) },
-    moderationReport: { findMany: jest.fn(async () => []) },
-    supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
-    $transaction: jest.fn(),
+    emailOutbox: { findFirst: vi.fn(async () => null) },
+    moderationReport: { findMany: vi.fn(async () => []) },
+    supportCaseEvidenceRequest: { findMany: vi.fn(async () => []) },
+    $transaction: vi.fn(),
   };
   return {
     __esModule: true,
@@ -78,7 +83,7 @@ const email = { staged: { id: "e1" }, message: { to: "c@example.test" } };
 const chatBell = { transactionId: "chat-reviewed:g1:case" };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCascade.mockResolvedValue({
     cascaded: 1,
     heldOpen: [],
@@ -162,7 +167,7 @@ it("folds arm failures into the run's errors and reports to Sentry once", async 
 });
 
 it("pages by id past matched rows that fire nothing to reach a real breach", async () => {
-  const db = jest.mocked(prisma, { shallow: false });
+  const db = vi.mocked(prisma, { deep: true });
   const HOUR = 3_600_000;
   const row = (id: string, pausedSeconds: number) => ({
     id,

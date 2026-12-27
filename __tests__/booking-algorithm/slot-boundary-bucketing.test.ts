@@ -9,13 +9,14 @@
 
 // Deliberately hostile process timezone: if any bucketing accidentally uses
 // local time, these tests fail under UTC while production browsers run IST.
+import { describe, expect, it } from "vitest";
 process.env.TZ = "UTC";
 
 import "./setup";
 
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import {
-  validateSubscriptionSlots,
+  validateMentorshipSlots,
   groupSlotsByDay,
   countCompleteCallsInMap,
   dayKey,
@@ -131,7 +132,7 @@ describe("client/server bucketing parity at day boundaries", () => {
       "2026-07-20T23:30:00.000Z",
       2,
     ) as CalendarInterval[];
-    const result = validateSubscriptionSlots(
+    const result = validateMentorshipSlots(
       slots,
       { sessionsPerWeek: 1, sessionDurationInHours: 1 },
       limits(2, 4),
@@ -161,7 +162,7 @@ describe("client/server bucketing parity at day boundaries", () => {
       ...makeConsecutiveTimeSlots("2026-07-15T10:00:00.000Z", 2),
       ...makeConsecutiveTimeSlots("2026-07-18T19:30:00.000Z", 2),
     ] as CalendarInterval[];
-    const result = validateSubscriptionSlots(
+    const result = validateMentorshipSlots(
       slots,
       { sessionsPerWeek: 1, sessionDurationInHours: 1 },
       limits(2, 4),
@@ -175,7 +176,7 @@ describe("client/server bucketing parity at day boundaries", () => {
       ...makeConsecutiveTimeSlots("2026-07-15T10:00:00.000Z", 2),
       ...makeConsecutiveTimeSlots("2026-07-18T17:00:00.000Z", 2),
     ] as CalendarInterval[];
-    const result = validateSubscriptionSlots(
+    const result = validateMentorshipSlots(
       slots,
       { sessionsPerWeek: 1, sessionDurationInHours: 1 },
       limits(2, 4),

@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,17 +7,18 @@
  * where its money went from the rows it left behind, and who may refund.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockSurfaces: "all" | string[] = "all";
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/payments/pay-row-1",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -28,8 +29,8 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { PaymentDetailPage } from "../../components/dashboard/shared/PaymentDetailPage";
@@ -116,7 +117,7 @@ const settled = {
 
 const originalFetch = global.fetch;
 function renderPayment(body: unknown) {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => body,
   }) as unknown as typeof fetch;
@@ -318,10 +319,13 @@ describe("links and actions", () => {
   it("opens the trace, the booking, the payer and the expert", async () => {
     renderPayment(settled);
     await screen.findByRole("heading", { name: "Who and what" });
-    expect(screen.getByRole("link", { name: "Open in Trace" })).toHaveAttribute(
-      "href",
-      expect.stringContaining(PAYMENT_ID),
-    );
+    fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), {
+      key: "Enter",
+    });
+    expect(
+      screen.getByRole("menuitem", { name: "Follow the money and events" }),
+    ).toHaveAttribute("href", expect.stringContaining(PAYMENT_ID));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     const who = "Who and what";
     expect(
       within(fact(who, "Booking")).getByRole("link", {

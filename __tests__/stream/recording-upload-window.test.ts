@@ -1,13 +1,22 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** How long an upload session lives across nightly expire-recordings runs, on a fake clock and an in-memory table. */
 
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 type Row = Record<string, unknown> & { id: string; updatedAt: Date };
 type Where = Record<string, unknown>;
 
-const table: { rows: Row[] } = { rows: [] };
+const table: { rows: Row[] } = vi.hoisted(() => ({ rows: [] }));
 
 const compare = (value: unknown, op: string, operand: unknown): boolean => {
   const a = value instanceof Date ? value.getTime() : value;
@@ -43,8 +52,8 @@ function matches(row: Row, where: Where): boolean {
   });
 }
 
-const mockUploads = {
-  findMany: jest.fn(async ({ where, take }: { where: Where; take?: number }) =>
+const mockUploads = vi.hoisted(() => ({
+  findMany: vi.fn(async ({ where, take }: { where: Where; take?: number }) =>
     table.rows
       .filter((r) => matches(r, where))
       .sort(
@@ -55,7 +64,7 @@ const mockUploads = {
       .slice(0, take)
       .map((r) => ({ ...r })),
   ),
-  updateMany: jest.fn(
+  updateMany: vi.fn(
     async ({
       where,
       data,
@@ -68,13 +77,13 @@ const mockUploads = {
       return { count: hit.length };
     },
   ),
-  deleteMany: jest.fn(async ({ where }: { where: Where }) => {
+  deleteMany: vi.fn(async ({ where }: { where: Where }) => {
     const before = table.rows.length;
     table.rows = table.rows.filter((r) => !matches(r, where));
     return { count: before - table.rows.length };
   }),
-};
-jest.mock("@/lib/prisma", () => {
+}));
+vi.mock("@/lib/prisma", () => {
   const client = {
     organization: { findMany: async () => [] },
     recording: {
@@ -98,58 +107,68 @@ jest.mock("@/lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 /** How many transactions are open, so a notice can prove it was staged inside one. */
-const mockTxDepth = { value: 0 };
+const mockTxDepth = vi.hoisted(() => ({ value: 0 }));
 /** Each uploader notice staged: the upload's id and whether a transaction was open. */
-const mockClosedNotices: Array<{ id: string; inTx: boolean }> = [];
-jest.mock("@/lib/storage/upload-closed-notice", () => ({
+const mockClosedNotices: Array<{ id: string; inTx: boolean }> = vi.hoisted(
+  () => [],
+);
+vi.mock("@/lib/storage/upload-closed-notice", () => ({
   stageRecordingUploadClosedNotice: async (_tx: unknown, s: { id: string }) => {
     mockClosedNotices.push({ id: s.id, inTx: mockTxDepth.value > 0 });
   },
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: async () => null,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn(),
+vi.mock("@/lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-stream-delete", () => ({
-  deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
+vi.mock("@/lib/stream/recording-stream-delete", () => ({
+  deleteStreamRecordingCopy: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
 /** The route's verify, reduced to its CAS ASSEMBLED → DONE. */
-const mockVerify = jest.fn(async (session: { id: string }) => {
-  const row = table.rows.find(
-    (r) => r.id === session.id && r.status === "ASSEMBLED",
-  );
-  if (!row) return { kind: "closed" };
-  Object.assign(row, { status: "DONE", updatedAt: new Date() });
-  return { kind: "done", recordingId: `r-${session.id}` };
-});
-jest.mock("@/lib/stream/recording-upload", () => ({
+const mockVerify = vi.hoisted(() =>
+  vi.fn(async (session: { id: string }) => {
+    const row = table.rows.find(
+      (r) => r.id === session.id && r.status === "ASSEMBLED",
+    );
+    if (!row) return { kind: "closed" };
+    Object.assign(row, { status: "DONE", updatedAt: new Date() });
+    return { kind: "done", recordingId: `r-${session.id}` };
+  }),
+);
+vi.mock("@/lib/stream/recording-upload", () => ({
   verifyRecordingUpload: (s: { id: string }) => mockVerify(s),
 }));
 /** Keys of OPEN uploads R2 completed before the session's CAS ran; every other upload R2 lists until it is aborted. */
-const completedInR2 = new Set<string>();
-const abortedInR2 = new Set<string>();
+const completedInR2 = vi.hoisted(() => new Set<string>());
+const abortedInR2 = vi.hoisted(() => new Set<string>());
 /** Keys whose ListParts R2 answers with an error, so their read-back stays inconclusive. */
-const failingInR2 = new Set<string>();
-const r2 = {
-  abort: jest.fn(async (o: { key: string }) => {
+const failingInR2 = vi.hoisted(() => new Set<string>());
+const r2 = vi.hoisted(() => ({
+  abort: vi.fn(async (o: { key: string }) => {
     abortedInR2.add(o.key);
     return { success: true };
   }),
-  delete: jest.fn(async (_o: { key: string }) => ({ success: true })),
-};
-jest.mock("@/lib/storage/r2-client", () => ({
-  ...jest.requireActual("@/lib/storage/r2-client"),
+  delete: vi.fn(async function (_o: { key: string }) {
+    return { success: true };
+  }),
+}));
+vi.mock("@/lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/storage/r2-client")>(
+    "@/lib/storage/r2-client",
+  )),
   listR2MultipartParts: async (o: { key: string }) => {
     if (failingInR2.has(o.key)) throw new Error("R2 ListParts failed (503)");
     if (!completedInR2.has(o.key) && !abortedInR2.has(o.key)) return [];
-    const { R2NoSuchUploadError } = jest.requireActual<
+    const { R2NoSuchUploadError } = await vi.importActual<
       typeof import("@/lib/storage/r2-client")
     >("@/lib/storage/r2-client");
     throw new R2NoSuchUploadError(o.key);
@@ -172,7 +191,7 @@ const R2_ENV = {
   R2_SECRET_ACCESS_KEY: "secret",
 };
 
-const at = (iso: string) => jest.setSystemTime(new Date(iso));
+const at = (iso: string) => vi.setSystemTime(new Date(iso));
 
 /** A session the host opened now, with the 24-hour session TTL. */
 function open(id: string): Row {
@@ -207,8 +226,8 @@ function assemble(row: Row) {
 const statusOf = (id: string) => table.rows.find((r) => r.id === id)?.status;
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.clearAllMocks();
+  vi.useFakeTimers();
+  vi.clearAllMocks();
   Object.assign(process.env, R2_ENV);
   table.rows = [];
   mockClosedNotices.length = 0;
@@ -217,7 +236,7 @@ beforeEach(() => {
   failingInR2.clear();
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 afterAll(() => {
   for (const name of Object.keys(R2_ENV)) delete process.env[name];

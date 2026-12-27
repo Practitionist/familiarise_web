@@ -2,6 +2,7 @@
  * The declared Content-Type is whatever the client said; the bytes decide.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   declaredMimeMatchesBytes,
   sniffMime,

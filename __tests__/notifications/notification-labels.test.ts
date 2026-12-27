@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,9 +9,10 @@
  */
 
 // humanize.ts reaches prisma for recipient timezones; nothing here does.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/novu/client", () => ({
-  getNovuClient: jest.fn(() => null),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/novu/client", () => ({
+  getNovuClient: vi.fn(() => null),
   NOVU_HTTP_TIMEOUT_MS: 3000,
 }));
 

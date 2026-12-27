@@ -1,24 +1,25 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * The workflow sync writes every family always-on and read-only, and treats
+ * The workflow sync writes every workflow always-on and read-only, and treats
  * subscriber-editable live preferences or a leftover step condition as drift.
  */
 
 // humanize.ts reaches prisma for recipient timezones; nothing here does.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type {
   UpdateWorkflowDto,
   WorkflowResponseDto,
 } from "@novu/api/models/components";
-import { FAMILIES, toFamilyDto } from "@/lib/novu/templates";
+import { WIRE_WORKFLOWS, toWorkflowDto } from "@/lib/novu/templates";
 import { apply, diff } from "@/scripts/novu/sync-workflows";
 
-const family = FAMILIES.find((f) => f.id === "support-ticket")!;
-const want = toFamilyDto(family);
+const workflow = WIRE_WORKFLOWS.find((w) => w.id === "support-ticket")!;
+const want = toWorkflowDto(workflow);
 const readOnly = {
   all: { enabled: true, readOnly: true },
   channels: { in_app: { enabled: true } },
@@ -54,7 +55,7 @@ function liveWorkflow(
 }
 
 describe("sync-workflows", () => {
-  it("sees no drift on a live family that already matches", () => {
+  it("sees no drift on a live workflow that already matches", () => {
     expect(diff(liveWorkflow(), want)).toEqual([]);
   });
 
@@ -90,15 +91,19 @@ describe("sync-workflows", () => {
       preferences: { user: editable, default: editable },
       controls: { skip: { and: [] } },
     });
-    const update = jest.fn(async (_dto: UpdateWorkflowDto, _id: string) => ({
-      result: live,
-    }));
+    const update = vi.fn(async function (_dto: UpdateWorkflowDto, _id: string) {
+      return {
+        result: live,
+      };
+    });
     const novu = {
       workflows: {
-        get: jest.fn(async () => ({ result: live })),
+        get: vi.fn(async function () {
+          return { result: live };
+        }),
         update,
-        create: jest.fn(),
-        delete: jest.fn(),
+        create: vi.fn(),
+        delete: vi.fn(),
       },
     };
 

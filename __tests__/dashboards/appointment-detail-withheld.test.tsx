@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,46 +8,47 @@
  * manager sees both, a co-presenter the list alone, support crew neither.
  */
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
     data: queryKey[0] === "appointment-detail" ? currentDetail : [],
     isLoading: false,
     error: null,
-    refetch: jest.fn(),
+    refetch: vi.fn(),
   }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useMutation: () => ({ mutate: jest.fn(), isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: { id: viewerId, name: "Viewer", organizationMemberships: [] },
     },
   }),
 }));
-jest.mock("../../hooks/useSessionFeedback", () => ({
+vi.mock("../../hooks/useSessionFeedback", () => ({
   useSessionFeedback: () => ({
     ratings: {},
     rateable: new Set<string>(),
     isError: false,
-    retry: jest.fn(),
+    retry: vi.fn(),
   }),
 }));
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
+vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
-jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
+vi.mock("../../components/support/AppointmentSupportStatusCard", () => ({
   AppointmentSupportStatusCard: () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: () => null,
   SessionFiles: () => null,
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -62,12 +63,12 @@ import {
 
 const NOW = Date.now();
 const DAY = 24 * 60 * 60 * 1000;
-const HOST = "u-host";
+const HOST = vi.hoisted(() => "u-host");
 const PRESENTER = "u-presenter";
 const CREW = "u-crew";
 const ROSTER_HREF = "/roster/web-1";
 let currentDetail: TScopedAppointmentDetail;
-let viewerId = HOST;
+let viewerId = vi.hoisted(() => HOST);
 
 const user = (id: string, name: string) => ({ id, name, image: null });
 const seat = (id: string, name: string) => ({
@@ -165,7 +166,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
 }
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultant",
+  role: "expert",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [
@@ -180,7 +181,7 @@ function pageFor(viewer: DetailViewer, seats = true) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
-      role="consultant"
+      role="expert"
       adapter={adapter}
       backHref="/back"
       resourceHrefs={{
@@ -190,7 +191,7 @@ function pageFor(viewer: DetailViewer, seats = true) {
       participantsHref={() => ROSTER_HREF}
       supportRequestsBase="/support/requests"
       operatorView={false}
-      consultantId="cp-1"
+      expertId="cp-1"
     />,
   );
 }

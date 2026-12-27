@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A unique key a concurrent write took first answers the organiser a typed 409, never a raw fault. */
+import { expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
-const mockTransaction = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockTransaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -18,8 +19,10 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../utils/appointmentlock"),
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../utils/appointmentlock")>(
+    "../../utils/appointmentlock",
+  )),
   withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) => fn({}),
   renewAppointmentLock: async () => undefined,
 }));

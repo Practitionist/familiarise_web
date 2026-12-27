@@ -70,10 +70,10 @@ Inbound (practitionist.com):
 
 ### Novu (In-App Feed Orchestration)
 
-The account is on Novu Pro. Its run allowance, overage price, workflow cap and activity retention are stated once, in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); confirm them in the Novu dashboard before relying on one. What the repo relies on:
+The plan, its run allowance, overage price, workflow cap and activity retention are stated once, in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); confirm them in the Novu dashboard before relying on one. What the repo relies on:
 
 - One workflow run per bell recipient. The ops digest's "Novu runs" line counts the month's runs from this environment's `SENT` outbox rows and stands as an item from 80 percent of `NOVU_MONTHLY_RUN_ALLOWANCE`. It is a lower bound: a recipient an earlier generation of a row accepted has left the row, and Novu also bills the other environment's runs, so real usage can pass 80 percent while the line reads less. Use Novu's own usage meter (dashboard, Billing and Usage) for usage and upgrade decisions.
-- In-app feed and WebSocket, secured by the HMAC subscriber hash. The email channel is unused: all 16 families are in-app only, inside the plan's workflow cap.
+- In-app feed and WebSocket, secured by the HMAC subscriber hash. The email channel is unused: all 16 families are in-app only.
 - Subscribers are unlimited.
 
 **Development vs. Production Tenants:**
@@ -129,6 +129,8 @@ Done on 2026-11-08 for Production, in the window of the production release promo
 - [ ] Confirm lifecycle email footer link (`GET /api/notifications/unsubscribe`) renders confirmation UI without mutating DB, and one-click `POST` disables email while preserving in-app notifications
 - [ ] Confirm newsletter footer link (`GET /api/newsletter/unsubscribe`) renders confirmation form without mutating DB, and `POST` unsubscribes immediately and withdraws the `MARKETING_COMMS` consent artifact
 - [ ] Trigger a test booking event and verify `flushNotificationsAfter` delivers both the Novu bell and Resend email
+- [ ] As an organisation owner, turn **Billing & payouts** off under Settings › Notifications and issue an invoice: neither email nor bell arrives. Turn it back on and repeat: both arrive
+- [ ] Turn **In-app notifications** off (a workspace operator uses Workspace settings › Notifications) and issue another: the email arrives and the bell stays silent
 
 ### Step 7: Outbox Cutover Recount (no backfill)
 

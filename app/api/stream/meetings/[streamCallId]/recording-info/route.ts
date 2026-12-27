@@ -6,6 +6,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
+import { RECORDING_PLANS_INCLUDE } from "@/lib/stream/recording-plans";
 import prisma from "@/lib/prisma";
 import {
   liveParticipant,
@@ -48,82 +50,17 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
           include: {
             appointment: {
               include: {
-                webinar: {
-                  include: {
-                    webinarPlan: {
-                      select: {
-                        recordingEnabled: true,
-                        expertProfileId: true,
-                        // #1580 C-P1-4 — the accepted co-presenter reads recording state too.
-                        collaborators: {
-                          where: {
-                            status: "ACCEPTED" as const,
-                            expertProfile: { deletedAt: null },
-                          },
-                          select: { expertProfileId: true, role: true },
-                        },
-                      },
-                    },
-                  },
-                },
-                class: {
-                  include: {
-                    classPlan: {
-                      select: {
-                        recordingEnabled: true,
-                        expertProfileId: true,
-                        // #1580 C-P1-4 — the accepted co-presenter reads recording state too.
-                        collaborators: {
-                          where: {
-                            status: "ACCEPTED" as const,
-                            expertProfile: { deletedAt: null },
-                          },
-                          select: { expertProfileId: true, role: true },
-                        },
-                      },
-                    },
-                  },
-                },
+                ...RECORDING_PLANS_INCLUDE,
                 consultation: {
                   include: {
-                    consultationPlan: {
-                      // #1134 P1-6 — recordingEnabled is new on the 1:1 plans;
-                      // without selecting it the resolver reports recording as
-                      // unavailable for every consultation.
-                      select: {
-                        expertProfileId: true,
-                        recordingEnabled: true,
-                      },
-                    },
-                    requestedBy: {
-                      select: { userId: true },
-                    },
-                  },
-                },
-                mentorship: {
-                  include: {
-                    mentorshipPlan: {
-                      select: {
-                        expertProfileId: true,
-                        recordingEnabled: true,
-                      },
-                    },
-                    requestedBy: {
-                      select: { userId: true },
-                    },
+                    ...RECORDING_PLANS_INCLUDE.consultation.include,
+                    requestedBy: { select: { userId: true } },
                   },
                 },
                 trial: {
                   include: {
-                    mentorshipPlan: {
-                      select: {
-                        expertProfileId: true,
-                        recordingEnabled: true,
-                      },
-                    },
-                    learnerProfile: {
-                      select: { userId: true },
-                    },
+                    ...RECORDING_PLANS_INCLUDE.trial.include,
+                    learnerProfile: { select: { userId: true } },
                   },
                 },
               },
@@ -140,10 +77,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const appointment = meeting.occurrence?.appointment;
+    const stored = meeting.occurrence?.appointment;
+    const appointment = stored && withParentPlan(stored);
+    // An extra session's seats, payments and learner are those of the class or mentorship it follows.
+    const held = appointment && governingBooking(appointment);
 
     // Authorization check - verify user has access to this meeting
-    const consultantProfileId =
+    const expertProfileId =
       meeting.occurrence?.expertProfileId ||
       appointment?.webinar?.webinarPlan?.expertProfileId ||
       appointment?.class?.classPlan?.expertProfileId ||
@@ -161,10 +101,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     let viaOperatorGrant = false;
 
     // Holds a seat on the booking (either side) — #1554 roster probe.
-    if (!hasAccess && appointment) {
+    if (!hasAccess && held) {
       const seat = await prisma.appointmentParticipant.findFirst({
         where: {
-          appointmentId: appointment.id,
+          appointmentId: held.id,
           ...liveParticipant(session.user.id),
           ...NOT_COLLABORATOR_ROW,
         },
@@ -173,12 +113,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       hasAccess = seat !== null;
     }
 
-    // Provider path: owns the consultant profile that delivered the session, or
+    // Provider path: owns the expert profile that delivered the session, or
     // co-presents it — the same predicate the start/stop routes use, so the room
     // shows the button to exactly the people the mutations admit (#1580 C-P1-4).
     if (
       !hasAccess &&
-      (session.user.expertProfileId === consultantProfileId ||
+      (session.user.expertProfileId === expertProfileId ||
         isAppointmentOwner(
           appointment,
           session.user.expertProfileId,
@@ -190,11 +130,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // Attendee path: the requestedBy user for consultation/subscription/trial.
     if (!hasAccess) {
-      const consulteeUserId =
+      const learnerUserId =
         appointment?.consultation?.requestedBy?.userId ||
         appointment?.mentorship?.requestedBy?.userId ||
         appointment?.trial?.learnerProfile?.userId;
-      hasAccess = consulteeUserId === session.user.id;
+      hasAccess = learnerUserId === session.user.id;
     }
 
     // Attendee path: paid enrollment for webinars/classes.
@@ -264,7 +204,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // #1134 P1-6 — one resolver for all four plan kinds. This used to be a
     // hand-rolled if/else over webinar and class with a comment explaining that
-    // consultations and subscriptions "don't have recordingEnabled on their
+    // consultations and mentorships "don't have recordingEnabled on their
     // plans" — true at the time, and the reason 1:1 recording was impossible
     // rather than merely off. They have it now, and the shared helper means
     // this can no longer disagree with the ownership check beside it.

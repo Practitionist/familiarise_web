@@ -4,11 +4,12 @@
  * then run twice: on the public tables, and on session temp tables of the same columns with uuid ids,
  * which shadow the public ones because Postgres searches pg_temp first.
  */
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { Client } from "pg";
 import { assertDisposableDatabase } from "./guard";
 import {
-  stampConsultantPayoutsReconciled,
+  stampExpertPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
 import { stampRefundsOwed } from "@/lib/payments/operations/refund-owed";
@@ -27,7 +28,7 @@ function mockCapture(
   mockCaptured.push(sql);
   return sql;
 }
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   $queryRaw: async (
     first: TemplateStringsArray | Prisma.Sql,
     ...values: unknown[]
@@ -42,9 +43,9 @@ const mockDb = {
     mockCapture(first, ...values);
     return 0;
   },
-};
+}));
 // Lazy: the factory runs at import, before `mockDb` is initialised.
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: (...args: Parameters<typeof mockDb.$queryRaw>) =>
@@ -70,7 +71,7 @@ const SHADOWS: Record<string, string[]> = {
 async function captureStatements(): Promise<Prisma.Sql[]> {
   mockCaptured.length = 0;
   const tx = mockDb as never;
-  await stampConsultantPayoutsReconciled([ID]);
+  await stampExpertPayoutsReconciled([ID]);
   await stampOrgPayoutsReconciled([ID]);
   await stampRefundsOwed(tx, [
     { paymentId: ID, key: "owed:db-tier", amountPaise: 100, reason: "TEST" },

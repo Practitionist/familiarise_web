@@ -7,15 +7,16 @@
  * The request-deadline exports of `utils/appointmentlock`. A suite spreads
  * this first in its own factory, so every double it declares itself wins.
  */
+import { vi } from "vitest";
 export function lockDoubles() {
   return {
     requestLockBudget: () => ({}),
-    renewConsulteeBooking: jest.fn(async () => undefined),
-    renewRequestCap: jest.fn(async () => undefined),
-    ConsulteeBookingBusyError: class extends Error {},
+    renewLearnerBooking: vi.fn(async () => undefined),
+    renewRequestCap: vi.fn(async () => undefined),
+    LearnerBookingBusyError: class extends Error {},
     // A door takes its tiers through this; it hands back the suite's own doubles.
-    requestLockTiers: () => {
-      const locks = jest.requireMock("../../utils/appointmentlock");
+    requestLockTiers: async () => {
+      const locks = await import("../../utils/appointmentlock");
       return {
         withEventCheckoutLock: locks.withEventCheckoutLock,
         withAppointmentLock: locks.withAppointmentLock,
@@ -26,7 +27,7 @@ export function lockDoubles() {
 
 /** `lib/booking/allocation/host-time-locks` with every atom free. */
 export function hostTimeLocksModule() {
-  return { lockHostTimeInTx: jest.fn(async () => undefined) };
+  return { lockHostTimeInTx: vi.fn(async () => undefined) };
 }
 
 /** `withCronLock` that runs the job at once, under a lease nothing takes over. */

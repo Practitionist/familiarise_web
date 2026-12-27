@@ -3,6 +3,7 @@
  * keep session and evidence rows refuse their parent's delete, the appointment
  * pair still cascades, and a FAQ belongs to exactly one plan.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { isForeignKeyViolation } from "../../lib/db/pg-errors";
 import prisma from "../../lib/prisma";

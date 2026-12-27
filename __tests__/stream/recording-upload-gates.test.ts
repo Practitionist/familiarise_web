@@ -1,33 +1,36 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const session = {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const session = vi.hoisted(() => ({
   current: { user: { id: "host-1", expertProfileId: "cp-1" } } as unknown,
-};
-jest.mock("@/lib/auth-server", () => ({
+}));
+vi.mock("@/lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => session.current,
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   streamApiLimiter: {},
 }));
-const r2 = {
+const r2 = vi.hoisted(() => ({
   /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
   closed: new Set<string>(),
-  createR2MultipartUpload: jest.fn(async () => "u-1"),
-  abortR2MultipartUpload: jest.fn(
-    async (_o: {
-      key: string;
-      uploadId: string;
-      signal?: AbortSignal;
-    }): Promise<{ success: boolean; error?: string }> => ({
+  createR2MultipartUpload: vi.fn(async () => "u-1"),
+  abortR2MultipartUpload: vi.fn(async function (_o: {
+    key: string;
+    uploadId: string;
+    signal?: AbortSignal;
+  }): Promise<{ success: boolean; error?: string }> {
+    return {
       success: true,
-    }),
-  ),
-  deleteR2Object: jest.fn(async () => ({ success: true })),
-  listR2MultipartParts: jest.fn(
+    };
+  }),
+  deleteR2Object: vi.fn(async function () {
+    return { success: true };
+  }),
+  listR2MultipartParts: vi.fn(
     async (_o: {
       key: string;
       uploadId: string;
@@ -36,15 +39,17 @@ const r2 = {
       Array<{ partNumber: number; size: number; etag: string }>
     > => [],
   ),
-  headR2Object: jest.fn(
+  headR2Object: vi.fn(
     async (_o: {
       key: string;
       signal?: AbortSignal;
     }): Promise<{ contentLength: number } | null> => null,
   ),
-};
-jest.mock("@/lib/storage/r2-client", () => ({
-  ...jest.requireActual("@/lib/storage/r2-client"),
+}));
+vi.mock("@/lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/storage/r2-client")>(
+    "@/lib/storage/r2-client",
+  )),
   listR2MultipartParts: (o: {
     key: string;
     uploadId: string;
@@ -61,33 +66,43 @@ jest.mock("@/lib/storage/r2-client", () => ({
   }) => r2.abortR2MultipartUpload(o),
   deleteR2Object: (...a: unknown[]) => r2.deleteR2Object(...(a as [])),
 }));
-jest.mock("@/lib/stream/recording-handlers", () => ({
-  stageAndSendRecordingReadyNotifications: jest.fn(),
+vi.mock("@/lib/stream/recording-handlers", () => ({
+  stageAndSendRecordingReadyNotifications: vi.fn(),
 }));
-jest.mock("@/lib/documents/upload-pipeline", () => ({
-  lockAppointment: jest.fn(),
+vi.mock("@/lib/documents/upload-pipeline", () => ({
+  lockAppointment: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const db = {
+const db = vi.hoisted(() => ({
   rows: [] as unknown[],
   /** Replaces the plain row answer, to evaluate the select a test is about. */
   findMany: null as null | ((args: unknown) => unknown[]),
-  create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-    ...data,
-    rejectReason: null,
-    createdAt: new Date(),
-  })),
-  updateMany: jest.fn(async (_args: unknown) => ({ count: 1 })),
-};
-jest.mock("@/lib/prisma", () => ({
+  create: vi.fn(async function ({ data }: { data: Record<string, unknown> }) {
+    return {
+      ...data,
+      rejectReason: null,
+      createdAt: new Date(),
+    };
+  }),
+  updateMany: vi.fn(async function (_args: unknown) {
+    return { count: 1 };
+  }),
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: {
       findMany: async (args: unknown) =>
         db.findMany ? db.findMany(args) : db.rows,
     },
-    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    expertProfile: {
+      findUnique: async () => ({ id: "cp-1" }),
+      findMany: async () => [
+        { id: "cp-1", userId: "host-1" },
+        { id: "cp-2", userId: "host-2" },
+      ],
+    },
     mentorship: { findUnique: async () => null },
     multipartUpload: {
       create: (a: never) => db.create(a),
@@ -131,9 +146,13 @@ function oneToOne(over: Record<string, unknown> = {}) {
       id: "m-1",
       isRecording: false,
       endedAt: ago(60 * 60 * 1000),
+      attendanceSettledAt: ago(30 * 60 * 1000),
+      presences: [],
       recordings: [],
       _count: { recordings: 0 },
-      recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
+      recordingConsents: [
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+      ],
     } as Record<string, unknown> | null,
     multipartUploads: [] as Array<{
       id: string;
@@ -227,7 +246,7 @@ const abortHeldUpload = async (o: { uploadId: string }) => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   r2.closed.clear();
   r2.abortR2MultipartUpload.mockImplementation(abortHeldUpload);
   r2.listR2MultipartParts.mockImplementation(listHeldParts);
@@ -386,7 +405,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
   it.each([
     ["an unauthenticated caller", null, 401],
     [
-      "a caller with no consultant profile",
+      "a caller with no expert profile",
       { user: { id: "u-2", expertProfileId: null } },
       403,
     ],
@@ -556,7 +575,7 @@ describe("a failed session insert", () => {
 
 describe("1:1 consent matrix", () => {
   const consents = (
-    rows: { userId: string; decision: string }[],
+    rows: { userId: string; decision: string; noticeVersion: number }[],
     learners = ["learner-1"],
   ) => {
     const row = withMeeting(oneToOne(), { recordingConsents: rows });
@@ -582,19 +601,34 @@ describe("1:1 consent matrix", () => {
     ["no consent row", consents([]), 409, "RECORDING_CONSENT_MISSING"],
     [
       "GRANTED",
-      consents([{ userId: "learner-1", decision: "GRANTED" }]),
+      consents([
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+      ]),
       201,
       null,
     ],
     [
+      "a yes to an older notice",
+      consents([
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 1 },
+      ]),
+      409,
+      "RECORDING_CONSENT_MISSING",
+    ],
+    [
       "DECLINED",
-      consents([{ userId: "learner-1", decision: "DECLINED" }]),
+      consents([
+        { userId: "learner-1", decision: "DECLINED", noticeVersion: 2 },
+      ]),
       409,
       "RECORDING_DECLINED",
     ],
     [
       "one learner granted, one undecided",
-      consents([{ userId: "a", decision: "GRANTED" }], ["a", "b"]),
+      consents(
+        [{ userId: "a", decision: "GRANTED", noticeVersion: 2 }],
+        ["a", "b"],
+      ),
       409,
       "RECORDING_CONSENT_MISSING",
     ],
@@ -602,8 +636,8 @@ describe("1:1 consent matrix", () => {
       "one granted, one declined",
       consents(
         [
-          { userId: "a", decision: "GRANTED" },
-          { userId: "b", decision: "DECLINED" },
+          { userId: "a", decision: "GRANTED", noticeVersion: 2 },
+          { userId: "b", decision: "DECLINED", noticeVersion: 2 },
         ],
         ["a", "b"],
       ),
@@ -902,13 +936,17 @@ describe("an expired live upload at open", () => {
     db.updateMany
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
-    db.create.mockImplementationOnce(
-      async ({ data }: { data: Record<string, unknown> }) => ({
+    db.create.mockImplementationOnce(async function ({
+      data,
+    }: {
+      data: Record<string, unknown>;
+    }) {
+      return {
         ...data,
         rejectReason: null,
         createdAt: new Date(),
-      }),
-    );
+      };
+    });
     db.create.mockRejectedValueOnce(
       Object.assign(new Error("dup"), { code: "P2002" }),
     );
@@ -920,3 +958,41 @@ describe("an expired live upload at open", () => {
     expect(r2.deleteR2Object).toHaveBeenCalledTimes(1);
   });
 });
+
+/** The occurrence is assigned to another expert than the plan's owner, who is uploading. */
+it.each<[string, Record<string, unknown>, number, string | null]>([
+  ["did not take part", {}, 201, null],
+  [
+    "took part and never answered",
+    { presences: [{ userId: "host-2" }] },
+    409,
+    "RECORDING_CONSENT_MISSING",
+  ],
+  [
+    "may have taken part, before Stream's record is stored",
+    { attendanceSettledAt: null },
+    409,
+    "SESSION_OUTCOME_PENDING",
+  ],
+  [
+    "took part and agreed",
+    {
+      presences: [{ userId: "host-2" }],
+      recordingConsents: [
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+        { userId: "host-2", decision: "GRANTED", noticeVersion: 2 },
+      ],
+    },
+    201,
+    null,
+  ],
+])(
+  "a 1:1 upload where the second host %s",
+  async (_l, meeting, status, code) => {
+    const res = await open(
+      withMeeting({ ...oneToOne(), expertProfileId: "cp-2" } as never, meeting),
+    );
+    expect(res.status).toBe(status);
+    expect(res.json.code).toBe(code ?? undefined);
+  },
+);

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,50 +8,51 @@
  * A failed write never stops the local handling of the event.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationPayout: {
-      findUnique: jest.fn(),
-      update: jest.fn().mockResolvedValue({}),
+      findUnique: vi.fn(),
+      update: vi.fn().mockResolvedValue({}),
     },
   },
 }));
-jest.mock("../../lib/payments/payouts/gateway-payout-status", () => ({
+vi.mock("../../lib/payments/payouts/gateway-payout-status", () => ({
   __esModule: true,
-  recordGatewayPayoutStatus: jest.fn().mockResolvedValue(true),
+  recordGatewayPayoutStatus: vi.fn().mockResolvedValue(true),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  handlePayoutWebhook: jest.fn().mockResolvedValue(null),
-  markConsultantPayoutReversed: jest.fn().mockResolvedValue({ wasNoOp: true }),
-  markOrgPayoutCompleted: jest.fn().mockResolvedValue({ wasNoOp: false }),
-  markOrgPayoutFailed: jest.fn().mockResolvedValue({ wasNoOp: false }),
-  markOrgPayoutReversed: jest.fn().mockResolvedValue({ wasNoOp: false }),
+  handlePayoutWebhook: vi.fn().mockResolvedValue(null),
+  markExpertPayoutReversed: vi.fn().mockResolvedValue({ wasNoOp: true }),
+  markOrgPayoutCompleted: vi.fn().mockResolvedValue({ wasNoOp: false }),
+  markOrgPayoutFailed: vi.fn().mockResolvedValue({ wasNoOp: false }),
+  markOrgPayoutReversed: vi.fn().mockResolvedValue({ wasNoOp: false }),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({ razorpayClient: null }));
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn(),
-  notifyDisputeCreated: jest.fn(),
-  notifyDisputeResolved: jest.fn(),
+vi.mock("../../lib/payments/core/razorpay", () => ({ razorpayClient: null }));
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn(),
+  notifyDisputeCreated: vi.fn(),
+  notifyDisputeResolved: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn(),
-  notifyOrgWalletTopupConfirmed: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn(),
+  notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  confirmTopUp: jest.fn(),
-  walletCredit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  confirmTopUp: vi.fn(),
+  walletCredit: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
-  reverseBookingUtilization: jest.fn(),
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
+  reverseBookingUtilization: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
-  handlePaymentFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
+  handlePaymentFailure: vi.fn(),
 }));
 
 import prisma from "@/lib/prisma";
@@ -63,12 +64,12 @@ import { recordGatewayPayoutStatus } from "@/lib/payments/payouts/gateway-payout
 import { handleRazorpayPayoutWebhook } from "@/app/api/webhooks/utils";
 
 const findOrgPayout = (
-  prisma as unknown as { organizationPayout: { findUnique: jest.Mock } }
+  prisma as unknown as { organizationPayout: { findUnique: Mock } }
 ).organizationPayout.findUnique;
-const record = recordGatewayPayoutStatus as jest.Mock;
+const record = recordGatewayPayoutStatus as Mock;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 it("an organisation payout's queued event records QUEUED on that payout, and its handling is unchanged", async () => {
@@ -93,7 +94,7 @@ it("an organisation payout's queued event records QUEUED on that payout, and its
 
 it("an expert payout's event is handled first, then its status is stored on the row the handler bound", async () => {
   findOrgPayout.mockResolvedValue(null);
-  (handlePayoutWebhook as jest.Mock).mockResolvedValueOnce("po_9");
+  (handlePayoutWebhook as Mock).mockResolvedValueOnce("po_9");
 
   await handleRazorpayPayoutWebhook("payout.initiated", {
     id: "pout_exp",
@@ -113,13 +114,13 @@ it("an expert payout's event is handled first, then its status is stored on the 
     [{ rail: "expert", id: "po_9" }, "processing"],
   ]);
   expect(
-    (handlePayoutWebhook as jest.Mock).mock.invocationCallOrder[0],
+    (handlePayoutWebhook as Mock).mock.invocationCallOrder[0],
   ).toBeLessThan(record.mock.invocationCallOrder[0]);
 });
 
 it("an expert payout event the handler matches to no payout of ours stores nothing", async () => {
   findOrgPayout.mockResolvedValue(null);
-  (handlePayoutWebhook as jest.Mock).mockResolvedValueOnce(null);
+  (handlePayoutWebhook as Mock).mockResolvedValueOnce(null);
 
   await handleRazorpayPayoutWebhook("payout.rejected", {
     id: "pout_other",

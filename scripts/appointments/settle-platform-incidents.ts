@@ -16,7 +16,7 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
-import { lockPlanTranches } from "@/lib/booking/subscription-cycle";
+import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { queuePartialCreditReturn } from "@/lib/booking/plan-late-no-show-refund";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -173,7 +173,7 @@ async function reportRecentClaims(
       await reportStandingFinding({
         key: `settle-platform-incidents:no-show-claimed:${incident.id}`,
         ids: claimed,
-        message: `${claimed.length} consultant no-show(s) were claimed inside incident ${incident.id}; check their refunds and strikes`,
+        message: `${claimed.length} expert no-show(s) were claimed inside incident ${incident.id}; check their refunds and strikes`,
       });
     }
   }

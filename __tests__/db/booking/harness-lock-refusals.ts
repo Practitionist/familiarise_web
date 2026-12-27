@@ -1,4 +1,5 @@
 /** Sees a second writer wait for a booking's appointment lock on the database tier. */
+import { vi } from "vitest";
 import { getMockRedis } from "../../../lib/redis-mock";
 
 /**
@@ -10,7 +11,7 @@ export function watchLockRefusals(appointmentId: string) {
   const redis = getMockRedis();
   const set = redis.set.bind(redis);
   let refused = 0;
-  const spy = jest
+  const spy = vi
     .spyOn(redis, "set")
     .mockImplementation(async (...args: Parameters<typeof redis.set>) => {
       const answer = await set(...args);

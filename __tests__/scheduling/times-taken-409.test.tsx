@@ -4,6 +4,7 @@
  * leave the selection, the message lists them in the grid's zone, and the grid
  * is told to refetch.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
 import { act, render } from "@testing-library/react";
 
@@ -13,12 +14,12 @@ const ATOM = 30 * 60 * 1000;
 const FIRST = Date.UTC(2030, 5, 12, 4, 30);
 const SECOND = Date.UTC(2030, 5, 13, 4, 30);
 
-const mockToast = jest.fn();
-jest.mock("@/components/ui/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-const mockManualAllocate = jest.fn();
-jest.mock("@/lib/scheduling/allocationAlgorithms", () => ({
+const mockManualAllocate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/scheduling/allocationAlgorithms", () => ({
   AllocationAlgorithms: {
     manualAllocate: (...args: unknown[]) => mockManualAllocate(...args),
   },
@@ -38,13 +39,13 @@ const atoms = (startMs: number): CalendarInterval[] =>
   }));
 
 let api: UseEventSlotAllocationReturn | null = null;
-const onStaleData = jest.fn();
+const onStaleData = vi.fn();
 
 function Probe() {
   const value = useEventSlotAllocation({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "subscription-1",
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 2,
     startDate: new Date(Date.UTC(2030, 5, 10)),
@@ -102,7 +103,7 @@ const refusals = [
 
 describe("a refusal naming only the second half-hour of a picked session", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockManualAllocate.mockResolvedValue({
       success: false,
       selectedSlots: [],
@@ -113,7 +114,7 @@ describe("a refusal naming only the second half-hour of a picked session", () =>
   });
 
   it("drops that whole session, never half of it", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const view = render(<Probe />);
     act(() => api?.setSelectedSlots([...atoms(FIRST), ...atoms(SECOND)]));
 
@@ -121,7 +122,7 @@ describe("a refusal naming only the second half-hour of a picked session", () =>
       await api?.manualAllocate();
     });
     await act(async () => {
-      jest.runOnlyPendingTimers();
+      vi.runOnlyPendingTimers();
     });
 
     expect(mockManualAllocate).toHaveBeenCalledTimes(1);
@@ -129,13 +130,13 @@ describe("a refusal naming only the second half-hour of a picked session", () =>
       "data-starts",
       `${SECOND},${SECOND + ATOM}`,
     );
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 });
 
 describe.each(refusals)("$name", ({ answer, title }) => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockManualAllocate.mockResolvedValue({
       success: false,
       selectedSlots: [],
@@ -144,7 +145,7 @@ describe.each(refusals)("$name", ({ answer, title }) => {
   });
 
   it("drops only the named session, keeps the other picks, names the time and refetches", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const view = render(<Probe />);
     act(() => api?.setSelectedSlots([...atoms(FIRST), ...atoms(SECOND)]));
 
@@ -152,7 +153,7 @@ describe.each(refusals)("$name", ({ answer, title }) => {
       await api?.manualAllocate();
     });
     await act(async () => {
-      jest.runOnlyPendingTimers();
+      vi.runOnlyPendingTimers();
     });
 
     expect(view.container.querySelector("span")).toHaveAttribute(
@@ -166,6 +167,6 @@ describe.each(refusals)("$name", ({ answer, title }) => {
         description: expect.stringMatching(/10:00\s?am/i),
       }),
     );
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 });

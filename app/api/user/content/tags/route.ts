@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
 //
 // Upserts a custom tag for a given domain. If a tag with the same name
 // already exists under that domain (unique constraint: name + domainId),
-// the existing record is returned. Used by the consultant onboarding form
+// the existing record is returned. Used by the expert onboarding form
 // for free-text tag creation.
 // ---------------------------------------------------------------------------
 

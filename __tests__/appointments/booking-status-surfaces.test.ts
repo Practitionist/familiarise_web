@@ -5,6 +5,7 @@
  * "Refunded" in the list too, and wording follows who the viewer is.
  */
 
+import { describe, expect, it } from "vitest";
 import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import {
   sessionTakesRating,
@@ -58,11 +59,11 @@ describe("the one status on every surface", () => {
       source: "DIRECT_CHECKOUT",
       now: NOW,
     };
-    expect(deriveBucket({ ...hold, holdOpen: true }, "consultee")).toEqual({
+    expect(deriveBucket({ ...hold, holdOpen: true }, "learner")).toEqual({
       bucket: "needsAction",
       needsActionReason: "PAY_NOW",
     });
-    expect(deriveBucket({ ...hold, holdOpen: false }, "consultee").bucket).toBe(
+    expect(deriveBucket({ ...hold, holdOpen: false }, "learner").bucket).toBe(
       "cancelled",
     );
   });
@@ -73,9 +74,14 @@ describe("the one status on every surface", () => {
         {
           status: "CANCELLED",
           kind: "CONSULTATION",
-          refunded: { paise: 50_000, currency: "INR", at: NOW },
+          refunded: {
+            paise: 50_000,
+            paidPaise: 50_000,
+            currency: "INR",
+            at: NOW,
+          },
         },
-        "consultee",
+        "learner",
       ).label,
     ).toBe("Refunded");
   });
@@ -86,7 +92,7 @@ describe("the one status on every surface", () => {
       status: "PENDING",
       paid: true,
       planWait: "CYCLE_1" as const,
-      names: { payer: "Charlotte", consultant: "Hannah" },
+      names: { payer: "Charlotte", expert: "Hannah" },
     };
     const line = (allocateBy: Date) =>
       bookingStatus({ ...plan, allocateBy }, "LEARNER", {
@@ -107,13 +113,13 @@ describe("the one status on every surface", () => {
         kind: "CONSULTATION",
         status: "PENDING",
         reschedule: {
-          by: "CONSULTANT",
+          by: "EXPERT",
           mine: false,
           proposedStartsAt: null,
           originalStartsAt: null,
           expiresAt: null,
         },
-        names: { payer: "Charlotte", consultant: "Hannah" },
+        names: { payer: "Charlotte", expert: "Hannah" },
       },
       "EXPERT",
     );
@@ -255,7 +261,7 @@ describe("a session parked for ops holds its booking's status", () => {
     const staffPlan = (planEnded: boolean) =>
       staffStatus(
         staffRow({
-          type: "subscription",
+          type: "mentorship",
           status: "approved",
           parkedSessions: 2,
           planEnded,
@@ -290,20 +296,20 @@ describe("a session parked for ops holds its booking's status", () => {
         "EXPERT",
       ).line,
     ).toBe(
-      "Week done. Schedule the next 2. 2 sessions are waiting on a decision.",
+      "Week done. Set times for the next 2. 2 sessions are waiting on a decision.",
     );
     // A booking being moved keeps its move prompt first.
     const moving = bookingStatus(
       {
         ...plan,
         reschedule: {
-          by: "CONSULTANT",
+          by: "EXPERT",
           mine: false,
           proposedStartsAt: null,
           originalStartsAt: null,
           expiresAt: null,
         },
-        names: { payer: "Charlotte", consultant: "Hannah" },
+        names: { payer: "Charlotte", expert: "Hannah" },
       },
       "LEARNER",
     );
@@ -346,9 +352,9 @@ describe("a session parked for ops holds its booking's status", () => {
       occurrences,
       parkedSessions: 1,
     };
-    expect(appointmentStatusChip(row, "consultee").label).toBe("Confirmed");
+    expect(appointmentStatusChip(row, "learner").label).toBe("Confirmed");
     expect(
-      appointmentStatusChip({ ...row, planEnded: true }, "consultee").label,
+      appointmentStatusChip({ ...row, planEnded: true }, "learner").label,
     ).toBe(WAITING);
   });
 
@@ -418,7 +424,7 @@ describe("a session parked for ops holds its booking's status", () => {
     expect(
       appointmentStatusChip(
         { kind: "CONSULTATION", status: "APPROVED", occurrences },
-        "consultee",
+        "learner",
       ).label,
     ).toBe("Confirmed");
     // A confirmed host-absent verdict is a recorded outcome.

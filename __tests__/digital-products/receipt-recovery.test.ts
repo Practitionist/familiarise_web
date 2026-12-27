@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * claim committed stays owed, and the recovery pass stages it exactly once; a
  * buyer's opt-out is handled as a no-op and never retried.
  */
+import { expect, it, vi } from "vitest";
 interface Row {
   id: string;
   buyerId: string;
@@ -17,17 +18,17 @@ interface Row {
   receiptStagedAt: Date | null;
   reconciledAt: Date | null;
 }
-const mockRows: Row[] = [];
-const mockLookupFails = { next: false };
-const mockStaged: string[] = [];
+const mockRows: Row[] = vi.hoisted(() => []);
+const mockLookupFails = vi.hoisted(() => ({ next: false }));
+const mockStaged: string[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("../../lib/email/senders/money", () => ({
+vi.mock("../../lib/email/senders/money", () => ({
   MONEY_EMAIL_TYPES: { DIGITAL_PRODUCT_PURCHASED: "DIGITAL_PRODUCT_PURCHASED" },
   prepareDigitalProductPurchaseEmail: async (args: {
     purchaseId: string;
@@ -49,7 +50,7 @@ jest.mock("../../lib/email/senders/money", () => ({
     return [{ staged: { id: `fe_${r.purchaseId}` } }];
   },
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const purchase = {
     findMany: async () =>
       mockRows.filter((r) => r.status === "SUCCEEDED" && !r.receiptStagedAt),

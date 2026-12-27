@@ -14,16 +14,14 @@ import type { SellableKind } from "@/lib/dashboard/sell-pages";
 
 const NEW_OFFERINGS: readonly { type: SellableKind; label: string }[] = [
   { type: "consultation", label: "1:1 consultation" },
-  { type: "subscription", label: "Subscription" },
+  { type: "mentorship", label: "Mentorship" },
   { type: "webinar", label: "Webinar" },
   { type: "class", label: "Class" },
   { type: "digital-product", label: "Digital product" },
 ];
 
 /** Every Sell page's "+ New": pick a kind, then its editor opens. */
-export function NewOfferingMenu({
-  consultantId,
-}: Readonly<{ consultantId: string }>) {
+export function NewOfferingMenu({ expertId }: Readonly<{ expertId: string }>) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -36,9 +34,7 @@ export function NewOfferingMenu({
       <DropdownMenuContent align="end">
         {NEW_OFFERINGS.map(({ type, label }) => (
           <DropdownMenuItem key={type} asChild>
-            <Link
-              href={`/dashboard/consultant/${consultantId}/offerings/${type}/new`}
-            >
+            <Link href={`/dashboard/expert/${expertId}/offerings/${type}/new`}>
               {label}
             </Link>
           </DropdownMenuItem>

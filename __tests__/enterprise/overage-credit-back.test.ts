@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,10 +11,11 @@
  * the updateMany WHERE clause the transition builds.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 
 function mockTx(count = 1) {
-  const updateMany = jest.fn().mockResolvedValue({ count });
+  const updateMany = vi.fn().mockResolvedValue({ count });
   return { updateMany, tx: { overageEvent: { updateMany } } as never };
 }
 

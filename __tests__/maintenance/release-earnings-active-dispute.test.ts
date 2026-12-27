@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an earning whose payment has an active dispute is never released,
@@ -7,14 +7,21 @@
 // or a sponsor's trust-park release, whenever the earning was written; a
 // decided dispute lifts the gate.
 
-jest.mock("../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("../fixtures/earnings-release-world").cronLockModule(),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).cronLockModule(),
 );
 
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/earnings-release-world")
-    .earningsPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).earningsPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -45,7 +52,7 @@ const tables = { expertEarnings, organizationEarnings };
 
 beforeEach(() => {
   dispute.status = "NEEDS_RESPONSE";
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 it("holds both arms past their hold while the dispute is active, releases them once it is decided", async () => {

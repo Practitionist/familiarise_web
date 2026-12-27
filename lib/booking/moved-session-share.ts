@@ -17,7 +17,7 @@ import {
 import { withAppointmentLock } from "@/utils/appointmentlock";
 import { BookingRuleError } from "./booking-rule-error";
 import { MOVABLE_SESSION_WHERE } from "./class-move";
-import { refundPaidForPaise, seatLedger } from "./class-series";
+import { refundPaidForPaise, sessionPrices } from "./class-series";
 import {
   creditSessionQueued,
   queueCreditSessionTx,
@@ -32,8 +32,10 @@ import {
 } from "./seat-session-refund";
 import { readSessionMoves } from "./session-move-record";
 import {
+  paidSessionPart,
   paymentReturnsSession,
   sessionKeyOccurrence,
+  sessionOutstandingPaise,
   SESSION_RETURNS_SELECT,
 } from "./session-number-refunds";
 
@@ -78,16 +80,22 @@ async function frozenPayments(
   return new Set(disputes.map((d) => d.paymentId));
 }
 
-/** What one session's share can still return: its price, within what the payment holds; nothing under a dispute. */
+/** What one session's share can still return: what it still owes, within what the payment holds; nothing under a dispute. */
 const openSharePaise = (
-  payment: { id: string; amountPaise: number },
-  money: Parameters<typeof refundableBalancePaise>[1],
-  unitPaise: number,
+  session: Omit<Parameters<typeof sessionOutstandingPaise>[0], "payment"> & {
+    payment: Parameters<typeof sessionOutstandingPaise>[0]["payment"] &
+      Parameters<typeof refundableBalancePaise>[1];
+  },
   frozen: ReadonlySet<string>,
-): number =>
-  frozen.has(payment.id)
+): number => {
+  const { payment } = session;
+  return frozen.has(payment.id)
     ? 0
-    : Math.min(unitPaise, refundableBalancePaise(payment.amountPaise, money));
+    : Math.min(
+        sessionOutstandingPaise(session),
+        refundableBalancePaise(Number(payment.amountPaise), payment),
+      );
+};
 
 /** The class's live sessions the host moved one by one, with no seat's money. */
 export async function readMovedSessions(
@@ -140,13 +148,9 @@ export async function readSeatMovedSessions(
     return moved.map(plain);
   }
   const { sessionsSold } = seat;
-  const ledger = await seatLedger(
-    db,
-    { appointmentId, createdAt: joinedAt, sessionsSold },
-    payment.amountPaise,
-  );
+  // Every sold number's, not the moved ones' alone: what the others got back decides a share's last paise.
   const carriers = await db.appointmentOccurrence.findMany({
-    where: { appointmentId, ordinal: { in: moved.map((m) => m.ordinal) } },
+    where: { appointmentId, ordinal: { in: sessionsSold } },
     select: { id: true, ordinal: true },
   });
   const money = await db.payment.findUnique({
@@ -155,14 +159,11 @@ export async function readSeatMovedSessions(
   });
   if (!money) return moved.map(plain);
   const credit = isFreeCreditIntent(payment.paymentIntent);
-  const openPaise = openSharePaise(
-    payment,
-    money,
-    Number(ledger.unitPaise),
-    await frozenPayments(db, [payment.id]),
-  );
+  const frozen = await frozenPayments(db, [payment.id]);
+  const paid = { ...money, id: payment.id, amountPaise: payment.amountPaise };
+  const prices = sessionPrices(payment.amountPaise, sessionsSold);
   // What was really sent; an owed refund not sent yet reads as the session's price.
-  const returned = (ids: readonly string[]) => {
+  const returned = (ordinal: number, ids: readonly string[]) => {
     const sent = money.refunds
       .map((refund) => ({
         status: refund.status,
@@ -176,7 +177,7 @@ export async function readSeatMovedSessions(
     return {
       amountPaise:
         sent.reduce((sum, refund) => sum + refund.paise, 0) ||
-        Number(ledger.unitPaise),
+        (prices.get(ordinal) ?? 0),
       taken: sent.length > 0 ? sentState : ("owed" as const),
     };
   };
@@ -186,13 +187,22 @@ export async function readSeatMovedSessions(
     const ids = carriers
       .filter((c) => c.ordinal === session.ordinal)
       .map((c) => c.id);
-    const taken = credit
+    const settled = credit
       ? await creditSessionQueued(db, payment.id, ids)
-      : paymentReturnsSession({ ...money, id: payment.id }, new Set(ids));
+      : paymentReturnsSession(paid, new Set(ids));
+    const openPaise = credit
+      ? 0
+      : openSharePaise(
+          { payment: paid, sessionsSold, ordinal: session.ordinal, carriers },
+          frozen,
+        );
     const open =
+      !settled &&
       session.startsAt > now &&
       sessionsSold.includes(session.ordinal) &&
       (credit || openPaise > 0);
+    // A part a person returned is told once the rest can no longer be taken.
+    const taken = settled || (!open && paidSessionPart(paid, new Set(ids)));
     sessions.push({
       ...plain(session),
       share:
@@ -200,7 +210,7 @@ export async function readSeatMovedSessions(
           ? {
               credit,
               ...(taken
-                ? returned(ids)
+                ? returned(session.ordinal, ids)
                 : { amountPaise: openPaise, taken: null }),
             }
           : null,
@@ -241,10 +251,7 @@ export async function seatsWithShareIn(
     },
   });
   const carriers = await db.appointmentOccurrence.findMany({
-    where: {
-      appointmentId,
-      ordinal: { in: sessions.map((s) => s.ordinal) },
-    },
+    where: { appointmentId },
     select: { id: true, ordinal: true },
   });
   const frozen = await frozenPayments(
@@ -259,17 +266,12 @@ export async function seatsWithShareIn(
     const held = sessions.filter((s) => seat.sessionsSold.includes(s.ordinal));
     // A person returns a credit, whatever the payment holds.
     if (isFreeCreditIntent(payment.paymentIntent)) return held.length > 0;
-    const unitPaise = Math.floor(
-      payment.amountPaise / Math.max(1, seat.sessionsSold.length),
-    );
-    return (
-      openSharePaise(payment, payment, unitPaise, frozen) > 0 &&
-      held.some(({ ordinal }) => {
-        const ids = carriers
-          .filter((c) => c.ordinal === ordinal)
-          .map((c) => c.id);
-        return !paymentReturnsSession(payment, new Set(ids));
-      })
+    return held.some(
+      ({ ordinal }) =>
+        openSharePaise(
+          { payment, sessionsSold: seat.sessionsSold, ordinal, carriers },
+          frozen,
+        ) > 0,
     );
   };
   return new Set(seats.filter(mayTake).map((seat) => seat.userId));

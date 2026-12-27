@@ -151,7 +151,10 @@ export class MockRedis {
     const existing = new Set(this.readSet(key));
     const before = existing.size;
     for (const m of members) existing.add(m);
-    this.store.set(key, { value: JSON.stringify([...existing]) });
+    this.store.set(key, {
+      ...this.store.get(key),
+      value: JSON.stringify([...existing]),
+    });
     return existing.size - before;
   }
 
@@ -164,7 +167,11 @@ export class MockRedis {
     const before = existing.size;
     for (const m of members) existing.delete(m);
     if (existing.size === 0) this.store.delete(key);
-    else this.store.set(key, { value: JSON.stringify([...existing]) });
+    else
+      this.store.set(key, {
+        ...this.store.get(key),
+        value: JSON.stringify([...existing]),
+      });
     return before - existing.size;
   }
 
@@ -225,6 +232,14 @@ export class MockRedis {
       return Number.isNaN(Number(intent)) || Number(intent) > Number(args[2])
         ? 2
         : 1;
+    }
+    if (script.includes("-- stage-holder-add")) {
+      const members = new Set(this.readSet(keys[0])).add(String(args[0]));
+      this.store.set(keys[0], {
+        value: JSON.stringify([...members]),
+        expiry: Date.now() + Number(args[1]),
+      });
+      return 1;
     }
     if (script.includes("-- slot-batch-renew")) {
       if (keys.some((k) => this.getValidValue(k) !== String(args[0]))) {

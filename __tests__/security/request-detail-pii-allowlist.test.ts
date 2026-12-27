@@ -5,6 +5,7 @@
  * #946 style: what matters is which select shape every user read uses.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -14,7 +15,7 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 const ROUTES = [
   "app/api/bookings/consultations/[consultationId]/route.ts",
-  "app/api/bookings/subscriptions/[subscriptionId]/route.ts",
+  "app/api/bookings/mentorships/[mentorshipId]/route.ts",
 ];
 
 const PII_KEYS = [

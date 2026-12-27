@@ -19,7 +19,7 @@ import { isRefusal } from "@/lib/errors/refusal";
 /**
  * #1778 — "Notify me if this time opens". POST registers (idempotent on the
  * window, three at most), DELETE withdraws one, GET lists the caller's own.
- * Consultee only; nothing here reserves a time.
+ * Learner only; nothing here reserves a time.
  */
 
 const RegisterSchema = z.object({
@@ -35,7 +35,7 @@ const RegisterSchema = z.object({
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-async function consultee() {
+async function learner() {
   const auth = await requireApiAuth();
   if (auth.error) return { error: auth.error };
   if (!auth.session.user.learnerProfileId) {
@@ -63,7 +63,7 @@ function answer(error: unknown, op: string) {
 }
 
 export async function POST(request: Request) {
-  const who = await consultee();
+  const who = await learner();
   if (who.error) return who.error;
   const limited = await applyRateLimit(eventMutationLimiter, who.userId);
   if (limited) return limited;
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const who = await consultee();
+  const who = await learner();
   if (who.error) return who.error;
   const id = new URL(request.url).searchParams.get("id");
   if (!id) {
@@ -108,7 +108,7 @@ export async function DELETE(request: Request) {
 }
 
 export async function GET() {
-  const who = await consultee();
+  const who = await learner();
   if (who.error) return who.error;
   try {
     return NextResponse.json(

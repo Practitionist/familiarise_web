@@ -4,6 +4,7 @@
  * categories.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -22,14 +23,16 @@ type SessionUser = {
   organizationMemberships?: { organizationName: string }[];
 };
 
-let mockUser: SessionUser = { id: "u1", role: "LEARNER" };
-const mockToast = jest.fn();
-jest.mock("@/lib/auth-client", () => ({
+let mockUser: SessionUser = vi.hoisted(() => ({ id: "u1", role: "LEARNER" }));
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockUser } }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
+// The quiet-hours save bar warns before an in-app link leaves unsaved times.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import { NotificationPreferencesPanel } from "@/components/notifications/NotificationPreferencesPanel";
 
@@ -40,7 +43,7 @@ beforeEach(() => {
   mockUser = { id: "u1", role: "LEARNER" };
   stored = {};
   putResponse = async () => ({ ok: true, json: async () => stored });
-  global.fetch = jest.fn((_url: string, init?: RequestInit) =>
+  global.fetch = vi.fn((_url: string, init?: RequestInit) =>
     init?.method === "PUT"
       ? putResponse()
       : Promise.resolve({ ok: true, json: async () => stored }),
@@ -98,13 +101,13 @@ it("saves optimistically, locks only the pending switch, and rolls back on a 500
 
 it.each([
   [
-    "consultee",
+    "learner",
     { role: "LEARNER" },
     ["Bookings & sessions"],
     ["Hold planning reminders", "Billing & payouts"],
   ],
   [
-    "consultant",
+    "expert",
     { role: "USER", expertProfileId: "cp1" },
     ["Bookings & sessions", "Hold planning reminders"],
     ["Billing & payouts"],
@@ -141,7 +144,7 @@ it("has no marketing switch and points marketing to the consent section", async 
     screen.getByRole("link", { name: "Data consent & privacy rights" }),
   ).toHaveAttribute(
     "href",
-    "/dashboard/consultee/ce1/settings/account#data-consent",
+    "/dashboard/learner/ce1/settings/account#data-consent",
   );
 });
 
@@ -260,4 +263,40 @@ it("the membership and feedback switches say which emails always arrive", async 
   expect(await described("Feedback & reviews")).toContain(
     "Moderation decision emails always arrive",
   );
+});
+
+it("says Saved once a switch is stored", async () => {
+  renderPanel();
+  fireEvent.click(
+    await screen.findByRole("switch", { name: "Email notifications" }),
+  );
+  await waitFor(() =>
+    expect(mockToast).toHaveBeenCalledWith({ title: "Saved" }),
+  );
+});
+
+it("keeps typed quiet hours until Save changes, and refuses equal times with the reason", async () => {
+  mockUser = { id: "u1", role: "USER", expertProfileId: "cp1" };
+  stored = { quietHoursEnabled: true, quietHoursTimezone: "Asia/Kolkata" };
+  renderPanel();
+  const start = await screen.findByLabelText("Start time");
+  const puts = () =>
+    vi
+      .mocked(global.fetch)
+      .mock.calls.filter(([, init]) => init?.method === "PUT");
+
+  fireEvent.change(start, { target: { value: "08:00" } });
+  fireEvent.blur(start);
+  expect(puts()).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(
+    screen.getAllByText("Quiet hours must start and end at different times."),
+  ).not.toHaveLength(0);
+
+  fireEvent.change(start, { target: { value: "23:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect(JSON.parse(String(puts()[0]?.[1]?.body))).toEqual({
+    quietHoursStart: "23:00",
+  });
 });

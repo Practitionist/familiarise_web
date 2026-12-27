@@ -4,19 +4,14 @@
  * products with an open report; dismissing a product report takes it out of
  * the count.
  */
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/moderation",
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => {
     const search = useSyncExternalStore(
       (notify) => {
@@ -28,13 +23,13 @@ jest.mock("next/navigation", () => ({
     return new URLSearchParams(search);
   },
 }));
-jest.mock("../../lib/navigation/history", () => ({
+vi.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -44,14 +39,14 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 // The audited-action client sends the viewer's identity header, which needs the auth client.
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (input: RequestInfo | URL, init?: RequestInit) =>
     fetch(input, init),
 }));
@@ -81,7 +76,7 @@ const productRow = (over: Record<string, unknown> = {}) => ({
 });
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const requested = (prefix: string) =>
   mockFetch.mock.calls
     .map(([url]) => String(url))
@@ -143,16 +138,19 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
+const sections = () =>
+  within(screen.getByRole("navigation", { name: "Sections" }));
+
 describe("the Moderation page", () => {
   it("has two tabs, each with its queue's count, and no stat cards", async () => {
     renderPage("");
     expect(
-      await screen.findByRole("tab", { name: "Reports (12)" }),
-    ).toHaveAttribute("aria-selected", "true");
+      await sections().findByRole("link", { name: /^Reports\s*12$/ }),
+    ).toHaveAttribute("aria-current", "page");
     expect(
-      screen.getByRole("tab", { name: "Products (2)" }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("tab")).toHaveLength(2);
+      sections().getByRole("link", { name: /^Products\s*2$/ }),
+    ).toHaveAttribute("href", "/dashboard/admin/moderation?tab=products");
+    expect(sections().getAllByRole("link")).toHaveLength(2);
     expect(requested("/api/backoffice/nav-counts")).toEqual([
       "/api/backoffice/nav-counts?tree=admin&detail=1",
     ]);
@@ -167,18 +165,12 @@ describe("the Moderation page", () => {
     expect(requested("/api/staff/moderation/reviews")).toEqual([]);
   });
 
-  it("keeps the tab in the URL and starts the other tab without this one's filters", async () => {
+  it("starts the other tab without this one's filters", async () => {
     renderPage("?status=DISMISSED&q=late");
-    fireEvent.mouseDown(
-      await screen.findByRole("tab", { name: "Products (2)" }),
+    expect(sections().getByRole("link", { name: /^Reports/ })).toHaveAttribute(
+      "href",
+      "/dashboard/admin/moderation",
     );
-    await waitFor(() => expect(window.location.search).toBe("?tab=products"));
-    expect(screen.getByRole("tab", { name: "Products (2)" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Reports (12)" }));
-    await waitFor(() => expect(window.location.search).toBe(""));
   });
 });
 
@@ -195,13 +187,9 @@ describe("the Products tab", () => {
       "Has open reports",
     );
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
-    const [head, row] = within(screen.getByRole("table")).getAllByRole("row");
-    expect(
-      within(head)
-        .getAllByRole("columnheader")
-        .map((cell) => cell.textContent)
-        .slice(0, 4),
-    ).toEqual(["Product", "Owner", "Open reports", "Oldest report"]);
+    const row = screen.getByText("Interview kit").closest("li") as HTMLElement;
+    expect(row).toHaveTextContent("Sold by Asha");
+    expect(row).toHaveTextContent("2 open reports");
     expect(within(row).getByRole("link")).toHaveAttribute(
       "href",
       "/dashboard/admin/products/dp-1",
@@ -221,9 +209,11 @@ describe("the Products tab", () => {
     );
   });
 
-  it("says all caught up when no product has an open report", async () => {
+  it("says so when no product has an open report", async () => {
     renderPage("?tab=products");
-    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(
+      await screen.findByText("No product is reported"),
+    ).toBeInTheDocument();
   });
 
   it("says nothing matches when a filter empties the list", async () => {

@@ -4,6 +4,7 @@
  * finding keyed on that id, is listed once on Stuck work, is never refunded by itself, and a redelivery or the
  * sweeper's re-drive writes nothing new.
  */
+import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   capturedOn,
@@ -16,14 +17,26 @@ import {
   unappliedQueueItems,
 } from "./harness-webhook";
 
-jest.mock("next/server", () =>
-  jest.requireActual("./harness-webhook").afterCollectorMock(),
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () =>
-  jest.requireActual("./harness-webhook").razorpayClientMock(),
+vi.mock("../../../lib/payments/core/razorpay", async () =>
+  (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).razorpayClientMock(),
 );
 
 signWebhooksWithSuiteSecret();

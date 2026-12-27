@@ -4,7 +4,7 @@
 **Stack:** Next.js 15 · Supabase (PostgreSQL + Supavisor) · Netlify · Upstash Redis  
 **Scope:** Pre-MVP; all data is mock/dev data in a shared Supabase project
 
-> **Reading note (December 2026).** This is a June 2026 snapshot. Its load-testing and connection-pool sections still apply. Its description of background work does not: scheduled work now runs on the single five-minute ticker (`netlify/functions/cron-tick.mts`) with Postgres leases, and no GitHub Actions workflow schedules a job. The queue verdicts in section 6 were re-checked on 8 December 2026 and are summarised in [the no-broker decision](../decisions/2026-12-08-no-message-broker.md); the older QStash and Inngest recommendations are under "Deprecated & Superseded Approaches" at the end.
+> **Reading note (December 2026).** This is a June 2026 snapshot. Its load-testing and connection-pool sections still apply. Its description of background work does not: scheduled work now runs on the single five-minute ticker (`netlify/functions/cron-tick.mts`) with Postgres leases, and no GitHub Actions workflow schedules a job. The queue verdicts in section 6 were re-checked on 8 December 2026 and are summarised in [the no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker); the older QStash and Inngest recommendations are under "Deprecated & Superseded Approaches" at the end.
 
 ---
 
@@ -16,7 +16,7 @@ This report answers five questions: whether the stack can handle concurrent work
 2. **The primary bottleneck at scale is the Supabase connection pool (60 direct connections), not the application logic.** Every Netlify serverless function that opens a Prisma connection competes for a pool slot. This is the single most important thing to validate before launch.
 3. **You do not need Kafka, RabbitMQ, BullMQ, or Amazon SQS.** Their consumers are long-lived processes, and the platform has no always-on worker to host them. A broker would also still need the outbox tables, because Postgres and a broker cannot commit together.
 4. **No hosted queue (QStash, Inngest) is planned.** The decision of 31 October 2026 rejected both, and the 8 December 2026 record lists the triggers that would reopen it. (Email retry, the original QStash use case, was closed by the `EmailOutbox` without a queue; see Risk 5.)
-5. **Add k6 load tests now.** k6 runs as a single binary locally and in GitHub Actions with no Kubernetes required. A minimal smoke-test suite targeting the five endpoints the script below actually exercises (auth sign-in, slot availability, health, consultant search, checkout context) will expose the connection-pool ceiling before real users do.
+5. **Add k6 load tests now.** k6 runs as a single binary locally and in GitHub Actions with no Kubernetes required. A minimal smoke-test suite targeting the five endpoints the script below actually exercises (auth sign-in, slot availability, health, expert search, checkout context) will expose the connection-pool ceiling before real users do.
 
 ---
 
@@ -49,7 +49,7 @@ Background Work:
     → one Postgres lease per job (SystemJobExecution)
 ```
 
-The ticker plus the state-as-outbox tables (a nullable stamp or a retry row on the domain table, re-read by a sweep) are the platform's substitute for a job queue. The registry in `lib/cron/cleanup-registry.ts` lists every job, and the schedule in `lib/cron/schedule.ts` lists when each is due. The architecture is appropriate for the current scale; see [the no-broker decision](../decisions/2026-12-08-no-message-broker.md).
+The ticker plus the state-as-outbox tables (a nullable stamp or a retry row on the domain table, re-read by a sweep) are the platform's substitute for a job queue. The registry in `lib/cron/cleanup-registry.ts` lists every job, and the schedule in `lib/cron/schedule.ts` lists when each is due. The architecture is appropriate for the current scale; see [the no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker).
 
 ---
 
@@ -97,7 +97,7 @@ These rate-limit rules run at the Netlify edge before the request reaches the Ne
 
 | Endpoint                                     | Limit        | Window   | Key     |
 | -------------------------------------------- | ------------ | -------- | ------- |
-| `GET /api/user/consultants`                  | 60 requests  | 1 minute | IP      |
+| `GET /api/user/experts`                      | 60 requests  | 1 minute | IP      |
 | `GET /api/trials/check-eligibility`          | 100 requests | 1 hour   | IP      |
 | `POST /api/newsletter/subscribe`             | 30 requests  | 1 hour   | IP      |
 | `GET /api/scheduling/availability/*`         | 60 requests  | 1 minute | IP      |
@@ -238,18 +238,18 @@ The ticker and the outbox tables already provide what SQS would offer in this co
 
 ### 6.5 Upstash QStash — Verdict: Do Not Adopt (decision of 31 October 2026)
 
-QStash is the one tool in this list that works without a long-lived process: a publisher POSTs to QStash, and QStash calls a Next.js route back with retries. It was still rejected on 31 October 2026 ([ticker scale path and queue](../decisions/2026-10-31-ticker-scale-path-and-queue.md), decisions 2 and 3), for four reasons:
+QStash is the one tool in this list that works without a long-lived process: a publisher POSTs to QStash, and QStash calls a Next.js route back with retries. It was still rejected on 31 October 2026 ([ticker scale path and queue](../jobs/06-background-job-runtime-options.md#7-target-design-planned), decisions 2 and 3), for four reasons:
 
 - It calls back into our own Singapore functions, so it leaves the roughly 95 ms per database statement unchanged.
 - It would be a second scheduler beside the ticker, which root `AGENTS.md` §1.4 forbids.
 - It would hold money-adjacent state with a vendor.
-- The job-runtime experiments measured a 30-second function behind real QStash being retried and writing three side effects from one message ([evidence record](../decisions/2026-10-31-job-runtime-experiments.md), [experiment 06](../jobs/experiments/2026-10-31-job-runtime/06-netlify-real-qstash.md)).
+- The job-runtime experiments measured a 30-second function behind real QStash being retried and writing three side effects from one message ([why the ticker at launch](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options), [the measurements](../jobs/07-job-runtime-measurements.md#5-netlify-and-the-services-that-call-it)).
 
-The outbound webhook worker (`lib/enterprise/outbound-webhooks/worker.ts`) is drained by the `drain-webhook-outbox` job every 15 minutes, and a delivery row waits as `PENDING` or `RETRY` until then. That latency is accepted. The triggers that would reopen the question are in [the no-broker decision](../decisions/2026-12-08-no-message-broker.md).
+The outbound webhook worker (`lib/enterprise/outbound-webhooks/worker.ts`) is drained by the `drain-webhook-outbox` job every 15 minutes, and a delivery row waits as `PENDING` or `RETRY` until then. That latency is accepted. The triggers that would reopen the question are in [the no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker).
 
 ### 6.6 Inngest — Verdict: Do Not Adopt
 
-Inngest is a durable workflow platform with the same property as QStash: it calls back into our own functions, so it neither shortens the database path nor removes the need for the ticker. The job-runtime experiments measured it on serverless ([experiment 01](../jobs/experiments/2026-10-31-job-runtime/01-inngest-on-serverless.md)), and the 31 October decision rejected hosted job services as a class.
+Inngest is a durable workflow platform with the same property as QStash: it calls back into our own functions, so it neither shortens the database path nor removes the need for the ticker. The job-runtime experiments measured it on serverless ([the measurements](../jobs/07-job-runtime-measurements.md#5-netlify-and-the-services-that-call-it)), and the 31 October decision rejected hosted job services as a class.
 
 The sequential subscription-invoice loop (`jobs/billing/generate-subscription-invoices.ts`) stays a bounded sweep on the ticker. If one job ever needs durable fan-out, the decided path is a Prisma `Job` table claimed with `SKIP LOCKED`, not a vendor.
 
@@ -288,16 +288,16 @@ docker run -i grafana/k6 run - <script.js
 
 ### 7.3 Ready-to-Run k6 Load Test Script
 
-Save this file as `load-tests/smoke.js` in the project root. Before running, set the environment variables `BASE_URL`, `TEST_EMAIL`, `TEST_PASSWORD`, and `CONSULTANT_ID` (the names the script reads via `__ENV`) to point at the environment under test.
+Save this file as `load-tests/smoke.js` in the project root. Before running, set the environment variables `BASE_URL`, `TEST_EMAIL`, `TEST_PASSWORD`, and `EXPERT_ID` (the names the script reads via `__ENV`) to point at the environment under test.
 
 ```javascript
 // load-tests/smoke.js
-// Smoke test: auth sign-in (setup), slot availability, health, consultant
+// Smoke test: auth sign-in (setup), slot availability, health, expert
 // search, and checkout context under moderate concurrency.
 // Run: k6 run --env BASE_URL=https://dev.familiarise.com \
 //            --env TEST_EMAIL=test@example.com \
 //            --env TEST_PASSWORD=testpassword123 \
-//            --env CONSULTANT_ID=clxxx123 \
+//            --env EXPERT_ID=clxxx123 \
 //            load-tests/smoke.js
 
 import http from "k6/http";
@@ -331,7 +331,7 @@ export const options = {
 const BASE_URL = __ENV.BASE_URL || "http://localhost:3000";
 const TEST_EMAIL = __ENV.TEST_EMAIL || "test@example.com";
 const TEST_PASSWORD = __ENV.TEST_PASSWORD || "testpassword123";
-const CONSULTANT_ID = __ENV.CONSULTANT_ID || "replace-with-real-id";
+const EXPERT_ID = __ENV.EXPERT_ID || "replace-with-real-id";
 
 // Login happens once in setup(), but as a POOL of sessions distributed
 // across VUs, not a single shared cookie: one cookie for 100 VUs makes the
@@ -372,7 +372,7 @@ export default function (data) {
   // ── 1. Slot Availability (public, rate-limited 60/min/IP) ──────────────────
   group("slot_availability", function () {
     const res = http.get(
-      `${BASE_URL}/api/scheduling/availability/${CONSULTANT_ID}`,
+      `${BASE_URL}/api/scheduling/availability/${EXPERT_ID}`,
       { headers },
     );
     slotAvailabilityTrend.add(res.timings.duration);
@@ -409,9 +409,9 @@ export default function (data) {
 
   sleep(0.5);
 
-  // ── 3. Consultant search (public, rate-limited 60/min/IP) ──────────────────
-  group("consultant_search", function () {
-    const res = http.get(`${BASE_URL}/api/user/consultants?limit=20&page=1`, {
+  // ── 3. Expert search (public, rate-limited 60/min/IP) ──────────────────
+  group("expert_search", function () {
+    const res = http.get(`${BASE_URL}/api/user/experts?limit=20&page=1`, {
       headers,
     });
     const ok = check(res, {
@@ -466,7 +466,7 @@ k6 run \
   --env BASE_URL=http://localhost:3000 \
   --env TEST_EMAIL=<your-dev-email> \
   --env TEST_PASSWORD=<your-dev-password> \
-  --env CONSULTANT_ID=<any-consultant-id-from-seed-data> \
+  --env EXPERT_ID=<any-consultant-id-from-seed-data> \
   load-tests/smoke.js
 ```
 
@@ -477,7 +477,7 @@ k6 run \
   --env BASE_URL=https://dev.familiarise.com \
   --env TEST_EMAIL=$STAGING_TEST_EMAIL \
   --env TEST_PASSWORD=$STAGING_TEST_PASSWORD \
-  --env CONSULTANT_ID=$STAGING_CONSULTANT_ID \
+  --env EXPERT_ID=$STAGING_EXPERT_ID \
   load-tests/smoke.js
 ```
 
@@ -591,7 +591,7 @@ jobs:
           BASE_URL: ${{ secrets.STAGING_URL }}
           TEST_EMAIL: ${{ secrets.LOAD_TEST_EMAIL }}
           TEST_PASSWORD: ${{ secrets.LOAD_TEST_PASSWORD }}
-          CONSULTANT_ID: ${{ secrets.LOAD_TEST_CONSULTANT_ID }}
+          EXPERT_ID: ${{ secrets.LOAD_TEST_EXPERT_ID }}
         run: k6 run load-tests/smoke.js
 ```
 
@@ -657,8 +657,8 @@ No queue work is planned. Email retry is the `EmailOutbox` plus `drain-email-out
 At sustained production load (>1,000 daily active users, >10,000 bookings per month), revisit the following:
 
 - **Netlify concurrency ceiling.** If 125 concurrent functions is a regular ceiling rather than a spike ceiling, evaluate Netlify Enterprise or migrate to a platform with higher limits (e.g., Vercel, Railway, or Fly.io).
-- **Read replicas.** Supabase Pro supports read replicas. High-traffic read-only endpoints (consultant search, slot availability) can be routed to a read replica to reduce load on the primary.
-- **CDN caching for public endpoints.** Consultant search results and topic/domain lists change infrequently and could be cached at the CDN layer with a 60-second TTL, eliminating DB calls entirely for most traffic.
+- **Read replicas.** Supabase Pro supports read replicas. High-traffic read-only endpoints (expert search, slot availability) can be routed to a read replica to reduce load on the primary.
+- **CDN caching for public endpoints.** Expert search results and topic/domain lists change infrequently and could be cached at the CDN layer with a 60-second TTL, eliminating DB calls entirely for most traffic.
 
 ---
 

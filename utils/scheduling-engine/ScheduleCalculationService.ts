@@ -324,7 +324,7 @@ export class ScheduleCalculationService {
    * - CONSULTATIONS: Returns slots needed for the session duration (e.g., 2 slots for 1 hour)
    * - WEBINARS: Returns slots needed for the session duration (e.g., 2 slots for 1 hour)
    * - CLASSES: Returns total slots for all sessions (weeks × calls/week × slots/session)
-   * - SUBSCRIPTIONS: Computes weeks → calls → slots (based on 30-min increments)
+   * - MENTORSHIPS: Computes weeks → calls → slots (based on 30-min increments)
    */
   static calculateRequiredSlots(
     eventType: EventType,
@@ -345,19 +345,19 @@ export class ScheduleCalculationService {
         return Math.ceil(config.durationInHours! / 0.5); // 30-minute intervals
       }
 
-      case "subscription": {
+      case "mentorship": {
         if (
           !config.schedulingPeriodStartsAt ||
           !config.schedulingPeriodEndsAt
         ) {
           throw new Error(
-            "Start date and end date are required for subscription slot calculation",
+            "Start date and end date are required for mentorship slot calculation",
           );
         }
 
         this.validateDuration(
           config.sessionDurationInHours,
-          "Subscription session duration",
+          "Mentorship session duration",
         );
 
         const slotsPerCall = Math.ceil(config.sessionDurationInHours! / 0.5);
@@ -461,12 +461,12 @@ export class ScheduleCalculationService {
         required = 1;
         break;
 
-      case "subscription":
+      case "mentorship":
       case "class": {
         // Count complete calls/sessions (full consecutive slot groups)
         scheduled = this.countCompletedCalls(selectedSlots, slotsPerCall);
 
-        // Prefer totalSessions from plan (authoritative count) for both subscriptions and classes.
+        // Prefer totalSessions from plan (authoritative count) for both mentorships and classes.
         // Falls back to weeks × sessionsPerWeek only when totalSessions is not set.
         if (config.totalSessions && config.totalSessions > 0) {
           required = config.totalSessions;
@@ -610,7 +610,7 @@ export class ScheduleCalculationService {
       return `✅ ${sessionWord.charAt(0).toUpperCase() + sessionWord.slice(1)} scheduled`;
     }
 
-    // For subscriptions and classes
+    // For mentorships and classes
     if (scheduled === 0) {
       const limitText = sessionsPerWeek
         ? ` | Limit: ${sessionsPerWeek}/week`

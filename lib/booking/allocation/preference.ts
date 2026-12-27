@@ -1,4 +1,4 @@
-// The consultee's stated placement preference for a reschedule, and closing
+// The learner's stated placement preference for a reschedule, and closing
 // the requests an allocation answered.
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -31,8 +31,8 @@ function openPreferenceRequestWhere(
  * initiator stated one (#1065).
  *
  * Read here rather than passed in because the allocator is reached from the
- * consultant's allocate surface, the auto-confirm path and the API route
- * alike — none of which know what the consultee asked for. Empty for every
+ * expert's allocate surface, the auto-confirm path and the API route
+ * alike — none of which know what the learner asked for. Empty for every
  * non-reschedule allocation, which is exactly when it must not apply.
  *
  * Matching on the released slots also scopes it in TIME without needing a
@@ -94,7 +94,7 @@ export async function resolveConsumedPreferenceRequests(
       _count: { select: { proposedTimes: true } },
     },
   });
-  // The consultant's own proposal waits on the client's consent; placing other
+  // The expert's own proposal waits on the client's consent; placing other
   // times over it would move the booking without asking.
   if (
     answered.some(

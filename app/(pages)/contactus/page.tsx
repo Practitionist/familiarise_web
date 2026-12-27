@@ -1,20 +1,17 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { Building2, Mail, Phone, Clock, MessageSquare } from "lucide-react";
-import { ContactForm } from "./ContactForm";
+import Link from "next/link";
+import { Suspense, type ReactNode } from "react";
+
+import { PALETTES } from "@/components/marketing/palettes";
+import { HEADING, LEAD, WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
 import {
   COMPANY_INFO,
   DARK_PATTERN_AUDIT,
   isDarkPatternAuditSigned,
 } from "@/lib/company";
+import { cn } from "@/utils/tailwind";
+
 import {
   ACK_PROMISE_COPY,
   ANTI_SCAM_NOTICE,
@@ -24,6 +21,7 @@ import {
   getMailtoLink,
   getTelLink,
 } from "../constants";
+import { ContactForm } from "./ContactForm";
 
 export const metadata: Metadata = {
   title: `${PAGE_META.contact.title} | Familiarise`,
@@ -42,198 +40,114 @@ const HELP_LINKS = [
     : []),
 ];
 
+const LINK =
+  "font-semibold underline underline-offset-4 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
+
+function Detail({
+  label,
+  children,
+}: Readonly<{ label: string; children: ReactNode }>) {
+  return (
+    <div className="border-t-[1.5px] border-page-line py-5">
+      <dt className="font-bold">{label}</dt>
+      <dd className="mt-1">{children}</dd>
+    </div>
+  );
+}
+
 export default function ContactUsPage() {
   return (
-    <section className="w-full">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Hero Section */}
-        <div className="text-center mb-12">
-          <div className="flex justify-center mb-4">
-            <MessageSquare className="h-16 w-16 text-foreground" />
-          </div>
-          <h1 className="text-fluid-4xl md:text-fluid-5xl font-bold tracking-tight mb-4">
-            {PAGE_META.contact.title}
-          </h1>
-          <p className="text-fluid-lg text-muted-foreground max-w-3xl mx-auto">
-            {PAGE_META.contact.description}
+    <Shell
+      palette={PALETTES.blush}
+      cta={{ label: "Go to the form", href: "#contact-form" }}
+    >
+      <div
+        className={cn(
+          WRAP,
+          "grid items-start gap-10 py-10 md:py-16 lg:grid-cols-2 lg:gap-[5vw] 2xl:grid-cols-[1.15fr_1fr]",
+        )}
+      >
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <h1 className={HEADING}>Tell us what’s going on.</h1>
+          <p className={cn(LEAD, "mt-5")}>{PAGE_META.contact.description}</p>
+
+          <h2 className="mt-10 text-xl font-extrabold">How to reach us</h2>
+          <dl className="mt-3">
+            <Detail label="Email">
+              Support and general inquiries:{" "}
+              <a href={getMailtoLink()} className={LINK}>
+                {COMPANY_INFO.email}
+              </a>
+            </Detail>
+            {COMPANY_INFO.phone ? (
+              <Detail label="Phone">
+                <a href={getTelLink()} className={LINK}>
+                  {COMPANY_INFO.phone}
+                </a>
+                <span className="block text-sm text-zinc-600">
+                  (Available during business hours)
+                </span>
+              </Detail>
+            ) : null}
+            <Detail label="Business hours">
+              {BUSINESS_HOURS.weekdays}
+              <br />
+              {BUSINESS_HOURS.saturday}
+              <br />
+              {BUSINESS_HOURS.sunday}
+            </Detail>
+            <Detail label="Registered office">
+              <span className="font-semibold">{COMPANY_INFO.name}</span>
+              <br />
+              {COMPANY_INFO.registeredAddress}
+              <br />
+              CIN: {COMPANY_INFO.cin}
+            </Detail>
+          </dl>
+
+          <h2 className="mt-8 text-xl font-extrabold">Help resources</h2>
+          <p className="mt-2">
+            Before contacting us, you may find answers to your questions in our
+            help resources:
           </p>
+          <ul className="mt-3 space-y-2">
+            {HELP_LINKS.map((link) => (
+              <li key={link.href}>
+                <Link href={link.href} className={LINK}>
+                  {link.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+
+          <dl className="mt-10">
+            <Detail label="Quick response">
+              We acknowledge all inquiries {ACK_PROMISE_COPY}
+            </Detail>
+            <Detail label="Professional support">{ANTI_SCAM_NOTICE}</Detail>
+            <Detail label="Payments and refunds">
+              Report failed debits or refund issues promptly with your booking
+              reference for priority reconciliation.
+            </Detail>
+          </dl>
         </div>
-
-        <div className="max-w-6xl mx-auto grid md:grid-cols-2 gap-8">
-          {/* Contact Information */}
-          <div className="space-y-6">
-            <Card className="shadow-elevation-1">
-              <CardHeader>
-                <CardTitle className="text-fluid-2xl">Get in Touch</CardTitle>
-                <CardDescription>
-                  Our team is available to assist you with any inquiries
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                {/* Legal entity */}
-                <div className="flex items-start gap-4">
-                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-muted flex items-center justify-center">
-                    <Building2 className="h-5 w-5 text-foreground" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold mb-1">Registered Office</h3>
-                    <p className="text-sm text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {COMPANY_INFO.name}
-                      </span>
-                      <br />
-                      {COMPANY_INFO.registeredAddress}
-                      <br />
-                      CIN: {COMPANY_INFO.cin}
-                    </p>
-                  </div>
-                </div>
-
-                <Separator />
-
-                {/* Email */}
-                <div className="flex items-start gap-4">
-                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-muted flex items-center justify-center">
-                    <Mail className="h-5 w-5 text-foreground" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold mb-1">Email</h3>
-                    <p className="text-sm text-muted-foreground">
-                      Support and general inquiries:{" "}
-                      <a
-                        href={getMailtoLink()}
-                        className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
-                      >
-                        {COMPANY_INFO.email}
-                      </a>
-                    </p>
-                  </div>
-                </div>
-
-                {COMPANY_INFO.phone ? (
-                  <>
-                    <Separator />
-
-                    {/* Phone */}
-                    <div className="flex items-start gap-4">
-                      <div className="flex-shrink-0 w-10 h-10 rounded-full bg-muted flex items-center justify-center">
-                        <Phone className="h-5 w-5 text-foreground" />
-                      </div>
-                      <div>
-                        <h3 className="font-semibold mb-1">Phone</h3>
-                        <p className="text-sm text-muted-foreground">
-                          <a
-                            href={getTelLink()}
-                            className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
-                          >
-                            {COMPANY_INFO.phone}
-                          </a>
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          (Available during business hours)
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                ) : null}
-
-                <Separator />
-
-                {/* Business Hours */}
-                <div className="flex items-start gap-4">
-                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-muted flex items-center justify-center">
-                    <Clock className="h-5 w-5 text-foreground" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold mb-1">Business Hours</h3>
-                    <p className="text-sm text-muted-foreground">
-                      {BUSINESS_HOURS.weekdays}
-                      <br />
-                      {BUSINESS_HOURS.saturday}
-                      <br />
-                      {BUSINESS_HOURS.sunday}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Support Information */}
-            <Card className="shadow-elevation-1">
-              <CardHeader>
-                <CardTitle>Support Resources</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  Before contacting us, you may find answers to your questions
-                  in our help resources:
-                </p>
-                <ul className="space-y-2">
-                  {HELP_LINKS.map((link) => (
-                    <li key={link.href} className="text-sm">
-                      <a
-                        href={link.href}
-                        className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
-                      >
-                        • {link.label}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
+        <div
+          id="contact-form"
+          className="min-w-0 scroll-mt-24 rounded-[28px] bg-page-soft p-3 md:p-7"
+        >
+          <div className="rounded-[20px] bg-white p-4 md:p-8">
+            <h2 className="text-2xl font-extrabold">Send us a message</h2>
+            <p className="mb-6 mt-1 text-zinc-600">
+              Fill out the form below and we’ll get back to you as soon as
+              possible.
+            </p>
+            {/* ContactForm reads ?category= for deep links from /support. */}
+            <Suspense>
+              <ContactForm />
+            </Suspense>
           </div>
-
-          {/* Contact Form */}
-          <Card className="shadow-elevation-1">
-            <CardHeader>
-              <CardTitle className="text-fluid-2xl">
-                Send us a Message
-              </CardTitle>
-              <CardDescription>
-                Fill out the form below and we'll get back to you as soon as
-                possible
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {/* Suspense boundary: ContactForm reads ?category= for
-                  deep-links from /support articles. */}
-              <Suspense>
-                <ContactForm />
-              </Suspense>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Additional Information */}
-        <div className="max-w-6xl mx-auto mt-8">
-          <Card className="shadow-elevation-1">
-            <CardContent className="p-6">
-              <div className="grid md:grid-cols-3 gap-6 text-center">
-                <div>
-                  <h3 className="font-semibold mb-2">Quick Response</h3>
-                  <p className="text-sm text-muted-foreground">
-                    We acknowledge all inquiries {ACK_PROMISE_COPY}
-                  </p>
-                </div>
-                <div>
-                  <h3 className="font-semibold mb-2">Professional Support</h3>
-                  <p className="text-sm text-muted-foreground">
-                    {ANTI_SCAM_NOTICE}
-                  </p>
-                </div>
-                <div>
-                  <h3 className="font-semibold mb-2">Payment &amp; Refunds</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Report failed debits or refund issues promptly with your
-                    booking reference for priority reconciliation.
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
         </div>
       </div>
-    </section>
+    </Shell>
   );
 }

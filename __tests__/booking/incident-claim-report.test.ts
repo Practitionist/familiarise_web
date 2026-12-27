@@ -1,18 +1,22 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an incident reports each no-show claimed inside it once, and a page
 // of claims already reported never hides one that is not.
 
-jest.mock("../../lib/prisma", () => {
-  const { memTable } = jest.requireActual("../fixtures/mem-db");
+import { expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", async () => {
+  const { memTable } =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   return {
     __esModule: true,
     default: {
       appointmentOccurrence: memTable([], "occ"),
       systemEvent: memTable([], "ev"),
-      $queryRaw: jest.fn(async () => []),
+      $queryRaw: vi.fn(async () => []),
     },
   };
 });
@@ -81,7 +85,7 @@ it("reports the 201st claim when the first 200 are already reported, and nothing
 });
 
 it("the idle probe answers work without a statement once it is out of time, and none when the read finds nothing", async () => {
-  const queryRaw = prisma.$queryRaw as unknown as jest.Mock;
+  const queryRaw = prisma.$queryRaw as unknown as Mock;
   queryRaw.mockClear();
   expect(await hasUnreportedClaims(prisma, START, () => true)).toBe(true);
   expect(queryRaw).not.toHaveBeenCalled();

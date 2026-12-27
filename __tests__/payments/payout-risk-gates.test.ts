@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * are recorded in, and limit ₹0 holding everything; and the cap per payout
  * choosing whole earnings, oldest first.
  */
+import { describe, expect, it } from "vitest";
 import {
   earningsWithinPayoutCap,
   payoutHoldGates,

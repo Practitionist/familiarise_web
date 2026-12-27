@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-describe("redis-edge Jest moduleNameMapper network guard", () => {
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+describe("redis-edge test alias network guard", () => {
   const originalUrl = process.env.UPSTASH_REDIS_REST_URL;
   const originalToken = process.env.UPSTASH_REDIS_REST_TOKEN;
 
@@ -17,7 +18,7 @@ describe("redis-edge Jest moduleNameMapper network guard", () => {
   });
 
   it("enforces sliding-window rate limits in memory with zero HTTP requests even when Upstash env vars point to an invalid host", async () => {
-    const fetchSpy = jest.spyOn(globalThis, "fetch").mockImplementation(() => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
       throw new Error("Unexpected network fetch to Upstash REST API");
     });
 

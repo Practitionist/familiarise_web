@@ -1,9 +1,18 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { SupportRequestView } from "../../components/dashboard/shared/support/SupportRequestView";
@@ -28,7 +37,7 @@ const articles = {
 
 const originalFetch = global.fetch;
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
     json: async () => ({ data: [] }),
@@ -69,8 +78,8 @@ it("renders the customer request thread as a labelled log, with booking context"
     <QueryClientProvider client={qc}>
       <SupportRequestView
         caseKey="c_case-1"
-        requestsHref="/dashboard/consultee/p1/support"
-        appointmentsBase="/dashboard/consultee/p1/appointments"
+        requestsHref="/dashboard/learner/p1/support"
+        appointmentsBase="/dashboard/learner/p1/appointments"
         articles={articles}
       />
     </QueryClientProvider>,
@@ -80,7 +89,7 @@ it("renders the customer request thread as a labelled log, with booking context"
   );
   expect(screen.getByRole("link", { name: "Go to booking" })).toHaveAttribute(
     "href",
-    "/dashboard/consultee/p1/appointments/appt-1",
+    "/dashboard/learner/p1/appointments/appt-1",
   );
   expect(screen.getAllByText(/^Our team will reply/)).toHaveLength(2);
   qc.clear();
@@ -110,7 +119,7 @@ it("drops the reply-by line once the team has replied", () => {
     <QueryClientProvider client={qc}>
       <SupportRequestView
         caseKey="c_case-1"
-        requestsHref="/dashboard/consultee/p1/support"
+        requestsHref="/dashboard/learner/p1/support"
         articles={articles}
       />
     </QueryClientProvider>,
@@ -169,7 +178,7 @@ describe("a resolved request", () => {
       <QueryClientProvider client={qc}>
         <SupportRequestView
           caseKey="c_case-1"
-          requestsHref="/dashboard/consultee/p1/support"
+          requestsHref="/dashboard/learner/p1/support"
           articles={articles}
         />
       </QueryClientProvider>,
@@ -189,10 +198,10 @@ describe("a resolved request", () => {
         expect.objectContaining({ method: "POST" }),
       ),
     );
-    const call = (global.fetch as jest.Mock).mock.calls.find(
+    const call = (global.fetch as Mock).mock.calls.find(
       ([url]) => url === "/api/support/cases/case-1/messages",
     );
-    expect(JSON.parse(call[1].body)).toMatchObject({
+    expect(JSON.parse(call?.[1].body)).toMatchObject({
       body: "This didn't fix my problem.",
       reopen: true,
     });
@@ -277,8 +286,8 @@ it("names the reported session on a session's page, not the booking's next sessi
         <SupportRequestView
           caseKey="b_appt-1"
           occurrence="occ-14"
-          requestsHref="/dashboard/consultee/p1/support"
-          appointmentsBase="/dashboard/consultee/p1/appointments"
+          requestsHref="/dashboard/learner/p1/support"
+          appointmentsBase="/dashboard/learner/p1/appointments"
           articles={articles}
         />
       </QueryClientProvider>
@@ -344,7 +353,7 @@ it("shows a refund on its way with the usual wait, and a settled one with its da
       <QueryClientProvider client={qc}>
         <SupportRequestView
           caseKey="c_case-1"
-          requestsHref="/dashboard/consultee/p1/support"
+          requestsHref="/dashboard/learner/p1/support"
           articles={articles}
         />
       </QueryClientProvider>

@@ -4,6 +4,7 @@
  * stored as their text through `@map`,
  * and a payout is a batch payout unless it says it is instant.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { inRolledBackTransaction } from "./rollback-harness";

@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  *
  * The checkout payer picker offers an organisation only when checkout would
  * accept it for this plan; a refused one is disabled with checkout's sentence.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -20,20 +21,22 @@ const REFUSAL =
   "No active program assignment covers this booking. Ask your organisation admin to assign you to a Program that covers webinar bookings.";
 
 // The membership fields lib/auth.ts customSession puts on the session.
-const membership = (organizationId: string, organizationName: string) => ({
-  organizationId,
-  organizationName,
-  organizationSlug: organizationId,
-  organizationLogo: null,
-  role: "LEARNER" as const,
-  departmentLabel: null,
-  canSponsor: true,
-  canHost: false,
-  fundingSource: "WALLET" as const,
-  walletBalancePaise: 250_000,
-});
+const membership = vi.hoisted(
+  () => (organizationId: string, organizationName: string) => ({
+    organizationId,
+    organizationName,
+    organizationSlug: organizationId,
+    organizationLogo: null,
+    role: "LEARNER" as const,
+    departmentLabel: null,
+    canSponsor: true,
+    canHost: false,
+    fundingSource: "WALLET" as const,
+    walletBalancePaise: 250_000,
+  }),
+);
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: {
@@ -61,7 +64,7 @@ const previewBody = (fundingRefusal: unknown) => ({
   fundingRefusal,
 });
 
-const fetchMock = jest.fn(async (url: string) => {
+const fetchMock = vi.fn(async (url: string) => {
   const body = url.includes("/org_refused/")
     ? previewBody({ code: "PROGRAM_ASSIGNMENT_INACTIVE", message: REFUSAL })
     : previewBody(null);
@@ -69,7 +72,7 @@ const fetchMock = jest.fn(async (url: string) => {
 });
 
 function renderSelector(selectedOrganizationId: string | null) {
-  const onSelect = jest.fn();
+  const onSelect = vi.fn();
   const client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
@@ -139,10 +142,12 @@ it("a refresh that fails drops the cached refusal, so Pay decides as it does for
   await screen.findByText(REFUSAL);
 
   // The picker throws on !ok before it reads the body.
-  fetchMock.mockImplementationOnce(async () => ({
-    ok: false,
-    json: async () => previewBody(null),
-  }));
+  fetchMock.mockImplementationOnce(async function () {
+    return {
+      ok: false,
+      json: async () => previewBody(null),
+    };
+  });
   await act(() =>
     client.refetchQueries({
       queryKey: ["overage-preview", "org_refused"],

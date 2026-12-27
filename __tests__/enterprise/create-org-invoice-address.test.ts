@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,31 +8,34 @@
  * A draft may be created without the address.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   runAsRegisteredPlatform,
   REGISTERED_TEST_GSTIN,
 } from "../fixtures/gst-registered";
 
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoiceIssued: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoiceIssued: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/invoice-numbering", () => ({
-  generateOrgInvoiceNumber: jest.fn(async () => ({
-    invoiceNumber: "WIPRO-2026-001",
-    fiscalYear: 2026,
-  })),
+vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
+  generateOrgInvoiceNumber: vi.fn(async function () {
+    return {
+      invoiceNumber: "WIPRO-2026-001",
+      fiscalYear: 2026,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/billing/org-invoice-journal", () => ({
-  postInvoiceIssuedJournal: jest.fn(),
+vi.mock("../../lib/payments/billing/org-invoice-journal", () => ({
+  postInvoiceIssuedJournal: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/purchase-order-draw", () => ({
-  drawPurchaseOrder: jest.fn(),
+vi.mock("../../lib/payments/billing/purchase-order-draw", () => ({
+  drawPurchaseOrder: vi.fn(),
 }));
 
 import {
@@ -152,22 +155,32 @@ const ISSUE_DAY_PARTIES = {
 function txFor(org: ReturnType<typeof wipro>) {
   return {
     organization: {
-      findUnique: jest.fn(async () => org),
-      findUniqueOrThrow: jest.fn(async () => org),
+      findUnique: vi.fn(async () => org),
+      findUniqueOrThrow: vi.fn(async () => org),
     },
     organizationInvoice: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-        id: "inv-1",
-        ...data,
-      })),
-      findFirst: jest.fn(),
-      updateMany: jest.fn(async (_args: { data: Record<string, unknown> }) => ({
-        count: 1,
-      })),
+      create: vi.fn(async function ({
+        data,
+      }: {
+        data: Record<string, unknown>;
+      }) {
+        return {
+          id: "inv-1",
+          ...data,
+        };
+      }),
+      findFirst: vi.fn(),
+      updateMany: vi.fn(async function (_args: {
+        data: Record<string, unknown>;
+      }) {
+        return {
+          count: 1,
+        };
+      }),
     },
-    orgAuditLog: { create: jest.fn() },
+    orgAuditLog: { create: vi.fn() },
     // The lines that bill a booking, as the draft's own check reads them.
-    invoiceLineItem: { findMany: jest.fn(async () => []) },
+    invoiceLineItem: { findMany: vi.fn(async () => []) },
   };
 }
 

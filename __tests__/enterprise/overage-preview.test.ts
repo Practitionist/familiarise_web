@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  *       silently change what a member is warned about vs what they're charged.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   computeOverage,
   computeOverageForBooking,

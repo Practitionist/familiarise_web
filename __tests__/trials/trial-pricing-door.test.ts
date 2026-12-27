@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,25 +8,30 @@
  * the floor before and after, in paise.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
 
-const mockConfig = {
-  upsert: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockOpsLog = { create: jest.fn(async () => ({ id: "ops-row" })) };
-jest.mock("../../lib/prisma", () => {
+const mockConfig = vi.hoisted(() => ({
+  upsert: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockOpsLog = vi.hoisted(() => ({
+  create: vi.fn(async function () {
+    return { id: "ops-row" };
+  }),
+}));
+vi.mock("../../lib/prisma", () => {
   const tx = {
     get platformPricingConfig() {
       return mockConfig;
@@ -56,7 +61,7 @@ const patch = (body: Record<string, unknown>) =>
 const reason = "Raise the floor for launch";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockConfig.upsert.mockResolvedValue({ minTrialPricePaise: 4_900 });
   mockConfig.updateMany.mockResolvedValue({ count: 1 });
 });

@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
-const mockCreateMany = jest.fn();
-const mockAppointments = jest.fn();
-const mockWebinarPlans = jest.fn();
-const mockClassPlans = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockCreateMany = vi.hoisted(() => vi.fn());
+const mockAppointments = vi.hoisted(() => vi.fn());
+const mockWebinarPlans = vi.hoisted(() => vi.fn());
+const mockClassPlans = vi.hoisted(() => vi.fn());
 
-const mockLedger = jest.fn();
-const mockQueryChannels = jest.fn();
-const mockDeleteChannels = jest.fn();
+const mockLedger = vi.hoisted(() => vi.fn());
+const mockQueryChannels = vi.hoisted(() => vi.fn());
+const mockDeleteChannels = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     queryChannels: (...a: unknown[]) => mockQueryChannels(...a),
     deleteChannels: (...a: unknown[]) => mockDeleteChannels(...a),
@@ -18,7 +19,7 @@ jest.mock("../../lib/stream-client", () => ({
   withStreamCircuitBreaker: <T>(fn: () => Promise<T>) => fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     chatChannel: { findMany: (...a: unknown[]) => mockLedger(...a) },
@@ -42,7 +43,7 @@ const ids = (prefix: string, n: number) =>
   }));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockAppointments.mockResolvedValue([]);
   mockWebinarPlans.mockResolvedValue([]);
   mockClassPlans.mockResolvedValue([]);
@@ -72,9 +73,11 @@ it("writes one mark per appointment and plan, a batch at a time by id", async ()
     skip: 1,
     orderBy: { id: "asc" },
   });
-  const written = mockCreateMany.mock.calls.flatMap(
-    ([args]: [{ data: { scope: string; scopeId: string }[] }]) => args.data,
-  );
+  const written = (
+    mockCreateMany.mock.calls as [
+      { data: { scope: string; scopeId: string }[] },
+    ][]
+  ).flatMap(([args]) => args.data);
   expect(written).toHaveLength(BACKFILL_BATCH + 3);
   expect(written.at(-1)).toMatchObject({
     scope: "CLASS_PLAN",

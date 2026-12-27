@@ -3,19 +3,20 @@
  * models the grid reads answer nothing until a suite scripts them, and nobody is
  * signed in.
  */
-jest.mock("../../lib/prisma", () => ({
+import { vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $queryRaw: jest.fn(),
-    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    orgMembership: { findFirst: jest.fn() },
-    mentorship: { findFirst: jest.fn() },
-    appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
-    class: { findFirst: jest.fn() },
+    $queryRaw: vi.fn(),
+    expertProfile: { findUnique: vi.fn(), count: vi.fn() },
+    appointment: { findMany: vi.fn() },
+    orgMembership: { findFirst: vi.fn() },
+    mentorship: { findFirst: vi.fn() },
+    appointmentOccurrence: { aggregate: vi.fn(), findMany: vi.fn() },
+    class: { findFirst: vi.fn() },
   },
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(async () => null),
+  getSession: vi.fn(async () => null),
 }));

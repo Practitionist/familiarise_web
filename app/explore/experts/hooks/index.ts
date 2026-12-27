@@ -1,4 +1,4 @@
-export { useConsultants } from "./useConsultants";
+export { useExperts } from "./useExperts";
 export { useCuratedExperts } from "./useCuratedExperts";
 export { useExpertsFilters } from "./useExpertsFilters";
 // Re-export so existing `import { useInfiniteScroll } from "./hooks"`

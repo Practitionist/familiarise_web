@@ -1,20 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const r2 = {
-  listR2MultipartParts: jest.fn(),
-  completeR2MultipartUpload: jest.fn(),
-  headR2Object: jest.fn(),
-  abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
-  deleteR2Object: jest.fn(async () => ({ success: true })),
-  createR2PresignedUploadPartUrl: jest.fn(
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const r2 = vi.hoisted(() => ({
+  listR2MultipartParts: vi.fn(),
+  completeR2MultipartUpload: vi.fn(),
+  headR2Object: vi.fn(),
+  abortR2MultipartUpload: vi.fn(async function () {
+    return { success: true };
+  }),
+  deleteR2Object: vi.fn(async function () {
+    return { success: true };
+  }),
+  createR2PresignedUploadPartUrl: vi.fn(
     (o: { partNumber: number; contentLength: number }) =>
       `https://r2/part?n=${o.partNumber}&len=${o.contentLength}`,
   ),
-};
-jest.mock("@/lib/storage/r2-client", () => {
-  const actual = jest.requireActual("@/lib/storage/r2-client");
+}));
+vi.mock("@/lib/storage/r2-client", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/storage/r2-client")
+  >("@/lib/storage/r2-client");
   const lazy =
     (name: keyof typeof r2) =>
     (...a: unknown[]) =>
@@ -29,8 +36,8 @@ jest.mock("@/lib/storage/r2-client", () => {
     createR2PresignedUploadPartUrl: lazy("createR2PresignedUploadPartUrl"),
   };
 });
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 /** One in-memory session row; updateMany applies its CAS to it. */
@@ -42,31 +49,34 @@ const store: {
     productAssetId?: string | null;
     rejectReason?: string;
   };
-} = {
+} = vi.hoisted(() => ({
   row: { id: "s-1", status: "OPEN", uploadedById: "host-1" },
-};
+}));
 type Where = {
   id: string;
   status: string | { in: string[] };
   uploadedById?: string | null;
   productAssetId?: string | null;
 };
-const matches = (w: Where) =>
-  w.id === store.row.id &&
-  (typeof w.status === "string"
-    ? w.status === store.row.status
-    : w.status.in.includes(store.row.status)) &&
-  (w.uploadedById === undefined || w.uploadedById === store.row.uploadedById) &&
-  (w.productAssetId === undefined ||
-    w.productAssetId === store.row.productAssetId);
-const updateMany = jest.fn(
-  async ({ where, data }: { where: Where; data: { status: string } }) => {
+const matches = vi.hoisted(
+  () => (w: Where) =>
+    w.id === store.row.id &&
+    (typeof w.status === "string"
+      ? w.status === store.row.status
+      : w.status.in.includes(store.row.status)) &&
+    (w.uploadedById === undefined ||
+      w.uploadedById === store.row.uploadedById) &&
+    (w.productAssetId === undefined ||
+      w.productAssetId === store.row.productAssetId),
+);
+const updateMany = vi.hoisted(() =>
+  vi.fn(async ({ where, data }: { where: Where; data: { status: string } }) => {
     if (!matches(where)) return { count: 0 };
     Object.assign(store.row, data);
     return { count: 1 };
-  },
+  }),
 );
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const client = {
     multipartUpload: {
       updateMany: (a: never) => updateMany(a),
@@ -115,7 +125,7 @@ const fullParts = () => [
 ];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   store.row = { id: "s-1", status: "OPEN", uploadedById: "host-1" };
 });
 
@@ -236,14 +246,14 @@ describe("reject and cancel", () => {
       signal: expect.any(AbortSignal),
     });
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     await expect(rejectUpload(session(), "NOT_MP4")).resolves.toBe(false);
     expect(r2.deleteR2Object).not.toHaveBeenCalled();
   });
 
   it("stages the uploader's notice with the reject's CAS, and only when the CAS matched", async () => {
     store.row = { id: "s-1", status: "ASSEMBLED", uploadedById: "host-1" };
-    const stage = jest.fn(async (_tx: unknown) => {});
+    const stage = vi.fn(async (_tx: unknown) => {});
     await expect(rejectUpload(session(), "NOT_MP4", stage)).resolves.toBe(true);
     expect(stage).toHaveBeenCalledTimes(1);
     await expect(rejectUpload(session(), "NOT_MP4", stage)).resolves.toBe(
@@ -289,7 +299,7 @@ describe("reject and cancel", () => {
       }),
     );
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     store.row = { id: "s-1", status: "OPEN", uploadedById: null };
     await expect(cancelUpload(session())).resolves.toBe("closed");
     expect(store.row.status).toBe("OPEN");

@@ -16,7 +16,7 @@ import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
- * #1775 — the consultant nudges a consultee who has an unpaid approval. The
+ * the expert nudges a learner who has an unpaid approval. The
  * live pay link is re-sent as it is (`pendingPaymentUrl`, the open order's
  * amount and expiry); nothing is minted. Once per 24 h per appointment, and
  * its outbox row carries its OWN email type so the sweep's automatic
@@ -121,7 +121,7 @@ export async function remindApprovedPayment(args: {
     throw new Refusal({
       code: "FORBIDDEN",
       httpStatus: 403,
-      userMessage: "Only the consultant who approved this request can remind.",
+      userMessage: "Only the expert who approved this request can remind.",
     });
 
   const now = new Date();
@@ -132,11 +132,11 @@ export async function remindApprovedPayment(args: {
   if (!payment || !row.appointment || !row.pendingPaymentUrl) {
     throw notAwaitingPayment(args.id);
   }
-  const consultee = row.requestedBy?.user;
-  if (!consultee?.email) throw notAwaitingPayment(args.id);
+  const learner = row.requestedBy?.user;
+  if (!learner?.email) throw notAwaitingPayment(args.id);
 
   // Once per 24 h, measured from the last manual reminder's own outbox row
-  // (state-as-outbox, ADR 27): the Upstash window reports `reset` on the UTC
+  // (state in Postgres is the queue): the Upstash window reports `reset` on the UTC
   // day bucket, so it read "next in 4 h" right after a first send. The
   // limiter stays underneath as the same-second burst guard, keyed by
   // appointment; it fails open like `applyRateLimit`, but reported.
@@ -166,13 +166,13 @@ export async function remindApprovedPayment(args: {
     });
   }
 
-  const consultantName = plan?.expertProfile?.user?.name ?? "Consultant";
+  const expertName = plan?.expertProfile?.user?.name ?? "Expert";
   const paymentUrl = emailPayUrl(payment.id, row.pendingPaymentUrl);
   // The approval's own template and envelope, under the manual email type.
   const rendered = await renderEmail(
     PaymentLinkEmail({
-      name: consultee.name ?? "User",
-      consultantName,
+      name: learner.name ?? "User",
+      expertName,
       appointmentType: "consultation",
       amount: payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
@@ -184,8 +184,8 @@ export async function remindApprovedPayment(args: {
   );
   const message = {
     from: SENDERS.payments,
-    to: consultee.email,
-    subject: `Reminder: payment due - Consultation with ${consultantName}`,
+    to: learner.email,
+    subject: `Reminder: payment due - Consultation with ${expertName}`,
     ...rendered,
   };
   const [, bellResult] = await Promise.all([
@@ -195,7 +195,7 @@ export async function remindApprovedPayment(args: {
     }),
     Promise.resolve(
       notifyPaymentLink(
-        consultee.id,
+        learner.id,
         {
           ...notificationScope(
             row.appointment.organizationId,
@@ -205,7 +205,7 @@ export async function remindApprovedPayment(args: {
           appointmentId: row.appointment.id,
           amount: payment.amountPaise,
           currency: SETTLEMENT_CURRENCY,
-          consultantName,
+          expertName,
           appointmentType: "CONSULTATION",
           planTitle: plan?.title,
           paymentUrl,

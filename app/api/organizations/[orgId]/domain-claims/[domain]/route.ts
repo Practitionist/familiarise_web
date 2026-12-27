@@ -6,9 +6,9 @@
  * admin can hit `DELETE .../domain-claims/wipro.com` without first having
  * to look up the row id.
  *
- * Releasing revokes the approval of the org's SSO providers that cover this
- * domain, and is refused when that would leave SSO enforced with no approved
- * provider.
+ * Releasing revokes the approval and proof of the org's SSO providers that cover
+ * this domain, and is refused when that would leave SSO enforced with no
+ * approved, proven provider.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -62,25 +62,28 @@ export async function DELETE(
       }
 
       // A provider's approval rests on this claim, so releasing it revokes
-      // the approval in the same transaction; re-claiming needs fresh DNS
-      // proof and a fresh staff approval.
+      // the approval in the same transaction; a revoked provider must be
+      // approved and proven again.
       const approved = await tx.ssoProvider.findMany({
         where: { organizationId: orgId, domainVerified: true },
-        select: { providerId: true, domain: true },
+        select: { providerId: true, domain: true, provenAt: true },
       });
       const unapproved = approved
         .filter((p) => providerDomains(p.domain).includes(domain))
         .map((p) => p.providerId);
-      if (unapproved.length > 0 && unapproved.length === approved.length) {
+      const provenRemains = approved.some(
+        (p) => p.provenAt !== null && !unapproved.includes(p.providerId),
+      );
+      if (unapproved.length > 0 && !provenRemains) {
         const settings = await tx.organizationSSOSettings.findUnique({
           where: { organizationId: orgId },
           select: { enforceSSO: true },
         });
-        // Same rule as deleting the last approved provider.
+        // Enforcement fails open without an approved, owner-proven provider.
         if (settings?.enforceSSO) {
           throw Object.assign(
             new Error(
-              "Releasing this domain would revoke the last approved SSO provider while SSO is enforced. Disable enforcement first.",
+              "Releasing this domain would revoke the last approved, proven SSO provider while SSO is enforced. Disable enforcement first.",
             ),
             { httpStatus: 409 },
           );
@@ -95,7 +98,11 @@ export async function DELETE(
       if (unapproved.length > 0) {
         await tx.ssoProvider.updateMany({
           where: { organizationId: orgId, providerId: { in: unapproved } },
-          data: { domainVerified: false },
+          data: {
+            domainVerified: false,
+            provenAt: null,
+            provenByUserId: null,
+          },
         });
       }
 

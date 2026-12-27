@@ -20,6 +20,7 @@
  * compile error rather than a silent widening.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -86,12 +87,12 @@ describe("every scoped list helper fails closed", () => {
 describe("every self-scoped consumer treats orgMember as an org filter", () => {
   const CONSUMERS = [
     "app/api/bookings/classes/route.ts",
-    "app/api/bookings/subscriptions/route.ts",
+    "app/api/bookings/mentorships/route.ts",
     "app/api/bookings/webinars/route.ts",
-    "app/api/dashboard/consultant/[consultantId]/planner/route.ts",
+    "app/api/dashboard/expert/[expertId]/planner/route.ts",
     // #1770 — the payments route delegates to this read; the org question is
     // answered there via scopeToWhereOrgId (orgMember pins an org, like org).
-    "lib/data/consultee-payments.ts",
+    "lib/data/learner-payments.ts",
     // The two request lists answer the org question through this one function.
     "lib/api/scope/caller-scope.ts",
   ];

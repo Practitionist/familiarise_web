@@ -3,6 +3,7 @@
  * byte quota, the outstanding-unlinked cap, and the per-request cap.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   decideUploadAdmission,
   MAX_DOCS_PER_VERIFICATION,

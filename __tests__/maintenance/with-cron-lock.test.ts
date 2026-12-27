@@ -1,7 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import {
   withCronLock,
   CronLeaseLostError,
@@ -18,39 +27,39 @@ import prisma from "../../lib/prisma";
 import redis from "../../lib/redis";
 import { currentRun, withRunContext } from "../../lib/cron/run-context";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemJobExecution: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
     },
   },
 }));
 
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {
-    set: jest.fn().mockResolvedValue("OK"),
+    set: vi.fn().mockResolvedValue("OK"),
   },
 }));
 
 const delegate = (
   prisma as unknown as {
     systemJobExecution: {
-      findFirst: jest.Mock;
-      findUnique: jest.Mock;
-      create: jest.Mock;
-      update: jest.Mock;
-      updateMany: jest.Mock;
+      findFirst: Mock;
+      findUnique: Mock;
+      create: Mock;
+      update: Mock;
+      updateMany: Mock;
     };
   }
 ).systemJobExecution;
 
-const mockRedisSet = (redis as unknown as { set: jest.Mock }).set;
+const mockRedisSet = (redis as unknown as { set: Mock }).set;
 
 // Either host marker caps the lease, so every test starts off Netlify.
 const priorHost = {
@@ -69,7 +78,7 @@ beforeEach(() => {
   delete process.env.NETLIFY;
   delete process.env.SITE_ID;
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   delegate.findFirst.mockResolvedValue(null);
   delegate.create.mockResolvedValue({ id: "exec-1" });
   delegate.update.mockResolvedValue({});
@@ -79,7 +88,7 @@ beforeEach(() => {
 
 describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
   it("acquires a RUNNING row, runs the callback, marks COMPLETED, and touches cron:heartbeat:last", async () => {
-    const fn = jest.fn().mockResolvedValue("done");
+    const fn = vi.fn().mockResolvedValue("done");
     await expect(
       withCronLock("dunning", { failMode: "closed" }, fn),
     ).resolves.toBe("done");
@@ -121,7 +130,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
       startedAt: new Date(),
       createdAt: new Date(Date.now() - 60_000),
     });
-    const fn = jest.fn();
+    const fn = vi.fn();
 
     const err = await withCronLock("dunning", { failMode: "closed" }, fn).catch(
       (e: unknown) => e,
@@ -142,7 +151,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         { code: "P2002" },
       ),
     );
-    const fn = jest.fn();
+    const fn = vi.fn();
 
     const err = await withCronLock(
       "cleanup-auth-tokens",
@@ -212,7 +221,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
   });
 
   it("re-arms the lease every third of the TTL while the job runs and computes durationMs from initial acquisition", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       let finish: () => void = () => {};
       const running = withCronLock(
@@ -220,25 +229,25 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         { failMode: "closed", ttlMs: 30 * 60 * 1000 },
         () => new Promise<void>((resolve) => (finish = resolve)),
       );
-      await jest.advanceTimersByTimeAsync(30_000 + 1);
+      await vi.advanceTimersByTimeAsync(30_000 + 1);
       expect(delegate.updateMany).toHaveBeenCalledWith({
         where: { id: "exec-1", status: "RUNNING" },
         data: { startedAt: expect.any(Date) },
       });
-      await jest.advanceTimersByTimeAsync(15 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
       finish();
       await running;
       const renewals = delegate.updateMany.mock.calls.length;
-      await jest.advanceTimersByTimeAsync(60 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
       expect(delegate.updateMany).toHaveBeenCalledTimes(renewals);
 
       // Duration runs from acquisition (about 15 minutes), not from the last 30-second renewal.
       const finishArgs = delegate.updateMany.mock.calls.find(
         ([args]) => args.data.endedAt && args.where.id,
-      )[0];
+      )?.[0];
       expect(finishArgs.data.durationMs).toBeGreaterThanOrEqual(15 * 60 * 1000);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -252,7 +261,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
 
     const finish = delegate.updateMany.mock.calls.find(
       ([args]) => args.data.endedAt && args.where.id,
-    )[0];
+    )?.[0];
     expect(finish.where).toEqual({ id: "exec-1", status: "RUNNING" });
     expect(finish.data.status).toBe("FAILED");
     expect(finish.data.errorLog).toHaveLength(8_000);
@@ -260,7 +269,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
 
   it("fail-closed: throws CronLockUnavailableError when database lock acquisition fails", async () => {
     delegate.findFirst.mockRejectedValue(new Error("db down"));
-    const fn = jest.fn();
+    const fn = vi.fn();
     await expect(
       withCronLock("dunning", { failMode: "closed" }, fn),
     ).rejects.toBeInstanceOf(CronLockUnavailableError);
@@ -276,7 +285,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         { code: "P2024" },
       ),
     );
-    const fn = jest.fn();
+    const fn = vi.fn();
     await expect(
       withCronLock("cleanup-auth-tokens", { failMode: "open" }, fn),
     ).rejects.toBeInstanceOf(CronLockUnavailableError);
@@ -284,9 +293,9 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
   });
 
   it("fail-open: runs unlocked with a warning when a non-connection database error occurs", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     delegate.create.mockRejectedValue(new Error("unexpected schema error"));
-    const fn = jest.fn().mockResolvedValue("still ran");
+    const fn = vi.fn().mockResolvedValue("still ran");
 
     await expect(
       withCronLock("cleanup-auth-tokens", { failMode: "open" }, fn),
@@ -348,14 +357,16 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
 
 describe("lease loss", () => {
   it("aborts the job's signal when renewal finds the lease taken over: a sweep at item 40 of 100 stops before item 41 and the run row says why", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       let takenOver = false;
-      delegate.updateMany.mockImplementation(
-        async (args: { where: { status: string } }) => ({
+      delegate.updateMany.mockImplementation(async function (args: {
+        where: { status: string };
+      }) {
+        return {
           count: args.where.status === "RUNNING" && takenOver ? 0 : 1,
-        }),
-      );
+        };
+      });
       delegate.findUnique.mockResolvedValue({
         status: "FAILED",
         result: {
@@ -384,10 +395,10 @@ describe("lease loss", () => {
         );
       });
 
-      await jest.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
       expect(done).toHaveLength(39);
       takenOver = true;
-      await jest.advanceTimersByTimeAsync(30_000 + 1);
+      await vi.advanceTimersByTimeAsync(30_000 + 1);
       releaseItem40();
 
       await expect(running).rejects.toBeInstanceOf(CronLeaseLostError);
@@ -405,7 +416,7 @@ describe("lease loss", () => {
       });
       expect(mockRedisSet).not.toHaveBeenCalled();
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -488,12 +499,12 @@ describe("execution outcomes", () => {
   );
 
   it("does not invoke a closed job when importing the lock delegate fails", async () => {
-    jest.resetModules();
-    jest.doMock("../../lib/prisma", () => {
+    vi.resetModules();
+    vi.doMock("../../lib/prisma", () => {
       throw new Error("Prisma unavailable");
     });
     const isolated = await import("../../lib/cron/with-cron-lock");
-    const fn = jest.fn();
+    const fn = vi.fn();
     await expect(
       isolated.withCronLock("money", { failMode: "closed" }, fn),
     ).rejects.toMatchObject({ code: "CRON_LOCK_UNAVAILABLE" });

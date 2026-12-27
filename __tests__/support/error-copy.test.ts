@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * raw payload on the console; nothing throws on malformed error bodies.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   describeSupportError,
   readSupportError,
@@ -73,7 +74,7 @@ describe("describeSupportError", () => {
 
 describe("throwSupportError", () => {
   it("logs the raw payload for devs and throws code-mapped copy for users", async () => {
-    const errSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = jsonResponse(
       {
         error: "Invalid appointment id",
@@ -99,7 +100,7 @@ describe("throwSupportError", () => {
   });
 
   it("maps RATE_LIMITED copy so throttled users know what to do", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const res = jsonResponse(
       { error: "Too many requests", code: "RATE_LIMITED" },
       429,

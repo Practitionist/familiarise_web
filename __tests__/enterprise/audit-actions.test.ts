@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,6 +19,7 @@
  * literal here — the test will fail.
  */
 
+import { describe, expect, it } from "vitest";
 import { execSync } from "child_process";
 import path from "path";
 
@@ -41,22 +42,21 @@ function rg(pattern: string, paths: string[]): string {
 }
 
 describe("audit-log action label sweep", () => {
-  it("no free-form action: \"...\" string under app/api/organizations/", () => {
-    const matches = rg(
-      'action:[[:space:]]*"[A-Z_]+"',
-      ["app/api/organizations"],
-    );
+  it('no free-form action: "..." string under app/api/organizations/', () => {
+    const matches = rg('action:[[:space:]]*"[A-Z_]+"', [
+      "app/api/organizations",
+    ]);
     // The audit-export endpoint is allowed to write its own action label
     // string because it self-audits via `AUDIT_ACTIONS.SETTINGS.AUDIT_LOG_EXPORTED`
     // which the grep matches as a constant access — it shouldn't show up.
     expect(matches).toBe("");
   });
 
-  it("no free-form action: \"...\" string under jobs/ or scripts/cleanup/", () => {
-    const matches = rg(
-      'action:[[:space:]]*"[A-Z_]+"',
-      ["jobs", "scripts/cleanup"],
-    );
+  it('no free-form action: "..." string under jobs/ or scripts/cleanup/', () => {
+    const matches = rg('action:[[:space:]]*"[A-Z_]+"', [
+      "jobs",
+      "scripts/cleanup",
+    ]);
     expect(matches).toBe("");
   });
 });

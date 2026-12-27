@@ -1,24 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Who reaches the invitation email routes, through the real requireOrgAccess; platform staff read the list and send nothing. */
 
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-let mockSessionUser = { id: "u-OWNER", role: "USER" };
-const MEMBERSHIPS: Record<string, { organizationId: string; role: string }> = {
-  "u-OWNER": { organizationId: "org-1", role: "OWNER" },
-  "u-MAINTAINER": { organizationId: "org-1", role: "MAINTAINER" },
-  "u-BILLING_ADMIN": { organizationId: "org-1", role: "BILLING_ADMIN" },
-  "u-MANAGER": { organizationId: "org-1", role: "MANAGER" },
-  "u-SUPPORT": { organizationId: "org-1", role: "SUPPORT" },
-  "u-MEMBER": { organizationId: "org-1", role: "MEMBER" },
-  "u-other-org-owner": { organizationId: "org-2", role: "OWNER" },
-};
+let mockSessionUser = vi.hoisted(() => ({ id: "u-OWNER", role: "USER" }));
+const MEMBERSHIPS: Record<string, { organizationId: string; role: string }> =
+  vi.hoisted(() => ({
+    "u-OWNER": { organizationId: "org-1", role: "OWNER" },
+    "u-MAINTAINER": { organizationId: "org-1", role: "MAINTAINER" },
+    "u-BILLING_ADMIN": { organizationId: "org-1", role: "BILLING_ADMIN" },
+    "u-MANAGER": { organizationId: "org-1", role: "MANAGER" },
+    "u-SUPPORT": { organizationId: "org-1", role: "SUPPORT" },
+    "u-MEMBER": { organizationId: "org-1", role: "MEMBER" },
+    "u-other-org-owner": { organizationId: "org-2", role: "OWNER" },
+  }));
 
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("@/lib/auth-session-lookup", () => ({
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () => ({
     kind: "found",
@@ -32,12 +34,12 @@ jest.mock("@/lib/auth-session-lookup", () => ({
     },
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+  applyRateLimit: vi.fn().mockResolvedValue(null),
   orgInviteLimiter: {},
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: {

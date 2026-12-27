@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The parked-capture gauge rides on the tick summary as
@@ -6,31 +6,32 @@
  * row, read through the queue's own `where`, and 0 when nothing is parked.
  */
 
-const NOW = new Date("2026-11-23T10:00:00Z");
-const SEC = 1000;
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const NOW = vi.hoisted(() => new Date("2026-11-23T10:00:00Z"));
+const SEC = vi.hoisted(() => 1000);
 
 /** The row the queue's Prisma `select` returns. */
-const parkedRow = {
+const parkedRow = vi.hoisted(() => ({
   id: "pay-parked-1",
   appointmentId: "appt-1",
   description: "REQUIRES_MANUAL_RECOVERY: Trial booking appt-1 has no trial.",
   capturedAt: new Date(NOW.getTime() - 90 * SEC),
   createdAt: new Date(NOW.getTime() - 100 * SEC),
-};
-let parked: (typeof parkedRow)[] = [];
+}));
+let parked: (typeof parkedRow)[] = vi.hoisted(() => []);
 
-const mockEmpty = () => ({
-  findMany: jest.fn(async () => []),
-  count: jest.fn(async () => 0),
-});
-const mockPayment = {
-  findMany: jest.fn(async (args: { where: unknown }) =>
+const mockEmpty = vi.hoisted(() => () => ({
+  findMany: vi.fn(async () => []),
+  count: vi.fn(async () => 0),
+}));
+const mockPayment = vi.hoisted(() => ({
+  findMany: vi.fn(async (args: { where: unknown }) =>
     JSON.stringify(args.where).includes("REQUIRES_MANUAL_RECOVERY")
       ? parked
       : [],
   ),
-  count: jest.fn(async () => parked.length),
-  findFirst: jest.fn(
+  count: vi.fn(async () => parked.length),
+  findFirst: vi.fn(
     async (args: { where: unknown; select: Record<string, true> }) =>
       parked[0]
         ? Object.fromEntries(
@@ -41,8 +42,8 @@ const mockPayment = {
           )
         : null,
   ),
-};
-const mockDb = {
+}));
+const mockDb = vi.hoisted(() => ({
   payment: mockPayment,
   expertPayout: mockEmpty(),
   organizationPayout: mockEmpty(),
@@ -53,7 +54,7 @@ const mockDb = {
   notificationOutbox: mockEmpty(),
   walletTopUp: mockEmpty(),
   // The single gauge statement's row.
-  $queryRaw: jest.fn(async () => [
+  $queryRaw: vi.fn(async () => [
     {
       refundsOwed: 0,
       payoutsStuck: 0,
@@ -66,15 +67,19 @@ const mockDb = {
       chatDirty: 0,
     },
   ]),
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("@/lib/cron/scheduling-ages", () =>
-  jest.requireActual("../fixtures/scheduling-ages-idle"),
+vi.mock(
+  "@/lib/cron/scheduling-ages",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/scheduling-ages-idle")>(
+      "../fixtures/scheduling-ages-idle",
+    ),
 );
 
 import { readPendingAges } from "@/lib/cron/pending-ages";
@@ -86,7 +91,7 @@ import {
 
 /** The `oldestPendingAgeS` the Better Stack summary line carries for these gauges. */
 async function summaryGauges(ages: PendingAges) {
-  const sent = jest.fn(async (..._a: unknown[]) => new Response(null));
+  const sent = vi.fn(async (..._a: unknown[]) => new Response(null));
   process.env.ENABLE_BETTERSTACK_TELEMETRY = "true";
   process.env.BETTERSTACK_SOURCE_TOKEN = "token";
   process.env.BETTERSTACK_INGEST_URL = "https://ingest.test";
@@ -107,13 +112,13 @@ async function summaryGauges(ages: PendingAges) {
 
 const ENV = process.env;
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env = { ...ENV };
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
   process.env = ENV;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("carries the age of the queue's first row, read through the queue's own where", async () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,16 +7,21 @@
  * payment never comes back, and the select names only rendered columns.
  */
 
+import { expect, it, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 type Where = { id: string; userId: string };
-const getUserCreditsMock = jest.fn(async () => ({ totalAvailable: 0 }));
-jest.mock("../../lib/referrals/service", () => ({
+const getUserCreditsMock = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { totalAvailable: 0 };
+  }),
+);
+vi.mock("../../lib/referrals/service", () => ({
   __esModule: true,
   getUserCredits: () => getUserCreditsMock(),
 }));
 
-const makeRow = (overrides: Record<string, unknown>) => ({
+const makeRow = vi.hoisted(() => (overrides: Record<string, unknown>) => ({
   id: "pay-owner",
   userId: "user-owner",
   paymentStatus: "PENDING",
@@ -35,9 +40,9 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   user: { id: "user-owner", learnerProfile: { id: "ce-owner" } },
   appointment: null,
   ...overrides,
-});
+}));
 
-const ROWS: Array<Record<string, unknown>> = [
+const ROWS: Array<Record<string, unknown>> = vi.hoisted(() => [
   makeRow({}),
   makeRow({
     id: "pay-single-use-coupon",
@@ -97,15 +102,17 @@ const ROWS: Array<Record<string, unknown>> = [
     ],
     legs: [{ amountPaise: 5000 }],
   }),
-];
+]);
 
-const findFirst = jest.fn(async ({ where }: { where: Where }) => {
-  return (
-    ROWS.find((r) => r.id === where.id && r.userId === where.userId) ?? null
-  );
-});
+const findFirst = vi.hoisted(() =>
+  vi.fn(async ({ where }: { where: Where }) => {
+    return (
+      ROWS.find((r) => r.id === where.id && r.userId === where.userId) ?? null
+    );
+  }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { payment: { findFirst: (arg: never) => findFirst(arg) } },
 }));

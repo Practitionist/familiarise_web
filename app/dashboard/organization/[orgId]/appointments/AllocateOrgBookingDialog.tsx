@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 
+import { Choice } from "@/components/dashboard/form/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,13 +15,6 @@ import {
   ResponsiveModalHeader,
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   SingleTimePicker,
   type SingleTimeValue,
@@ -55,7 +49,7 @@ export function AllocateOrgBookingDialog({
   expertName,
   learnerName,
   learnerUserId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   sessionMinutes,
   trigger,
   onAllocated,
@@ -120,20 +114,23 @@ export function AllocateOrgBookingDialog({
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         setError(
-          errorMessageFromBody(body, "Could not allocate slots for booking."),
+          errorMessageFromBody(
+            body,
+            "The time wasn’t set. Choose another one and try again.",
+          ),
         );
         return;
       }
       toast({
-        title: "Slot allocated",
-        description: `Scheduled ${planTitle} on behalf of the organization.`,
+        title: "Time set",
+        description: `${planTitle} is scheduled.`,
       });
       reset();
       setOpen(false);
       onAllocated?.();
       router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError("The time wasn’t set. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -154,15 +151,14 @@ export function AllocateOrgBookingDialog({
         </button>
       ) : (
         <Button
-          size="sm"
           variant="outline"
+          className="min-h-10"
           onClick={(e) => {
             e.stopPropagation();
             setOpen(true);
           }}
         >
-          <CalendarClock className="mr-1.5 h-3.5 w-3.5" />
-          Allocate Slot
+          Set a time
         </Button>
       )}
 
@@ -178,47 +174,39 @@ export function AllocateOrgBookingDialog({
         >
           <ResponsiveModalHeader>
             <ResponsiveModalTitle>
-              Allocate Slot — {planTitle}
+              Set a time{learnerName ? ` for ${learnerName}` : ""}
             </ResponsiveModalTitle>
           </ResponsiveModalHeader>
 
           <div className="space-y-4">
-            <p className="text-xs text-muted-foreground">
-              Allocate calendar slots on behalf of the organization
-              {expertName ? ` with ${expertName}` : ""}
-              {learnerName ? ` for ${learnerName}` : ""}. All slots are
-              validated against the delivering expert&apos;s availability and
-              recorded in the audit log.
+            <p className="text-sm text-muted-foreground">
+              {planTitle}
+              {expertName ? ` with ${expertName}` : ""}, {sessionMinutes}{" "}
+              minutes. The time is checked against the expert&apos;s
+              availability.
             </p>
 
-            <div className="space-y-2">
-              <Label>Allocation mode</Label>
-              <Select
-                value={mode}
-                onValueChange={(v) => {
-                  if (v === "auto" || v === "manual") setMode(v);
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="auto">
-                    Auto-allocate from expert&apos;s next available slots
-                  </SelectItem>
-                  <SelectItem value="manual">
-                    Specify exact slot start time(s)
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <Choice
+              legend="How to choose"
+              hideLegend
+              value={mode}
+              onChange={setMode}
+              options={[
+                {
+                  value: "auto",
+                  title: "The expert’s next free time",
+                  detail: "Picked from their calendar for you.",
+                },
+                { value: "manual", title: "Choose a time" },
+              ]}
+            />
 
             {mode === "manual" && (
               <div className="space-y-3">
                 <Label>Session times</Label>
                 <SingleTimePicker
-                  consultantId={consultantProfileId}
-                  consulteeUserId={learnerUserId ?? undefined}
+                  expertId={expertProfileId}
+                  learnerUserId={learnerUserId ?? undefined}
                   sessionMinutes={sessionMinutes}
                   zone={zone}
                   theme="light"
@@ -266,23 +254,27 @@ export function AllocateOrgBookingDialog({
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <Label htmlFor="allocate-override-reason">
-                Audit justification (required)
+                Why are you setting it?
               </Label>
               <Input
                 id="allocate-override-reason"
+                className="min-h-10"
                 value={overrideReason}
                 onChange={(e) => setOverrideReason(e.target.value)}
-                placeholder="e.g. SLA escalation — learner requested immediate scheduling"
               />
-              <p className="text-xs text-muted-foreground">
-                Recorded on the organization audit log and shared with the
-                delivering expert.
+              <p className="text-[13px] text-muted-foreground">
+                {expertName ?? "The expert"} sees this, and it&apos;s kept in
+                the activity log.
               </p>
             </div>
 
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
           </div>
 
           <ResponsiveModalFooter>
@@ -299,10 +291,10 @@ export function AllocateOrgBookingDialog({
               {submitting ? (
                 <>
                   <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                  Allocating…
+                  Setting…
                 </>
               ) : (
-                "Confirm Allocation"
+                "Set this time"
               )}
             </Button>
           </ResponsiveModalFooter>

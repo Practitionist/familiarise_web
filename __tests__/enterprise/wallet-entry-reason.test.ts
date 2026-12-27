@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** An org wallet line is named by its posting's subtype and direction, the same on the Wallet tab and in analytics. */
 
+import { describe, expect, it } from "vitest";
 import {
   walletActivityByReason,
   walletLedgerLineSelect,

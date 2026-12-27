@@ -1,29 +1,36 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(),
+  requireApiAuth: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: { id: "spam" },
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  ...jest.requireActual("../../lib/support/case-service"),
-  createOrReuseSupportCase: jest.fn(async () => ({
-    supportCase: { id: "case-1" },
-    reused: false,
-    dedupeReason: null,
-  })),
-  readSupportCaseForViewer: jest.fn(async () => ({ id: "case-1" })),
+vi.mock("../../lib/support/case-service", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/support/case-service")>(
+    "../../lib/support/case-service",
+  )),
+  createOrReuseSupportCase: vi.fn(async function () {
+    return {
+      supportCase: { id: "case-1" },
+      reused: false,
+      dedupeReason: null,
+    };
+  }),
+  readSupportCaseForViewer: vi.fn(async function () {
+    return { id: "case-1" };
+  }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findFirst: jest.fn(), findMany: jest.fn(async () => []) },
-    appointment: { findUnique: jest.fn() },
-    payment: { findFirst: jest.fn() },
+    orgMembership: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
+    appointment: { findUnique: vi.fn() },
+    payment: { findFirst: vi.fn() },
   },
 }));
 
@@ -35,13 +42,13 @@ import { createOrReuseSupportCase } from "../../lib/support/case-service";
 import { POST } from "../../app/api/support/cases/route";
 
 const db = prisma as unknown as {
-  orgMembership: { findFirst: jest.Mock };
-  appointment: { findUnique: jest.Mock };
+  orgMembership: { findFirst: Mock };
+  appointment: { findUnique: Mock };
 };
 
 const signIn = (id: string, role = "LEARNER") =>
-  jest
-    .mocked(requireApiAuth)
+  vi
+    .mocked(requireApiAuth, { deep: true })
     .mockResolvedValue({ session: { user: { id, role } } } as never);
 
 const post = (body: Record<string, unknown>) =>
@@ -59,7 +66,7 @@ const post = (body: Record<string, unknown>) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.orgMembership.findFirst.mockImplementation(
     async ({ where }: { where: { userId: string } }) =>
       where.userId === "operator"

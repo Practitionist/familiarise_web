@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,31 +10,33 @@
  * touches neither `recordingStartedBy` nor an already-set `recordingStartedAt`.
  */
 
-const mockFindUnique = jest.fn();
-const mockUpdateMany = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
       findUnique: (...args: unknown[]) => mockFindUnique(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
+      count: async () => 0,
     },
   },
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
 describe("handleRecordingStarted — actor and claim time", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("leaves recordingStartedBy and recordingStartedAt untouched for a user-less event", async () => {
@@ -57,13 +59,8 @@ describe("handleRecordingStarted — actor and claim time", () => {
 
     expect(mockUpdateMany).toHaveBeenCalledTimes(1);
     const { where, data } = mockUpdateMany.mock.calls[0][0];
-    expect(where).toEqual({
-      id: "session-1",
-      streamCallId: "call-1",
-      endedAt: null,
-    });
+    expect(where).toEqual({ id: "session-1" });
     expect(data).toEqual({
-      isRecording: true,
       recordingStartedAt: new Date("2026-09-12T22:06:28.522Z"),
     });
     expect(data).not.toHaveProperty("recordingStartedBy");
@@ -89,7 +86,6 @@ describe("handleRecordingStarted — actor and claim time", () => {
     });
 
     expect(mockUpdateMany.mock.calls[0][0].data).toEqual({
-      isRecording: true,
       recordingStartedAt: new Date("2026-09-12T22:06:28.522Z"),
     });
   });

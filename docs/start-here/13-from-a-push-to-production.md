@@ -79,7 +79,7 @@ A merge can change a database or the notification texts. Both happen in GitHub A
 | Approval on `prod`        | **The owner**, in `database-production`.                                                   | One reviewer, in `novu-production`.                        |
 | How it works              | It applies the migration folders that the database does not have yet, once each, in order. | It makes Novu match the templates in the code, every time. |
 
-**The difference matters.** Prisma migrations are a history. Each folder runs once, the database remembers that it ran, and nothing undoes it: a dropped column takes its data with it. That is why even `dev`, which everyone shares, waits for a person. The Novu sync has no history. It compares the code with what Novu holds and writes the difference, so it can be run again at any time and it undoes a change made by hand in the Novu dashboard. That is why Development writes by itself. The one step it cannot take back is retiring a workflow, so it stops until the run names it.
+**The difference matters.** Prisma migrations are a history. Each folder runs once, the database remembers that it ran, and nothing undoes it: a dropped column takes its data with it. That is why even `dev`, which everyone shares, waits for a person. The Novu sync has no history. It compares the code with what Novu holds and writes the difference, so it can be run again at any time and it undoes a change made by hand in the Novu dashboard. That is why Development writes by itself. The one step it cannot take back is deleting a workflow, so it deletes only the ones a run names.
 
 ### Approving a run
 
@@ -89,15 +89,15 @@ A merge can change a database or the notification texts. Both happen in GitHub A
 
 ### The order at a release
 
-1. Approve DB Migrate first. The production build refuses while a migration is pending, and DB Migrate starts a new build when it finishes.
-2. Then approve Novu Sync, without waiting for the site build.
+1. Approve Novu Sync first, without waiting for anything. An event can be new to the Novu workflow that now receives it, and Novu accepts such a bell with no text and drops it, so the templates must be there before the new code.
+2. Then approve DB Migrate. The production build refuses while a migration is pending, and DB Migrate starts a new build when it finishes. A release with no migration has nothing holding its build back, so step 1 cannot wait.
 
 A migration folder ending `_contract` drops or renames something. A run that a merge starts never applies one: it ends **green**, with a notice, and nothing is applied. The owner then starts DB Migrate by hand and types the folder names into `migration` ([how a migration reaches each database](./12-how-the-database-is-built-and-changed.md#5-how-a-migration-reaches-each-database)).
 
 ### When a run is red
 
 - **DB Migrate** is never retried by itself. Read the log first. For a migration that failed part way, follow "When a migration fails" in [the cutover runbook](../../.claude/skills/schema/references/runbook-cutover.md). Then start a new run by hand.
-- **Novu Sync**: start a new run by hand. Do not click **Re-run**, which writes the templates of the old commit. `NOVU_..._KEY is not set` means the key is not in that environment. A run that stopped before a retirement names the ids it wants. All cases are in [how the Novu templates reach Novu](../notifications/07-template-sync.md#when-a-run-fails).
+- **Novu Sync**: start a new run by hand. Do not click **Re-run**, which writes the templates of the old commit. `NOVU_..._KEY is not set` means the key is not in that environment. A run that stops at the plan's workflow limit says so. All cases are in [how the Novu templates reach Novu](../notifications/07-template-sync.md#when-a-run-fails).
 
 ## 6. Checks that run on a clock
 
@@ -119,7 +119,7 @@ Read the linked page before you act. This list only tells you that the step exis
 - **A missing environment is created with no protection** the first time a run names it, so check that the reviewer is there ([same page](../notifications/07-template-sync.md#what-the-owner-sets-up-once)).
 - **Stream is configured by script, outside any merge.** Changing the intended settings in the code changes nothing until somebody runs the scripts under `scripts/stream/`, first without `--apply`. A daily job reports the difference ([operator runbook](../stream/02-setup-configuration.md#production-operator-cutover--verification-runbook)).
 - **Email to outsiders is held until launch.** Unless `EMAIL_DELIVERY_MODE` is `live`, mail to a domain that is not ours or on the allowlist is stored and not sent ([the delivery guard](../email/README.md#5-pre-launch-delivery-guard-email_delivery_mode--dns-authentication)).
-- **Scheduled jobs can be switched off without a deploy.** One Redis key, `ops:active_cron_platform`, stops the ticker. It is paused before launch ([the pause decision](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md)).
+- **Scheduled jobs can be switched off without a deploy.** One Redis key, `ops:active_cron_platform`, stops the ticker. It was paused before launch ([the pause decision](../jobs/08-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch)).
 - **Sign in to the dev site at <https://dev.familiarisenow.com>.** Off production, a build sends its sign-in calls to the one address it was built for, so another address of the same deploy does not sign you in ([Netlify facts](../deployment/database-environment-facts.md#2-netlify)).
 - **Your local `.env` points at the shared dev database.** What you write there, others see. Previews also share some vendor accounts with production ([the environment split](./10-environment-split.md)).
 - **Test accounts come from the seed**, and only the owner runs it. Which account to use is in [the environment split](./10-environment-split.md#4-which-qa-account-to-use-for-what) and [the mock credentials](../team/mock-credentials.md).
@@ -128,7 +128,7 @@ Read the linked page before you act. This list only tells you that the step exis
 
 ## 8. Which test runner a new test uses
 
-A new unit test is a **Vitest** test, in a file named `*.vt.test.ts` or `*.vt.test.tsx` under `__tests__/`. A test that needs a real Postgres is named `*.db.test.ts` and still runs under Jest. Older unit tests run under Jest until they are converted, so CI runs both. CI fails a pull request into `dev` that raises the number of Jest test files, not counting the database tests ([Jest to Vitest](../testing/jest-to-vitest.md)).
+A new unit test is a **Vitest** test, in a file named `*.test.ts` or `*.test.tsx` under `__tests__/`. A test that needs a real Postgres is named `*.db.test.ts` and runs against one in CI's `db-tests` job ([Unit and database tests](../testing/vitest.md)).
 
 ## 9. Where in code
 

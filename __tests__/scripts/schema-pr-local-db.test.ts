@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The local-only guard of `npm run db:schema-pr-local`, the check of a schema PR's UI before it merges. */
 
+import { describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
@@ -12,8 +13,10 @@ import {
   localDatabasePlan,
 } from "@/scripts/dev/schema-pr-local-db";
 
-jest.mock("node:child_process", () => ({
-  spawnSync: jest.fn(() => ({ status: 0, stdout: "feat/a\n" })),
+vi.mock("node:child_process", () => ({
+  spawnSync: vi.fn(function () {
+    return { status: 0, stdout: "feat/a\n" };
+  }),
 }));
 
 const A = "a".repeat(20);
@@ -70,12 +73,14 @@ describe("localDatabasePlan", () => {
     "a b",
     `x${"y".repeat(63)}`,
     '"; drop',
-  ])("refuses the database name %p", (name) => {
+  ])("refuses the database name %j", (name) => {
     expect(localDatabasePlan(LOCAL, name, "dev").refusal).toMatch(/refusing/);
   });
 });
 
 it("runs git from a fixed location, never through PATH", () => {
   expect(currentBranch()).toBe("feat/a");
-  expect(path.isAbsolute(jest.mocked(spawnSync).mock.calls[0][0])).toBe(true);
+  expect(
+    path.isAbsolute(vi.mocked(spawnSync, { deep: true }).mock.calls[0][0]),
+  ).toBe(true);
 });

@@ -27,7 +27,7 @@ A missing or malformed Redis phase is unknown, rather than OFF. For the first mi
 
 If scheduled maintenance disrupted bookings, use the separate Booking remediation panel. Preview the exact interval and selected booking IDs, then type the confirmation. The server queues up to 20 whole-booking cancellations under a five-minute signed preview and records the ADMIN reason. The worker executes after maintenance ends, one booking at a time. Financial and notification obligations persist in the existing outboxes.
 
-This retains the existing cancellation policy, including full refundable-balance refunds through canonical rails and subscription period extension. It does not introduce the different retrospective `PlatformIncident` remedy policy. Use the Incidents surface for an already-ended outage when that policy is intended.
+This retains the existing cancellation policy, including full refundable-balance refunds through canonical rails and mentorship period extension. It does not introduce the different retrospective `PlatformIncident` remedy policy. Use the Incidents surface for an already-ended outage when that policy is intended.
 
 ## Ending maintenance
 

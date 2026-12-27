@@ -3,6 +3,7 @@
  * writes nothing; once its sibling has committed, the retry with that key
  * resumes the sibling's order and mints nothing new.
  */
+import { expect, it, vi, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -17,18 +18,22 @@ import {
   seedConsultationPlan,
 } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
 /** The next request starts with its deadline already spent. */
-const mockSpentDeadline = { next: false };
-jest.mock("../../../lib/payments/checkout/request-deadline", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/request-deadline",
-  );
+const mockSpentDeadline = vi.hoisted(() => ({ next: false }));
+vi.mock("../../../lib/payments/checkout/request-deadline", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/request-deadline")
+  >("../../../lib/payments/checkout/request-deadline");
   return {
     ...actual,
     checkoutDeadline: (startedAt?: number) => {
@@ -43,9 +48,10 @@ jest.mock("../../../lib/payments/checkout/request-deadline", () => {
 
 import { POST as checkout } from "../../../app/api/checkout/route";
 
-const { createPaymentIntent } = jest.requireMock<{
-  createPaymentIntent: jest.Mock;
-}>("../../../lib/payments/index");
+const { createPaymentIntent } =
+  (await import("../../../lib/payments/index")) as unknown as {
+    createPaymentIntent: Mock;
+  };
 
 it("the retry of a same-key request the deadline stopped resumes the sibling's committed order", async () => {
   const host = await seedHost();

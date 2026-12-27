@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,13 @@
  * proven on Postgres (__tests__/db/self-service-deletion.db.test.ts).
  */
 
-const mockScrub = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockScrub = vi.hoisted(() => vi.fn());
 type Block = { kind: "held"; held: Record<string, number> };
-const mockBookingBlock = jest.fn(async (): Promise<null | Block> => null);
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
+const mockBookingBlock = vi.hoisted(() =>
+  vi.fn(async (): Promise<null | Block> => null),
+);
+vi.mock("../../lib/compliance/erasure/scrub-user", () => ({
   erasureBookingBlock: () => mockBookingBlock(),
   ErasureBlockedByBookingsError: class extends Error {
     constructor(readonly block: Block) {
@@ -19,28 +22,36 @@ jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
     }
   },
   hasMoneyInFlight: () => false,
-  moneyInFlightForUser: jest.fn(async () => ({})),
+  moneyInFlightForUser: vi.fn(async function () {
+    return {};
+  }),
   scrubUser: (...args: unknown[]) => mockScrub(...args),
-  soleOwnerOrganizationsForUser: jest.fn(async () => []),
+  soleOwnerOrganizationsForUser: vi.fn(async () => []),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "me-1", role: "USER" } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "me-1", role: "USER" } },
+    };
+  }),
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-const mockUnerased = jest.fn(async () => false);
-jest.mock("../../lib/compliance/erasure/live-owner", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+const mockUnerased = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("../../lib/compliance/erasure/live-owner", () => ({
   isUnerasedUser: () => mockUnerased(),
 }));
-const mockRequests = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockRequests = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: jest.fn(async () => ({ id: "me-1" })) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { id: "me-1" };
+      }),
+    },
     erasureRequest: { findMany: () => mockRequests() },
   },
 }));
@@ -55,8 +66,8 @@ const del = () =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   mockScrub.mockResolvedValue({ vendorFailures: [] });
   mockUnerased.mockResolvedValue(false);
   mockRequests.mockResolvedValue([

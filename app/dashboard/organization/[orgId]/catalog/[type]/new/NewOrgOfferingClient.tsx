@@ -16,7 +16,7 @@ export function NewOrgOfferingClient({
   type,
 }: Readonly<{ orgId: string; type: OfferingType }>) {
   const search = useSearchParams();
-  // Which expert delivers it. The catalog picks this before routing here.
+  // Which expert gives it, chosen on the page before this one.
   const expertId = search.get("expertId") ?? "";
 
   const returnHref = `/dashboard/organization/${orgId}/catalog`;
@@ -27,17 +27,17 @@ export function NewOrgOfferingClient({
         {expertId ? (
           <OfferingEditorContainer
             type={type}
-            consultantId={expertId}
+            expertId={expertId}
             returnHref={returnHref}
             organizationId={orgId}
           />
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Pick the expert who will deliver this offering first.
+              Choose the expert who gives it first.
             </p>
-            <Link href={returnHref} className="text-sm underline">
-              Back to catalog
+            <Link href={`${returnHref}/new`} className="text-sm underline">
+              Choose an expert
             </Link>
           </div>
         )}

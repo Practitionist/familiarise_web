@@ -90,11 +90,16 @@ export interface CaseBookingFacts {
   payDeadline?: string | null;
   payLapsed?: boolean;
   /** Landed refunds summed, as the lists show them; absent without payments.read. */
-  refunded?: { paise: number; currency: string; at: string | null } | null;
+  refunded?: {
+    paise: number;
+    paidPaise: number;
+    currency: string;
+    at: string | null;
+  } | null;
   /** Sessions parked for ops, as the lists count them. */
   parkedSessions?: number;
   reschedule: {
-    by: "CONSULTANT" | "REQUESTER";
+    by: "EXPERT" | "REQUESTER";
     proposedStartsAt: string | null;
     originalStartsAt: string | null;
     expiresAt: string | null;
@@ -113,6 +118,8 @@ export interface CasePayment {
 /** The staff view also names how the payment was funded: a credit-funded refund always returns the whole booking. */
 export interface StaffCasePayment extends CasePayment {
   rail: FundingRail;
+  /** Who a refund goes back to, who may not be the person who asked: the organisation on its own funds, else the buyer. */
+  payerName: string | null;
 }
 
 export interface CaseDuplicateRef {

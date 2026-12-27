@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { deriveDeviceLabel } from "../../lib/auth/device-label";
 
 describe("deriveDeviceLabel (#1856)", () => {

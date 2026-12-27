@@ -5,7 +5,7 @@
  *
  * Self-serve personal DPDP (India) consent management for Familiarise
  * (`dataFiduciary: "Familiarise"`), accessible to ALL authenticated users
- * (B2C consultees, consultants, org operators, staff) from
+ * (B2C learners, experts, org operators, staff) from
  * Settings → Account → Data consent.
  *
  * Two-Tier Consent Model (DPDP §6(4)–(6)):

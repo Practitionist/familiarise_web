@@ -8,7 +8,6 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { EventType } from "@/utils/scheduling-engine/types";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 
 /**
@@ -21,13 +20,11 @@ export async function reconnectEnrolledUsers(
   tx: Tx,
   appointments: AppointmentWithSlots[],
   enrolledUserIds: string[],
-  consultantUserId: string,
+  expertUserId: string,
   organizationId: string | null | undefined,
 ): Promise<void> {
-  // Filter out the consultant (already seated via createAppointments)
-  const userIdsToConnect = enrolledUserIds.filter(
-    (id) => id !== consultantUserId,
-  );
+  // Filter out the expert (already seated via createAppointments)
+  const userIdsToConnect = enrolledUserIds.filter((id) => id !== expertUserId);
   if (userIdsToConnect.length === 0) return;
 
   for (const appointment of appointments) {
@@ -39,7 +36,7 @@ export async function reconnectEnrolledUsers(
         userId,
         role: "LEARNER" as const,
       })),
-      // Same org tag as the consultant row createAppointments wrote, so an
+      // Same org tag as the expert row createAppointments wrote, so an
       // org-scoped read of the participants never sees a half-tagged seat.
       { status: "CONFIRMED", organizationId },
     );
@@ -59,7 +56,7 @@ export async function collectEventParticipantIds(
   eventType: EventType,
   eventId: string,
 ): Promise<string[]> {
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       // A released seat stays as history; only live learner seats are

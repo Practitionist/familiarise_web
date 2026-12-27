@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
 
 // Import directly from the standalone module so the test does not pull
 // in earnings-service.ts' transitive Stream / Razorpay deps.
+import { describe, expect, it } from "vitest";
 import {
   assertEarningStatusTransitionLegal,
   IllegalEarningStatusTransitionError,

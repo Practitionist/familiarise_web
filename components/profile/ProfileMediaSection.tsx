@@ -77,10 +77,13 @@ function MediaPanel({
   children,
 }: Readonly<{ title: string; description: string; children: ReactNode }>) {
   return (
-    <section aria-label={title} className="space-y-3 rounded-lg bg-zinc-50 p-6">
+    <section
+      aria-label={title}
+      className="min-w-0 space-y-3 rounded-lg border border-border p-4"
+    >
       <div>
-        <h3 className="text-lg font-semibold">{title}</h3>
-        <p className="text-sm text-zinc-600">{description}</p>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <p className="text-sm text-muted-foreground">{description}</p>
       </div>
       {children}
     </section>
@@ -329,16 +332,15 @@ export function ProfileMediaSection({
 }>) {
   const displaySubject = { target: "DISPLAY_IMAGE" } as const;
   const coverSubject = {
-    target: "CONSULTANT_COVER",
+    target: "EXPERT_COVER",
     expertProfileId: values.expertProfileId,
   } as const;
   return (
     <div>
-      <h2 className="mb-3 text-2xl font-bold">Photos and video</h2>
-      <p className="mb-8 text-sm text-zinc-600">
+      <p className="mb-4 text-sm text-muted-foreground">
         What learners see first on your profile and on Explore.
       </p>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <MediaPanel
           title="Profile photo"
           description="Your round avatar across the app."
@@ -373,7 +375,7 @@ export function ProfileMediaSection({
           title="Cover image"
           description="The wide banner across the top of your profile. A 4:1 image fits best."
           current={values.coverImage}
-          removeUrl="/api/consultant/cover-image"
+          removeUrl="/api/expert/cover-image"
           onChange={(value) => onChange({ field: "coverImage", value })}
           preview={(src, label) => (
             <div className="relative aspect-[4/1] w-full overflow-hidden rounded-lg bg-muted">

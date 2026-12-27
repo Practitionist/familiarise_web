@@ -1,10 +1,11 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { BookingOpsView } from "../../lib/backoffice/booking-ops-types";
 
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -13,19 +14,18 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/money/BookingDocumentsOps",
   () => ({ BookingDocumentsOps: () => null }),
 );
-jest.mock(
-  "../../components/dashboard/backoffice/money/ClassSeriesDoors",
-  () => ({ ClassSeriesDoors: () => null }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../components/dashboard/backoffice/money/ClassSeriesDoors", () => ({
+  ClassSeriesDoors: () => null,
 }));
-jest.mock("../../lib/auth/reauth-client", () => ({
-  fetchWithReauth: jest.fn(),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
+}));
+vi.mock("../../lib/auth/reauth-client", () => ({
+  fetchWithReauth: vi.fn(),
 }));
 
 import { BookingOpsPanel } from "../../components/dashboard/backoffice/money/BookingOpsPanel";
@@ -58,11 +58,12 @@ async function renderWith(payment: Pay) {
     type: "CONSULTATION",
     classId: null,
     mentorshipId: null,
+    cancellable: true,
     sessions: [],
     payments: [payment],
     removedSeats: [],
   };
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValue({ ok: true, json: async () => view });
   render(

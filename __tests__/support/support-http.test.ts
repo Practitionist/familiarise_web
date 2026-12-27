@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,29 +16,39 @@
  *   imposing uuid/cuid format gates.
  */
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { supportError, parseRouteParams } from "../../lib/api/support-http";
 
-const mockedCaptureException = Sentry.captureException as jest.Mock;
-const mockedCaptureMessage = Sentry.captureMessage as jest.Mock;
+const mockedCaptureException = Sentry.captureException as Mock;
+const mockedCaptureMessage = Sentry.captureMessage as Mock;
 
 const IdSchema = z.object({ id: z.string().min(1).max(64) });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 async function bodyOf(res: Response): Promise<Record<string, unknown>> {

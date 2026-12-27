@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,27 +8,29 @@
  * function, read from the member's own audit rows of the last 24 hours.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 interface MockOpsRow {
   actorUserId: string | null;
   action: string;
+  targetId?: string;
   after: unknown;
   createdAt: Date;
 }
 
-const mockUsers = [
+const mockUsers = vi.hoisted(() => [
   { id: "staff-1", name: "Asha", role: "STAFF" },
   { id: "staff-2", name: "Bela", role: "STAFF" },
   { id: "admin-1", name: "Chitra", role: "ADMIN" },
-];
-const mockOpsRows: MockOpsRow[] = [];
+]);
+const mockOpsRows: MockOpsRow[] = vi.hoisted(() => []);
 const mockRecommendations: {
   id?: string;
   paymentId: string;
   amountPaise: number;
   isApproved: boolean | null;
-}[] = [];
-const mockUserFindMany = jest.fn();
-const mockRecFindMany = jest.fn();
+}[] = vi.hoisted(() => []);
+const mockUserFindMany = vi.hoisted(() => vi.fn());
+const mockRecFindMany = vi.hoisted(() => vi.fn());
 
 type OpsWhere = {
   actorUserId?: string | { in: string[] };
@@ -50,11 +52,11 @@ function matchesOps(row: MockOpsRow, where: OpsWhere) {
   return true;
 }
 
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(),
-  releaseLock: jest.fn(),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(),
+  releaseLock: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -294,6 +296,22 @@ describe("staffRefundRoomPaise", () => {
     );
     expect(await rollingRefundPaise(prisma, "staff-1", NOW)).toBe(0);
     expect(await room()).toBe(3_000_000);
+  });
+
+  it("counts a session decided more than once at its largest figure, and each session on its own", async () => {
+    const decided = (action: string, targetId: string, reservedPaise: number) =>
+      mockOpsRows.push({
+        ...row("staff-1", action, { reservedPaise }, ago(1)),
+        targetId,
+      });
+    decided("session.set-outcome", "occ-1", 300_000);
+    decided("session.confirm-outcome", "occ-1", 400_000);
+    decided("session.set-outcome", "occ-1", 0);
+    decided("class.cancel-session", "occ-2", 100_000);
+    // Two removals of one attendee who bought twice are two refunds.
+    decided("appointment.seat.remove", "seat-1", 50_000);
+    decided("appointment.seat.remove", "seat-1", 50_000);
+    expect(await rollingRefundPaise(prisma, "staff-1", NOW)).toBe(600_000);
   });
 
   it("never goes below zero", async () => {

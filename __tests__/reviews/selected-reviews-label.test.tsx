@@ -2,12 +2,10 @@
  * The landing strip and the sign-in panel show selected reviews (4 stars and
  * up), and say so in the words "Selected reviews".
  */
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("framer-motion", () => ({
-  motion: { div: (props: object) => <div {...props} /> },
-}));
-jest.mock("@/lib/data/home", () => ({
+vi.mock("@/lib/data/home", () => ({
   getFeaturedReviews: async () => [
     {
       id: "r1",
@@ -36,24 +34,21 @@ const review: PublicReviewCard = {
   expertProfile: { user: { name: "Asha Rao" } },
 };
 
-it("heads the landing strip Selected reviews", () => {
-  render(<TestimonialsSection reviews={[]} isLoading={false} />);
-  expect(
-    screen.getByRole("region", { name: "Selected reviews" }),
-  ).toBeInTheDocument();
+const reviews = (reviewDescription: string | null) =>
+  ["a", "b", "c"].map((id) => ({ ...review, id, reviewDescription }));
+
+it("calls the landing strip Selected reviews", () => {
+  render(<TestimonialsSection reviews={reviews("Clear and practical.")} />);
+  expect(screen.getByText(/^Selected reviews:/)).toBeInTheDocument();
 });
 
 it.each([null, "", "  "])(
-  "quotes nobody for a review whose text is %p",
+  "quotes nobody for a review whose text is %j",
   (reviewDescription) => {
-    render(
-      <TestimonialsSection
-        reviews={[{ ...review, reviewDescription }]}
-        isLoading={false}
-      />,
+    const { container } = render(
+      <TestimonialsSection reviews={reviews(reviewDescription)} />,
     );
-    expect(screen.queryByText("Priya S.")).not.toBeInTheDocument();
-    expect(screen.queryByText(/great experience/i)).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
   },
 );
 

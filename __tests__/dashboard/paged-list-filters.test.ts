@@ -1,9 +1,10 @@
+import { describe, expect, it, vi } from "vitest";
 import { pagedListFilters } from "@/components/dashboard/shared/paged-list-filters";
 
 function setup(search = "", status = "all") {
-  const setSearch = jest.fn();
-  const setStatus = jest.fn();
-  const setPage = jest.fn();
+  const setSearch = vi.fn();
+  const setStatus = vi.fn();
+  const setPage = vi.fn();
   const props = pagedListFilters({
     search: {
       label: "Search refunds",
@@ -50,15 +51,15 @@ describe("pagedListFilters", () => {
 
 describe("pagedListFilters with an ALL sentinel", () => {
   it("reads and clears back to the list's own no-filter value", () => {
-    const setReason = jest.fn();
-    const setPage = jest.fn();
+    const setReason = vi.fn();
+    const setPage = vi.fn();
     const select = (value: string) =>
       pagedListFilters({
         search: {
           label: "Search",
           placeholder: "",
           value: "",
-          onChange: jest.fn(),
+          onChange: vi.fn(),
         },
         selects: [
           {

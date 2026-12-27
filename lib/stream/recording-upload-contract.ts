@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { FileErrorCode } from "@/lib/documents/file-errors";
+import type { ConsentRegime } from "@/lib/stream/recording-consent-contract";
 import {
   contentFingerprintSchema,
   UPLOAD_MAX_BYTES,
@@ -40,7 +41,7 @@ export type VerifyResult = z.infer<typeof verifyResultSchema>;
 export interface UploadSlot {
   ordinal: number;
   occurrenceId: string;
-  regime: "OPT_OUT" | "ACKNOWLEDGE";
+  regime: ConsentRegime;
   /** Why an upload would be refused now; null when it may start. */
   refusal: FileErrorCode | null;
   hasRecording: boolean;

@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("../../utils/contentValidation", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   validateTitle: () => true,
   validateDescription: () => true,

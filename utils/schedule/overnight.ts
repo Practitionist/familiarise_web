@@ -19,7 +19,7 @@ import type { DayOfWeek } from "@prisma/client";
  */
 
 // Type-only Prisma import keeps this module dependency-light (same idiom as
-// lib/enterprise/transitions.ts) — Jest/jsdom must not drag in the client.
+// lib/enterprise/transitions.ts) — a jsdom test must not drag in the client.
 const DAY_ORDER: DayOfWeek[] = [
   "SUNDAY",
   "MONDAY",

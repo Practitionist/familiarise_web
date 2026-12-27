@@ -8,9 +8,9 @@
  * Join button with per-row busy state, which a plain column-accessor table
  * doesn't host cleanly.
  *
- * The Join path mirrors the consultant adapter (useLazyJoinMeeting): it reads
+ * The Join path mirrors the expert adapter (useLazyJoinMeeting): it reads
  * the already-connected global Stream video client at click time and stamps
- * per-appointment identity (consultantUserId / consulteeUserId) into the call
+ * per-appointment identity (expertUserId / learnerUserId) into the call
  * so the meeting room derives host/guest from WHICH SIDE the viewer is on —
  * correct even for a dual-profile user booked as a learner into someone
  * else's session.
@@ -18,14 +18,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Loader2, Video } from "lucide-react";
+import { ChevronRight, Loader2, Video } from "lucide-react";
 import type { AppointmentsType } from "@prisma/client";
 
-import { Badge } from "@/components/ui/badge";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
   getJoinableOccurrence,
   getOccurrenceJoinState,
@@ -36,6 +40,7 @@ import { isConfirmedStatus } from "@/lib/appointments/status";
 import type { MeetingAppointment } from "@/lib/meeting";
 import { useLazyJoinMeeting } from "@/hooks/scheduling/useLazyJoinMeeting";
 import { useNowTick } from "@/hooks/use-now-tick";
+import { rowStatus, type AppointmentRow } from "./AppointmentsPageClient";
 
 // Slot shape as delivered by getOrgMemberAppointments (see the include in
 // lib/api/scope/list-appointments.ts). Dates survive the RSC boundary as
@@ -87,8 +92,8 @@ export interface MyAppointmentItem {
 }
 
 const TYPE_LABEL: Record<string, string> = {
-  CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  CONSULTATION: "One-to-one call",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -97,18 +102,18 @@ const TYPE_LABEL: Record<string, string> = {
 interface ResolvedIdentity {
   title: string;
   counterpart: string | null;
-  consultantUserId: string | null;
-  consulteeUserId: string | null;
+  expertUserId: string | null;
+  learnerUserId: string | null;
 }
 
 /**
  * Resolve the display title + the two identity user-ids from whichever of
- * consultation / subscription / webinar / class is populated on the row.
+ * consultation / mentorship / webinar / class is populated on the row.
  * The counterpart is the OTHER party relative to the viewer: a learner sees the
- * consultant, the delivering consultant sees the learner. consulteeUserId is
+ * expert, the delivering expert sees the learner. learnerUserId is
  * null for webinar/class (no single requester).
  */
-function resolveIdentity(
+export function resolveIdentity(
   item: MyAppointmentItem,
   viewerId: string,
 ): ResolvedIdentity {
@@ -117,21 +122,21 @@ function resolveIdentity(
     plan: PlanSide | null,
     requestedBy: RequestedBySide | null,
   ): ResolvedIdentity => {
-    const consultantUser = plan?.expertProfile?.user ?? null;
-    const consulteeUser = requestedBy?.user ?? null;
-    const consulteeUserId = consulteeUser?.id ?? null;
-    // If the viewer is the consultee, the counterpart is the consultant;
+    const expertUser = plan?.expertProfile?.user ?? null;
+    const learnerUser = requestedBy?.user ?? null;
+    const learnerUserId = learnerUser?.id ?? null;
+    // If the viewer is the learner, the counterpart is the expert;
     // otherwise (viewer delivers, or webinar/class with no single requester)
-    // it's the consultee.
+    // it's the learner.
     const counterpart =
-      viewerId === consulteeUserId
-        ? (consultantUser?.name ?? consultantUser?.email ?? null)
-        : (consulteeUser?.name ?? consulteeUser?.email ?? null);
+      viewerId === learnerUserId
+        ? (expertUser?.name ?? expertUser?.email ?? null)
+        : (learnerUser?.name ?? learnerUser?.email ?? null);
     return {
       title,
       counterpart,
-      consultantUserId: consultantUser?.id ?? null,
-      consulteeUserId,
+      expertUserId: expertUser?.id ?? null,
+      learnerUserId,
     };
   };
   if (item.consultation) {
@@ -143,7 +148,7 @@ function resolveIdentity(
   }
   if (item.mentorship) {
     return pick(
-      item.mentorship.mentorshipPlan?.title ?? "Subscription",
+      item.mentorship.mentorshipPlan?.title ?? "Mentorship",
       item.mentorship.mentorshipPlan,
       item.mentorship.requestedBy,
     );
@@ -165,8 +170,8 @@ function resolveIdentity(
   return {
     title: "Session",
     counterpart: null,
-    consultantUserId: null,
-    consulteeUserId: null,
+    expertUserId: null,
+    learnerUserId: null,
   };
 }
 
@@ -189,18 +194,6 @@ function displaySlot(
   return upcoming ?? sorted[sorted.length - 1];
 }
 
-function formatSlot(slot: MyAppointmentSlot): string {
-  return new Date(slot.startsAt).toLocaleString("en-IN", {
-    // RSC renders in UTC otherwise; this component is client-side but the
-    // fixed IST zone keeps parity with the compensation page's formatting.
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export function MyAppointmentsClient({
   orgId,
   viewerId,
@@ -219,6 +212,7 @@ export function MyAppointmentsClient({
   const joinMeeting = useLazyJoinMeeting();
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const now = useNowTick();
+  const { zone } = useZoneClock();
 
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
@@ -238,8 +232,8 @@ export function MyAppointmentsClient({
         isTentative: s.isTentative,
       })),
       organizationId: orgId,
-      consultantUserId: identity.consultantUserId,
-      consulteeUserId: identity.consulteeUserId,
+      expertUserId: identity.expertUserId,
+      learnerUserId: identity.learnerUserId,
     };
     const navigating = await joinMeeting(appointment, {
       id: slot.id,
@@ -252,136 +246,149 @@ export function MyAppointmentsClient({
 
   if (total === 0) {
     return (
-      <div className="rounded-lg border bg-card py-12 text-center text-sm text-muted-foreground">
-        No appointments under this organization yet. Sessions you book or are
-        assigned to deliver here will show up on this page.
-      </div>
+      <Panel>
+        <EmptyState
+          className="px-5"
+          title="No sessions yet"
+          description="Sessions you book or give here show on this page."
+        />
+      </Panel>
     );
   }
 
-  // A stale/out-of-range ?page= (beyond the last page) has rows elsewhere —
-  // point the user back rather than showing a misleading "empty" state.
+  // A stale `?page=` past the end has rows elsewhere.
   if (items.length === 0) {
     return (
-      <div className="rounded-lg border bg-card py-12 text-center text-sm text-muted-foreground">
-        <p>Nothing on this page.</p>
-        <Button asChild variant="outline" size="sm" className="mt-3">
-          <Link href="?page=1">Back to first page</Link>
-        </Button>
-      </div>
+      <Panel>
+        <EmptyState
+          className="px-5"
+          title="Nothing on this page"
+          action={
+            <Button asChild variant="outline" className="min-h-10">
+              <Link href="?page=1">Back to the first page</Link>
+            </Button>
+          }
+        />
+      </Panel>
     );
   }
 
-  // Keyed by page so ?page= navigation remounts the rows instead of reusing
-  // the previous page's row state (e.g. a stuck per-row Join spinner).
+  // Keyed by page so `?page=` navigation remounts the rows and their Join state.
   return (
     <div key={page} className="space-y-4">
-      <ul className="space-y-3">
-        {items.map((item) => {
-          const identity = resolveIdentity(item, viewerId);
-          const bookingStatus =
-            item.consultation?.status ??
-            item.mentorship?.status ??
-            item.webinar?.status ??
-            item.class?.status ??
-            "SCHEDULED";
-          const confirmed = isConfirmedStatus(bookingStatus);
-          const viewerIsConsultant =
-            identity.consultantUserId === viewerId ||
-            (identity.consulteeUserId !== null &&
-              identity.consulteeUserId !== viewerId);
-          const joinWindowMs = viewerIsConsultant
-            ? CONSULTANT_JOIN_WINDOW_MS
-            : CONSULTEE_JOIN_WINDOW_MS;
-          const joinable = confirmed
-            ? getJoinableOccurrence(item.occurrences, {
-                joinWindowMs,
-                now,
-              })
-            : null;
-          const nextSlot = confirmed
-            ? getCurrentOrNextOccurrence(item.occurrences, now)
-            : null;
-          const hasUpcomingCountdown =
-            nextSlot !== null &&
-            getOccurrenceJoinState(nextSlot, { joinWindowMs, now }) ===
-              "countdown";
-          const shown = displaySlot(item.occurrences, now.getTime());
-          const busy = joiningId === item.id;
-          return (
-            <li
-              key={item.id}
-              className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <p className="truncate font-medium">{identity.title}</p>
-                  <Badge variant="outline" className="shrink-0">
-                    {TYPE_LABEL[item.appointmentType] ?? item.appointmentType}
-                  </Badge>
-                </div>
-                {identity.counterpart && (
-                  <p className="truncate text-sm text-muted-foreground">
-                    with {identity.counterpart}
+      <Panel>
+        <PanelRows>
+          {items.map((item) => {
+            const identity = resolveIdentity(item, viewerId);
+            const bookingStatus =
+              item.consultation?.status ??
+              item.mentorship?.status ??
+              item.webinar?.status ??
+              item.class?.status ??
+              "SCHEDULED";
+            const confirmed = isConfirmedStatus(bookingStatus);
+            const viewerIsExpert =
+              identity.expertUserId === viewerId ||
+              (identity.learnerUserId !== null &&
+                identity.learnerUserId !== viewerId);
+            const joinWindowMs = viewerIsExpert
+              ? EXPERT_JOIN_WINDOW_MS
+              : LEARNER_JOIN_WINDOW_MS;
+            const joinable = confirmed
+              ? getJoinableOccurrence(item.occurrences, { joinWindowMs, now })
+              : null;
+            const nextSlot = confirmed
+              ? getCurrentOrNextOccurrence(item.occurrences, now)
+              : null;
+            const hasUpcomingCountdown =
+              nextSlot !== null &&
+              getOccurrenceJoinState(nextSlot, { joinWindowMs, now }) ===
+                "countdown";
+            const shown = displaySlot(item.occurrences, now.getTime());
+            const at = (pattern: string) =>
+              shown ? formatInViewerZone(shown.startsAt, zone, pattern) : "";
+            const busy = joiningId === item.id;
+            return (
+              <li
+                key={item.id}
+                className="relative flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/50 sm:flex-nowrap sm:px-5"
+              >
+                <div className="w-24 shrink-0 text-sm tabular-nums">
+                  <p className="font-medium">
+                    {shown ? at("d MMM yyyy") : "No time"}
                   </p>
-                )}
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                  {shown ? formatSlot(shown) : "No session scheduled yet"}
-                </p>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-2">
-                {/* The card used to offer Join and nothing else — it named your
-                    counterpart and gave you no way to reach them, reschedule,
-                    cancel or hand over a document for a session the org paid
-                    for. Details carries all of that. */}
-                <Button asChild variant="outline" size="sm">
+                  <p className="text-xs text-muted-foreground">
+                    {shown ? at("h:mm a") : "not set"}
+                  </p>
+                </div>
+                <div className="min-w-0 flex-1">
                   <Link
                     href={`/dashboard/organization/${orgId}/appointments/${item.id}`}
+                    className="break-words rounded-sm text-sm font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
                   >
-                    Details
+                    {identity.title}
                   </Link>
-                </Button>
-                {joinable && (
-                  <Button
+                  <p className="break-words text-[13px] leading-5 text-muted-foreground">
+                    {[
+                      identity.counterpart,
+                      TYPE_LABEL[item.appointmentType] ?? item.appointmentType,
+                      !joinable && hasUpcomingCountdown
+                        ? "Join opens near the start time"
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <div className="order-last flex w-full items-center gap-2 pl-28 sm:order-none sm:w-auto sm:pl-0">
+                  <StatusBadge
+                    {...rowStatus(item as unknown as AppointmentRow)}
                     size="sm"
-                    disabled={busy}
-                    onClick={() => void handleJoin(item, joinable)}
-                  >
-                    {busy ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    ) : (
-                      <Video className="mr-2 h-4 w-4" />
-                    )}
-                    Join
-                  </Button>
-                )}
-                {!joinable && hasUpcomingCountdown && (
-                  <span className="text-xs text-muted-foreground">
-                    Join opens near the start time
-                  </span>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                  />
+                  {joinable && (
+                    <Button
+                      className="relative z-10 min-h-10"
+                      disabled={busy}
+                      onClick={() => void handleJoin(item, joinable)}
+                    >
+                      {busy ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Video className="mr-2 h-4 w-4" />
+                      )}
+                      Join
+                    </Button>
+                  )}
+                </div>
+                <ChevronRight
+                  className="h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+              </li>
+            );
+          })}
+        </PanelRows>
+      </Panel>
 
       {total > perPage && (
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>
-            Showing {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)}{" "}
-            of {total}
+            {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of{" "}
+            {total}
           </span>
           <div className="flex gap-2">
-            <Button asChild variant="outline" size="sm" disabled={page <= 1}>
+            <Button
+              asChild
+              variant="outline"
+              className="min-h-10"
+              disabled={page <= 1}
+            >
               <Link href={`?page=${Math.max(1, page - 1)}`}>Prev</Link>
             </Button>
             <Button
               asChild
               variant="outline"
-              size="sm"
+              className="min-h-10"
               disabled={page >= totalPages}
             >
               <Link href={`?page=${Math.min(totalPages, page + 1)}`}>Next</Link>

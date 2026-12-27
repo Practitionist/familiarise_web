@@ -1,4 +1,5 @@
 /** How Metrics prints a rate, a count and a length of time. */
+import { describe, expect, it } from "vitest";
 import {
   countLabel,
   durationWords,

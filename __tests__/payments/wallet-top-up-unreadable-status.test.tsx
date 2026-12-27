@@ -4,14 +4,15 @@
  * tab keeps polling the same top-up, ends on "Top-up pending", closes the
  * payment dialog and never offers a second initiation.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: {
@@ -22,11 +23,15 @@ jest.mock("@/lib/auth-client", () => ({
     },
   }),
 }));
-jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ can: () => true }),
 }));
-jest.mock("@/app/checkout/plans/utils", () => ({
-  loadScript: jest.fn(async () => true),
+vi.mock("@/app/checkout/plans/utils", () => ({
+  loadScript: vi.fn(async () => true),
+}));
+
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+  useOrgRole: () => ({ can: () => true }),
 }));
 
 import { WalletTab } from "@/app/dashboard/organization/[orgId]/billing/WalletTab";
@@ -84,60 +89,60 @@ beforeEach(() => {
       removeListener: () => {},
     }),
   });
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   mockToast.mockClear();
   initiations = 0;
   statusReads = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/wallet/top-ups") && init?.method === "POST") {
-        initiations += 1;
-        return json({
-          topUpId: "tu-1",
-          razorpayOrderId: "order_tu1",
-          keyId: "rzp_test_key",
-          amountPaise: 150_000,
-          currency: "INR",
-          status: "pending",
-          reused: false,
-        });
-      }
-      if (url.endsWith("/verify")) return json({ ok: true });
-      if (url.includes("/wallet/top-ups/")) {
-        statusReads.push(url);
-        const answer =
-          statusAnswers[Math.min(statusReads.length, statusAnswers.length) - 1];
-        return answer();
-      }
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/wallet/top-ups") && init?.method === "POST") {
+      initiations += 1;
       return json({
-        billingAccount: {
-          id: "ba-1",
-          currency: "INR",
-          walletBalancePaise: 0,
-          minBalancePaise: null,
-        },
-        ledger: [],
-        pendingTopUps: [],
-        meta: { total: 0, page: 1, perPage: 20 },
+        topUpId: "tu-1",
+        razorpayOrderId: "order_tu1",
+        keyId: "rzp_test_key",
+        amountPaise: 150_000,
+        currency: "INR",
+        status: "pending",
+        reused: false,
       });
-    },
-  ) as unknown as typeof fetch;
+    }
+    if (url.endsWith("/verify")) return json({ ok: true });
+    if (url.includes("/wallet/top-ups/")) {
+      statusReads.push(url);
+      const answer =
+        statusAnswers[Math.min(statusReads.length, statusAnswers.length) - 1];
+      return answer();
+    }
+    return json({
+      billingAccount: {
+        id: "ba-1",
+        currency: "INR",
+        walletBalancePaise: 0,
+        minBalancePaise: null,
+      },
+      ledger: [],
+      pendingTopUps: [],
+      meta: { total: 0, page: 1, perPage: 20 },
+    });
+  }) as unknown as typeof fetch;
   Object.assign(window, {
-    Razorpay: jest.fn((options: { handler: (r: object) => void }) => ({
-      on: jest.fn(),
-      open: () =>
-        options.handler({
-          razorpay_order_id: "order_tu1",
-          razorpay_payment_id: "pay_tu1",
-          razorpay_signature: "sig",
-        }),
-    })),
+    Razorpay: vi.fn(function (options: { handler: (r: object) => void }) {
+      return {
+        on: vi.fn(),
+        open: () =>
+          options.handler({
+            razorpay_order_id: "order_tu1",
+            razorpay_payment_id: "pay_tu1",
+            razorpay_signature: "sig",
+          }),
+      };
+    }),
   });
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it.each([
@@ -146,7 +151,7 @@ it.each([
   ["no answer once, then still pending", [noAnswer, stillPending]],
   ["a 503, on every poll", [serverError]],
 ])(
-  "%s ends on Top-up pending with the dialog closed and no second initiation",
+  "%s ends on a payment still being confirmed with the dialog closed and no second initiation",
   async (_case, answers) => {
     statusAnswers = answers;
     const client = new QueryClient({
@@ -157,11 +162,11 @@ it.each([
         <WalletTab orgId="org-1" />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     for (let i = 0; i < 25; i++) {
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(1_000);
+        await vi.advanceTimersByTimeAsync(1_000);
       });
     }
 
@@ -170,9 +175,9 @@ it.each([
       statusReads.every((url) => url.endsWith("/wallet/top-ups/tu-1")),
     ).toBe(true);
     expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Top-up pending" }),
+      expect.objectContaining({ title: "We have your payment" }),
     );
-    expect(screen.queryByText("Top up wallet")).toBeNull();
+    expect(screen.queryByLabelText("Amount")).toBeNull();
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(initiations).toBe(1);
     expect(document.body.textContent).not.toMatch(
@@ -195,11 +200,11 @@ it("an abort the page caused stops the poll quietly, with no error shown", async
       <WalletTab orgId="org-1" />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
   fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
   for (let i = 0; i < 5; i++) {
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(1_000);
     });
   }
 

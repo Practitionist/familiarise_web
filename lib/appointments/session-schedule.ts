@@ -11,8 +11,6 @@
 
 import { formatInTimeZone } from "date-fns-tz";
 
-import { isDeadOccurrence } from "@/lib/appointments/occurrences";
-import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { dayStartInstant } from "@/lib/time/grid-zone";
 
 const DAY_MS = 86_400_000;
@@ -79,6 +77,19 @@ function dayStart(day: string, zone: string): Date {
   return dayStartInstant(new Date(y, m - 1, d, 12), zone);
 }
 
+/** The 1-based week of `day`, counted from `firstDay`; both local `yyyy-MM-dd`. */
+export function scheduleWeekOf(firstDay: string, day: string): number {
+  return Math.floor(dayDiff(firstDay, day) / 7) + 1;
+}
+
+/** The first and last local day of a schedule's `week`. */
+export function scheduleWeekDays(firstDay: string, week: number) {
+  return {
+    firstDay: addDays(firstDay, (week - 1) * 7),
+    lastDay: addDays(firstDay, (week - 1) * 7 + 6),
+  };
+}
+
 export function buildScheduleModel<T extends ScheduleSessionInput>(
   input: readonly T[],
   zone: string,
@@ -119,30 +130,26 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
       const day = plan
         ? formatInTimeZone(s.session.startsAt, plan.zone, "yyyy-MM-dd")
         : s.localDay;
-      return Math.max(0, Math.floor(dayDiff(first, day) / 7));
+      return Math.max(0, scheduleWeekOf(first, day) - 1);
     };
     // The viewer's dates of the week's first and last instant, so a range
     // always covers the days printed on its rows.
-    const rangeOf = (from: string) =>
-      plan
-        ? {
-            firstDay: formatInTimeZone(
-              dayStart(from, plan.zone),
-              zone,
-              "yyyy-MM-dd",
-            ),
-            lastDay: formatInTimeZone(
-              new Date(dayStart(addDays(from, 7), plan.zone).getTime() - 1),
-              zone,
-              "yyyy-MM-dd",
-            ),
-          }
-        : { firstDay: from, lastDay: addDays(from, 6) };
+    const rangeOf = (week: number) => {
+      const range = scheduleWeekDays(first, week);
+      if (!plan) return range;
+      const next = scheduleWeekDays(first, week + 1).firstDay;
+      const from = dayStart(range.firstDay, plan.zone);
+      const to = new Date(dayStart(next, plan.zone).getTime() - 1);
+      return {
+        firstDay: formatInTimeZone(from, zone, "yyyy-MM-dd"),
+        lastDay: formatInTimeZone(to, zone, "yyyy-MM-dd"),
+      };
+    };
     const lastWeek = weekIndexOf(sessions[sessions.length - 1]) + 1;
     for (let w = 1; w <= lastWeek; w++) {
       weeks.push({
         week: w,
-        ...rangeOf(addDays(first, (w - 1) * 7)),
+        ...rangeOf(w),
         sessions: [],
         counted: 0,
         short: false,
@@ -165,25 +172,6 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
     mixedLengths: new Set(sessions.map((s) => s.minutes)).size > 1,
     multiWeek: weeks.filter((w) => w.sessions.length > 0).length > 1,
   };
-}
-
-/** Confirmed sessions, across all bookings, that start in the next 7 days or began within the last hour. */
-export function sessionsInNextWeek(
-  vms: readonly Pick<AppointmentVM, "bucket" | "occurrences">[],
-  now: Date,
-): number {
-  const from = now.getTime() - 60 * 60 * 1000;
-  const to = now.getTime() + 7 * DAY_MS;
-  return vms
-    .filter((vm) => vm.bucket !== "cancelled")
-    .flatMap((vm) => vm.occurrences)
-    .filter(
-      (o) =>
-        !o.isTentative &&
-        !isDeadOccurrence(o) &&
-        o.startsAt.getTime() >= from &&
-        o.startsAt.getTime() <= to,
-    ).length;
 }
 
 /** "16–22 Nov", or "28 Nov – 4 Dec" across a month end. */

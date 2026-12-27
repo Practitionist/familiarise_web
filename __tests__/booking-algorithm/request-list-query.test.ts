@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * with an id tiebreaker, and refuse the approval statuses on the list PATCH.
  */
 
+import { describe, expect, it } from "vitest";
 import { AppointmentStatus } from "@prisma/client";
 import {
   APPROVAL_STATUSES_DETAIL_ONLY,

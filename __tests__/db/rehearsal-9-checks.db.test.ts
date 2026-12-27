@@ -2,6 +2,7 @@
  * Rehearsal 9's check SQL against real Postgres: it must run, pass where the catalog is right and fail where it is not.
  * The Data API roles are created here and dropped after, since Supabase's are absent on this container.
  */
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { Client } from "pg";
 
 import {

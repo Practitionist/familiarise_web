@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * a configLockedAt column (deferred to v4 #779 §A).
  */
 
+import { describe, expect, it } from "vitest";
 import {
   isProgramMoneyConfigLocked,
   isContractTermsLocked,
@@ -63,7 +64,9 @@ describe("program lock precedence (#779)", () => {
   const isLocked = (
     configLockedAt: Date | null,
     signals: Parameters<typeof isProgramMoneyConfigLocked>[0],
-  ): boolean => configLockedAt != null || isProgramMoneyConfigLocked(signals);
+  ): boolean =>
+    (configLockedAt !== null && configLockedAt !== undefined) ||
+    isProgramMoneyConfigLocked(signals);
 
   const NO_SIGNALS = {
     assignmentCount: 0,
@@ -76,9 +79,7 @@ describe("program lock precedence (#779)", () => {
   });
 
   it("derived fallback still locks when counts > 0 even if timestamp is null", () => {
-    expect(
-      isLocked(null, { ...NO_SIGNALS, assignmentCount: 1 }),
-    ).toBe(true);
+    expect(isLocked(null, { ...NO_SIGNALS, assignmentCount: 1 })).toBe(true);
   });
 
   it("unlocked only when timestamp is null AND nothing rides on the program", () => {

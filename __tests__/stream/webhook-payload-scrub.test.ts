@@ -1,38 +1,39 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The stored `WebhookEvent.payload` drops participant profile data, yet the
  * stuck-event sweeper can still re-drive a handler from it.
  */
-const mockHandleSessionParticipantJoined = jest.fn();
-const mockHandleCallEnded = jest.fn();
-const mockHandleRecordingStarted = jest.fn();
-const mockMarkProcessed = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockHandleSessionParticipantJoined = vi.hoisted(() => vi.fn());
+const mockHandleCallEnded = vi.hoisted(() => vi.fn());
+const mockHandleRecordingStarted = vi.hoisted(() => vi.fn());
+const mockMarkProcessed = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/webhooks/event-log", () => ({
-  logWebhookEvent: jest.fn(),
+vi.mock("../../lib/webhooks/event-log", () => ({
+  logWebhookEvent: vi.fn(),
   markWebhookEventProcessed: (...a: unknown[]) => mockMarkProcessed(...a),
   isDbHealthy: () => true,
   permanentFailure: (reason: string) => `permanent: ${reason}`,
 }));
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
-jest.mock("../../lib/stream/recording-handlers", () => ({
+vi.mock("../../lib/stream/recording-handlers", () => ({
   handleRecordingStarted: (...a: unknown[]) => mockHandleRecordingStarted(...a),
-  handleRecordingStopped: jest.fn(),
-  handleRecordingReady: jest.fn(),
-  handleRecordingFailed: jest.fn(),
+  handleRecordingStopped: vi.fn(),
+  handleRecordingReady: vi.fn(),
+  handleRecordingFailed: vi.fn(),
 }));
-jest.mock("../../lib/stream/session-handlers", () => ({
-  handleSessionEnded: jest.fn(),
+vi.mock("../../lib/stream/session-handlers", () => ({
+  handleSessionEnded: vi.fn(),
   handleCallEnded: (...a: unknown[]) => mockHandleCallEnded(...a),
   handleSessionParticipantJoined: (...a: unknown[]) =>
     mockHandleSessionParticipantJoined(...a),
@@ -77,7 +78,7 @@ const RECORDING_STARTED = {
   user: { id: "host-1", ...PROFILE },
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("scrubStreamEventForStorage", () => {
   it.each([JOINED, CALL_ENDED, RECORDING_STARTED])(

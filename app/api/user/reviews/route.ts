@@ -24,7 +24,7 @@ import { publicReviewsQuerySchema } from "@/schemas/public-reviews";
 import {
   ModeratedReviewError,
   pickExistingReview,
-  recomputeConsultantRating,
+  recomputeExpertRating,
   resolveRatingCausePatch,
   resolveReviewableSession,
 } from "@/lib/reviews";
@@ -99,7 +99,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const rating = searchParams.get("rating");
     const bounded = publicReviewsQuerySchema.safeParse({
-      consultantId: searchParams.get("consultantId"),
+      expertId: searchParams.get("expertId"),
       webinarPlanId: searchParams.get("webinarPlanId"),
       classPlanId: searchParams.get("classPlanId"),
       search: searchParams.get("search"),
@@ -107,12 +107,12 @@ export async function GET(req: NextRequest) {
     });
     if (!bounded.success) {
       return NextResponse.json(
-        { error: "consultantId, a plan id, search or cursor is invalid" },
+        { error: "expertId, a plan id, search or cursor is invalid" },
         { status: 400 },
       );
     }
     const {
-      consultantId,
+      expertId,
       webinarPlanId,
       classPlanId,
       search: searchTerm,
@@ -134,8 +134,8 @@ export async function GET(req: NextRequest) {
       whereClause.rating = { gte: minRating.data };
     }
 
-    if (consultantId) {
-      whereClause.expertProfileId = consultantId;
+    if (expertId) {
+      whereClause.expertProfileId = expertId;
     }
 
     const plan = planOf(webinarPlanId, classPlanId);
@@ -213,11 +213,11 @@ export async function POST(req: NextRequest) {
     }
     const validatedData = result.data;
 
-    // Reviews are always authored as the session user's own consultee profile.
+    // Reviews are always authored as the session user's own learner profile.
     const sessionLearnerProfileId = session.user.learnerProfileId;
     if (!sessionLearnerProfileId) {
       return NextResponse.json(
-        { error: "You need a consultee profile to post a review" },
+        { error: "You need a learner profile to post a review" },
         { status: 403 },
       );
     }
@@ -241,8 +241,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Create + rating recompute in one transaction so the denormalized
-    // ConsultantProfile.rating (explore sort/filter) never drifts. Serializable
-    // + retry so two concurrent reviews for the same consultant can't lose-update
+    // ExpertProfile.rating (explore sort/filter) never drifts. Serializable
+    // + retry so two concurrent reviews for the same expert can't lose-update
     // the recomputed average (P2034 aborts one, retry then sees the committed row).
     const writeResult = await withSerializableRetry(() =>
       prisma.$transaction(
@@ -351,7 +351,7 @@ export async function POST(req: NextRequest) {
             });
           }
 
-          await recomputeConsultantRating(tx, created.expertProfileId);
+          await recomputeExpertRating(tx, created.expertProfileId);
 
           // Only a new or revived review is news; an edit must not re-notify.
           const isNew = !existing || withdrawnByAuthor;
@@ -399,7 +399,7 @@ export async function POST(req: NextRequest) {
     if (isNew) {
       const stagedReviewEmails = await stageNewReviewEmail(prisma, {
         reviewId: newReview.id,
-        consultantUserId: newReview.expertProfile.userId,
+        expertUserId: newReview.expertProfile.userId,
         reviewerName,
         rating: newReview.rating,
         comment: newReview.reviewDescription,

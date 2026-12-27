@@ -28,7 +28,7 @@ export interface AppointmentDetail {
  * adapting the legacy parameter signature for backward compatibility.
  */
 export function calculateRequiredSlots(
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   durationInMonths?: number,
   sessionsPerWeek?: number,
   durationInHours?: number,
@@ -199,7 +199,7 @@ export function validateSlotDistribution(
 }
 
 /**
- * Calculates call progress for subscriptions
+ * Calculates call progress for mentorships
  * Returns a clean, organized string showing progress with visual hierarchy
  */
 export function calculateCallProgress(

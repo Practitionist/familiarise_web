@@ -3,6 +3,7 @@
  * router, session, join, event actions, toast and dialogs are doubles. The
  * exports say who is signed in and build the booking rows a suite hands it.
  */
+import { vi } from "vitest";
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type {
@@ -12,54 +13,67 @@ import type {
 import type { TAppointment } from "../../types/appointment";
 
 /** The expert profile every row here belongs to, and the dashboard the adapter runs on. */
-export const EXPERT_PROFILE = "ca-expert";
+const EXPERT_PROFILE = vi.hoisted(() => "ca-expert");
+export { EXPERT_PROFILE };
 /** The booking every row here is. */
 export const BOOKING = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 /** The plan's own expert, signed in on their own dashboard. */
-export const EXPERT_SESSION: Record<string, unknown> = {
+const EXPERT_SESSION: Record<string, unknown> = vi.hoisted(() => ({
   id: "u-expert",
   role: "USER",
   expertProfileId: EXPERT_PROFILE,
-};
+}));
+export { EXPERT_SESSION };
 
 const HOUR = 3_600_000;
 
-const mockWorld = { session: EXPERT_SESSION, push: jest.fn() };
+const mockWorld = vi.hoisted(() => ({
+  session: EXPERT_SESSION,
+  push: vi.fn(),
+}));
 /** Who the doubles answer for and where the router was sent; a suite reassigns `session`. */
 export const expertWorld = mockWorld;
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockWorld.push, refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockWorld.push, refresh: vi.fn() }),
   useParams: () => ({}),
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockWorld.session } }),
 }));
-jest.mock("../../hooks/scheduling/useLazyJoinMeeting", () =>
-  jest.requireActual("./learner-adapter-mocks").lazyJoinModule(),
+vi.mock("../../hooks/scheduling/useLazyJoinMeeting", async () =>
+  (
+    await vi.importActual<typeof import("./learner-adapter-mocks")>(
+      "./learner-adapter-mocks",
+    )
+  ).lazyJoinModule(),
 );
-jest.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+vi.mock(
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
-      handleCancelConfirm: jest.fn(),
-      handleRetime: jest.fn(),
+    useExpertEventActions: () => ({
+      handleCancelConfirm: vi.fn(),
+      handleRetime: vi.fn(),
       isLoading: false,
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
-  "../../components/appointments/consultee/CancelConfirmationDialog",
+vi.mock(
+  "../../components/appointments/learner/CancelConfirmationDialog",
   () => ({ CancelConfirmationDialog: () => null }),
 );
-jest.mock("../../components/appointments/consultee/useEventActions", () =>
-  jest.requireActual("./learner-adapter-mocks").noEventActionsModule(),
+vi.mock("../../components/appointments/learner/useEventActions", async () =>
+  (
+    await vi.importActual<typeof import("./learner-adapter-mocks")>(
+      "./learner-adapter-mocks",
+    )
+  ).noEventActionsModule(),
 );
-jest.mock("../../components/appointments/RetimeDialog", () => ({
+vi.mock("../../components/appointments/RetimeDialog", () => ({
   RetimeDialog: () => null,
 }));
 

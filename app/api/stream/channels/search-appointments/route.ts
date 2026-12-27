@@ -124,7 +124,7 @@ function consultationMatch(
   ];
 }
 
-function subscriptionMatch(
+function mentorshipMatch(
   query: string,
   userId: string,
   days: DayRange[],
@@ -187,18 +187,18 @@ function classMatch(
 
 /**
  * The OTHER party, relative to whoever is signed in. Labelling every row with the
- * consultant named the viewer on a consultant's own dashboard.
+ * expert named the viewer on an expert's own dashboard.
  */
 function resolveCounterparty(
   viewerUserId: string,
-  consultant: Party,
-  consultee: Party,
+  expert: Party,
+  learner: Party,
 ): {
   counterpartyUserId: string;
   counterpartyName: string;
   counterpartyImage?: string;
 } {
-  const other = consultant.id === viewerUserId ? consultee : consultant;
+  const other = expert.id === viewerUserId ? learner : expert;
   return {
     counterpartyUserId: other.id,
     counterpartyName: other.name || "Unknown",
@@ -207,11 +207,11 @@ function resolveCounterparty(
 }
 
 type DirectHit = {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   id: string;
   title: string;
-  consultant: Party;
-  consultee: Party & { email: string | null };
+  expert: Party;
+  learner: Party & { email: string | null };
   organizationId: string | null;
   startsAt: Date | undefined;
 };
@@ -223,31 +223,31 @@ function directRow(
 ): AppointmentSearchResult | null {
   // `getDmChannelId` throws on a self-pair, and one legacy self-booked row must
   // not fail the whole search.
-  if (hit.consultant.id === hit.consultee.id) return null;
+  if (hit.expert.id === hit.learner.id) return null;
 
   const emailMatched =
     query !== "" &&
-    hit.consultant.id === userId &&
-    Boolean(hit.consultee.email?.toLowerCase().includes(query)) &&
-    !hit.consultee.name?.toLowerCase().includes(query) &&
+    hit.expert.id === userId &&
+    Boolean(hit.learner.email?.toLowerCase().includes(query)) &&
+    !hit.learner.name?.toLowerCase().includes(query) &&
     !hit.title.toLowerCase().includes(query);
 
   return {
     id: hit.id,
     type: hit.kind,
     name: hit.title,
-    ...resolveCounterparty(userId, hit.consultant, hit.consultee),
+    ...resolveCounterparty(userId, hit.expert, hit.learner),
     organizationId: hit.organizationId,
     // The funding context is part of the DM key, so the id must come from the
     // same resolver the channel creators use.
     channelId: getDmChannelId(
-      hit.consultant.id,
-      hit.consultee.id,
+      hit.expert.id,
+      hit.learner.id,
       hit.organizationId,
     ),
     ...(hit.startsAt ? { startsAt: hit.startsAt.toISOString() } : {}),
-    ...(emailMatched && hit.consultee.email
-      ? { counterpartyEmail: hit.consultee.email }
+    ...(emailMatched && hit.learner.email
+      ? { counterpartyEmail: hit.learner.email }
       : {}),
   };
 }
@@ -357,7 +357,7 @@ export async function GET(request: NextRequest) {
       searchParams,
       "consultationPlan",
     );
-    const subscriptionScopeWhere = buildBookingOrgScopeWhere(
+    const mentorshipScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
       "mentorshipPlan",
     );
@@ -410,11 +410,11 @@ export async function GET(request: NextRequest) {
       take: candidates,
     });
 
-    const subscriptionsPromise = prisma.mentorship.findMany({
+    const mentorshipsPromise = prisma.mentorship.findMany({
       relationLoadStrategy: "join",
       where: {
         AND: [
-          ...(query ? [{ OR: subscriptionMatch(query, userId, days) }] : []),
+          ...(query ? [{ OR: mentorshipMatch(query, userId, days) }] : []),
           { status: dmEligibleStatusFilter() },
           excludeNonDmDirectBooking(),
           {
@@ -423,7 +423,7 @@ export async function GET(request: NextRequest) {
               { mentorshipPlan: { expertProfile: { userId } } },
             ],
           },
-          ...(subscriptionScopeWhere ? [subscriptionScopeWhere] : []),
+          ...(mentorshipScopeWhere ? [mentorshipScopeWhere] : []),
         ],
       },
       select: {
@@ -437,7 +437,7 @@ export async function GET(request: NextRequest) {
           },
         },
         requestedBy: { select: { user: PARTY_USER_SELECT } },
-        // One wrapper per subscription carries the org tag and every session.
+        // One wrapper per mentorship carries the org tag and every session.
         appointment: { select: { organizationId: true, occurrences } },
       },
       orderBy: newestFirst,
@@ -546,14 +546,12 @@ export async function GET(request: NextRequest) {
         });
 
     // The four reads are independent, so they are issued together.
-    const [consultations, subscriptions, webinars, classes] = await Promise.all(
-      [
-        consultationsPromise,
-        subscriptionsPromise,
-        webinarsPromise,
-        classesPromise,
-      ],
-    );
+    const [consultations, mentorships, webinars, classes] = await Promise.all([
+      consultationsPromise,
+      mentorshipsPromise,
+      webinarsPromise,
+      classesPromise,
+    ]);
 
     const results: AppointmentSearchResult[] = [];
     // When each booking was made, so the picker can keep the newest connections.
@@ -571,8 +569,8 @@ export async function GET(request: NextRequest) {
             kind: "consultation",
             id: consultation.id,
             title: consultation.consultationPlan.title,
-            consultant: consultation.consultationPlan.expertProfile.user,
-            consultee: consultation.requestedBy.user,
+            expert: consultation.consultationPlan.expertProfile.user,
+            learner: consultation.requestedBy.user,
             organizationId: bookingOrgId(consultation),
             startsAt: consultation.appointment?.occurrences[0]?.startsAt,
           },
@@ -583,22 +581,22 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    for (const subscription of subscriptions) {
+    for (const mentorship of mentorships) {
       push(
         directRow(
           {
-            kind: "subscription",
-            id: subscription.id,
-            title: subscription.mentorshipPlan.title,
-            consultant: subscription.mentorshipPlan.expertProfile.user,
-            consultee: subscription.requestedBy.user,
-            organizationId: bookingOrgId(subscription),
-            startsAt: subscription.appointment?.occurrences[0]?.startsAt,
+            kind: "mentorship",
+            id: mentorship.id,
+            title: mentorship.mentorshipPlan.title,
+            expert: mentorship.mentorshipPlan.expertProfile.user,
+            learner: mentorship.requestedBy.user,
+            organizationId: bookingOrgId(mentorship),
+            startsAt: mentorship.appointment?.occurrences[0]?.startsAt,
           },
           userId,
           query,
         ),
-        subscription.createdAt,
+        mentorship.createdAt,
       );
     }
 

@@ -4,6 +4,7 @@
  * A ₹1,000 earning (100,000 paise): ₹200 reversed while READY, paid in a payout, then
  * ₹100 reversed. The split is read the way the expert's schedule reads it.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { EarningStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";

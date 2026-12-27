@@ -7,7 +7,7 @@ import {
   checkOwnership,
   forbiddenResponse,
 } from "@/lib/auth-helpers";
-import { recomputeConsultantRating } from "@/lib/reviews";
+import { recomputeExpertRating } from "@/lib/reviews";
 import {
   publicReviewSelect,
   sanitisePublicReview,
@@ -90,7 +90,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    if (!checkOwnership(session, review.learnerProfileId, "consultee")) {
+    if (!checkOwnership(session, review.learnerProfileId, "learner")) {
       return forbiddenResponse("You can only delete your own reviews");
     }
 
@@ -117,7 +117,7 @@ export async function DELETE(
             data: { deletedAt: new Date(), removedBy: "AUTHOR" },
           });
           if (removed.count === 0) return;
-          await recomputeConsultantRating(tx, review.expertProfileId);
+          await recomputeExpertRating(tx, review.expertProfileId);
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),

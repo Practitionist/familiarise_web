@@ -9,9 +9,13 @@ import {
   NOT_COLLABORATOR_ROW,
   paidParticipant,
 } from "@/lib/booking/participants";
+import {
+  readSessionsReturnedToSeats,
+  SESSION_REFUNDED_ROOM_MESSAGE,
+} from "@/lib/booking/session-number-refunds";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
-import { planWhere, type PlanRef } from "@/lib/collaborators/team";
+import { planWhere, teamPlanOf, type PlanRef } from "@/lib/collaborators/team";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import {
@@ -25,8 +29,8 @@ import {
   toCallId,
 } from "@/lib/stream/call-cid";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
-  CONSULTANT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
   getOccurrenceJoinState,
   isDeadOccurrence,
@@ -106,6 +110,7 @@ const SOLD_PLAN_INCLUDE = {
         select: {
           id: true,
           title: true,
+          maxParticipants: true,
           organizationId: true,
           expertProfileId: true,
           recordingEnabled: true,
@@ -255,9 +260,7 @@ export async function meetingPolicyRefusal(args: {
     { ...occurrence, endsAt: roomEndsAt },
     {
       joinWindowMs:
-        args.role === "host"
-          ? CONSULTANT_JOIN_WINDOW_MS
-          : CONSULTEE_JOIN_WINDOW_MS,
+        args.role === "host" ? EXPERT_JOIN_WINDOW_MS : LEARNER_JOIN_WINDOW_MS,
       rejoinGraceMs: 0,
       now,
     },
@@ -280,8 +283,8 @@ export async function meetingPolicyRefusal(args: {
       return {
         message: `Join opens ${
           (args.role === "host"
-            ? CONSULTANT_JOIN_WINDOW_MS
-            : CONSULTEE_JOIN_WINDOW_MS) / 60000
+            ? EXPERT_JOIN_WINDOW_MS
+            : LEARNER_JOIN_WINDOW_MS) / 60000
         } minutes before the start time.`,
         code: "TOO_EARLY",
       };
@@ -369,15 +372,14 @@ export async function resolveMeetingAccess(
     appointment.class?.classPlan ??
     appointment.trial?.mentorshipPlan ??
     null;
-  const consultantProfileId =
+  const expertProfileId =
     appointment.consultation?.consultationPlan?.expertProfileId ??
     appointment.mentorship?.mentorshipPlan?.expertProfileId ??
     appointment.webinar?.webinarPlan?.expertProfileId ??
     appointment.class?.classPlan?.expertProfileId ??
     appointment.trial?.expertProfileId ??
     null;
-  const occurrenceConsultantProfileId =
-    meeting.occurrence.expertProfileId ?? null;
+  const occurrenceExpertProfileId = meeting.occurrence.expertProfileId ?? null;
 
   const grant = async (
     role: Exclude<MeetingRole, null>,
@@ -483,21 +485,14 @@ export async function resolveMeetingAccess(
     !!callerProfileId && (await mayHostSession(prisma, plan, callerProfileId));
   const deliversSession =
     !!callerProfileId &&
-    (callerProfileId === consultantProfileId ||
-      callerProfileId === occurrenceConsultantProfileId);
+    (callerProfileId === expertProfileId ||
+      callerProfileId === occurrenceExpertProfileId);
   if (deliversSession && mayHost) {
     return grant("host", "Access granted as meeting host");
   }
 
   if (callerProfileId && mayHost) {
-    const webinarPlanId = appointment.webinar?.webinarPlan?.id;
-    const classPlanId = appointment.class?.classPlan?.id;
-    const teamPlan: PlanRef | null = webinarPlanId
-      ? { planType: "webinar", planId: webinarPlanId }
-      : classPlanId
-        ? { planType: "class", planId: classPlanId }
-        : null;
-
+    const teamPlan = teamPlanOf(appointment);
     if (teamPlan) {
       const collab = await prisma.collaborator.findFirst({
         where: {
@@ -535,6 +530,25 @@ export async function resolveMeetingAccess(
         role: null,
         message:
           "Your payment for this seat is under a bank dispute, so you can't join until the bank decides.",
+        reason: "unauthorized",
+        streamCallId,
+        meetingId,
+        appointment,
+        occurrence: meeting.occurrence,
+      };
+    }
+    if (
+      appointment.class &&
+      !appointment.extraOf &&
+      (await readSessionsReturnedToSeats(prisma, appointment.id, [userId]))(
+        userId,
+        meeting.occurrence.ordinal,
+      )
+    ) {
+      return {
+        hasAccess: false,
+        role: null,
+        message: SESSION_REFUNDED_ROOM_MESSAGE,
         reason: "unauthorized",
         streamCallId,
         meetingId,

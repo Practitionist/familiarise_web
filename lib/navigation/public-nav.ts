@@ -5,16 +5,15 @@ import {
   GraduationCap,
   Briefcase,
   ArrowRightLeft,
+  Compass,
   UserCheck,
   Building2,
   Mail,
   Presentation,
-  Star,
   FileText,
-  BookOpen,
+  ShieldCheck,
+  Video,
   Wallet,
-  LifeBuoy,
-  Newspaper,
 } from "lucide-react";
 import { domainPath } from "@/lib/explore/domain-slug";
 
@@ -23,8 +22,6 @@ export interface NavDropdownItem {
   href: string;
   description: string;
   icon: ElementType;
-  /** Not yet available: renders a "Soon" pill and does not navigate. */
-  disabled?: boolean;
 }
 
 export interface NavCategoryChip {
@@ -53,28 +50,17 @@ export interface NavFlatLink {
 }
 
 // Every entry is a distinct destination. A filtered view of a listing is only
-// here when it is a page of its own (a field page), never an in-page anchor.
+// here when it is a page of its own (a field page), never a sort order or an anchor.
 const EXPLORE_COLUMNS: NavColumn[] = [
   {
-    heading: "Experts",
+    heading: "Browse",
     items: [
       {
-        label: "All experts",
+        label: "Find experts",
         href: "/explore/experts",
-        description: "Verified consultants across every field",
+        description: "Verified experts across every field",
         icon: Search,
       },
-      {
-        label: "Top rated",
-        href: "/explore/experts?sort=rating",
-        description: "Highest-rated experts on Familiarise",
-        icon: Star,
-      },
-    ],
-  },
-  {
-    heading: "Live programs",
-    items: [
       {
         label: "Classes",
         href: "/explore/programs?tab=class",
@@ -87,11 +73,6 @@ const EXPLORE_COLUMNS: NavColumn[] = [
         description: "Single live sessions with an expert",
         icon: Presentation,
       },
-    ],
-  },
-  {
-    heading: "Library",
-    items: [
       {
         label: "Digital products",
         href: "/explore/products",
@@ -99,40 +80,13 @@ const EXPLORE_COLUMNS: NavColumn[] = [
         icon: FileText,
       },
       {
-        label: "Courses",
-        href: "/explore/products",
-        description: "Graded courses with quizzes and capstones",
-        icon: BookOpen,
-        disabled: true,
-      },
-      {
-        label: "Partner organisations",
+        label: "Colleges and academies",
         href: "/explore/enterprise/organisations",
-        description: "Expert networks and institutions",
+        description: "Their experts, classes and products",
         icon: Building2,
       },
     ],
   },
-];
-
-export const EXPLORE_FIELDS = [
-  "Technology",
-  "Business",
-  "Creative Arts",
-  "Education",
-  "Health",
-  "Personal Development",
-] as const;
-
-export const EXPLORE_CATEGORIES: NavCategoryChip[] = EXPLORE_FIELDS.map(
-  (name) => ({
-    label: name === "Personal Development" ? "Personal Dev" : name,
-    href: domainPath(name),
-  }),
-);
-
-// B2C use cases only. B2B lives under For business.
-const SOLUTIONS_COLUMNS: NavColumn[] = [
   {
     heading: "By goal",
     items: [
@@ -154,11 +108,65 @@ const SOLUTIONS_COLUMNS: NavColumn[] = [
         description: "Navigate the service-to-product transition",
         icon: ArrowRightLeft,
       },
+    ],
+  },
+];
+
+export const EXPLORE_FIELDS = [
+  "Technology",
+  "Business",
+  "Creative Arts",
+  "Education",
+  "Health",
+  "Personal Development",
+] as const;
+
+export const EXPLORE_CATEGORIES: NavCategoryChip[] = EXPLORE_FIELDS.map(
+  (name) => ({
+    label: name === "Personal Development" ? "Personal Dev" : name,
+    href: domainPath(name),
+  }),
+);
+
+const HOW_IT_WORKS_COLUMNS: NavColumn[] = [
+  {
+    heading: "How it works",
+    items: [
       {
-        label: "Long-term mentorship",
-        href: "/use-cases/mentorship",
-        description: "Ongoing guidance from industry experts",
+        label: "Overview",
+        href: "/how-it-works",
+        description: "Booking, meeting and refunds, step by step",
+        icon: Compass,
+      },
+      {
+        label: "One-to-one calls",
+        href: "/one-to-one",
+        description: "One private video call with an expert",
+        icon: Video,
+      },
+      {
+        label: "Mentorship",
+        href: "/mentorship",
+        description: "The same expert over weeks or months",
         icon: UserCheck,
+      },
+      {
+        label: "How classes work",
+        href: "/classes",
+        description: "Live sessions on set dates, with a group",
+        icon: GraduationCap,
+      },
+      {
+        label: "How webinars work",
+        href: "/webinars",
+        description: "One live topic, with your questions",
+        icon: Presentation,
+      },
+      {
+        label: "How digital products work",
+        href: "/digital-products",
+        description: "Files and videos you keep",
+        icon: FileText,
       },
     ],
   },
@@ -199,30 +207,16 @@ const BUSINESS_COLUMNS: NavColumn[] = [
         icon: Wallet,
       },
       {
+        label: "Security",
+        href: "/enterprise/security",
+        description: "Access, consent, recordings and billing records",
+        icon: ShieldCheck,
+      },
+      {
         label: "Book a demo",
         href: "/enterprise/demo",
         description: "Tell us what your organisation needs",
         icon: Mail,
-      },
-    ],
-  },
-];
-
-const RESOURCES_COLUMNS: NavColumn[] = [
-  {
-    heading: "Resources",
-    items: [
-      {
-        label: "Blog",
-        href: "/blog",
-        description: "Practical articles for learners and experts",
-        icon: Newspaper,
-      },
-      {
-        label: "Help Center",
-        href: "/support",
-        description: "Answers on bookings, payments and sessions",
-        icon: LifeBuoy,
       },
     ],
   },
@@ -236,12 +230,16 @@ export const NAV_GROUPS: NavDropdownGroup[] = [
     categoryChips: EXPLORE_CATEGORIES,
     categoryHeading: "Browse by field",
   },
-  { label: "Solutions", variant: "list", columns: SOLUTIONS_COLUMNS },
+  {
+    label: "How it works",
+    variant: "list",
+    columns: HOW_IT_WORKS_COLUMNS,
+  },
   { label: "For business", variant: "list", columns: BUSINESS_COLUMNS },
-  { label: "Resources", variant: "list", columns: RESOURCES_COLUMNS },
 ];
 
-/** Plain links after the dropdowns: the supply-side entry point belongs in the bar. */
+/** Plain links after the dropdowns. */
 export const NAV_FLAT_LINKS: NavFlatLink[] = [
+  { label: "Pricing", href: "/pricing" },
   { label: "Become an expert", href: "/become-an-expert" },
 ];

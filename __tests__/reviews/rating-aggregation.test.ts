@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,13 +18,14 @@
  *      counted review, NULL when none counts.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 
 import {
-  recomputeConsultantRating,
+  recomputeExpertRating,
   reviewPlan,
   reviewerVotes,
   scoreVotes,
@@ -68,21 +69,21 @@ function rawPlanWrites(sql: { sql: string; values: unknown[] }) {
 
 /** Runs the recompute over one expert's rows on a transaction that counts every statement; read B answers the live rows of the touched plans. */
 async function recompute(rows: ScorableReview[]) {
-  const findMany = jest
+  const findMany = vi
     .fn()
     .mockImplementation(async (args: { where: object }) =>
       "expertProfileId" in args.where
         ? rows
         : rows.filter((r) => r.deletedAt === null && reviewPlan(r) !== null),
     );
-  const profile = jest.fn().mockResolvedValue({});
-  const executeRaw = jest.fn().mockResolvedValue(0);
+  const profile = vi.fn().mockResolvedValue({});
+  const executeRaw = vi.fn().mockResolvedValue(0);
   const tx: ScoringTx = {
     expertReview: { findMany },
     expertProfile: { update: profile },
     $executeRaw: executeRaw,
   };
-  await recomputeConsultantRating(tx, "expert-1", NOW);
+  await recomputeExpertRating(tx, "expert-1", NOW);
   const raw = executeRaw.mock.calls.map((c) => rawPlanWrites(c[0]));
   const planWrites = (kind: "webinar" | "class") =>
     raw.filter((w) => w.kind === kind).flatMap((w) => w.rows);

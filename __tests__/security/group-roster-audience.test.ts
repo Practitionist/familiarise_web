@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,47 +11,48 @@
  * manages the plan or reads money.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollaboratorTier } from "@prisma/client";
 
 import { matchesWhere, type Where } from "../fixtures/mem-db";
 
-const mockRosterDb = {
-  webinar: { findFirst: jest.fn() },
-  payment: { findMany: jest.fn() },
-  appointmentWaitlist: { count: jest.fn(async () => 0) },
-  webinarPlan: { findUnique: jest.fn() },
-  expertProfile: { findFirst: jest.fn() },
-  collaborator: { findFirst: jest.fn() },
-  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
+const mockRosterDb = vi.hoisted(() => ({
+  webinar: { findFirst: vi.fn() },
+  payment: { findMany: vi.fn() },
+  appointmentWaitlist: { count: vi.fn(async () => 0) },
+  webinarPlan: { findUnique: vi.fn() },
+  expertProfile: { findFirst: vi.fn() },
+  collaborator: { findFirst: vi.fn() },
+  orgMembership: { findUnique: vi.fn(), count: vi.fn() },
   // The roster also lists removed attendees and each seat's trail: none here.
-  appointmentParticipant: { findMany: jest.fn(async () => []) },
-  bookingStatusHistory: { findMany: jest.fn(async () => []) },
-};
-const mockRosterAuth = jest.fn();
-
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(),
-  finishSeatOpenedNotices: jest.fn(),
+  appointmentParticipant: { findMany: vi.fn(async () => []) },
+  bookingStatusHistory: { findMany: vi.fn(async () => []) },
 }));
-jest.mock("../../lib/prisma", () => ({
+const mockRosterAuth = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(),
+  finishSeatOpenedNotices: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockRosterDb,
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...a: unknown[]) => mockRosterAuth(...a),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
-  forbiddenResponse: jest.fn(),
+  forbiddenResponse: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   participantReadLimiter: {},
 }));
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
   __esModule: true,
-  refundRemovedAttendeeSeat: jest.fn(),
+  refundRemovedAttendeeSeat: vi.fn(),
 }));
 
 const PROFILES: Record<string, string> = {
@@ -95,9 +96,9 @@ const storedPlan = (
         ],
       }
     : null,
-  collaborators: Object.entries(TEAM).map(([consultantProfileId, row]) => ({
+  collaborators: Object.entries(TEAM).map(([expertProfileId, row]) => ({
     ...row,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     expertProfile: { deletedAt: null },
   })),
 });
@@ -172,6 +173,9 @@ function seedWebinar(
   );
 }
 
+// Loaded here so that a cold transform is not counted against the first test.
+await import("../../app/api/participants/webinar/[webinarId]/route");
+
 async function readAs(id: string) {
   mockRosterAuth.mockResolvedValue({
     session: {
@@ -189,7 +193,7 @@ async function readAs(id: string) {
   };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("group roster audience", () => {
   it("the plan's own expert reads the roster and what each seat paid", async () => {

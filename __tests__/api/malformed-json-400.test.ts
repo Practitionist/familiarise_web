@@ -1,14 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Junk JSON is the caller's mistake: a 400 MALFORMED_JSON, never a 500. */
-jest.mock("@/lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "u-1" } })),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "u-1" } };
+  }),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-const reportSentryError = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 

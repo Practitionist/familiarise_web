@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,36 +10,37 @@
  * old client-side filter checked.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { GET } from "../../app/api/staff/moderation/reports/route";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(),
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     moderationReport: {
-      findMany: jest.fn(),
-      count: jest.fn(),
-      groupBy: jest.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
     },
   },
 }));
 
-const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedFindMany = prisma.moderationReport.findMany as jest.Mock;
-const mockedCount = prisma.moderationReport.count as jest.Mock;
-const mockedGroupBy = prisma.moderationReport.groupBy as jest.Mock;
+const mockedAuth = requireBackofficeSurface as Mock;
+const mockedFindMany = prisma.moderationReport.findMany as Mock;
+const mockedCount = prisma.moderationReport.count as Mock;
+const mockedGroupBy = prisma.moderationReport.groupBy as Mock;
 
 function req(url: string) {
   return new Request(url) as never;
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: { user: { id: "staff-1", role: "STAFF" } },
   });

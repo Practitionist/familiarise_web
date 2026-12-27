@@ -4,6 +4,7 @@
  * membership holds cannot be deleted from under it (Restrict), while deleting
  * the account still cascades through both.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";

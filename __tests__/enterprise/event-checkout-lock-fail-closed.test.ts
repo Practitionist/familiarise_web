@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * CN-1 (#676) — lockEventCheckout must fail CLOSED when Redis is unreachable.
  *
@@ -11,10 +11,11 @@
  * route can 503), while GENUINE contention still surfaces the benign message.
  *
  * Retry backoff (acquireLockWithRetry) is exponential and would otherwise burn
- * real wall-clock + trip Jest's 5s timeout, so the lock-held / Redis-error
+ * real wall-clock + trip the 5s test timeout, so the lock-held / Redis-error
  * cases run under fake timers and drain the pending delays explicitly.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   lockEventCheckout,
   EventCheckoutLockUnavailableError,
@@ -23,12 +24,13 @@ import {
 
 // The real withCircuitBreaker is kept (so we exercise the actual breaker), but
 // checkRedisHealth and the default redis client are controllable per-test.
-const mockHealth = jest.fn();
-const mockSet = jest.fn();
-const mockEval = jest.fn();
+const mockHealth = vi.hoisted(() => vi.fn());
+const mockSet = vi.hoisted(() => vi.fn());
+const mockEval = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/redis", () => {
-  const actual = jest.requireActual("../../lib/redis");
+vi.mock("../../lib/redis", async () => {
+  const actual =
+    await vi.importActual<typeof import("../../lib/redis")>("../../lib/redis");
   return {
     __esModule: true,
     // Default export = the redis client appointmentlock.ts acquires through.
@@ -56,22 +58,23 @@ async function settleWithTimers<T>(p: Promise<T>): Promise<T | Error> {
   // 12 acquireLockWithRetry attempts; flush generously past the largest delay.
   for (let i = 0; i < 15; i++) {
     await Promise.resolve();
-    await jest.advanceTimersByTimeAsync(200_000);
+    await vi.advanceTimersByTimeAsync(200_000);
   }
   const r = await tracked;
   return r.ok ? r.v : r.e;
 }
 
-beforeEach(() => {
-  jest.clearAllMocks();
+beforeEach(async () => {
+  vi.clearAllMocks();
   // Reset the shared circuit breaker between tests so one test's failures
   // don't leak an OPEN state into the next.
-  const { resetCircuitBreaker } = jest.requireActual("../../lib/redis");
+  const { resetCircuitBreaker } =
+    await vi.importActual<typeof import("../../lib/redis")>("../../lib/redis");
   resetCircuitBreaker();
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("lockEventCheckout — CN-1 fail-closed", () => {
@@ -115,7 +118,7 @@ describe("lockEventCheckout — CN-1 fail-closed", () => {
   it("rejects with EventCheckoutLockUnavailableError when Redis throws mid-acquisition", async () => {
     // Health passes, but the SET command itself errors on every attempt
     // (connection reset). This must still fail closed, not look like contention.
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockHealth.mockResolvedValue(true);
     mockSet.mockRejectedValue(new Error("ECONNRESET"));
 
@@ -128,7 +131,7 @@ describe("lockEventCheckout — CN-1 fail-closed", () => {
 
   it("surfaces the benign contention message (NOT the unavailable error) when the lock is genuinely held", async () => {
     // Health passes; SET NX keeps returning null (lock held) → retries exhaust.
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockHealth.mockResolvedValue(true);
     mockSet.mockResolvedValue(null);
 

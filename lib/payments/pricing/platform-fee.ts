@@ -59,11 +59,11 @@ export function feeBpsForSource(
 
 /** A waiver that would zero this expert's fee on a capture at `now`. */
 export function liveFeeWaiverWhere(
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date,
 ): Prisma.ExpertFeeWaiverWhereInput {
   return {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     sessionsRemaining: { gt: 0 },
     expiresAt: { gt: now },
   };
@@ -105,11 +105,11 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
  */
 export async function consumeFeeWaiver(
   tx: Tx,
-  consultantProfileId: string,
+  expertProfileId: string,
   paymentId: string,
   now: Date = new Date(),
 ): Promise<boolean> {
-  const live = liveFeeWaiverWhere(consultantProfileId, now);
+  const live = liveFeeWaiverWhere(expertProfileId, now);
   const waiver = await tx.expertFeeWaiver.findFirst({
     where: live,
     orderBy: { expiresAt: "asc" },
@@ -134,13 +134,13 @@ type FeePayment = {
 async function resolveSource(
   db: PrismaLike,
   payment: FeePayment,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<PaymentAttributionSource> {
   if (payment.attributionSource) return payment.attributionSource;
   const owned = await db.expertCustomerRelationship.findUnique({
     where: {
       expertProfileId_buyerUserId: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         buyerUserId: payment.userId,
       },
     },
@@ -158,14 +158,14 @@ export function platformFeePaise(grossPaise: number, bps: number): number {
 export async function planB2cPlatformFeePaise(
   db: PrismaLike,
   payment: FeePayment,
-  consultantProfileId: string,
+  expertProfileId: string,
   grossAmount: number,
 ): Promise<number> {
   const bps =
     payment.platformFeeBps ??
     feeBpsForSource(
       await readActiveFeeSchedule(db),
-      await resolveSource(db, payment, consultantProfileId),
+      await resolveSource(db, payment, expertProfileId),
     );
   return platformFeePaise(grossAmount, bps);
 }
@@ -179,14 +179,14 @@ export async function planB2cPlatformFeePaise(
 export async function settleB2cPlatformFeePaise(
   tx: Tx,
   payment: FeePayment,
-  consultantProfileId: string,
+  expertProfileId: string,
   grossAmount: number,
   opts: { allowWaiver: boolean },
 ): Promise<number> {
-  const source = await resolveSource(tx, payment, consultantProfileId);
+  const source = await resolveSource(tx, payment, expertProfileId);
   const waived =
     opts.allowWaiver &&
-    (await consumeFeeWaiver(tx, consultantProfileId, payment.id));
+    (await consumeFeeWaiver(tx, expertProfileId, payment.id));
   const bps = waived
     ? 0
     : (payment.platformFeeBps ??

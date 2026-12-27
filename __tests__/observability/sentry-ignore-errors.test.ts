@@ -1,17 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: framework control flow and visitor or bot noise never opens a Sentry
 // issue; a near miss, and an error our own code captures, still reaches transport.
 
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ErrorEvent } from "@sentry/nextjs";
+import { Module } from "node:module";
 
-const sent: ErrorEvent[] = [];
-let initOptions: Record<string, unknown> = {};
+const sent: ErrorEvent[] = vi.hoisted(() => []);
+let initOptions: Record<string, unknown> = vi.hoisted(() => ({}));
 
-jest.mock("@sentry/nextjs", () => {
-  const actual = jest.requireActual("@sentry/nextjs");
+vi.mock("@sentry/nextjs", async () => {
+  const actual =
+    await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
   return {
     ...actual,
     init: (options: Record<string, unknown>) =>
@@ -26,7 +29,7 @@ jest.mock("@sentry/nextjs", () => {
                   sent.push(item[1] as ErrorEvent);
               }
             }
-            return Promise.resolve({ status: "success" });
+            return Promise.resolve({});
           },
           flush: () => Promise.resolve(true),
         }),
@@ -40,6 +43,16 @@ import { initSentry, resetSentryBudgetState } from "../../sentry.shared.config";
 import { SYNTHETIC_DSN } from "../fixtures/sentry-fake-transport";
 
 beforeAll(() => {
+  // OpenTelemetry's require hook reads and replaces `Module.prototype.require`, which Vitest's VM
+  // defines as a getter that throws off the prototype. The hook is left unused.
+  const own = Object.getOwnPropertyDescriptor(Module.prototype, "require");
+  Object.defineProperty(Module.prototype, "require", {
+    configurable: true,
+    get(this: object) {
+      return this === Module.prototype ? undefined : own?.get?.call(this);
+    },
+    set() {},
+  });
   process.env.NEXT_PUBLIC_SENTRY_DSN = SYNTHETIC_DSN;
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "test";
   initSentry();
@@ -100,7 +113,7 @@ it.each([
       name: "UnrecognizedActionError",
     },
   ),
-])("drops the deploy-skew error %p", async (error) => {
+])("drops the deploy-skew error %j", async (error) => {
   expect(await capture(error)).toEqual([]);
 });
 
@@ -113,7 +126,7 @@ it.each([
   new TypeError(`${formless} Upload refused.`),
   // Server side, a fetch that failed is ours to know about.
   new TypeError("Failed to fetch"),
-])("still sends %p", async (error) => {
+])("still sends %j", async (error) => {
   expect(await capture(error)).toEqual([error.message]);
 });
 

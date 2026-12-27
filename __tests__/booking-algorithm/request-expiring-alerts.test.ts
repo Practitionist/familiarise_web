@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,14 +7,15 @@
  * outbox write failure propagates to the arm instead of reaching Sentry once
  * per request; the arm reports the failures once per run.
  */
-const mockCapture = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+import { expect, it, vi, type Mock } from "vitest";
+const mockCapture = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => mockCapture(...a),
-  captureMessage: jest.fn(),
-  metrics: { count: jest.fn() },
+  captureMessage: vi.fn(),
+  metrics: { count: vi.fn() },
 }));
-const HOUR = 60 * 60 * 1000;
-const expiringRow = (id: string) => ({
+const HOUR = vi.hoisted(() => 60 * 60 * 1000);
+const expiringRow = vi.hoisted(() => (id: string) => ({
   id,
   requestedAt: new Date(Date.now() - 43 * HOUR),
   requestedBy: { user: { name: "Olivia" } },
@@ -23,79 +24,83 @@ const expiringRow = (id: string) => ({
     expertProfile: { id: `cp_${id}`, user: { id: `u_${id}` } },
   },
   appointment: { organizationId: null },
-});
-jest.mock("../../lib/prisma", () => {
+}));
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultation: {
-      findMany: jest.fn(async ({ where }: { where: unknown }) =>
+      findMany: vi.fn(async ({ where }: { where: unknown }) =>
         JSON.stringify(where).includes('"requestedAt":{"gte"')
           ? [expiringRow("c1"), expiringRow("c2")]
           : [],
       ),
-      findFirst: jest.fn(async () => null),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(async () => null),
+      updateMany: vi.fn(),
     },
     mentorship: {
-      findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => null),
-      updateMany: jest.fn(),
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+      updateMany: vi.fn(),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
     },
-    appointment: { findMany: jest.fn(async () => []) },
+    appointment: { findMany: vi.fn(async () => []) },
     user: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { id: "u_c1", erasedAt: null, notificationPreferences: null },
         { id: "u_c2", erasedAt: null, notificationPreferences: null },
       ]),
     },
-    orgMembership: { findMany: jest.fn(async () => []) },
-    $queryRaw: jest.fn(async () => []),
+    orgMembership: { findMany: vi.fn(async () => []) },
+    $queryRaw: vi.fn(async () => []),
     notificationOutbox: {
-      findMany: jest.fn(async () => []),
-      upsert: jest.fn(async () => {
+      findMany: vi.fn(async () => []),
+      upsert: vi.fn(async () => {
         throw new Error("outbox insert timed out");
       }),
     },
-    emailOutbox: { findMany: jest.fn(async () => []) },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    emailOutbox: { findMany: vi.fn(async () => []) },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (
     _job: string,
     _opts: unknown,
     fn: (lease: { signal: AbortSignal }) => unknown,
   ) => fn({ signal: mockLease.controller.signal }),
 }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
+vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: jest.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
-  getNovuClient: () => ({ trigger: jest.fn(), triggerBulk: jest.fn() }),
+  getNovuClient: () => ({ trigger: vi.fn(), triggerBulk: vi.fn() }),
 }));
-jest.mock("../../lib/email", () => ({
-  ...jest.requireActual("../../lib/email"),
-  stageRequestExpiringEmail: jest.fn(async () => ({
-    staged: [{}],
-    renderFailures: 0,
-  })),
+vi.mock("../../lib/email", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email")>(
+    "../../lib/email",
+  )),
+  stageRequestExpiringEmail: vi.fn(async function () {
+    return {
+      staged: [{}],
+      renderFailures: 0,
+    };
+  }),
 }));
 
 import { expireStaleRequests } from "../../scripts/appointments/expire-stale-requests";
 
 it("a bell write failure is reported once per run, never per request", async () => {
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 
   const result = await expireStaleRequests();
 
@@ -106,10 +111,10 @@ it("a bell write failure is reported once per run, never per request", async () 
 });
 
 it("a lease lost while one request's alert stages starts no alert for the next", async () => {
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  const db = jest.requireMock("../../lib/prisma").default as {
-    notificationOutbox: { upsert: jest.Mock };
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const db = (await import("../../lib/prisma")).default as unknown as {
+    notificationOutbox: { upsert: Mock };
   };
   db.notificationOutbox.upsert.mockClear();
   db.notificationOutbox.upsert.mockImplementationOnce(async () => {

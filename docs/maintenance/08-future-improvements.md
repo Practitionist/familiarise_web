@@ -29,7 +29,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/appointments/*/reschedule",
   "/api/appointments/*/documents",
   "/api/bookings/consultations", // POST/PATCH only
-  "/api/bookings/subscriptions", // POST only
+  "/api/bookings/mentorships", // POST only
   "/api/bookings/webinars", // POST only
   "/api/bookings/classes", // POST only
   "/api/bookings/*/allocate",
@@ -115,7 +115,7 @@ if (!dbHealthy) {
 
 **Problem**: During DEGRADED mode, the UI shows a banner but doesn't disable interactive elements. Users can still click "Book Now" or "Pay" buttons.
 
-**Implemented**: Created `hooks/useMaintenanceGuard.ts` hook. Wired into all 4 checkout pages (consultation, subscription, webinar, class) to block `handleCheckout` and disable payment buttons during DEGRADED/OFFLINE mode. Shows toast with maintenance message on blocked attempts.
+**Implemented**: Created `hooks/useMaintenanceGuard.ts` hook. Wired into all 4 checkout pages (consultation, mentorship, webinar, class) to block `handleCheckout` and disable payment buttons during DEGRADED/OFFLINE mode. Shows toast with maintenance message on blocked attempts.
 
 **Files to Create**:
 

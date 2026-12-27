@@ -1,29 +1,36 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** Who may remove for conduct, through the roster door; the plan reader applies the collaborator WHERE as Postgres would. */
 
-const mockSession = {
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+const mockSession = vi.hoisted(() => ({
   current: {
     id: "",
     role: "USER",
     expertProfileId: null as string | null,
   },
-};
-const mockRemove = jest.fn();
-const mockReport = jest.fn((..._args: unknown[]) => "event-1");
+}));
+const mockRemove = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn((..._args: unknown[]) => "event-1"));
 
-jest.mock("@/lib/auth-helpers", () => ({
-  ...jest.requireActual("@/lib/auth-helpers"),
+vi.mock("@/lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/auth-helpers")>(
+    "@/lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: mockSession.current } }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  ...jest.requireActual("@/lib/rate-limit"),
+vi.mock("@/lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/rate-limit")>(
+    "@/lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-jest.mock("@/lib/observability/report", () => ({
-  ...jest.requireActual("@/lib/observability/report"),
+vi.mock("@/lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/observability/report")>(
+    "@/lib/observability/report",
+  )),
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
-jest.mock("@/lib/booking/conduct-removal", () => ({
+vi.mock("@/lib/booking/conduct-removal", () => ({
   removeAttendeeForConduct: (...args: unknown[]) => mockRemove(...args),
 }));
 
@@ -32,7 +39,7 @@ type CollaboratorRow = {
   status: string;
   tier: string;
 };
-const mockPlan = {
+const mockPlan = vi.hoisted(() => ({
   expertProfileId: "profile-host",
   organizationId: null as string | null,
   /** How many active expert memberships the host holds in the owning organisation. */
@@ -45,13 +52,13 @@ const mockPlan = {
     },
     { expertProfileId: "profile-crew", status: "ACCEPTED", tier: "CREW" },
   ] as CollaboratorRow[],
-};
+}));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async (args: {
           where: { webinarId?: string; id?: string };
           select: {
@@ -91,8 +98,8 @@ jest.mock("@/lib/prisma", () => ({
       ),
     },
     orgMembership: {
-      findFirst: jest.fn(async () => null),
-      count: jest.fn(async () => mockPlan.activeExpertMemberships),
+      findFirst: vi.fn(async () => null),
+      count: vi.fn(async () => mockPlan.activeExpertMemberships),
     },
   },
 }));
@@ -120,8 +127,8 @@ beforeEach(() => {
 });
 
 it.each([
-  ["the host", "CONSULTANT", "profile-host"],
-  ["an accepted co-host", "CONSULTANT", "profile-cohost"],
+  ["the host", "EXPERT", "profile-host"],
+  ["an accepted co-host", "EXPERT", "profile-cohost"],
   ["staff", "STAFF", null],
 ])("%s may remove", async (_who, role, profileId) => {
   mockSession.current = { id: "caller", role, expertProfileId: profileId };
@@ -145,7 +152,7 @@ it.each([
 });
 
 it.each([
-  ["a crew collaborator", "CONSULTANT", "profile-crew"],
+  ["a crew collaborator", "EXPERT", "profile-crew"],
   ["another attendee", "LEARNER", null],
 ])("%s may not remove", async (_who, role, profileId) => {
   mockSession.current = { id: "caller", role, expertProfileId: profileId };
@@ -164,9 +171,9 @@ it("on an organisation's plan the host may remove only while an active expert of
   try {
     mockPlan.activeExpertMemberships = 1;
     expect((await post()).status).toBe(200);
-    const { orgMembership: membership } = jest.requireMock("@/lib/prisma")
-      .default as {
-      orgMembership: { count: jest.Mock };
+    const { orgMembership: membership } = (await import("@/lib/prisma"))
+      .default as unknown as {
+      orgMembership: { count: Mock };
     };
     expect(membership.count).toHaveBeenCalledWith({
       where: {
@@ -194,8 +201,8 @@ it.each([["%20"], ["x".repeat(65)]])(
       role: "USER",
       expertProfileId: "profile-host",
     };
-    const prisma = jest.requireMock("@/lib/prisma").default as {
-      appointment: { findFirst: jest.Mock };
+    const prisma = (await import("@/lib/prisma")).default as unknown as {
+      appointment: { findFirst: Mock };
     };
     prisma.appointment.findFirst.mockClear();
     const response = await handleGroupConductRemoval(

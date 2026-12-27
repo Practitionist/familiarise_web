@@ -19,9 +19,9 @@ const REFUND_REASONS = [
   "Service not provided as described",
   "Duplicate payment processed",
   "Technical issues prevented session",
-  "Consultant unavailable",
+  "Expert unavailable",
   "Quality issue with consultation",
-  "Session cancelled by consultant",
+  "Session cancelled by expert",
   "Billing error correction",
   "Partial refund for shortened session",
 ];

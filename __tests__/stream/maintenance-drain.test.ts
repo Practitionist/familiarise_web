@@ -1,12 +1,13 @@
-/** @jest-environment node */
-const findMeetings = jest.fn();
-const transaction = jest.fn();
-const endCall = jest.fn();
-const stopRecording = jest.fn();
-const updateChannel = jest.fn();
-const recordMeeting = jest.fn();
-const markChannels = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const findMeetings = vi.hoisted(() => vi.fn());
+const transaction = vi.hoisted(() => vi.fn());
+const endCall = vi.hoisted(() => vi.fn());
+const stopRecording = vi.hoisted(() => vi.fn());
+const updateChannel = vi.hoisted(() => vi.fn());
+const recordMeeting = vi.hoisted(() => vi.fn());
+const markChannels = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
@@ -24,25 +25,27 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: (...args: unknown[]) => transaction(...args),
   },
 }));
-jest.mock("@stream-io/node-sdk", () => ({
-  StreamClient: jest.fn().mockImplementation(() => ({
-    video: {
-      call: () => ({
-        end: () => endCall(),
-        stopRecording: (...args: unknown[]) => stopRecording(...args),
-      }),
-    },
-    chat: {
-      channel: () => ({
-        updateChannelPartial: (...args: unknown[]) => updateChannel(...args),
-      }),
-    },
-  })),
+vi.mock("@stream-io/node-sdk", () => ({
+  StreamClient: vi.fn().mockImplementation(function () {
+    return {
+      video: {
+        call: () => ({
+          end: () => endCall(),
+          stopRecording: (...args: unknown[]) => stopRecording(...args),
+        }),
+      },
+      chat: {
+        channel: () => ({
+          updateChannelPartial: (...args: unknown[]) => updateChannel(...args),
+        }),
+      },
+    };
+  }),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
-  transitionOccurrenceCompletion: jest.fn(),
+vi.mock("../../lib/booking/transitions", () => ({
+  transitionOccurrenceCompletion: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { StreamClient } from "@stream-io/node-sdk";
 import {
   drainActiveSessions,
@@ -56,7 +59,7 @@ const session = (id: string) => ({
   occurrence: { appointment: { participants: [{ userId: id }] } },
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.NEXT_PUBLIC_STREAM_API_KEY = "test-key";
   process.env.STREAM_API_SECRET = "test-secret";
   endCall.mockResolvedValue(undefined);

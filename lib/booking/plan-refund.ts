@@ -7,10 +7,10 @@ import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import {
   soldTermsOf,
-  subscriptionEntitlement,
-  subscriptionIsOver,
+  mentorshipEntitlement,
+  mentorshipIsOver,
 } from "@/lib/booking/entitlement";
-import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
+import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 
 export interface PlanRefundBasis {
   mentorshipId: string;
@@ -81,10 +81,10 @@ export async function planRefundBasis(
   const sub = payment?.appointment?.mentorship;
   if (!sub || !payment?.appointment) return null;
   const terms = soldTermsOf(sub);
-  const live = LIVE_SUBSCRIPTION_STATUSES.includes(sub.status);
+  const live = LIVE_MENTORSHIP_STATUSES.includes(sub.status);
   const open =
-    live && !subscriptionIsOver(sub, now) && payment.refundOwedKey === null;
-  const entitlement = subscriptionEntitlement({
+    live && !mentorshipIsOver(sub, now) && payment.refundOwedKey === null;
+  const entitlement = mentorshipEntitlement({
     ...terms,
     occurrences: payment.appointment.occurrences,
     schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
@@ -165,7 +165,7 @@ export async function takeRefundedSessionOff(
   await tx.mentorship.updateMany({
     where: {
       id: plan.mentorshipId,
-      status: { in: LIVE_SUBSCRIPTION_STATUSES },
+      status: { in: LIVE_MENTORSHIP_STATUSES },
     },
     data: {
       sessionsRefunded: { increment: 1 },

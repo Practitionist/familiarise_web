@@ -215,7 +215,7 @@ export const responsibilitiesAndPermissions: TResponsibilitiesAndPermissions = {
               "Ensure the privacy of personal data",
             ],
             Billing: [
-              "Make payments for subscription plans",
+              "Make payments for mentorship plans",
               "Manage billing information and preferences",
             ],
           },

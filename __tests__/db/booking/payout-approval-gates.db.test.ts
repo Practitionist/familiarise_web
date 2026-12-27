@@ -8,37 +8,63 @@
  * and sending on both rails and rejects nothing; a paused expert is neither
  * minted, approved nor sent; a missing settings row holds everything.
  */
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+vi.mock("../../../lib/payments/payouts/balance-preflight", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/payouts/balance-preflight")
+  >("../../../lib/payments/payouts/balance-preflight")),
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
-const createPayout = jest.fn();
+const createPayout = vi.hoisted(() => vi.fn());
 /** Runs once, after a send's start mark committed and before its last check and request. */
-let mockBeforeRequest: (() => Promise<void>) | null = null;
+let mockBeforeRequest: (() => Promise<void>) | null = vi.hoisted(() => null);
 /** Only these references get the gateway's "no payout"; any other row in the shared database reads as a lookup error. */
-const mockListable = new Set<string>();
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
+const mockListable = vi.hoisted(() => new Set<string>());
+vi.mock("../../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/payouts/razorpay-payouts")
+  >("../../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
@@ -63,28 +89,32 @@ jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
     generateIdempotencyKey: (id: string) => `idem_${id}`,
   }),
 }));
-const reportSentryError = jest.fn();
-const reportSentryMessage = jest.fn();
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
+const reportSentryError = vi.hoisted(() => vi.fn());
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
 
 /** Runs once, inside a mint after its snapshot and its controls read, before it reads the expert. */
-let mockAfterMintControls: (() => Promise<void>) | null = null;
+let mockAfterMintControls: (() => Promise<void>) | null = vi.hoisted(
+  () => null,
+);
 /** When set, the next expert send-start mark aborts as a deadlock that outlasted its retries. */
-let mockMarkAborts = false;
+let mockMarkAborts = vi.hoisted(() => false);
 /** Runs once, after a send's staging committed and before its send-start mark. */
-let mockBeforeMark: (() => Promise<void>) | null = null;
+let mockBeforeMark: (() => Promise<void>) | null = vi.hoisted(() => null);
 
 /** Runs once, just before a chosen read of the controls: the hook for a write landing at that moment. */
 let mockBeforeControlsRead: { skip: number; run: () => Promise<void> } | null =
-  null;
-jest.mock("../../../lib/payments/payouts/payout-controls", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/payout-controls",
-  );
+  vi.hoisted(() => null);
+vi.mock("../../../lib/payments/payouts/payout-controls", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/payout-controls")
+  >("../../../lib/payments/payouts/payout-controls");
   const beforeRead = async () => {
     const hook = mockBeforeControlsRead;
     if (hook && hook.skip > 0) hook.skip -= 1;
@@ -95,21 +125,27 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
   };
   return {
     ...actual,
-    readPayoutControls: async (db: unknown) => {
+    readPayoutControls: async (
+      ...args: Parameters<typeof actual.readPayoutControls>
+    ) => {
       await beforeRead();
-      return actual.readPayoutControls(db);
+      return actual.readPayoutControls(...args);
     },
     // The suite moves the IST day with a faked process clock, so the claim's database clock follows it here.
     databaseNow: async () => new Date(),
-    readPayoutControlsForMint: async (db: unknown) => {
+    readPayoutControlsForMint: async (
+      ...args: Parameters<typeof actual.readPayoutControlsForMint>
+    ) => {
       await beforeRead();
-      const controls = await actual.readPayoutControlsForMint(db);
+      const controls = await actual.readPayoutControlsForMint(...args);
       const after = mockAfterMintControls;
       mockAfterMintControls = null;
       await after?.();
       return controls;
     },
-    markExpertSendStarting: async (...a: unknown[]) => {
+    markExpertSendStarting: async (
+      ...a: Parameters<typeof actual.markExpertSendStarting>
+    ) => {
       const before = mockBeforeMark;
       mockBeforeMark = null;
       await before?.();
@@ -123,14 +159,16 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
 });
 
 /** Runs once, inside a send's last gate transaction after its gate read: a brake committing before the send starts. */
-let mockAtSendBoundary: (() => Promise<void>) | null = null;
-jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/shared-lifecycle",
-  );
+let mockAtSendBoundary: (() => Promise<void>) | null = vi.hoisted(() => null);
+vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/shared-lifecycle")
+  >("../../../lib/payments/payouts/shared-lifecycle");
   return {
     ...actual,
-    lockMemberOveragesForSend: async (...a: unknown[]) => {
+    lockMemberOveragesForSend: async (
+      ...a: Parameters<typeof actual.lockMemberOveragesForSend>
+    ) => {
       const hook = mockAtSendBoundary;
       mockAtSendBoundary = null;
       await hook?.();
@@ -150,7 +188,7 @@ import {
   previewInstantPayout,
   processApprovedPayouts,
   processPayoutById,
-  retryStagedConsultantPayout,
+  retryStagedExpertPayout,
 } from "../../../lib/payments/payouts/payout-service";
 import {
   bypassDailyPayoutCaps,
@@ -200,8 +238,8 @@ beforeAll(async () => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
   savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
-  buyerId = (await seedConsultee()).userId;
-  adminId = (await seedConsultee()).userId;
+  buyerId = (await seedLearner()).userId;
+  adminId = (await seedLearner()).userId;
 });
 afterAll(async () => {
   await prisma.platformPayoutConfig.deleteMany();
@@ -212,14 +250,16 @@ afterAll(async () => {
   }
 });
 beforeEach(async () => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockBeforeControlsRead = null;
   mockAtSendBoundary = null;
   mockMarkAborts = false;
   mockBeforeMark = null;
   mockAfterMintControls = null;
   mockBeforeRequest = null;
-  createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
+  createPayout.mockImplementation(async function () {
+    return { id: `pout_${randomUUID()}` };
+  });
   await setControls();
 });
 
@@ -643,23 +683,12 @@ describe("the daily caps", () => {
   const AFTER_IST_MIDNIGHT = new Date("2031-01-16T18:30:01.000Z");
   // Only the clock is faked, so Prisma's and pg's timers keep running.
   const atTime = (now: Date) =>
-    jest.useFakeTimers({
+    vi.useFakeTimers({
       now,
-      doNotFake: [
-        "nextTick",
-        "setImmediate",
-        "clearImmediate",
-        "setInterval",
-        "clearInterval",
-        "setTimeout",
-        "clearTimeout",
-        "queueMicrotask",
-        "hrtime",
-        "performance",
-      ],
+      toFake: ["Date"],
     });
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   /** An approved payout of the expert, past every gate; daily caps act only at the send. */
@@ -1036,7 +1065,7 @@ describe("the daily caps", () => {
     mockBeforeControlsRead = {
       skip: 0,
       run: async () => {
-        jest.setSystemTime(AFTER_IST_MIDNIGHT);
+        vi.setSystemTime(AFTER_IST_MIDNIGHT);
       },
     };
 
@@ -1057,7 +1086,7 @@ describe("the daily caps", () => {
 
   it("the admission instant is the database's clock, not the process's", async () => {
     atTime(TEN_AM_IST);
-    const { databaseNow } = jest.requireActual<
+    const { databaseNow } = await vi.importActual<
       typeof import("../../../lib/payments/payouts/payout-controls")
     >("../../../lib/payments/payouts/payout-controls");
     const [db] = await prisma.$queryRaw<
@@ -1129,7 +1158,7 @@ describe("the daily caps", () => {
     await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE "expertProfileId" = ${a}`;
     createPayout.mockClear();
 
-    const retry = await retryStagedConsultantPayout(
+    const retry = await retryStagedExpertPayout(
       staged,
       createRunFailureReporter("payments"),
     );
@@ -1331,7 +1360,7 @@ describe("the stop switch", () => {
     const { id } = await stagedYesterday();
     stopAtTheSendBoundary();
 
-    const retry = await retryStagedConsultantPayout(
+    const retry = await retryStagedExpertPayout(
       id,
       createRunFailureReporter("payments"),
     );
@@ -1605,10 +1634,7 @@ describe("the stop switch", () => {
     stopAfterTheMark();
 
     expect(
-      await retryStagedConsultantPayout(
-        id,
-        createRunFailureReporter("payments"),
-      ),
+      await retryStagedExpertPayout(id, createRunFailureReporter("payments")),
     ).toMatchObject({ kind: "held", hold: "PLATFORM_HOLD" });
     expect(createPayout).not.toHaveBeenCalled();
     expect(await payoutOf(id)).toMatchObject({
@@ -1685,10 +1711,7 @@ describe("the stop switch", () => {
     };
 
     expect(
-      await retryStagedConsultantPayout(
-        id,
-        createRunFailureReporter("payments"),
-      ),
+      await retryStagedExpertPayout(id, createRunFailureReporter("payments")),
     ).toMatchObject({ kind: "held", hold: "DESTINATION_CHANGED" });
     expect(createPayout).not.toHaveBeenCalled();
     expect(await payoutOf(id)).toMatchObject({
@@ -2118,7 +2141,7 @@ describe("a paused expert", () => {
     expect(pending.status).toBe("PENDING");
     // The pause commits once approval's first read has returned, before its write.
     const read = prisma.expertPayout.findUnique.bind(prisma.expertPayout);
-    const firstRead = jest
+    const firstRead = vi
       .spyOn(prisma.expertPayout, "findUnique")
       .mockImplementationOnce(((args: Parameters<typeof read>[0]) =>
         read(args).then(async (row) => {

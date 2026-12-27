@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,44 +10,49 @@
  * success/fail/throw accounting.
  */
 
-// Factories create the jest.fn()s inline (retrieved via the mocked modules
+// Factories create the vi.fn()s inline (retrieved via the mocked modules
 // below) — referencing outer consts here would hit import-hoisting init order.
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     webhookEvent: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   },
 }));
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
-  processRazorpayWebhookEvent: jest.fn(),
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+  processRazorpayWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/stream/webhook-dispatch", () => ({
-  processStreamEvent: jest.fn(),
+vi.mock("../../lib/stream/webhook-dispatch", () => ({
+  processStreamEvent: vi.fn(),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
 
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: async (_args: unknown, report?: () => void) => {
     report?.();
     return true;
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -61,12 +66,12 @@ import {
 } from "../../sentry.shared.config";
 
 const mockWe = {
-  findMany: prisma.webhookEvent.findMany as jest.Mock,
-  findUnique: prisma.webhookEvent.findUnique as jest.Mock,
-  update: prisma.webhookEvent.update as jest.Mock,
-  updateMany: prisma.webhookEvent.updateMany as jest.Mock,
+  findMany: prisma.webhookEvent.findMany as Mock,
+  findUnique: prisma.webhookEvent.findUnique as Mock,
+  update: prisma.webhookEvent.update as Mock,
+  updateMany: prisma.webhookEvent.updateMany as Mock,
 };
-const mockProcess = processRazorpayWebhookEvent as jest.Mock;
+const mockProcess = processRazorpayWebhookEvent as Mock;
 
 const stuckRow = (over: Record<string, unknown> = {}) => ({
   eventId: "payment.captured:pay_1",
@@ -79,7 +84,7 @@ const stuckRow = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockWe.update.mockResolvedValue({});
   mockWe.updateMany.mockResolvedValue({ count: 1 });
 });
@@ -156,7 +161,7 @@ describe("sweepStuckWebhookEvents", () => {
     mockWe.findMany.mockResolvedValue([
       { ...stuckRow(), provider: "STREAM", eventType: "call.ended" },
     ]);
-    (processStreamEvent as jest.Mock).mockResolvedValue(undefined);
+    (processStreamEvent as Mock).mockResolvedValue(undefined);
     mockWe.findUnique.mockResolvedValue({ error: null, isProcessed: true });
 
     await sweepStuckWebhookEvents({ staleMinutes: 6 });
@@ -236,7 +241,7 @@ describe("sweepStuckWebhookEvents", () => {
 
   it("the real budget filter sends a run whose new kind is not its first error", async () => {
     resetSentryBudgetState();
-    jest.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const run = async (failures: Array<[string, string]>) => {
       mockWe.findMany.mockResolvedValueOnce(
         failures.map(([eventId]) => stuckRow({ eventId })),
@@ -245,9 +250,9 @@ describe("sweepStuckWebhookEvents", () => {
       for (const [, error] of failures) {
         mockWe.findUnique.mockResolvedValueOnce({ error, isProcessed: false });
       }
-      (reportSentryMessage as jest.Mock).mockClear();
+      (reportSentryMessage as Mock).mockClear();
       await sweepStuckWebhookEvents({ staleMinutes: 6 });
-      const [message, opts] = (reportSentryMessage as jest.Mock).mock.calls[0];
+      const [message, opts] = (reportSentryMessage as Mock).mock.calls[0];
       // The event as report.ts hands it to beforeSend.
       return applyErrorBudget({
         message,

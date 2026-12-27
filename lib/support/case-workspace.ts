@@ -11,7 +11,7 @@ import type {
 } from "@/types/support-case";
 import { listStatusFacts } from "@/lib/appointments/list-status-facts";
 import { PARKED_SESSIONS_COUNT } from "@/lib/booking/awaiting-decision";
-import type { OpenRescheduleProposal } from "@/lib/appointments/consultee-affordances";
+import type { OpenRescheduleProposal } from "@/lib/appointments/learner-affordances";
 import { toDate } from "@/lib/appointments/view-model";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
@@ -236,6 +236,7 @@ function caseStatusFacts(
           refunded: facts.refunded
             ? {
                 paise: facts.refunded.paise,
+                paidPaise: facts.refunded.paidPaise,
                 currency: facts.refunded.currency,
                 at: facts.refunded.at ? iso(toDate(facts.refunded.at)) : null,
               }
@@ -268,18 +269,22 @@ async function readPaymentWhere(
       paymentStatus: true,
       createdAt: true,
       paymentIntent: true,
+      user: { select: { name: true } },
+      organization: { select: { name: true } },
     },
   });
-  return p
-    ? {
-        id: p.id,
-        amountPaise: Number(p.amountPaise),
-        currency: SETTLEMENT_CURRENCY,
-        status: p.paymentStatus,
-        createdAt: p.createdAt.toISOString(),
-        rail: fundingRailForIntent(p.paymentIntent),
-      }
-    : null;
+  if (!p) return null;
+  const rail = fundingRailForIntent(p.paymentIntent);
+  const payer = rail === "INTERNAL" ? p.organization : p.user;
+  return {
+    id: p.id,
+    amountPaise: Number(p.amountPaise),
+    currency: SETTLEMENT_CURRENCY,
+    status: p.paymentStatus,
+    createdAt: p.createdAt.toISOString(),
+    rail,
+    payerName: payer?.name ?? null,
+  };
 }
 
 export const readPayment = (paymentId: string | null) =>

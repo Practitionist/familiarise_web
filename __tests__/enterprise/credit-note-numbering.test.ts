@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * guarantee validated at the integration layer.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   allocateOrgCreditNoteSeq,
   generateOrgCreditNoteNumber,
@@ -19,8 +20,9 @@ function mockTx(allocations: number[]) {
   let i = 0;
   return {
     orgCreditNoteCounter: {
-      upsert: jest.fn().mockImplementation(async () => {
-        if (i >= allocations.length) throw new Error("ran out of mock allocations");
+      upsert: vi.fn().mockImplementation(async () => {
+        if (i >= allocations.length)
+          throw new Error("ran out of mock allocations");
         return { nextSeq: allocations[i++] + 1 };
       }),
     },

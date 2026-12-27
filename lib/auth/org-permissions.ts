@@ -10,7 +10,7 @@ import type { OrgRole, Persona } from "@prisma/client";
  * Keys are `surface.read` / `surface.manage` plus action-level keys for
  * verbs whose roles differ from their surface's (#1851), for example
  * `payouts.approve` or `webhooks.subscribe.memberEvents`. Every handler
- * under app/api/organizations/** reads a key here; a jest pin walks the
+ * under app/api/organizations/** reads a key here; a unit pin walks the
  * tree and fails on a handler with no key or a raw rank check.
  *
  * Why a matrix instead of the rank ladder: privilege here is not

@@ -99,8 +99,13 @@ function consentToastAction(consentHref: string): ReactElement {
   );
 }
 
+/** Where a message goes: the toaster, or the box beside the pay button. */
+export type Notify = (
+  notice: Parameters<ReturnType<typeof useToast>["toast"]>[0],
+) => unknown;
+
 export function createHandleApiError(
-  toast: ReturnType<typeof useToast>["toast"],
+  toast: Notify,
   consentHref: string | null,
 ) {
   return (errorData: CheckoutApiError) => {
@@ -183,7 +188,7 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
         input.discountCode ?? null,
         input.useReferralCredits === true,
         input.organizationId ?? null,
-        input.renewsSubscriptionId ?? null,
+        input.renewsMentorshipId ?? null,
         // A class page that shows other sessions is another attempt.
         input.classSessionsShown
           ? sessionNumberSet(input.classSessionsShown)
@@ -234,7 +239,7 @@ export async function makeCheckoutRequest(
  */
 const BUSY_ERROR_TYPES = new Set([
   "EVENT_CHECKOUT_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   // #1592 A-P1-06 — exhausted Serializable retries; the server already
   // ships `retryAfter: 2` for it (app/api/checkout/route.ts).
   "SERIALIZATION_CONFLICT",
@@ -350,10 +355,10 @@ export function createHandleCheckoutSuccess(
         successTitle: "✅ Class Booked Successfully!",
       },
       MENTORSHIP: {
-        dev: "Your subscription has been activated. Check your dashboard for details.",
-        mock: "Mock payment processed. Your subscription has been activated. Check your dashboard for details.",
-        prod: "Redirecting to secure payment gateway. Complete your payment to activate the subscription.",
-        successTitle: "✅ Subscription Activated Successfully!",
+        dev: "Your mentorship has been activated. Check your dashboard for details.",
+        mock: "Mock payment processed. Your mentorship has been activated. Check your dashboard for details.",
+        prod: "Redirecting to secure payment gateway. Complete your payment to activate the mentorship.",
+        successTitle: "✅ Mentorship Activated Successfully!",
       },
       // #1429 — TRIAL is the fifth AppointmentsType and now reaches the
       // branded checkout like the other four, so the lookup below must resolve
@@ -475,19 +480,9 @@ export function checkoutNeedsGateway(data: {
   return !(data.skipPayment || data.isZeroAmountPayment);
 }
 
-// Gateway configuration for UI rendering, shared by the four checkout pages.
-export const paymentGateways = [
-  {
-    name: "Razorpay",
-    description: "UPI, cards & bank transfer",
-    gateway: "RAZORPAY" as const,
-    isActive: true,
-  },
-];
-
 // Default success and error handlers for RazorpayCheckout component
 export function createRazorpayCheckoutHandlers(
-  toast: ReturnType<typeof useToast>["toast"],
+  toast: Notify,
   navigate?: (url: string) => void,
 ) {
   return {

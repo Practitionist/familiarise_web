@@ -119,7 +119,7 @@ stateDiagram-v2
 | Nothing under a legal hold, a live chargeback or a recent appeal is purged.    | App: `purgeEligibleWhere()`, re-checked under `FOR UPDATE`.             | `__tests__/support/evidence-retention.test.ts`             |
 | A purge writes nothing unless every file is confirmed deleted.                 | App: verified `removeObjects()` in `lib/supabase-storage-core.ts`.      | `__tests__/support/evidence-retention.test.ts`             |
 | Decisions survive purge and erasure unchanged.                                 | The database: trigger `support_case_decision_immutable`.                | `__tests__/db/support/decision-race.db.test.ts`            |
-| Only an admin changes a legal hold.                                            | App: the PATCH route.                                                   | `__tests__/support/lifecycle-routes.vt.test.ts`            |
+| Only an admin changes a legal hold.                                            | App: the PATCH route.                                                   | `__tests__/support/lifecycle-routes.test.ts`               |
 | The export never contains internal notes, operator identities or chat content. | App: `readSupportExport()`.                                             | `__tests__/compliance/support-privacy-export.test.ts`      |
 | Erasure routes accounts with shared history to the scrub path.                 | App: `supportRetainedHistoryCount()`.                                   | `__tests__/compliance/support-erasure.test.ts`             |
 | An erased person gets no upload grant and confirms no earlier one.             | App: `lockUnerasedUserTx()` in the upload route; the scrub's tombstone. | `__tests__/db/support-attachment-after-erasure.db.test.ts` |

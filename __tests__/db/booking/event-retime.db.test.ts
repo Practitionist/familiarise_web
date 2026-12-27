@@ -4,21 +4,27 @@
  * the new time is flagged without blocking the move, a host busy then refuses
  * it, and the attendee's leave in that window refunds in full.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
+import { seedWaiter } from "./harness-waiters";
 
-jest.mock("../../../lib/novu/service", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu/service", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
@@ -60,12 +66,15 @@ describe("webinar re-time", () => {
     const before = await prisma.appointmentOccurrence.findFirstOrThrow({
       where: { appointmentId: webinar.appointmentId },
     });
+    const waiting = await seedWaiter(webinar.host.expertProfileId, before);
     const result = await retimeWebinar({
       appointmentId: webinar.appointmentId,
       startsAt: newStart,
       actorUserId: webinar.host.userId,
     });
     expect(result.attendeesWithClash).toBe(1);
+    // The old time is free again, so a learner waiting on it hears.
+    expect(await waiting()).toBe("NOTIFIED");
 
     const after = await prisma.appointmentOccurrence.findMany({
       where: { appointmentId: webinar.appointmentId },
@@ -138,7 +147,7 @@ describe("webinar re-time", () => {
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    jest.mocked(notifyAppointmentRescheduled).mockClear();
+    vi.mocked(notifyAppointmentRescheduled, { deep: true }).mockClear();
 
     const result = await retimeWebinar({
       appointmentId: webinar.appointmentId,
@@ -147,8 +156,8 @@ describe("webinar re-time", () => {
     });
 
     expect(result.attendeesWithClash).toBe(1);
-    const notified = jest
-      .mocked(notifyAppointmentRescheduled)
+    const notified = vi
+      .mocked(notifyAppointmentRescheduled, { deep: true })
       .mock.calls.map(([userIds, payload]) => ({
         count: userIds.length,
         clash: payload.outcome === "MOVED" ? payload.clash : undefined,
@@ -214,7 +223,7 @@ describe("webinar re-time", () => {
       startsAt: futureAt(6, 9),
     });
     const clash = futureAt(10, 11);
-    const client = await seedConsultee();
+    const client = await seedLearner();
     await seedOneToOne(
       "consultation",
       webinar.host,

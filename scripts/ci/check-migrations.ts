@@ -591,6 +591,10 @@ const DROPPED_INDEX = new RegExp(
   String.raw`^DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?${IDENT}`,
   "i",
 );
+const RENAMED_INDEX = new RegExp(
+  String.raw`^ALTER\s+INDEX\s+(?:IF\s+EXISTS\s+)?${IDENT}\s+RENAME\s+TO\s+${IDENT}`,
+  "i",
+);
 const NULLS_NOT_DISTINCT_INDEX = new RegExp(
   String.raw`^CREATE\s+UNIQUE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?${IDENT}[^;]*\bNULLS\s+NOT\s+DISTINCT\b`,
   "i",
@@ -605,6 +609,8 @@ export function nullsNotDistinctIndexes(files: string[]): Set<string> {
       if (created) live.add(created);
       const dropped = DROPPED_INDEX.exec(s)?.[1];
       if (dropped) live.delete(dropped);
+      const renamed = RENAMED_INDEX.exec(s);
+      if (renamed && live.delete(renamed[1])) live.add(renamed[2]);
     }
   }
   return live;

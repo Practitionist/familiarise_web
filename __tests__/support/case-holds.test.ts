@@ -1,6 +1,7 @@
-/** @jest-environment node */
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  releaseClawbackRecovery: jest.fn(async () => undefined),
+/** @vitest-environment node */
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  releaseClawbackRecovery: vi.fn(async () => undefined),
 }));
 
 import { EarningsHoldReason, type EarningStatus } from "@prisma/client";
@@ -33,7 +34,7 @@ function world() {
   const events: Record<string, unknown>[] = [];
   const openCases: { id: string }[] = [{ id: "case-1" }];
   const payoutTable = {
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -51,19 +52,19 @@ function world() {
   };
   const withFindFirst = (table: typeof store.db.expertEarnings) => ({
     ...table,
-    findFirst: jest.fn(
+    findFirst: vi.fn(
       async (args: { where?: Record<string, unknown> }) =>
         (await table.findMany(args))[0] ?? null,
     ),
   });
   // The fixture matches flat columns; attach each hold's earning so the
-  // relation filters `consultantEarnings: { paymentId }` resolve.
+  // relation filters `expertEarnings: { paymentId }` resolve.
   const earningsHold = {
     ...store.db.earningsHold,
-    findMany: jest.fn(async (args: Record<string, never> = {}) => {
+    findMany: vi.fn(async (args: Record<string, never> = {}) => {
       for (const hold of store.holds) {
         Object.assign(hold, {
-          expertEarnings: store.consultant.find(
+          expertEarnings: store.expert.find(
             (e) => e.id === hold.expertEarningsId,
           ),
           organizationEarnings: store.org.find(
@@ -80,9 +81,9 @@ function world() {
     earningsHold,
     expertPayout: payoutTable,
     organizationPayout: payoutTable,
-    supportCase: { findMany: jest.fn(async () => openCases) },
+    supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
         }: {
@@ -96,7 +97,7 @@ function world() {
             )
             .reverse(),
       ),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         events.push(data);
         return data;
       }),
@@ -129,7 +130,7 @@ const applied = (caseId: string, paymentId: string) => ({
 it("holds the payment's unpaid earnings, pulling one out of a payout not yet sent", async () => {
   const { store, tx, payout } = world();
   const approved = payout("po-1", "APPROVED");
-  store.consultant.push(
+  store.expert.push(
     { id: "ce-ready", paymentId: "pay-1", status: "READY" },
     {
       id: "ce-batched",
@@ -157,23 +158,19 @@ it("holds the payment's unpaid earnings, pulling one out of a payout not yet sen
 
   expect(held.cancelledPayoutIds).toEqual(["po-1"]);
   expect(approved.status).toBe("CANCELLED");
-  expect(held.consultantEarningIds.sort()).toEqual(["ce-batched", "ce-ready"]);
+  expect(held.expertEarningIds.sort()).toEqual(["ce-batched", "ce-ready"]);
   expect(held.orgEarningIds).toEqual(["oe-1"]);
   for (const id of ["ce-ready", "ce-batched", "oe-1"])
     expect(store.activeReasons(id)).toEqual([EarningsHoldReason.SUPPORT_CASE]);
-  expect(store.consultant.find((e) => e.id === "ce-ready")?.status).toBe(
-    "HELD",
-  );
-  expect(store.consultant.find((e) => e.id === "ce-other")?.status).toBe(
-    "READY",
-  );
-  expect(store.consultant.find((e) => e.id === "ce-paid")?.status).toBe("PAID");
+  expect(store.expert.find((e) => e.id === "ce-ready")?.status).toBe("HELD");
+  expect(store.expert.find((e) => e.id === "ce-other")?.status).toBe("READY");
+  expect(store.expert.find((e) => e.id === "ce-paid")?.status).toBe("PAID");
   expect(store.holds.every((h) => h.sourceRef === "case-1")).toBe(true);
 });
 
 it("refuses while a linked payout is being sent", async () => {
   const { store, tx, payout } = world();
-  store.consultant.push({
+  store.expert.push({
     id: "ce-1",
     paymentId: "pay-1",
     status: "BATCHED",
@@ -193,7 +190,7 @@ it("refuses while a linked payout is being sent", async () => {
 it("freezes earnings created later for a payment an open case still holds", async () => {
   const { store, tx, events } = world();
   events.push(applied("case-1", "pay-1"));
-  store.consultant.push({
+  store.expert.push({
     id: "ce-new",
     paymentId: "pay-1",
     status: "PENDING",
@@ -221,7 +218,7 @@ it("leaves new earnings alone once the case released its hold, or with no open c
     toValue: "pay-1",
     createdAt: new Date("2026-10-20T11:00:00Z"),
   });
-  store.consultant.push({
+  store.expert.push({
     id: "ce-new",
     paymentId: "pay-1",
     status: "PENDING",
@@ -243,7 +240,7 @@ it("leaves new earnings alone once the case released its hold, or with no open c
 
 it("releases every case hold, restoring status but never another owner's hold", async () => {
   const { store, tx, events } = world();
-  store.consultant.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
+  store.expert.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
   store.org.push({ id: "oe-1", paymentId: "pay-1", status: "PENDING" });
   await holdPaymentForCase(tx, {
     caseId: "case-1",
@@ -271,7 +268,7 @@ it("releases every case hold, restoring status but never another owner's hold", 
     }),
   ).toEqual([{ holdId: "evt-case-1-pay-1", paymentId: "pay-1" }]);
 
-  expect(store.consultant[0]).toMatchObject({ status: "READY" });
+  expect(store.expert[0]).toMatchObject({ status: "READY" });
   expect(store.activeReasons("oe-1")).toEqual(["DISPUTE"]);
   expect(store.org[0]).toMatchObject({ status: "HELD" });
   expect(events).toContainEqual(
@@ -292,7 +289,7 @@ it("releases every case hold, restoring status but never another owner's hold", 
 
 it("refuses when an earning stays batched in a payout it could not cancel", async () => {
   const { store, tx, payout } = world();
-  store.consultant.push({
+  store.expert.push({
     id: "ce-1",
     paymentId: "pay-1",
     status: "BATCHED",
@@ -307,10 +304,12 @@ it("refuses when an earning stays batched in a payout it could not cancel", asyn
 
 it("maps an earning that keeps moving under the hold to EARNING_CHANGED", async () => {
   const { store, tx, raw } = world();
-  store.consultant.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
-  raw.expertEarnings.updateMany.mockImplementation(async () => ({
-    count: 0,
-  }));
+  store.expert.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
+  raw.expertEarnings.updateMany.mockImplementation(async function () {
+    return {
+      count: 0,
+    };
+  });
   await expect(
     holdPaymentForCase(tx, { caseId: "case-1", paymentId: "pay-1", note: "x" }),
   ).rejects.toMatchObject({ code: "EARNING_CHANGED" });
@@ -319,14 +318,14 @@ it("maps an earning that keeps moving under the hold to EARNING_CHANGED", async 
 
 it("places each earning's case hold once when the hold is applied again", async () => {
   const { store, tx } = world();
-  store.consultant.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
+  store.expert.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
   store.org.push({ id: "oe-1", paymentId: "pay-1", status: "PENDING" });
   const input = { caseId: "case-1", paymentId: "pay-1", note: "x" };
   await holdPaymentForCase(tx, input);
   await holdPaymentForCase(tx, input);
   expect(store.holds).toHaveLength(2);
   expect(store.activeReasons("ce-1")).toEqual(["SUPPORT_CASE"]);
-  expect(store.consultant[0]).toMatchObject({
+  expect(store.expert[0]).toMatchObject({
     status: "HELD",
     preHoldStatus: "READY",
   });

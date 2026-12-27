@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,9 +8,11 @@
  * structural power; the server does it as admin.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   CALL_ROLE_GRANTS,
   CHAT_TYPES_IN_USE,
+  chatMessageWindowFindings,
   UNUSED_CALL_TYPES,
   UNUSED_CHAT_TYPES,
   additiveDefaultCallTypeGrants,
@@ -112,6 +114,13 @@ describe("chat types in use", () => {
       ],
     });
     expect(intended.channel_moderator).toEqual(CHANNEL_MODERATOR_KEPT);
+  });
+
+  it("channel_moderator deletes any message and edits only its own, through user", () => {
+    const intended = intendedChatTypeGrants(liveChatType());
+    expect(intended.channel_moderator).toContain("delete-message");
+    expect(intended.channel_moderator).not.toContain("update-message");
+    expect(intended.user).toContain("update-message-owner");
   });
 
   it("keeps every other role as it is", () => {
@@ -335,6 +344,29 @@ describe("the default call type", () => {
       "call_member:transcode",
       "co_presenter:list-recordings",
       "co_presenter:send-closed-captions",
+    ]);
+  });
+});
+
+describe("chat message windows", () => {
+  const WINDOWS = { message_edit_window: 900, message_delete_window: 900 };
+
+  it("finds nothing when both chat types hold 15 minutes", () => {
+    expect(
+      chatMessageWindowFindings({ messaging: WINDOWS, team: WINDOWS }),
+    ).toEqual([]);
+  });
+
+  it("names each window that is unlimited, missing or different", () => {
+    expect(
+      chatMessageWindowFindings({
+        messaging: { message_edit_window: 0, message_delete_window: 3600 },
+      }),
+    ).toEqual([
+      "channel_type:messaging:message_edit_window",
+      "channel_type:messaging:message_delete_window",
+      "channel_type:team:message_edit_window",
+      "channel_type:team:message_delete_window",
     ]);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * coupon, credits, org or window changed after the first click is a new
  * attempt, never the old order at the old price.
  */
-const findFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const findFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { payment: { findFirst: (...a: unknown[]) => findFirst(...a) } },
 }));

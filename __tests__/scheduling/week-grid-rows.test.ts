@@ -2,6 +2,7 @@
  * Which rows the week grid draws and how tall they are: the one hidden
  * stretch, its tracks, the fitted row height and the booking's boundary.
  */
+import { describe, expect, it } from "vitest";
 import {
   fittedRowPx,
   gridTracks,

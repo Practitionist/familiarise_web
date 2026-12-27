@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,52 +11,66 @@
  * platform-flows/flow-walk suites.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
 
-jest.mock("../../lib/validation/limits", () => ({
+vi.mock("../../lib/validation/limits", () => ({
   __esModule: true,
-  assertBodySize: jest.fn(() => null),
+  assertBodySize: vi.fn(() => null),
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
-    orgMembership: { findMany: jest.fn(async () => []) },
-    expertProfile: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findMany: vi.fn(async () => []) },
+    expertProfile: { findFirst: vi.fn(async () => null) },
     // Escalation writes a ticket; the counter behind its reference and the
     // staff fan-out both live on the same client.
     supportCase: {
-      findFirst: jest.fn(async () => null),
-      findUnique: jest.fn(async () => null),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      create: jest.fn(async () => ({
-        id: "t1",
-        title: "T",
-        organizationId: null,
-        referenceNumber: "FAM-2026-000001",
-      })),
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () => null),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      create: vi.fn(async function () {
+        return {
+          id: "t1",
+          title: "T",
+          organizationId: null,
+          referenceNumber: "FAM-2026-000001",
+        };
+      }),
     },
-    supportCaseCounter: { upsert: jest.fn(async () => ({ nextSeq: 2 })) },
-    supportFlowOutcome: { create: jest.fn(async () => ({})) },
-    user: { findMany: jest.fn(async () => []) },
-    organization: { findUnique: jest.fn(async () => null) },
+    supportCaseCounter: {
+      upsert: vi.fn(async function () {
+        return { nextSeq: 2 };
+      }),
+    },
+    supportFlowOutcome: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+    user: { findMany: vi.fn(async () => []) },
+    organization: { findUnique: vi.fn(async () => null) },
     // Assigned after the literal: referencing `db` inside its own initializer
     // makes TypeScript give up and infer `any`.
-    $transaction: jest.fn(),
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation(async (arg: unknown) =>
     typeof arg === "function" ? (arg as (tx: unknown) => unknown)(db) : arg,
@@ -69,24 +83,30 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifySupportTicketCreated: jest.fn(async () => ({ success: true })),
-  notifySupportTicketActivity: jest.fn(async () => []),
+  notifySupportTicketCreated: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifySupportTicketActivity: vi.fn(async () => []),
 }));
 
-jest.mock("../../lib/support/case-service", () => ({
-  appendSupportCaseTurn: jest.fn(async () => ({ ok: true })),
-  createOrReuseSupportCase: jest.fn(async () => ({
-    supportCase: {
-      id: "case-1",
-      title: "Help",
-      organizationId: null,
-      referenceNumber: "FAM-2026-000001",
-      ackDueAt: null,
-    },
-    reused: false,
-  })),
+vi.mock("../../lib/support/case-service", () => ({
+  appendSupportCaseTurn: vi.fn(async function () {
+    return { ok: true };
+  }),
+  createOrReuseSupportCase: vi.fn(async function () {
+    return {
+      supportCase: {
+        id: "case-1",
+        title: "Help",
+        organizationId: null,
+        referenceNumber: "FAM-2026-000001",
+        ackDueAt: null,
+      },
+      reused: false,
+    };
+  }),
 }));
 import { createOrReuseSupportCase } from "../../lib/support/case-service";
 import { NextRequest } from "next/server";
@@ -95,12 +115,12 @@ import prisma from "../../lib/prisma";
 import { applyRateLimit, spamLimiter } from "../../lib/rate-limit";
 import { GET, POST } from "../../app/api/support/platform/route";
 
-const mockedGetSession = getSession as jest.Mock;
+const mockedGetSession = getSession as Mock;
 
 beforeEach(() => {
-  (applyRateLimit as jest.Mock).mockClear();
-  jest.mocked(createOrReuseSupportCase).mockClear();
-  (prisma.supportCase.updateMany as jest.Mock).mockClear();
+  (applyRateLimit as Mock).mockClear();
+  vi.mocked(createOrReuseSupportCase, { deep: true }).mockClear();
+  (prisma.supportCase.updateMany as Mock).mockClear();
 });
 
 function postReq(body: unknown): NextRequest {
@@ -221,7 +241,7 @@ describe("asking for a person, in the scope that had no way to", () => {
 
   it("marks the hand-off deduped when it lands on an already open case", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1", name: "U" } });
-    jest.mocked(createOrReuseSupportCase).mockResolvedValueOnce({
+    vi.mocked(createOrReuseSupportCase, { deep: true }).mockResolvedValueOnce({
       supportCase: {
         id: "case-open",
         title: "Help",
@@ -248,7 +268,7 @@ describe("asking for a person, in the scope that had no way to", () => {
 
   it("raises a reused open ticket to HIGH when the replayed hand-off is urgent", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1", name: "U" } });
-    (prisma.supportCase.findFirst as jest.Mock).mockResolvedValueOnce({
+    (prisma.supportCase.findFirst as Mock).mockResolvedValueOnce({
       id: "t-recent",
       referenceNumber: "FAM-2026-000009",
     });
@@ -276,7 +296,7 @@ describe("asking for a person, in the scope that had no way to", () => {
 
   it("leaves a reused ticket's priority alone when the replay is not urgent", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1", name: "U" } });
-    (prisma.supportCase.findFirst as jest.Mock).mockResolvedValueOnce({
+    (prisma.supportCase.findFirst as Mock).mockResolvedValueOnce({
       id: "t-recent",
       referenceNumber: "FAM-2026-000009",
     });
@@ -312,7 +332,7 @@ describe("GET /api/support/platform", () => {
     expect(res.status).toBe(401);
   });
 
-  it("offers the expert tax flow only to a caller with a live consultant profile", async () => {
+  it("offers the expert tax flow only to a caller with a live expert profile", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
     const ids = async () =>
       ((await (await GET()).json()).data.flows as { id: string }[]).map(
@@ -320,7 +340,7 @@ describe("GET /api/support/platform", () => {
       );
     expect(await ids()).not.toContain("EXPERT_TAX");
 
-    (prisma.expertProfile.findFirst as jest.Mock).mockResolvedValueOnce({
+    (prisma.expertProfile.findFirst as Mock).mockResolvedValueOnce({
       id: "cp1",
     });
     expect(await ids()).toContain("EXPERT_TAX");
@@ -344,7 +364,7 @@ describe("operator billing ownership", () => {
 
   it("files into the org billing queue when the filer holds supportCases.billing.manage", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "OWNER" },
     ]);
     const json = await (await dispute()).json();
@@ -360,7 +380,7 @@ describe("operator billing ownership", () => {
 
   it("lets a BILLING_ADMIN reach the flow and file into the org billing queue", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "BILLING_ADMIN" },
     ]);
     const json = await (await dispute()).json();
@@ -375,7 +395,7 @@ describe("operator billing ownership", () => {
 
   it("keeps the flow from a member with neither operations nor billing access", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "LEARNER" },
     ]);
     const res = await dispute();
@@ -385,7 +405,7 @@ describe("operator billing ownership", () => {
 
   it("keeps a MANAGER's escalation personal so they can still see it", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "MANAGER" },
     ]);
     await dispute();
@@ -399,7 +419,7 @@ describe("operator billing ownership", () => {
 
   it("types a wrong org GST invoice as TAX_GST", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "OWNER" },
     ]);
     await POST(

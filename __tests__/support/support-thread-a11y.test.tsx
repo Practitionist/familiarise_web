@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,14 @@
  * uploads where it says who will see them.
  */
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
+vi.mock(
+  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({ useBackofficeCapability: () => ({ viewerId: "op-1" }) }),
+);
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -46,15 +51,16 @@ function staff(mode: ComposerMode, status = "OPEN"): string {
       <CaseConversation
         data={data}
         mode={mode}
-        onModeChange={jest.fn()}
+        onModeChange={vi.fn()}
         replyDraft=""
-        onReplyDraftChange={jest.fn()}
+        onReplyDraftChange={vi.fn()}
+        onReplySent={vi.fn()}
         sending={false}
-        onSend={jest.fn()}
+        onSend={vi.fn()}
         replies={[]}
         suggested={[]}
         helpArticles={[]}
-        onInsert={jest.fn()}
+        onInsert={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -90,14 +96,14 @@ describe("conversation logs", () => {
 
   it("marks the session thread as a labelled log", () => {
     const t = {
-      query: { isError: false, isFetching: false, refetch: jest.fn() },
+      query: { isError: false, isFetching: false, refetch: vi.fn() },
       thread: null,
       messages: [],
       history: {
         timeline: [],
         hasMore: false,
         loading: false,
-        loadOlder: jest.fn(),
+        loadOlder: vi.fn(),
       },
       availableIntents: [],
       options: [],
@@ -106,10 +112,10 @@ describe("conversation logs", () => {
       isClosed: false,
       started: false,
       turnPending: false,
-      submitTurn: jest.fn(),
+      submitTurn: vi.fn(),
       failedTurns: {},
       sessionReports: [],
-      retryTurn: jest.fn(),
+      retryTurn: vi.fn(),
       lastActions: [],
       waitingLine: "",
       handoffIndex: -1,

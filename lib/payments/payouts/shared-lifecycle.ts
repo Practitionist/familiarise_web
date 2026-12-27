@@ -1,5 +1,5 @@
 /**
- * Shared payout lifecycle primitives across the individual consultant rail
+ * Shared payout lifecycle primitives across the individual expert rail
  * (`payout-service.ts`) and the organization rail (`org-payout-service.ts`).
  */
 
@@ -160,7 +160,7 @@ export function computeResidentPayoutTds(
 ) {
   return computeTdsForPayout({
     grossAmountPaise,
-    consultant: { panOnFile },
+    expert: { panOnFile },
     resolvedRate,
   });
 }
@@ -176,7 +176,7 @@ export class PayoutMakerCheckerError extends Error {
 }
 
 /**
- * Computes the MSMED Act Section 15 payment deadline for a consultant or
+ * Computes the MSMED Act Section 15 payment deadline for an expert or
  * organization payout.
  */
 export function resolvePayoutMsmeDeadline(
@@ -303,11 +303,11 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
 }
 
 /**
- * The status the consultant rail's webhook engine is handed for each read. A
+ * The status the expert rail's webhook engine is handed for each read. A
  * reversal read on a payout not yet completed fails it; a completed payout's
- * reversal goes through `markConsultantPayoutReversed`.
+ * reversal goes through `markExpertPayoutReversed`.
  */
-export const CONSULTANT_STATUS_FOR_READ = {
+export const EXPERT_STATUS_FOR_READ = {
   COMPLETED: "COMPLETED",
   IN_FLIGHT: "PROCESSING",
   FAILED: "FAILED",
@@ -332,6 +332,7 @@ export interface PayoutSendChecks {
   platformHeld: () => Promise<boolean>;
   destination: () => Promise<PayoutDestinationCheck>;
   activeDispute: () => Promise<boolean>;
+  /** A refund in flight, owed by a marker, or left to a person who has not answered. */
   refundInFlightOrOwed: () => Promise<boolean>;
   memberOverageUnpaid: () => Promise<boolean>;
   /** What the batched earnings still owe, when that is less than the payout was built for. */
@@ -394,7 +395,7 @@ export async function decidePayoutSend(
   if (await checks.refundInFlightOrOwed()) {
     return hold(
       "REFUND",
-      "an earning's payment has a refund in flight or owed",
+      "an earning's payment has a refund in flight, owed or left to a person",
     );
   }
   if (await checks.memberOverageUnpaid()) {

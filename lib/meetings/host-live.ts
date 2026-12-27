@@ -109,7 +109,7 @@ export async function stageHostLiveBell(
       payload: {
         appointmentType: appointmentTypeLabel(own.appointmentType),
         planTitle: planTitleOrSessionLabel(plan?.title, own.appointmentType),
-        consultantName: plan?.expertProfile?.user?.name || "Your host",
+        expertName: plan?.expertProfile?.user?.name || "Your host",
         // An extra session has no page of its own, so the bell opens its class's.
         dashboardUrl: appointmentItemHref(appointment.id),
         endsAtIso: occurrence.endsAt.toISOString(),

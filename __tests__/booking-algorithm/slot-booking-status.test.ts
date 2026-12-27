@@ -7,6 +7,7 @@
  * against FULLY_BOOKED_THRESHOLD (0.99).
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 import {
   BOOKING_STATUS,

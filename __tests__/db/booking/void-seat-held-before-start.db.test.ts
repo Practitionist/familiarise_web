@@ -4,19 +4,24 @@
  * payment row before the gateway took the money, so a payment that arrives
  * after the start inside the hold is refunded and a seat held after it is not.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { refundOnRowsEachTest } from "./harness-refunds";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 refundOnRowsEachTest();
@@ -31,7 +36,7 @@ async function paidSeat(
   startsAt: Date,
   at: { heldMin: number; holdMin: number; paidMin: number },
 ) {
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const heldAt = new Date(startsAt.getTime() + at.heldMin * MIN_MS);
   // Checkout writes the seat and its payment row in one transaction when it takes the hold.
   const payment = await prisma.payment.create({

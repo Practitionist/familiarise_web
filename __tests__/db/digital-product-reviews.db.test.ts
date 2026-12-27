@@ -5,6 +5,7 @@
  * reaches another product's review; and a buyer's erasure keeps their review
  * under "Deleted user".
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import {
@@ -24,11 +25,12 @@ import {
 import { readProductDetail } from "../../lib/backoffice/products-read";
 import { readLapsedProductReviews } from "../../lib/data/digital-product-library";
 import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
-import { seedConsultee, seedHost } from "./booking/harness";
+import { seedLearner, seedHost } from "./booking/harness";
 
-jest.mock("server-only", () => ({}));
-let mockSessionUser: { id: string; expertProfileId: string } | null = null;
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("server-only", () => ({}));
+let mockSessionUser: { id: string; expertProfileId: string } | null =
+  vi.hoisted(() => null);
+vi.mock("../../lib/auth-server", () => ({
   getOptionalSession: async () =>
     mockSessionUser ? { user: mockSessionUser } : null,
 }));
@@ -96,7 +98,7 @@ describe("the review insert proves an opened purchase in its own statement", () 
     ["a REFUNDED purchase", { status: "REFUNDED" as const }],
   ])("refuses %s and writes no row", async (_case, purchase) => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     if (purchase) await seedPurchase(product.id, buyer.userId, purchase);
     await expect(write(product.id, buyer.userId)).resolves.toEqual({
       outcome: "not_eligible",
@@ -107,8 +109,8 @@ describe("the review insert proves an opened purchase in its own statement", () 
   it("refuses a purchase of another product and another buyer's purchase", async () => {
     const product = await seedProduct();
     const other = await seedProduct();
-    const buyer = await seedConsultee();
-    const stranger = await seedConsultee();
+    const buyer = await seedLearner();
+    const stranger = await seedLearner();
     await seedPurchase(other.id, buyer.userId);
     await seedPurchase(product.id, stranger.userId);
     await expect(write(product.id, buyer.userId)).resolves.toEqual({
@@ -119,7 +121,7 @@ describe("the review insert proves an opened purchase in its own statement", () 
 
   it("creates after the first open, linked to that purchase", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const purchase = await seedPurchase(product.id, buyer.userId);
     const written = await write(product.id, buyer.userId, 5);
     expect(written.outcome).toBe("created");
@@ -136,7 +138,7 @@ describe("the review insert proves an opened purchase in its own statement", () 
 
   it("leaves one row after two concurrent creates", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(product.id, buyer.userId);
     const results = await Promise.all([
       write(product.id, buyer.userId, 3, "First"),
@@ -150,7 +152,7 @@ describe("the review insert proves an opened purchase in its own statement", () 
 describe("editing a review", () => {
   it("keeps the old rating and text under the old number; an unchanged save writes nothing", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(product.id, buyer.userId);
     await write(product.id, buyer.userId, 4, "Good");
     await expect(
@@ -186,7 +188,7 @@ describe("editing a review", () => {
 
   it("lets a buyer whose purchase was refunded edit the review they have", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const purchase = await seedPurchase(product.id, buyer.userId);
     await write(product.id, buyer.userId, 5);
     await prisma.digitalProductPurchase.update({
@@ -200,7 +202,7 @@ describe("editing a review", () => {
 
   it("refuses to edit a staff-removed review", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(product.id, buyer.userId);
     await write(product.id, buyer.userId, 1, "Abuse");
     await prisma.digitalProductReview.updateMany({
@@ -217,7 +219,7 @@ describe("the seller's reply and report", () => {
   async function reviewed() {
     const product = await seedProduct();
     const other = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(other.id, buyer.userId);
     const written = await write(other.id, buyer.userId, 2, "Meh");
     if (written.outcome !== "created") throw new Error("seed failed");
@@ -274,13 +276,13 @@ describe("the seller's reply and report", () => {
 describe("the public read", () => {
   it("leaves removed reviews out of the list, count and average, keeps a refunded buyer's, hides a removed reply, and publishes the average from five buyers", async () => {
     const product = await seedProduct();
-    const named = await seedConsultee();
+    const named = await seedLearner();
     await prisma.user.update({
       where: { id: named.userId },
       data: { name: "Priya Sharma" },
     });
-    const refunded = await seedConsultee();
-    const removed = await seedConsultee();
+    const refunded = await seedLearner();
+    const removed = await seedLearner();
     for (const [buyer, rating] of [
       [named, 5],
       [refunded, 4],
@@ -289,7 +291,7 @@ describe("the public read", () => {
       await seedPurchase(product.id, buyer.userId);
       await write(product.id, buyer.userId, rating, `Rated ${rating}`);
     }
-    const third = await seedConsultee();
+    const third = await seedLearner();
     await seedPurchase(product.id, third.userId);
     await write(product.id, third.userId, 4, null);
     await prisma.digitalProductPurchase.updateMany({
@@ -323,7 +325,7 @@ describe("the public read", () => {
 
     // Two more live reviews make five: 5, 4, 4, 4 and 4 average 4.2.
     for (let i = 0; i < 2; i += 1) {
-      const buyer = await seedConsultee();
+      const buyer = await seedLearner();
       await seedPurchase(product.id, buyer.userId);
       await write(product.id, buyer.userId, 4, null);
     }
@@ -350,9 +352,7 @@ describe("the public read", () => {
       select: { id: true },
     });
     const elsewhere = await seedProduct();
-    const buyers = await Promise.all(
-      [1, 2, 3, 4, 5].map(() => seedConsultee()),
-    );
+    const buyers = await Promise.all([1, 2, 3, 4, 5].map(() => seedLearner()));
     await seedPurchase(first.id, buyers[0].userId);
     await seedPurchase(second.id, buyers[1].userId);
     await seedPurchase(second.id, buyers[2].userId, { amountPaise: 0 });
@@ -373,7 +373,7 @@ describe("the public read", () => {
 describe("a reviewer's erasure", () => {
   it("deletes the free claim, keeps the review unlinked, names the product for purging and shows a deleted user", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const claim = await seedPurchase(product.id, buyer.userId, {
       amountPaise: 0,
     });
@@ -409,7 +409,7 @@ describe("a reviewer's erasure", () => {
 /** `count` reviews by distinct buyers, oldest last; each three in turn share one timestamp. */
 async function seedManyReviews(productId: string, count: number) {
   const buyers = await Promise.all(
-    Array.from({ length: count }, () => seedConsultee()),
+    Array.from({ length: count }, () => seedLearner()),
   );
   for (const [i, buyer] of buyers.entries()) {
     await prisma.$executeRaw`
@@ -486,7 +486,7 @@ describe("every review stays in reach", () => {
     const first = await readProductReviews(product.id);
 
     const realQueryRaw = prisma.$queryRaw.bind(prisma);
-    const queryRaw = jest.spyOn(prisma, "$queryRaw").mockImplementation((async (
+    const queryRaw = vi.spyOn(prisma, "$queryRaw").mockImplementation((async (
       ...args: Parameters<typeof prisma.$queryRaw>
     ) => {
       const rows: unknown = await realQueryRaw(...args);
@@ -591,7 +591,7 @@ describe("the Library's reviews of products the buyer no longer holds", () => {
     const refunded = await seedProduct();
     const takenDown = await seedProduct();
     const held = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     for (const product of [refunded, takenDown, held]) {
       await seedPurchase(product.id, buyer.userId);
       await write(product.id, buyer.userId, 2, `About ${product.slug}`);
@@ -641,7 +641,7 @@ describe("the Library's reviews of products the buyer no longer holds", () => {
 
   it("is empty for a buyer whose every review is of a product they hold", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(product.id, buyer.userId);
     await write(product.id, buyer.userId);
     await expect(readLapsedProductReviews(buyer.userId)).resolves.toEqual([]);
@@ -649,7 +649,7 @@ describe("the Library's reviews of products the buyer no longer holds", () => {
 
   it("shows a staff-removed review only as removed", async () => {
     const product = await seedProduct();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(product.id, buyer.userId, { status: "REFUNDED" });
     await prisma.$executeRaw`
       INSERT INTO "DigitalProductReview"

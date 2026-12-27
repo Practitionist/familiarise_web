@@ -7,40 +7,54 @@
  *  - a leave that commits and dies before the refund leaves its marker for
  *    the retry sweep.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import prisma from "../../../lib/prisma";
 import { isRefusal } from "../../../lib/errors/refusal";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 /** The seat intent is written for real; only the Stream drive is stubbed. */
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedSeatAccess: jest.fn(async () => undefined),
-  persistSeatRevocation: jest.fn(async () => undefined),
-  persistSeatRevocationInTx: jest.requireActual(
-    "../../../lib/stream/access-revocation",
+vi.mock("../../../lib/stream/access-revocation", async () => ({
+  revokeEndedSeatAccess: vi.fn(async () => undefined),
+  persistSeatRevocation: vi.fn(async () => undefined),
+  persistSeatRevocationInTx: (
+    await vi.importActual<
+      typeof import("../../../lib/stream/access-revocation")
+    >("../../../lib/stream/access-revocation")
   ).persistSeatRevocationInTx,
 }));
 /** The seat refund door; a test makes it die after the release committed. */
-jest.mock("../../../lib/payments/operations/event-refunds", () => ({
-  ...jest.requireActual("../../../lib/payments/operations/event-refunds"),
-  refundRemovedAttendeeSeat: jest.fn(async () => ({
-    amountRefundedPaise: 0,
-    refundPct: 100,
-    rail: null,
-  })),
+vi.mock("../../../lib/payments/operations/event-refunds", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/operations/event-refunds")
+  >("../../../lib/payments/operations/event-refunds")),
+  refundRemovedAttendeeSeat: vi.fn(async function () {
+    return {
+      amountRefundedPaise: 0,
+      refundPct: 100,
+      rail: null,
+    };
+  }),
 }));
 
 import { leaveAsShown } from "./harness-seat-leave";
 
-const seatDoor = jest.requireMock(
-  "../../../lib/payments/operations/event-refunds",
-) as { refundRemovedAttendeeSeat: jest.Mock };
+const seatDoor =
+  (await import("../../../lib/payments/operations/event-refunds")) as unknown as {
+    refundRemovedAttendeeSeat: Mock;
+  };
 
 async function seatedBuyer() {
   const webinar = await seedWebinar({ capacity: 5 });

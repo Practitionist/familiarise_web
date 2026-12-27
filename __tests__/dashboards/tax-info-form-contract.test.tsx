@@ -1,21 +1,22 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /**
  * The expert's tax form sends the name on the PAN with a new PAN, and alone when only the
  * name changed, in the shape the tax-info route parses; a stale session signs in again and resends.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { TaxInfoForm } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/TaxInfoForm";
-import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
-import { consultantTaxInfoSchema } from "@/schemas/payouts";
+import { TaxInfoForm } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/TaxInfoForm";
+import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
+import { expertTaxInfoSchema } from "@/schemas/payouts";
 import { registerReauthHandler } from "@/lib/auth/reauth-client";
 
 (
@@ -39,7 +40,7 @@ const ON_FILE: PayoutSetup["taxInfo"] = {
 
 let container: HTMLDivElement;
 let root: Root;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -76,7 +77,7 @@ async function submit(
   act(() =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <TaxInfoForm consultantId="cp-1" current={current} />
+        <TaxInfoForm expertId="cp-1" current={current} />
       </QueryClientProvider>,
     ),
   );
@@ -115,7 +116,7 @@ it.each([
   ],
 ] as const)("%s", async (_label, current, edits, expected) => {
   const body = await submit(current, edits);
-  const parsed = consultantTaxInfoSchema.parse(body);
+  const parsed = expertTaxInfoSchema.parse(body);
   for (const sent of [body, parsed]) {
     expect(sent.panNumber).toBe(
       "panNumber" in expected ? expected.panNumber : undefined,
@@ -136,7 +137,7 @@ it("refuses a new PAN without the name on it, before any request", async () => {
 });
 
 it("a stale session opens the sign-in check and the same details are sent again", async () => {
-  const reauth = jest.fn(async () => true);
+  const reauth = vi.fn(async () => true);
   registerReauthHandler(reauth);
   const stale = {
     ok: false,

@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockReportMessage = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockReportMessage = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReportMessage(...a),
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
-  getStreamVideoClient: jest.fn(),
+  getStreamVideoClient: vi.fn(),
 }));
 
 import {
@@ -67,6 +68,7 @@ function compliantState() {
       channel_configs: { messaging: { reminders: true, read_events: true } },
     },
     roles: [{ name: "co_presenter" }, { name: "viewer" }],
+    windows: { message_edit_window: 900, message_delete_window: 900 },
     chat: {
       messaging: inUseChat(),
       team: inUseChat(),
@@ -106,7 +108,10 @@ function readerFor(
     video: {
       getCallType: async ({ name }) => state.types[name],
     },
-    getChatTypeGrants: async (type) => state.chat[type],
+    getChatType: async (type) => ({
+      grants: state.chat[type],
+      ...state.windows,
+    }),
   };
 }
 
@@ -117,7 +122,7 @@ async function detect(state: ReturnType<typeof compliantState>) {
   });
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("detectStreamControlPlaneDrift", () => {
   it("reports nothing and stays silent when Stream matches the contract", async () => {
@@ -165,6 +170,15 @@ describe("detectStreamControlPlaneDrift", () => {
         "app:reminders_interval",
       ]),
     );
+  });
+
+  it("flags a chat type whose messages can be edited at any time", async () => {
+    const state = compliantState();
+    state.windows.message_edit_window = 0;
+    expect((await detect(state)).findings).toEqual([
+      "channel_type:messaging:message_edit_window",
+      "channel_type:team:message_edit_window",
+    ]);
   });
 
   it("flags create-call granted to the user role on livestream", async () => {
@@ -366,7 +380,7 @@ describe("detectStreamControlPlaneDrift", () => {
 
   it("never calls a Stream write", async () => {
     const reader = readerFor(compliantState());
-    const writes = jest.fn();
+    const writes = vi.fn();
     const guarded = new Proxy(reader, {
       get: (t, k) =>
         typeof k === "string" && /^(update|create|delete)/.test(k)

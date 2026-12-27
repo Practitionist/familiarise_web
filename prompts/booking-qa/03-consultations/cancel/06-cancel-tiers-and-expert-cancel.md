@@ -1,8 +1,8 @@
-# 03-f · Consultations: cancelling (consultee tiers, quote binding, expert cancel and strikes)
+# 03-f · Consultations: cancelling (learner tiers, quote binding, expert cancel and strikes)
 
 **Needs:** local mock pay for fixtures; owner-approved time shifts.
 **Personas:** B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), B4 (IST, Wipro), H1 (IST).
-**Docs under test:** `docs/booking/08-cancellation-flow.md` ("Refund Quote Binding and Durability", "Refund and Earnings"), `lib/payments/operations/cancellation-policy.ts`, `lib/booking/session-window.ts`, `components/appointments/consultee/CancelConfirmationDialog.tsx`, `lib/appointments/payment-display.ts`.
+**Docs under test:** `docs/booking/08-cancellation-flow.md` ("Refund Quote Binding and Durability", "Refund and Earnings"), `lib/payments/operations/cancellation-policy.ts`, `lib/booking/session-window.ts`, `components/appointments/learner/CancelConfirmationDialog.tsx`, `lib/appointments/payment-display.ts`.
 
 Rules under test (from code):
 
@@ -91,7 +91,7 @@ After every case: R-03, R-04 (refund rows, `refundOwedKey` set then cleared), R-
 
 **Steps:**
 
-1. A PENDING request (H1 in REQUEST mode briefly, or CO-20-style leftover): as the consultee open Cancel.
+1. A PENDING request (H1 in REQUEST mode briefly, or CO-20-style leftover): as the learner open Cancel.
 2. An approved-and-paid consultation whose session was released with "Any time works" and not yet placed (from 03-e): open Cancel.
 
 **Expect:** 1: title "Cancel consultation request?", body "Nothing was paid for this, so there is nothing to refund."; `CANCELLED`. 2: full refund (no slot rows → infinite notice) if the booking truly has no slot rows; if it still has a released row, the tier is computed from that row (record which and whether the copy explains it).
@@ -143,7 +143,7 @@ After every case: R-03, R-04 (refund rows, `refundOwedKey` set then cleared), R-
 Rules under test (from code):
 
 - An expert-side cancel refunds 100 % at any notice before the frozen window.
-- A strike is recorded when the expert cancels a **confirmed** booking, free or paid (a paid payment, or `APPROVED`), as a `SystemEvent` (`category = 'BOOKING'`, `message = 'Expert reliability strike: EXPERT_CANCEL'`, `context.strike`, `context.consultantProfileId`, `context.appointmentId`, `context.occurrenceIds`).
+- A strike is recorded when the expert cancels a **confirmed** booking, free or paid (a paid payment, or `APPROVED`), as a `SystemEvent` (`category = 'BOOKING'`, `message = 'Expert reliability strike: EXPERT_CANCEL'`, `context.strike`, `context.expertProfileId`, `context.appointmentId`, `context.occurrenceIds`).
 - Strikes never show on the public profile; the expert sees them on Settings → Booking ("Your reliability"), staff in the strike review card (3 in 90 days reads "needs review").
 - Inside the frozen window the host is told: "This session is in progress — end the call and we'll settle it from what happened."
 
@@ -152,7 +152,7 @@ Strike query (run before and after each case):
 ```sql
 SELECT id, message, context->>'strike' AS cause, context->>'appointmentId' AS appt, "createdAt"
 FROM "SystemEvent"
-WHERE category = 'BOOKING' AND context ? 'strike' AND context->>'consultantProfileId' = :cid
+WHERE category = 'BOOKING' AND context ? 'strike' AND context->>'expertProfileId' = :cid
 ORDER BY "createdAt" DESC;
 ```
 
@@ -164,7 +164,7 @@ ORDER BY "createdAt" DESC;
 
 **Steps:**
 
-1. As H1 open the booking (`/dashboard/consultant/[H1 cid]/appointments/[aid]`) → **Cancel booking**.
+1. As H1 open the booking (`/dashboard/expert/[H1 cid]/appointments/[aid]`) → **Cancel booking**.
 2. Read the dialog: "<B1 name> gets a full refund of ₹<amount>." then "Cancelling a confirmed booking, free or paid, is recorded on your reliability record. Only you and our team see it." and the buttons.
 3. Confirm.
 
@@ -216,7 +216,7 @@ ORDER BY "createdAt" DESC;
 
 **Steps:** after 3 strikes, open `/explore/experts/[H3 cid]` as B1. As H3 open Settings → Booking. As ST/AD open the expert strike review card in the back office.
 
-**Expect:** the public profile shows no reliability line at any count. H3's "Your reliability" card reads "3 recorded in the last 90 days" with each cause and date. Staff review lists H3 with 3 strikes, "needs review", and the last strike time. `GET /api/user/consultants/[H3 cid]/strikes` answers 403 for anyone but H3.
+**Expect:** the public profile shows no reliability line at any count. H3's "Your reliability" card reads "3 recorded in the last 90 days" with each cause and date. Staff review lists H3 with 3 strikes, "needs review", and the last strike time. `GET /api/user/experts/[H3 cid]/strikes` answers 403 for anyone but H3.
 
 **Probe further:** is H3's card plain about what counts and who sees it? Archive the plan afterwards.
 
@@ -231,4 +231,4 @@ ORDER BY "createdAt" DESC;
 
 **Expect:** 1: OS acts on the payer side: the tier is the payer's ladder (not 100 % automatically); no expert strike. 2: a platform cancel refunds 100 % (platform-initiated) and records no expert strike unless the code says otherwise (record). Both write history with the actor.
 
-**Probe further:** the consultant cancel from staff (`PLATFORM_CANCEL_DOOR_REQUIRED` when a privileged user uses the ordinary route): try the ordinary cancel route as ST and record the 403 copy.
+**Probe further:** the expert cancel from staff (`PLATFORM_CANCEL_DOOR_REQUIRED` when a privileged user uses the ordinary route): try the ordinary cancel route as ST and record the 403 copy.

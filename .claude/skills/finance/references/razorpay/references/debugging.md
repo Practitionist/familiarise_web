@@ -59,7 +59,7 @@ Production and staging troubleshooting runbooks for our Razorpay + RazorpayX int
    - `scripts/cleanup/sweep-stuck-webhook-events.ts` automatically re-drives deferred events every tick until the parent `Payment` row is ready.
 2. **Case B — `Refund.refundId` starts with `pending_` (Phase 2 crash/timeout)**:
    - Phase 1 reserved the `Refund` row, and `Refund.id` was sent as `X-Refund-Idempotency` and `notes.reservationId` in `postRefund` (`lib/payments/core/razorpay.ts`).
-   - `scripts/refunds/reconcile-pending-refunds.ts` (Pass 1) lists gateway refunds on the order, matches `metadata.reservationId === refund.id`, and binds the real `rfnd_...` ID (or retires the placeholder to `FAILED` after 24 hours if no gateway refund exists).
+   - `scripts/refunds/reconcile-pending-refunds.ts` (Pass 1) lists gateway refunds on the order, matches `metadata.reservationId === refund.id`, and binds the real `rfnd_...` ID (or, if no gateway refund exists, sends the same request again under the same key, and retires the placeholder to `FAILED` after 24 hours).
 3. **Case C — `Refund.refundId` is `rfnd_...` and `status = PENDING`**:
    - Normal-speed Razorpay refunds (`speed: "normal"`) legitimately take **5–7 business days** to move from `"pending"` to `"processed"`.
    - Pass 2 of `reconcile-pending-refunds.ts` polls `getRazorpayRefund(rfnd_id)` and **never** ages out a refund while Razorpay still reports `"pending"`.
@@ -72,13 +72,13 @@ Production and staging troubleshooting runbooks for our Razorpay + RazorpayX int
 
 ### Symptoms
 
-- `ConsultantPayout` or `OrganizationPayout` is stuck in `APPROVED` / `PROCESSING`, or `providerPayoutId` is `null` after a submission timeout.
+- `ExpertPayout` or `OrganizationPayout` is stuck in `APPROVED` / `PROCESSING`, or `providerPayoutId` is `null` after a submission timeout.
 
 ### Diagnosis Steps
 
 1. **Why didn't a timeout mark the payout `FAILED`? (`#1846 N1`)**:
    - In [`lib/payments/payouts/razorpay-payouts.ts`](../../../../../lib/payments/payouts/razorpay-payouts.ts), `isDefinitiveGatewayRejection(error)` returns `true` **only** for HTTP `4xx` responses other than `408`, `409`, and `429`.
-   - On a socket timeout, DNS error, `409`, `429`, or `5xx`, the payout may have been accepted by RazorpayX. Marking it `FAILED` immediately would release the earnings into the next batch under a new idempotency key and **pay the consultant twice**.
+   - On a socket timeout, DNS error, `409`, `429`, or `5xx`, the payout may have been accepted by RazorpayX. Marking it `FAILED` immediately would release the earnings into the next batch under a new idempotency key and **pay the expert twice**.
 2. **How the system recovers a lost submit reply**:
    - Every `createPayout` call passes our internal payout row ID as `reference_id` and `boundPayoutIdempotencyKey(idempotencyKey)` (4–36 chars) in `X-Payout-Idempotency`.
    - Either an inbound `payout.initiated` / `payout.processed` webhook matches via `reference_id`, or `findRazorpayPayoutByReference(payout.id)` (`GET /v1/payouts?account_number=...&reference_id=...`) in `scripts/payouts/handle-stuck-payouts.ts` links `providerPayoutId` (`pout_...`) and adopts its status.

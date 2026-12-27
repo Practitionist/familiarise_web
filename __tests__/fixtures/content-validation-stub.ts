@@ -1,4 +1,4 @@
-/** Stands in for utils/contentValidation, whose `bad-words` import is ESM-only under jest. */
+/** Stands in for utils/contentValidation, so a suite never loads `bad-words`. */
 export const hasDuplicates = () => false;
 export const containsGibberish = () => false;
 export const containsProfanity = () => false;

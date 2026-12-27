@@ -2,11 +2,12 @@
  * Imported for its effect, ahead of the checkout pricing read: the buyer's
  * learner profile is already ensured and the slot occupancy check passes.
  */
-jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: jest.fn(async () => undefined),
+import { vi } from "vitest";
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
+  ensureLearnerProfile: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/checkout/occupancy-validate", () => ({
-  validateSlotAvailability: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/checkout/occupancy-validate", () => ({
+  validateSlotAvailability: vi.fn(async () => undefined),
 }));
 
 /** `lib/prisma` whose `$transaction` runs its callback on the suite's `tx`, read when the transaction opens. */

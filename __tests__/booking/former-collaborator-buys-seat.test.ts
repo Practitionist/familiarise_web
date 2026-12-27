@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * linked to the purchase's payment and counted once.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   linkParticipantsToPayment,
   recordParticipants,

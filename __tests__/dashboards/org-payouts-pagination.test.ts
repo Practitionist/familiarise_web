@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,31 +11,32 @@
  * computed org-wide, independent of the current page/status filter.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { GET } from "../../app/api/organizations/[orgId]/payouts/route";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireOrgAccess: jest.fn(),
+  requireOrgAccess: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationPayout: {
-      findMany: jest.fn(),
-      count: jest.fn(),
-      aggregate: jest.fn(),
-      groupBy: jest.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
+      aggregate: vi.fn(),
+      groupBy: vi.fn(),
     },
   },
 }));
 
-const mockedAccess = requireOrgAccess as jest.Mock;
-const mockedFindMany = prisma.organizationPayout.findMany as jest.Mock;
-const mockedCount = prisma.organizationPayout.count as jest.Mock;
-const mockedAggregate = prisma.organizationPayout.aggregate as jest.Mock;
-const mockedGroupBy = prisma.organizationPayout.groupBy as jest.Mock;
+const mockedAccess = requireOrgAccess as Mock;
+const mockedFindMany = prisma.organizationPayout.findMany as Mock;
+const mockedCount = prisma.organizationPayout.count as Mock;
+const mockedAggregate = prisma.organizationPayout.aggregate as Mock;
+const mockedGroupBy = prisma.organizationPayout.groupBy as Mock;
 
 function req(url: string) {
   return new Request(url) as never;
@@ -46,7 +47,7 @@ function params(orgId: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAccess.mockResolvedValue({ org: { canHost: true } });
   mockedFindMany.mockResolvedValue([]);
   mockedCount.mockResolvedValue(0);

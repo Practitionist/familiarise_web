@@ -27,11 +27,11 @@ export const FINANCIAL_JOB_NAMES = new Set([
   "sync-payment-earnings",
   "generate-subscription-invoices",
   "settle-invoice-accruals",
-  // #1506 — cancels and refunds consultant no-shows through
+  // cancels and refunds expert no-shows through
   // refundBookingPayment; every job that calls the refund front door belongs
   // here so DEGRADED maintenance holds it with the other refunding jobs.
-  "detect-consultant-no-shows",
-  // #1506 — expirePaymentPendingRequests/expireApprovedUnallocatedSubscriptions
+  "detect-expert-no-shows",
+  // expirePaymentPendingRequests/expireApprovedUnallocatedMentorships
   // in this job call refundPaymentsForExpired, another refund front-door
   // caller that must be held with the rest of the money jobs.
   "expire-stale-requests",

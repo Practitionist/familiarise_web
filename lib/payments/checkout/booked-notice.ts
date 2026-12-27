@@ -9,7 +9,7 @@ import {
   prepareBookedEmails,
   stageBookedBells,
   stageBookedEmails,
-  subscriptionBoughtKey,
+  mentorshipBoughtKey,
   type AppointmentForEmails,
   type Booker,
 } from "@/lib/payments/webhooks/staged-emails";
@@ -192,7 +192,7 @@ export async function stageSeatNoticeTx(
 }
 
 /**
- * Stages a consultation's booked notice, or a subscription's notice to its expert, on the
+ * Stages a consultation's booked notice, or a mentorship's notice to its expert, on the
  * commit's tx; rendered here because its appointment exists only after this commit's write.
  * The buyer's name was read before it.
  */
@@ -225,7 +225,7 @@ export async function stageOneToOneNoticeTx(
     ready.appointment,
     args.appointmentType,
     args.appointmentType === "MENTORSHIP"
-      ? subscriptionBoughtKey(args.paymentId)
+      ? mentorshipBoughtKey(args.paymentId)
       : checkoutBookedKey(args.paymentId),
   );
   return {

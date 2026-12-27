@@ -6,7 +6,7 @@ import { serveAuthorizedFile } from "@/lib/documents/file-download";
 /**
  * GET /api/verification/documents/[documentId]/download
  * Redirects to a 60-second signed link for the uploader, the owning
- * consultant, or ADMIN and STAFF; anyone else gets 404.
+ * expert, or ADMIN and STAFF; anyone else gets 404.
  */
 export async function GET(
   request: Request,

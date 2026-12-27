@@ -62,7 +62,7 @@ export async function canManagePlanImage(
         (await prisma.consultationPlan.findUnique(ownerSelect))?.expertProfile
           ?.userId === userId
       );
-    case "subscription-plans":
+    case "mentorship-plans":
       return (
         (await prisma.mentorshipPlan.findUnique(ownerSelect))?.expertProfile
           ?.userId === userId
@@ -122,7 +122,7 @@ type Authorized =
 
 /**
  * One authoriser per target: the signed-in user for their own avatar, display
- * image and consultant cover, the plan's owner for its cover, `settings.manage`
+ * image and expert cover, the plan's owner for its cover, `settings.manage`
  * for branding.
  */
 export async function authorizeImageSubject(
@@ -133,10 +133,10 @@ export async function authorizeImageSubject(
     case "AVATAR":
     case "DISPLAY_IMAGE":
       return { ok: true, owner: { target: subject.target, userId } };
-    case "CONSULTANT_COVER": {
-      const { expertProfileId: consultantProfileId } = subject;
+    case "EXPERT_COVER": {
+      const { expertProfileId } = subject;
       const owned = await prisma.expertProfile.findFirst({
-        where: { id: consultantProfileId, userId, deletedAt: null },
+        where: { id: expertProfileId, userId, deletedAt: null },
         select: { id: true },
       });
       if (!owned) {
@@ -149,7 +149,7 @@ export async function authorizeImageSubject(
         ok: true,
         owner: {
           target: subject.target,
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           userId,
         },
       };

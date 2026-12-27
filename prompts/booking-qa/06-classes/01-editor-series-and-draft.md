@@ -4,7 +4,7 @@
 **Personas:** H2 (IST) host; H3 (America/New_York) for the DST series; H4 (Asia/Kathmandu); B2 (Europe/London) and B3 (America/Los_Angeles) to read the public page; OH for the org catalog door.
 **Docs under test:** decision 4 and 7 of `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/class-pattern.ts` (`seriesStartsFrom`, `projectPattern`); `app/api/bookings/classes/crud-with-plan/route.ts`; `schemas/plans.ts` (`ClassPlanSchema`); `docs/booking/16-recurring-events-journey.md` §2b and §3b-i.
 
-The class editor is `/dashboard/consultant/[cid]/offerings/class/new` (or `…/class/[planId]/edit`), reached from Sell → Group programs → Classes. "Pricing & cadence" holds Price, Duration (months), Sessions per week, Session duration (hours) ("Hours per session, in 30-minute steps, up to 4."), Max participants and the waitlist. "Sessions" ("You set the session times after saving, on the next screen. Learners can enrol once every session has a time.") has no calendar; it holds **Let learners join until session N** and **Share past recordings with members who join late**. An organisation's form (Catalog → New class) differs: it starts with a required **First session**, and its class is created with every session dated.
+The class editor is `/dashboard/expert/[cid]/offerings/class/new` (or `…/class/[planId]/edit`), reached from Sell → Group programs → Classes. "Pricing & cadence" holds Price, Duration (months), Sessions per week, Session duration (hours) ("Hours per session, in 30-minute steps, up to 4."), Max participants and the waitlist. "Sessions" ("You set the session times after saving, on the next screen. Learners can enrol once every session has a time.") has no calendar; it holds **Let learners join until session N** and **Share past recordings with members who join late**. An organisation's form (Catalog → New class) is the same, without a draft.
 
 **Series rule (code):** total sessions N = sessions a week × months × 4. The editor asks for no date: a save opens Manage timings, where the weekly pattern sets the times (CL-13 on). The class POST still takes a `startDate` from other callers: from its weekday and time, read in the host's profile zone, `seriesStartsFrom` lays out a weekly pattern: 2 a week → day 0 and day 0 + 3; 3 a week → every other day; then N starts on the host's wall clock. A start that isn't on the UTC half hour is **skipped**, not moved.
 
@@ -138,7 +138,7 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 
 - DB: `Class.status = DRAFT`, no occurrences.
 - B2: not listed; the URL is hidden.
-- H2: Offerings card "Not scheduled yet · **Set times**" → `/dashboard/consultant/[cid]/appointments/unscheduled-class-<id>/timings`; Appointments primary action **Set times**.
+- H2: Offerings card "Not scheduled yet · **Set times**" → `/dashboard/expert/[cid]/appointments/unscheduled-class-<id>/timings`; Appointments primary action **Set times**.
 
 **Probe further:** Home shows nothing for an unscheduled class (the ADR lists that item as planned). Report **MISSED-OPPORTUNITY** if a draft sits unnoticed.
 
@@ -165,7 +165,7 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 
 **Steps:**
 
-1. As H2, open `qa-CL-01` → **Timings** and set Wednesday and Saturday 19:00 from the following Wednesday. Schedule.
+1. As H2, open `qa-CL-01` → **Set times** and set Wednesday and Saturday 19:00 from the following Wednesday. Schedule.
 2. Read the occurrences.
 
 **Expect:** 8 sessions on Wednesdays and Saturdays 19:00 IST (13:30Z), the old rows replaced, the same `Appointment.id`. R-05 zero rows.
@@ -180,7 +180,8 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 
 **Steps:**
 
-1. As OH, Catalog → pick OX → New class: 2 sessions a week, 1 hour, 1 month, two curriculum items with session outcomes, support level Priority, and a first session OX has free. Publish.
-2. As OH, `POST /api/bookings/classes/crud-with-plan` with `organizationId` = LearnPro, OX as expert, `sessionsPerWeek: 2.5` and `sessionDurationInHours: 0.75`.
+1. As OH, Catalog → pick OX → New class: 2 sessions a week, 1 hour, 1 month, two curriculum items with session outcomes, support level Priority. The form asks for no date. Publish. On the next screen set a weekly pattern OX has free and save.
+2. In the Catalog, use **Set times** on a class nobody has bought. Try a time outside OX's published hours, on a wide screen and at 390×844.
+3. As OH, `POST /api/bookings/classes/crud-with-plan` with `organizationId` = LearnPro, OX as expert, `sessionsPerWeek: 2.5` and `sessionDurationInHours: 0.75`.
 
-**Expect:** 1 → `ClassPlan.totalSessions = 8`; a `Class` row `SCHEDULED` with 8 sessions on OX's calendar and `schedulingTimezone` = OX's zone; the curriculum, outcomes and support level on the public page. 2 → 400 (cadence schema).
+**Expect:** 1 → `ClassPlan.totalSessions = 8`; a `Class` row `SCHEDULED` with no session until the pattern is saved, then 8 on OX's calendar and `schedulingTimezone` = OX's zone; the curriculum, outcomes and support level on the public page. 2 → no time outside OX's hours is offered, and a pattern with one can't be saved. A sold class has no **Set times** in the Catalog; its page URL points to **Move**. 3 → 400 (cadence schema).

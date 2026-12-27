@@ -1,10 +1,15 @@
-import { AlertCircle } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  CheckoutDetailRow,
+  CheckoutSection,
+  CheckoutStop,
+  PriceRow,
+  PriceTotal,
+} from "@/app/checkout/components/CheckoutSplit";
 import { getSession } from "@/lib/auth-server";
 import { resolvePayPage } from "@/lib/payments/pay-page";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -38,85 +43,63 @@ export default async function PayExistingOrderPage({
   if (state.kind === "not_found") notFound();
   if (state.kind === "paid" || state.kind === "redirect") redirect(state.href);
 
+  const back = { href: "/dashboard", label: "Your dashboard" };
+  if (state.kind !== "open") {
+    return (
+      <CheckoutStop
+        back={back}
+        title="Payment unavailable"
+        message={state.message}
+        actions={
+          <Button asChild className="min-h-11">
+            <Link href={state.doneHref}>Go to your booking</Link>
+          </Button>
+        }
+      />
+    );
+  }
+
+  const { summary } = state;
+  const money = (paise: number) =>
+    formatCurrencyAmount(paise, summary.currency);
+
   return (
-    <main className="mx-auto max-w-xl px-4 py-16">
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            {state.kind === "open"
-              ? "Complete your payment"
-              : "Payment unavailable"}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          {state.kind === "open" ? (
-            <>
-              {state.summary.description && (
-                <p className="text-sm text-muted-foreground">
-                  {state.summary.description}
-                </p>
-              )}
-              <div className="space-y-2 rounded-xl border border-border bg-muted/50 p-4 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Price</span>
-                  <span className="text-foreground">
-                    {formatCurrencyAmount(
-                      state.summary.originalAmount,
-                      state.summary.currency,
-                    )}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">GST</span>
-                  <span className="text-foreground">
-                    {formatCurrencyAmount(
-                      state.summary.taxAmount,
-                      state.summary.currency,
-                    )}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between border-t border-border pt-2">
-                  <span className="text-muted-foreground">Total</span>
-                  <span className="font-semibold text-foreground">
-                    {formatCurrencyAmount(
-                      state.summary.amount,
-                      state.summary.currency,
-                    )}
-                  </span>
-                </div>
-              </div>
-              <PayExistingOrder
-                order={{
-                  ...state.order,
-                  holdExpiresAt: state.summary.expiresAt?.toISOString() ?? null,
-                }}
-                description={state.summary.description ?? "Booking payment"}
-                needsBuyerState={state.needsBuyerState}
-                taxContext={state.taxContext}
-              />
-              {state.summary.expiresAt && (
-                <p className="text-center text-xs text-muted-foreground">
-                  This payment link is open until{" "}
-                  <ViewerLocalTime
-                    value={state.summary.expiresAt.toISOString()}
-                  />
-                  .
-                </p>
-              )}
-            </>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex gap-3 rounded-xl border border-border bg-muted/50 p-4">
-                <AlertCircle className="h-5 w-5 shrink-0 text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">{state.message}</p>
-              </div>
-              <Button asChild variant="outline" className="w-full">
-                <Link href={state.doneHref}>Go to your booking</Link>
-              </Button>
-            </div>
+    <PayExistingOrder
+      order={{
+        ...state.order,
+        holdExpiresAt: summary.expiresAt?.toISOString() ?? null,
+      }}
+      description={summary.description ?? "Booking payment"}
+      needsBuyerState={state.needsBuyerState}
+      taxContext={state.taxContext}
+      back={back}
+      details={
+        <CheckoutSection>
+          <h1 className="text-xl font-semibold">Complete your payment</h1>
+          {summary.description && (
+            <CheckoutDetailRow label="You are paying for">
+              {summary.description}
+            </CheckoutDetailRow>
           )}
-        </CardContent>
-      </Card>
-    </main>
+          {summary.expiresAt && (
+            <CheckoutDetailRow label="This payment link is open until">
+              <ViewerLocalTime value={summary.expiresAt.toISOString()} />
+            </CheckoutDetailRow>
+          )}
+        </CheckoutSection>
+      }
+      priceRows={
+        <>
+          <h2 className="font-semibold">Price</h2>
+          <div className="grid gap-2">
+            <PriceRow label="Price">{money(summary.originalAmount)}</PriceRow>
+            {summary.taxAmount > 0 && (
+              <PriceRow label="GST">{money(summary.taxAmount)}</PriceRow>
+            )}
+          </div>
+          <PriceTotal>{money(summary.amount)}</PriceTotal>
+        </>
+      }
+    />
   );
 }

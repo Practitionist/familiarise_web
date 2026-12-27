@@ -1,7 +1,7 @@
 /**
  * The one writer of attendance: reads Stream's settled participant record for
  * an occurrence and stores it, once, as the room's MeetingPresence rows with
- * `Meeting.attendanceSettledAt`. The outcome sweep, the consultant no-show
+ * `Meeting.attendanceSettledAt`. The outcome sweep, the expert no-show
  * detector, the rating gate and the ops re-read all call it; a snapshot is
  * immutable, so readiness is strict and anything short of a full read stores nothing.
  */

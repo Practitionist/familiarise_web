@@ -178,7 +178,7 @@ export async function createChannel(input: {
   const moderatorId =
     validated.channelType === "team"
       ? validated.createdById
-      : (mergedAdditionalData.dm_consultant_user_id as string | undefined);
+      : (mergedAdditionalData.dm_expert_user_id as string | undefined);
 
   const moderatorsToGrant = Array.from(
     new Set([

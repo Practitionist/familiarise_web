@@ -23,7 +23,6 @@ import {
 } from "@/lib/appointments/seat-leave-requote";
 import {
   ArrowLeft,
-  CalendarClock,
   CalendarX,
   ChevronDown,
   CreditCard,
@@ -38,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { EmptyState } from "@/components/dashboard/DataCard";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Panel } from "@/components/dashboard/Panel";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { AppointmentDetailSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
@@ -94,14 +94,13 @@ import {
 } from "@/lib/appointments/seat-payments";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getOccurrenceVMJoinState,
   isDeadOccurrence,
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
 import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
-import { classSeriesMovable } from "@/lib/appointments/class-series-move";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -109,17 +108,20 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
-import { ClassExtraSessions } from "./ClassExtraSessions";
+import { ClassEndedEarly, EndClassEarly } from "./EndClassEarly";
+import { ExtraSessions } from "./ExtraSessions";
 import { useClassSessionMoves } from "./ClassSessionMove";
 import {
   storedSessionNumbers,
   makeUpOf,
 } from "@/lib/appointments/stored-session-numbers";
-import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
-import { useSubscriptionDropActions } from "./SubscriptionDropControls";
+import { useMentorshipReturnActions } from "./MentorshipReturnControls";
+import { useMentorshipDropActions } from "./MentorshipDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
 import { sessionTakesRating } from "@/components/appointments/SessionTimeline";
 import { SessionAttendance } from "./SessionAttendance";
+import { AddToCalendarButton } from "./AddToCalendarButton";
+import { BookingAbout } from "./BookingAbout";
 import {
   RescheduleProposalCard,
   useRescheduleAnswer,
@@ -154,6 +156,7 @@ const PARTICIPANTS_PREVIEW = 5;
 
 /** Overflow actions that change when sessions happen; they sit with the sessions. */
 const SCHEDULE_KEYS = new Set([
+  SERIES_MOVE_KEY,
   "reschedule",
   "new-time",
   "place-remaining",
@@ -163,7 +166,7 @@ const SCHEDULE_KEYS = new Set([
 
 // #1675 — booking states from which the booking is a sold, scheduled thing:
 // the progress bar and "Cancel booking" appear from here on; a request has
-// Decline (consultant) instead.
+// Decline (expert) instead.
 const POST_APPROVAL = new Set<BookingStateKind>([
   "CONFIRMED",
   "AWAITING_ALLOCATION",
@@ -199,28 +202,6 @@ function initials(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join("");
-}
-
-function Section({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="rounded-2xl border border-border/80 bg-card p-5 sm:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold tracking-tight text-foreground">
-          {title}
-        </h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 type MoneyRow = PaymentDisplayLike & {
@@ -278,7 +259,7 @@ function RatingsUnavailable({ onRetry }: { onRetry: () => void }) {
 /**
  * The rating of a single-sitting booking's one session, in the header's
  * primary slot once the Sessions card is folded away. Same gates as the
- * session row: stars only where a rating would be accepted, the consultant
+ * session row: stars only where a rating would be accepted, the expert
  * reads what it scored and sets nothing.
  */
 function SoleSessionRating({
@@ -289,12 +270,12 @@ function SoleSessionRating({
 }: {
   appointmentId: string;
   session: AppointmentVM["occurrences"][number];
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   feedback: ReturnType<typeof useSessionFeedback>;
 }) {
   const rating = feedback.ratings[session.occurrenceId] ?? null;
   const canRate = feedback.rateable.has(session.occurrenceId);
-  const readOnly = role !== "consultee" || !canRate;
+  const readOnly = role !== "learner" || !canRate;
   if (rating === null && readOnly) return null;
   return (
     <div className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-1.5 text-xs">
@@ -318,17 +299,17 @@ function SoleSessionRating({
 
 interface AppointmentDetailClientProps {
   appointmentId: string;
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   adapter: AppointmentActionAdapter;
   backHref: string;
   /** This booking's Documents workspace and Recording details pages in the viewer's tree. */
   resourceHrefs: ResourceHrefs;
-  /** Consultant-only: participants management link resolver. */
+  /** Expert-only: participants management link resolver. */
   participantsHref?: (detail: TAppointmentDetail) => string | null;
   joinWindowMs?: number;
-  /** Consultant-only: the dashboard whose Requests/allocate pages answer a request. */
-  consultantId?: string;
-  /** Extra buttons for the header action row, e.g. the consultee's Book again / Add to calendar. */
+  /** Expert-only: the dashboard whose Requests/allocate pages answer a request. */
+  expertId?: string;
+  /** Extra buttons for the header action row, e.g. the learner's Message / Book again. */
   renderExtraActions?: (
     vm: AppointmentVM,
     actions: { openChat: (target: AppointmentChatTarget) => void },
@@ -349,7 +330,7 @@ export function AppointmentDetailClient({
   resourceHrefs,
   participantsHref,
   joinWindowMs,
-  consultantId,
+  expertId,
   renderExtraActions,
   renderNotices,
   supportRequestsBase,
@@ -376,7 +357,7 @@ export function AppointmentDetailClient({
     refetch,
   } = useAppointmentDetailQuery(appointmentId, role, session?.user?.id ?? null);
 
-  // The consultant's two actions on an unpaid approval, which only a 1:1 can be;
+  // The expert's two actions on an unpaid approval, which only a 1:1 can be;
   // the callout reads the 429 / 409 answers off the ApiResponseError these throw.
   const requestPath = detail?.appointment.consultation
     ? `/api/bookings/consultations/${detail.appointment.consultation.id}`
@@ -399,7 +380,7 @@ export function AppointmentDetailClient({
         detail,
         role,
         new Date(),
-        consultantId,
+        expertId,
         session?.user?.id ?? null,
       )
     : null;
@@ -459,17 +440,17 @@ export function AppointmentDetailClient({
     () => (classSessions ? storedSessionNumbers(classSessions) : undefined),
     [classSessions],
   );
-  const returnActions = useSubscriptionReturnActions({
+  const returnActions = useMentorshipReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsReturned: detail?.appointment.mentorship?.sessionsReturned ?? 0,
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
-      role === "consultee" &&
+      role === "learner" &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
-  const dropActions = useSubscriptionDropActions({
+  const dropActions = useMentorshipDropActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsDropped:
@@ -477,7 +458,7 @@ export function AppointmentDetailClient({
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
-      role === "consultant" &&
+      role === "expert" &&
       !operatorView &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
@@ -543,9 +524,20 @@ export function AppointmentDetailClient({
   // with no session ahead still owes the make-up of a session its host cancelled.
   const classControls =
     vm.bucket !== "cancelled" &&
-    (role === "consultee" ||
-      !consultantId ||
-      vm.expertProfileId === consultantId);
+    (role === "learner" || !expertId || vm.expertProfileId === expertId);
+  // Extras are for a class with a sold seat, or a plan that is under way or has run its course.
+  const planStatus = detail.appointment.mentorship?.status;
+  const managesExtras =
+    classControls &&
+    (planStatus
+      ? planStatus === "APPROVED" || planStatus === "COMPLETED"
+      : (vm.raw.liveSeats ?? 0) > 0);
+  const classRow = detail.appointment.class;
+  const heldNumbers = new Set(
+    detail.appointment.occurrences
+      .filter((o) => o.completionStatus === "COMPLETED")
+      .map((o) => o.ordinal),
+  ).size;
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -580,7 +572,7 @@ export function AppointmentDetailClient({
       names,
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
-    role === "consultant" ? "EXPERT" : "LEARNER",
+    role === "expert" ? "EXPERT" : "LEARNER",
     // Every deadline and time on the page reads in the one zone it shows.
     {
       joinWindowMs,
@@ -595,7 +587,7 @@ export function AppointmentDetailClient({
   // "Review reschedule request" list affordance would only link back here.
   // "Report issue" opens the same per-appointment support thread as the
   // "Get help" button beside it — one entry point on this page.
-  // #1675 — "Cancel booking" only from CONFIRMED on: the consultant answers
+  // "Cancel booking" only from CONFIRMED on: the expert answers
   // a request with Decline, and the payer's exit from one is a withdrawal.
   const overflow = adapter
     .overflowItems(vm)
@@ -604,10 +596,10 @@ export function AppointmentDetailClient({
         item.key !== "reschedule-proposal" &&
         item.key !== "report" &&
         // This page has the move itself.
-        item.key !== SERIES_MOVE_KEY,
+        (item.key !== SERIES_MOVE_KEY || item.disabled),
     )
     .filter(
-      (item) => item.key !== "cancel" || postApproval || role === "consultee",
+      (item) => item.key !== "cancel" || postApproval || role === "learner",
     )
     // A hold whose pay window closed is over; the sweep ends it.
     .filter(
@@ -633,16 +625,22 @@ export function AppointmentDetailClient({
     vm.kind === "CLASS" && vm.group?.scheduled !== undefined
       ? { ...vm.group, scheduled: vm.group.scheduled }
       : null;
+  // A class counts by session number, as its list row does; a plan by its entitlement.
+  const groupTotal = vm.group?.total ?? 0;
+  const done =
+    vm.kind === "CLASS" && vm.group?.completed
+      ? ` · ${vm.group.completed} completed`
+      : "";
   const groupCountLine = hostClassGroup
     ? hostClassCountLine(hostClassGroup)
-    : usesSessionProgress
+    : usesSessionProgress && vm.kind === "MENTORSHIP"
       ? presentation.sessionProgress
-      : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+      : `${groupTotal} session${groupTotal === 1 ? "" : "s"}${done}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,
   ].filter((fact): fact is string => Boolean(fact));
-  // The consultant's answer to a request, through the Requests page's own
+  // The expert's answer to a request, through the Requests page's own
   // mutations (request-decision.ts); no times → the allocator sets them.
   const request =
     detail.appointment.consultation ?? detail.appointment.mentorship;
@@ -650,7 +648,7 @@ export function AppointmentDetailClient({
     ? AppointmentsType.CONSULTATION
     : AppointmentsType.MENTORSHIP;
   const decision =
-    role === "consultant" && request && consultantId
+    role === "expert" && request && expertId
       ? {
           request: {
             id: request.id,
@@ -663,8 +661,8 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "subscription"}`,
-          requestsHref: `/dashboard/consultant/${consultantId}/requests`,
+          allocateHref: `/dashboard/expert/${expertId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
+          requestsHref: `/dashboard/expert/${expertId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({
               queryKey: ["appointment-detail", appointmentId],
@@ -705,7 +703,7 @@ export function AppointmentDetailClient({
   // live proposal; the card is the answer surface "Awaiting schedule
   // confirmation" never offered.
   const openProposal = detail.appointment.rescheduleRequests?.[0] ?? null;
-  const showSeatSummary = role === "consultant" && isGroup;
+  const showSeatSummary = role === "expert" && isGroup;
   // Which side of a 1:1 the viewer is a party to; an operator is neither.
   const requesterUserId =
     detail.appointment.consultation?.requestedBy?.userId ??
@@ -790,7 +788,7 @@ export function AppointmentDetailClient({
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
-  // The banner's "Schedule the next N" already leads to the allocate page.
+  // The banner's "Set times" already leads to the allocate page.
   if (nextAction.kind === "ALLOCATE") coveredKeys.add("place-remaining");
   const placed = overflow.filter((item) => !coveredKeys.has(item.key));
   const chatItems = placed.filter((item) => item.chat && !item.destructive);
@@ -802,8 +800,10 @@ export function AppointmentDetailClient({
   );
   // An action that leads to another page is a real link, as in the list's row
   // menu and sheet; one that opens a dialog or the chat sheet stays a button.
-  const renderActionButton = (item: OverflowItem) => {
+  const renderActionButton = (item: OverflowItem, quiet = false) => {
+    const variant = quiet ? "ghost" : "outline";
     const className = cn(
+      quiet ? "h-10 w-full justify-start px-2" : "h-10 sm:h-9",
       item.destructive &&
         "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
     );
@@ -811,7 +811,7 @@ export function AppointmentDetailClient({
       return (
         <Button
           key={item.key}
-          variant="outline"
+          variant={variant}
           size="sm"
           asChild
           className={className}
@@ -820,32 +820,40 @@ export function AppointmentDetailClient({
         </Button>
       );
     }
-    return (
+    const reasonId = item.blockedBecause ? `why-${item.key}` : undefined;
+    const button = (
       <Button
         key={item.key}
-        variant="outline"
+        variant={variant}
         size="sm"
         disabled={item.disabled}
+        aria-describedby={reasonId}
         onClick={clickOf(item)}
         className={className}
       >
         {item.label}
       </Button>
     );
+    if (!item.blockedBecause) return button;
+    return (
+      <div key={item.key} className="space-y-1">
+        {button}
+        <p id={reasonId} className="max-w-xs text-xs text-muted-foreground">
+          {item.blockedBecause}
+        </p>
+      </div>
+    );
   };
   const scheduleActions =
     scheduleItems.length > 0 ? (
       <div className="flex flex-wrap items-center gap-2">
-        {scheduleItems.map(renderActionButton)}
+        {scheduleItems.map((item) => renderActionButton(item))}
       </div>
     ) : null;
   const showProgress =
     !!vm.group && vm.group.total > 0 && postApproval && !usesSessionProgress;
   const hasDetails =
     vm.kind === "TRIAL" || !!sponsoredBy || vm.collaborators.length > 0;
-  // A one-sitting consultee booking has nothing for a main column once the
-  // header carries its session, so its cards flow as one grid instead.
-  const compactLayout = !!soleSession && role === "consultee";
   // The other party's wall clock for the next session, when their zone is
   // known and differs, so neither side has to convert a time in their head.
   const counterpartZone = (() => {
@@ -854,12 +862,12 @@ export function AppointmentDetailClient({
       user: { id: string; timezone?: string | null };
     }>;
     if (isGroup) {
-      return role === "consultee"
+      return role === "learner"
         ? (seats.find((s) => s.role === "EXPERT")?.user.timezone ?? null)
         : null;
     }
     const other = seats.filter((s) =>
-      role === "consultee" ? s.role === "EXPERT" : s.role === "LEARNER",
+      role === "learner" ? s.role === "EXPERT" : s.role === "LEARNER",
     );
     return other.length === 1 ? (other[0].user.timezone ?? null) : null;
   })();
@@ -878,7 +886,7 @@ export function AppointmentDetailClient({
   // The next session's Join lives in the Next up panel the whole time: live
   // once the join window opens, and until then a disabled button that says
   // when it opens, so nobody hunts for it at the last minute.
-  const joinWindow = joinWindowMs ?? CONSULTEE_JOIN_WINDOW_MS;
+  const joinWindow = joinWindowMs ?? LEARNER_JOIN_WINDOW_MS;
   const joinOpensAt = anchorSession
     ? new Date(anchorSession.startsAt.getTime() - joinWindow)
     : null;
@@ -943,11 +951,13 @@ export function AppointmentDetailClient({
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
   // Move every session 24 h or more away to a new weekly pattern: a sold class
-  // with one to move. An unsold class is re-planned with Timings.
+  // with one to move. An unsold class is planned again with Set times.
   const seriesMove =
-    role === "consultant" &&
+    role === "expert" &&
     classControls &&
-    classSeriesMovable(vm, detail.appointment.occurrences, now) &&
+    adapter
+      .overflowItems(vm)
+      .some((item) => item.key === SERIES_MOVE_KEY && !item.disabled) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton
@@ -962,21 +972,20 @@ export function AppointmentDetailClient({
       />
     ) : null;
   const sessionsCard = !soleSession && (
-    <Section
+    <Panel
+      padded
       title={
         heldCount > 0 && !postApproval && HOLDING_STATES.has(bookingState.state)
           ? `Sessions · ${heldCount} held`
           : "Sessions"
       }
-      action={
-        scheduleActions || seriesMove ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {scheduleActions}
-            {seriesMove}
-          </div>
-        ) : null
-      }
     >
+      {(scheduleActions || seriesMove) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {scheduleActions}
+          {seriesMove}
+        </div>
+      )}
       {/* Without this the stars below simply disappeared (or showed empty)
           on a call the viewer had already rated. */}
       {sessionFeedback.isError ? (
@@ -1010,7 +1019,7 @@ export function AppointmentDetailClient({
           renderSessionExtra={(session) => {
             // The host side sees who attended each session.
             const attendance =
-              role === "consultant" ? (
+              role === "expert" ? (
                 <SessionAttendance
                   appointmentId={session.appointmentId ?? appointmentId}
                   occurrenceId={session.occurrenceId}
@@ -1025,7 +1034,7 @@ export function AppointmentDetailClient({
             // above explains instead.
             if (sessionFeedback.isError) return attendance;
             if (!sessionTakesRating(session)) return attendance;
-            if (role === "consultee" && !canRate && rating === null) {
+            if (role === "learner" && !canRate && rating === null) {
               return attendance;
             }
             return (
@@ -1036,8 +1045,8 @@ export function AppointmentDetailClient({
                   bookingAppointmentId={appointmentId}
                   occurrenceId={session.occurrenceId}
                   existingRating={rating}
-                  // Only the attendee sets a rating; the consultant reads it.
-                  readOnly={role !== "consultee" || !canRate}
+                  // Only the attendee sets a rating; the expert reads it.
+                  readOnly={role !== "learner" || !canRate}
                 />
               </>
             );
@@ -1099,76 +1108,80 @@ export function AppointmentDetailClient({
             : "No sessions scheduled yet."}
         </p>
       )}
-    </Section>
+    </Panel>
   );
 
-  const participantsCard = role === "consultant" && rosterVisible && (
-    <Section
-      title={
-        participants.length > 0
-          ? `Participants · ${participants.length}`
-          : "Participants"
-      }
-      action={
-        manageHref ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-my-1.5 h-8 min-h-9 sm:min-h-0"
-            asChild
-          >
-            <Link href={manageHref}>
-              <Users className="mr-1.5 h-3.5 w-3.5" />
-              Manage
-            </Link>
-          </Button>
-        ) : null
-      }
-    >
-      {participants.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No participants on this session yet.
-        </p>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          {previewParticipants.map((u) => {
-            const seat = isGroup ? seatPayments.get(u.id) : undefined;
-            const seatStatus = seat ? paymentDisplayStatus(seat) : null;
-            const seatBadge = seat ? seatPaymentBadge(seat) : null;
-            return (
-              <span
-                key={u.id}
-                title={seatBadge?.label}
-                className="flex items-center gap-1.5 rounded-full border border-border bg-muted py-0.5 pl-1 pr-2.5 text-xs text-foreground"
-              >
-                <Avatar className="h-5 w-5">
-                  <AvatarImage src={u.image ?? undefined} alt={u.name} />
-                  <AvatarFallback className="text-[9px]">
-                    {initials(u.name) || "?"}
-                  </AvatarFallback>
-                </Avatar>
-                {u.name}
-                {seat && seatBadge && (
-                  <>
-                    <span
-                      aria-hidden
-                      className={`ml-0.5 inline-block h-1.5 w-1.5 rounded-full ${paymentStatusDot(seatStatus)}`}
-                    />
-                    <span className="sr-only">{seatBadge.label}</span>
-                  </>
-                )}
+  // A 1:1 names its one learner in the header.
+  const participantsCard = role === "expert" &&
+    rosterVisible &&
+    (isGroup || manageHref) && (
+      <Panel
+        padded
+        title={
+          participants.length > 0
+            ? `Participants · ${participants.length}`
+            : "Participants"
+        }
+        action={
+          manageHref ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-my-1.5 h-8 min-h-9 sm:min-h-0"
+              asChild
+            >
+              <Link href={manageHref}>
+                <Users className="mr-1.5 h-3.5 w-3.5" />
+                Manage
+              </Link>
+            </Button>
+          ) : null
+        }
+      >
+        {participants.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No participants on this session yet.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {previewParticipants.map((u) => {
+              const seat = isGroup ? seatPayments.get(u.id) : undefined;
+              const seatStatus = seat ? paymentDisplayStatus(seat) : null;
+              const seatBadge = seat ? seatPaymentBadge(seat) : null;
+              return (
+                <span
+                  key={u.id}
+                  title={seatBadge?.label}
+                  className="flex items-center gap-1.5 rounded-full border border-border bg-muted py-0.5 pl-1 pr-2.5 text-xs text-foreground"
+                >
+                  <Avatar className="h-5 w-5">
+                    <AvatarImage src={u.image ?? undefined} alt={u.name} />
+                    <AvatarFallback className="text-[9px]">
+                      {initials(u.name) || "?"}
+                    </AvatarFallback>
+                  </Avatar>
+                  {u.name}
+                  {seat && seatBadge && (
+                    <>
+                      <span
+                        aria-hidden
+                        className={`ml-0.5 inline-block h-1.5 w-1.5 rounded-full ${paymentStatusDot(seatStatus)}`}
+                      />
+                      <span className="sr-only">{seatBadge.label}</span>
+                    </>
+                  )}
+                </span>
+              );
+            })}
+            {hiddenParticipantCount > 0 && (
+              <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
+                +{hiddenParticipantCount} more
               </span>
-            );
-          })}
-          {hiddenParticipantCount > 0 && (
-            <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-              +{hiddenParticipantCount} more
-            </span>
-          )}
-        </div>
-      )}
-    </Section>
-  );
+            )}
+          </div>
+        )}
+      </Panel>
+    );
 
   // A paid seat that cost nothing (a free event, a full discount) is why a
   // host can read "1 of 2 seats paid" beside nothing collected; name it.
@@ -1202,9 +1215,12 @@ export function AppointmentDetailClient({
   const paidReceipt = paidRow ? receiptHref(paidRow) : null;
 
   // A group event's seat money is drawn only for a viewer who is sent it.
-  const paymentCard =
+  const paymentBlock =
     showSeatSummary && !paymentsVisible ? null : (
-      <Section title={showSeatSummary ? "Payments" : "Payment"}>
+      <div>
+        <h3 className="mb-2 text-sm font-medium text-muted-foreground">
+          {showSeatSummary ? "Payments" : "Payment"}
+        </h3>
         {showSeatSummary ? (
           payments.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -1257,10 +1273,10 @@ export function AppointmentDetailClient({
                 </p>
               )}
             </div>
-            {role === "consultee" && isGroup && (
+            {role === "learner" && isGroup && (
               <SeatTrailNote appointmentId={appointmentId} />
             )}
-            {(paidReceipt || role === "consultee") && (
+            {(paidReceipt || role === "learner") && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                 {paidReceipt && (
                   <a
@@ -1273,7 +1289,7 @@ export function AppointmentDetailClient({
                     View receipt
                   </a>
                 )}
-                {role === "consultee" && (
+                {role === "learner" && (
                   <button
                     type="button"
                     className="font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
@@ -1324,51 +1340,62 @@ export function AppointmentDetailClient({
             )}
           </div>
         )}
-      </Section>
+      </div>
     );
 
-  const detailsCard = hasDetails && (
-    <Section title="Details">
-      <dl className="space-y-2.5 text-sm">
-        {vm.kind === "TRIAL" && (
-          <div>
-            <dt className="text-xs text-muted-foreground">Booking type</dt>
-            <dd className="text-foreground">
-              Trial booking — direct chat requires a paid plan
-            </dd>
-          </div>
+  const detailsCard = (hasDetails || paymentBlock) && (
+    <Panel padded title="Details">
+      <div className="space-y-4">
+        {paymentBlock}
+        {hasDetails && (
+          <dl
+            className={cn(
+              "space-y-2.5 text-sm",
+              paymentBlock && "border-t border-border pt-4",
+            )}
+          >
+            {vm.kind === "TRIAL" && (
+              <div>
+                <dt className="text-xs text-muted-foreground">Booking type</dt>
+                <dd className="text-foreground">
+                  Trial booking — direct chat requires a paid plan
+                </dd>
+              </div>
+            )}
+            {sponsoredBy && (
+              <div>
+                <dt className="text-xs text-muted-foreground">Sponsored by</dt>
+                <dd className="font-medium text-foreground">{sponsoredBy}</dd>
+              </div>
+            )}
+            {vm.collaborators.length > 0 && (
+              <div>
+                <dt className="text-xs text-muted-foreground">Collaborators</dt>
+                <dd className="text-foreground">
+                  {vm.collaborators
+                    .map(
+                      (c) =>
+                        `${c.name}${c.role ? ` (${formatRole(c.role)})` : ""}`,
+                    )
+                    .join(", ")}
+                </dd>
+              </div>
+            )}
+          </dl>
         )}
-        {sponsoredBy && (
-          <div>
-            <dt className="text-xs text-muted-foreground">Sponsored by</dt>
-            <dd className="font-medium text-foreground">{sponsoredBy}</dd>
-          </div>
-        )}
-        {vm.collaborators.length > 0 && (
-          <div>
-            <dt className="text-xs text-muted-foreground">Collaborators</dt>
-            <dd className="text-foreground">
-              {vm.collaborators
-                .map(
-                  (c) => `${c.name}${c.role ? ` (${formatRole(c.role)})` : ""}`,
-                )
-                .join(", ")}
-            </dd>
-          </div>
-        )}
-      </dl>
-    </Section>
+      </div>
+    </Panel>
   );
 
   // A seat on a group event is bought, not requested: no path to draw.
   const timelineCard = !isGroup && presentation.timeline.length > 0 && (
-    <Section title="Timeline">
+    <Panel padded title="Timeline">
       <TimelineStrip events={presentation.timeline} />
-    </Section>
+    </Panel>
   );
 
   const resourcesCard = (
-    <Section title="Resources">
+    <Panel padded title="Resources">
       <ResourceSnapshot
         appointmentId={appointmentId}
         supportsDocuments={supportsDocuments(vm.kind)}
@@ -1378,11 +1405,16 @@ export function AppointmentDetailClient({
           vm.bucket === "cancelled" && (vm.refunded?.paise ?? 0) > 0
         }
       />
-    </Section>
+    </Panel>
   );
 
+  // With the Sessions card folded away, the one session's moves and report sit here.
+  // Whatever ends or gives up the booking is last.
+  const changes = [...(soleSession ? scheduleItems : []), ...manageItems].sort(
+    (a, b) => Number(a.destructive) - Number(b.destructive),
+  );
   const helpCard = (
-    <Section title="Need help?">
+    <Panel padded title={changes.length > 0 ? "Help and changes" : "Help"}>
       {/* Renders nothing until a support thread exists for this booking. */}
       <div className="mb-3 empty:hidden [&>*]:mt-0">
         <AppointmentSupportStatusCard
@@ -1391,29 +1423,48 @@ export function AppointmentDetailClient({
         />
       </div>
       <Button
-        variant="outline"
+        variant="ghost"
         size="sm"
-        className="w-full"
+        className="h-10 w-full justify-start px-2"
         onClick={() => openHelp()}
       >
         <LifeBuoy className="mr-1.5 h-4 w-4" />
         Get help
       </Button>
-    </Section>
+      {soleSession &&
+        reportRowAction(soleSession).map((report) => (
+          <Button
+            key={report.key}
+            variant="ghost"
+            size="sm"
+            className="h-auto min-h-10 w-full justify-start whitespace-normal px-2 text-left"
+            asChild
+          >
+            <Link href={report.href ?? "#"}>{report.label}</Link>
+          </Button>
+        ))}
+      {changes.length > 0 && (
+        <div role="group" aria-label="Manage booking">
+          {changes.map((item) => renderActionButton(item, true))}
+        </div>
+      )}
+    </Panel>
   );
 
-  const manageCard = manageItems.length > 0 && (
-    <section
-      aria-label="Manage booking"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-border px-5 py-4"
-    >
-      <h2 className="text-sm font-semibold text-foreground">Manage booking</h2>
-      <div className="flex flex-wrap items-center gap-2">
-        {manageItems.map(renderActionButton)}
-      </div>
-    </section>
-  );
-
+  // The callout prints the reason line itself where its action answers it.
+  const calloutSaysWhy =
+    ((nextAction.kind === "ALLOCATE" ||
+      nextAction.kind === "APPROVE_OR_DECLINE") &&
+      !!decision) ||
+    (nextAction.kind === "RESPOND_TO_MOVE" && moveAnswers.length > 0);
+  const expertFacts =
+    role === "learner" && !vm.counterpart.audience ? detail.expertFacts : null;
+  const expertLine = [
+    expertFacts?.headline,
+    expertFacts?.rating && `Rated ${expertFacts.rating.toFixed(1)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <DashboardErrorBoundary>
       <div className={cn("w-full space-y-4", stickyCta && "pb-24 md:pb-0")}>
@@ -1447,196 +1498,174 @@ export function AppointmentDetailClient({
           </p>
         )}
 
-        {/* The one banner: shown whenever this viewer must act. */}
-        <NeedsYouCallout
-          embedded
-          payFirst={payFirstKind(vm)}
-          presentation={presentation}
-          names={names}
-          heldCount={heldCount}
-          pending={pendingRow}
-          onPay={payHref ? openPendingPayment : undefined}
-          exitSeries={
-            role === "consultee" && detail.appointment.class && viewerId
-              ? {
-                  appointmentId,
-                  exit: (quote) =>
-                    exitClassSeries({
-                      classId: detail.appointment.class!.id,
-                      userId: viewerId,
-                      appointmentId,
-                      quote,
-                      queryClient,
-                    }).then((outcome) => {
-                      if (outcome !== "requoted") refreshDetail();
-                      return outcome;
-                    }),
-                }
-              : undefined
-          }
-          decision={decision}
-          awaitingPayment={
-            role === "consultant" && requestPath
-              ? {
-                  reminderExpiresAt: detail.reminderExpiresAt,
-                  remind: remindMutation.mutateAsync,
-                  withdraw: withdrawMutation.mutateAsync,
-                  onChanged: refreshDetail,
-                }
-              : undefined
-          }
-          moveAnswers={
-            moveAnswers.length > 0
-              ? { answers: moveAnswers, control: moveControl }
-              : undefined
-          }
-          onHelp={() => openHelp()}
-        >
-          {/* The Next up panel carries Join; without a next session time
-              the callout keeps it. */}
-          {nextAction.kind === "JOIN" && canJoinNow && !vm.nextAt ? (
-            <RowPrimaryAction action={action} size="default" />
-          ) : nextAction.kind === "RATE" && rateableSole ? (
-            <SoleSessionRating
-              appointmentId={appointmentId}
-              session={rateableSole}
-              role={role}
-              feedback={sessionFeedback}
-            />
-          ) : null}
-        </NeedsYouCallout>
-        <header className="rounded-2xl border border-border/80 bg-card p-5 sm:p-7">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              {KIND_LABEL[vm.kind]}
-            </span>
+        <header className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-elevation-1 sm:p-6">
+          <div>
             <StatusBadge {...headerChip} withDot size="sm" />
+            {bookingState.why && !calloutSaysWhy && (
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {bookingState.why}
+              </p>
+            )}
+            <h1 className="mt-2 break-words text-xl font-semibold leading-tight tracking-tight text-foreground sm:text-2xl">
+              {vm.title}
+            </h1>
+            {vm.counterpart.audience ? (
+              // A host's webinar or class has no one person to be "with".
+              <p className="mt-2 text-sm text-muted-foreground">
+                {[KIND_LABEL[vm.kind], ...headerFacts].join(" · ")}
+              </p>
+            ) : (
+              <div className="mt-2 flex items-start gap-2.5 text-sm text-muted-foreground">
+                <Avatar className="h-9 w-9 shrink-0 border border-border">
+                  <AvatarImage
+                    src={vm.counterpart.image ?? undefined}
+                    alt={vm.counterpart.name}
+                  />
+                  <AvatarFallback className="text-[11px] font-medium">
+                    {initials(vm.counterpart.name) || "?"}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 self-center">
+                  <p>
+                    {KIND_LABEL[vm.kind]} · with{" "}
+                    <span className="font-medium text-foreground">
+                      {vm.counterpart.name}
+                    </span>
+                    {headerFacts.map((fact) => ` · ${fact}`).join("")}
+                  </p>
+                  {expertLine && <p className="break-words">{expertLine}</p>}
+                </div>
+              </div>
+            )}
           </div>
-          {bookingState.why && (
-            <p className="mt-1.5 text-xs text-muted-foreground">
-              {bookingState.why}
-            </p>
-          )}
-          <h1 className="mt-2 text-xl font-semibold leading-tight tracking-tight text-foreground sm:text-2xl">
-            {vm.title}
-          </h1>
-          {vm.counterpart.audience ? (
-            // A host's webinar or class has no one person to be "with".
-            headerFacts.length > 0 && (
-              <p className="mt-3 text-sm text-muted-foreground">
-                {headerFacts.join(" · ")}
-              </p>
-            )
-          ) : (
-            <div className="mt-3 flex items-center gap-2.5 text-sm text-muted-foreground">
-              <Avatar className="h-7 w-7 shrink-0 border border-border">
-                <AvatarImage
-                  src={vm.counterpart.image ?? undefined}
-                  alt={vm.counterpart.name}
-                />
-                <AvatarFallback className="text-[11px] font-medium">
-                  {initials(vm.counterpart.name) || "?"}
-                </AvatarFallback>
-              </Avatar>
-              {/* The kind is a fact about the booking, so it reads in the
-                eyebrow rather than as a second chip beside the status. */}
-              <p className="min-w-0">
-                with{" "}
-                <span className="font-medium text-foreground">
-                  {vm.counterpart.name}
-                </span>
-                {headerFacts.map((fact) => ` · ${fact}`).join("")}
-              </p>
-            </div>
-          )}
 
           {vm.nextAt && (
-            <div className="mt-5 flex flex-wrap items-center gap-4 rounded-xl border border-border/80 bg-muted/40 p-4">
-              <div
-                aria-hidden
-                className="flex w-14 shrink-0 flex-col items-center rounded-lg border border-border bg-background py-1.5 leading-none"
-              >
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  {format(vm.nextAt, "EEE")}
-                </span>
-                <span className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                  {format(vm.nextAt, "d")}
-                </span>
-                <span className="mt-1 text-[10px] uppercase text-muted-foreground">
-                  {format(vm.nextAt, "MMM")}
-                </span>
-              </div>
-              {/* A base width: on a phone the countdown and Join wrap below, not beside it. */}
-              <div className="min-w-0 flex-1 basis-44">
-                <p className="text-xs font-medium text-muted-foreground">
-                  {heroCaption}
-                </p>
-                <p className="mt-0.5 text-base font-semibold text-foreground tabular-nums">
-                  {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
-                  {nextHours && (
-                    <span className="font-normal text-muted-foreground">
-                      {" – "}
-                      {nextHours.to}
-                    </span>
-                  )}
-                </p>
-                <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <CalendarClock aria-hidden className="h-3.5 w-3.5" />
-                  {format(vm.nextAt, "EEEE, d MMMM yyyy")}
-                </p>
-                {theirTime && (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {theirTime}
-                  </p>
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                {heroCaption}
+              </p>
+              <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl">
+                {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
+                {nextHours && (
+                  <span className="font-normal text-muted-foreground">
+                    {" – "}
+                    {nextHours.to}
+                  </span>
+                )}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <p>{format(vm.nextAt, "EEEE, d MMMM yyyy")}</p>
+                {vm.bucket !== "past" && vm.bucket !== "cancelled" && (
+                  <CountdownBadge
+                    targetDate={vm.nextAt}
+                    sessionEndDate={anchorSession?.endsAt ?? undefined}
+                    meetingEnded={
+                      anchorSession
+                        ? isDeliberateEnd({
+                            endedAt: anchorSession.meetingEndedAt,
+                            endedReason: anchorSession.meetingEndedReason,
+                          })
+                        : false
+                    }
+                  />
                 )}
               </div>
-              {vm.bucket !== "past" && vm.bucket !== "cancelled" && (
-                <CountdownBadge
-                  targetDate={vm.nextAt}
-                  sessionEndDate={anchorSession?.endsAt ?? undefined}
-                  meetingEnded={
-                    anchorSession
-                      ? isDeliberateEnd({
-                          endedAt: anchorSession.meetingEndedAt,
-                          endedReason: anchorSession.meetingEndedReason,
-                        })
-                      : false
-                  }
-                />
+              {theirTime && (
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {theirTime}
+                </p>
               )}
-              {canJoinNow ? (
-                <RowPrimaryAction action={action} size="default" />
-              ) : joinNotYet && joinOpensAt ? (
-                <div className="flex flex-col items-end gap-1">
-                  <Button
-                    size="default"
-                    disabled
-                    aria-describedby="join-opens-at"
-                  >
-                    <Video className="mr-1.5 h-4 w-4" />
-                    Join
-                  </Button>
-                  <span
-                    id="join-opens-at"
-                    className="text-[11px] text-muted-foreground"
-                  >
-                    Opens at {clockTime(joinOpensAt, clockZone)}
-                  </span>
-                </div>
-              ) : null}
             </div>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center gap-2">
-            {/* The needs-you callout owns Pay/Join/Approve; this row keeps
-                only what it does not (e.g. Set times). */}
+          {/* What this viewer must do, with its button; Join and Set times sit below. */}
+          <NeedsYouCallout
+            embedded
+            payFirst={payFirstKind(vm)}
+            presentation={presentation}
+            names={names}
+            heldCount={heldCount}
+            pending={pendingRow}
+            onPay={payHref ? openPendingPayment : undefined}
+            exitSeries={
+              role === "learner" && detail.appointment.class && viewerId
+                ? {
+                    appointmentId,
+                    exit: (quote) =>
+                      exitClassSeries({
+                        classId: detail.appointment.class!.id,
+                        userId: viewerId,
+                        appointmentId,
+                        quote,
+                        queryClient,
+                      }).then((outcome) => {
+                        if (outcome !== "requoted") refreshDetail();
+                        return outcome;
+                      }),
+                  }
+                : undefined
+            }
+            decision={decision}
+            awaitingPayment={
+              role === "expert" && requestPath
+                ? {
+                    reminderExpiresAt: detail.reminderExpiresAt,
+                    remind: remindMutation.mutateAsync,
+                    withdraw: withdrawMutation.mutateAsync,
+                    onChanged: refreshDetail,
+                  }
+                : undefined
+            }
+            moveAnswers={
+              moveAnswers.length > 0
+                ? { answers: moveAnswers, control: moveControl }
+                : undefined
+            }
+            onHelp={() => openHelp()}
+          >
+            {/* The Next up panel carries Join; without a next session time
+              the callout keeps it. */}
+            {nextAction.kind === "JOIN" && canJoinNow && !vm.nextAt ? (
+              <RowPrimaryAction action={action} size="default" />
+            ) : nextAction.kind === "RATE" && rateableSole ? (
+              <SoleSessionRating
+                appointmentId={appointmentId}
+                session={rateableSole}
+                role={role}
+                feedback={sessionFeedback}
+              />
+            ) : null}
+          </NeedsYouCallout>
+
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {vm.nextAt && canJoinNow ? (
+              <RowPrimaryAction action={action} size="default" />
+            ) : vm.nextAt && joinNotYet && joinOpensAt ? (
+              <>
+                <Button
+                  size="sm"
+                  disabled
+                  aria-describedby="join-opens-at"
+                  className="h-10 sm:h-9"
+                >
+                  <Video className="mr-1.5 h-4 w-4" />
+                  Join
+                </Button>
+                <span
+                  id="join-opens-at"
+                  className="mr-2 text-xs text-muted-foreground"
+                >
+                  Opens at {clockTime(joinOpensAt, clockZone)}
+                </span>
+              </>
+            ) : null}
             {action.kind !== "view" &&
               action.kind !== "join" &&
               nextAction.kind === "NONE" && (
                 <RowPrimaryAction action={action} size="default" />
               )}
             {/* With the Sessions card folded away, the one session's rating
-                takes the primary slot, under the session row's gates. */}
+                sits here, under the session row's gates. */}
             {soleSession &&
               soleSessionOver &&
               !sessionFeedback.isError &&
@@ -1655,44 +1684,31 @@ export function AppointmentDetailClient({
                 size="sm"
                 disabled={item.disabled}
                 onClick={clickOf(item)}
+                className="h-10 sm:h-9"
               >
                 <MessageSquare className="mr-1.5 h-4 w-4" />
                 {item.label}
               </Button>
             ))}
-            {soleSession && scheduleItems.map(renderActionButton)}
-            {/* With the Sessions card folded away, the one session's report sits in the header. */}
-            {soleSession &&
-              reportRowAction(soleSession).map((report) => (
-                <Button key={report.key} variant="outline" size="sm" asChild>
-                  <Link href={report.href ?? "#"}>{report.label}</Link>
-                </Button>
-              ))}
             {renderExtraActions?.(vm, { openChat: setChatTarget })}
+            <AddToCalendarButton vm={vm} />
           </div>
 
           {soleSession && soleSessionOver && sessionFeedback.isError && (
-            <div className="mt-3">
-              <RatingsUnavailable onRetry={() => sessionFeedback.retry()} />
-            </div>
+            <RatingsUnavailable onRetry={() => sessionFeedback.retry()} />
           )}
         </header>
 
-        <div
-          className={cn(
-            "grid w-full grid-cols-1 gap-4",
-            compactLayout
-              ? "md:grid-cols-2 md:items-start"
-              : "lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] lg:items-start",
-          )}
-        >
-          <div
-            className={cn(
-              "flex min-w-0 flex-col gap-4 empty:hidden",
-              compactLayout && "md:col-span-2",
-            )}
-          >
+        <div className="grid w-full grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] lg:items-start">
+          <div className="flex min-w-0 flex-col gap-4 empty:hidden">
             {renderNotices?.(vm)}
+            {classRow?.status === "COMPLETED" && (
+              <ClassEndedEarly
+                held={heldNumbers}
+                sold={classRow.classPlan.totalSessions}
+                paid={role === "learner" && !!paidRow}
+              />
+            )}
             {openProposal && (
               <RescheduleProposalCard
                 proposal={openProposal}
@@ -1703,50 +1719,52 @@ export function AppointmentDetailClient({
               />
             )}
             {/* The review route decides whether this learner may review this session. */}
-            {role === "consultee" && (
+            {role === "learner" && (
               <SessionReviewCard
                 appointmentId={appointmentId}
-                consultantName={vm.counterpart.name}
+                expertName={vm.counterpart.name}
               />
             )}
+            <BookingAbout
+              appointment={detail.appointment}
+              role={role}
+              viewerId={viewerId}
+              operatorView={operatorView}
+            />
             {sessionsCard}
-            {detail.appointment.classId && (
-              <ClassExtraSessions
+            {(detail.appointment.classId ?? detail.appointment.mentorship) && (
+              <ExtraSessions
                 appointmentId={appointmentId}
                 classId={detail.appointment.classId}
                 expertProfileId={vm.expertProfileId}
                 role={role}
-                canManage={classControls && (vm.raw.liveSeats ?? 0) > 0}
+                canManage={managesExtras}
                 joinWindowMs={joinWindowMs}
+                recordingsHref={(id) =>
+                  resourceHrefs.recordings.replace(appointmentId, id)
+                }
               />
             )}
+            {classRow?.status === "SCHEDULED" &&
+              role === "expert" &&
+              managesExtras &&
+              heldNumbers > 0 &&
+              heldNumbers < classRow.classPlan.totalSessions && (
+                <EndClassEarly
+                  appointmentId={appointmentId}
+                  expertProfileId={vm.expertProfileId}
+                />
+              )}
+            {resourcesCard}
             {participantsCard}
           </div>
 
-          {compactLayout ? (
-            <>
-              <div className="flex min-w-0 flex-col gap-4">
-                {detailsCard}
-                {timelineCard}
-              </div>
-              <div className="flex min-w-0 flex-col gap-4">
-                {resourcesCard}
-                {helpCard}
-                {paymentCard}
-              </div>
-            </>
-          ) : (
-            <aside className="flex min-w-0 flex-col gap-4">
-              {detailsCard}
-              {resourcesCard}
-              {helpCard}
-              {paymentCard}
-              {timelineCard}
-            </aside>
-          )}
+          <aside className="flex min-w-0 flex-col gap-4">
+            {detailsCard}
+            {timelineCard}
+            {helpCard}
+          </aside>
         </div>
-
-        {manageCard}
       </div>
 
       {stickyCta && (

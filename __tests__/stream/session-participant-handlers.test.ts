@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,15 +8,16 @@
  * The compare-and-set itself runs on real Postgres in
  * `__tests__/db/stream/room-state-webhooks.db.test.ts`.
  */
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    meeting: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    meetingPresence: { createMany: jest.fn(), updateMany: jest.fn() },
+    meeting: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    meetingPresence: { createMany: vi.fn(), updateMany: vi.fn() },
   },
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 
 import prisma from "../../lib/prisma";
@@ -24,8 +25,8 @@ import { END_REASON_POLICY } from "../../lib/meetings/end-reasons";
 import { handleSessionParticipantJoined } from "../../lib/stream/session-handlers";
 
 const db = prisma as unknown as {
-  meeting: { updateMany: jest.Mock };
-  meetingPresence: { createMany: jest.Mock; updateMany: jest.Mock };
+  meeting: { updateMany: Mock };
+  meetingPresence: { createMany: Mock; updateMany: Mock };
 };
 
 it("a join clears only a non-deliberate, rejoinable end older than itself, on the current call, and writes no attendance", async () => {

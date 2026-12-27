@@ -90,6 +90,6 @@ export function refundMissedSessionDoor(occurrenceId: string): Door {
     success: missedSessionRefundToast,
     typed: TYPED_CONFIRM_WORDS.refund,
     warning:
-      "Every seat that held this session is refunded one session's price. A refund cannot be undone.",
+      "If the 14 days have passed with no make-up, every seat that held this session is refunded one session's price. A session that was made up refunds nobody. A refund cannot be undone.",
   };
 }

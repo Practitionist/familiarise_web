@@ -4,6 +4,7 @@
  * later; the old wall-clock `setHours` truncated it to 60).
  */
 
+import { describe, expect, it } from "vitest";
 import {
   EVENT_SCHEDULE_LEAD_MS,
   eventEndOf,

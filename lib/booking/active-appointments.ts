@@ -14,7 +14,7 @@ export interface ActiveAppointmentsResult {
   total: number;
   breakdown: {
     consultations: number;
-    subscriptions: number;
+    mentorships: number;
     webinars: number;
     classes: number;
     trials: number;
@@ -76,13 +76,13 @@ const AWAITING_PLACEMENT = {
 };
 
 /**
- * Count a consultant's bookings and co-hosted sessions under `rule`. The
+ * Count an expert's bookings and co-hosted sessions under `rule`. The
  * switch pre-flight and the settings save's in-transaction re-check both call
  * it with `scheduleSwitch`, so they agree. A caller that adds its own
  * time-bounded count passes its `now`, so both read one clock.
  */
 export async function checkActiveAppointments(
-  consultantId: string,
+  expertId: string,
   db: ActiveAppointmentsDb,
   rule: ActiveAppointmentsRule,
   now: Date = new Date(),
@@ -102,7 +102,7 @@ export async function checkActiveAppointments(
 
   const [
     consultations,
-    subscriptions,
+    mentorships,
     webinars,
     classes,
     trials,
@@ -111,21 +111,21 @@ export async function checkActiveAppointments(
   ] = await Promise.all([
     db.consultation.count({
       where: {
-        consultationPlan: { expertProfileId: consultantId },
+        consultationPlan: { expertProfileId: expertId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.ConsultationWhereInput,
     }),
     db.mentorship.count({
       where: {
-        mentorshipPlan: { expertProfileId: consultantId },
+        mentorshipPlan: { expertProfileId: expertId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.MentorshipWhereInput,
     }),
     db.webinar.count({
       where: {
-        webinarPlan: { expertProfileId: consultantId },
+        webinarPlan: { expertProfileId: expertId },
         status: "SCHEDULED",
         appointment: {
           occurrences: {
@@ -136,14 +136,14 @@ export async function checkActiveAppointments(
     }),
     db.class.count({
       where: {
-        classPlan: { expertProfileId: consultantId },
+        classPlan: { expertProfileId: expertId },
         status: "SCHEDULED",
         ...(needsHours ? classNeedsHours : {}),
       } satisfies Prisma.ClassWhereInput,
     }),
     db.trial.count({
       where: {
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
       },
     }),
@@ -152,14 +152,14 @@ export async function checkActiveAppointments(
         status: { in: RESCHEDULE_OPEN_STATUSES },
         appointment: {
           deletedAt: null,
-          occurrences: { some: { expertProfileId: consultantId } },
+          occurrences: { some: { expertProfileId: expertId } },
         },
       },
     }),
     db.collaborator?.count
       ? db.collaborator.count({
           where: {
-            expertProfileId: consultantId,
+            expertProfileId: expertId,
             status: "ACCEPTED",
             OR: [
               {
@@ -198,7 +198,7 @@ export async function checkActiveAppointments(
 
   const total =
     consultations +
-    subscriptions +
+    mentorships +
     webinars +
     classes +
     trials +
@@ -208,16 +208,16 @@ export async function checkActiveAppointments(
   const plural = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
   type Words = readonly [one: string, many: string];
-  const words: Record<"consultations" | "subscriptions" | "classes", Words> =
+  const words: Record<"consultations" | "mentorships" | "classes", Words> =
     needsHours
       ? {
           consultations: [
             "consultation with a session ahead or still to be placed",
             "consultations with a session ahead or still to be placed",
           ],
-          subscriptions: [
-            "subscription with a session ahead or still to be placed",
-            "subscriptions with a session ahead or still to be placed",
+          mentorships: [
+            "mentorship with a session ahead or still to be placed",
+            "mentorships with a session ahead or still to be placed",
           ],
           classes: [
             "class with a session ahead or still to be scheduled",
@@ -226,12 +226,12 @@ export async function checkActiveAppointments(
         }
       : {
           consultations: ["pending consultation", "pending consultations"],
-          subscriptions: ["active subscription", "active subscriptions"],
+          mentorships: ["active mentorship", "active mentorships"],
           classes: ["upcoming class", "upcoming classes"],
         };
   const counted: [number, Words][] = [
     [consultations, words.consultations],
-    [subscriptions, words.subscriptions],
+    [mentorships, words.mentorships],
     [webinars, ["upcoming webinar", "upcoming webinars"]],
     [classes, words.classes],
     [trials, ["active trial", "active trials"]],
@@ -247,7 +247,7 @@ export async function checkActiveAppointments(
     total,
     breakdown: {
       consultations,
-      subscriptions,
+      mentorships,
       webinars,
       classes,
       trials,

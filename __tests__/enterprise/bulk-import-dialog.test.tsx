@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   act,
@@ -9,18 +10,16 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import {
-  BulkImportDialog,
+  ImportPeople,
   MAX_STALLS,
   STALL_RETRY_MS,
-} from "@/app/dashboard/organization/[orgId]/members/BulkImportDialog";
+} from "@/app/dashboard/organization/[orgId]/members/import/ImportPeople";
 import {
   BulkImportRequestSchema,
   type BulkImportResponse,
 } from "@/schemas/organizations";
 
-// Desktop layout: the modal and the table render as dialog and table.
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function answer(body: Partial<BulkImportResponse>) {
   return {
@@ -54,24 +53,32 @@ beforeEach(() => {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 
-function open(people = "a@acme.test, A\nb@acme.test, B\nc@acme.test, C") {
+// Each test is its own organisation: an unfinished import is kept per organisation.
+let org = 0;
+const INVITE = /^Invite \d/;
+
+function page(orgId: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const view = render(
+  return render(
     <QueryClientProvider client={client}>
-      <BulkImportDialog orgId="org-1" />
+      <ImportPeople orgId={orgId} />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: /bulk import/i }));
-  fireEvent.change(screen.getByLabelText("People"), {
-    target: { value: people },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Import" }));
-  return view;
 }
 
-describe("BulkImportDialog continues a large import", () => {
+function open(people = "a@acme.test, A\nb@acme.test, B\nc@acme.test, C") {
+  const orgId = `org-${++org}`;
+  const view = page(orgId);
+  fireEvent.change(screen.getByLabelText("Or paste them"), {
+    target: { value: people },
+  });
+  fireEvent.click(screen.getByRole("button", { name: INVITE }));
+  return { ...view, orgId };
+}
+
+describe("ImportPeople continues a large import", () => {
   it("posts exactly the entries the last request did not reach, until none are left", async () => {
     fetchMock
       .mockResolvedValueOnce(
@@ -148,7 +155,7 @@ describe("BulkImportDialog continues a large import", () => {
     open();
     await screen.findByText(/connection was lost/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(screen.getByRole("button", { name: INVITE }));
 
     expect(await screen.findByText(/Invited 3/)).toBeInTheDocument();
     const [first, second] = fetchMock.mock.calls.map(([, init]) =>
@@ -177,7 +184,7 @@ describe("BulkImportDialog continues a large import", () => {
     expect(screen.getByText(/2 people not reached yet/i)).toBeInTheDocument();
   });
 
-  it("closing mid-import sends nothing more, and reopening shows who was not reached", async () => {
+  it("leaving mid-import sends nothing more, and coming back shows who was not reached", async () => {
     let release: (value: unknown) => void = () => undefined;
     fetchMock.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -185,8 +192,8 @@ describe("BulkImportDialog continues a large import", () => {
       }),
     );
 
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const { orgId, unmount } = open();
+    unmount();
     release(
       answer({
         results: [sent("a@acme.test")],
@@ -194,18 +201,19 @@ describe("BulkImportDialog continues a large import", () => {
       }),
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: /bulk import/i }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    page(orgId);
 
     expect(
       await screen.findByText(/2 people not reached yet/i),
     ).toBeInTheDocument();
-    expect((screen.getByLabelText("People") as HTMLTextAreaElement).value).toBe(
-      "b@acme.test, B\nc@acme.test, C",
-    );
+    expect(
+      (screen.getByLabelText("Or paste them") as HTMLTextAreaElement).value,
+    ).toBe("b@acme.test, B\nc@acme.test, C");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the box and Import after the people left by a pause are edited", async () => {
+  it("keeps the box and Invite after the people left by a pause are edited", async () => {
     fetchMock
       .mockResolvedValueOnce(
         answer({
@@ -221,17 +229,17 @@ describe("BulkImportDialog continues a large import", () => {
     open();
     await screen.findByText(/sending is paused/i);
 
-    fireEvent.change(screen.getByLabelText("People"), {
+    fireEvent.change(screen.getByLabelText("Or paste them"), {
       target: { value: "b@acme.test, B" },
     });
     expect(screen.getByText("1 person ready to import.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(screen.getByRole("button", { name: INVITE }));
 
     expect(await screen.findByText(/Invited 2/)).toBeInTheDocument();
     expect(posted(1)).toEqual(["b@acme.test"]);
   });
 
-  it("posts nothing more once the page has left the dialog", async () => {
+  it("posts nothing more once the page is left", async () => {
     let release: (value: unknown) => void = () => undefined;
     fetchMock.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -253,9 +261,9 @@ describe("BulkImportDialog continues a large import", () => {
   });
 });
 
-describe("BulkImportDialog waits for a first entry still being sent", () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+describe("ImportPeople waits for a first entry still being sent", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   const stillSending = () =>
     answer({
@@ -264,7 +272,7 @@ describe("BulkImportDialog waits for a first entry still being sent", () => {
     });
   const settle = (ms: number) =>
     act(async () => {
-      await jest.advanceTimersByTimeAsync(ms);
+      await vi.advanceTimersByTimeAsync(ms);
     });
 
   it("asks again after a pause under the same import, and finishes", async () => {
@@ -287,7 +295,7 @@ describe("BulkImportDialog waits for a first entry still being sent", () => {
     expect(bodies[1]).toEqual(bodies[0]);
   });
 
-  it("gives up after a few pauses without progress and leaves the rest to Import", async () => {
+  it("gives up after a few pauses without progress and leaves the rest to Invite", async () => {
     fetchMock.mockImplementation(async () => stillSending());
     open();
 
@@ -295,15 +303,15 @@ describe("BulkImportDialog waits for a first entry still being sent", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1 + MAX_STALLS);
     expect(screen.getByText(/3 people not reached yet/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: INVITE })).toBeEnabled();
   });
 
-  it("posts nothing when it is closed during the pause", async () => {
+  it("posts nothing when the page is left during the pause", async () => {
     fetchMock.mockImplementation(async () => stillSending());
-    open();
+    const { unmount } = open();
     await settle(1_000);
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    unmount();
     await settle(20 * STALL_RETRY_MS);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);

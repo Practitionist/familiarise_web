@@ -5,21 +5,22 @@
  * every tranche whose cycle is delivered ends with a date and every tranche
  * whose cycle is not ends with none.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
   untilLockWaiter,
 } from "./harness";
 
 import {
   lockPlanTranches,
-  settleSubscriptionCycle,
+  settleMentorshipCycle,
   redateTranchesAfterVoid,
-} from "../../../lib/booking/subscription-cycle";
+} from "../../../lib/booking/mentorship-cycle";
 import type { Tx } from "../../../lib/prisma";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -36,15 +37,19 @@ async function seedPlan(shape: {
   stampedThrough: number;
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { mentorshipId: subscriptionId, appointmentId } =
-    await seedPaidSubscription(host, buyer, periodStart, {
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
+    host,
+    buyer,
+    periodStart,
+    {
       sessionsPerWeek: 2,
       totalSessions: shape.totalSessions,
-    });
+    },
+  );
   await prisma.mentorship.update({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
     data: { status: "APPROVED" },
   });
   const payment = await prisma.payment.findFirstOrThrow({
@@ -129,7 +134,7 @@ const completeNext = (plan: Plan) => async (tx: Tx) => {
     where: { id: plan.completing },
     data: { completionStatus: "COMPLETED", completedAt: now },
   });
-  await settleSubscriptionCycle(tx, { appointmentId: plan.appointmentId, now });
+  await settleMentorshipCycle(tx, { appointmentId: plan.appointmentId, now });
 };
 
 /** Runs `first` to the end of its work, starts `second` behind its lock, then lets both commit. */

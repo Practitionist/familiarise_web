@@ -4,19 +4,26 @@
  * and once that top-up is no longer pending the key is refused with
  * TOPUP_NOT_PENDING so the client starts a new attempt.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
 import prisma from "../../lib/prisma";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
-  requireOrgAccess: jest.fn(async () => ({ member: { id: "member-1" } })),
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
+  requireOrgAccess: vi.fn(async function () {
+    return { member: { id: "member-1" } };
+  }),
 }));
-const mockCreateOrder = jest.fn();
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay"),
+const mockCreateOrder = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(
+    "../../lib/payments/core/razorpay",
+  )),
   createRazorpayOrder: (...a: unknown[]) => mockCreateOrder(...a),
 }));
 
@@ -61,9 +68,11 @@ async function post(orgId: string, body: Record<string, unknown>) {
 beforeEach(() => {
   mockCreateOrder.mockReset();
   let minted = 0;
-  mockCreateOrder.mockImplementation(async () => ({
-    id: `order_replay${++minted}${randomUUID().slice(0, 6)}`,
-  }));
+  mockCreateOrder.mockImplementation(async function () {
+    return {
+      id: `order_replay${++minted}${randomUUID().slice(0, 6)}`,
+    };
+  });
 });
 
 it("a second ₹1,500 initiation with the same key answers the same order and mints nothing", async () => {

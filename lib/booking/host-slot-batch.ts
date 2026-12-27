@@ -4,7 +4,7 @@
 
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { CollaboratorStatus, type Prisma } from "@prisma/client";
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import { lockPlanRow } from "@/lib/collaborators/team";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import {
@@ -19,7 +19,7 @@ import {
 export const HOST_SLOT_BATCH_TTL_MS = 60_000;
 
 /** Another writer holds one of the atoms right now: transient, unlike a standing conflict. */
-export class HostTimeHeldError extends ConsultantScheduleConflictError {
+export class HostTimeHeldError extends ExpertScheduleConflictError {
   constructor() {
     super(
       "That time is being booked right now. Pick another time or try again in a moment.",
@@ -107,9 +107,9 @@ export function hostBatchEntries(
   profileIds: readonly string[],
   windows: readonly { startsAt: Date; endsAt: Date }[],
 ): SlotBatchEntry[] {
-  return [...new Set(profileIds)].flatMap((consultantProfileId) =>
+  return [...new Set(profileIds)].flatMap((expertProfileId) =>
     windows.map((w) => ({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       startsAt: w.startsAt,
       endsAt: w.endsAt,
     })),

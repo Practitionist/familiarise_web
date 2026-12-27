@@ -34,7 +34,7 @@ const convertWeeklyZoneSchema = z
  * keeping each row's local clock times; only the UTC writer columns change.
  * The zone must equal the saved profile zone, read again inside the write
  * transaction, so neither a stale prompt nor a zone change that lands
- * meanwhile converts into a zone the consultant has since left.
+ * meanwhile converts into a zone the expert has since left.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     });
     if (!profile) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       );
     }

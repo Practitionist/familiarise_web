@@ -3,6 +3,7 @@
  * due-row reads, the first-attempt stamp and status-filtered settles, with the
  * same match rules as the relay's SQL, and a relay sender that records calls.
  */
+import { vi, type Mock } from "vitest";
 import type { EmailOutbox, EmailBatchOutbox, Prisma } from "@prisma/client";
 import type { CreateEmailResponse } from "resend";
 import type {
@@ -137,29 +138,29 @@ export function createStatefulOutboxStore(initial: {
 
   const store: FailedEmailStore = {
     ...noSendingStop(() => store),
-    user: { findUnique: jest.fn().mockResolvedValue(null) },
+    user: { findUnique: vi.fn().mockResolvedValue(null) },
     emailOutbox: {
-      findMany: jest.fn(async (args: Prisma.EmailOutboxFindManyArgs) =>
+      findMany: vi.fn(async (args: Prisma.EmailOutboxFindManyArgs) =>
         emails.filter((row) => isRowDue(row, dueAt(args.where))),
       ),
-      updateMany: jest.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) =>
+      updateMany: vi.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) =>
         writeMany(emails, args),
       ),
-      count: jest.fn(
+      count: vi.fn(
         async () =>
           emails.filter((r) => r.status === "PENDING" || r.status === "RETRY")
             .length,
       ),
     },
     emailSuppression: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     emailBatchOutbox: {
-      findMany: jest.fn(async (args: Prisma.EmailBatchOutboxFindManyArgs) =>
+      findMany: vi.fn(async (args: Prisma.EmailBatchOutboxFindManyArgs) =>
         batches.filter((row) => isRowDue(row, dueAt(args.where))),
       ),
-      updateMany: jest.fn(async (args: Prisma.EmailBatchOutboxUpdateManyArgs) =>
+      updateMany: vi.fn(async (args: Prisma.EmailBatchOutboxUpdateManyArgs) =>
         writeMany(batches, args),
       ),
     },
@@ -177,13 +178,13 @@ export function makeRelaySender(
     error: null,
     headers: null,
   }),
-  batchImpl: jest.Mock = jest.fn().mockResolvedValue({
+  batchImpl: Mock = vi.fn().mockResolvedValue({
     data: { data: [{ id: "re-batch-1" }] },
     error: null,
     headers: null,
   }),
-): RelaySender & { send: jest.Mock; batchSend: jest.Mock } {
-  const send = jest.fn(sendImpl);
+): RelaySender & { send: Mock; batchSend: Mock } {
+  const send = vi.fn(sendImpl);
   return {
     send,
     batchSend: batchImpl,

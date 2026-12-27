@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,39 +22,40 @@
  * These tests fail without the guard.
  */
 
-const mockLogWebhookEvent = jest.fn();
-const mockMarkProcessed = jest.fn();
-const mockHandleRecordingReady = jest.fn();
-const mockHandleSessionParticipantJoined = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockLogWebhookEvent = vi.hoisted(() => vi.fn());
+const mockMarkProcessed = vi.hoisted(() => vi.fn());
+const mockHandleRecordingReady = vi.hoisted(() => vi.fn());
+const mockHandleSessionParticipantJoined = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/webhooks/event-log", () => ({
+vi.mock("../../lib/webhooks/event-log", () => ({
   logWebhookEvent: (...a: unknown[]) => mockLogWebhookEvent(...a),
   markWebhookEventProcessed: (...a: unknown[]) => mockMarkProcessed(...a),
   isDbHealthy: () => true,
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/stream/recording-handlers", () => ({
-  handleRecordingStarted: jest.fn(),
-  handleRecordingStopped: jest.fn(),
+vi.mock("../../lib/stream/recording-handlers", () => ({
+  handleRecordingStarted: vi.fn(),
+  handleRecordingStopped: vi.fn(),
   handleRecordingReady: (...a: unknown[]) => mockHandleRecordingReady(...a),
-  handleRecordingFailed: jest.fn(),
+  handleRecordingFailed: vi.fn(),
 }));
 
-jest.mock("../../lib/stream/session-handlers", () => ({
-  handleSessionEnded: jest.fn(),
-  handleCallEnded: jest.fn(),
+vi.mock("../../lib/stream/session-handlers", () => ({
+  handleSessionEnded: vi.fn(),
+  handleCallEnded: vi.fn(),
   handleSessionParticipantJoined: (...a: unknown[]) =>
     mockHandleSessionParticipantJoined(...a),
-  handleSessionParticipantLeft: jest.fn(),
+  handleSessionParticipantLeft: vi.fn(),
 }));
 
 import { processStreamEvent } from "../../lib/stream/webhook-dispatch";
@@ -83,7 +84,7 @@ const RECORDING_READY = (callCid: string) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLogWebhookEvent.mockResolvedValue({
     isNew: true,
     claim: { claimedAt: null },

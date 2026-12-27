@@ -40,7 +40,7 @@ Official citations:
       logs WebhookEvent idempotently, and runs routeCapturedPayment() inside after().
 ```
 
-> **ADR 21 Invariant:** `/api/checkout/verify-signature` **never** flips `Payment.paymentStatus = SUCCEEDED` with a bare `updateMany`. Both `/api/checkout/verify-signature` and `/api/webhooks/razorpay` call the exact same idempotent, `Serializable` `routeCapturedPayment()` pipeline so whichever arrives first performs the appointment confirmation, `gatewayPaymentId` stamp, capture-amount parity check, `ConsultantEarnings` creation, and `booking:<paymentId>` ledger posting, and the second arrival is a clean no-op.
+> **ADR 21 Invariant:** `/api/checkout/verify-signature` **never** flips `Payment.paymentStatus = SUCCEEDED` with a bare `updateMany`. Both `/api/checkout/verify-signature` and `/api/webhooks/razorpay` call the exact same idempotent, `Serializable` `routeCapturedPayment()` pipeline so whichever arrives first performs the appointment confirmation, `gatewayPaymentId` stamp, capture-amount parity check, `ExpertEarnings` creation, and `booking:<paymentId>` ledger posting, and the second arrival is a clean no-op.
 
 ---
 

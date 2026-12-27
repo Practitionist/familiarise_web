@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -26,6 +26,7 @@
  * is preserved.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import {
   recordBookingUtilization,
   reverseBookingUtilization,
@@ -35,24 +36,24 @@ import {
 
 type MockTx = {
   programAssignment: {
-    findUniqueOrThrow: jest.Mock;
-    update: jest.Mock;
-    updateMany: jest.Mock;
+    findUniqueOrThrow: Mock;
+    update: Mock;
+    updateMany: Mock;
   };
   bookingUtilization: {
-    upsert: jest.Mock;
-    create: jest.Mock;
-    findUnique: jest.Mock;
-    update: jest.Mock;
+    upsert: Mock;
+    create: Mock;
+    findUnique: Mock;
+    update: Mock;
   };
   usageLedgerEntry: {
-    create: jest.Mock;
-    aggregate: jest.Mock;
-    findMany: jest.Mock;
+    create: Mock;
+    aggregate: Mock;
+    findMany: Mock;
   };
   overageEvent: {
-    findMany: jest.Mock;
-    updateMany: jest.Mock;
+    findMany: Mock;
+    updateMany: Mock;
   };
 };
 
@@ -60,7 +61,7 @@ function makeAssignmentLookup(opts: {
   cap: number | null;
   behavior: "BLOCK" | "CHARGE_MEMBER" | "CHARGE_ORG";
 }) {
-  return jest.fn().mockResolvedValue({
+  return vi.fn().mockResolvedValue({
     programId: "prog-1",
     orgMembershipId: "mem-1",
     program: {
@@ -83,30 +84,30 @@ function makeTx(opts: {
       findUniqueOrThrow: makeAssignmentLookup(opts),
       // CHARGE_* / unlimited record path resolves to the post-increment row;
       // reverseBookingUtilization also uses this mock but ignores the return.
-      update: jest.fn().mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
+      update: vi.fn().mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
       // BLOCK path: count===0 ⇒ cap exceeded → throws.
-      updateMany: jest
+      updateMany: vi
         .fn()
         .mockResolvedValue({ count: opts.blockUpdateRows ?? 1 }),
     },
     bookingUtilization: {
-      upsert: jest.fn().mockResolvedValue({}),
-      create: jest.fn().mockResolvedValue({}),
-      findUnique: jest.fn(),
-      update: jest.fn().mockResolvedValue({}),
+      upsert: vi.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn(),
+      update: vi.fn().mockResolvedValue({}),
     },
     usageLedgerEntry: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // Defaults to "no prior reversals" for fresh tests; partial-reversal
       // tests override this to simulate cumulative-reversed state.
-      aggregate: jest
+      aggregate: vi
         .fn()
         .mockResolvedValue({ _sum: { engagementsConsumed: 0 } }),
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     overageEvent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
   };
 }
@@ -241,7 +242,7 @@ describe("recordBookingUtilization — engagement counting (issue #710)", () => 
     it("first call with appointmentIds=[a,b] increments by 2", async () => {
       const tx = makeTx({ cap: null, behavior: "BLOCK" });
       // First call: no existing BookingUtilization row.
-      tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue(null);
+      tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue(null);
       const result = await recordBookingUtilization(tx as never, {
         programAssignmentId: "asg-1",
         paymentId: "pay-sub",
@@ -263,7 +264,7 @@ describe("recordBookingUtilization — engagement counting (issue #710)", () => 
     it("second call with same appointmentIds is a no-op (zero delta)", async () => {
       const tx = makeTx({ cap: null, behavior: "BLOCK" });
       // Existing row already tracks both ids.
-      tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+      tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
         appointmentIds: ["a", "b"],
       });
       const result = await recordBookingUtilization(tx as never, {
@@ -284,7 +285,7 @@ describe("recordBookingUtilization — engagement counting (issue #710)", () => 
 
     it("third call with appointmentIds=[a,b,c] when row tracks [a,b] increments by 1 (only c is new)", async () => {
       const tx = makeTx({ cap: null, behavior: "BLOCK" });
-      tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+      tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
         appointmentIds: ["a", "b"],
       });
       const result = await recordBookingUtilization(tx as never, {
@@ -305,7 +306,7 @@ describe("recordBookingUtilization — engagement counting (issue #710)", () => 
 
     it("legacy callers (no appointmentIds) keep the old additive semantics", async () => {
       const tx = makeTx({ cap: null, behavior: "BLOCK" });
-      tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+      tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
         appointmentIds: [],
       });
       const result = await recordBookingUtilization(tx as never, {
@@ -355,7 +356,7 @@ function withLedger(
 describe("reverseBookingUtilization — refund cap reversal (full + partial)", () => {
   it("default (no engagementsToReverse) reverses the full count + stamps reversedAt", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 8, // CLASS that enrolled 8 sessions
       priceAtBookingPaise: 200_000,
@@ -397,7 +398,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("partial reversal: 50% refund of an 8-session class reverses 4 cap units", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 8,
       priceAtBookingPaise: 200_000,
@@ -438,7 +439,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("partial reversal: subsequent calls accumulate, last one stamps reversedAt", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 8,
       priceAtBookingPaise: 200_000,
@@ -468,7 +469,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("partial reversal clamps to remaining: caller asks for 10, only 2 remain → reverses 2", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 8,
       priceAtBookingPaise: 200_000,
@@ -489,7 +490,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("idempotent: already fully reversed via ledger sum returns reversed=false", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 8,
       priceAtBookingPaise: 200_000,
@@ -513,7 +514,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("missing utilization row: returns reversed=false (PERSONAL booking that never wrote a util)", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue(null);
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue(null);
     const result = await reverseBookingUtilization(tx as never, {
       paymentId: "pay-personal",
     });
@@ -523,7 +524,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("zero / negative engagementsToReverse: no-op, no DB writes", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 8,
       priceAtBookingPaise: 200_000,
@@ -546,7 +547,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
   // reversed the wrong amount (or not at all) without a single test noticing.
   it("#1372 CREDIT_POOL: a full reversal decrements consumedPaise by the whole price", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 2,
       priceAtBookingPaise: 200_000,
@@ -576,7 +577,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("#1372 LICENSED_SEAT: consumedPaise is left untouched", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 2,
       priceAtBookingPaise: 200_000,
@@ -609,7 +610,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     // The docblock's own example: a ₹750 refund of a 2 × ₹1,000 booking releases
     // one seat but reverses ₹750 of price, not the ₹1,000 the seat count implies.
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 2,
       priceAtBookingPaise: 200_000,
@@ -651,7 +652,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
   it("overageCount only decrements on the LAST (fully-reversing) reversal", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
       engagementsConsumed: 8,
       priceAtBookingPaise: 200_000,
@@ -698,7 +699,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
   describe("the counter decrement is a guarded CAS", () => {
     function reverseTx() {
       const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-      tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+      tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
         programAssignmentId: "asg-1",
         engagementsConsumed: 8,
         priceAtBookingPaise: 200_000,
@@ -774,7 +775,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       // appear in the WHERE: a stale low balance would otherwise fail a
       // reversal that never intended to touch it.
       const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-      tx.bookingUtilization.findUnique = jest.fn().mockResolvedValue({
+      tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
         programAssignmentId: "asg-1",
         engagementsConsumed: 2,
         priceAtBookingPaise: 200_000,

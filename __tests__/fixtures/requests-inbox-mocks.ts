@@ -1,37 +1,38 @@
 /**
  * Module stand-ins for the Requests inbox render tests, each used as a
- * `jest.mock` factory through `jest.requireActual`. Nothing here imports app code.
+ * `vi.mock` factory through `vi.importActual`. Nothing here imports app code.
  */
 
 /** `lib/prisma`: the models the inbox read touches, for `serveInboxFixture`. */
+import { vi } from "vitest";
 export function inboxPrismaModule(): object {
   return {
     __esModule: true,
     default: {
-      consultation: { findMany: jest.fn(), count: jest.fn() },
-      mentorship: { findMany: jest.fn(), count: jest.fn() },
-      trial: { findMany: jest.fn(), count: jest.fn() },
-      orgMembership: { findMany: jest.fn() },
+      consultation: { findMany: vi.fn(), count: vi.fn() },
+      mentorship: { findMany: vi.fn(), count: vi.fn() },
+      trial: { findMany: vi.fn(), count: vi.fn() },
+      orgMembership: { findMany: vi.fn() },
     },
   };
 }
 
-/** `next/navigation` on the consultant's Requests page, consultation tab. */
+/** `next/navigation` on the expert's Requests page, consultation tab. */
 export function inboxNavigationModule(): object {
   return {
-    usePathname: () => "/dashboard/consultant/cp-1/requests",
+    usePathname: () => "/dashboard/expert/cp-1/requests",
     useSearchParams: () => new URLSearchParams("type=consultation"),
     useRouter: () => ({
-      push: jest.fn(),
-      replace: jest.fn(),
-      refresh: jest.fn(),
+      push: vi.fn(),
+      replace: vi.fn(),
+      refresh: vi.fn(),
     }),
   };
 }
 
 /** `lib/payments/payouts/clawback-notifications`: its email stack cannot load in jsdom. */
 export function clawbackNoticesModule(): object {
-  return { stageClawbackNotice: jest.fn(), stageRaisedClawback: jest.fn() };
+  return { stageClawbackNotice: vi.fn(), stageRaisedClawback: vi.fn() };
 }
 
 /** `lib/auth-client`: signed out, settled. */
@@ -50,7 +51,7 @@ export function kolkataViewerZoneModule(): object {
 /** `components/ui/use-toast`: a toast spy. */
 export function toastModule(): object {
   return {
-    toast: jest.fn(),
-    useToast: () => ({ toast: jest.fn(), toasts: [] }),
+    toast: vi.fn(),
+    useToast: () => ({ toast: vi.fn(), toasts: [] }),
   };
 }

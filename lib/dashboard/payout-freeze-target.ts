@@ -15,7 +15,7 @@ export function parseFreezeTarget(raw: string | null): FreezeTarget {
   return ORG_ID.test(raw) ? { kind: "org", orgId: raw } : { kind: "invalid" };
 }
 
-export const PERSONAL_FREEZE_URL = "/api/consultant/payout-accounts/freeze";
+export const PERSONAL_FREEZE_URL = "/api/expert/payout-accounts/freeze";
 
 export function orgFreezeUrl(orgId: string): string {
   return `/api/organizations/${orgId}/payout-account/freeze`;

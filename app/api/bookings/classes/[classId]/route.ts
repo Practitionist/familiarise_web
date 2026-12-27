@@ -8,6 +8,10 @@ import {
   authorizeEventAccess,
 } from "@/lib/auth-helpers";
 import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  recordOperatorChange,
+  writeAsOwnerOrOperator,
+} from "@/lib/backoffice/shared-route-log";
 import { ClassInstanceUpdateSchema } from "@/schemas/event-instance";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
@@ -122,46 +126,63 @@ export async function PUT(
       );
     }
 
-    // Only the owning consultant or ADMIN/STAFF can update a class instance
-    const classData = await prisma.class.update({
-      where: {
-        id: classId,
-        ...(isPrivileged(session.user.role)
-          ? {}
-          : {
-              classPlan: {
-                expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
-              },
-            }),
-      },
-      data: {
-        schedulingPeriodStartsAt: parsed.data.schedulingPeriodStartsAt,
-        schedulingPeriodEndsAt: parsed.data.schedulingPeriodEndsAt,
-        feedbackSummary: parsed.data.feedbackSummary,
-      },
-      include: {
-        classPlan: {
-          include: {
-            expertProfile: PROFILE_WITH_USER_SELECT,
-            topics: true,
-            classContents: {
-              orderBy: {
-                order: "asc",
-              },
-            },
+    // Only the owning expert or ADMIN/STAFF can update a class instance
+    const classData = await writeAsOwnerOrOperator(
+      session.user,
+      (db) =>
+        db.class.update({
+          where: {
+            id: classId,
+            ...(isPrivileged(session.user.role)
+              ? {}
+              : {
+                  classPlan: {
+                    expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
+                  },
+                }),
           },
-        },
-        appointment: {
+          data: {
+            schedulingPeriodStartsAt: parsed.data.schedulingPeriodStartsAt,
+            schedulingPeriodEndsAt: parsed.data.schedulingPeriodEndsAt,
+            feedbackSummary: parsed.data.feedbackSummary,
+          },
           include: {
-            occurrences: {
+            classPlan: {
               include: {
-                // Changed from learnerProfile to user
+                expertProfile: PROFILE_WITH_USER_SELECT,
+                topics: true,
+                classContents: {
+                  orderBy: {
+                    order: "asc",
+                  },
+                },
+              },
+            },
+            appointment: {
+              include: {
+                occurrences: {
+                  include: {
+                    // Changed from learnerProfile to user
+                  },
+                },
               },
             },
           },
+        }),
+      (updated) => ({
+        surface: "appointments.manage",
+        action: "class.update",
+        targetKind: "Class",
+        targetId: classId,
+        after: {
+          fields: Object.keys(parsed.data),
+          schedulingPeriodStartsAt:
+            updated.schedulingPeriodStartsAt?.toISOString() ?? null,
+          schedulingPeriodEndsAt:
+            updated.schedulingPeriodEndsAt?.toISOString() ?? null,
         },
-      },
-    });
+      }),
+    );
 
     await purgePlanSurfaces(classData.classPlan);
     return NextResponse.json(
@@ -198,7 +219,7 @@ export async function DELETE(
   try {
     const { classId } = await params;
 
-    // Only the owning consultant or ADMIN/STAFF may delete an instance. The
+    // Only the owning expert or ADMIN/STAFF may delete an instance. The
     // same filter scopes the read and the delete, so a foreign id is a 404
     // rather than an existence oracle.
     const owned = {
@@ -257,6 +278,13 @@ export async function DELETE(
           where: { ...owned, ...UNTOUCHED_EVENT },
         });
         if (count === 0) throw new OfferingInUseError("CLASS");
+        await recordOperatorChange(tx, session.user, {
+          surface: "appointments.manage",
+          action: "class.delete",
+          targetKind: "Class",
+          targetId: classId,
+          before: { planId: row.classPlanId, status: row.status },
+        });
         return { row, ended };
       },
     );

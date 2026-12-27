@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The review reminder is one registry job on the hourly ticker, inside the
  * coverage check, and its window is 5 to 30 days after the first open.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({ withCronLock: jest.fn() }));
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/cron/with-cron-lock", () => ({ withCronLock: vi.fn() }));
 
 import fs from "node:fs";
 import path from "node:path";

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * itself rather than a restatement of it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   BACKOFFICE_PERMISSIONS,
   hasBackofficePermission,
@@ -39,7 +40,7 @@ describe("back-office session surfaces (#1856 review)", () => {
   });
 
   it("reserves ENDING someone else's sessions to ADMIN", () => {
-    // ADR 35 §5: "Staff see, admin acts." Ending another person's
+    // "Staff see, admin acts." Ending another person's
     // sessions is a destructive act on their account, and the
     // back-office matrix already separates seeing from destroying.
     expect(allowedRoles("users.moderate")).toEqual(["ADMIN"]);
@@ -47,7 +48,7 @@ describe("back-office session surfaces (#1856 review)", () => {
 
   it("keeps the two session surfaces at different strengths", () => {
     // The regression that matters: if these ever converge, the
-    // "staff see, admin acts" split ADR 35 records has been undone.
+    // "staff see, admin acts" split has been undone.
     expect(allowedRoles("users.read")).not.toEqual(
       allowedRoles("users.moderate"),
     );

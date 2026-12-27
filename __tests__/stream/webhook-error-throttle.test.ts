@@ -1,45 +1,46 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The webhook route's two unthrottled Sentry paths (secret unconfigured, receipt
  * write failing) report once per window, not once per delivery.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import { NextRequest } from "next/server";
 
-const mockReport = jest.fn();
-const mockCreate = jest.fn();
+const mockReport = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReport(...a),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
   errorMessageOf: (e: unknown) => String(e),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { webhookEvent: { create: (...a: unknown[]) => mockCreate(...a) } },
 }));
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
-jest.mock("../../lib/stream/recording-handlers", () => ({
-  handleRecordingStarted: jest.fn(),
-  handleRecordingStopped: jest.fn(),
-  handleRecordingReady: jest.fn(),
-  handleRecordingFailed: jest.fn(),
+vi.mock("../../lib/stream/recording-handlers", () => ({
+  handleRecordingStarted: vi.fn(),
+  handleRecordingStopped: vi.fn(),
+  handleRecordingReady: vi.fn(),
+  handleRecordingFailed: vi.fn(),
 }));
-jest.mock("../../lib/stream/session-handlers", () => ({
-  handleSessionEnded: jest.fn(),
-  handleCallEnded: jest.fn(),
-  handleSessionParticipantJoined: jest.fn(),
-  handleSessionParticipantLeft: jest.fn(),
+vi.mock("../../lib/stream/session-handlers", () => ({
+  handleSessionEnded: vi.fn(),
+  handleCallEnded: vi.fn(),
+  handleSessionParticipantJoined: vi.fn(),
+  handleSessionParticipantLeft: vi.fn(),
 }));
 
 import { resetThrottledCaptureForTesting } from "../../lib/observability/throttled-capture";
@@ -68,7 +69,7 @@ function signedRequest(): NextRequest {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetThrottledCaptureForTesting();
   delete process.env.NEXT_PUBLIC_STREAM_API_KEY;
   delete process.env.STREAM_WEBHOOK_SECRET_PREVIOUS;

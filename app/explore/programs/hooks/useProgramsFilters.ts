@@ -1,6 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { useLeavingByLink } from "@/app/explore/hooks/useLeavingByLink";
 import { replaceUrl } from "@/lib/navigation/history";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
@@ -166,10 +167,12 @@ export function useProgramsFilters(): UseProgramsFiltersResult {
   }, []);
 
   // Debounced URL sync so rapid filter changes coalesce into one history write.
+  const leaving = useLeavingByLink();
   const urlSyncRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (urlSyncRef.current) clearTimeout(urlSyncRef.current);
     urlSyncRef.current = setTimeout(() => {
+      if (leaving.current) return;
       const qs = paramsFromFilters(filters, programType);
       // Preserve the hash — see the note in useExpertsFilters.
       const hash = window.location.hash;
@@ -183,7 +186,7 @@ export function useProgramsFilters(): UseProgramsFiltersResult {
     return () => {
       if (urlSyncRef.current) clearTimeout(urlSyncRef.current);
     };
-  }, [filters, programType]);
+  }, [filters, programType, leaving]);
 
   // Cancel any pending debounced search on unmount.
   useEffect(() => () => debouncedSetSearch.cancel(), [debouncedSetSearch]);

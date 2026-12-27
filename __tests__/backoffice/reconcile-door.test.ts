@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,52 +7,63 @@
  * ALREADY_RUNNING, and the attempt still leaves its audit row.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { opsActionLog: { create: (a: unknown) => create(a) } },
 }));
-jest.mock("../../lib/maintenance", () => ({
+vi.mock("../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF" }),
 }));
 // A healthy mirror: the money gate also needs it readable and current.
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   maintenanceRedis: { mget: async () => ["OFF", null, "1", "1"] },
 }));
-jest.mock("../../scripts/refunds/reconcile-pending-refunds", () => {
-  const { CronLockHeldError } = jest.requireActual(
-    "../../lib/cron/cron-lock-errors",
-  );
+vi.mock("../../scripts/refunds/reconcile-pending-refunds", async () => {
+  const { CronLockHeldError } = await vi.importActual<
+    typeof import("../../lib/cron/cron-lock-errors")
+  >("../../lib/cron/cron-lock-errors");
   return {
     reconcilePendingRefunds: async () => {
       throw new CronLockHeldError("reconcile-pending-refunds");
     },
   };
 });
-const reconcileStatus = jest.fn(async (_a: unknown) => ({ totalProcessed: 0 }));
-jest.mock("../../scripts/payments/reconcile-payment-status", () => ({
+const reconcileStatus = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { totalProcessed: 0 };
+  }),
+);
+vi.mock("../../scripts/payments/reconcile-payment-status", () => ({
   reconcilePaymentStatus: (a: unknown) => reconcileStatus(a),
 }));
-jest.mock("../../scripts/earnings/sync-payment-earnings", () => ({}));
-const runLedger = jest.fn();
-jest.mock("../../lib/backoffice/ledger-run", () => ({
+vi.mock("../../scripts/earnings/sync-payment-earnings", () => ({}));
+const runLedger = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/ledger-run", () => ({
   startLedgerReconciliation: (input: unknown) => runLedger(input),
 }));
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/reconcile/[job]/route";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("answers 409 ALREADY_RUNNING and logs the attempt", async () => {
   const res = await POST(

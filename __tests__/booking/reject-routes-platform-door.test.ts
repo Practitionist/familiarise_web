@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,23 +10,34 @@
  * detail GET shows a non-party STAFF user the requester in the public shape only.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 
-const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
-const user = { current: {} as Record<string, unknown> };
-const mockTransaction = jest.fn(async () => {
-  throw new Error("stop after the door");
-});
-const LEARNER_ONLY = { aboutMe: "Private", goals: "Private" };
+const ID = vi.hoisted(() => "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d");
+const user = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+const mockTransaction = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error("stop after the door");
+  }),
+);
+const LEARNER_ONLY = vi.hoisted(() => ({
+  aboutMe: "Private",
+  goals: "Private",
+}));
 // The organisation that owns the plan, and whether its named expert is still active there.
-const planOwner = { organizationId: null as string | null, activeExperts: 0 };
-const mockActiveExpertCount = jest.fn(async () => planOwner.activeExperts);
-const party = () => ({
+const planOwner = vi.hoisted(() => ({
+  organizationId: null as string | null,
+  activeExperts: 0,
+}));
+const mockActiveExpertCount = vi.hoisted(() =>
+  vi.fn(async () => planOwner.activeExperts),
+);
+const party = vi.hoisted(() => () => ({
   organizationId: planOwner.organizationId,
   expertProfile: { id: "cp-1", user: { id: "u-expert" } },
-});
-const requestRow = () => ({
+}));
+const requestRow = vi.hoisted(() => () => ({
   id: ID,
   requestedById: "cee-1",
   requestedBy: {
@@ -37,34 +48,36 @@ const requestRow = () => ({
   },
   consultationPlan: party(),
   mentorshipPlan: party(),
-});
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: {
-      findUnique: jest.fn(async () => requestRow()),
-      findUniqueOrThrow: jest.fn(async () => requestRow()),
+      findUnique: vi.fn(async () => requestRow()),
+      findUniqueOrThrow: vi.fn(async () => requestRow()),
     },
-    mentorship: { findUnique: jest.fn(async () => requestRow()) },
+    mentorship: { findUnique: vi.fn(async () => requestRow()) },
     orgMembership: { count: () => mockActiveExpertCount() },
     $transaction: (...a: unknown[]) => mockTransaction(...(a as [])),
   },
 }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest
-    .requireActual("../fixtures/route-auth-mock")
-    .routeAuthMock(() => user.current),
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/route-auth-mock")>(
+      "../fixtures/route-auth-mock",
+    )
+  ).routeAuthMock(() => user.current),
 );
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import {
   GET as readConsultation,
   PATCH as patchConsultation,
 } from "../../app/api/bookings/consultations/[consultationId]/route";
 import { PATCH as patchConsultationList } from "../../app/api/bookings/consultations/route";
-import { PATCH as patchSubscription } from "../../app/api/bookings/subscriptions/[subscriptionId]/route";
-import { PATCH as patchSubscriptionList } from "../../app/api/bookings/subscriptions/route";
+import { PATCH as patchMentorship } from "../../app/api/bookings/mentorships/[mentorshipId]/route";
+import { PATCH as patchMentorshipList } from "../../app/api/bookings/mentorships/route";
 
 const patch = (url: string, body: unknown) =>
   new NextRequest(url, { method: "PATCH", body: JSON.stringify(body) });
@@ -76,10 +89,10 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
       patch(`http://localhost/api/bookings/consultations/${ID}`, { status }),
       params("consultationId") as never,
     ),
-  "subscription detail": () =>
-    patchSubscription(
-      patch(`http://localhost/api/bookings/subscriptions/${ID}`, { status }),
-      params("subscriptionId") as never,
+  "mentorship detail": () =>
+    patchMentorship(
+      patch(`http://localhost/api/bookings/mentorships/${ID}`, { status }),
+      params("mentorshipId") as never,
     ),
   ...(status === "REJECTED"
     ? {
@@ -90,9 +103,9 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
               status,
             }),
           ),
-        "subscription list": () =>
-          patchSubscriptionList(
-            patch("http://localhost/api/bookings/subscriptions", {
+        "mentorship list": () =>
+          patchMentorshipList(
+            patch("http://localhost/api/bookings/mentorships", {
               id: ID,
               status,
             }),
@@ -101,15 +114,15 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
     : {}),
 });
 
-const operator = (role: string, consultantProfileId: string | null = null) => ({
+const operator = (role: string, expertProfileId: string | null = null) => ({
   id: "u-ops",
   role,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   learnerProfileId: null,
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   planOwner.organizationId = null;
   planOwner.activeExperts = 0;
 });
@@ -136,7 +149,7 @@ describe.each(["REJECTED", "APPROVED"] as const)("status %s", (status) => {
 
     it("refuses the expert named on an organisation's plan once no longer its active expert, before any write", async () => {
       planOwner.organizationId = "org-1";
-      user.current = operator("CONSULTANT", "cp-1");
+      user.current = operator("EXPERT", "cp-1");
       const res = await run();
       expect(res.status).toBe(403);
       expect((await res.json()).error).toMatch(/you are a participant in$/);
@@ -146,7 +159,7 @@ describe.each(["REJECTED", "APPROVED"] as const)("status %s", (status) => {
     it("lets the expert named on an organisation's plan act while its active expert", async () => {
       planOwner.organizationId = "org-1";
       planOwner.activeExperts = 1;
-      user.current = operator("CONSULTANT", "cp-1");
+      user.current = operator("EXPERT", "cp-1");
       const res = await run();
       expect(res.status).not.toBe(403);
       expect(mockActiveExpertCount).toHaveBeenCalledTimes(1);

@@ -63,7 +63,7 @@ The preview is `GET /api/appointments/[aid]/cancel/preview`. Its 1:1 body has `r
 
 **Probe further:** if the capture lands mid-transaction, the route may answer `409` `BOOKING_CHANGED` "This booking changed while you were cancelling it. Refresh to see where it stands, then try again." Record which appeared.
 
-## MO-19 — A prorated subscription quote reconciles to the paise `[local]`
+## MO-19 — A prorated mentorship quote reconciles to the paise `[local]`
 
 **Why it matters:** proration is the one place the refund isn't a flat percentage.
 
@@ -150,7 +150,7 @@ The preview is `GET /api/appointments/[aid]/cancel/preview`. Its 1:1 body has `r
 
 **Why it matters:** the hybrid org funds bookings from a wallet and a credit budget; both must restore.
 
-**Setup:** IL (IIT learner, folder README). Find an expert IL can book with IIT funding (an IIT internal or external consultant). If IIT funding can't be selected at checkout for IL, BLOCKED and record why.
+**Setup:** IL (IIT learner, folder README). Find an expert IL can book with IIT funding (an IIT internal or external expert). If IIT funding can't be selected at checkout for IL, BLOCKED and record why.
 
 **Steps:**
 

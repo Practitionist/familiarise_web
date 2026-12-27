@@ -2,7 +2,7 @@
  * GET  /api/organizations/[orgId]/rate-cards
  * POST /api/organizations/[orgId]/rate-cards
  *
- * Org-scoped rate cards govern the 3-way split (platform / org / consultant)
+ * Org-scoped rate cards govern the 3-way split (platform / org / expert)
  * in basis points. Bps are integer — no float drift — and must sum to 10000.
  *
  * A RateCard is never mutated after creation; a "change" rotates via
@@ -33,6 +33,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   bumpRateCard,
   DEFAULT_RATE_CARD,
+  isScopedRateCardResolutionEnabled,
 } from "@/lib/api/organizations/rate-card";
 
 const CoveredPlanTypeSchema = z.enum([
@@ -136,7 +137,17 @@ export async function GET(
     orderBy: [{ effectiveFrom: "desc" }],
   });
 
-  return NextResponse.json({ data: rateCards });
+  return NextResponse.json({
+    data: rateCards,
+    // What a booking is shared by when no card of the organisation's applies,
+    // and whether a card for one kind of plan is ever chosen.
+    standard: {
+      platformBps: DEFAULT_RATE_CARD.platformBps,
+      orgBps: DEFAULT_RATE_CARD.orgBps,
+      expertBps: DEFAULT_RATE_CARD.expertBps,
+    },
+    scopedInUse: isScopedRateCardResolutionEnabled(),
+  });
 }
 
 export async function POST(

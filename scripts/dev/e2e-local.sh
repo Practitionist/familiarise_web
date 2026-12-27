@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The browser journeys (playwright.config.ts) against a production build on a disposable Postgres
-# and Redis on this machine, with every vendor off. It overwrites this checkout's .next directory.
+# and Redis on this machine, with a stand-in for Razorpay and every other vendor
+# off. It overwrites this checkout's .next directory.
 # Usage: scripts/dev/e2e-local.sh [playwright test args...]
 set -eu
 

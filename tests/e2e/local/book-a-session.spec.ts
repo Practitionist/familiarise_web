@@ -12,12 +12,14 @@ const paidConsultations = () =>
   db.consultation.count({
     where: { consultationPlan: { title: PAID_PLAN.title } },
   });
+const payments = () => db.payment.count({ where: byLearner });
 
 test.afterAll(() => db.$disconnect());
 
 test("a visitor finds an expert and reaches the checkout summary, which holds nothing", async ({
   page,
 }) => {
+  const paymentsBefore = await payments();
   const directory = exploreExpertsScreen(page);
   await directory.open();
   await directory.openExpert(EXPERT.name);
@@ -32,10 +34,10 @@ test("a visitor finds an expert and reaches the checkout summary, which holds no
   const checkout = checkoutScreen(page);
   await expect(page).toHaveURL(/\/checkout\/plans\/consultation\//);
   await expect(checkout.planTitle(PAID_PLAN.title)).toBeVisible();
-  await expect(checkout.summary).toContainText("Session Fee");
+  await expect(checkout.summary).toContainText("Session fee");
   await expect(checkout.summary).toContainText("₹1,500.00");
   await expect(checkout.payButton).toBeEnabled();
 
   expect(await paidConsultations()).toBe(0);
-  expect(await db.payment.count({ where: byLearner })).toBe(0);
+  expect(await payments()).toBe(paymentsBefore);
 });

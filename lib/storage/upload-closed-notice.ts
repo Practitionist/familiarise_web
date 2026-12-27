@@ -69,7 +69,7 @@ const REFUSAL_REASONS: Record<UploadRefusal | "NOT_FOUND", string> = {
   SESSION_NOT_ENDED:
     "This session hasn't ended yet. Upload the file again once it has.",
   RECORDING_CONSENT_MISSING:
-    "Not every learner agreed to recording in the session lobby, so a recording can't be added.",
+    "Not everyone who took part allowed recording, so a recording can't be added.",
   RECORDING_DECLINED:
     "A participant asked not to be recorded, so a recording can't be added.",
   RECORDING_ATTESTATION_REQUIRED:

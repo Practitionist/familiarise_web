@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * no-op without collaborators, throw when an accepted co-host overlaps.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   assertCollaboratorsAvailable,
   CollaboratorUnavailableError,
@@ -19,7 +20,7 @@ function makeDb(opts: {
 }) {
   return {
     collaborator: {
-      findMany: jest.fn().mockResolvedValue(
+      findMany: vi.fn().mockResolvedValue(
         opts.collaborators.map((c) => ({
           expertProfileId: c.expertProfileId,
           expertProfile: { user: { name: c.name } },
@@ -27,8 +28,8 @@ function makeDb(opts: {
       ),
     },
     appointmentOccurrence: {
-      findFirst: jest.fn().mockImplementation(({ where }) => {
-        // Each commitment clause names a consultantProfileId via one of six
+      findFirst: vi.fn().mockImplementation(({ where }) => {
+        // Each commitment clause names an expertProfileId via one of six
         // shapes (consultation/subscription/webinar/class owner, plus webinar/
         // class collaborator). Extract from ALL of them so a regression in any
         // shape — notably the collaborator predicates — is actually exercised.

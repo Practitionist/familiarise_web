@@ -71,7 +71,6 @@ export const CHANNEL_MODERATOR_KEPT = [
   "pin-message",
   "read-message-flags",
   "unblock-message",
-  "update-message",
 ];
 
 export const liveChatType = (): Grants => ({
@@ -81,6 +80,7 @@ export const liveChatType = (): Grants => ({
     ...CHANNEL_MODERATOR_KEPT,
     "ban-channel-member",
     "update-channel-cooldown",
+    "update-message",
   ],
   admin: ["ban-channel-member", "create-channel", "update-channel-members"],
 });

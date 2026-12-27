@@ -9,17 +9,11 @@
  */
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
-import { resolveEffectiveRateCard } from "@/lib/api/organizations/rate-card";
-import type { CoveredPlanType, PayoutRecipient } from "@prisma/client";
-
-// #1270 — the shared HOST window (15 min), not the learner's 10. This surface
-// is the expert's own per-org view and used to hold a local 10-minute copy, so
-// the consultant saw Join appear five minutes later here than on the dashboard
-// the page links them to.
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
-  liveOccurrenceWhere,
-} from "@/lib/appointments/occurrences";
+  isScopedRateCardResolutionEnabled,
+  resolveEffectiveRateCard,
+} from "@/lib/api/organizations/rate-card";
+import type { CoveredPlanType, PayoutRecipient } from "@prisma/client";
 
 /** Where the expert's split comes from, for the Compensation copy. */
 function rateCardSource(
@@ -57,11 +51,11 @@ async function scopedPlanTitles(
       }),
     );
   }
-  const subscription = idsOf("MENTORSHIP");
-  if (subscription.length > 0) {
+  const mentorship = idsOf("MENTORSHIP");
+  if (mentorship.length > 0) {
     add(
       await prisma.mentorshipPlan.findMany({
-        where: where(subscription),
+        where: where(mentorship),
         select,
       }),
     );
@@ -83,14 +77,9 @@ export async function getMyArrangementData(params: {
   expertProfileId: string | null;
   rateCardOverrideId: string | null;
 }) {
-  const {
-    orgId,
-    payoutRecipient,
-    expertProfileId: consultantProfileId,
-    rateCardOverrideId,
-  } = params;
+  const { orgId, payoutRecipient, expertProfileId, rateCardOverrideId } =
+    params;
   const now = new Date();
-  const nowMs = now.getTime();
 
   // #1851 owner decision — the expert sees only the split that applies to
   // THEM: their membership override when the org set one, else the org's
@@ -116,46 +105,51 @@ export async function getMyArrangementData(params: {
     source: rateCardSource(resolved.rateCardId, rateCardOverrideId),
   };
 
-  // Read-only list of the narrower cards that can apply to this expert's
-  // bookings. A membership override outranks every scoped card in
-  // settlement, so none of them can apply while it does.
+  // The narrower cards that can apply to this expert's bookings: none while a
+  // membership override outranks them or settlement ignores scoped cards.
   const overrideWins = rateCard.source === "yours";
-  const scopedCards = overrideWins
-    ? []
-    : await prisma.rateCard.findMany({
-        where: {
-          id: {
-            notIn: [resolved.rateCardId, rateCardOverrideId].filter(
-              (id): id is string => id !== null,
-            ),
-          },
-          effectiveFrom: { lte: now },
-          AND: [
-            { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
-            {
-              OR: [
-                {
-                  ownerOrgId: orgId,
-                  OR: [{ planType: { not: null } }, { planId: { not: null } }],
-                },
-                { ownerContract: { organizationId: orgId, status: "ACTIVE" } },
-              ],
+  const scopedCards =
+    overrideWins || !isScopedRateCardResolutionEnabled()
+      ? []
+      : await prisma.rateCard.findMany({
+          where: {
+            id: {
+              notIn: [resolved.rateCardId, rateCardOverrideId].filter(
+                (id): id is string => id !== null,
+              ),
             },
-          ],
-        },
-        orderBy: { effectiveFrom: "desc" },
-        take: SCOPED_CARD_TAKE,
-        select: {
-          id: true,
-          planType: true,
-          planId: true,
-          platformBps: true,
-          orgBps: true,
-          expertBps: true,
-          effectiveFrom: true,
-          ownerContract: { select: { effectiveFrom: true } },
-        },
-      });
+            effectiveFrom: { lte: now },
+            AND: [
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+              {
+                OR: [
+                  {
+                    ownerOrgId: orgId,
+                    OR: [
+                      { planType: { not: null } },
+                      { planId: { not: null } },
+                    ],
+                  },
+                  {
+                    ownerContract: { organizationId: orgId, status: "ACTIVE" },
+                  },
+                ],
+              },
+            ],
+          },
+          orderBy: { effectiveFrom: "desc" },
+          take: SCOPED_CARD_TAKE,
+          select: {
+            id: true,
+            planType: true,
+            planId: true,
+            platformBps: true,
+            orgBps: true,
+            expertBps: true,
+            effectiveFrom: true,
+            ownerContract: { select: { effectiveFrom: true } },
+          },
+        });
   const planTitles = await scopedPlanTitles(orgId, scopedCards);
   const scopedRateCards = scopedCards.map((card) => {
     const base = {
@@ -198,18 +192,18 @@ export async function getMyArrangementData(params: {
         })
       : null;
 
-  // Recent earnings for this consultant on this org's hosted payments. Push the
-  // consultantProfileId filter into the organizationEarnings query before
+  // Recent earnings for this expert on this org's hosted payments. Push the
+  // expertProfileId filter into the organizationEarnings query before
   // take: 20 so other experts' payments in the org cannot crowd out this
-  // consultant's recent rows.
-  const orgEarningPaymentIds = consultantProfileId
+  // expert's recent rows.
+  const orgEarningPaymentIds = expertProfileId
     ? (
         await prisma.organizationEarnings.findMany({
           where: {
             organizationId: orgId,
             payment: {
               earnings: {
-                some: { expertProfileId: consultantProfileId },
+                some: { expertProfileId },
               },
             },
           },
@@ -223,8 +217,9 @@ export async function getMyArrangementData(params: {
   const earnings =
     orgEarningPaymentIds.length > 0
       ? await prisma.expertEarnings.findMany({
+          relationLoadStrategy: "join",
           where: {
-            expertProfileId: consultantProfileId!,
+            expertProfileId: expertProfileId!,
             paymentId: { in: orgEarningPaymentIds },
           },
           orderBy: { id: "desc" },
@@ -238,10 +233,20 @@ export async function getMyArrangementData(params: {
                   select: {
                     id: true,
                     appointmentType: true,
-                    // Sponsorship marker — distinguishes org-sponsored
-                    // bookings from direct/personal panel earnings in the
-                    // Recent panel earnings table.
+                    // Booked through the organisation, or with the expert directly.
                     organizationId: true,
+                    consultation: {
+                      select: { consultationPlan: { select: { title: true } } },
+                    },
+                    mentorship: {
+                      select: { mentorshipPlan: { select: { title: true } } },
+                    },
+                    webinar: {
+                      select: { webinarPlan: { select: { title: true } } },
+                    },
+                    class: {
+                      select: { classPlan: { select: { title: true } } },
+                    },
                   },
                 },
               },
@@ -250,117 +255,11 @@ export async function getMyArrangementData(params: {
         })
       : [];
 
-  // #754 — upcoming sessions this expert hosts VIA this org. Appointment is
-  // polymorphic, so we match the plan's consultantProfileId on whichever
-  // sub-relation applies. Earnings map onto sessions via the shared appointmentId.
-  const earningsByAppointmentId = new Map(
-    earnings
-      .filter((e) => e.payment.appointment?.id)
-      .map((e) => [e.payment.appointment!.id, e]),
-  );
-
-  const hostedSessions = consultantProfileId
-    ? await prisma.appointment.findMany({
-        relationLoadStrategy: "join",
-        where: {
-          organizationId: orgId,
-          // A cancelled or rescheduled-away session is not upcoming.
-          occurrences: {
-            some: { endsAt: { gte: now }, ...liveOccurrenceWhere },
-          },
-          OR: [
-            {
-              consultation: {
-                consultationPlan: { expertProfileId: consultantProfileId },
-              },
-            },
-            {
-              mentorship: {
-                mentorshipPlan: { expertProfileId: consultantProfileId },
-              },
-            },
-            {
-              webinar: {
-                webinarPlan: { expertProfileId: consultantProfileId },
-              },
-            },
-            { class: { classPlan: { expertProfileId: consultantProfileId } } },
-            { trial: { expertProfileId: consultantProfileId } },
-          ],
-        },
-        select: {
-          id: true,
-          appointmentType: true,
-          occurrences: {
-            where: { endsAt: { gte: now }, ...liveOccurrenceWhere },
-            orderBy: { startsAt: "asc" },
-            take: 1,
-            select: {
-              startsAt: true,
-              endsAt: true,
-              isTentative: true,
-              completionStatus: true,
-            },
-          },
-          consultation: {
-            select: {
-              cancelledAt: true,
-              requestedBy: { select: { user: { select: { name: true } } } },
-            },
-          },
-          mentorship: {
-            select: {
-              requestedBy: { select: { user: { select: { name: true } } } },
-            },
-          },
-          trial: {
-            select: {
-              learnerProfile: {
-                select: { user: { select: { name: true } } },
-              },
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-      })
-    : [];
-
-  const upcomingSessions = hostedSessions
-    .filter((a) => a.occurrences.length > 0 && !a.consultation?.cancelledAt)
-    .map((a) => {
-      const slot = a.occurrences[0];
-      const learner =
-        a.consultation?.requestedBy?.user?.name ??
-        a.mentorship?.requestedBy?.user?.name ??
-        a.trial?.learnerProfile?.user?.name ??
-        "—";
-      const startMs = new Date(slot.startsAt).getTime();
-      const endMs = new Date(slot.endsAt).getTime();
-      const joinable =
-        !slot.isTentative &&
-        nowMs >= startMs - CONSULTANT_JOIN_WINDOW_MS &&
-        nowMs <= endMs;
-      return {
-        id: a.id,
-        type: a.appointmentType,
-        startsAt: slot.startsAt,
-        status: slot.completionStatus,
-        learner,
-        joinable,
-        earning: earningsByAppointmentId.get(a.id) ?? null,
-      };
-    })
-    .sort(
-      (x, y) => new Date(x.startsAt).getTime() - new Date(y.startsAt).getTime(),
-    );
-
   // toPlain — rateCard/earnings rows carry an inspect symbol (see serialize.ts)
   return toPlain({
     rateCard,
     scopedRateCards,
     payoutAccount,
     earnings,
-    upcomingSessions,
   });
 }

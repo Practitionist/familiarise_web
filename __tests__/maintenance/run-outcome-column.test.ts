@@ -1,15 +1,20 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // A finished run's verdict is the RunOutcome column; `result` keeps only the free payload.
 
-const mockDb = {
+import { beforeEach, expect, it, vi } from "vitest";
+const mockDb = vi.hoisted(() => ({
   systemJobExecution: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    create: jest.fn(async () => ({ id: "row-new" })),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    create: vi.fn(async function () {
+      return { id: "row-new" };
+    }),
   },
-};
+}));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
@@ -26,7 +31,7 @@ import {
   currentRun,
 } from "@/lib/cron/run-context";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("the code's outcome vocabulary is the database enum", () => {
   expect(Object.values(runOutcomeSchema.enum).sort()).toEqual(

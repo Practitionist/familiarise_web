@@ -20,7 +20,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
 } from "../../utilities/fixtures.js";
 import type {
   TestConfig,
@@ -36,20 +36,20 @@ async function runTest() {
     category: "05-performance-scenarios",
     concurrentUsers: 12, // 3 waves of 4 users
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 3, // 1 per wave
     expectedConflicts: 9, // 3 per wave
     expectedErrors: 0,
   };
 
-  const consultantId = generateConsultantId();
-  config.consultantId = consultantId;
+  const expertId = generateExpertId();
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Load Pattern": "3 waves of 4 concurrent users",
     "Wave Interval": "200ms between waves",
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} successes (1 per wave), ${config.expectedConflicts} conflicts`,
   });
 
@@ -59,7 +59,7 @@ async function runTest() {
   // Wave 1
   console.log("   🌊 Wave 1 starting...");
   const slot1 = generateTestSlot(7, 10, 0);
-  const wave1 = await executeConcurrentBookings(slot1.start, consultantId, 4);
+  const wave1 = await executeConcurrentBookings(slot1.start, expertId, 4);
   allResults.push(...wave1);
 
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -67,7 +67,7 @@ async function runTest() {
   // Wave 2
   console.log("   🌊 Wave 2 starting...");
   const slot2 = generateTestSlot(7, 11, 0);
-  const wave2 = await executeConcurrentBookings(slot2.start, consultantId, 4);
+  const wave2 = await executeConcurrentBookings(slot2.start, expertId, 4);
   allResults.push(...wave2);
 
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -75,7 +75,7 @@ async function runTest() {
   // Wave 3
   console.log("   🌊 Wave 3 starting...");
   const slot3 = generateTestSlot(7, 12, 0);
-  const wave3 = await executeConcurrentBookings(slot3.start, consultantId, 4);
+  const wave3 = await executeConcurrentBookings(slot3.start, expertId, 4);
   allResults.push(...wave3);
 
   const duration = Date.now() - startTime;

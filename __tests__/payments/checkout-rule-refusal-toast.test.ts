@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a checkout rule refusal is titled by its own copy, never the
 // gateway's "Payment Failed … contact your bank" fallback.
 
+import { beforeEach, expect, it } from "vitest";
 import { createRazorpayCheckoutHandlers } from "@/app/checkout/plans/utils";
 import { PLAN_CLIENTS_FULL_MESSAGE } from "@/schemas/plan-clients";
 
@@ -43,11 +44,7 @@ it.each([
     "REQUEST_APPROVAL_REQUIRED",
     "This expert reviews requests first",
   ],
-  [
-    "SUBSCRIPTION_ALREADY_ACTIVE_ERROR",
-    undefined,
-    "You already have this plan",
-  ],
+  ["MENTORSHIP_ALREADY_ACTIVE_ERROR", undefined, "You already have this plan"],
 ])("the %s refusal keeps its typed title", (errorType, code, title) => {
   onPaymentError({
     description: "The thrown sentence.",

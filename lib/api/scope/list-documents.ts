@@ -23,20 +23,33 @@ export interface ListDocumentsParams {
 }
 
 /**
- * #946 select-allowlist, applied to the scope split. Same rule as
- * `list-recordings.ts`, and here the stakes are plainer: the `org` arm has no
- * participant filter, so `include` handed every member's uploaded file to
- * anyone with `operations.read`. `description` is the uploader describing the
- * file in their own words — the
- * schema's example list for that column reads "resume, ITR, legal document",
- * and an ITR is an income-tax return.
- *
- * Note the `all` (admin/staff) arm also stops at metadata. Its only consumer is
- * the back-office documents page, which states on itself that reviewing is the
- * consultant's call and it exists so support can explain an outcome; it renders
- * no file link. Giving the back office the file is a decision someone should
- * make deliberately, not inherit from an `include`.
+ * Explicit allowlists, one per audience. An organisation reads that a document
+ * exists and where it stands, never what it says: no file name, no review note.
  */
+const documentOrgSelect = {
+  id: true,
+  reviewStatus: true,
+  reviewedAt: true,
+  reviewedById: true,
+  uploadedByRole: true,
+  responseToDocumentId: true,
+  rootDocumentId: true,
+  versionNo: true,
+  isStorageMissing: true,
+  uploadedAt: true,
+  updatedAt: true,
+  appointmentId: true,
+  appointment: {
+    select: {
+      id: true,
+      appointmentType: true,
+      organizationId: true,
+      organization: { select: { id: true, name: true, slug: true } },
+    },
+  },
+} satisfies Prisma.AppointmentDocumentSelect;
+
+/** Back office (`all`): adds the name and the review note, never the file. */
 const documentMetadataSelect = {
   id: true,
   fileName: true,
@@ -71,16 +84,16 @@ const documentParticipantSelect = {
   fileSize: true,
 } satisfies Prisma.AppointmentDocumentSelect;
 
-type DocumentMetadata = Prisma.AppointmentDocumentGetPayload<{
-  select: typeof documentMetadataSelect;
+type DocumentExistence = Prisma.AppointmentDocumentGetPayload<{
+  select: typeof documentOrgSelect;
 }>;
 type DocumentWithFile = Prisma.AppointmentDocumentGetPayload<{
   select: typeof documentParticipantSelect;
 }>;
 
-/** File fields optional for the same reason as `ScopedRecording`. */
-export type ScopedDocument = DocumentMetadata &
-  Partial<Omit<DocumentWithFile, keyof DocumentMetadata>>;
+/** Fields beyond existence are optional: only some scopes are given them. */
+export type ScopedDocument = DocumentExistence &
+  Partial<Omit<DocumentWithFile, keyof DocumentExistence>>;
 
 export interface ListDocumentsResult {
   items: ScopedDocument[];
@@ -211,13 +224,14 @@ export async function listDocumentsScoped(
   const isParticipantScope =
     params.scope.kind === "personal" || params.scope.kind === "orgMember";
 
+  const othersSelect =
+    params.scope.kind === "org" ? documentOrgSelect : documentMetadataSelect;
+
   const [total, items] = await prisma.$transaction([
     prisma.appointmentDocument.count({ where }),
     prisma.appointmentDocument.findMany({
       where,
-      select: isParticipantScope
-        ? documentParticipantSelect
-        : documentMetadataSelect,
+      select: isParticipantScope ? documentParticipantSelect : othersSelect,
       orderBy: { uploadedAt: "desc" },
       take: perPage,
       skip: (page - 1) * perPage,

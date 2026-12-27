@@ -12,32 +12,45 @@
  *  - a marker left by a gateway refund that failed to import is retried for the rest only;
  *  - `limit: 1` still reaches a closed order while pending work is due.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
 import { refundedPaise } from "./harness-refunds";
 
 /** The gateway's refund call; everything else in the module stays real. */
-const mockCreateRefund = jest.fn(
-  async (params: {
+const mockCreateRefund = vi.hoisted(() =>
+  vi.fn(async function (params: {
     amount?: number;
     receipt?: string;
     idempotencyKey?: string;
-  }) => ({
-    refundId: `rfnd_dbtier_${params.receipt ?? params.idempotencyKey}`,
-    amount: params.amount ?? 0,
-    currency: "INR",
-    status: "SUCCEEDED" as const,
+  }) {
+    return {
+      refundId: `rfnd_dbtier_${params.receipt ?? params.idempotencyKey}`,
+      amount: params.amount ?? 0,
+      currency: "INR",
+      status: "SUCCEEDED" as const,
+    };
   }),
 );
-jest.mock("../../../lib/payments/index", () => ({
-  ...jest.requireActual("../../../lib/payments/index"),
+vi.mock("../../../lib/payments/index", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/payments/index")>(
+    "../../../lib/payments/index",
+  )),
   createRefund: (params: {
     amount?: number;
     receipt?: string;
@@ -45,22 +58,36 @@ jest.mock("../../../lib/payments/index", () => ({
   }) => mockCreateRefund(params),
 }));
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 /** Every report that would reach Sentry: not expected, not info. */
-const mockSentryReports: string[] = [];
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+const mockSentryReports: string[] = vi.hoisted(() => []);
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   const note = (
     what: string,
     opts?: { expected?: boolean; level?: string },
@@ -69,18 +96,24 @@ jest.mock("../../../lib/observability/report", () => {
   };
   return {
     ...actual,
-    reportSentryError: (error: unknown, opts: { expected?: boolean }) => {
+    reportSentryError: (
+      error: unknown,
+      opts: Parameters<typeof actual.reportSentryError>[1],
+    ) => {
       note(error instanceof Error ? error.message : String(error), opts);
       return actual.reportSentryError(error, opts);
     },
-    reportSentryMessage: (message: string, opts: { expected?: boolean }) => {
+    reportSentryMessage: (
+      message: string,
+      opts: Parameters<typeof actual.reportSentryMessage>[1],
+    ) => {
       note(message, opts);
       return actual.reportSentryMessage(message, opts);
     },
     // Sentry accepts the page, so the finding is marked sent.
     reportSentryMessageDelivered: async (
       message: string,
-      opts: { expected?: boolean },
+      opts: Parameters<typeof actual.reportSentryMessage>[1],
     ) => {
       note(message, opts);
       actual.reportSentryMessage(message, opts);
@@ -110,7 +143,7 @@ const ORDER_PAYMENTS = /\/v1\/orders\/([^/]+)\/payments$/;
 const PAYMENT_REFUNDS = /\/v1\/payments\/([^/?]+)\/refunds(?:\?(.*))?$/;
 /** Payments whose refund list the gateway cannot serve right now. */
 const unreadableRefunds = new Set<string>();
-const mockFetch = jest.fn(async (input: string | URL) => {
+const mockFetch = vi.fn(async (input: string | URL) => {
   const url = String(input);
   const order = ORDER_PAYMENTS.exec(url)?.[1];
   if (order) {
@@ -151,7 +184,7 @@ async function lapsedApproval() {
   return seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -172,7 +205,7 @@ async function closedOrder(minutesAgo: number) {
   const request = await seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "EXPIRED",
@@ -363,7 +396,7 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
 
     const realQueryRaw = prisma.$queryRaw.bind(prisma);
     let idRead = false;
-    const queryRaw = jest.spyOn(prisma, "$queryRaw").mockImplementation((async (
+    const queryRaw = vi.spyOn(prisma, "$queryRaw").mockImplementation((async (
       ...args: Parameters<typeof prisma.$queryRaw>
     ) => {
       const rows: unknown = await realQueryRaw(...args);

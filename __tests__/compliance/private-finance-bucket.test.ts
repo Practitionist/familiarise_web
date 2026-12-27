@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,15 +11,14 @@
  * upload goes through the check so no writer can reintroduce the outage.
  */
 
-const mockGetBucket = jest.fn();
-const mockCreateBucket = jest.fn();
-const mockUpload = jest.fn();
-const mockList = jest.fn();
-const mockDownload = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetBucket = vi.hoisted(() => vi.fn());
+const mockCreateBucket = vi.hoisted(() => vi.fn());
+const mockUpload = vi.hoisted(() => vi.fn());
+const mockList = vi.hoisted(() => vi.fn());
+const mockDownload = vi.hoisted(() => vi.fn());
 
-// Relative, not `@/`: jest.mock does not resolve the tsconfig alias here, so an
-// aliased specifier registers against a path the module under test never loads.
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   supabaseAdmin: {
     storage: {
       getBucket: (...a: unknown[]) => mockGetBucket(...a),
@@ -35,7 +34,7 @@ jest.mock("../../lib/supabase-storage-core", () => ({
 
 /** The memo lives at module scope, so each case needs a fresh module registry. */
 async function freshModule() {
-  jest.resetModules();
+  vi.resetModules();
   return import("../../lib/storage/private-finance-object");
 }
 

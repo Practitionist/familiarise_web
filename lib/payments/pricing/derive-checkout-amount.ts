@@ -78,7 +78,7 @@ export type CheckoutQuoteTerms = Omit<
 >;
 
 export interface DerivedCheckoutAmount {
-  /** List price before discount, tax or credits — the consultant's earnings base. */
+  /** List price before discount, tax or credits — the expert's earnings base. */
   originalAmount: number;
   /** Paise actually taken off the list price. */
   discountPaise: number;

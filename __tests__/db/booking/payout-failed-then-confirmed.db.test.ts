@@ -4,20 +4,25 @@
  * netted from it), once, however late the confirmation is and whatever the
  * released earnings were paid through meanwhile.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
@@ -26,10 +31,10 @@ import {
   recoverClawbackOnPayout,
   type ClawbackPayee,
 } from "../../../lib/payments/payouts/clawback-recovery";
-import { planConsultantPayoutTds } from "../../../lib/payments/payouts/consultant-tds";
+import { planExpertPayoutTds } from "../../../lib/payments/payouts/expert-tds";
 import {
   handlePayoutWebhook,
-  markConsultantPayoutReversed,
+  markExpertPayoutReversed,
 } from "../../../lib/payments/payouts/payout-service";
 import {
   markOrgPayoutCompleted,
@@ -64,7 +69,7 @@ async function seedPayment(userId: string) {
 
 /** The payee owes OWED from an earlier refund, and the payout nets it. */
 async function owe(payee: ClawbackPayee, payoutId: string) {
-  const expert = payee.rail === "CONSULTANT";
+  const expert = payee.rail === "EXPERT";
   const receivable = expert
     ? {
         kind: "EXPERT_RECEIVABLE" as const,
@@ -119,7 +124,7 @@ async function journal(idempotencyKey: string) {
 describe("an expert payout", () => {
   async function submitted(over: { tdsCatchUpFy?: string } = {}) {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const payout = await prisma.expertPayout.create({
       data: {
         expertProfileId: host.expertProfileId,
@@ -150,7 +155,7 @@ describe("an expert payout", () => {
       },
     });
     const payee = {
-      rail: "CONSULTANT" as const,
+      rail: "EXPERT" as const,
       expertProfileId: host.expertProfileId,
     };
     await owe(payee, payout.id);
@@ -198,7 +203,7 @@ describe("an expert payout", () => {
     await fail(gatewayId);
     await confirm(gatewayId);
 
-    await markConsultantPayoutReversed(gatewayId, "account closed");
+    await markExpertPayoutReversed(gatewayId, "account closed");
 
     expect(await journal(`payout-reversal:${payout.id}`)).toEqual({
       EXPERT_PAYABLE: -(GROSS - OWED),
@@ -215,7 +220,7 @@ describe("an expert payout", () => {
     await fail(gatewayId);
 
     // The failed payout's amounts are history: they neither reduce nor carry into the retry.
-    const plan = await planConsultantPayoutTds(prisma, {
+    const plan = await planExpertPayoutTds(prisma, {
       expertProfileId: payee.expertProfileId,
       payoutId: null,
       netSharePaise: GROSS,
@@ -260,7 +265,7 @@ describe("an expert payout", () => {
 
 describe("an organisation payout", () => {
   async function submitted() {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const org = await prisma.organization.create({
       data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
     });
@@ -341,7 +346,7 @@ describe("an organisation payout", () => {
   it("keeps the operator event when every write after the commit fails", async () => {
     const { payout, payee } = await submitted();
     await markOrgPayoutFailed(payout.id, "bank refused");
-    const afterCommit = jest
+    const afterCommit = vi
       .spyOn(prisma.systemEvent, "create")
       .mockRejectedValue(new Error("connection lost after commit"));
 

@@ -174,7 +174,7 @@ function headerRetention(
         r.shared === null &&
         r.keptUntil?.kind === "WHILE_ACTIVE",
     );
-  if (kind === "MENTORSHIP" && running) return { kind: "SUBSCRIPTION_ACTIVE" };
+  if (kind === "MENTORSHIP" && running) return { kind: "MENTORSHIP_ACTIVE" };
   if (kind === "CLASS" && running) return { kind: "CLASS_RUNNING" };
   return dominantLabel(rows);
 }
@@ -196,7 +196,7 @@ export function rowRetention(
     (header.kind === "DATE" || header.kind === "WHILE_ACTIVE") &&
     sameLabel(label, header);
   const runningHeader =
-    header?.kind === "SUBSCRIPTION_ACTIVE" || header?.kind === "CLASS_RUNNING";
+    header?.kind === "MENTORSHIP_ACTIVE" || header?.kind === "CLASS_RUNNING";
   if (endsSoon) return { label, warning: true };
   if (sameAsHeader || (runningHeader && label.kind === "WHILE_ACTIVE")) {
     return null;
@@ -204,10 +204,27 @@ export function rowRetention(
   return { label, warning: false };
 }
 
+/** A class's or mentorship's place in its run, so two batches of one class tell apart. */
+function phaseOf(
+  kind: string,
+  slots: readonly RecordingSlot[],
+  now: Date,
+): LibraryTimeline["phase"] {
+  if (kind !== "CLASS" && kind !== "MENTORSHIP") return null;
+  const live = slots.filter((s) => s.state !== "cancelled");
+  // A shared recording can fill a session that is still ahead, so its date counts too.
+  const ahead = live.filter(
+    (s) => s.state === "upcoming" || Date.parse(s.startsAt) > now.getTime(),
+  );
+  if (ahead.length === 0) return "finished";
+  return ahead.length === live.length ? "not_started" : "running";
+}
+
 /** The card header's facts for a booking, before upcoming sessions are cut. */
 export function timelineOf(
   view: Pick<RecordingBookingView, "kind" | "slots" | "viewerRole">,
   rows: LibraryRecording[],
+  now = new Date(),
 ): Omit<LibraryTimeline, "moreUpcoming"> {
   const starts = view.slots
     .map((s) => s.startsAt)
@@ -217,6 +234,7 @@ export function timelineOf(
     sessionCount: view.slots.length,
     firstSessionAt: starts[0] ?? null,
     lastSessionAt: starts.at(-1) ?? null,
+    phase: phaseOf(view.kind, view.slots, now),
     retention: headerRetention(view.kind, rows),
   };
 }

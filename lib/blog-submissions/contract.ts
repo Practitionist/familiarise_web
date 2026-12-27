@@ -200,7 +200,7 @@ interface BlogSubmissionView {
 /** One of the expert's own submissions; staff's note and flag are left out. */
 export type ExpertBlogSubmission = BlogSubmissionView;
 
-/** `GET /api/consultant/blog-submissions` */
+/** `GET /api/expert/blog-submissions` */
 export interface ExpertBlogSubmissionsResponse {
   submissions: ExpertBlogSubmission[];
   /** Uploaded and not yet submitted; removed after seven days. */
@@ -247,15 +247,15 @@ export interface StaffBlogSubmission
 
 export const BLOG_SUBMISSION_ENDPOINTS = {
   /** GET the list, POST a `BlogSubmissionInput`. */
-  mine: "/api/consultant/blog-submissions",
+  mine: "/api/expert/blog-submissions",
   /** DELETE withdraws an article that is not decided yet. */
-  submission: (id: string) => `/api/consultant/blog-submissions/${id}`,
+  submission: (id: string) => `/api/expert/blog-submissions/${id}`,
   /** POST a `BlogSubmissionInput` with a new article file. */
-  resubmit: (id: string) => `/api/consultant/blog-submissions/${id}/resubmit`,
-  uploadUrl: "/api/consultant/blog-submissions/files/upload-url",
-  commit: "/api/consultant/blog-submissions/files/commit",
+  resubmit: (id: string) => `/api/expert/blog-submissions/${id}/resubmit`,
+  uploadUrl: "/api/expert/blog-submissions/files/upload-url",
+  commit: "/api/expert/blog-submissions/files/commit",
   /** DELETE a file that is not submitted yet. */
-  file: (id: string) => `/api/consultant/blog-submissions/files/${id}`,
+  file: (id: string) => `/api/expert/blog-submissions/files/${id}`,
   /** GET, for the owner and for staff who review. */
   download: (id: string) => `/api/uploads/blog-submissions/${id}/download`,
   /** GET with `status`, `page` and `limit`. */

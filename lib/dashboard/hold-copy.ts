@@ -1,13 +1,12 @@
 /**
  * Plain-English copy for money that is waiting rather than moving: the
- * new-expert hold, earnings awaiting an organisation, a payout parked while
- * live transfers are off, and the org "Paid out" tile. Pure and Prisma-free so
- * client pages and jest both import it; every number is read from
+ * new-expert hold, earnings awaiting an organisation, and a payout parked while
+ * live transfers are off. Pure and Prisma-free so
+ * client pages and tests both import it; every number is read from
  * `PAYOUT_CONSTANTS`, never written twice.
  */
 
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
 const rupees = (paise: number) =>
   `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
@@ -33,39 +32,13 @@ export function newExpertHoldCopy(): string {
   return `New experts have ${days} extra days added to each hold, until ${tenure} days have passed since your first paid booking and you have earned ${rupees(share)}.`;
 }
 
-/** The organisation Payouts page while ENABLE_LIVE_PAYOUTS is off. */
-export const ORG_PAYOUTS_PARKED_COPY =
-  "Bank transfers from the platform aren't switched on yet. Approved payouts are calculated and held for you, not failed, and are sent as soon as transfers go live.";
-
-export interface PayoutBatchConfirmCopy {
-  title: string;
-  description: string;
-  confirmLabel: string;
-}
-
-/** The "Create payout batch" confirmation; while live payouts are off it says nothing is sent. */
-export function payoutBatchConfirmCopy(
+/** What approving a payout to `payee` does; while live payouts are off it says nothing is sent. */
+export function payoutApprovalWarning(
   livePayoutsEnabled: boolean,
-): PayoutBatchConfirmCopy {
+  amount: string,
+  payee: string,
+): string {
   return livePayoutsEnabled
-    ? {
-        title: "Create a payout batch?",
-        description:
-          "This rolls every settled earning from the last 30 days into one batch for the next payout run. It can't be undone from here.",
-        confirmLabel: "Create batch",
-      }
-    : {
-        title: "Create a held payout batch?",
-        description:
-          "Bank transfers from the platform aren't switched on yet, so no money is sent now. This rolls every settled earning from the last 30 days into one batch and holds it. The batch still needs an Owner or Billing admin's approval, and is sent once transfers go live. It can't be undone from here.",
-        confirmLabel: "Create held batch",
-      };
-}
-
-/** The org "Paid out (after TDS)" tile's second line. */
-export function paidOutHint(payoutCount: number, tdsPaise: number): string {
-  const count = `${payoutCount} payouts`;
-  return tdsPaise > 0
-    ? `${count} · ${formatCurrencyAmount(tdsPaise, "INR")} TDS withheld`
-    : count;
+    ? `The next payout run sends ${amount} to ${payee}'s bank account. Once sent, it cannot be taken back from here.`
+    : `Bank transfers from the platform aren't switched on yet, so no money is sent now. ${amount} for ${payee} is approved and held, and is sent once transfers go live. Once sent, it cannot be taken back from here.`;
 }

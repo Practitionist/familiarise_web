@@ -1,11 +1,14 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockContext = jest.fn();
-const mockCreateCase = jest.fn();
-const mockResolve = jest.fn();
-const mockDecision = jest.fn();
-const mockSeat = jest.fn();
-const mockNotify = jest.fn(async (..._args: unknown[]) => undefined);
+import { beforeEach, expect, it, vi } from "vitest";
+const mockContext = vi.hoisted(() => vi.fn());
+const mockCreateCase = vi.hoisted(() => vi.fn());
+const mockResolve = vi.hoisted(() => vi.fn());
+const mockDecision = vi.hoisted(() => vi.fn());
+const mockSeat = vi.hoisted(() => vi.fn());
+const mockNotify = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
 const mockCase = {
   id: "canonical-case",
   requesterUserId: "requester",
@@ -24,22 +27,22 @@ const mockCase = {
   awaitingUserSinceAt: null,
   pausedSeconds: 0,
 };
-const mockDb = {
-  appointment: { findUnique: jest.fn() },
+const mockDb = vi.hoisted(() => ({
+  appointment: { findUnique: vi.fn() },
   supportCase: {
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
-    update: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
+    update: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
   supportCaseMessage: {
-    create: jest.fn(),
-    findMany: jest.fn(),
-    findUnique: jest.fn(),
+    create: vi.fn(),
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
   },
-  supportCaseEvent: { create: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+  supportCaseEvent: { create: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     get appointment() {
@@ -54,49 +57,49 @@ jest.mock("../../lib/prisma", () => ({
     get supportCaseEvent() {
       return mockDb.supportCaseEvent;
     },
-    $transaction: jest.fn(async (fn) => fn(mockDb)),
+    $transaction: vi.fn(async (fn) => fn(mockDb)),
   },
   ALLOCATION_TX_MAX_WAIT_MS: 10000,
   ALLOCATION_TX_TIMEOUT_MS: 30000,
 }));
-jest.mock("../../lib/booking/participants", () => ({
+vi.mock("../../lib/booking/participants", () => ({
   seatOrganizationId: (...args: unknown[]) => mockSeat(...args),
 }));
-jest.mock("../../lib/support/context", () => ({
+vi.mock("../../lib/support/context", () => ({
   buildSupportContext: (...args: unknown[]) => mockContext(...args),
 }));
-jest.mock("../../lib/support/case-service", () => ({
+vi.mock("../../lib/support/case-service", () => ({
   createOrReuseSupportCase: (...args: unknown[]) => mockCreateCase(...args),
-  stageSupportCaseIntakeTx: jest.fn(async () => undefined),
+  stageSupportCaseIntakeTx: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/support/flows", () => ({
+vi.mock("../../lib/support/flows", () => ({
   flowForCategory: () => ({ title: "Help", nodes: {} }),
 }));
-jest.mock("../../lib/support/resolvers/flowchart-resolver", () => ({
+vi.mock("../../lib/support/resolvers/flowchart-resolver", () => ({
   FlowchartResolver: class {
     resolveTurn(...args: unknown[]) {
       return mockResolve(...args);
     }
   },
 }));
-jest.mock("../../lib/support/escalation", () => ({
+vi.mock("../../lib/support/escalation", () => ({
   decideEscalation: (...args: unknown[]) => mockDecision(...args),
   isBareHumanRequest: () => false,
   escalationBrief: () => "Canonical handoff summary",
 }));
-jest.mock("../../lib/support/create-ticket", () => ({
+vi.mock("../../lib/support/create-ticket", () => ({
   notifyRequesterOfTicket: (...args: unknown[]) => mockNotify(...args),
   notifySupportStaff: (...args: unknown[]) => mockNotify(...args),
   notifyStaffOfTicketActivity: (...args: unknown[]) => mockNotify(...args),
 }));
-jest.mock("../../lib/support/deflection", () => ({
-  recordFlowOutcome: jest.fn(async () => "outcome"),
+vi.mock("../../lib/support/deflection", () => ({
+  recordFlowOutcome: vi.fn(async () => "outcome"),
 }));
 
 import { runSupportTurn } from "../../lib/support/service";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb.appointment.findUnique.mockResolvedValue({
     id: "appointment",
     appointmentType: "CONSULTATION",

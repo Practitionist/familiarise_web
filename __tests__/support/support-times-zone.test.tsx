@@ -4,9 +4,10 @@
  * Worked instant: 12:45 UTC on 16 Nov 2026 is 6:15 pm IST and 4:45 am in Los Angeles.
  */
 
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("@/lib/time/viewer-zone-server", () => ({
+vi.mock("@/lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => ({ zone: "America/Los_Angeles", own: true }),
 }));
 
@@ -113,7 +114,7 @@ describe("one bubble, two readers", () => {
 
   it("without any provider reads the browser zone through Intl, not a silent UTC", () => {
     const real = Intl.DateTimeFormat.prototype.resolvedOptions;
-    const spy = jest
+    const spy = vi
       .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
       .mockImplementation(function (this: Intl.DateTimeFormat) {
         return { ...real.call(this), timeZone: LA };

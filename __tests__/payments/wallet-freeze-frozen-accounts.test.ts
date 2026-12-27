@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * its freeze key is a freeze, the same rule `isWalletFrozen` applies to one.
  */
 
-const mockEvents = { findMany: jest.fn() };
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockEvents = vi.hoisted(() => ({ findMany: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     get systemEvent() {
@@ -16,8 +17,8 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/observability/run-failures", () => ({
-  createRunFailureReporter: jest.fn(),
+vi.mock("../../lib/observability/run-failures", () => ({
+  createRunFailureReporter: vi.fn(),
 }));
 
 import { frozenWalletAccountIds } from "../../lib/payments/wallet-freeze";
@@ -29,7 +30,7 @@ const event = (billingAccountId: string, category: string) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 it("reads the freeze and unfreeze events of every account, newest first, in one statement", async () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,11 @@
  * tie: the run reported as newest and the failure streak come from one order.
  */
 
+import { expect, it, vi } from "vitest";
 import type { Prisma } from "@prisma/client";
 
-const mockQueryRaw = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockQueryRaw = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: (sql: Prisma.Sql) => mockQueryRaw(sql),

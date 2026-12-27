@@ -45,7 +45,7 @@ export const MESSAGE_REVIEW_ARTICLE_HREF =
  * Terms and privacy-notice version written to every `ConsentArtifact.version`;
  * bump it when consent text changes. Consent is checked by purpose, so older grants stay valid.
  */
-export const TERMS_VERSION = 4;
+export const TERMS_VERSION = 5;
 
 /**
  * The purposes a sign-up grants. The SSO join gate and the invite-accept
@@ -137,7 +137,7 @@ export function normalizePurposeCode(code: string): PurposeCode | undefined {
  *
  * #1472 — the runtime gates matched the canonical code exactly, so an artifact
  * written under the pre-taxonomy kebab-case code (`session-booking`) was
- * invisible to them and every booking against that consultant answered 403
+ * invisible to them and every booking against that expert answered 403
  * although `withdrawnAt` was null. A consent record is a legal artifact: the
  * gate has to recognise every code the platform ever wrote, so reads go through
  * `hasSome: purposeCodeAliases(code)` rather than `has: code`. Writes still

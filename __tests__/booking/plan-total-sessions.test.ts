@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * An N-month plan holds sessionsPerWeek × N × 4 sessions, from one helper
  * every class plan writer uses, whatever the creation date or server zone; a
- * 1:1 plan holds weeks × sessionsPerWeek through `subscriptionPlanTotals`.
+ * 1:1 plan holds weeks × sessionsPerWeek through `mentorshipPlanTotals`.
  */
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -24,11 +25,11 @@ describe("planTotalSessions", () => {
   });
 
   it.each([
-    "app/api/plans/subscriptions/route.ts",
-    "app/api/plans/subscriptions/[subscriptionPlanId]/route.ts",
+    "app/api/plans/mentorships/route.ts",
+    "app/api/plans/mentorships/[mentorshipPlanId]/route.ts",
   ])("%s derives a 1:1 plan's totals from its weeks", (file) => {
     const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
-    expect(source).toContain("subscriptionPlanTotals(");
+    expect(source).toContain("mentorshipPlanTotals(");
     expect(source).not.toMatch(/countWeeks|durationInMonths \* 4/);
   });
 

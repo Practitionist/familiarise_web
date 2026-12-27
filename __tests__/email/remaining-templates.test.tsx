@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * organizations, payments, newsletter, booking window opened, and verification.
  */
 
+import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
@@ -203,7 +204,7 @@ describe("payment email templates", () => {
     const out = html(
       <PaymentFailedEmail
         name="Asha"
-        consultantName="Ravi"
+        expertName="Ravi"
         appointmentType="consultation"
         amount={150000}
         currency="INR"
@@ -220,7 +221,7 @@ describe("payment email templates", () => {
     const paymentUrl = "https://app.test/checkout/pay/pay_123";
     const base = {
       name: "Asha",
-      consultantName: "Ravi",
+      expertName: "Ravi",
       appointmentType: "consultation" as const,
       amount: 150000,
       currency: "INR",
@@ -239,7 +240,7 @@ describe("payment email templates", () => {
     const out = html(
       <PaymentSuccessEmail
         name="Asha"
-        consultantName="Ravi"
+        expertName="Ravi"
         appointmentType="consultation"
         amount={150000}
         currency="INR"
@@ -273,12 +274,12 @@ describe("newsletter, booking window, and verification email templates", () => {
     expect(welcomeOut).toContain(`href="${unsubscribeLink}"`);
   });
 
-  it("WindowOpenedEmail renders consultant name, freed window, and booking CTA", () => {
+  it("WindowOpenedEmail renders expert name, freed window, and booking CTA", () => {
     const bookUrl = "https://app.test/explore/experts/exp_1";
     const out = html(
       <WindowOpenedEmail
         recipientName="Asha"
-        consultantName="Ravi"
+        expertName="Ravi"
         windowText="Tue, 15 Sep 2026 at 4:30 PM IST"
         bookUrl={bookUrl}
       />,

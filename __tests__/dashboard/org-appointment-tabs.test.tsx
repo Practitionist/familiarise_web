@@ -4,12 +4,13 @@
  * other query params, and yields to the server's `active` once it lands.
  */
 
+import { expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const replace = jest.fn();
-jest.mock("next/navigation", () => ({
+const replace = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => "/dashboard/organization/o1/appointments",
   useSearchParams: () => new URLSearchParams("q=acme&page=3"),

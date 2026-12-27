@@ -4,13 +4,14 @@
  * Continue for the same amount, and renewed when the amount changes, after the
  * route answers that the top-up is no longer payable, or when the dialog closes.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: {
@@ -21,11 +22,15 @@ jest.mock("@/lib/auth-client", () => ({
     },
   }),
 }));
-jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ can: () => true }),
 }));
-jest.mock("@/app/checkout/plans/utils", () => ({
-  loadScript: jest.fn(async () => true),
+vi.mock("@/app/checkout/plans/utils", () => ({
+  loadScript: vi.fn(async () => true),
+}));
+
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+  useOrgRole: () => ({ can: () => true }),
 }));
 
 import { WalletTab } from "@/app/dashboard/organization/[orgId]/billing/WalletTab";
@@ -58,26 +63,24 @@ beforeEach(() => {
     }),
   });
   initiationBodies = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/wallet/top-ups") && init?.method === "POST") {
-        initiationBodies.push(JSON.parse(String(init.body)));
-        return initiationAnswers.shift() ?? json(500, { error: "down" });
-      }
-      return json(200, {
-        billingAccount: {
-          id: "ba-1",
-          currency: "INR",
-          walletBalancePaise: 0,
-          minBalancePaise: null,
-        },
-        ledger: [],
-        pendingTopUps: [],
-        meta: { total: 0, page: 1, perPage: 20 },
-      });
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/wallet/top-ups") && init?.method === "POST") {
+      initiationBodies.push(JSON.parse(String(init.body)));
+      return initiationAnswers.shift() ?? json(500, { error: "down" });
+    }
+    return json(200, {
+      billingAccount: {
+        id: "ba-1",
+        currency: "INR",
+        walletBalancePaise: 0,
+        minBalancePaise: null,
+      },
+      ledger: [],
+      pendingTopUps: [],
+      meta: { total: 0, page: 1, perPage: 20 },
+    });
+  }) as unknown as typeof fetch;
 });
 
 async function openTopUp() {
@@ -89,7 +92,7 @@ async function openTopUp() {
       <WalletTab orgId="org-1" />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
 }
 
 async function pressContinue() {
@@ -104,7 +107,7 @@ const gatewayDown = () => json(502, { error: "Payment gateway unavailable" });
 it("two presses for the same ₹1,500 attempt send the same key", async () => {
   initiationAnswers = [gatewayDown(), gatewayDown()];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
 
@@ -122,11 +125,11 @@ it("two presses for the same ₹1,500 attempt send the same key", async () => {
 it("a changed amount is a new attempt with a new key", async () => {
   initiationAnswers = [gatewayDown(), gatewayDown()];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
   await pressContinue();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "2000" },
   });
   await pressContinue();
@@ -147,13 +150,13 @@ it("after the route says the top-up is no longer payable, the buyer reads why an
     gatewayDown(),
   ];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
 
   await pressContinue();
   expect(document.body.textContent).toContain(
-    "This top-up has already been paid or has closed. Check the wallet balance before you top up again.",
+    "This payment has already gone through or has closed. Check what is in the wallet before you add money again.",
   );
   await pressContinue();
 
@@ -166,13 +169,13 @@ it("after the route says the top-up is no longer payable, the buyer reads why an
 it("closing the dialog ends the attempt, so reopening it starts a new key", async () => {
   initiationAnswers = [gatewayDown(), gatewayDown()];
   await openTopUp();
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
   await pressContinue();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(await screen.findByRole("button", { name: /Top up/ }));
-  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
+  fireEvent.click(await screen.findByRole("button", { name: "Add money" }));
+  fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "1500" },
   });
   await pressContinue();

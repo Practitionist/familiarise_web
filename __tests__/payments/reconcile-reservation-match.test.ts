@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,22 +23,23 @@
  *     and pages instead of being adopted;
  *   - real-id PENDING rows are polled via getRefund and settled.
  */
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const refund = {
-    findMany: jest.fn(),
-    findUnique: jest.fn(),
-    findUniqueOrThrow: jest.fn().mockResolvedValue({ metadata: {} }),
-    update: jest.fn().mockResolvedValue({}),
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn().mockResolvedValue({ metadata: {} }),
+    update: vi.fn().mockResolvedValue({}),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
   const supportFinancialRecommendation = {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
   // The owed-refund marker a settled refund is taken off.
   const payment = {
-    findUnique: jest.fn(),
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findUnique: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
   return {
     __esModule: true,
@@ -46,87 +47,99 @@ jest.mock("../../lib/prisma", () => {
       refund,
       payment,
       supportFinancialRecommendation,
-      $executeRaw: jest.fn().mockResolvedValue(1),
+      $executeRaw: vi.fn().mockResolvedValue(1),
       // The stranded-refund backstop selects its cohort ids with raw SQL.
-      $queryRaw: jest.fn(),
+      $queryRaw: vi.fn(),
       // #1589 N-P0-01 — the SUCCEEDED mark now runs in its own tx with the
       // payer's notice; the tx sees the same refund table.
-      $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
         fn({ refund, payment, supportFinancialRecommendation }),
       ),
     },
   };
 });
-const mockNotifyRefundProcessed = jest.fn().mockResolvedValue(null);
-jest.mock("../../lib/novu/outbox", () => ({
-  attemptTrigger: jest.fn(),
+const mockNotifyRefundProcessed = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(null),
+);
+vi.mock("../../lib/novu/outbox", () => ({
+  attemptTrigger: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
   MONEY_EMAIL_TYPES: {
     REFUND_PROCESSED: "REFUND_PROCESSED",
     REFUND_FAILED: "REFUND_FAILED",
   },
-  stageRefundFailedEmail: jest.fn().mockResolvedValue([]),
-  stageRefundProcessedEmail: jest.fn().mockResolvedValue([]),
-  prepareRefundFailedEmail: jest.fn().mockResolvedValue(null),
-  prepareRefundProcessedEmail: jest.fn().mockResolvedValue(null),
+  stageRefundFailedEmail: vi.fn().mockResolvedValue([]),
+  stageRefundProcessedEmail: vi.fn().mockResolvedValue([]),
+  prepareRefundFailedEmail: vi.fn().mockResolvedValue(null),
+  prepareRefundProcessedEmail: vi.fn().mockResolvedValue(null),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
 }));
-jest.mock("../../lib/payments", () => ({
-  listRefunds: jest.fn(),
-  getRefund: jest.fn(),
+vi.mock("../../lib/payments", () => ({
+  listRefunds: vi.fn(),
+  getRefund: vi.fn(),
 }));
-const mockStanding = jest.fn();
-jest.mock("../../lib/observability/standing-finding", () => ({
+const mockStanding = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: async (args: unknown, report: () => void) => {
     mockStanding(args);
     report();
     return true;
   },
 }));
-const mockFetchPayment = jest.fn();
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay"),
+const mockFetchPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(
+    "../../lib/payments/core/razorpay",
+  )),
   getRazorpayClient: () => ({
     payments: { fetch: (...a: unknown[]) => mockFetchPayment(...a) },
   }),
   withRazorpaySdkTimeout: (_op: string, call: () => Promise<unknown>) => call(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyRefundFailed: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/service", () => ({
+  notifyRefundFailed: vi.fn().mockResolvedValue(undefined),
   notifyRefundProcessed: (...a: unknown[]) => mockNotifyRefundProcessed(...a),
 }));
-const mockApplyRefundCascade = jest.fn().mockResolvedValue({});
-jest.mock("../../lib/payments/operations/refund", () => ({
+const mockApplyRefundCascade = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+vi.mock("../../lib/payments/operations/refund", () => ({
   applyRefundCascade: (...a: unknown[]) => mockApplyRefundCascade(...a),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn().mockResolvedValue(0),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn().mockResolvedValue(0),
 }));
-const mockSettleSeat = jest.fn(async (..._a: unknown[]) => ({
-  endsSeat: false,
-  revocationGeneration: null,
-}));
-jest.mock("../../lib/payments/operations/refund-seat", () => ({
+const mockSettleSeat = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      endsSeat: false,
+      revocationGeneration: null,
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/refund-seat", () => ({
   settleRefundSeatTx: (...a: unknown[]) => mockSettleSeat(...a),
 }));
 // The placeholder retirement runs for real; its arguments and the late settle are recorded.
-const mockRetire = jest.fn();
-const mockSettleLate = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/payments/operations/refund-placeholder", () => {
-  const actual = jest.requireActual(
-    "../../lib/payments/operations/refund-placeholder",
-  );
+const mockRetire = vi.hoisted(() => vi.fn());
+const mockSettleLate = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/payments/operations/refund-placeholder", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/payments/operations/refund-placeholder")
+  >("../../lib/payments/operations/refund-placeholder");
   return {
     ...actual,
-    retireSupersededPlaceholderTx: (...a: unknown[]) => {
+    retireSupersededPlaceholderTx: (
+      ...a: Parameters<typeof actual.retireSupersededPlaceholderTx>
+    ) => {
       mockRetire(...a);
       return actual.retireSupersededPlaceholderTx(...a);
     },
@@ -134,14 +147,18 @@ jest.mock("../../lib/payments/operations/refund-placeholder", () => {
   };
 });
 // The discovery pass has its own suite; here it is a quiet pass unless a test says otherwise.
-const mockDiscover = jest.fn();
-jest.mock("../../lib/payments/discovery/refund-discovery", () => ({
+const mockDiscover = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/discovery/refund-discovery", () => ({
   discoverGatewayRefunds: (...a: unknown[]) => mockDiscover(...a),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   // Passthrough — the lock machinery has its own suite; these tests own the
   // matcher semantics.
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   LONG_JOB_TTL_MS: 35 * 60_000,
 }));
 
@@ -161,29 +178,29 @@ import { quietRefundDiscovery } from "../fixtures/quiet-discovery";
 
 /** The Prisma refund surface the reconcile core touches. */
 interface ReconcileRefundMock {
-  findMany: jest.Mock;
-  findUnique: jest.Mock;
-  findUniqueOrThrow: jest.Mock;
-  update: jest.Mock;
-  updateMany: jest.Mock;
-  deleteMany: jest.Mock;
+  findMany: Mock;
+  findUnique: Mock;
+  findUniqueOrThrow: Mock;
+  update: Mock;
+  updateMany: Mock;
+  deleteMany: Mock;
 }
 interface ReconcilePrismaMock {
   refund: ReconcileRefundMock;
-  payment: { findUnique: jest.Mock; updateMany: jest.Mock };
-  supportFinancialRecommendation: { updateMany: jest.Mock };
-  $transaction: jest.Mock;
-  $queryRaw: jest.Mock;
+  payment: { findUnique: Mock; updateMany: Mock };
+  supportFinancialRecommendation: { updateMany: Mock };
+  $transaction: Mock;
+  $queryRaw: Mock;
 }
 
 // Single seam over the generated client (repo-wide mock idiom).
 const refundTable = (prisma as unknown as ReconcilePrismaMock).refund;
 const paymentTable = (prisma as unknown as ReconcilePrismaMock).payment;
 const mockStrandedIds = (prisma as unknown as ReconcilePrismaMock).$queryRaw;
-const mockList = listRefunds as jest.Mock;
-const mockGet = getRefund as jest.Mock;
-const mockPage = reportSentryMessage as jest.Mock;
-const mockNotifyFailed = notifyRefundFailed as jest.Mock;
+const mockList = listRefunds as Mock;
+const mockGet = getRefund as Mock;
+const mockPage = reportSentryMessage as Mock;
+const mockNotifyFailed = notifyRefundFailed as Mock;
 
 const HOUR = 60 * 60 * 1000;
 
@@ -246,7 +263,7 @@ const unknownId = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDiscover.mockResolvedValue(quietRefundDiscovery());
   refundTable.findUnique.mockResolvedValue(null);
   refundTable.findMany.mockResolvedValue([]);
@@ -291,9 +308,9 @@ describe("reconcilePendingRefunds — discovery pass", () => {
     // The pass stops starting hand-overs 14 s into the run.
     const outOfTime = mockDiscover.mock.calls[0][0] as () => boolean;
     expect(outOfTime()).toBe(false);
-    jest.spyOn(Date, "now").mockReturnValue(startedAt + 14_000);
+    vi.spyOn(Date, "now").mockReturnValue(startedAt + 14_000);
     expect(outOfTime()).toBe(true);
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   test("a pass that throws is one error and records no checkpoint, so the stored position stands", async () => {
@@ -374,16 +391,21 @@ describe("reconcilePendingRefunds placeholder matching", () => {
     );
   });
 
-  test("a young unmatched placeholder stays PENDING within the grace window", async () => {
+  test("a young unmatched placeholder whose capture these keys cannot read stays PENDING, unreported", async () => {
     refundTable.findMany
       .mockResolvedValueOnce([placeholderRow({ ageHours: 2 })])
       .mockResolvedValueOnce([]);
     mockList.mockResolvedValueOnce([]);
+    mockFetchPayment.mockResolvedValue(
+      capturedPayment({ status: "authorized" }),
+    );
 
     const result = await reconcilePendingRefunds();
 
     expect(result.failedCount).toBe(0);
     expect(result.skippedCount).toBeGreaterThanOrEqual(1);
+    expect(result.unknownAtGateway).toBe(0);
+    expect(result.errors).toEqual([]);
     expect(refundTable.update).not.toHaveBeenCalled();
   });
 
@@ -432,7 +454,7 @@ describe("reconcilePendingRefunds placeholder matching", () => {
 
   test("a same-amount gateway refund whose reservation note is empty names no reservation and is never failed over", async () => {
     for (const reservationId of ["", "  "]) {
-      jest.clearAllMocks();
+      vi.clearAllMocks();
       refundTable.findMany
         .mockResolvedValueOnce([placeholderRow({ ageHours: 30 })])
         .mockResolvedValueOnce([]);
@@ -530,7 +552,7 @@ describe("reconcilePendingRefunds placeholder matching", () => {
       () => Promise.resolve(capturedPayment({ status: "refunded" })),
       () => Promise.resolve(capturedPayment({ id: "pay_other" })),
     ]) {
-      jest.clearAllMocks();
+      vi.clearAllMocks();
       refundTable.findMany
         .mockResolvedValueOnce([placeholderRow({ ageHours: 30 })])
         .mockResolvedValueOnce([]);
@@ -997,7 +1019,7 @@ describe("bounded refund polling and durable failure notices", () => {
           .slice(0, query.take);
       },
     );
-    const stamp = prisma.$executeRaw as jest.Mock;
+    const stamp = prisma.$executeRaw as Mock;
     stamp.mockImplementation(async (_sql: TemplateStringsArray, id: string) => {
       const row = rows.find((r) => r.id === id);
       if (row) row.lastReconciledAt = new Date();
@@ -1068,7 +1090,7 @@ describe("bounded refund polling and durable failure notices", () => {
       claimed = true;
       return { count: 1 };
     });
-    (prisma.$transaction as jest.Mock).mockImplementationOnce(
+    (prisma.$transaction as Mock).mockImplementationOnce(
       async (fn: (tx: unknown) => Promise<unknown>) => {
         try {
           return await fn({ refund: refundTable });
@@ -1078,7 +1100,7 @@ describe("bounded refund polling and durable failure notices", () => {
         }
       },
     );
-    (stageRefundFailedEmail as jest.Mock).mockRejectedValueOnce(
+    (stageRefundFailedEmail as Mock).mockRejectedValueOnce(
       new Error("staging interrupted"),
     );
     await expect(notifyFailedRefunds()).rejects.toThrow("staging interrupted");
@@ -1209,9 +1231,9 @@ test("notice staging failure preserves completed polling counters and returns an
       },
     ]);
   mockGet.mockResolvedValueOnce({ status: "PENDING" });
-  jest
-    .mocked(stageRefundFailedEmail)
-    .mockRejectedValueOnce(new Error("notice staging unavailable"));
+  vi.mocked(stageRefundFailedEmail, { deep: true }).mockRejectedValueOnce(
+    new Error("notice staging unavailable"),
+  );
   const result = await reconcilePendingRefunds();
   expect(result).toMatchObject({
     success: false,

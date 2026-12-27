@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  * in their audit log — internal schema leakage to a tenant.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   sanitizeAuditDescription,
   sanitizeAuditDetails,
@@ -67,7 +68,9 @@ describe("sanitizeAuditDescription", () => {
         "Data export bundle failed: licensedSeatConfig?: LicensedSeatConfigNullableScalarRelationFilter | LicensedSeatConfigWhereInput | Null";
       const out = sanitizeAuditDescription(noisy);
       expect(out).toContain("[redacted");
-      expect(out).not.toContain("LicensedSeatConfigNullableScalarRelationFilter");
+      expect(out).not.toContain(
+        "LicensedSeatConfigNullableScalarRelationFilter",
+      );
     });
   });
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,22 +10,21 @@
  * function lifecycle, with a 5 s idle timeout.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Pool, PoolOptions } from "pg";
 
-const mockAttach = jest.fn();
-jest.mock(
-  "@vercel/functions/db-connections",
-  () => ({ attachDatabasePool: (pool: unknown) => mockAttach(pool) }),
-  { virtual: true },
-);
-const mockAdapterArg = jest.fn();
-jest.mock("@prisma/adapter-pg", () => ({
-  PrismaPg: jest.fn().mockImplementation((pool: unknown) => {
+const mockAttach = vi.hoisted(() => vi.fn());
+vi.mock("@vercel/functions/db-connections", () => ({
+  attachDatabasePool: (pool: unknown) => mockAttach(pool),
+}));
+const mockAdapterArg = vi.hoisted(() => vi.fn());
+vi.mock("@prisma/adapter-pg", () => ({
+  PrismaPg: vi.fn().mockImplementation(function (pool: unknown) {
     mockAdapterArg(pool);
     return {};
   }),
 }));
-jest.mock("@prisma/client", () => ({
+vi.mock("@prisma/client", () => ({
   PrismaClient: class {
     $on(): void {}
     $extends(): this {
@@ -56,11 +55,14 @@ const FLY = { FLY_APP_NAME: "familiarise" };
 const BUILD = { NEXT_PHASE: "phase-production-build" };
 
 beforeEach(() => {
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
+const realEnv = process.env;
+
 afterEach(() => {
-  jest.restoreAllMocks();
+  process.env = realEnv;
+  vi.restoreAllMocks();
 });
 
 /** Boots lib/prisma.ts in a fresh registry under the given environment. */
@@ -70,20 +72,17 @@ async function boot(
 ): Promise<Boot> {
   const next: NodeJS.ProcessEnv = { ...process.env };
   for (const key of HOST_KEYS) delete next[key];
-  jest.replaceProperty(process, "env", {
-    ...next,
-    ...env,
-    NODE_ENV: nodeEnv,
-  });
+  process.env = { ...next, ...env, NODE_ENV: nodeEnv };
   mockAttach.mockClear();
   mockAdapterArg.mockClear();
   // The registry is fresh, so the Pool class is read from the same one lib/prisma.ts loads.
   const loaded: { Pool?: typeof Pool } = {};
   try {
-    await jest.isolateModulesAsync(async () => {
+    await vi.resetModules();
+    await (async () => {
       loaded.Pool = (await import("pg")).Pool;
       await import("../../lib/prisma");
-    });
+    })();
   } catch (error) {
     return { ok: false, message: String(error) };
   }

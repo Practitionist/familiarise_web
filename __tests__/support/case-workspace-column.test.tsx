@@ -1,12 +1,12 @@
 /**
- * The case's right-hand column: Act first with the actions in view, then
- * Context. Application errors and the engineering escalation are for admins
- * only, on screen and in what the server reads.
+ * The facts beside a case. Application errors are for admins only, on screen
+ * and in what the server reads; so is the engineering escalation.
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 
-const mockCan = jest.fn();
-jest.mock(
+const mockCan = vi.hoisted(() => vi.fn());
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -16,30 +16,18 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../components/support/resolution/StaffCaseResolution", () => ({
-  StaffCaseResolution: ({ refundHref }: { refundHref?: string }) => (
-    <div data-testid="resolution" data-refund-href={refundHref ?? ""} />
-  ),
-}));
-jest.mock(
-  "../../components/dashboard/backoffice/support/CaseChatPanel",
-  () => ({
-    CaseChatPanel: () => null,
-  }),
-);
-
-const mockCase: Record<string, unknown> = {};
-const mockFindUserIssues = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockCase: Record<string, unknown> = vi.hoisted(() => ({}));
+const mockFindUserIssues = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findFirst: jest.fn(async () => mockCase),
-      findMany: jest.fn(async () => []),
+      findFirst: vi.fn(async () => mockCase),
+      findMany: vi.fn(async () => []),
     },
   },
 }));
-jest.mock("../../lib/observability/sentry-issues", () => ({
+vi.mock("../../lib/observability/sentry-issues", () => ({
   findUserIssues: (...args: unknown[]) => mockFindUserIssues(...args),
 }));
 
@@ -92,6 +80,7 @@ const data = (patch: Partial<CaseWorkspace> = {}): CaseWorkspace => ({
     status: "SUCCEEDED",
     createdAt: "2026-11-30T10:00:00.000Z",
     rail: "GATEWAY",
+    payerName: "Asha Rao",
   },
   organization: null,
   pastCases: [],
@@ -109,44 +98,16 @@ function renderColumn(
   patch?: Partial<CaseWorkspace>,
 ) {
   mockCan.mockImplementation((surface: string) => role.has(surface));
-  const onResolve = jest.fn();
-  render(
-    <CaseDetails data={data(patch)} resolving={false} onResolve={onResolve} />,
-  );
-  return onResolve;
+  render(<CaseDetails data={data(patch)} />);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("for staff", () => {
-  it("renders no application errors and no engineering escalation", () => {
+  it("renders no application errors", () => {
     renderColumn(STAFF);
     expect(screen.queryByText("Recent errors")).not.toBeInTheDocument();
     expect(screen.queryByText(/WEB-5Y/)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/Escalate to Engineering/),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("Engineering")).not.toBeInTheDocument();
-  });
-
-  it("puts Act above Context with the actions in view while the case is open", () => {
-    const onResolve = renderColumn(STAFF);
-    const headings = screen
-      .getAllByRole("heading", { level: 3 })
-      .map((heading) => heading.textContent);
-    expect(headings).toEqual(["Act", "Context"]);
-    expect(screen.getByTestId("resolution")).toBeInTheDocument();
-    expect(screen.getByTestId("resolution")).toHaveAttribute(
-      "data-refund-href",
-      "",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
-    expect(onResolve).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows the payment once, in the header, not again under Context", () => {
-    renderColumn(STAFF);
-    expect(screen.queryByText("Payment")).not.toBeInTheDocument();
   });
 
   it("offers the requester's email and phone to copy", () => {
@@ -162,17 +123,25 @@ describe("for staff", () => {
       "tel:+919876543210",
     );
   });
+
+  it("opens the payment and the person from their facts", () => {
+    renderColumn(STAFF);
+    expect(screen.getByRole("link", { name: "Open payment" })).toHaveAttribute(
+      "href",
+      "/dashboard/staff/payments/payment-1",
+    );
+    expect(screen.getByRole("link", { name: "Open person" })).toHaveAttribute(
+      "href",
+      "/dashboard/staff/users/u-1",
+    );
+  });
 });
 
 describe("for an admin", () => {
-  it("keeps the errors and the escalation under Context, without the explainer", () => {
+  it("shows the errors", () => {
     renderColumn(ADMIN);
     expect(screen.getByText("Recent errors")).toBeInTheDocument();
     expect(screen.getByText(/WEB-5Y/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /Escalate to Engineering/ }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/pre-filled bug report/)).not.toBeInTheDocument();
   });
 
   it("says nothing when error triage is not set up", () => {
@@ -180,22 +149,6 @@ describe("for an admin", () => {
     expect(screen.queryByText("Recent errors")).not.toBeInTheDocument();
     expect(screen.queryByText(/not configured/)).not.toBeInTheDocument();
   });
-
-  it("hands the refund-on-payment link to the Act section", () => {
-    renderColumn(ADMIN);
-    expect(screen.getByTestId("resolution")).toHaveAttribute(
-      "data-refund-href",
-      "/dashboard/staff/payments/payment-1?refund=1",
-    );
-  });
-});
-
-it("folds Act away on a settled case until the operator asks for it", () => {
-  renderColumn(STAFF, { status: "RESOLVED" });
-  expect(screen.queryByTestId("resolution")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Show actions" }));
-  expect(screen.getByTestId("resolution")).toBeInTheDocument();
 });
 
 describe("what the server reads", () => {

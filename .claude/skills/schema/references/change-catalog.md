@@ -77,8 +77,8 @@ on a large table means minutes of total unavailability. Building concurrently
 takes only `SHARE UPDATE EXCLUSIVE`, so reads and writes continue throughout.
 
 ```sql
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "Appointment_consultantId_startTime_idx"
-  ON "Appointment" ("consultantId", "startTime");
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "Appointment_expertId_startTime_idx"
+  ON "Appointment" ("expertId", "startTime");
 ```
 
 A concurrent build cannot run inside a transaction block, which is exactly why

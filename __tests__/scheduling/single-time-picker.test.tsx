@@ -5,14 +5,17 @@
  * "Notify me"; a pick a later read shows gone is cleared, the pane says so and
  * the taken list opens.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 let mockMonth: Record<string, unknown[]> = {};
 let mockReadAt = 0;
-let mockMonthLead: unknown = undefined;
-jest.mock("@/lib/scheduling/use-availability-window", () => ({
-  ...jest.requireActual("@/lib/scheduling/use-availability-window"),
+let mockMonthLead: unknown = vi.hoisted(() => undefined);
+vi.mock("@/lib/scheduling/use-availability-window", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/scheduling/use-availability-window")
+  >("@/lib/scheduling/use-availability-window")),
   useAvailabilityMonth: ({
     timezone,
     lead,
@@ -30,10 +33,10 @@ function monthAnswer(timezone: string | null) {
     dataUpdatedAt: mockReadAt,
     isPending: !timezone,
     isError: false,
-    refetch: jest.fn(),
+    refetch: vi.fn(),
   };
 }
-jest.mock("@/components/booking/NotifyWhenFreeButton", () => ({
+vi.mock("@/components/booking/NotifyWhenFreeButton", () => ({
   NotifyWhenFreeButton: () => <span>Notify me</span>,
 }));
 
@@ -67,7 +70,7 @@ function Harness(
   const [value, setValue] = React.useState<SingleTimeValue | null>(null);
   return (
     <SingleTimePicker
-      consultantId="cp-1"
+      expertId="cp-1"
       sessionMinutes={60}
       zone="UTC"
       theme="light"
@@ -85,11 +88,11 @@ function Harness(
 
 beforeEach(() => {
   mockReadAt = 0;
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2026-11-02T09:00:00.000Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-02T09:00:00.000Z"));
   mockMonth = { "2026-11-04": atoms(9, 13, [11]) };
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const time = (name: RegExp) => screen.getByRole("button", { name });
 
@@ -275,7 +278,7 @@ it("says nothing about the search when a later day is free", () => {
 });
 
 it("does not say the next month is empty when it has a free day, even with no day selected", () => {
-  jest.setSystemTime(new Date("2026-11-30T23:00:00.000Z"));
+  vi.setSystemTime(new Date("2026-11-30T23:00:00.000Z"));
   const december3 = Date.parse("2026-12-03T00:00:00.000Z");
   mockMonth = {
     "2026-12-03": atoms(9, 11).map((atom) => ({
@@ -291,7 +294,7 @@ it("does not say the next month is empty when it has a free day, even with no da
   fireEvent.click(screen.getByRole("button", { name: "Next month" }));
   fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
   act(() => {
-    jest.advanceTimersByTime(2 * HOUR);
+    vi.advanceTimersByTime(2 * HOUR);
   });
 
   expect(screen.queryByText(/time is free in November/)).toBeNull();
@@ -320,7 +323,7 @@ it("shows a host a co-host's closed time as its own state that cannot be picked"
       ...closed(15, 17).map((atom) => ({ ...atom, hostClosed: true })),
     ],
   };
-  const onPick = jest.fn();
+  const onPick = vi.fn();
   render(<Harness audience="host" purpose="retime" onPick={onPick} />);
   const row = time(/^9:00 am to 10:00 am, outside a co-host's hours/);
   expect(row).toHaveTextContent("Outside a co-host's hours");

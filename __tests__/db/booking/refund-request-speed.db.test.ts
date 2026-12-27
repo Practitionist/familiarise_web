@@ -3,6 +3,7 @@
  * booking front door (booking, ops, support and owed refunds) and the late-capture refund, which adds a receipt.
  * The idempotency key is the refund's own reserved row, so no request reuses a key an earlier request was sent under.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -12,27 +13,37 @@ import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { gatewayKeysForSuite } from "./harness-webhook";
 
-jest.mock("razorpay", () =>
-  jest.fn().mockImplementation(() => ({
-    orders: {
-      fetchPayments: async () => ({
-        count: 1,
-        items: [{ id: "pay_dbtierSpeed01", status: "captured" }],
-      }),
-    },
-    payments: {},
-  })),
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
+      orders: {
+        fetchPayments: async () => ({
+          count: 1,
+          items: [{ id: "pay_dbtierSpeed01", status: "captured" }],
+        }),
+      },
+      payments: {},
+    };
+  }),
+}));
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
-const writer = jest.requireActual(
+const writer = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>(
   "../../../lib/payments/operations/booking-refund",
-) as typeof import("../../../lib/payments/operations/booking-refund");
+)) as typeof import("../../../lib/payments/operations/booking-refund");
 
 const SHAPE = { price: 400_000, sessions: 4, delivered: 1 };
 

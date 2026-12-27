@@ -3,24 +3,25 @@
  * openable states, and the list quick view opens the
  * chat sheet instead of linking to Messages.
  */
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import type { OverflowItem } from "@/lib/appointments/adapter";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
   useParams: () => ({}),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
 import {
   chatAffordancesForVm,
   messageLabel,
-} from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+} from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import { AppointmentSheet } from "@/components/appointments/AppointmentSheet";
 
 const classVm = {
@@ -57,8 +58,8 @@ const classVm = {
 const affordances = () =>
   chatAffordancesForVm({
     vm: classVm,
-    messagesBasePath: "/dashboard/consultee/ce-1/messages",
-    role: "consultee",
+    messagesBasePath: "/dashboard/learner/ce-1/messages",
+    role: "learner",
     push: mockPush,
   });
 
@@ -72,20 +73,20 @@ it("offers class chat and the host DM for an in-progress class, both as chat tar
     counterpartyUserId: "host-u",
     appointmentId: "apt-1",
     messagesHref:
-      "/dashboard/consultee/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=host-u",
+      "/dashboard/learner/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=host-u",
   });
 });
 
 it("opens the chat sheet from the quick view instead of navigating", () => {
   const items: OverflowItem[] = affordances();
-  const onOpenChat = jest.fn();
+  const onOpenChat = vi.fn();
   render(
     <AppointmentSheet
       vm={classVm}
-      onOpenChange={jest.fn()}
+      onOpenChange={vi.fn()}
       onOpenChat={onOpenChat}
       adapter={{
-        role: "consultee",
+        role: "learner",
         detailHref: () => null,
         primaryAction: () => ({ kind: "view", label: "View" }),
         overflowItems: () => items,
@@ -110,7 +111,37 @@ it("opens the chat sheet from the quick view instead of navigating", () => {
 
 it("names the other person on the DM action, falling back to the role", () => {
   expect(affordances()[1].chat?.title).toBe("Message Liam Anderson");
-  expect(messageLabel("  Priya ", "consultant")).toBe("Message Priya");
-  expect(messageLabel(null, "consultee")).toBe("Message Consultant");
-  expect(messageLabel(" ", "consultant")).toBe("Message Consultee");
+  expect(messageLabel("  Priya ", "expert")).toBe("Message Priya");
+  expect(messageLabel(null, "learner")).toBe("Message Expert");
+  expect(messageLabel(" ", "expert")).toBe("Message Learner");
+});
+
+it("shows a greyed action with its reason in the quick view", () => {
+  const items: OverflowItem[] = [
+    {
+      key: "retime",
+      label: "Move",
+      disabled: true,
+      blockedBecause: "Starts in less than 24 hours. Cancel it instead.",
+      onClick: vi.fn(),
+    },
+  ];
+  render(
+    <AppointmentSheet
+      vm={classVm}
+      onOpenChange={vi.fn()}
+      onOpenChat={vi.fn()}
+      adapter={{
+        role: "expert",
+        detailHref: () => null,
+        primaryAction: () => ({ kind: "view", label: "View" }),
+        overflowItems: () => items,
+        renderDialogs: () => null,
+      }}
+    />,
+  );
+
+  const move = screen.getByRole("button", { name: /^Move/ });
+  expect(move).toBeDisabled();
+  expect(move).toHaveTextContent("Starts in less than 24 hours.");
 });

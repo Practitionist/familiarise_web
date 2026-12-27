@@ -1,11 +1,12 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
  * The verification upload list keys every row by its own id, so two files
  * with the same name stay two rows and removing one keeps the other.
  */
+import { describe, expect, it, vi } from "vitest";
 import React, { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
@@ -52,7 +53,7 @@ const uploaded = (id: string): UploadedDocument => ({
 
 describe("VerificationDocumentUpload with two files of the same name", () => {
   it("keeps two failed rows and removes only the one asked for", async () => {
-    const onUpload = jest.fn(async () => {
+    const onUpload = vi.fn(async () => {
       throw new Error("Storage refused it");
     });
     const { container } = render(<Harness onUpload={onUpload} />);
@@ -68,8 +69,8 @@ describe("VerificationDocumentUpload with two files of the same name", () => {
   });
 
   it("keeps an earlier failed row when a same-named file then uploads", async () => {
-    const onUpload = jest
-      .fn<Promise<UploadedDocument>, [File]>()
+    const onUpload = vi
+      .fn<(file: File) => Promise<UploadedDocument>>()
       .mockRejectedValueOnce(new Error("Storage refused it"))
       .mockResolvedValueOnce(uploaded("doc-1"));
     const { container } = render(<Harness onUpload={onUpload} />);

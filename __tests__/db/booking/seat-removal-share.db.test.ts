@@ -8,6 +8,7 @@
  *
  * The class seat: ₹8,000 for eight ₹1,000 sessions, two delivered.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import { seedHost, type SeededHost } from "./harness";
@@ -37,7 +38,7 @@ import {
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const EIGHT: ClassShape = { price: 800_000, sessions: 8, delivered: 2 };
 

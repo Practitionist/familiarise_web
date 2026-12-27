@@ -10,6 +10,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 
+import type { Tx } from "@/lib/prisma";
 import { classifiedReasons, REPORT_EFFECT } from "./outcome-reports";
 
 /** A cancelled session must be made up, and HELD, within this many days. */
@@ -44,7 +45,7 @@ export const UNSETTLED_MISS = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /**
- * An unsettled miss that holds its booking's earnings. A subscription's misses
+ * An unsettled miss that holds its booking's earnings. A mentorship's misses
  * do not: its earnings release per delivered tranche, and the money a miss is
  * owed is settled at plan end or by the cancel quote.
  */
@@ -85,6 +86,13 @@ export const AWAITING_HUMAN = {
       },
     },
   ],
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/** A session its expert did not join, by a verdict confirmed or still open. */
+export const EXPERT_ABSENCE = {
+  completionStatus: "VOIDED",
+  outcome: "HOST_ABSENT",
+  deletedAt: null,
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** The verdicts that forfeit, refund, strike or void on a person's account; each waits for a confirmation. */
@@ -165,10 +173,94 @@ export function voidWindowStartedBefore(
   };
 }
 
+/** After its host's absence is confirmed, a webinar's host has this many days to offer a new date; then every buyer is refunded. */
+export const WEBINAR_NEW_DATE_DAYS = 3;
+
+/** A webinar its host confirmedly missed, with no new date yet: its buyers may leave with a full refund. */
+export const OPEN_WEBINAR_ABSENCE = {
+  completionStatus: "VOIDED",
+  outcome: "HOST_ABSENT",
+  outcomeConfirmedAt: { not: null },
+  seatsSettledAt: null,
+  deletedAt: null,
+  appointment: { webinarId: { not: null } },
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/** The missed session a new date replaced; a webinar gets one, so its next absence refunds everyone at once. */
+export const REPLACED_WEBINAR_ABSENCE = {
+  completionStatus: "CANCELLED",
+  outcome: "HOST_ABSENT",
+  outcomeConfirmedAt: { not: null },
+  deletedAt: null,
+  appointment: { webinarId: { not: null } },
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/** Whether this webinar already had its one new date. */
+export const hadNewDate = async (
+  db: Pick<Tx, "appointmentOccurrence">,
+  appointmentId: string,
+): Promise<boolean> =>
+  (await db.appointmentOccurrence.findFirst({
+    where: { ...REPLACED_WEBINAR_ABSENCE, appointmentId },
+    select: { id: true },
+  })) !== null;
+
+/** The host's window after the confirmation: offer by `offerBy`, for a start no later than `latestStart`. */
+export const newDateWindow = (confirmedAt: Date) => ({
+  offerBy: new Date(confirmedAt.getTime() + WEBINAR_NEW_DATE_DAYS * 86_400_000),
+  latestStart: new Date(
+    confirmedAt.getTime() + MAKEUP_WINDOW_DAYS * 86_400_000,
+  ),
+});
+
+/** The window a webinar's sessions leave its host open now, or null. The screens' twin of {@link OPEN_WEBINAR_ABSENCE}. */
+export function openNewDateWindow(
+  sessions: ReadonlyArray<{
+    completionStatus?: string | null;
+    outcome?: string | null;
+    outcomeConfirmedAt?: Date | string | null;
+    seatsSettledAt?: Date | string | null;
+    deletedAt?: Date | string | null;
+  }>,
+  now: Date,
+): ReturnType<typeof newDateWindow> | null {
+  const absences = sessions.filter(
+    (s) => !s.deletedAt && s.outcome === "HOST_ABSENT" && s.outcomeConfirmedAt,
+  );
+  if (absences.some((s) => s.completionStatus === "CANCELLED")) return null;
+  const open = absences.find(
+    (s) => s.completionStatus === "VOIDED" && !s.seatsSettledAt,
+  );
+  if (!open?.outcomeConfirmedAt) return null;
+  const window = newDateWindow(new Date(open.outcomeConfirmedAt));
+  return now < window.offerBy ? window : null;
+}
+
+/** An open webinar absence whose buyers are refunded now: no new date within the 3 days, or the new date missed too. */
+export function webinarAbsenceDueWhere(
+  now: Date,
+): Prisma.AppointmentOccurrenceWhereInput {
+  const offerClosed = new Date(
+    now.getTime() - WEBINAR_NEW_DATE_DAYS * 86_400_000,
+  );
+  return {
+    ...OPEN_WEBINAR_ABSENCE,
+    OR: [
+      { outcomeConfirmedAt: { lte: offerClosed } },
+      {
+        appointment: {
+          webinarId: { not: null },
+          occurrences: { some: REPLACED_WEBINAR_ABSENCE },
+        },
+      },
+    ],
+  };
+}
+
 /** Hours from a negative verdict (`outcomeAt`) to its window's close; must stay <= HOLD_PERIOD_HOURS.CONSULTATION. */
 export const OUTCOME_REPORT_WINDOW_HOURS = 48;
 
-/** A learner-absent verdict nobody confirmed holds its booking's earnings; on a subscription, every tranche of the plan. */
+/** A learner-absent verdict nobody confirmed holds its booking's earnings; on a mentorship, every tranche of the plan. */
 export const UNCONFIRMED_LEARNER_ABSENT = {
   outcome: "LEARNER_ABSENT",
   outcomeConfirmedAt: null,
@@ -225,7 +317,7 @@ export const AGREED_VERDICT = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** A consultation's host no-show, parked UNVERIFIED until its confirmation runs the no-show claim. */
-export const PROPOSED_CONSULTANT_NO_SHOW = {
+export const PROPOSED_EXPERT_NO_SHOW = {
   deletedAt: null,
   isTentative: false,
   completionStatus: "UNVERIFIED",
@@ -234,7 +326,7 @@ export const PROPOSED_CONSULTANT_NO_SHOW = {
   appointment: { consultationId: { not: null } },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
-/** A proposed consultant no-show whose window closed, or that the learner's report agrees with. */
+/** A proposed expert no-show whose window closed, or that the learner's report agrees with. */
 export function confirmableNoShowWhere(
   now: Date,
 ): Prisma.AppointmentOccurrenceWhereInput {
@@ -242,7 +334,7 @@ export function confirmableNoShowWhere(
     now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000,
   );
   return {
-    ...PROPOSED_CONSULTANT_NO_SHOW,
+    ...PROPOSED_EXPERT_NO_SHOW,
     OR: [
       { outcomeAt: { lt: closedBefore } },
       {

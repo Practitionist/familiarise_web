@@ -3,25 +3,38 @@
  * delivered, on real Postgres, measured at the removal: a session that had
  * ended by then keeps its pay, and a session under way or later is refunded.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost, type SeededHost } from "./harness";
 import { seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundOnRows, refundedPaise } from "./harness-refunds";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
+vi.mock("../../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+    "../../../lib/stream-client",
+  )),
   isStreamConfigured: () => false,
 }));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+vi.mock("../../../lib/stream/event-channel-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/stream/event-channel-service")
+  >("../../../lib/stream/event-channel-service")),
+  removeUsersFromEventChannel: vi.fn(async function () {
+    return { failedUserIds: [] };
+  }),
 }));
 
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
@@ -33,7 +46,7 @@ import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
 import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 
-const refundDoor = refundBookingPayment as jest.Mock;
+const refundDoor = refundBookingPayment as Mock;
 const DAY_MS = 24 * HOUR_MS;
 /** 8 sessions for ₹8,000 a seat: ₹1,000 a session. */
 const SESSIONS = 8;
@@ -41,7 +54,7 @@ const SEAT = 800_000;
 const UNIT = SEAT / SESSIONS;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   refundDoor.mockReset();
   refundDoor.mockImplementation(refundOnRows);
 });

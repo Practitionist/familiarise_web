@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,59 +8,83 @@
  * trial is confirmed in the same transaction and mints nothing.
  */
 
-const createIntent = jest.fn(async () => ({
-  paymentIntentId: "order_1",
-  paymentId: "pay_1",
-  checkoutUrl: "order_1",
-}));
-jest.mock("../../lib/payments/operations/approval-payment", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const createIntent = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      paymentIntentId: "order_1",
+      paymentId: "pay_1",
+      checkoutUrl: "order_1",
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/approval-payment", () => ({
   createApprovalPaymentIntent: (...a: unknown[]) => createIntent(...(a as [])),
 }));
-jest.mock("../../lib/trials/pay-link", () => ({
-  persistTrialPayLink: jest.fn(async () => "/checkout/pay/pay_1"),
+vi.mock("../../lib/trials/pay-link", () => ({
+  persistTrialPayLink: vi.fn(async () => "/checkout/pay/pay_1"),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
       user: { id: "u-buyer", role: "LEARNER", learnerProfileId: "cp-b" },
     },
   }),
 }));
-const prepared = { bells: [], emails: { prepared: {}, screened: [] } };
-const prepareNotices = jest.fn(async (..._args: unknown[]) => prepared);
-const stageNotices = jest.fn(async (..._args: unknown[]) => ({
+const prepared = vi.hoisted(() => ({
   bells: [],
-  emails: [],
+  emails: { prepared: {}, screened: [] },
 }));
-jest.mock("../../lib/trials/schedule-notices", () => ({
+const prepareNotices = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => prepared),
+);
+const stageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
+);
+vi.mock("../../lib/trials/schedule-notices", () => ({
   prepareTrialScheduledNotices: (...a: unknown[]) => prepareNotices(...a),
   stageTrialScheduledNotices: (...a: unknown[]) => stageNotices(...a),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () =>
-  jest
-    .requireActual("../fixtures/trial-request-mocks")
-    .flushNotificationsModule(),
+vi.mock("../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).flushNotificationsModule(),
 );
-jest.mock("../../utils/appointmentlock", () =>
-  jest.requireActual("../fixtures/trial-request-mocks").requestCapLockModule(),
+vi.mock("../../utils/appointmentlock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).requestCapLockModule(),
 );
-const release = jest.fn(async () => undefined);
-const lockPick = jest.fn(async () => release);
-const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
-  id: "trial-1",
-  status: args.paid ? "AWAITING_PAYMENT" : "SCHEDULED",
-  appointmentId: "apt-1",
-  learnerProfile: { user: { name: "B" } },
-  expertProfile: { user: { id: "u-expert", name: "E" } },
-}));
+const release = vi.hoisted(() => vi.fn(async () => undefined));
+const lockPick = vi.hoisted(() => vi.fn(async () => release));
+const bookTrial = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, args: { paid: boolean }) {
+    return {
+      id: "trial-1",
+      status: args.paid ? "AWAITING_PAYMENT" : "SCHEDULED",
+      appointmentId: "apt-1",
+      learnerProfile: { user: { name: "B" } },
+      expertProfile: { user: { id: "u-expert", name: "E" } },
+    };
+  }),
+);
 class MockTrialDailyLimitError extends Error {
   constructor(readonly retryAt: Date) {
     super("You've reached today's trial request limit.");
   }
 }
-jest.mock("../../lib/trials/book-trial", () => ({
+vi.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockPick(...(a as [])),
-  lockTrialPickInTx: jest.fn(async () => undefined),
+  lockTrialPickInTx: vi.fn(async () => undefined),
   bookTrialInTx: (...a: unknown[]) =>
     bookTrial(...(a as [unknown, { paid: boolean }])),
   TrialTimeRefusedError: class extends Error {},
@@ -70,50 +94,61 @@ jest.mock("../../lib/trials/book-trial", () => ({
   },
 }));
 
-const plan = { trialPricePaise: 0, isAcceptingRequests: true };
+const plan = vi.hoisted(() => ({
+  trialPricePaise: 0,
+  isAcceptingRequests: true,
+}));
 /** The buyer's ACTIVE learner membership in the tagged organisation, as each read finds it. */
-const sponsor = { learnerMembership: true };
-const membershipFindFirst = jest.fn(async (..._args: unknown[]) =>
-  sponsor.learnerMembership ? { id: "m-1" } : null,
+const sponsor = vi.hoisted(() => ({ learnerMembership: true }));
+const membershipFindFirst = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) =>
+    sponsor.learnerMembership ? { id: "m-1" } : null,
+  ),
 );
-const executeRaw = jest.fn(async (..._statement: unknown[]) => 0);
-jest.mock("../../lib/prisma", () => ({
+const executeRaw = vi.hoisted(() =>
+  vi.fn(async (..._statement: unknown[]) => 0),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    trial: { findFirst: jest.fn(async () => null) },
+    trial: { findFirst: vi.fn(async () => null) },
     orgMembership: {
       findFirst: (...a: unknown[]) => membershipFindFirst(...a),
     },
-    expertProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: vi.fn(async () => null) },
     mentorshipPlan: {
-      findUnique: jest.fn(async () => ({
-        id: "plan-1",
-        title: "Mentorship",
-        expertProfileId: "cp-e",
-        trialEnabled: true,
-        trialDurationMinutes: 30,
-        trialPricePaise: plan.trialPricePaise,
-        visibility: "PUBLIC",
-        organizationId: null,
-        archivedAt: null,
-        expertProfile: {
-          isAcceptingRequests: plan.isAcceptingRequests,
-          verificationStatus: "VERIFIED",
-          deletedAt: null,
-          maxOpenRequests: null,
-          user: { id: "u-expert", name: "E" },
-        },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "plan-1",
+          title: "Mentorship",
+          expertProfileId: "cp-e",
+          trialEnabled: true,
+          trialDurationMinutes: 30,
+          trialPricePaise: plan.trialPricePaise,
+          visibility: "PUBLIC",
+          organizationId: null,
+          archivedAt: null,
+          expertProfile: {
+            isAcceptingRequests: plan.isAcceptingRequests,
+            verificationStatus: "VERIFIED",
+            deletedAt: null,
+            maxOpenRequests: null,
+            user: { id: "u-expert", name: "E" },
+          },
+        };
+      }),
     },
     learnerProfile: {
-      findUnique: jest.fn(async () => ({
-        user: { id: "u-buyer", name: "B", image: null },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          user: { id: "u-buyer", name: "B", image: null },
+        };
+      }),
     },
     // The locks, the standing read under a share lock and the membership re-read.
-    $transaction: jest.fn(async (fn: (t: unknown) => unknown) =>
+    $transaction: vi.fn(async (fn: (t: unknown) => unknown) =>
       fn({
-        $queryRaw: jest.fn(async () => []),
+        $queryRaw: vi.fn(async () => []),
         $executeRaw: (...a: unknown[]) => executeRaw(...a),
         orgMembership: {
           findFirst: (...a: unknown[]) => membershipFindFirst(...a),
@@ -124,23 +159,29 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 /** The arguments each lead check and cap count received, in order. */
-const mockLeadCalls: unknown[][] = [];
-const mockCapCalls: unknown[][] = [];
-jest.mock("../../lib/booking/lead-time", () => {
-  const actual = jest.requireActual("../../lib/booking/lead-time");
+const mockLeadCalls: unknown[][] = vi.hoisted(() => []);
+const mockCapCalls: unknown[][] = vi.hoisted(() => []);
+vi.mock("../../lib/booking/lead-time", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/booking/lead-time")
+  >("../../lib/booking/lead-time");
   return {
     ...actual,
-    assertRequestLeadFits: (...a: unknown[]) => {
+    assertRequestLeadFits: (
+      ...a: Parameters<typeof actual.assertRequestLeadFits>
+    ) => {
       mockLeadCalls.push(a);
       return actual.assertRequestLeadFits(...a);
     },
   };
 });
-jest.mock("../../lib/booking/request-caps", () => {
-  const actual = jest.requireActual("../../lib/booking/request-caps");
+vi.mock("../../lib/booking/request-caps", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/booking/request-caps")
+  >("../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: (...a: unknown[]) => {
+    capacityRefusal: (...a: Parameters<typeof actual.capacityRefusal>) => {
       mockCapCalls.push(a);
       return actual.capacityRefusal(...a);
     },
@@ -175,7 +216,7 @@ const post = (body: Record<string, unknown> = {}) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   plan.isAcceptingRequests = true;
   sponsor.learnerMembership = true;
 });
@@ -221,11 +262,9 @@ it("a learner past today's trial limit is told so, and when to try again: 429, n
   expect(release).toHaveBeenCalledTimes(1);
 });
 
-it("the daily limit has one mechanism: the request limiter pair is gone", () => {
-  const read = (rel: string) =>
-    jest
-      .requireActual<typeof import("fs")>("fs")
-      .readFileSync(`${process.cwd()}/${rel}`, "utf8");
+it("the daily limit has one mechanism: the request limiter pair is gone", async () => {
+  const { readFileSync } = await vi.importActual<typeof import("fs")>("fs");
+  const read = (rel: string) => readFileSync(`${process.cwd()}/${rel}`, "utf8");
   expect(read("app/api/trials/route.ts")).not.toContain("lib/rate-limit");
   expect(read("lib/rate-limit.ts")).not.toContain("rl:trial-request");
 });
@@ -285,23 +324,27 @@ it("a free trial is confirmed with the request: notices staged, nothing minted",
   expect((await res.json()).data.status).toBe("SCHEDULED");
 });
 
-it("a busy consultee key answers its retryable 409, not a 500", async () => {
-  const { ConsulteeBookingBusyError } = jest.requireMock(
-    "../../utils/appointmentlock",
-  );
-  lockPick.mockRejectedValueOnce(new ConsulteeBookingBusyError("busy"));
+it("a busy learner key answers its retryable 409, not a 500", async () => {
+  // The mock's classes take a message, unlike the real ones.
+  const { LearnerBookingBusyError } =
+    (await import("../../utils/appointmentlock")) as unknown as {
+      LearnerBookingBusyError: new (message: string) => Error;
+    };
+  lockPick.mockRejectedValueOnce(new LearnerBookingBusyError("busy"));
   const res = await post();
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({
-    code: "CONSULTEE_BOOKING_BUSY",
+    code: "LEARNER_BOOKING_BUSY",
     retryAfter: 30,
   });
   expect(bookTrial).not.toHaveBeenCalled();
 });
 
 it("a cap lease lost before the write answers the cap's busy 409, nothing booked", async () => {
-  const locks = jest.requireMock("../../utils/appointmentlock");
-  locks.renewRequestCap.mockRejectedValueOnce(new locks.RequestCapBusyError());
+  const locks = await import("../../utils/appointmentlock");
+  vi.mocked(locks.renewRequestCap).mockRejectedValueOnce(
+    new locks.RequestCapBusyError(),
+  );
   const res = await post();
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({
@@ -312,10 +355,11 @@ it("a cap lease lost before the write answers the cap's busy 409, nothing booked
 });
 
 // Nothing accepts or declines a trial: its PATCH takes only COMPLETED, CONVERTED and CANCELLED.
-it("the trial PATCH has no accept or decline door", () => {
-  const route = jest
-    .requireActual<typeof import("fs")>("fs")
-    .readFileSync(`${process.cwd()}/app/api/trials/[trialId]/route.ts`, "utf8");
+it("the trial PATCH has no accept or decline door", async () => {
+  const route = (await vi.importActual<typeof import("fs")>("fs")).readFileSync(
+    `${process.cwd()}/app/api/trials/[trialId]/route.ts`,
+    "utf8",
+  );
   expect(route).not.toContain("TRIAL_UNPAID");
   expect(route).not.toContain("REJECTED");
   expect(route).not.toContain("createApprovalPaymentIntent");
@@ -362,16 +406,14 @@ describe("a trial tagged with an organisation", () => {
 
   afterEach(() => {
     executeRaw.mockImplementation(async () => 0);
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it("a paid trial that waits for its organisation's row past the lead is refused as too soon: nothing booked, no order minted", async () => {
     plan.trialPricePaise = 50_000;
     freezeDateAt(new Date(LEAD_EDGE_MS - 1_000).toISOString());
     // The settings save holding the row commits two seconds later.
-    whenOrganisationRowIsGranted(() =>
-      jest.setSystemTime(LEAD_EDGE_MS + 1_000),
-    );
+    whenOrganisationRowIsGranted(() => vi.setSystemTime(LEAD_EDGE_MS + 1_000));
 
     const res = await post({ organizationId: "org-1" });
 

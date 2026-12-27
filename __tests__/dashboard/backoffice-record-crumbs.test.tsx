@@ -3,6 +3,7 @@
  * the record. The list name is read from the nav tree, so renaming a sidebar
  * item renames its crumb.
  */
+import { expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
 import { Breadcrumbs } from "@/components/dashboard/PageScaffold";
@@ -43,7 +44,7 @@ it("puts the record after its list", () => {
 it("links back to the list as the operator left it when the page knows its filters", () => {
   const filtered = `${BASE}/moderation?type=REVIEW&page=2`;
   expect(recordCrumbs("report", BASE, "RPT-1", filtered)[0]).toEqual({
-    label: "Moderation",
+    label: "Reported content",
     href: filtered,
   });
 });
