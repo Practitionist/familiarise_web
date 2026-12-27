@@ -1063,9 +1063,9 @@ The platform runs 25+ automated jobs. An admin monitors them on System health, w
 | **Disputes**     | alert deadlines, handle lost, reconcile                                            | Track dispute windows and outcomes                         |
 | **Other**        | auth token cleanup, webhook archival, discount expiration, document reconciliation | General platform hygiene                                   |
 
-### Metrics
+### How support is doing
 
-**Where:** `/dashboard/staff/metrics` and `/dashboard/admin/metrics` (the same page in both trees)
+**Where:** `/dashboard/staff/support/figures` and `/dashboard/admin/support/figures` (the same page in both trees)
 
 - One question, whether support is keeping up, for the last 7, 30 or 90 India days ending today; the period is in the URL (`?days=`) and every figure follows it
 - First reply within target and Resolved within target, each as a share with what it counted ("92% (184 of 200)")

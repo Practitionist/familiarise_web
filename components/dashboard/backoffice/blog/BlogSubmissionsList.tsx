@@ -88,7 +88,7 @@ export function BlogSubmissionsList() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Blog submissions" />
+      <PageHeader title="Blog articles" />
       <ResponsiveTable<StaffBlogSubmissionRow>
         toolbar={
           <FilterBar

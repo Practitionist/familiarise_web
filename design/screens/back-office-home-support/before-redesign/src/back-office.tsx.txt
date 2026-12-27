@@ -1,0 +1,3190 @@
+// ==== lib/dashboard/backoffice-nav.ts ====
+
+import type { LucideIcon } from "lucide-react";
+import {
+  Activity,
+  BadgeCheck,
+  Banknote,
+  BarChart3,
+  Building2,
+  CalendarCheck,
+  CreditCard,
+  FileText,
+  FileWarning,
+  Film,
+  Percent,
+  Home,
+  Inbox,
+  ListChecks,
+  Megaphone,
+  Receipt,
+  RotateCcw,
+  Scale,
+  ScrollText,
+  Shield,
+  Star,
+  UserPlus,
+  Users,
+  Video,
+  Wrench,
+} from "lucide-react";
+import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
+import {
+  can,
+  type BackofficeCapability,
+  type BackofficeTree,
+} from "@/lib/backoffice/capability";
+import type { NavGroup, NavItem } from "@/lib/dashboard/nav/types";
+import { moneyTab, type MoneyTabKey } from "@/lib/backoffice/money-tabs";
+import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
+import { opensSystemHealth } from "@/lib/backoffice/system-health-tabs";
+
+/**
+ * The one nav definition behind both back-office trees.
+ *
+ * `/dashboard/admin` and `/dashboard/staff` are one route tree
+ * (`(backoffice)/[tree]`); the tree picks the audience and the viewer's role
+ * caps it (lib/backoffice/capability.ts). Every item is filtered through
+ * `can(cap, surface)`, or for a page of tabs through that page's own gate, so
+ * an admin opening the staff tree sees exactly the staff console.
+ *
+ * Five labelled groups follow Home: the queues that wait on a person, the
+ * customers' records, money, growth and the platform itself. The operator's
+ * own settings page is reached from the avatar menu, not from here.
+ *
+ * The sidebar is COSMETIC. Page guards and route handlers re-check the same
+ * matrix keys; hiding an item only keeps the nav honest.
+ */
+
+/** Queue counts from `/api/backoffice/nav-counts`, keyed into the shell's badges. */
+export type BackofficeBadgeKey =
+  | "support"
+  | "moderation"
+  | "verification"
+  | "blogSubmissions"
+  | "refunds"
+  | "disputes"
+  | "payouts"
+  | "compliance";
+
+type SurfaceCheck = (surface: BackofficeSurface) => boolean;
+
+/** What admits a viewer to an item: one surface, or the gate of a page of tabs. */
+type NavItemGate =
+  | { surface: BackofficeSurface }
+  | { shownTo: (holds: SurfaceCheck) => boolean };
+
+type NavItemSpec = NavItem &
+  NavItemGate & {
+    /** Restrict this item to one tree when both can't host it. */
+    only?: BackofficeTree;
+    badgeKey?: BackofficeBadgeKey;
+  };
+
+type NavGroupSpec = {
+  label?: string;
+  items: NavItemSpec[];
+};
+
+const MONEY_ICONS: Record<MoneyTabKey, LucideIcon> = {
+  payments: CreditCard,
+  refunds: RotateCcw,
+  disputes: Scale,
+  payouts: Banknote,
+  audit: ScrollText,
+};
+
+const MONEY_BADGES: Partial<Record<MoneyTabKey, BackofficeBadgeKey>> = {
+  refunds: "refunds",
+  disputes: "disputes",
+  payouts: "payouts",
+};
+
+/** A `/money/<key>` section as a sidebar item, whichever group lists it. */
+const moneyItem = (key: MoneyTabKey): NavItemSpec => {
+  const tab = moneyTab(key);
+  return {
+    name: tab.label,
+    icon: MONEY_ICONS[key],
+    path: `money/${key}`,
+    surface: tab.surface,
+    badgeKey: MONEY_BADGES[key],
+  };
+};
+
+function groupSpecs(): NavGroupSpec[] {
+  return [
+    {
+      items: [
+        // Admin's landing; staff land on the Support inbox. Reaching the tree
+        // is the grant, so `users.read` stands in.
+        {
+          name: "Home",
+          icon: Home,
+          path: "home",
+          surface: "users.read",
+          only: "admin",
+        },
+      ],
+    },
+    {
+      label: "Queues",
+      items: [
+        {
+          name: "Support inbox",
+          icon: Inbox,
+          path: "support",
+          surface: "tickets.manage",
+          badgeKey: "support",
+        },
+        {
+          // Reports and reported products, one tab each; the badge counts both.
+          name: "Moderation",
+          icon: Shield,
+          path: "moderation",
+          surface: "moderation.manage",
+          badgeKey: "moderation",
+        },
+        {
+          // One queue for experts and organizations.
+          name: "Verification",
+          icon: BadgeCheck,
+          path: "verification",
+          surface: "users.verify",
+          badgeKey: "verification",
+        },
+        {
+          // Articles experts submit; the badge counts those waiting for a decision.
+          name: "Blog submissions",
+          icon: FileText,
+          path: "blog-submissions",
+          surface: "blog.review",
+          badgeKey: "blogSubmissions",
+        },
+        {
+          // The badge counts open erasure requests and breaches with a step left.
+          name: "Compliance",
+          icon: FileWarning,
+          path: "compliance",
+          surface: "compliance.manage",
+          badgeKey: "compliance",
+        },
+      ],
+    },
+    {
+      label: "Customers",
+      items: [
+        { name: "Users", icon: Users, path: "users", surface: "users.read" },
+        {
+          // Every organisation, the ones waiting on an operator, and the lead pipeline, one tab each.
+          name: "Organizations",
+          icon: Building2,
+          path: "organizations",
+          surface: "organizations.manage",
+        },
+        {
+          name: "Appointments",
+          icon: CalendarCheck,
+          path: "appointments",
+          surface: "appointments.manage",
+        },
+        {
+          name: "Recordings",
+          icon: Film,
+          path: "recordings",
+          surface: "recordings.read",
+        },
+      ],
+    },
+    {
+      label: "Money",
+      items: [
+        moneyItem("payments"),
+        moneyItem("refunds"),
+        moneyItem("disputes"),
+        // Expert payouts, earnings holds and organisation payouts, one tab each.
+        moneyItem("payouts"),
+        // Learner and organisation invoices, the GST register and TDS, one tab each.
+        {
+          name: "Invoices & tax",
+          icon: Receipt,
+          path: "invoices",
+          surface: "invoices.read",
+        },
+        // The fee schedule, trial pricing, discount codes and the referral programme, one tab each.
+        {
+          name: "Pricing & referrals",
+          icon: Percent,
+          path: "referral-credits",
+          shownTo: opensPricingReferrals,
+        },
+      ],
+    },
+    {
+      label: "Growth",
+      items: [
+        {
+          name: "Announcements",
+          icon: Megaphone,
+          path: "announcements",
+          surface: "announcements.manage",
+        },
+        {
+          name: "Newsletter",
+          icon: ListChecks,
+          path: "newsletter",
+          surface: "newsletter.manage",
+        },
+        {
+          name: "Feedback",
+          icon: Star,
+          path: "feedback",
+          surface: "feedback.manage",
+        },
+      ],
+    },
+    {
+      label: "Platform",
+      items: [
+        {
+          // Job problems, the stuck-work backlog, declared incidents and every job;
+          // a viewer who may only read incidents is shown that tab alone.
+          name: "System health",
+          icon: Activity,
+          path: "system-jobs",
+          shownTo: opensSystemHealth,
+        },
+        {
+          name: "Maintenance",
+          icon: Wrench,
+          path: "maintenance",
+          surface: "maintenance.manage",
+        },
+        {
+          name: "Video quality",
+          icon: Video,
+          path: "video-config",
+          surface: "videoConfig.manage",
+        },
+        // Everybody who can reach the console, where Users is everybody on the
+        // platform. Staff read the roster; its actions are admin-only.
+        { name: "Team", icon: UserPlus, path: "team", surface: "team.read" },
+        {
+          name: "Metrics",
+          icon: BarChart3,
+          path: "metrics",
+          surface: "analytics.read",
+        },
+        // Every console action, not only money. Admins read every row, staff their own.
+        moneyItem("audit"),
+      ],
+    },
+  ];
+}
+
+/** A sidebar item's name by its path, whoever is looking: what a breadcrumb back to that page says. */
+export function backofficeNavItemName(path: string): string | undefined {
+  return groupSpecs()
+    .flatMap((group) => group.items)
+    .find((item) => item.path === path)?.name;
+}
+
+export function buildBackofficeNav(
+  cap: Pick<BackofficeCapability, "tree" | "role" | "audience">,
+): NavGroup[] {
+  const holds: SurfaceCheck = (surface) => can(cap, surface);
+  const admits = (item: NavItemSpec) =>
+    "surface" in item ? holds(item.surface) : item.shownTo(holds);
+  return groupSpecs()
+    .map((g) => ({
+      label: g.label,
+      items: g.items
+        .filter((it) => (!it.only || it.only === cap.tree) && admits(it))
+        .map(({ name, icon, path, badgeKey }): NavItem =>
+          badgeKey ? { name, icon, path, badgeKey } : { name, icon, path },
+        ),
+    }))
+    .filter((g) => g.items.length > 0);
+}
+
+// ==== app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx ====
+
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { formatDistanceToNow } from "date-fns";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import {
+  Activity,
+  AlarmClock,
+  BadgeCheck,
+  Banknote,
+  Building2,
+  CalendarCheck,
+  FileText,
+  FileWarning,
+  Gift,
+  Inbox,
+  Package,
+  RotateCcw,
+  Scale,
+  Shield,
+  ShieldAlert,
+  type LucideIcon,
+} from "lucide-react";
+
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { useBackofficeNavCounts } from "@/components/dashboard/backoffice/useBackofficeNavCounts";
+import { AllCaughtUp } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { FindButton, useOpenFind } from "@/components/dashboard/FindDialog";
+import {
+  DashboardContent,
+  PageHeader,
+} from "@/components/dashboard/PageScaffold";
+import { Section } from "@/components/dashboard/Section";
+import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
+import { Skeleton } from "@/components/ui/skeleton";
+import { todayIstKey } from "@/lib/backoffice/list-date-range";
+import { responseDeadline } from "@/lib/backoffice/dispute-states";
+import { todayListQuery } from "@/lib/backoffice/money-list-schemas";
+import {
+  QUEUE_KEYS,
+  QUEUES,
+  type QueueDetail,
+  type QueueKey,
+} from "@/lib/backoffice/queues";
+import {
+  todayMoneySchema,
+  type TodayMoney,
+} from "@/lib/backoffice/today-money-schema";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { formatCurrencyAmount } from "@/utils/formatting";
+
+const QUEUE_ICONS: Record<QueueKey, LucideIcon> = {
+  support: Inbox,
+  supportAtRisk: AlarmClock,
+  reports: Shield,
+  productReports: Package,
+  expertVerification: BadgeCheck,
+  orgVerification: Building2,
+  blogSubmissions: FileText,
+  sessions: CalendarCheck,
+  refunds: RotateCcw,
+  disputes: Scale,
+  payouts: Banknote,
+  heldReferrals: Gift,
+  erasures: FileWarning,
+  breaches: ShieldAlert,
+  systemBacklog: Activity,
+};
+
+/** What the tile says under its count: the nearest deadline (how late, once it has passed), else how long the oldest item has waited. */
+function queueHint(key: QueueKey, queue: QueueDetail, now: number): ReactNode {
+  if (key === "supportAtRisk") return "Near or past a deadline";
+  const deadline = responseDeadline(queue.respondBy, now);
+  if (deadline?.overdue) return deadline.text;
+  if (deadline) {
+    return (
+      <>
+        Respond by <OperatorTime value={queue.respondBy} kind="date" />
+      </>
+    );
+  }
+  if (!queue.oldestAt) return undefined;
+  return `Oldest waiting ${formatDistanceToNow(new Date(queue.oldestAt))}`;
+}
+
+/** One linked tile per queue that holds work; nothing but "All caught up" when none does. */
+function NeedsYouNow() {
+  const { basePath } = useBackofficeCapability();
+  const counts = useBackofficeNavCounts({ detail: true });
+  const queues = counts.data?.queues;
+
+  if (!queues) {
+    if (counts.isError) {
+      return (
+        <ErrorState
+          title="The queues could not be loaded"
+          onRetry={() => void counts.refetch()}
+        />
+      );
+    }
+    return (
+      <StatRow>
+        {[1, 2, 3, 4].map((i) => (
+          <StatSkeleton key={i} />
+        ))}
+      </StatRow>
+    );
+  }
+
+  const waiting = QUEUE_KEYS.flatMap((key) => {
+    const queue = queues[key];
+    return queue && queue.count > 0 ? [{ key, queue }] : [];
+  });
+  if (waiting.length === 0) return <AllCaughtUp />;
+
+  const now = Date.now();
+  return (
+    <StatRow>
+      {waiting.map(({ key, queue }) => (
+        <Stat
+          key={key}
+          label={QUEUES[key].label}
+          value={queue.count}
+          hint={queueHint(key, queue, now)}
+          href={`${basePath}/${QUEUES[key].path}`}
+          icon={QUEUE_ICONS[key]}
+          tone={key === "supportAtRisk" ? "critical" : "warning"}
+        />
+      ))}
+    </StatRow>
+  );
+}
+
+async function fetchTodayMoney(): Promise<TodayMoney> {
+  const res = await fetch("/api/admin/stats");
+  if (!res.ok) throw new Error("Failed to load today's money");
+  return todayMoneySchema.parse(await res.json());
+}
+
+const rupees = (paise: number) => formatCurrencyAmount(paise, "INR");
+
+/** Today's money on one line; each figure opens its list. */
+function Today() {
+  const { basePath } = useBackofficeCapability();
+  const today = useQuery({
+    queryKey: ["backoffice-today-money"],
+    queryFn: fetchTodayMoney,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+
+  if (!today.data) {
+    if (today.isError) {
+      return (
+        <ErrorState
+          title="Today's figures could not be loaded"
+          onRetry={() => void today.refetch()}
+        />
+      );
+    }
+    return <Skeleton className="h-5 w-full max-w-xl" />;
+  }
+
+  const { captured, refunded, disputesOpened, payoutsSent } = today.data;
+  // Each link carries the day the figures were counted on and the status each counts.
+  const lists = todayListQuery(todayIstKey(new Date(today.data.since)));
+  const figures = [
+    {
+      label: "Captured",
+      value: `${rupees(captured.amountPaise)} (${captured.count})`,
+      path: `money/payments${lists.payments}`,
+    },
+    {
+      label: "Refunded",
+      value: `${rupees(refunded.amountPaise)} (${refunded.count})`,
+      path: `money/refunds${lists.refunds}`,
+    },
+    {
+      label: "Disputes opened",
+      value: String(disputesOpened),
+      path: `money/disputes${lists.disputes}`,
+    },
+    {
+      label: "Payouts sent",
+      value: `${rupees(payoutsSent.amountPaise)} (${payoutsSent.count})`,
+      path: `money/payouts${lists.payouts}`,
+    },
+  ];
+  return (
+    <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      {figures.map((figure) => (
+        <li key={figure.label}>
+          <span className="text-muted-foreground">{figure.label} </span>
+          <Link
+            href={`${basePath}/${figure.path}`}
+            className="font-medium tabular-nums text-foreground underline-offset-4 hover:underline"
+          >
+            {figure.value}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Admin's landing: find a record, the queues that hold work, and today's money. Staff land on the Support inbox. */
+export default function AdminHomePageClient() {
+  const openFind = useOpenFind();
+  return (
+    <>
+      <PageHeader title="Home" />
+      <DashboardContent>
+        {openFind && (
+          <div className="max-w-xl">
+            <FindButton
+              onOpen={openFind}
+              label="Find a person, payment, booking or case"
+            />
+          </div>
+        )}
+        <Section title="Needs you now">
+          <NeedsYouNow />
+        </Section>
+        <Section title="Today (IST)">
+          <Today />
+        </Section>
+      </DashboardContent>
+    </>
+  );
+}
+
+// ==== components/dashboard/backoffice/support/SupportInboxShell.tsx ====
+
+"use client";
+
+import Link from "next/link";
+import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { Plus, SlidersHorizontal } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { DateRangeMenu } from "@/components/dashboard/DateRangeMenu";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useListParams } from "@/hooks/useListParams";
+import { CASE_TOPICS, CASE_TOPIC_LABEL } from "@/lib/support/case-topic";
+import { throwSupportError } from "@/lib/support/error-copy";
+import {
+  INBOX_CHIPS,
+  INBOX_FILTER_KEYS,
+  INBOX_STATUSES,
+  INBOX_TABS,
+  INBOX_VIEWS,
+  INBOX_VIEW_LABEL,
+  type InboxFilterKey,
+  type InboxView,
+} from "@/lib/support/inbox-query";
+import { supportKeys } from "@/lib/support/support-keys";
+import { humanizeEnum } from "@/lib/ui/tone";
+import { inboxCountsResponseSchema } from "@/schemas/backoffice/support-inbox";
+import { cn } from "@/utils/tailwind";
+
+import { CaseList } from "./CaseList";
+import { RecordComplaintDialog } from "./RecordComplaintDialog";
+import { StaffSupportComposeDialog } from "./StaffSupportComposeDialog";
+import styles from "./support-layout.module.css";
+
+const ANY = "any";
+const DEFAULT_VIEW: InboxView = "needs-reply";
+const withAny = (
+  label: string,
+  options: { value: string; label: string }[],
+) => [{ value: ANY, label }, ...options];
+
+const viewOf = (raw: string | null): InboxView =>
+  INBOX_VIEWS.find((view) => view === raw) ?? DEFAULT_VIEW;
+
+/** Every tab and chip count from one request; a case change refreshes it with the list. */
+function useInboxCounts() {
+  return useQuery({
+    queryKey: supportKeys.inboxCounts(),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const res = await fetch("/api/staff/support-inbox/counts");
+      if (!res.ok) await throwSupportError(res, "support inbox counts");
+      return inboxCountsResponseSchema.parse(await res.json()).counts;
+    },
+  });
+}
+
+export function SupportInboxShell({
+  children,
+}: Readonly<{ children: ReactNode }>) {
+  const caseKey = useSelectedLayoutSegment();
+  const list = useListParams({ filterKeys: INBOX_FILTER_KEYS });
+  const { basePath } = useBackofficeCapability();
+  const search = useSearchParams().toString();
+  const listQuery = search ? `?${search}` : "";
+  const counts = useInboxCounts().data;
+  const f = list.filters;
+  const { zone } = useViewerZone();
+  const view = viewOf(f.view);
+  const setView = (next: InboxView) =>
+    list.setFilter("view", next === DEFAULT_VIEW ? null : next);
+  const pick = (key: InboxFilterKey) => (value: string) =>
+    list.setFilter(key, value === ANY ? null : value);
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [complaintOpen, setComplaintOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchReset, setSearchReset] = useState(0);
+  const tools = useRef<HTMLDivElement | null>(null);
+  const activeFilterCount = INBOX_FILTER_KEYS.filter(
+    (key) => key !== "view" && f[key] !== null,
+  ).length;
+  const clearFilters = () => {
+    setSearchReset((reset) => reset + 1);
+    list.setParams({
+      q: "",
+      filters: Object.fromEntries(
+        INBOX_FILTER_KEYS.filter((key) => key !== "view").map((key) => [
+          key,
+          null,
+        ]),
+      ),
+    });
+  };
+  // A chip shows while its view holds a case, or while it is the open view so it can be left.
+  const chips: InboxView[] = [
+    ...INBOX_CHIPS.filter((chip) => chip === view || (counts?.[chip] ?? 0) > 0),
+    ...(view === "self-serve" ? [view] : []),
+  ];
+
+  return (
+    <div
+      className={cn(styles.inbox, "space-y-3")}
+      data-case-open={Boolean(caseKey)}
+    >
+      <PageHeader
+        title="Support inbox"
+        className={cn(styles.header, "mb-0")}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setComplaintOpen(true)}
+            >
+              Record a complaint
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setComposeOpen(true)}
+            >
+              <Plus className="mr-1 h-4 w-4" /> New outbound request
+            </Button>
+          </div>
+        }
+      />
+      <div ref={tools} className={cn(styles.browseTools, "space-y-3")}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs
+            value={view}
+            onValueChange={(next) => setView(viewOf(next))}
+            className="min-w-0"
+          >
+            <TabsList aria-label="Views">
+              {INBOX_TABS.map((tab) => (
+                <TabsTrigger key={tab} value={tab}>
+                  {INBOX_VIEW_LABEL[tab]}
+                  {counts && (
+                    <span className="ml-1.5 tabular-nums text-muted-foreground">
+                      {counts[tab]}
+                    </span>
+                  )}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          {chips.map((chip) => (
+            <Button
+              key={chip}
+              size="sm"
+              variant={chip === view ? "secondary" : "outline"}
+              className="h-8 rounded-full"
+              aria-pressed={chip === view}
+              onClick={() => setView(chip === view ? DEFAULT_VIEW : chip)}
+            >
+              {INBOX_VIEW_LABEL[chip]}
+              {chip !== "self-serve" && counts && (
+                <span className="ml-1.5 tabular-nums text-muted-foreground">
+                  {counts[chip]}
+                </span>
+              )}
+            </Button>
+          ))}
+        </div>
+        <FilterBar
+          key={searchReset}
+          search={{
+            label: "Search cases",
+            placeholder: "Name, email, phone, reference or payment ID",
+            value: list.q,
+            onChange: list.setQ,
+          }}
+          onClear={clearFilters}
+          canClear={!!list.q || activeFilterCount > 0}
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            className={cn(styles.filterToggle, "h-9")}
+            aria-expanded={filtersOpen}
+            aria-controls="support-inbox-filters"
+            onClick={() => setFiltersOpen(!filtersOpen)}
+          >
+            <SlidersHorizontal className="mr-1.5 h-4 w-4" aria-hidden />
+            Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+          </Button>
+        </FilterBar>
+        <div
+          id="support-inbox-filters"
+          className={styles.filters}
+          data-expanded={filtersOpen}
+        >
+          <FilterBar
+            selects={[
+              {
+                key: "sort",
+                label: "Sort",
+                value:
+                  f.sort ??
+                  (view === "needs-reply" || view === "sla-at-risk"
+                    ? "sla"
+                    : "activity"),
+                options: [
+                  { value: "activity", label: "Latest activity" },
+                  { value: "sla", label: "Nearest deadline" },
+                ],
+                onChange: pick("sort"),
+              },
+              {
+                key: "scope",
+                label: "Kind",
+                value: f.scope ?? ANY,
+                options: withAny("Session and platform", [
+                  { value: "session", label: "Session" },
+                  { value: "platform", label: "Platform" },
+                ]),
+                onChange: pick("scope"),
+              },
+              {
+                key: "status",
+                label: "Status",
+                value: f.status ?? ANY,
+                options: withAny(
+                  "Any status",
+                  INBOX_STATUSES.map((s) => ({
+                    value: s,
+                    label: humanizeEnum(s),
+                  })),
+                ),
+                onChange: pick("status"),
+              },
+              {
+                key: "priority",
+                label: "Priority",
+                value: f.priority ?? ANY,
+                options: withAny(
+                  "Any priority",
+                  ["URGENT", "HIGH", "MEDIUM", "LOW"].map((p) => ({
+                    value: p,
+                    label: humanizeEnum(p),
+                  })),
+                ),
+                onChange: pick("priority"),
+              },
+              {
+                key: "topic",
+                label: "Category",
+                value: f.topic ?? ANY,
+                options: withAny(
+                  "Any category",
+                  CASE_TOPICS.map((t) => ({
+                    value: t,
+                    label: CASE_TOPIC_LABEL[t],
+                  })),
+                ),
+                onChange: pick("topic"),
+              },
+            ]}
+          >
+            <DateRangeMenu
+              direction="past"
+              zone={zone}
+              value={{ from: f.from ?? "", to: f.to ?? "" }}
+              onChange={(range) =>
+                list.setParams({
+                  filters: { from: range.from || null, to: range.to || null },
+                })
+              }
+            />
+          </FilterBar>
+        </div>
+      </div>
+
+      <div className={styles.layout}>
+        <div className={styles.caseList}>
+          <CaseList
+            activeKey={caseKey}
+            filtered={
+              !!list.q ||
+              INBOX_FILTER_KEYS.some(
+                (key) => key !== "view" && key !== "sort" && f[key] !== null,
+              )
+            }
+            onClearFilters={clearFilters}
+            onFocusSearch={() =>
+              tools.current
+                ?.querySelector<HTMLInputElement>('input[type="search"]')
+                ?.focus()
+            }
+          />
+        </div>
+        <div className={styles.reader}>
+          {caseKey && (
+            <Link
+              href={`${basePath}/support${listQuery}`}
+              className={cn(
+                styles.backLink,
+                "mb-3 inline-block text-sm text-muted-foreground underline-offset-4 hover:underline",
+              )}
+            >
+              ← All cases
+            </Link>
+          )}
+          {children}
+        </div>
+      </div>
+
+      <StaffSupportComposeDialog
+        open={composeOpen}
+        onOpenChange={setComposeOpen}
+      />
+      {complaintOpen && (
+        <RecordComplaintDialog open onOpenChange={setComplaintOpen} />
+      )}
+    </div>
+  );
+}
+
+// ==== components/dashboard/backoffice/support/CaseList.tsx ====
+
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Inbox } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import {
+  ShortcutsSheet,
+  type Shortcut,
+} from "@/components/dashboard/backoffice/ShortcutsSheet";
+import {
+  AllCaughtUp,
+  EmptyState,
+  NoResults,
+} from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { caseStatus, ticketPriority } from "@/lib/labels/backoffice-labels";
+import { shortAge } from "@/lib/support/case-format";
+import { caseKeyOf, parseCaseKey } from "@/lib/support/case-key";
+import { throwSupportError } from "@/lib/support/error-copy";
+import { INBOX_PAGE_SIZE } from "@/lib/support/inbox-query";
+import { nearestDeadlineChip } from "@/lib/support/sla-hint";
+import { supportKeys } from "@/lib/support/support-keys";
+import {
+  inboxBatchResponseSchema,
+  type InboxBatchAction,
+  type InboxBatchResult,
+} from "@/schemas/backoffice/support-inbox";
+import type { InboxRow } from "@/types/support-case";
+import { getInitials } from "@/utils/formatting";
+import { cn } from "@/utils/tailwind";
+
+import { InboxBatchBar, batchOutcome } from "./InboxBatchBar";
+import { useInboxList } from "./useInboxList";
+import { useOperators } from "./useOperators";
+
+const SETTLED = new Set(["RESOLVED", "CLOSED"]);
+
+const SHORTCUTS: readonly Shortcut[] = [
+  { keys: "j", does: "Next case" },
+  { keys: "k", does: "Previous case" },
+  { keys: "Enter", does: "Open the case" },
+  { keys: "a", does: "Assign the case to me" },
+  { keys: "/", does: "Search" },
+  { keys: "?", does: "Show this list" },
+];
+
+const caseIdOf = (key: string) => parseCaseKey(key)?.id ?? null;
+
+/** One case: who and how old with its nearest deadline, then the subject; priority and owner on the right. */
+function CaseRow({
+  row,
+  href,
+  active,
+  atCursor,
+  selected,
+  onSelect,
+}: Readonly<{
+  row: InboxRow;
+  href: string;
+  active: boolean;
+  atCursor: boolean;
+  selected: boolean;
+  onSelect: (selected: boolean) => void;
+}>) {
+  const deadline = nearestDeadlineChip(row.sla);
+  const item = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    if (atCursor) item.current?.scrollIntoView?.({ block: "nearest" });
+  }, [atCursor]);
+  const requester = row.requester.name ?? "Unknown user";
+  const assignee = row.assignee
+    ? (row.assignee.name ?? "Operator")
+    : "Unassigned";
+  return (
+    <li
+      ref={item}
+      data-cursor={atCursor || undefined}
+      aria-current={atCursor ? "true" : undefined}
+      className={cn(
+        "flex items-start gap-1 transition-colors hover:bg-muted/50",
+        active && "bg-muted",
+        atCursor && "ring-2 ring-inset ring-ring",
+      )}
+    >
+      <div className="pl-3 pt-3.5">
+        <Checkbox
+          checked={selected}
+          onCheckedChange={(value) => onSelect(value === true)}
+          aria-label={`Select the case from ${requester}: ${row.subject}`}
+        />
+      </div>
+      <Link
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className="block min-w-0 flex-1 py-3 pl-2 pr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            {/* The name and its age may take the whole line; in a narrow pane the deadline wraps under them, so the name is cut only when it alone is too long. */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <div
+                data-case-who=""
+                className="flex min-w-0 max-w-full items-center gap-2"
+              >
+                <span className="truncate text-sm font-medium text-foreground">
+                  {requester}
+                </span>
+                <time
+                  dateTime={row.lastActivityAt}
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                >
+                  {shortAge(row.lastActivityAt)}
+                </time>
+              </div>
+              {deadline && (
+                <StatusBadge {...deadline} variant="dot" size="sm" />
+              )}
+            </div>
+            <div className="mt-0.5 flex items-center gap-2">
+              <p className="min-w-0 truncate text-sm text-muted-foreground">
+                {row.subject}
+              </p>
+              {row.requester.callbackRequested ? (
+                <StatusBadge label="Callback" tone="critical" size="sm" />
+              ) : (
+                SETTLED.has(row.status) && (
+                  <StatusBadge {...caseStatus(row.status)} size="sm" />
+                )
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <StatusBadge
+              {...ticketPriority(row.priority)}
+              variant="dot"
+              size="sm"
+            />
+            <span
+              title={assignee}
+              className="text-xs font-medium tabular-nums text-muted-foreground"
+            >
+              <span className="sr-only">
+                {row.assignee ? `Assigned to ${assignee}` : "Unassigned"}
+              </span>
+              <span aria-hidden>
+                {row.assignee ? getInitials(assignee) : "—"}
+              </span>
+            </span>
+          </div>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/** What the last batch did: the tally, and each case that was refused with its reason. */
+function BatchNotice({
+  action,
+  results,
+  hrefOf,
+  onDismiss,
+}: Readonly<{
+  action: InboxBatchAction;
+  results: readonly InboxBatchResult[];
+  hrefOf: (id: string) => string;
+  onDismiss: () => void;
+}>) {
+  const { summary, refused } = batchOutcome(action, results);
+  return (
+    <div className="space-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+      <div className="flex items-start justify-between gap-2">
+        {/* The live region holds the tally only; the button and the case links sit outside it. */}
+        <output className="block font-medium text-foreground">
+          {summary}
+          {refused.length > 0 ? ":" : ""}
+        </output>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 px-2 text-xs text-muted-foreground"
+          onClick={onDismiss}
+        >
+          Dismiss
+        </Button>
+      </div>
+      {refused.length > 0 && (
+        <ul className="space-y-1 text-muted-foreground">
+          {refused.map((result) => (
+            <li key={result.id}>
+              <Link
+                href={hrefOf(result.id)}
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                {result.reference ?? "Case"}
+              </Link>
+              {`: ${result.error ?? "It could not be changed."}`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The inbox's list pane: one server page of cases, ticked for batch actions and walked by keyboard. */
+export function CaseList({
+  activeKey,
+  onFocusSearch,
+  onClearFilters,
+  filtered,
+}: Readonly<{
+  activeKey: string | null;
+  onFocusSearch: () => void;
+  onClearFilters: () => void;
+  /** A search or a filter other than the view is set. */
+  filtered: boolean;
+}>) {
+  const { viewerId } = useBackofficeCapability();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const { list, cases, rows, caseHref } = useInboxList();
+  const operators = useOperators();
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [cursor, setCursor] = useState(-1);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [outcome, setOutcome] = useState<{
+    action: InboxBatchAction;
+    results: InboxBatchResult[];
+  } | null>(null);
+
+  const batch = useMutation({
+    mutationFn: async (input: {
+      ids: string[];
+      action: InboxBatchAction;
+    }): Promise<InboxBatchResult[]> => {
+      const res = await fetch("/api/staff/support-inbox/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      if (!res.ok) await throwSupportError(res, "support inbox batch");
+      return inboxBatchResponseSchema.parse(await res.json()).results;
+    },
+    onSuccess: (results, input) => {
+      setOutcome({ action: input.action, results });
+      // A refused case stays ticked so it can be retried or opened.
+      const refused = new Set(
+        results.filter((result) => !result.ok).map((result) => result.id),
+      );
+      setSelected(
+        (current) =>
+          new Set(
+            [...current].filter((key) => refused.has(caseIdOf(key) ?? "")),
+          ),
+      );
+      void qc.invalidateQueries({ queryKey: supportKeys.all });
+      void qc.invalidateQueries({ queryKey: ["backoffice-nav-counts"] });
+    },
+  });
+
+  const ticked = rows.filter((row) => selected.has(row.key));
+  const run = async (keys: readonly string[], action: InboxBatchAction) => {
+    const ids = keys.flatMap((key) => caseIdOf(key) ?? []);
+    if (ids.length === 0) return;
+    await batch.mutateAsync({ ids, action });
+  };
+
+  const activeIndex = rows.findIndex((row) => row.key === activeKey);
+  const index = activeKey ? activeIndex : Math.min(cursor, rows.length - 1);
+  useListKeyboardNav({
+    count: rows.length,
+    index,
+    // With a case open the keys walk from case to case; otherwise they move the cursor.
+    onMove: (next) => {
+      if (activeKey && next >= 0) router.push(caseHref(rows[next].key));
+      else setCursor(next);
+    },
+    resetKey: listViewKey(list),
+    onOpen: (at) => router.push(caseHref(rows[at].key)),
+    keys: {
+      a: (at) => {
+        if (at < 0 || batch.isPending) return;
+        void run([rows[at].key], {
+          type: "assign",
+          assignedToId: viewerId,
+        }).catch(() => undefined);
+      },
+      "/": onFocusSearch,
+      "?": () => setHelpOpen(true),
+    },
+  });
+  const cursorRow = !activeKey && index >= 0 ? rows[index] : undefined;
+
+  if (cases.isError && !cases.data) {
+    return (
+      <ErrorState
+        title="Couldn't load the inbox"
+        onRetry={() => void cases.refetch()}
+      />
+    );
+  }
+  if (!cases.data) {
+    return (
+      <div className="space-y-2">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-20 w-full" />
+        ))}
+      </div>
+    );
+  }
+  const { total, truncated } = cases.data;
+  const view = list.filters.view ?? "needs-reply";
+  const allTicked = rows.length > 0 && ticked.length === rows.length;
+
+  let empty = <AllCaughtUp />;
+  if (filtered) empty = <NoResults onClear={onClearFilters} />;
+  else if (view === "all")
+    empty = <EmptyState icon={Inbox} title="No cases yet" />;
+
+  return (
+    <div className="space-y-3">
+      {ticked.length > 0 && (
+        <InboxBatchBar
+          count={ticked.length}
+          busy={batch.isPending}
+          viewerId={viewerId}
+          operators={operators.data ?? []}
+          onAction={(action) =>
+            run(
+              ticked.map((row) => row.key),
+              action,
+            )
+          }
+          onClear={() => setSelected(new Set())}
+        />
+      )}
+      {batch.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {batch.error instanceof Error
+            ? batch.error.message
+            : "That didn't go through. Please try again."}
+        </p>
+      )}
+      {outcome && (
+        <BatchNotice
+          action={outcome.action}
+          results={outcome.results}
+          hrefOf={(id) => caseHref(caseKeyOf({ kind: "case", id }))}
+          onDismiss={() => setOutcome(null)}
+        />
+      )}
+      {rows.length === 0 ? (
+        empty
+      ) : (
+        <>
+          <label className="flex items-center gap-2 px-3 text-xs text-muted-foreground">
+            <Checkbox
+              checked={allTicked}
+              onCheckedChange={(value) =>
+                setSelected(
+                  value === true
+                    ? new Set(rows.map((row) => row.key))
+                    : new Set(),
+                )
+              }
+            />
+            Select all on this page
+          </label>
+          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+            {rows.map((row, at) => (
+              <CaseRow
+                key={row.key}
+                row={row}
+                href={caseHref(row.key)}
+                active={row.key === activeKey}
+                atCursor={!activeKey && at === index}
+                selected={selected.has(row.key)}
+                onSelect={(on) =>
+                  setSelected((current) => {
+                    const next = new Set(current);
+                    if (on) next.add(row.key);
+                    else next.delete(row.key);
+                    return next;
+                  })
+                }
+              />
+            ))}
+          </ul>
+        </>
+      )}
+      <TablePagination
+        page={list.page}
+        pageSize={INBOX_PAGE_SIZE}
+        total={total}
+        onPageChange={list.setPage}
+      />
+      {truncated && (
+        <p className="text-xs text-muted-foreground">
+          Showing the most recent cases. Narrow the filters to reach older ones.
+        </p>
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 px-2 text-xs text-muted-foreground"
+        onClick={() => setHelpOpen(true)}
+      >
+        Keyboard shortcuts
+      </Button>
+      <ShortcutsSheet
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
+        shortcuts={SHORTCUTS}
+      />
+      {/* Text only: the case the keyboard cursor moved to. */}
+      <span aria-live="polite" data-cursor-announcement="" className="sr-only">
+        {cursorRow
+          ? `Case ${index + 1} of ${rows.length}: ${cursorRow.requester.name ?? "Unknown user"}, ${cursorRow.subject}`
+          : ""}
+      </span>
+    </div>
+  );
+}
+
+// ==== components/dashboard/backoffice/support/CaseWorkspace.tsx ====
+
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { PanelRight, X } from "lucide-react";
+
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { CopyId } from "@/components/dashboard/backoffice/CopyId";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Breadcrumbs } from "@/components/dashboard/PageScaffold";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { bookingHref } from "@/lib/backoffice/booking-href";
+import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
+import { caseStatus, ticketPriority } from "@/lib/labels/backoffice-labels";
+import { paymentStatusBadge } from "@/lib/labels/session-labels";
+import { parseCaseKey } from "@/lib/support/case-key";
+import { CASE_TOPIC_LABEL, type CaseTopic } from "@/lib/support/case-topic";
+import { throwSupportError } from "@/lib/support/error-copy";
+import { savedRepliesFor } from "@/lib/support/saved-replies";
+import {
+  caseDeadlines,
+  nearestDeadlineChip,
+  type DeadlineKind,
+} from "@/lib/support/sla-hint";
+import { supportKeys } from "@/lib/support/support-keys";
+import { OperatorTime } from "@/lib/time/operator-time";
+import type {
+  ArticleLink,
+  CaseWorkspace as CaseData,
+} from "@/types/support-case";
+import { formatCurrencyAmount } from "@/utils/formatting";
+
+import { CaseDetails } from "./CaseDetails";
+import { SupportInChatPill } from "./CaseChatPanel";
+import { CaseConversation, type ComposerMode } from "./CaseConversation";
+import { ResolveCaseDialog } from "./ResolveCaseDialog";
+import { useCaseMutations } from "./useCaseMutations";
+import { useInboxList } from "./useInboxList";
+import { useOperators } from "./useOperators";
+import styles from "./support-layout.module.css";
+import { cn } from "@/utils/tailwind";
+
+const UNASSIGNED = "unassigned";
+const SETTLED = new Set(["RESOLVED", "CLOSED"]);
+const DETAILS_ID = "support-case-details";
+
+const DEADLINE_WORDS: Record<DeadlineKind, string> = {
+  reply: "Reply due",
+  resolution: "Resolve by",
+  decision: "Removal decision due",
+};
+
+const when = (iso: string | null) =>
+  iso ? <OperatorTime value={iso} /> : null;
+
+/** Nothing is merged server-side, so the customer is only told where the conversation continues. */
+export const duplicateMessage = (reference: string) =>
+  `We'll continue in your other support request ${reference}, so everything stays in one place. This request is now closed.`;
+
+export function DuplicateDialog({
+  duplicates,
+  target,
+  onTargetChange,
+  busy,
+  onConfirm,
+}: Readonly<{
+  duplicates: { id: string; reference: string; title: string }[];
+  target: string | null;
+  onTargetChange: (id: string | null) => void;
+  busy: boolean;
+  onConfirm: (reference: string) => void;
+}>) {
+  const chosen = duplicates.find((d) => d.id === target);
+  return (
+    <AlertDialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) onTargetChange(null);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Mark as a duplicate?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The customer gets the message below and this case closes. The other
+            request keeps its own history.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <fieldset className="space-y-2 text-sm">
+          <legend className="mb-1 text-xs text-muted-foreground">
+            Continue in
+          </legend>
+          {duplicates.map((d) => (
+            <label key={d.id} className="flex items-start gap-2">
+              <input
+                type="radio"
+                name="duplicate-target"
+                value={d.id}
+                checked={d.id === target}
+                onChange={() => onTargetChange(d.id)}
+                className="mt-1"
+              />
+              <span>
+                <span className="font-medium">{d.reference}</span> · {d.title}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {chosen && (
+          <p className="rounded border border-border p-2 text-sm">
+            {duplicateMessage(chosen.reference)}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Button
+            disabled={busy || !chosen}
+            onClick={() => {
+              if (chosen) onConfirm(chosen.reference);
+            }}
+          >
+            Send and close
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * One case: the header, the conversation on the left, and the Act and Context
+ * column on the right. The column is always shown where it fits and is a panel
+ * opened from the header where it does not.
+ */
+export function CaseWorkspace({
+  caseKey,
+  articles,
+  helpArticles,
+}: Readonly<{
+  caseKey: string;
+  articles: Record<CaseTopic, ArticleLink[]>;
+  helpArticles: ArticleLink[];
+}>) {
+  const { viewerId, basePath, can } = useBackofficeCapability();
+  const router = useRouter();
+  const inbox = useInboxList();
+  const [panelOpen, setPanelOpen] = useState(false);
+  const panelToggle = useRef<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  // Esc closes the panel only from inside it: the conversation keeps its keys.
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (!panel.current?.contains(document.activeElement)) return;
+      e.stopPropagation();
+      setPanelOpen(false);
+      panelToggle.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelOpen]);
+  const caseId = parseCaseKey(caseKey)?.id ?? caseKey;
+  const query = useQuery({
+    queryKey: supportKeys.workspace(caseId),
+    queryFn: async (): Promise<CaseData> => {
+      const res = await fetch(`/api/staff/support-inbox/${caseKey}`);
+      if (!res.ok) await throwSupportError(res, "support case load");
+      return ((await res.json()) as { data: CaseData }).data;
+    },
+    // The customer replies from their side; nothing pushes that here.
+    refetchIntervalInBackground: false,
+    refetchInterval: (q) =>
+      q.state.data && SETTLED.has(q.state.data.status) ? false : 30_000,
+  });
+  const data = query.data;
+  const { reply, setStatus, resolve, update } = useCaseMutations(data);
+  const operators = useOperators(!!data?.caseId);
+
+  const [mode, setMode] = useState<ComposerMode>("reply");
+  const [replyDraft, setReplyDraft] = useState("");
+  const [confirmClose, setConfirmClose] = useState(false);
+  // Where a resolve goes once its note is sent: the next case, or nowhere.
+  const [resolving, setResolving] = useState<"next" | "stay" | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<string | null>(null);
+  // Set while a case assigned to someone else waits for the optional handover note.
+  const [reassign, setReassign] = useState<{ to: string | null } | null>(null);
+  const [reassignNote, setReassignNote] = useState("");
+  useEffect(() => {
+    setMode("reply");
+    setReplyDraft("");
+    setConfirmClose(false);
+    setResolving(null);
+    setDuplicateTarget(null);
+    setReassign(null);
+    setReassignNote("");
+    setPanelOpen(false);
+  }, [caseKey]);
+
+  if (query.isError && !data) {
+    return (
+      <ErrorState
+        title="This case could not be loaded"
+        description={
+          query.error instanceof Error ? query.error.message : undefined
+        }
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
+  if (!data) {
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+
+  const settled = SETTLED.has(data.status);
+  const decisionMs = data.reviewDueAt
+    ? new Date(data.reviewDueAt).getTime() - Date.now()
+    : null;
+  const deadline = nearestDeadlineChip(data.sla, decisionMs);
+  const deadlineTimes: Record<DeadlineKind, string | null> = {
+    reply: data.ackDueAt,
+    resolution: data.effectiveResolutionDueAt,
+    decision: data.reviewDueAt,
+  };
+  const deadlines = caseDeadlines(data.sla, decisionMs).flatMap((d) => {
+    const at = deadlineTimes[d.kind];
+    return at ? [{ kind: d.kind, at }] : [];
+  });
+  const insert = (text: string) => {
+    setMode("reply");
+    setReplyDraft((d) => (d.trim() ? `${d.trimEnd()}\n\n${text}` : text));
+  };
+  const selectReplyMacro = async (macro: {
+    body: string;
+    thenStatus?: "RESOLVED";
+  }) => {
+    if (!macro.thenStatus) {
+      insert(macro.body);
+      return;
+    }
+    // On an open case the reply is the resolution note, one write; on a resolved one it answers as a reply.
+    try {
+      if (data.status === "RESOLVED")
+        await reply.mutateAsync({ message: macro.body, note: false });
+      else await resolve.mutateAsync(macro.body);
+    } catch {
+      insert(macro.body);
+    }
+  };
+  const markDuplicate = async (reference: string) => {
+    try {
+      await reply.mutateAsync({
+        message: duplicateMessage(reference),
+        note: false,
+      });
+    } catch {
+      return;
+    }
+    // A failed close toasts from the mutation, so staff can retry it.
+    setStatus.mutate("CLOSED");
+  };
+  const busy = setStatus.isPending || resolve.isPending || update.isPending;
+  const assignee = data.assignee?.id ?? UNASSIGNED;
+  const pickable = [
+    ...(operators.data ?? []),
+    ...(data.assignee &&
+    !operators.data?.some((o) => o.id === data.assignee?.id)
+      ? [data.assignee]
+      : []),
+  ];
+  const duplicates = data.duplicateOpenCases ?? [];
+  // A case someone else holds asks for a note first; any other change is made at once.
+  const assign = (to: string | null) => {
+    if (data.assignee && data.assignee.id !== viewerId) {
+      setReassignNote("");
+      setReassign({ to });
+      return;
+    }
+    update.mutate({ assignedToId: to });
+  };
+
+  // The next row of the list the operator came from; the inbox when this is its last.
+  const at = inbox.rows.findIndex((row) => row.key === data.key);
+  const nextRow =
+    at >= 0
+      ? inbox.rows[at + 1]
+      : inbox.rows.find((row) => row.key !== data.key);
+  const nextHref = nextRow ? inbox.caseHref(nextRow.key) : inbox.inboxHref;
+
+  const links: { label: string; href: string }[] = [];
+  if (data.booking && can("appointments.manage")) {
+    links.push({
+      label: "Open booking",
+      href: bookingHref(basePath, data.booking.appointmentId),
+    });
+  }
+  if (data.payment) {
+    links.push({
+      label: "Open payment",
+      href: `${basePath}/payments/${data.payment.id}`,
+    });
+  }
+  if (can("users.read")) {
+    links.push({
+      label: "Open User 360",
+      href: `${basePath}/users/${data.person.id}`,
+    });
+  }
+
+  return (
+    <div className={cn(styles.workspace, "space-y-3")}>
+      <Breadcrumbs
+        crumbs={recordCrumbs(
+          "supportCase",
+          basePath,
+          data.reference ?? data.subject,
+          inbox.inboxHref,
+        )}
+      />
+      <header className="space-y-2 rounded-lg border border-border bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
+              {data.subject}
+            </h2>
+            {data.reference && (
+              <CopyId value={data.reference} label="case reference" />
+            )}
+            <span className="min-w-0 break-words text-xs text-muted-foreground">
+              {CASE_TOPIC_LABEL[data.topic]}
+              {data.createdAt && <> · {when(data.createdAt)}</>}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {links.map((l) => (
+              <Button
+                key={l.label}
+                size="sm"
+                variant="ghost"
+                className="h-8"
+                asChild
+              >
+                <Link href={l.href}>{l.label}</Link>
+              </Button>
+            ))}
+            {!settled && (
+              <Button
+                size="sm"
+                className="h-8"
+                disabled={busy}
+                onClick={() => setResolving("next")}
+              >
+                Resolve and next
+              </Button>
+            )}
+            <Button size="sm" variant="outline" className="h-8" asChild>
+              <Link href={nextHref}>Skip</Link>
+            </Button>
+            {data.status !== "CLOSED" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8"
+                disabled={busy}
+                onClick={() => setConfirmClose(true)}
+              >
+                Close
+              </Button>
+            )}
+            {settled && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8"
+                disabled={busy}
+                onClick={() =>
+                  setStatus.mutate(
+                    data.status === "CLOSED" ? "OPEN" : "IN_PROGRESS",
+                  )
+                }
+              >
+                Reopen
+              </Button>
+            )}
+            <Button
+              ref={panelToggle}
+              size="sm"
+              variant={panelOpen ? "secondary" : "outline"}
+              className={cn(styles.detailsToggle, "h-8")}
+              aria-expanded={panelOpen}
+              aria-controls={DETAILS_ID}
+              onClick={() => setPanelOpen(!panelOpen)}
+            >
+              <PanelRight className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Act
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 break-words text-xs text-muted-foreground [&>span]:min-w-0">
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-medium text-foreground">
+              {data.person.name ?? "Unknown user"}
+            </span>
+            {data.person.email && (
+              <CopyId value={data.person.email} label="email" />
+            )}
+            {data.person.callbackRequested && (
+              <StatusBadge label="Callback" tone="critical" size="sm" />
+            )}
+          </span>
+          {data.booking && (
+            <span>
+              <span className="font-medium text-foreground">
+                {data.booking.title}
+              </span>
+              {data.booking.firstStartsAt && (
+                <> · {when(data.booking.firstStartsAt)}</>
+              )}
+            </span>
+          )}
+          {data.payment && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="font-medium text-foreground">
+                {formatCurrencyAmount(
+                  data.payment.amountPaise,
+                  data.payment.currency,
+                )}
+              </span>
+              <StatusBadge
+                {...paymentStatusBadge(data.payment.status)}
+                size="sm"
+              />
+            </span>
+          )}
+          {can("supportChat.read") && (
+            <SupportInChatPill caseId={data.caseId} />
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <StatusBadge {...caseStatus(data.status)} />
+          {deadline && (
+            <TooltipProvider delayDuration={150}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <StatusBadge {...deadline} variant="dot" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <ul className="space-y-0.5">
+                    {deadlines.map((d) => (
+                      <li key={d.kind}>
+                        {DEADLINE_WORDS[d.kind]} {when(d.at)}
+                      </li>
+                    ))}
+                  </ul>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+          <Select
+            value={data.priority ?? "MEDIUM"}
+            disabled={busy}
+            onValueChange={(priority) => update.mutate({ priority })}
+          >
+            <SelectTrigger
+              className="h-8 w-auto min-w-[8rem] text-xs"
+              aria-label="Priority"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["URGENT", "HIGH", "MEDIUM", "LOW"].map((p) => (
+                <SelectItem key={p} value={p}>
+                  {ticketPriority(p).label} priority
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Popover
+            open={reassign !== null}
+            onOpenChange={(open) => {
+              if (!open) setReassign(null);
+            }}
+          >
+            <PopoverAnchor asChild>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={assignee}
+                  disabled={busy}
+                  onValueChange={(id) => assign(id === UNASSIGNED ? null : id)}
+                >
+                  <SelectTrigger
+                    className="h-8 w-auto min-w-[10rem] text-xs"
+                    aria-label="Assignee"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+                    {pickable.map((o) => (
+                      <SelectItem key={o.id} value={o.id}>
+                        {o.id === viewerId ? "You" : (o.name ?? "Operator")}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {data.assignee?.id !== viewerId && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8"
+                    disabled={busy}
+                    onClick={() => assign(viewerId)}
+                  >
+                    Assign to me
+                  </Button>
+                )}
+              </div>
+            </PopoverAnchor>
+            <PopoverContent className="p-3">
+              <form
+                className="space-y-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!reassign) return;
+                  update.mutate({
+                    assignedToId: reassign.to,
+                    note: reassignNote.trim() || undefined,
+                  });
+                  setReassign(null);
+                }}
+              >
+                <Label htmlFor="reassign-note" className="text-xs">
+                  Note for {data.assignee?.name ?? "the current assignee"}{" "}
+                  (optional)
+                </Label>
+                <Input
+                  id="reassign-note"
+                  value={reassignNote}
+                  onChange={(e) => setReassignNote(e.target.value)}
+                  className="h-8 text-xs"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8"
+                    onClick={() => setReassign(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button size="sm" className="h-8" disabled={busy}>
+                    Reassign
+                  </Button>
+                </div>
+              </form>
+            </PopoverContent>
+          </Popover>
+        </div>
+        {duplicates.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs">
+            <span className="text-foreground">
+              Also open:{" "}
+              {duplicates.map((d, i) => (
+                <span key={d.id}>
+                  {i > 0 && ", "}
+                  <Link
+                    href={`${basePath}/support/c_${d.id}`}
+                    className="font-medium underline underline-offset-4"
+                  >
+                    {d.reference}
+                  </Link>
+                </span>
+              ))}
+            </span>
+            {data.status !== "CLOSED" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-xs"
+                disabled={busy || reply.isPending}
+                onClick={() => setDuplicateTarget(duplicates[0].id)}
+              >
+                Mark duplicate
+              </Button>
+            )}
+          </div>
+        )}
+      </header>
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close this case?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The customer won&apos;t be able to reply on a closed case, and you
+              can only add private notes until it is reopened.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep open</AlertDialogCancel>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setConfirmClose(false);
+                setStatus.mutate("CLOSED");
+              }}
+            >
+              Close case
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <ResolveCaseDialog
+        // A note typed for one case never carries into another.
+        key={data.caseId}
+        open={resolving !== null}
+        onOpenChange={(open) => {
+          if (!open) setResolving(null);
+        }}
+        busy={busy}
+        onResolve={async (note) => {
+          const then = resolving;
+          await resolve.mutateAsync(note);
+          setResolving(null);
+          if (then === "next") router.push(nextHref);
+        }}
+      />
+      <DuplicateDialog
+        duplicates={duplicates}
+        target={duplicateTarget}
+        onTargetChange={setDuplicateTarget}
+        busy={busy || reply.isPending}
+        onConfirm={(reference) => {
+          setDuplicateTarget(null);
+          void markDuplicate(reference);
+        }}
+      />
+
+      <div className="relative flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <CaseConversation
+            data={data}
+            mode={mode}
+            onModeChange={setMode}
+            replyDraft={replyDraft}
+            onReplyDraftChange={setReplyDraft}
+            sending={reply.isPending}
+            onSend={(message, note) => reply.mutateAsync({ message, note })}
+            replies={savedRepliesFor(data.topic)}
+            suggested={articles[data.topic] ?? []}
+            helpArticles={helpArticles}
+            onInsert={insert}
+            onSelectReply={(macro) => void selectReplyMacro(macro)}
+          />
+        </div>
+        <aside
+          id={DETAILS_ID}
+          aria-label="Act and context"
+          data-open={panelOpen}
+          ref={panel}
+          className={cn(
+            styles.detailsPanel,
+            "rounded-lg border border-border bg-card p-4 shadow-xl",
+          )}
+        >
+          <Button
+            size="icon"
+            variant="ghost"
+            className={cn(styles.detailsClose, "float-right h-8 w-8")}
+            aria-label="Close this panel"
+            onClick={() => {
+              setPanelOpen(false);
+              panelToggle.current?.focus();
+            }}
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </Button>
+          <CaseDetails
+            data={data}
+            resolving={busy}
+            onResolve={() => setResolving("stay")}
+          />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+// ==== components/dashboard/backoffice/support/CaseConversation.tsx ====
+
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Eye, Lock, Send } from "lucide-react";
+
+import { CaseAttachments } from "@/components/support/CaseAttachments";
+import { useCaseTimeline } from "@/components/support/useCaseTimeline";
+import { SupportBubble } from "@/components/support/SupportBubble";
+import { useThreadScroll } from "@/components/support/useThreadScroll";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import type { SavedReply } from "@/lib/support/saved-replies";
+import type { ArticleLink, CaseWorkspace } from "@/types/support-case";
+import { cn } from "@/utils/tailwind";
+
+import { articleInsertText, CaseInsertMenu } from "./CaseInsertMenu";
+
+export type ComposerMode = "reply" | "note";
+
+const noteKey = (caseKey: string) => `support-note-draft:${caseKey}`;
+
+function readNote(caseKey: string): string {
+  try {
+    return window.localStorage.getItem(noteKey(caseKey)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeNote(caseKey: string, value: string) {
+  try {
+    if (value) window.localStorage.setItem(noteKey(caseKey), value);
+    else window.localStorage.removeItem(noteKey(caseKey));
+  } catch {
+    // Private mode or a full quota: the draft just isn't kept.
+  }
+}
+
+const CLOSED_HINT_ID = "support-closed-hint";
+
+/**
+ * The case timeline and its composer. Reply and Private note keep separate
+ * drafts, so switching modes never sends a note's text to the customer.
+ */
+export function CaseConversation({
+  data,
+  mode,
+  onModeChange,
+  replyDraft,
+  onReplyDraftChange,
+  sending,
+  onSend,
+  replies,
+  suggested,
+  helpArticles,
+  onInsert,
+  onSelectReply,
+}: Readonly<{
+  data: CaseWorkspace;
+  mode: ComposerMode;
+  onModeChange: (mode: ComposerMode) => void;
+  replyDraft: string;
+  onReplyDraftChange: (value: string) => void;
+  sending: boolean;
+  onSend: (message: string, note: boolean) => Promise<unknown>;
+  replies: SavedReply[];
+  suggested: ArticleLink[];
+  helpArticles: ArticleLink[];
+  onInsert: (text: string) => void;
+  onSelectReply?: (reply: SavedReply) => void;
+}>) {
+  const history = useCaseTimeline(
+    data.caseId,
+    data.timeline,
+    data.nextBeforeSeq,
+    data.hasMore,
+  );
+  const [note, setNote] = useState("");
+  const [noteSaved, setNoteSaved] = useState(false);
+
+  useEffect(() => {
+    setNote(readNote(data.key));
+    setNoteSaved(false);
+  }, [data.key]);
+
+  const changeNote = (value: string) => {
+    setNote(value);
+    writeNote(data.key, value);
+    setNoteSaved(true);
+  };
+
+  const scroll = useThreadScroll<HTMLDivElement>(
+    data.key,
+    history.timeline.length,
+  );
+
+  const isNote = mode === "note";
+  const replyLocked = data.status === "CLOSED" && !isNote;
+  const draft = isNote ? note : replyDraft;
+  const latestDraft = useRef({ key: data.key, note, reply: replyDraft });
+  useEffect(() => {
+    latestDraft.current = { key: data.key, note, reply: replyDraft };
+  }, [data.key, note, replyDraft]);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const submit = async () => {
+    const message = draft.trim();
+    if (!message || sending || replyLocked) return;
+    try {
+      await onSend(message, isNote);
+    } catch {
+      composer.current?.focus();
+      return;
+    }
+    composer.current?.focus();
+    const current = latestDraft.current;
+    if (
+      current.key !== data.key ||
+      (isNote ? current.note : current.reply).trim() !== message
+    )
+      return;
+    if (isNote) changeNote("");
+    else onReplyDraftChange("");
+    setNoteSaved(false);
+  };
+
+  const promises = data.botPromises ?? [];
+
+  return (
+    <div className="flex min-h-[28rem] flex-col rounded-lg border border-border bg-card">
+      {data.handoffSummary && (
+        <div className="border-b border-border bg-muted/40 px-4 py-3 text-xs">
+          <p className="mb-1 font-semibold uppercase tracking-wide text-muted-foreground">
+            Case summary
+          </p>
+          <p className="whitespace-pre-line text-foreground">
+            {data.handoffSummary}
+          </p>
+          {promises.length > 0 && (
+            <div className="mt-2 rounded border border-border bg-background/80 px-2.5 py-2">
+              <p className="font-semibold text-foreground">
+                Bot promises to customer
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
+                {promises.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      <div
+        ref={scroll.container}
+        onScroll={scroll.onScroll}
+        className="max-h-[60vh] flex-1 space-y-3 overflow-y-auto p-4"
+      >
+        {history.hasMore && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={history.loading}
+            onClick={() => void scroll.loadOlderAnchored(history.loadOlder)}
+          >
+            Load older messages
+          </Button>
+        )}
+        <div role="log" aria-label="Conversation" className="space-y-3">
+          {history.timeline.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No messages yet.</p>
+          ) : (
+            history.timeline.map((m) => (
+              <SupportBubble
+                key={m.id}
+                perspective="staff"
+                author={m.author}
+                authorName={m.authorName}
+                body={m.body}
+                actorKind={m.actorKind}
+                at={m.at}
+                internal={m.internal}
+              />
+            ))
+          )}
+        </div>
+      </div>
+
+      <CaseAttachments
+        caseId={data.caseId}
+        canUpload={data.status !== "CLOSED" && !isNote}
+        uploadNote={
+          <span className="inline-flex items-center gap-1 font-medium text-foreground">
+            <Eye className="h-3 w-3" aria-hidden />
+            Visible to the customer
+          </span>
+        }
+      />
+      {isNote && data.status !== "CLOSED" && (
+        <p className="px-3 text-xs text-muted-foreground">
+          Files can&apos;t be attached to a private note. Switch to Reply to
+          share a file; the customer will see it.
+        </p>
+      )}
+      <div className="space-y-2 border-t border-border p-3">
+        {suggested.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Suggested:</span>
+            {suggested.slice(0, 3).map((a) => (
+              <button
+                key={a.href}
+                type="button"
+                title="Insert a link to this article"
+                onClick={() => onInsert(articleInsertText(a))}
+                className="max-w-[16rem] truncate rounded-full border border-border px-2.5 py-0.5 text-xs text-foreground transition-colors hover:bg-muted"
+              >
+                {a.title}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="group"
+            aria-label="Composer mode"
+            className="flex items-center gap-1"
+          >
+            {(["reply", "note"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => onModeChange(m)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  mode === m
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {m === "note" && <Lock className="h-3 w-3" aria-hidden />}
+                {m === "reply" ? "Reply" : "Private note"}
+              </button>
+            ))}
+          </div>
+          <CaseInsertMenu
+            replies={replies}
+            suggested={suggested}
+            all={helpArticles}
+            onInsert={onInsert}
+            onSelectReply={onSelectReply}
+          />
+        </div>
+        {replyLocked && (
+          <p
+            id={CLOSED_HINT_ID}
+            className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"
+          >
+            This request is closed, so the customer can&apos;t receive replies.
+            Private notes are still allowed.
+          </p>
+        )}
+        <Textarea
+          ref={composer}
+          aria-label={isNote ? "Private note" : "Reply to the customer"}
+          aria-describedby={replyLocked ? CLOSED_HINT_ID : undefined}
+          disabled={replyLocked}
+          rows={3}
+          value={draft}
+          placeholder={
+            isNote
+              ? "Only staff see this. It is never sent to the customer."
+              : "Write a reply the customer will see…"
+          }
+          onChange={(e) => {
+            if (isNote) changeNote(e.target.value);
+            else onReplyDraftChange(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+          className={cn(isNote && "border-dashed")}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            {isNote &&
+              (noteSaved && note
+                ? "Draft saved on this device."
+                : "Note drafts are saved on this device.")}
+          </p>
+          <Button
+            size="sm"
+            onClick={() => void submit()}
+            disabled={sending || replyLocked || !draft.trim()}
+          >
+            {isNote ? (
+              <Lock className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            ) : (
+              <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            )}
+            {isNote ? "Add note" : "Send reply"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==== components/dashboard/backoffice/support/CaseDetails.tsx ====
+
+"use client";
+
+import { StaffCaseResolution } from "@/components/support/resolution/StaffCaseResolution";
+import Link from "next/link";
+import { ExternalLink, Phone } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { CopyId } from "@/components/dashboard/backoffice/CopyId";
+import { Section } from "@/components/dashboard/Section";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { caseStatus } from "@/lib/labels/backoffice-labels";
+import { caseBookingStatus } from "@/lib/support/case-booking-status";
+import { buildEngineeringEscalationHref } from "@/lib/support/callback-info";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { humanizeEnum } from "@/lib/ui/tone";
+import type { CaseBooking, CaseWorkspace } from "@/types/support-case";
+import { CaseChatPanel } from "./CaseChatPanel";
+
+const SETTLED = new Set(["RESOLVED", "CLOSED"]);
+
+const day = (iso: string | null) =>
+  iso ? <OperatorTime value={iso} kind="date" /> : "—";
+
+const linkClass =
+  "text-sm font-medium text-foreground underline-offset-4 hover:underline";
+
+function Facts({ items }: Readonly<{ items: [string, ReactNode][] }>) {
+  return (
+    <dl className="space-y-2 text-sm">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="break-words text-foreground">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function bookingStatusLabel(booking: CaseBooking): string {
+  return caseBookingStatus(booking)?.label ?? "—";
+}
+
+function SentryIssuesSection({
+  sentryIssues,
+}: Readonly<{ sentryIssues: NonNullable<CaseWorkspace["sentryIssues"]> }>) {
+  const issues = sentryIssues.issues ?? [];
+  if (issues.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No unresolved errors in the last 14 days.
+      </p>
+    );
+  }
+  return (
+    <ul className="space-y-2">
+      {issues.map((issue) => (
+        <li key={issue.shortId} className="text-sm">
+          <a
+            href={issue.permalink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            <span>
+              {issue.shortId} · {issue.title}
+            </span>
+            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+          </a>
+          <p className="text-xs text-muted-foreground">
+            {issue.culprit || issue.lastSeen ? (
+              <>
+                {issue.culprit}
+                {issue.culprit && issue.lastSeen ? " · " : null}
+                {issue.lastSeen ? day(issue.lastSeen) : null}
+              </>
+            ) : (
+              humanizeEnum(issue.level ?? "error")
+            )}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The case's right-hand column: Act first, with every action's form in view while
+ * the case is open, then Context. Application errors and the engineering
+ * escalation are shown only to a viewer who can escalate.
+ */
+export function CaseDetails({
+  data,
+  resolving,
+  onResolve,
+}: Readonly<{
+  data: CaseWorkspace;
+  resolving: boolean;
+  onResolve: () => void;
+}>) {
+  const { basePath, can } = useBackofficeCapability();
+  const { person, booking, organization } = data;
+  const settled = SETTLED.has(data.status);
+  // Act follows the case's state until the operator opens or closes it on this case.
+  const [actChoice, setActChoice] = useState<{
+    caseId: string;
+    open: boolean;
+  } | null>(null);
+  const actOpen = actChoice?.caseId === data.caseId ? actChoice.open : !settled;
+  const phone = person.phone;
+  const callbackRequested = Boolean(person.callbackRequested);
+  const telHref = phone ? `tel:${phone.replace(/[^\d+]/g, "")}` : null;
+  const canEscalate = can("engineering.escalate");
+  const refundHref =
+    data.payment && can("refunds.manage") && data.payment.status === "SUCCEEDED"
+      ? `${basePath}/payments/${data.payment.id}?refund=1`
+      : undefined;
+
+  const personItems: [string, ReactNode][] = [
+    ["Name", person.name ?? "—"],
+    ["Role", humanizeEnum(person.role) || "—"],
+  ];
+  if (person.email) {
+    personItems.push([
+      "Email",
+      <CopyId key="email" value={person.email} label="email" />,
+    ]);
+  }
+  if (phone && telHref) {
+    personItems.push([
+      callbackRequested ? "Callback" : "Phone",
+      <div key="phone-row" className="flex flex-wrap items-center gap-2">
+        <CopyId value={phone} label="phone number" />
+        <a
+          href={telHref}
+          className="inline-flex items-center gap-1.5 font-medium text-foreground underline-offset-4 hover:underline"
+        >
+          <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>Call</span>
+        </a>
+        {callbackRequested && (
+          <Badge variant="destructive" className="text-[11px]">
+            Callback requested
+          </Badge>
+        )}
+      </div>,
+    ]);
+  }
+  personItems.push(["Joined", day(person.joinedAt)]);
+
+  return (
+    <div className="space-y-6">
+      <section aria-labelledby="case-act" className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="case-act" className="text-sm font-semibold">
+            Act
+          </h3>
+          {settled && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs"
+              aria-expanded={actOpen}
+              onClick={() =>
+                setActChoice({ caseId: data.caseId, open: !actOpen })
+              }
+            >
+              {actOpen ? "Hide actions" : "Show actions"}
+            </Button>
+          )}
+        </div>
+        {actOpen && (
+          <>
+            {!settled && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={resolving}
+                onClick={onResolve}
+              >
+                Resolve
+              </Button>
+            )}
+            <StaffCaseResolution
+              caseId={data.caseId}
+              paymentId={data.payment?.id}
+              paymentRail={data.payment?.rail}
+              refundHref={refundHref}
+            />
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="case-context" className="space-y-5">
+        <h3 id="case-context" className="text-sm font-semibold">
+          Context
+        </h3>
+        {can("supportChat.read") && <CaseChatPanel caseId={data.caseId} />}
+        <Section title="Person">
+          <Facts items={personItems} />
+        </Section>
+
+        {booking && (
+          <Section title="Booking">
+            <Facts
+              items={[
+                ["Session", `${booking.title} · ${humanizeEnum(booking.kind)}`],
+                ["Expert", booking.expertName ?? "—"],
+                ["Learner", booking.learnerName ?? "—"],
+                [
+                  "Dates",
+                  booking.lastStartsAt &&
+                  booking.lastStartsAt !== booking.firstStartsAt ? (
+                    <>
+                      {day(booking.firstStartsAt)} – {day(booking.lastStartsAt)}
+                    </>
+                  ) : (
+                    day(booking.firstStartsAt)
+                  ),
+                ],
+                ["Status", bookingStatusLabel(booking)],
+              ]}
+            />
+          </Section>
+        )}
+
+        {organization && (
+          <Section title="Organisation">
+            <p className="text-sm text-foreground">{organization.name}</p>
+            {can("organizations.manage") && (
+              <Link
+                href={`${basePath}/organizations/${organization.id}`}
+                className={`${linkClass} mt-2 inline-block`}
+              >
+                Open organisation
+              </Link>
+            )}
+          </Section>
+        )}
+
+        <Section title="Past cases">
+          {data.pastCases.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No earlier cases.</p>
+          ) : (
+            <ul className="space-y-2">
+              {data.pastCases.map((c) => (
+                <li key={c.key} className="text-sm">
+                  <Link
+                    href={`${basePath}/support/${c.key}`}
+                    className={linkClass}
+                  >
+                    {c.subject}
+                  </Link>
+                  <p className="text-xs text-muted-foreground">
+                    {caseStatus(c.status).label} · {day(c.at)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        {canEscalate && data.sentryIssues?.configured && (
+          <Section title="Recent errors">
+            <SentryIssuesSection sentryIssues={data.sentryIssues} />
+          </Section>
+        )}
+
+        {data.events && data.events.length > 0 && (
+          <Section title="History">
+            <details className="text-xs">
+              <summary className="cursor-pointer font-medium text-foreground">
+                Audit trail ({data.events.length})
+              </summary>
+              <ul className="mt-2 space-y-2 border-l border-border pl-2.5">
+                {data.events.map((ev) => (
+                  <li key={ev.id} className="space-y-0.5">
+                    <p className="font-medium text-foreground">
+                      {ev.actorName ?? "System"} · {humanizeEnum(ev.kind)}
+                    </p>
+                    {ev.summary ? (
+                      <p className="text-muted-foreground">{ev.summary}</p>
+                    ) : (
+                      (ev.fromValue || ev.toValue) && (
+                        <p className="text-muted-foreground">
+                          {ev.fromValue ?? "—"} → {ev.toValue ?? "—"}
+                        </p>
+                      )
+                    )}
+                    {ev.note && (
+                      <p className="italic text-foreground">{ev.note}</p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      {day(ev.createdAt)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </Section>
+        )}
+
+        {canEscalate && (
+          <Section title="Engineering">
+            <a
+              href={buildEngineeringEscalationHref({
+                key: data.key,
+                reference: data.reference,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              <span>Escalate to Engineering (GitHub Issue)</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            </a>
+          </Section>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ==== components/support/resolution/StaffCaseResolution.tsx ====
+
+"use client";
+
+import Link from "next/link";
+import { useId, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { CaseAttachments } from "../CaseAttachments";
+import { PayoutHoldPanel, RefundPanel } from "./FinancialPanel";
+import { ReasonAction } from "./ReasonAction";
+import {
+  DECISION_APPEAL_DAYS,
+  decisionInForce,
+  Outcome,
+  outcomeLabel,
+  outcomesFor,
+  useCaseAction,
+  useCaseResolution,
+  useLegalHold,
+  type RunCaseAction,
+  type CaseResolution,
+  type DecisionOutcome,
+} from "./resolution-data";
+import type { FundingRail } from "@/lib/payments/funding-rail";
+import {
+  SELF_REVIEW_REASON_MAX,
+  SELF_REVIEW_REASON_MIN,
+} from "@/schemas/support-case-decision";
+
+type Run = RunCaseAction;
+const when = (iso: string) => <OperatorTime value={iso} />;
+
+/** One action in the case's Act column: a heading and its form, shown without opening anything. */
+function ActBlock({
+  title,
+  children,
+}: Readonly<{ title: string; children: ReactNode }>) {
+  return (
+    <section className="space-y-2">
+      <h4 className="font-medium text-foreground">{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+/** A control the viewer cannot use here; the rule that blocks it is its tooltip. */
+function BlockedAction({
+  label,
+  why,
+}: Readonly<{ label: string; why: string }>) {
+  const whyId = useId();
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} className="inline-block">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled
+              aria-describedby={whyId}
+            >
+              {label}
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{why}</TooltipContent>
+      </Tooltip>
+      <span id={whyId} className="sr-only">
+        {why}
+      </span>
+    </TooltipProvider>
+  );
+}
+
+/**
+ * Records the case's decision. Once one exists only an admin may supersede it,
+ * while its appeal window is open; the correction keeps that window. The
+ * operator whose decision is under appeal also gives a self-review reason.
+ */
+function DecisionForm({
+  data,
+  busy,
+  run,
+}: Readonly<{ data: CaseResolution; busy: boolean; run: Run }>) {
+  const outcomes = outcomesFor(data);
+  const [outcome, setOutcome] = useState<DecisionOutcome>(
+    outcomes[0] ?? "NO_REMEDY",
+  );
+  const [explanation, setExplanation] = useState("");
+  const [privateRationale, setPrivateRationale] = useState("");
+  const [selfReviewReason, setSelfReviewReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const selfReview = data.selfReviewRequired === true;
+  const reviewLength = selfReviewReason.trim().length;
+  const ready =
+    explanation.trim() !== "" &&
+    (!selfReview ||
+      (reviewLength >= SELF_REVIEW_REASON_MIN &&
+        reviewLength <= SELF_REVIEW_REASON_MAX));
+  const current = decisionInForce(data.decisions);
+  const supersedable =
+    current?.appealUntil !== null &&
+    current?.appealUntil !== undefined &&
+    new Date(current.appealUntil).getTime() > Date.now();
+  if (current && !(data.isAdmin && supersedable))
+    return (
+      <BlockedAction
+        label="Change decision"
+        why="Only an admin can change a decided case, while its appeal window is open."
+      />
+    );
+  const appealUntil = current?.appealUntil
+    ? new Date(current.appealUntil)
+    : new Date(Date.now() + DECISION_APPEAL_DAYS * 86_400_000);
+  return (
+    <>
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) setConfirming(true);
+        }}
+      >
+        <select
+          aria-label="Decision outcome"
+          className="w-full rounded-md border bg-background p-2"
+          value={outcome}
+          onChange={(event) => setOutcome(Outcome.parse(event.target.value))}
+        >
+          {outcomes.map((value) => (
+            <option key={value} value={value}>
+              {outcomeLabel(data, value)}
+            </option>
+          ))}
+        </select>
+        <Textarea
+          aria-label="Explanation for the customer"
+          value={explanation}
+          onChange={(event) => setExplanation(event.target.value)}
+          placeholder="Explanation the customer will receive"
+          required
+        />
+        <Textarea
+          aria-label="Private rationale"
+          value={privateRationale}
+          onChange={(event) => setPrivateRationale(event.target.value)}
+          placeholder="Private operator rationale (optional)"
+        />
+        {selfReview && (
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">
+              You made the decision under appeal. Say why you are reviewing it
+              yourself, in {SELF_REVIEW_REASON_MIN} to {SELF_REVIEW_REASON_MAX}{" "}
+              characters; the appellant is told it was reviewed by the same
+              officer and where else they can go.
+            </p>
+            <Textarea
+              aria-label="Self-review reason"
+              value={selfReviewReason}
+              onChange={(event) => setSelfReviewReason(event.target.value)}
+              placeholder={`Why you are reviewing your own decision (${SELF_REVIEW_REASON_MIN} to ${SELF_REVIEW_REASON_MAX} characters)`}
+              maxLength={SELF_REVIEW_REASON_MAX}
+              required
+            />
+          </div>
+        )}
+        <Button size="sm" disabled={busy || !ready}>
+          {current ? "Review decision" : "Record decision"}
+        </Button>
+      </form>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {current ? "Supersede this decision?" : "Record this decision?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {current
+                ? "The new decision replaces the one in force and notifies the customer. The case stays resolved."
+                : "Decisions can't be edited once recorded. Recording one resolves the case and notifies the customer."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <dl className="space-y-2 text-sm">
+            <div>
+              <dt className="text-xs text-muted-foreground">Outcome</dt>
+              <dd className="font-medium">{outcomeLabel(data, outcome)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">
+                The customer will read
+              </dt>
+              <dd className="whitespace-pre-wrap rounded border border-border p-2">
+                {explanation.trim()}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Appeal window</dt>
+              <dd>
+                The customer can appeal until {current ? "" : "about "}
+                <OperatorTime value={appealUntil} />.
+              </dd>
+            </div>
+          </dl>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Keep editing</AlertDialogCancel>
+            <Button
+              disabled={busy}
+              onClick={() =>
+                run(
+                  {
+                    action: "DECIDE",
+                    outcome,
+                    explanation: explanation.trim(),
+                    ...(privateRationale.trim()
+                      ? { privateRationale: privateRationale.trim() }
+                      : {}),
+                    ...(current ? { supersedesDecisionId: current.id } : {}),
+                    ...(selfReview
+                      ? { selfReviewReason: selfReviewReason.trim() }
+                      : {}),
+                  },
+                  () => {
+                    setConfirming(false);
+                    setExplanation("");
+                    setPrivateRationale("");
+                    setSelfReviewReason("");
+                  },
+                )
+              }
+            >
+              {current ? "Supersede decision" : "Record decision and resolve"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+function LegalHoldToggle({
+  caseId,
+  legalHoldAt,
+}: Readonly<{ caseId: string; legalHoldAt: string | null }>) {
+  const hold = useLegalHold(caseId);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <p className="text-muted-foreground">
+        {legalHoldAt ? (
+          <>
+            Legal hold since {when(legalHoldAt)}: evidence is kept past the
+            retention period.
+          </>
+        ) : (
+          "No legal hold: files are deleted 1 year and case text 3 years after the case closes."
+        )}
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={hold.isPending}
+        onClick={() => hold.mutate(!legalHoldAt)}
+      >
+        {legalHoldAt ? "Lift legal hold" : "Place legal hold"}
+      </Button>
+    </div>
+  );
+}
+
+function EvidenceRequestsPanel({
+  caseId,
+  data,
+  busy,
+  run,
+}: Readonly<{
+  caseId: string;
+  data: CaseResolution;
+  busy: boolean;
+  run: Run;
+}>) {
+  const [recipient, setRecipient] = useState("");
+  const [prompt, setPrompt] = useState("");
+  return (
+    <ActBlock title="Request evidence">
+      <div className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          Responses stay with the platform review team.
+        </p>
+        {data.evidenceRequests.map((request) => {
+          let status = "Awaiting response";
+          if (request.cancelledAt) status = "Cancelled";
+          else if (request.respondedAt) status = "Responded";
+          const late =
+            request.respondedAt !== null &&
+            new Date(request.respondedAt) > new Date(request.dueAt);
+          return (
+            <div
+              key={request.id}
+              className="space-y-1 rounded border border-border p-2 text-xs"
+            >
+              <p>{request.prompt}</p>
+              <p className="text-muted-foreground">
+                Due {when(request.dueAt)} · {status}
+              </p>
+              {request.responseBody && (
+                <p className="whitespace-pre-wrap">{request.responseBody}</p>
+              )}
+              {late && (
+                <p className="text-muted-foreground">
+                  Received after the requested deadline
+                </p>
+              )}
+              <CaseAttachments caseId={caseId} evidenceRequestId={request.id} />
+              {!request.respondedAt && !request.cancelledAt && (
+                <ReasonAction
+                  label="Cancel request"
+                  confirmLabel="Cancel evidence request"
+                  busy={busy}
+                  onConfirm={(reason, done) =>
+                    run(
+                      {
+                        action: "CANCEL_EVIDENCE",
+                        requestId: request.id,
+                        reason,
+                      },
+                      done,
+                    )
+                  }
+                />
+              )}
+            </div>
+          );
+        })}
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            run(
+              {
+                action: "REQUEST_EVIDENCE",
+                recipientUserId: recipient,
+                prompt: prompt.trim(),
+              },
+              () => setPrompt(""),
+            );
+          }}
+        >
+          <select
+            aria-label="Evidence recipient"
+            className="w-full rounded-md border bg-background p-2"
+            value={recipient}
+            onChange={(event) => setRecipient(event.target.value)}
+            required
+          >
+            <option value="">Select recipient</option>
+            {data.recipients.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name ?? person.id}
+              </option>
+            ))}
+          </select>
+          <Textarea
+            aria-label="Evidence request"
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            placeholder="Ask for specific evidence"
+            required
+          />
+          <Button size="sm" disabled={busy || !recipient || !prompt.trim()}>
+            Request evidence
+          </Button>
+        </form>
+      </div>
+    </ActBlock>
+  );
+}
+
+/**
+ * The case's actions, each form shown without opening anything: decide, refund,
+ * request evidence, hold payout. Each keeps its own reason so text never crosses actions.
+ */
+export function StaffCaseResolution({
+  caseId,
+  paymentId,
+  paymentRail,
+  refundHref,
+}: Readonly<{
+  caseId: string;
+  paymentId?: string;
+  paymentRail?: FundingRail;
+  /** Where an admin issues a refund on the case's payment; absent when they cannot. */
+  refundHref?: string;
+}>) {
+  const query = useCaseResolution(caseId);
+  const action = useCaseAction(caseId);
+  if (query.isPending)
+    return (
+      <p className="text-xs text-muted-foreground">Loading case resolution…</p>
+    );
+  if (query.isError)
+    return (
+      <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+        Retry case resolution
+      </Button>
+    );
+  const data = query.data;
+  if (!data.canManage) return null;
+  const busy = action.isPending;
+  const superseded = new Set(
+    data.decisions.map((decision) => decision.supersedesDecisionId),
+  );
+  const run: Run = (payload, onDone) =>
+    action.mutate(payload, {
+      onSuccess: () => onDone?.(),
+    });
+  return (
+    <section aria-label="Case resolution" className="space-y-5 text-sm">
+      <ActBlock title="Decide">
+        {data.decisions.map((decision) => (
+          <div
+            key={decision.id}
+            className="space-y-2 border-b border-border pb-3"
+          >
+            <p className="font-medium">
+              {outcomeLabel(data, decision.outcome)}
+              {superseded.has(decision.id) ? " · Superseded" : ""}
+            </p>
+            <p className="whitespace-pre-wrap">{decision.explanation}</p>
+            {decision.privateRationale && (
+              <p className="rounded border border-dashed border-border p-2 text-xs">
+                Private rationale: {decision.privateRationale}
+              </p>
+            )}
+            {decision.selfReviewReason && (
+              <p className="rounded border border-dashed border-border p-2 text-xs">
+                Self-review by the original decider: {decision.selfReviewReason}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Decided {when(decision.createdAt)}
+              {decision.appealUntil && (
+                <> · Appealable until {when(decision.appealUntil)}</>
+              )}
+            </p>
+          </div>
+        ))}
+        {data.caseKind === "PROBLEM" ? (
+          <BlockedAction
+            label="Record decision"
+            why="A problem record is resolved, not decided. Record decisions on its linked incidents."
+          />
+        ) : (
+          <DecisionForm data={data} busy={busy} run={run} />
+        )}
+      </ActBlock>
+      {(refundHref || paymentId || data.recommendations.length > 0) && (
+        <ActBlock title="Refund">
+          {refundHref && (
+            <Link
+              href={refundHref}
+              className="inline-block font-medium text-foreground underline underline-offset-4"
+            >
+              Issue refund on the payment
+            </Link>
+          )}
+          <RefundPanel
+            caseId={caseId}
+            paymentId={paymentId}
+            paymentRail={paymentRail}
+            data={data}
+            busy={busy}
+            run={run}
+          />
+        </ActBlock>
+      )}
+      <EvidenceRequestsPanel
+        caseId={caseId}
+        data={data}
+        busy={busy}
+        run={run}
+      />
+      {(data.holds.length > 0 || (data.canManageHolds && paymentId)) && (
+        <ActBlock title="Hold payout">
+          <PayoutHoldPanel
+            paymentId={paymentId}
+            data={data}
+            busy={busy}
+            run={run}
+          />
+        </ActBlock>
+      )}
+      {data.isAdmin && (
+        <LegalHoldToggle caseId={caseId} legalHoldAt={data.legalHoldAt} />
+      )}
+    </section>
+  );
+}
+

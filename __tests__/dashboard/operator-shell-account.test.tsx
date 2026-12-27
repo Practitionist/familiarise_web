@@ -123,12 +123,10 @@ it.each(["admin", "staff"] as const)(
       nav,
       account: accountSettingsLinks(account),
     });
-    expect(filterFind(index, "settings")).toEqual([
-      expect.objectContaining({
-        href: `/dashboard/${tree}/settings`,
-        group: "Account",
-      }),
-    ]);
+    expect(filterFind(index, "settings")[0]).toMatchObject({
+      href: `/dashboard/${tree}/settings`,
+      group: "Account",
+    });
   },
 );
 

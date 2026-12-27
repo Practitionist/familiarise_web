@@ -228,7 +228,7 @@ export function SidebarNavLink({
       {badge &&
         (collapsed ? (
           <span
-            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500"
+            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-600"
             aria-hidden
           />
         ) : (

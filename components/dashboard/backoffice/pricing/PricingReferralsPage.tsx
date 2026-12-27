@@ -54,7 +54,7 @@ export function PricingReferralsPage() {
   const tabs = pricingReferralTabs(can);
   // No tab named, or one the viewer is not shown, opens their first tab.
   const tab = tabs.find((key) => key === filters.tab) ?? tabs[0];
-  if (!tab) return <PageHeader title="Pricing & referrals" />;
+  if (!tab) return <PageHeader title="Prices and referrals" />;
 
   // Each tab owns its search and filters, so a switch starts the other one clean.
   const onTabChange = (value: string) =>
@@ -62,7 +62,7 @@ export function PricingReferralsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Pricing & referrals" />
+      <PageHeader title="Prices and referrals" />
       <Tabs value={tab} onValueChange={onTabChange}>
         <TabsList>
           {tabs.map((key) => (
