@@ -69,7 +69,7 @@ A new instance boots before it runs any code of ours. Measured on production on 
 | New instance, `probe-full` (the signed-in import graph)  | 6.4 to 7.1 s            | 7.8 to 8.7 s                            |
 | Running instance, its first `probe-full` request         | not applicable          | 4.8 to 6.1 s                            |
 
-- **A warm instance is warm only for the code it has loaded.** The last row had already served `probe-bare`. Warm requests had a median of 219 ms in the production logs of 12 September 2026.
+- **A warm instance is warm only for the code it has loaded.** The last row had already served `probe-bare`. Warm requests had a median of 219 ms in the production logs of 12 September 2026. A warm request that queued behind others on one instance took 5.5 s: that is a queue, not a boot.
 - **One page load is a burst.** With one request per instance, the parallel fetches of a single page can each start an instance on a quiet site.
 - **The ticker is the only thing that keeps instances warm.** Its job routes authenticate with `CRON_SECRET`, so such an instance may still pay for the sign-in graph on its first signed-in request (estimate).
 - **A slow boot is billed**, because compute is charged from the start of the instance to the response. In a twelve-hour sample on 17 September 2026, three cold invocations of fifty-two accounted for 63% of the billed duration.
@@ -117,7 +117,7 @@ Why the app stays on this host is on the [hosting page](./multi-platform-evaluat
 
 ### Why the function memory is not raised
 
-`netlify.toml` sets no function memory, so the handler runs at 1,024 MB. The August test above doubled the GB-hours and gained nothing, but it measured the preload stall. The boot is now CPU-bound and CPU scales with memory, so more memory is expected to help; no measurement exists. Netlify accepts a memory setting only on credit-based plans, and a deploy preview that set it on 13 November 2026 failed to deploy.
+`netlify.toml` sets no function memory, so the handler runs at 1,024 MB. The August test above doubled the GB-hours and gained nothing, but it measured the preload stall. The boot is now CPU-bound and CPU scales with memory, so more memory is expected to help (ESTIMATE). Netlify's functions configuration page limits the setting to some billing plans, so check that the site's plan allows it first: on 13 November 2026 a deploy preview that set it ended in an error.
 
 To try it, the setting is `[functions."___netlify-server-handler"] memory = 2048`, committed on a throwaway branch that is never merged. It applies per deploy, `[context.deploy-preview]` cannot scope it, and compute bills by memory times duration.
 

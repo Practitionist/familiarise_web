@@ -81,7 +81,7 @@ The lock value is a `crypto.randomUUID()`, used for safe release verification (s
 
 `lockSlotBatch` throws `SlotLockError` (see `utils/errors/SlotLockError.ts`) with structured fields (`expertId`, `slotTime`, `retryAfterSeconds`) for type-safe error handling via `instanceof`. The retired `lockTrialSlot` no longer exists; trials take the same slot batch like every other direct writer.
 
-> Cross-reference: `docs/upstash/redis/locking/` for Redis infrastructure and migration details.
+> Cross-reference: `docs/upstash/01-what-redis-holds.md` for the other Redis keys and what each does when Redis fails.
 
 ---
 

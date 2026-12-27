@@ -8,7 +8,7 @@
 
 ## Context
 
-The schema is still managed by `prisma db push` and the hand-applied SQL in `prisma/sql/`. At the cutover, today's shared project in Mumbai is wiped, upgraded to Postgres 17 and built with `prisma migrate deploy` from a versioned history as production, and `familiarise-e2e` becomes development (owner decision of 2026-12-11, `docs/decisions/2026-12-11-production-is-todays-project.md`; the first decision of 2026-12-07 made production a new project). The history cannot be written yet, because renames C and D change table names first. The checks that keep the history safe can be written now. They are reviewed on their own, and rehearsed on a throwaway database, so the cutover pull request only adds SQL.
+The schema is still managed by `prisma db push` and the hand-applied SQL in `prisma/sql/`. At the cutover, today's shared project in Mumbai is wiped, upgraded to Postgres 17 and built with `prisma migrate deploy` from a versioned history as production, and `familiarise-e2e` becomes development (owner decision of 2026-12-11; what is in force is on `docs/deployment/database-environment-facts.md`). The history cannot be written yet, because renames C and D change table names first. The checks that keep the history safe can be written now. They are reviewed on their own, and rehearsed on a throwaway database, so the cutover pull request only adds SQL.
 
 The first draft of the cutover enforced "expand only on an automatic run" through a folder name alone. A wrapped `ALTER TABLE "User" DROP COLUMN "email"` in an ordinary folder passed every check and would have deployed. The tooling below closes that gap by reading the SQL.
 

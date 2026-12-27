@@ -83,7 +83,7 @@ Other vendor and seed facts are in [database environment facts](../deployment/da
 
 ## 6. What the split changed, and what it did not
 
-The split is done: two Supabase projects, each built from the versioned migration history ([the split plan](../deployment/db-split-plan.md), [the decision](../decisions/2026-12-11-production-is-todays-project.md)). It had to come before the first live Razorpay key, because the old database held test-mode earnings and owed-refund markers that live payouts would have paid with real money. Previews now read only dev data, so the seed and the repair script no longer write to production and the load test can run against dev. Previews could run background jobs against their own data, but still refuse them. The split moved only the database; each other vendor needs its own change.
+The split is done: two Supabase projects, each built from the versioned migration history ([why two projects](../deployment/database-environment-facts.md#why-two-projects-and-not-one-or-a-branch)). It had to come before the first live Razorpay key, because the old database held test-mode earnings and owed-refund markers that live payouts would have paid with real money. Previews now read only dev data, so the seed and the repair script no longer write to production and the load test can run against dev. Previews could run background jobs against their own data, but still refuse them. The split moved only the database; each other vendor needs its own change.
 
 ## Glossary
 

@@ -78,4 +78,4 @@ The three real 2026 incidents, in order:
 npx vitest run __tests__/performance/lighthouse-cwv-guardrails.test.ts __tests__/lib/next-config-preload.test.ts
 ```
 
-Related: `docs/performance/05-lighthouse-audit-and-cwv-playbook.md` (section 5), `docs/deployment/netlify.md`, `docs/observability/sentry/06-ingest-canary.md`, `docs/upstash/00-pricing-overview.md`. Umbrella issue: #2137.
+Related: `docs/performance/05-lighthouse-audit-and-cwv-playbook.md` (section 5), `docs/deployment/netlify.md`, `docs/observability/sentry/06-ingest-canary.md`, `docs/upstash/01-what-redis-holds.md`. Umbrella issue: #2137.

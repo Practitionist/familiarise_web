@@ -36,10 +36,10 @@ flowchart LR
   SP --> PG
 ```
 
-| Variable       | Who reads it                                     | Points at                         |
-| -------------- | ------------------------------------------------ | --------------------------------- |
-| `DATABASE_URL` | The running app, on every host (`lib/prisma.ts`) | The transaction pooler, `6543`    |
-| `DIRECT_URL`   | The Prisma CLI only, through `prisma.config.ts`  | A session-mode connection, `5432` |
+| Variable       | Who reads it                                                                       | Points at                         |
+| -------------- | ---------------------------------------------------------------------------------- | --------------------------------- |
+| `DATABASE_URL` | The running app, on every host (`lib/prisma.ts`)                                   | The transaction pooler, `6543`    |
+| `DIRECT_URL`   | The Prisma CLI, the build's migration gate and the database scripts; never the app | A session-mode connection, `5432` |
 
 Every host uses the one `DATABASE_URL`. The Netlify build refuses to run unless both variables name the same database (`scripts/ci/migrate-gate.ts`). The app's Prisma adapter sends unnamed statements, which a transaction pooler accepts, so never give it a `statementNameGenerator`. Nothing may rely on session state either: a `SET`, `LISTEN` or session advisory lock does not survive a transaction pooler. How a schema change reaches a database is on [how the database is built and changed](../start-here/12-how-the-database-is-built-and-changed.md).
 
@@ -82,7 +82,7 @@ flowchart TB
 
 `__tests__/db/pg-pool-runtime-contract.test.ts` pins both the accepting and the throwing paths. An empty value counts as unset, so on Netlify the variable is not needed at all. A local `next start` is an unrecognised production host, so it needs `PG_POOL_MAX` in `.env`.
 
-On Vercel the pool is also registered with `attachDatabasePool`, which keeps the instance alive until idle clients close, so a suspended instance does not hold connections. That is why the idle timeout there is 5 s. Elsewhere it is 60 s, because reopening a connection to Mumbai costs 5 to 6 round trips.
+On Vercel the pool is also registered with `attachDatabasePool`, which keeps the instance alive until idle clients close, so a suspended instance does not hold connections. It is imported from `@vercel/functions/db-connections`, not the package root, to keep a cold start small. That is why the idle timeout there is 5 s. Elsewhere it is 60 s, because reopening a connection to Mumbai costs 5 to 6 round trips.
 
 **Example.** A commit boots on Netlify with no `PG_POOL_MAX` and logs `[Prisma:INIT] ... poolHost=netlify poolMax=1`. The same commit on Vercel logs `poolHost=vercel poolMax=5`. Someone copies Netlify's `PG_POOL_MAX=1` to Vercel: the next preview fails its build, or its first database request, with `PG_POOL_MAX must be an integer from 2 to 10 on this host (vercel); got "1". Fix or delete the variable.` The value never reaches production.
 
@@ -107,7 +107,7 @@ One instance's pool is small. The number that breaks first is all instances toge
 
 **Example.** 100 warm instances with `pg`'s default of 10 could hold 1,000 pooler clients. With a pool of 1 they hold 100. Against a limit of 200, the first runs out at about 20 busy instances and the second at about 200.
 
-Pooler clients and Postgres's own connections are separate limits, and both depend on the database's compute size: at Micro, 200 pooler clients share what is at most 60 direct connections, and at Small the pooler takes 400 ([Supabase's table](https://supabase.com/docs/guides/platform/compute-and-disk), read 31 October 2026). **The trigger to move up one size is about 150 sustained concurrent users**, where pooler clients are expected to start running short. That figure is an estimate and has not been load tested; the rest of the ladder is on [capacity](../enterprise/50-operations/08-capacity-ladder.md). A new host is load tested for this budget before it takes traffic.
+Pooler clients and Postgres's own connections are separate limits, and both grow with the database's compute size. At Micro the pooler takes 200 clients and Postgres 60 direct connections; at Small the pooler takes 400 ([Supabase's table](https://supabase.com/docs/guides/platform/compute-and-disk), read 31 October 2026). **The trigger to move up one size is about 150 sustained concurrent users**, where pooler clients are expected to start running short. That figure is an ESTIMATE; the rest of the ladder is on [capacity](../enterprise/50-operations/08-capacity-ladder.md). A new host is load tested for this budget before it takes traffic.
 
 ## 4. Time budgets
 
@@ -128,7 +128,7 @@ A positive number in the variable wins. Three things follow:
 The adapter drops the offset of each timestamp it reads and writes, so a session in another zone would shift every instant. Two settings keep sessions in UTC:
 
 - `utcPoolConfig()` (`lib/db/utc-session.ts`) adds `-c timezone=UTC` to the start-up options and refuses a URL that asks for another zone. It copies only a fixed list of fields from the URL, so a parameter such as `pgbouncer=true` is dropped.
-- The pooler drops start-up options, so the database also carries the default, set from `prisma/sql/database-settings.sql`. `scripts/ci/check-db-sidecars.ts` checks it.
+- The pooler drops start-up options, so the database also carries the default. The database owner sets it once per database with `ALTER DATABASE … SET timezone TO 'UTC'`; no migration does, and it reaches new sessions only. `scripts/ci/check-db-sidecars.ts` checks it.
 
 ## 6. Inside a transaction, use `tx`
 
@@ -153,9 +153,9 @@ So the number of statements decides a request's database time. New reads with ne
 
 - `lib/prisma.ts`: the pool, the budgets and the Prisma client. `$disconnect()` still ends the pool, which scripts and database tests rely on.
 - `lib/db/pool-size.ts` and `lib/runtime-host.ts`: the host and the size.
-- `lib/db/utc-session.ts` and `prisma/sql/database-settings.sql`: UTC.
+- `lib/db/utc-session.ts` and `scripts/db/session-time-zone.ts`: UTC, asked for and read back.
 - `lib/db/pg-errors.ts`: how a timeout or a dry pool is recognised.
-- `prisma.config.ts`: `DIRECT_URL` for the CLI.
+- `prisma.config.ts` and `scripts/ci/migrate-gate.ts`: `DIRECT_URL`.
 
 ## Deprecated & Superseded Approaches
 

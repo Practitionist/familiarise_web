@@ -106,13 +106,13 @@ Middleware overwrites the header `x-familiarise-client-ip` on every request it f
 
 On Netlify the middleware runs as an edge function, which gets no client-IP header from the platform. The rightmost hop was measured to be the real visitor even when the client forged `x-forwarded-for`.
 
-The stamp is trustworthy only where the middleware runs: all of `/api`, and every page path without a dot. A new IP reader must live on one of those paths. Unknown `/api` paths reach `app/api/[...notFound]/route.ts`, which answers a JSON 404.
+The middleware stamps all of `/api` and every page path without a dot, so a new IP reader lives on one of those paths. Unknown `/api` paths reach `app/api/[...notFound]/route.ts`, which answers a JSON 404.
 
 Before sending traffic to a new host, make a few anonymous requests to a rate-limited route and read the Redis `rl:*` keys. They must show your address, not `unknown_ip` or one constant address.
 
 ### Cached answers that depend on the cookie
 
-`GET /api/user/experts/[id]` answers the owner or an admin with `Cache-Control: private, no-store` and `Vary: Cookie`. Its public answer may be cached and is keyed on the session cookie with `Netlify-Vary`. Other CDNs ignore that header, so a route like this also sends `Vary: Cookie` when another CDN serves it.
+`GET /api/user/experts/[id]` answers the owner or an admin with `Cache-Control: private, no-store` and `Vary: Cookie`. Its public answer may be cached and is keyed on the session cookie with `Netlify-Vary`. Other CDNs ignore that header, so a move to one needs `Vary: Cookie` on the public answer as well.
 
 ### Files
 
@@ -125,7 +125,7 @@ The repository holds `Dockerfile.prod` and `docker-compose.prod.yml`. No deploym
 - a scheduler adapter that reads the fleet switch, with its own value in `FLEET_SWITCH_VALUES` **(planned)**;
 - a replacement for the two background functions **(planned)**;
 - a standalone build, `output: "standalone"` turned on by `NEXT_STANDALONE` **(planned)**;
-- `Vary: Cookie` on cached answers that depend on the cookie **(planned)**;
+- `Vary: Cookie` beside `Netlify-Vary` on [cached answers that depend on the cookie](#cached-answers-that-depend-on-the-cookie) **(planned)**;
 - authoritative DNS outside Netlify, [below](#moving-dns-before-a-host-move-planned) **(planned)**;
 - a drill. The target is to bring traffic back to the standby in under 90 seconds, and only a drill can measure it.
 
@@ -165,11 +165,11 @@ The registrar only holds the registration and the nameserver delegation. For `fa
 
 `<sub>` is `mail` (transactional) or `news` (newsletter). Both are verified in Resend region `ap-northeast-1` with sending on and receiving off, and all four records per subdomain are live.
 
-Because `familiarisenow.com` has no mailbox, every human-facing address resolves to `connect@practitionist.com` through `SUPPORT_EMAIL` in `lib/company.ts`. The `practitionist.com` apex `A` record points at Netlify's load balancer `75.2.60.5`. Its mail records are `secureserver.net` MX, SPF `include:secureserver.net -all`, and a DMARC record at `p=none` with no `rua`. Which recipients get mail before launch is on the [email page](../email/README.md#5-pre-launch-delivery-guard-email_delivery_mode--dns-authentication).
+Because `familiarisenow.com` has no mailbox, every human-facing address resolves to `connect@practitionist.com` through `SUPPORT_EMAIL` in `lib/company.ts`. The `practitionist.com` apex `A` record points at Netlify's load balancer `75.2.60.5`. Its mail records are `secureserver.net` MX, SPF `include:secureserver.net -all`, and a DMARC record. Which recipients get mail before launch is on the [email page](../email/README.md#5-pre-launch-delivery-guard-email_delivery_mode--dns-authentication).
 
 ### Moving DNS before a host move (planned)
 
-The `NETLIFY` record type works only while Netlify hosts the site. Before traffic moves to another host, the nameservers move to Cloudflare at least 72 hours ahead. The custom domains (`familiarisenow.com`, `www.familiarisenow.com`, `familiarise.in`, `dev.familiarisenow.com`) stay attached to the Netlify site, so that it can take them back.
+The `NETLIFY` record type works only while Netlify hosts the site. Before traffic moves to another host, the nameservers move to Cloudflare at least 72 hours ahead. The site's custom domains stay attached to the Netlify site, so that it can take them back.
 
 ## Database connections and pooling
 

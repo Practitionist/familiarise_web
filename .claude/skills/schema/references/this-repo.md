@@ -521,9 +521,8 @@ was planned as today's project, wiped and rebuilt; the owner instead had the old
 `familiarise` project deleted after a proven `pg_dump`, and a new
 `familiarise-prod` (Postgres 17.12, Mumbai, UTC) was built by `db-migrate.yml`
 from `prod`, with the TDS rates, the cancellation policy and the first admin
-(`scripts/bootstrap-admin.ts`) as its only rows. The record, with what changed
-from the plan, is the "What actually happened" section of
-`docs/decisions/2026-12-11-production-is-todays-project.md`; the steps are in
+(`scripts/bootstrap-admin.ts`) as its only rows. Why there are
+two projects is on `docs/deployment/database-environment-facts.md`; the steps are in
 `references/runbook-cutover.md`, and the traps are
 `docs/prisma/09-cutover-lessons.md`.
 

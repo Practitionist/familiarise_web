@@ -207,29 +207,11 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 
 ---
 
-### Supabase
-
-Supabase configuration and policies.
-
-- [setup-guide.md](./supabase/setup-guide.md) - Supabase setup guide
-
-#### RLS Policies & Triggers
-
-- [rls-policies-triggers/readme.md](./supabase/rls-policies-triggers/readme.md) - RLS overview
-- [rls-policies-triggers/quick-reference.md](./supabase/rls-policies-triggers/quick-reference.md) - Quick reference
-- [rls-policies-triggers/changelog.md](./supabase/rls-policies-triggers/changelog.md) - Changelog
-- [rls-policies-triggers/troubleshooting.md](./supabase/rls-policies-triggers/troubleshooting.md) - Troubleshooting
-
----
-
 ### Upstash
 
-Redis distributed locking.
+What the app keeps in Redis.
 
-- [redis/locking/00_README.md](./upstash/redis/locking/00_README.md) - Locking overview
-- [redis/locking/01_MIGRATION_GUIDE.md](./upstash/redis/locking/01_MIGRATION_GUIDE.md) - Migration guide
-- [redis/locking/02_API_REFERENCE.md](./upstash/redis/locking/02_API_REFERENCE.md) - API reference
-- [redis/locking/03_DISTRIBUTED_LOCKING_DEEP_DIVE.md](./upstash/redis/locking/03_DISTRIBUTED_LOCKING_DEEP_DIVE.md) - Deep dive
+- [01-what-redis-holds.md](./upstash/01-what-redis-holds.md) - Each key family, what it does when Redis fails, rate limits, locks and the edge mirror
 
 ---
 
@@ -352,15 +334,6 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [sentry/06-ingest-canary.md](./observability/sentry/06-ingest-canary.md) - The 2026-09-22 quota outage, the six canary verdicts and why the canary emails instead of reporting
 - [sentry/07-verifying-end-to-end.md](./observability/sentry/07-verifying-end-to-end.md) - The evidence ladder and the deploy-preview probe procedure
 - [sentry/08-error-telemetry-privacy-reference.md](./observability/sentry/08-error-telemetry-privacy-reference.md) - The privacy and lawful-basis reasoning for sending error data to a hosted vendor
-- [infrastructure/README.md](./infrastructure/README.md) - Index of the infrastructure roadmap and the 2026-10-31 hosting and job-runtime research, numbered in reading order
-- [infrastructure/01-scale-path-research.md](./infrastructure/01-scale-path-research.md) - Research summary for the jobs and web-tier scale path, the main finding and the recorded owner decisions
-- [infrastructure/03-background-jobs-and-cron-options.md](./infrastructure/03-background-jobs-and-cron-options.md) - Background jobs and cron: 25 options, what startups do, the cheapest path per stage
-- [infrastructure/05-mumbai-vm-provider-research.md](./infrastructure/05-mumbai-vm-provider-research.md) - Mumbai VM provider research: Lightsail recommended, EC2 and GCP runners-up, latency figures are estimates until the probe runs
-- [infrastructure/04-mumbai-hosting-comparison.md](./infrastructure/04-mumbai-hosting-comparison.md) - Costed comparison of hosting in Mumbai
-- [infrastructure/06-queue-prototype-owed-refunds.md](./infrastructure/06-queue-prototype-owed-refunds.md) - pg-boss against a hand-written Prisma Job table on the owed-refund job
-- [infrastructure/02-runtime-strategy-review.md](./infrastructure/02-runtime-strategy-review.md) - Unbiased review of job and runtime strategy (a dissenting analysis, not the plan)
-- [infrastructure/07-job-runtime-system-designs.md](./infrastructure/07-job-runtime-system-designs.md) - Mermaid system designs for each candidate runtime
-- [infrastructure/08-jobs-runtime-and-cold-start-review.md](./infrastructure/08-jobs-runtime-and-cold-start-review.md) - The 2026-11-13 review of the job runtime, the app and database layout and cold starts (research, not a decision)
 - [infrastructure/09-platform-operations-audit-2026-11.md](./infrastructure/09-platform-operations-audit-2026-11.md) - The November 2026 operations audit (HLD, job LLD, failure modes, findings and the P0 to P3 plan) with each finding's resolution status
 - [infrastructure/10-subsystem-obligations-sweep-2026-11.md](./infrastructure/10-subsystem-obligations-sweep-2026-11.md) - Every deferred obligation in the 28 subsystems, its enforcer and the gaps, with the sweep's resolution status
 - [2026-10-26-launch-sweep-observability-and-money-holds.md](./decisions/2026-10-26-launch-sweep-observability-and-money-holds.md) - ADR-01 to ADR-12: money holds, invoice healing, tax identity, auth abuse controls, the three observability layers, ticker escalation and the Sentry quota posture
@@ -391,18 +364,19 @@ How scheduled jobs run, what they record, how a failure is traced, and how the p
 
 ### Deployment & Hosting Architecture (`deployment/`)
 
-Live hosting operations on Netlify Pro, multi-platform Mumbai compute evaluation, and zero-downtime hot-standby rollback runbooks.
+Where the app runs, how it reaches its databases, and how to go back to Netlify.
 
-- [README.md](./deployment/README.md) - Deployment index & Dual-Boot multi-host portability invariants
-- [multi-platform-evaluation.md](./deployment/multi-platform-evaluation.md) - Ranked 10-platform evaluation scorecard (`Cloud Run asia-south1`, `Vercel Pro bom1`, `Fly.io bom`, `Netlify Pro sin`, etc.)
-- [emergency-failback-runbook.md](./deployment/emergency-failback-runbook.md) - `< 90s` hot-standby failback runbook (`Platform X -> Netlify` with zero code reverts)
-- [netlify.md](./deployment/netlify.md) - Full operating handbook for live Netlify Pro (`sin`) deployments, env contexts, and build/cold-start controls
-- [netlify-vs-vercel-product-map.md](./deployment/netlify-vs-vercel-product-map.md) - Netlify, Vercel and Cloudflare products by layer, how they map onto each other, and the measured 2026-10-31 facts
-- [db-split-plan.md](./deployment/db-split-plan.md) - The database split plan: today's project becomes production and `familiarise-e2e` becomes dev, dev first, with the point of no return, the environment table and the verification
-- [2026-12-11-production-is-todays-project.md](./decisions/2026-12-11-production-is-todays-project.md) - Production is today's wiped and rebuilt project, `familiarise-e2e` becomes dev, and the rejected alternatives (a new production project, wiping today's project to be dev, Supabase branching)
+- [README.md](./deployment/README.md) - Start here: hosts, regions, contexts, the ticker, the portability rules and the inventory of domains and DNS records
+- [database-connections.md](./deployment/database-connections.md) - The two URLs, the pool size per host, the time budgets, UTC sessions and why a transaction uses `tx`
+- [database-environment-facts.md](./deployment/database-environment-facts.md) - Which database each environment uses, why there are two projects, and the Supabase, Netlify, GitHub and seed traps
+- [database-backup-and-restore.md](./deployment/database-backup-and-restore.md) - Take a manual backup, prove it restores, and restore it
+- [netlify.md](./deployment/netlify.md) - Operate the site: contexts, environment variables, deploys, rollback, logs and symptoms
+- [netlify-limits-and-build.md](./deployment/netlify-limits-and-build.md) - Netlify's limits, cold starts, the 250 MB package limit and build memory, with why each setting is as it is
+- [emergency-failback-runbook.md](./deployment/emergency-failback-runbook.md) - Move traffic and the job clock back to Netlify
+- [multi-platform-evaluation.md](./deployment/multi-platform-evaluation.md) - Why the app is on this host, what was rejected and what would reopen the choice
 - [vendor-environment-separation.md](./deployment/vendor-environment-separation.md) - The rule of one variable name with one value per Netlify context, the context table in key names only, and the R2, Upstash and Netlify hygiene separations with their verify commands
 - [2026-12-12-dev-and-production-use-separate-vendor-accounts.md](./decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md) - Dev and production use separate vendor accounts with the same variable names; what is done now, what is mandatory or optional at go-live, and the reversal of the Stream plan
-- [google-cloud.md](./deployment/google-cloud.md) - GCP project `familiarise` (`384845845365`), Google OAuth setup, and `gcloud` CLI guide
+- [google-cloud.md](./deployment/google-cloud.md) - Google sign-in: the OAuth client, its registered addresses, the variables and the errors
 
 ## Guides & Developer Resources
 

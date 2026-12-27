@@ -2,7 +2,7 @@
 
 - **Status:** accepted by the owner on 2026-12-12.
 - **Supersedes:** the "When this changes" plan in [one Stream app for every environment until launch](./2026-11-06-shared-stream-app-until-launch.md), which created a development Stream app and moved previews to it. The direction is reversed below.
-- **Related:** [the pattern, the context table and the state](../deployment/vendor-environment-separation.md); [Part 9 of the money go-live checklist](../finance/70-operations/07-go-live-checklist.md#part-9-dev-and-production-use-separate-vendor-accounts); [the database split](./2026-12-11-production-is-todays-project.md).
+- **Related:** [the pattern, the context table and the state](../deployment/vendor-environment-separation.md); [Part 9 of the money go-live checklist](../finance/70-operations/07-go-live-checklist.md#part-9-dev-and-production-use-separate-vendor-accounts); [the database split](../deployment/database-environment-facts.md#why-two-projects-and-not-one-or-a-branch).
 
 ## Context
 

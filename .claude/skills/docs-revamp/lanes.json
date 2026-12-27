@@ -270,19 +270,9 @@
       "priority": "P2",
       "worker": "sonnet-high",
       "needs": ["finance"],
-      "files": [
-        "docs/deployment/",
-        "docs/infrastructure/",
-        "docs/supabase/",
-        "docs/upstash/"
-      ],
+      "files": ["docs/deployment/", "docs/infrastructure/", "docs/upstash/"],
       "decisions": [
-        "docs/enterprise/70-design-decisions/07-upstash-rate-limiting.md",
-        "docs/enterprise/70-design-decisions/32-hosting-for-a-burst-sensitive-nextjs-app.md",
-        "docs/enterprise/70-design-decisions/36-multi-platform-hosting-evaluation-and-hot-standby-failback.md",
-        "docs/decisions/2026-10-30-architecture-at-scale-review.md",
         "docs/decisions/2026-12-08-pg-pool-runtime-contract.md",
-        "docs/decisions/2026-12-11-production-is-todays-project.md",
         "docs/decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md"
       ]
     },

@@ -55,9 +55,9 @@ documentation does not say how that works for a project whose history lives in
 `prisma/migrations` (UNVERIFIED;
 [branching guide](https://supabase.com/docs/guides/deployment/branching)).
 
-Recommendation: no persistent branches and no branch of production. Use two
-Supabase projects, as planned in `docs/deployment/db-split-plan.md`: today's
-project becomes production and `familiarise-e2e` becomes dev. At the Pro upgrade,
+Recommendation: no persistent branches and no branch of production. There are
+two Supabase projects, `familiarise-prod` and `familiarise-dev`
+(`docs/deployment/database-environment-facts.md`). At the Pro upgrade,
 preview branches of the dev project serve schema pull requests only, in the
 design `docs/prisma/11-preview-branches-design.md`; until then the owner checks
 a schema pull request on a local database (`docs/prisma/10-check-a-schema-pr-locally.md`).

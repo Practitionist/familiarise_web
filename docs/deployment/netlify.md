@@ -94,14 +94,14 @@ netlify env:unset SOME_VAR
 
 ### The variables that decide what a deploy may do
 
-| Variable                         | What it decides                                                                                                                        |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | `production` in the production context only, `preview` on previews and the `dev` branch deploy. Netlify's context is only a Sentry tag |
-| `CRON_SECRET`                    | A separate value per context, so a preview's secret cannot call production's cleanup routes                                            |
-| `BETTER_AUTH_URL`                | The origin check, the cookie domain and the OAuth callback address                                                                     |
-| `BETTER_AUTH_TRUSTED_ORIGINS`    | Further allowed origins, comma-separated                                                                                               |
-| `NEXT_PUBLIC_APP_URL`            | The auth client and absolute links, such as referral links                                                                             |
-| `BETTER_AUTH_SECRET`             | Signs sessions. Previews and the `dev` branch deploy must share one                                                                    |
+| Variable                         | What it decides                                                                                                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | `production` in the production context only, `preview` on previews and the `dev` branch deploy. The job and production-state checks read this, not Netlify's own `CONTEXT` |
+| `CRON_SECRET`                    | A separate value per context, so a preview's secret cannot call production's cleanup routes                                                                                |
+| `BETTER_AUTH_URL`                | The origin check, the cookie domain and the OAuth callback address                                                                                                         |
+| `BETTER_AUTH_TRUSTED_ORIGINS`    | Further allowed origins, comma-separated                                                                                                                                   |
+| `NEXT_PUBLIC_APP_URL`            | The auth client and absolute links, such as referral links                                                                                                                 |
+| `BETTER_AUTH_SECRET`             | Signs sessions. Previews and the `dev` branch deploy must share one                                                                                                        |
 
 The three URL values are set on production only. Off production, `next.config.mjs` replaces them with the deploy's own `DEPLOY_PRIME_URL` and adds it to the trusted origins, so what the dashboard shows for a preview is not what the preview uses. To see what a deploy uses, start a Google sign-in on it and read the `redirect_uri`. Netlify does not expand `$DEPLOY_PRIME_URL` inside a value, which is why this happens in the build.
 
@@ -114,6 +114,8 @@ Only a production deploy runs jobs and writes production-only state; elsewhere a
 - The OAuth client and its registered addresses are on [Google Cloud](./google-cloud.md).
 
 ## `netlify.toml`
+
+The file is committed, so it holds only values that may be public. A secret goes in the site's environment variables.
 
 | Key                        | Value and effect                                                                                                                                                        |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
