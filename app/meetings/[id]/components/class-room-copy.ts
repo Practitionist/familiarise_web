@@ -105,6 +105,23 @@ export function lockNewsText(
     : "The room is locked. Raise your hand to speak.";
 }
 
+/** After a second try of a lock: it tells only what that try could check. */
+export const LOCK_CONFIRMED: Notice = {
+  title: "The lock is confirmed",
+  description: "Anyone a host let speak since then can still be heard.",
+};
+
+export const LOCK_UNCONFIRMED =
+  "The room is locked, but we couldn’t confirm that everyone is muted.";
+
+/** Why a press of the lock did not work out. */
+export function lockTroubleTitle(locking: boolean, isRetry: boolean): string {
+  if (!locking) return "We couldn’t unlock the room";
+  return isRetry
+    ? "We still couldn’t confirm the lock"
+    : "We couldn’t finish locking the room";
+}
+
 const LIST = new Intl.ListFormat("en-GB", {
   style: "long",
   type: "conjunction",

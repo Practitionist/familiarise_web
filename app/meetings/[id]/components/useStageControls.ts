@@ -125,7 +125,7 @@ export function useStageControls({
   const isOneToMany = isOneToManyAppointmentType(appointmentType);
   const isClassRoom = appointmentType === "CLASS";
   const lock = useRoomLock(call, callingState, isClassRoom);
-  const { locked, reload: reloadLock } = lock;
+  const { locked, needsHost, reload: reloadLock } = lock;
   const awaitingGoLive = isAwaitingHostGoLive({
     appointmentType,
     isCallLive,
@@ -158,6 +158,7 @@ export function useStageControls({
 
   const voice = useClassVoice({
     call,
+    lock,
     hasVoice: canSendAudio && canSendVideo,
     onRaiseHand: async () => {
       void reloadLock();
@@ -185,12 +186,17 @@ export function useStageControls({
   });
   const { losing } = lockNews;
 
-  // An open room needs no hands: every learner can turn on their own microphone.
+  // In an open room a learner needs no hand, so their own page takes it back from every host's list.
+  // Support crew still wait for a host there, and only their page knows who they are, so their hand stays.
   useEffect(() => {
-    if (!isClassRoom || locked !== false) return;
+    if (!call || !isClassRoom || locked !== false || needsHost !== false) {
+      return;
+    }
+    if (!awaitingAnswer.current) return;
     forgetHand();
-    setRequests((prev) => prev.filter(isShareRequest));
-  }, [isClassRoom, locked, forgetHand]);
+    // A host who misses this can still answer the request, which does no harm.
+    void fetch(stageUrl(call.id), { method: "DELETE" }).catch(() => undefined);
+  }, [call, isClassRoom, locked, needsHost, forgetHand]);
 
   useEffect(() => {
     if (canSendAudio && canSendVideo) forgetHand();
@@ -236,7 +242,7 @@ export function useStageControls({
     losing.begin();
     // A lock is saved before anyone is silenced, so the answer says whether it was one.
     const isLocked = await reloadLock();
-    if (isLocked && !wasLocked) return;
+    if (losing.explained() || (isLocked && !wasLocked)) return;
     losing.end();
     const why = isLocked ? "locked" : "open";
     toast(voiceLostCopy(isLocked === null ? "unknown" : why));
@@ -416,6 +422,8 @@ export function useStageControls({
   // An open class room has a microphone and a camera in place of the hand; until the lock is known, neither.
   const usesHand = !isClassRoom || locked === true || hasRaisedHand;
   const usesDevices = isClassRoom && !usesHand && !lock.isWaiting;
+  // The right may come before the answer; until then their buttons still belong to that request.
+  const isAnswering = voice.asking.size > 0 && locked !== true;
 
   return {
     awaitingGoLive,
@@ -431,7 +439,7 @@ export function useStageControls({
     needsStageRequest: mayAsk && usesHand,
     /** A class learner's own microphone and camera, before they have the right to use them. */
     ownDevices:
-      mayAsk && usesDevices
+      (mayAsk && usesDevices) || isAnswering
         ? { asking: voice.asking, onPress: askToSpeak }
         : undefined,
     isClassRoom,

@@ -14,7 +14,7 @@ import {
 import { cn } from "@/utils/tailwind";
 
 import type { SessionInfo } from "../session-info";
-import { listNames } from "./class-room-copy";
+import { listNames, LOCK_UNCONFIRMED } from "./class-room-copy";
 import { letThem } from "./StageControls";
 import { FOCUS, Spinner } from "./ui";
 import { useOverrun } from "./useOverrun";
@@ -159,17 +159,22 @@ export function RoomLine({
     };
   };
 
-  /** Learners a lock has not silenced yet, which a second try of the same lock reaches. */
+  /** Whom a lock may not have silenced, by name or because its answer was lost; the same lock tries again. */
   const stillHeardLine = (): Line | null => {
     const control = stage.lockControl;
-    if (!control || control.stillHeard.length === 0) return null;
+    if (!control) return null;
+    const names = control.stillHeard.map(({ name }) => name);
+    if (names.length === 0 && !control.isUnconfirmed) return null;
     return {
       tone: "amber",
-      text: `The room is locked, but ${listNames(control.stillHeard.map(({ name }) => name))} may still be heard.`,
+      text:
+        names.length > 0
+          ? `The room is locked, but ${listNames(names)} may still be heard.`
+          : LOCK_UNCONFIRMED,
       actions: [
         {
           label: "Try again",
-          name: "Try again to mute them",
+          name: `Try again to mute ${names.length > 0 ? "them" : "everyone"}`,
           onClick: control.retry,
           busy: control.isChanging,
           testId: "retry-lock",

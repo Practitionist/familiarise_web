@@ -48,6 +48,8 @@ export const stageChangedEventSchema = z.object({
   type: z.literal(STAGE_QA_EVENT_TYPES.STAGE_CHANGED),
   targetUserId: z.string().min(1),
   action: z.enum(["grant", "revoke", "lower"]).optional(),
+  /** The rights a host gave or took; absent when the person asked for themselves. */
+  permissions: z.array(z.string()).optional(),
 });
 
 /** What a host sends to lock or unlock a class room. */
@@ -55,6 +57,11 @@ export const roomLockRequestSchema = z.object({ locked: z.boolean() });
 
 /** Whether a class room is locked, as anyone in it may read. */
 export const roomLockSchema = z.object({ locked: z.boolean() });
+
+/** What `GET …/lock` answers. Support crew hold no seat, so only a host brings them on, also in an open room. */
+export const roomLockReadSchema = roomLockSchema.extend({
+  needsHost: z.boolean().default(false),
+});
 
 /** What a host's lock or unlock answers. */
 export const roomLockAnswerSchema = roomLockSchema.extend({

@@ -12,7 +12,9 @@ import {
   stageChangedEventSchema,
 } from "@/lib/meetings/stage-qa";
 import { VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
+import { STREAM_PUBLISH_PERMISSIONS } from "@/lib/stream/video-contracts";
 
+import { LOCK_CONFIRMED, lockTroubleTitle } from "./class-room-copy";
 import { lockUrl, type RoomLock } from "./useRoomLock";
 
 /** A lock silences every learner before it answers, so it may take a while in a full class. */
@@ -49,31 +51,42 @@ export function useLockControl({
   enabled: boolean;
 }) {
   const { toast } = useToast();
-  const { locked, reload, beginRead, settle } = lock;
+  const { locked, reload, begin, settleChange } = lock;
   const [isChanging, setIsChanging] = useState(false);
   /** Who a lock would cut off, kept while the question closes. */
   const [cutOff, setCutOff] = useState<Person[]>([]);
   const [isConfirming, setIsConfirming] = useState(false);
   const [stillHeard, setStillHeard] = useState<Person[]>([]);
+  /** A lock was sent and its answer lost, so nobody here knows whom it silenced. */
+  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
   /** Moves with every answer to this host's own press, which the room's event may not announce. */
   const [answers, setAnswers] = useState(0);
   const inFlight = useRef(false);
 
   // An open room has nobody to silence, and a lock another host set needs no question.
   useEffect(() => {
-    if (locked === false) setStillHeard([]);
+    if (locked === false) {
+      setStillHeard([]);
+      setIsUnconfirmed(false);
+    }
     if (locked) setIsConfirming(false);
   }, [locked]);
 
-  // Whoever a host has decided about since is no longer waiting to be silenced.
+  // Only losing every right, or a host's yes to being heard, settles a voice the lock did not reach.
   useEffect(() => {
     if (!call || !enabled) return;
     return call.on("custom", ({ custom }) => {
       const changed = stageChangedEventSchema.safeParse(custom);
-      if (!changed.success || changed.data.action === "lower") return;
-      setStillHeard((prev) =>
-        prev.filter(({ id }) => id !== changed.data.targetUserId),
-      );
+      if (!changed.success) return;
+      const { targetUserId, action, permissions = [] } = changed.data;
+      const isSilent =
+        action === "revoke" &&
+        STREAM_PUBLISH_PERMISSIONS.every((right) =>
+          permissions.includes(right),
+        );
+      const maySpeak = action === "grant" && permissions.includes("send-audio");
+      if (!isSilent && !maySpeak) return;
+      setStillHeard((prev) => prev.filter(({ id }) => id !== targetUserId));
     });
   }, [call, enabled]);
 
@@ -81,12 +94,14 @@ export function useLockControl({
     if (!call || inFlight.current) return;
     inFlight.current = true;
     setIsChanging(true);
-    const isRetry = next && stillHeard.length > 0;
+    const isRetry =
+      next && locked === true && (stillHeard.length > 0 || isUnconfirmed);
+    let isRefused = false;
     const names = new Map(stillHeard.map(({ id, name }) => [id, name]));
     for (const p of call.state.participants) {
       names.set(p.userId, personOf(p).name);
     }
-    const askedAt = beginRead();
+    const sentAt = begin();
     try {
       const response = await fetch(lockUrl(call.id), {
         method: "POST",
@@ -103,9 +118,13 @@ export function useLockControl({
         void reload();
         return;
       }
+      isRefused = response.status >= 400 && response.status < 500;
       if (!response.ok) throw new Error(`The lock answered ${response.status}`);
       const answer = roomLockAnswerSchema.parse(await response.json());
-      settle(answer.locked, askedAt);
+      settleChange(answer.locked, sentAt);
+      // Another host may have changed it since without the event arriving, so what is saved has the last word.
+      void reload();
+      setIsUnconfirmed(false);
       setStillHeard(
         answer.stillHeard.map((id) => ({
           id,
@@ -114,16 +133,18 @@ export function useLockControl({
       );
       setAnswers((n) => n + 1);
       if (isRetry && answer.stillHeard.length === 0) {
-        toast({ title: "Every learner is muted now" });
+        toast(LOCK_CONFIRMED);
       }
     } catch (error) {
       console.error("Error changing the room lock:", error);
       // The change may be saved although its answer was lost, so the page reads what holds.
-      void reload();
+      const isUnknown = next && !isRefused;
+      if (isUnknown) setIsUnconfirmed(true);
+      const isLocked = await reload();
+      // The line above the picture says what a lock that was saved still leaves open.
+      if (isUnknown && isLocked && !isRetry) return;
       toast({
-        title: next
-          ? "We couldn’t finish locking the room"
-          : "We couldn’t unlock the room",
+        title: lockTroubleTitle(next, isRetry),
         description: "Check your internet connection, then try again.",
         variant: "destructive",
       });
@@ -154,7 +175,9 @@ export function useLockControl({
     cutOff,
     confirm,
     cancel: () => setIsConfirming(false),
-    stillHeard,
+    stillHeard: locked === false ? [] : stillHeard,
+    isUnconfirmed: isUnconfirmed && locked === true,
+    /** Locks again, which silences whoever the lock has not reached and never opens the room. */
     retry: () => void change(true),
     answers,
   };

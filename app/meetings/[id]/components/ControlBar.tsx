@@ -93,6 +93,10 @@ export function ControlBar({
 }: Readonly<ControlBarProps>) {
   const rights = useRoomRights();
   const speaks = rights.speak || ownDevices !== undefined;
+  // While a press waits for its answer, a press on the other device joins it, also once the right has come.
+  const isAsking = ownDevices !== undefined && ownDevices.asking.size > 0;
+  const own = (hasRight: boolean) =>
+    hasRight && !isAsking ? undefined : ownDevices;
   const voiceGroup = useKeepFocus(speaks ? "devices" : "hand");
   const look = (name: RoomPanel) => (panel === name ? "on" : "plain");
 
@@ -109,12 +113,10 @@ export function ControlBar({
       <div {...voiceGroup} className="contents lg:flex lg:gap-1">
         {speaks && (
           <div className="flex min-w-0 flex-1 lg:flex-none [&>div]:w-full">
-            <MicButton own={rights.speak ? undefined : ownDevices} />
+            <MicButton own={own(rights.speak)} />
           </div>
         )}
-        {(rights.show || ownDevices) && (
-          <CameraButton own={rights.show ? undefined : ownDevices} />
-        )}
+        {(rights.show || ownDevices) && <CameraButton own={own(rights.show)} />}
         {rights.speak && <ScreenShareControl className={WIDE_ONLY} />}
         {record?.(WIDE_ONLY)}
         {lock?.(WIDE_ONLY)}

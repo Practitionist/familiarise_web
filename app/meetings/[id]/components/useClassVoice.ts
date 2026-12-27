@@ -13,6 +13,7 @@ import {
   type SpeakRefusal,
   type VoiceDevice,
 } from "./class-room-copy";
+import type { RoomLock } from "./useRoomLock";
 
 const SPEAK_TIMEOUT_MS = 15_000;
 /** How long Stream's own word of the new right may follow our server's answer. */
@@ -50,22 +51,31 @@ async function requestVoice(callId: string): Promise<Answer> {
   }
 }
 
+/** What a learner pressed, and the lock version it was pressed under: a lock since then makes it void. */
+interface Press {
+  lockVersion: number;
+  devices: Set<VoiceDevice>;
+}
+
 /** A class learner turning on their own microphone or camera: only what they pressed goes on, and only once Stream allows it. */
 export function useClassVoice({
   call,
+  lock,
   hasVoice,
   onRaiseHand,
   onConsentNeeded,
 }: {
   call: Call | undefined;
+  lock: Pick<RoomLock, "locked" | "lockVersion">;
   /** Stream says this person may send sound and picture. */
   hasVoice: boolean;
   onRaiseHand: () => Promise<void>;
   onConsentNeeded: (device: VoiceDevice) => void;
 }) {
   const { toast } = useToast();
+  const { locked, lockVersion } = lock;
   const [asking, setAsking] = useState(NOBODY);
-  const wanted = useRef(new Set<VoiceDevice>());
+  const pending = useRef<Press | null>(null);
   const latest = useRef({ call, hasVoice });
   const waiting = useRef<(() => void)[]>([]);
 
@@ -80,6 +90,21 @@ export function useClassVoice({
     [],
   );
 
+  /** The press that still waits for its answer, unless a lock has made it void. */
+  const standing = useCallback(() => {
+    const press = pending.current;
+    return press?.lockVersion === lockVersion() ? press : null;
+  }, [lockVersion]);
+  useEffect(() => {
+    if (locked && !standing()) setAsking(NOBODY);
+  }, [locked, standing]);
+
+  const finish = (press: Press) => {
+    if (pending.current !== press) return;
+    pending.current = null;
+    setAsking(NOBODY);
+  };
+
   const voiceArrives = (withinMs: number) =>
     new Promise<boolean>((resolve) => {
       if (latest.current.hasVoice) return resolve(true);
@@ -90,13 +115,19 @@ export function useClassVoice({
       });
     });
 
-  const askAndTurnOn = async (room: Call, pressed: VoiceDevice) => {
-    // Someone who has left, or rejoined on a new call, never has a device turned on behind their back.
-    const isGone = () =>
+  const askAndTurnOn = async (
+    room: Call,
+    press: Press,
+    pressed: VoiceDevice,
+  ) => {
+    // After a lock, a leave or a rejoin on a new call, nothing goes on behind this person's back.
+    const isOver = () =>
+      press.lockVersion !== lockVersion() ||
       latest.current.call !== room ||
       room.state.callingState === CallingState.LEFT;
+    const mayTurnOn = () => !isOver() && latest.current.hasVoice;
     const answer = await requestVoice(room.id);
-    if (isGone()) return;
+    if (isOver()) return;
     if (answer === "raise_hand") return onRaiseHand();
     if (answer !== "granted") {
       const { refused } = answer;
@@ -107,48 +138,55 @@ export function useClassVoice({
       }
       return;
     }
-    if (!(await voiceArrives(RIGHT_ARRIVES_MS)) && !isGone()) {
+    if (!(await voiceArrives(RIGHT_ARRIVES_MS)) && !isOver()) {
       // The event that carries the right was lost, so the call is read once.
       await room.get().catch(() => undefined);
-      if (!(await voiceArrives(1_000)) && !isGone()) toast(REFUSAL_COPY.failed);
+      if (!(await voiceArrives(1_000)) && !isOver()) toast(REFUSAL_COPY.failed);
     }
-    if (isGone() || !latest.current.hasVoice) return;
+    if (!mayTurnOn()) return;
 
     const managers = { mic: room.microphone, camera: room.camera };
     for (const device of ["mic", "camera"] as const) {
       // A device left on from before the right publishes nothing, so it only looks live.
       if (managers[device].enabled) await managers[device].disable();
     }
-    for (const device of wanted.current) {
+    // The request ends here and each button works its own device again, so no later press is undone.
+    finish(press);
+    const turnOn = async (device: VoiceDevice) => {
+      if (!mayTurnOn()) return;
       try {
         await managers[device].enable();
-        if (isGone() || !latest.current.hasVoice) {
-          await managers[device].disable();
-        }
+        if (!mayTurnOn()) await managers[device].disable();
       } catch (error) {
         console.error(`Error turning on the ${device}:`, error);
-        if (latest.current.hasVoice) toast(deviceTrouble(device));
+        if (mayTurnOn()) toast(deviceTrouble(device));
       }
-    }
+    };
+    await Promise.all([...press.devices].map(turnOn));
   };
 
   /** A repeat press while one is being answered adds the other device, and never asks twice. */
   const ask = async (device: VoiceDevice) => {
-    if (!call || wanted.current.has(device)) return;
-    const isFirst = wanted.current.size === 0;
-    wanted.current.add(device);
-    setAsking(new Set(wanted.current));
-    if (!isFirst) return;
+    if (!call) return;
+    const waiting = standing();
+    if (waiting?.devices.has(device)) return;
+    const press: Press = waiting ?? {
+      lockVersion: lockVersion(),
+      devices: new Set(),
+    };
+    press.devices.add(device);
+    setAsking(new Set(press.devices));
+    if (waiting) return;
+    pending.current = press;
     try {
-      await askAndTurnOn(call, device);
+      await askAndTurnOn(call, press, device);
     } finally {
-      wanted.current.clear();
-      setAsking(NOBODY);
+      finish(press);
     }
   };
 
   /** True while a press of theirs is being answered. */
-  const isAsking = useCallback(() => wanted.current.size > 0, []);
+  const isAsking = useCallback(() => standing() !== null, [standing]);
 
   return { ask, asking, isAsking };
 }

@@ -21,7 +21,7 @@ const notAClass = () =>
     { status: 400 },
   );
 
-/** GET /api/meetings/[meetingId]/lock: whether the class room is locked, for anyone in it. */
+/** GET /api/meetings/[meetingId]/lock: whether the class room is locked, and whether the caller speaks only through a host. */
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ meetingId: string }> },
@@ -34,6 +34,7 @@ export async function GET(
     if (seats === null) return notAClass();
     return NextResponse.json({
       locked: await readRoomLock(access.meetingId, seats),
+      needsHost: access.collaboratorOf !== undefined,
     });
   } catch (error) {
     reportSentryError(error, { subsystem: "stream", op: "meetings.lock.get" });

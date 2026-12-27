@@ -79,7 +79,7 @@ Learners join a class as `viewer` and cannot be heard, like everyone in a webina
 | Route          | Who                    | Sends                 | Answers                                                                                |
 | -------------- | ---------------------- | --------------------- | -------------------------------------------------------------------------------------- |
 | `POST …/speak` | a learner with a seat  | nothing               | `{ outcome: "granted", permissions }` or `{ outcome: "raise_hand" }`                   |
-| `GET …/lock`   | anyone admitted        | nothing               | `{ locked }`                                                                           |
+| `GET …/lock`   | anyone admitted        | nothing               | `{ locked, needsHost }`: `needsHost` is true for the plan’s team, who hold no seat     |
 | `POST …/lock`  | a host or co-presenter | `{ locked: boolean }` | `{ locked, changed, stillHeard }`: `stillHeard` lists learners Stream has not silenced |
 
 On `raise_hand` the page raises the hand. Support crew always get `raise_hand`, because they hold no seat. Screen share is never given here: only a host gives it.
@@ -106,11 +106,15 @@ Everyone in a class sees **Room open** or **Room locked** beside the number of p
 | a learner who was speaking   | their microphone and camera as in any call                                   | both go off at once, and the line says the host locked the room and to raise a hand |
 | the expert and co-presenters | **Lock room**, on the bar or under More on a phone                           | **Unlock room**, lit; the line names anyone in `stillHeard` with **Try again**      |
 
+**A lock whose answer is lost** may be saved without the host knowing whom it silenced. The line then says "The room is locked, but we couldn’t confirm that everyone is muted" with the same **Try again**. It locks again and never opens the room. Both warnings stay until the server answers or the room opens. A name leaves the line earlier only when that person lost all three rights or a host gave them sound, which the `permissions` in `familiarise.stage.changed` say. Refusing a shared screen silences nobody.
+
+**A raised hand when the room opens.** A learner no longer needs one, so their own page takes it back (`DELETE …/stage`) and it leaves every host's list. Support crew still need a host, so with `needsHost` the hand stays up. The request of a learner who is offline then stays until a host answers.
+
 A lock asks the host first only when a learner is sending sound or video, and names them. Before the class starts a learner has none of these buttons, and a host can already lock the room.
 
-A press shows **Turning on…** until Stream's own `call.permissions_updated` arrives, because the SDK refuses to publish before it. A second press on the same button does nothing, and one on the other device joins the same request. If the learner leaves meanwhile, nothing turns on. When recording needs a yes, the question opens and the same device goes on after **Allow**. Every other refusal is a short message, and the button stays for another try.
+A press shows **Turning on…** until Stream's own `call.permissions_updated` arrives, because the SDK refuses to publish before it. A second press on the same button does nothing, and one on the other device joins the same request, also when the right has come before the answer. A request belongs to the lock version it was pressed under (`lockVersion` in `useRoomLock.ts`): once the room is locked it is void and turns nothing on, even if the room opens again. If the learner leaves meanwhile, nothing turns on. When recording needs a yes, the question opens and the same device goes on after **Allow**. Every other refusal is a short message, and the button stays for another try.
 
-The page reads `GET …/lock` on joining, after a reconnect, after each lock event and when a voice is lost, and tries again by itself when that fails. An event shows at once, and the read after it corrects two hosts' events that arrive out of order. An event always outranks an older read. While the lock is unknown the learner may press and the server decides. The words are in `class-room-copy.ts`.
+The page reads `GET …/lock` on joining, after a reconnect, after each lock event and when a voice is lost, and tries again by itself when that fails. An event shows at once, and the read after it corrects two hosts' events that arrive out of order. An event always outranks an older read, and so does the answer to this host's own lock, unless another event came after it was sent. After such an answer the page reads the lock once more. While the lock is unknown the learner may press and the server decides. The words are in `class-room-copy.ts`.
 
 ### How a lock and a voice never cross
 

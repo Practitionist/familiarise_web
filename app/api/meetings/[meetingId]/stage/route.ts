@@ -401,7 +401,13 @@ export async function POST(
     if (takesAll) {
       await removeStageHolder(resolvedCallId, targetUserId);
     }
-    await announceStageChange(resolvedCallId, userId, targetUserId, action);
+    await announceStageChange(
+      resolvedCallId,
+      userId,
+      targetUserId,
+      action,
+      permissions,
+    );
 
     streamLogger.info("Updated attendee stage permissions", {
       hostUserId: userId,
