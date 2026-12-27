@@ -688,7 +688,7 @@ export function StaffCaseResolution({
           detail={refundLine(data, payment, refunded)}
           button="Refund"
           buttonName="Refund"
-          heading={`Refund ${person}`}
+          heading={`Refund ${payment?.payerName ?? "the payer"}`}
           description={`${moneyNow(payment)}A refund goes back the way it was paid and can’t be undone. Recommending one sends nothing until it is reviewed.`}
           wide
         >
@@ -696,7 +696,7 @@ export function StaffCaseResolution({
             <>
               <RefundPanel
                 caseId={caseId}
-                personName={personName}
+                payerName={payment?.payerName}
                 paymentId={payment?.id}
                 paymentRail={payment?.rail}
                 data={data}
