@@ -46,6 +46,11 @@ import {
   seedOneToOne,
   type SeededHost,
 } from "../booking/harness";
+import {
+  seatClassBuyer,
+  seedClassUnderWay,
+} from "../booking/harness-class-series";
+import { incidentOver } from "../booking/harness-incident";
 import { seedReadyEarning } from "../booking/harness-payout-failures";
 import { seedCompletedPayout } from "../booking/harness-payouts";
 import { seedSponsorOrg } from "../enterprise/harness-sponsor";
@@ -485,6 +490,50 @@ describe("what an outage would reach", () => {
     // One person booked on both is one person.
     expect(after.learners - before.learners).toBe(1);
     expect(await prisma.platformIncident.count()).toBe(declared);
+  });
+
+  it("leaves out a session another outage already put right, and a class learner whose seat starts later", async () => {
+    as("ADMIN");
+    const host = await seedHost();
+    const shape = { price: 10_000, sessions: 3, delivered: 2 };
+    const cls = await seedClassUnderWay(host, shape);
+    const whole = await seatClassBuyer(cls, shape);
+    const late = await seatClassBuyer(cls, shape);
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: cls.appointmentId, userId: late.userId },
+      data: { sessionsPurchased: 1, sessionsSold: [3] },
+    });
+    // The second session, moved into the last days so that the door takes its window.
+    const start = futureAt(-3, 3, 41).getTime();
+    const [, session] = cls.occurrenceIds;
+    await prisma.appointmentOccurrence.update({
+      where: { id: session },
+      data: { startsAt: new Date(start), endsAt: new Date(start + HOUR_MS) },
+    });
+    const counts = async () => {
+      const res = await reachGet(
+        url(`?startsAt=${iso(start)}&endsAt=${iso(start + HOUR_MS)}`),
+      );
+      return (await res.json()) as { sessions: number; learners: number };
+    };
+    const held = await counts();
+
+    const admin = await seedUser("ADMIN");
+    const incident = await incidentOver(new Date(start), admin.userId);
+    await prisma.incidentRemedy.create({
+      data: {
+        incidentId: incident.id,
+        occurrenceId: session,
+        userId: whole.userId,
+        paymentId: whole.paymentId,
+        kind: "CLASS_EXISTING",
+        dueAt: new Date(),
+      },
+    });
+    const left = await counts();
+    // The one who bought from the third session on was never counted.
+    expect(held.learners - left.learners).toBe(1);
+    expect(held.sessions - left.sessions).toBe(1);
   });
 
   it.each([

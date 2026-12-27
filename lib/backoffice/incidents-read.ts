@@ -16,8 +16,13 @@ import {
   DEAD_LETTER_PREFIX,
   MAX_REMEDY_ATTEMPTS,
 } from "@/lib/booking/incident-keys";
-import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
-import { overlapsIncident } from "@/lib/booking/platform-incidents";
+import { SeatSessionsUnknownError } from "@/lib/booking/class-series";
+import {
+  RETRO_SELECT,
+  seatsThatHeld,
+  settlesInIncident,
+  type RetroOccurrence,
+} from "@/lib/booking/platform-incidents";
 
 const HOUR_MS = 3_600_000;
 const SUGGESTION_DAYS = 7;
@@ -287,47 +292,49 @@ export async function readIncidentSuggestions(
 /** The most sessions the count before a declaration reads; past it the answer says it is a floor. */
 const REACH_CAP = 5_000;
 
-/** What an outage window would touch: the sessions that overlap it, by kind, and the learners with a live seat in one. */
+/** What an outage in a window would touch: the sessions the settle job would look at, by kind, and the learners whose seat held one. */
 export interface IncidentReach {
   sessions: number;
   learners: number;
   byKind: Partial<Record<AppointmentsType, number>>;
-  /** The window holds more sessions than were read. */
+  /** The window holds more sessions than were read, so each count is a floor. */
   capped: boolean;
 }
 
-/** Counted with the settle job's own overlap rule, so the number is what the job would look at. */
+/** The learners who held a session, by the settle job's own rule; none where the job refuses to guess a seat's sessions. */
+function learnersOf(session: RetroOccurrence): string[] {
+  try {
+    return seatsThatHeld(session).map((seat) => seat.userId);
+  } catch (error) {
+    if (error instanceof SeatSessionsUnknownError) return [];
+    throw error;
+  }
+}
+
+/** An estimate made with the settle job's own rules; the job reads the sessions again when it runs. */
 export async function readIncidentReach(window: {
   startsAt: Date;
   endsAt: Date;
 }): Promise<IncidentReach> {
   const rows = await prisma.appointmentOccurrence.findMany({
     relationLoadStrategy: "join",
-    where: overlapsIncident({ id: "", ...window }),
+    where: settlesInIncident({ id: "", ...window }),
     orderBy: { id: "asc" },
     take: REACH_CAP + 1,
     select: {
+      ...RETRO_SELECT,
       appointment: {
-        select: {
-          appointmentType: true,
-          participants: {
-            where: {
-              role: "LEARNER",
-              status: { in: LIVE_PARTICIPANT_STATUSES },
-            },
-            select: { userId: true },
-          },
-        },
+        select: { ...RETRO_SELECT.appointment.select, appointmentType: true },
       },
     },
   });
   const sessions = rows.slice(0, REACH_CAP);
   const learners = new Set<string>();
   const byKind: IncidentReach["byKind"] = {};
-  for (const { appointment } of sessions) {
-    byKind[appointment.appointmentType] =
-      (byKind[appointment.appointmentType] ?? 0) + 1;
-    for (const seat of appointment.participants) learners.add(seat.userId);
+  for (const session of sessions) {
+    const kind = session.appointment.appointmentType;
+    byKind[kind] = (byKind[kind] ?? 0) + 1;
+    for (const userId of learnersOf(session)) learners.add(userId);
   }
   return {
     sessions: sessions.length,

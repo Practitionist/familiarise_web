@@ -108,21 +108,20 @@ const METRICS = [
 
 const RUN = "/api/admin/system-jobs/run";
 const BOOKS = "/api/admin/reconcile";
+const FAILED_RUN = {
+  id: "run-1",
+  status: "FAILED",
+  startedAt: ago(5),
+  durationMs: 2_300,
+  outcome: "FAILED",
+  result: {},
+  errorLog: "Razorpay answered 502",
+};
 const idle = {
   [BOOKS]: { ledgerReport: null },
   "/api/staff/system-jobs/requests": { requests: [] },
   "/api/staff/system-jobs/executions": {
-    executions: [
-      {
-        id: "run-1",
-        status: "FAILED",
-        startedAt: ago(5),
-        durationMs: 2_300,
-        outcome: "FAILED",
-        result: {},
-        errorLog: "Razorpay answered 502",
-      },
-    ],
+    executions: [FAILED_RUN],
   },
 };
 const openJobs = (
@@ -197,6 +196,41 @@ describe("every job", () => {
     expect(await drawer.findByText("Took 2.3 seconds")).toBeInTheDocument();
     expect(drawer.getByText("3 times in a row")).toBeInTheDocument();
     expect(drawer.getByText("12 runs")).toBeInTheDocument();
+  });
+
+  it("shows a failed run's whole error", async () => {
+    const errorLog = Array.from({ length: 12 }, (_, i) => `line ${i}`).join(
+      "\n",
+    );
+    openJobs("all", undefined, {
+      "/api/staff/system-jobs/executions": {
+        executions: [{ ...FAILED_RUN, errorLog }],
+      },
+    });
+    press("Check refunds");
+    const shown = await (await dialog()).findByText(/line 11/);
+    expect(shown.className).not.toMatch(/line-clamp|truncate/);
+  });
+
+  it("says a run started by hand partly failed when part of it did", async () => {
+    const run = {
+      job: "refund-check",
+      status: "DONE",
+      attempts: 1,
+      createdAt: ago(5),
+    };
+    openJobs("all", undefined, {
+      "/api/staff/system-jobs/requests": {
+        requests: [
+          { ...run, id: "r-1", lastError: "2 of 9 were refused" },
+          { ...run, id: "r-2", lastError: null, job: "other-job" },
+        ],
+      },
+    });
+    const part = await row(/2 of 9 were refused/);
+    expect(part.getByText("Partly failed")).toBeInTheDocument();
+    expect(part.queryByText("Worked")).toBeNull();
+    expect((await row("other-job")).getByText("Worked")).toBeInTheDocument();
   });
 
   it("offers no run for a job that can't be run yet", async () => {
@@ -320,31 +354,34 @@ describe("the money check", () => {
     expect(await screen.findByText(says)).toBeInTheDocument();
   });
 
-  it("says a wallet that doesn't match is frozen before it runs, and how far it got", async () => {
-    openJobs(
-      "problems",
-      {},
-      {
-        ...report("COMPLETED", true),
-        [`POST ${BOOKS}/ledgers`]: {
-          job: "ledgers",
-          batch: { processed: 500, limit: 500, full: true },
+  it.each([
+    [500, true, "Checked 500. There may be more, so run it again"],
+    // A short batch can have run out of time, so it is not called all of them.
+    [1, false, "Checked 1"],
+  ])(
+    "says a check of %s, full %s, looked at that many",
+    async (processed, full, title) => {
+      openJobs(
+        "problems",
+        {},
+        {
+          ...report("COMPLETED", true),
+          [`POST ${BOOKS}/ledgers`]: {
+            job: "ledgers",
+            batch: { processed, limit: 500, full },
+          },
         },
-      },
-    );
-    press("Check now", await row("The books add up"));
-    expect(
-      (await dialog()).getByText(/wallet that doesn’t match is frozen/),
-    ).toBeInTheDocument();
-    type("Reason", "a payout looked wrong");
-    await confirm("Check now");
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith({
-        title: "Checked 500. There may be more, so run it again",
-      }),
-    );
-    expect(sent()[0].body).toEqual({ reason: "a payout looked wrong" });
-  });
+      );
+      press("Check now", await row("The books add up"));
+      expect(
+        (await dialog()).getByText(/wallet that doesn’t match is frozen/),
+      ).toBeInTheDocument();
+      type("Reason", "a payout looked wrong");
+      await confirm("Check now");
+      await waitFor(() => expect(toast).toHaveBeenCalledWith({ title }));
+      expect(sent()[0].body).toEqual({ reason: "a payout looked wrong" });
+    },
+  );
 });
 
 const emailView = (over: Partial<SendingStopView> = {}): SendingStopView => ({
@@ -700,15 +737,17 @@ describe("outages", () => {
     press("Say it was one", await row(/9 signs that something broke/));
     const shown = await dialog();
     expect(shown.getByRole("note")).toHaveTextContent(
-      /refunds start by themselves.*can’t be undone or edited/,
+      /consultation or a paid trial goes back 48 hours after that.*can’t be undone or edited/,
     );
     type("What broke", "calls dropped for everyone");
     type(/to confirm/, "REFUND");
     expect(
       await shown.findByText("1 consultation, 2 classes"),
     ).toBeInTheDocument();
-    expect(shown.getByText("5")).toBeInTheDocument();
-    await confirm("Undo 3 sessions");
+    // The job counts again, so the figures never name what the button does.
+    expect(shown.getByText("About 3")).toBeInTheDocument();
+    expect(shown.getByText("About 5")).toBeInTheDocument();
+    await confirm("Add it");
     await waitFor(() => expect(sent()).toHaveLength(1));
     // India time on screen, the same instants on the wire.
     expect(sent()[0].body).toMatchObject({
@@ -717,6 +756,22 @@ describe("outages", () => {
       confirm: "REFUND",
     });
     expect(bodyOf(declare).safeParse(sent()[0].body).success).toBe(true);
+  });
+
+  it("call both figures a floor when there were too many to count", async () => {
+    open({
+      [INCIDENTS]: list([]),
+      [REACH]: {
+        sessions: 5_000,
+        learners: 4_800,
+        byKind: { CONSULTATION: 5_000 },
+        capped: true,
+      },
+    });
+    press("Say it was one", await row(/9 signs that something broke/));
+    const shown = await dialog();
+    expect(await shown.findByText("5,000 or more")).toBeInTheDocument();
+    expect(shown.getByText("4,800 or more")).toBeInTheDocument();
   });
 
   it("can't be added while the count is unknown or the time is refused, and forget the word when the time changes", async () => {
@@ -749,6 +804,9 @@ describe("outages", () => {
       ),
     });
     press("Finish it", await row("Calls dropped"));
+    expect((await dialog()).getByRole("note")).toHaveTextContent(
+      /still inside its 48 hours goes out when they are over/,
+    );
     expect(
       (await dialog()).getByText("1 on the way, 12 to try again"),
     ).toBeInTheDocument();
