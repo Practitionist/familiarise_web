@@ -232,7 +232,7 @@ export function SidebarNavLink({
             aria-hidden
           />
         ) : (
-          <span className="ml-auto min-w-[18px] shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none text-white">
+          <span className="ml-auto min-w-[18px] shrink-0 rounded-full bg-red-700 px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none text-white">
             {badge}
             <span className="sr-only">
               {item.badgeKey === "requests" ? " to answer" : " new"}
