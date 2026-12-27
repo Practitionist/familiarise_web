@@ -3,43 +3,16 @@
  * sign-in, never on themselves; the colleague is signed out everywhere; and two admins acting on each other at the same
  * moment never leave the team without one.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Prisma, type PlatformRole } from "@prisma/client";
 
+import "../harness-operator-doors";
 import prisma from "../../../lib/prisma";
 import { raceBehindLock, seedUser, settledValues } from "../seed";
 import { post, signInAs } from "../harness-operator";
 import { signedIn } from "../harness-signed-in";
-
-vi.mock("../../../lib/auth-server", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).authServerMock(),
-);
-vi.mock("next/headers", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).nextHeadersMock(),
-);
-vi.mock("../../../lib/maintenance-cron", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/maintenance-cron")>(
-    "../../../lib/maintenance-cron",
-  )),
-  readMaintenancePhase: async () => "OFF",
-}));
-vi.mock("../../../lib/novu", async () =>
-  (
-    await vi.importActual<typeof import("../../fixtures/noop-module")>(
-      "../../fixtures/noop-module",
-    )
-  ).noopModule(),
-);
 
 import { PATCH } from "../../../app/api/admin/team/members/[userId]/route";
 import { GET as controlsGet } from "../../../app/api/admin/payout-controls/route";

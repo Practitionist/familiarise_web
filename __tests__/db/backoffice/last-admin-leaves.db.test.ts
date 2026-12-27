@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 
+import "../harness-operator-doors";
 import prisma from "../../../lib/prisma";
 import { eraseRequest } from "../../fixtures/erasure-door";
 import { signedIn } from "../harness-signed-in";
@@ -17,20 +18,6 @@ import {
   waitForLockWaiters,
 } from "../seed";
 
-vi.mock("../../../lib/auth-server", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).authServerMock(),
-);
-vi.mock("next/headers", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).nextHeadersMock(),
-);
 vi.mock(
   "../../../lib/stream-client",
   async () =>

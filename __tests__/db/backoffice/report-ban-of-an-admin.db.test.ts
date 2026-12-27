@@ -5,38 +5,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
+import "../harness-operator-doors";
 import prisma from "../../../lib/prisma";
 import { raceBehindLock, seedUser, settledValues } from "../seed";
 import { post, signInAs } from "../harness-operator";
 import { signedIn } from "../harness-signed-in";
 
-vi.mock("../../../lib/auth-server", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).authServerMock(),
-);
-vi.mock("next/headers", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).nextHeadersMock(),
-);
-vi.mock("../../../lib/maintenance-cron", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/maintenance-cron")>(
-    "../../../lib/maintenance-cron",
-  )),
-  readMaintenancePhase: async () => "OFF",
-}));
-vi.mock("../../../lib/novu", async () =>
-  (
-    await vi.importActual<typeof import("../../fixtures/noop-module")>(
-      "../../fixtures/noop-module",
-    )
-  ).noopModule(),
-);
 // No email is rendered or chat account closed here; the ban is the subject.
 vi.mock("../../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p>notice</p>", text: "notice" }),
