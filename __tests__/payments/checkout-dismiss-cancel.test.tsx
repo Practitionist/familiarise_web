@@ -5,7 +5,7 @@
  * a lapsed-hold refusal ends the attempt, so the next press sends a new key.
  */
 
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,7 +27,7 @@ vi.mock("../../app/checkout/plans/utils", async () => ({
   reportPaymentsError: vi.fn(),
 }));
 vi.mock("../../lib/auth-client", () => ({
-  useSession: () => ({ data: null }),
+  useSession: () => ({ data: { user: { timezone: "Asia/Kolkata" } } }),
 }));
 
 import React, { act, type ReactElement } from "react";
@@ -82,6 +82,7 @@ async function openAndDismiss(
   act(() => root.unmount());
   const dismissToast = mockToast.mock.calls.at(-1)?.[0] as {
     action?: ReactElement<{ onClick: () => void }>;
+    description?: string;
   };
   return { dismissToast, fetchMock };
 }
@@ -127,6 +128,41 @@ it("never offers to cancel a pay-link order minted elsewhere", async () => {
   });
 
   expect(dismissToast.action).toBeUndefined();
+});
+
+describe("says how long the booking is held after the window is closed", () => {
+  const MIN = 60_000;
+  // 15:00 IST.
+  const NOW = new Date("2026-12-28T09:30:00Z");
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const said = async (holdExpiresAt: Date | null) =>
+    (
+      await openAndDismiss({
+        existingOrder: {
+          orderId: "order_1",
+          paymentId: "pay-1",
+          amount: 500000,
+          currency: "INR",
+          holdExpiresAt: holdExpiresAt?.toISOString() ?? null,
+        },
+      })
+    ).dismissToast.description;
+
+  it.each([
+    ["minutes", 10 * MIN, /held until 3:10 PM\. /],
+    ["a day", 24 * 60 * MIN, /held until 29 Dec, 3:00 PM\. /],
+  ])("a hold of %s names its end", async (_name, ms, text) => {
+    expect(await said(new Date(NOW.getTime() + ms))).toMatch(text);
+  });
+
+  it("promises no more than a short time when the end is unknown", async () => {
+    expect(await said(null)).toMatch(/held for a short time/);
+  });
 });
 
 it("shows the button busy from the click and ignores a second press while the pre-check runs", async () => {
