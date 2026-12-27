@@ -38,7 +38,7 @@ A member chooses the dates a payout covers, so ₹90,000 could be sent as two pa
 
 The payout stays `PENDING` with `platformApprovalRequiredAt`, and its audit row keeps the reason as `platformReview`. An administrator co-approves at `POST /api/admin/org-payouts/[id]/approve` (step-up, reason, and the word `APPROVE` from ₹10,000). The door refuses the person who approved it for the organisation, and a creator who is a member of that organisation. An administrator who started the batch from the back office may co-approve it, and no second administrator is needed ([admin money doors](../70-operations/02-admin-money-doors.md)).
 
-The organisation's payout page and approve dialog read the same rule beforehand and say why Familiarise checks the payout. The approval's own answer decides what the member is told at the end, because another approval can land in between.
+The organisation's payout page and approve dialog, and the back office's To organisations tab, read the same rule beforehand and say why Familiarise checks the payout. The approval's own answer decides what the member is told at the end, because another approval can land in between.
 
 ## Rules and their enforcers
 

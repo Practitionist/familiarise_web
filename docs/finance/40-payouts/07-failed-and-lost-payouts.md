@@ -192,7 +192,7 @@ A stop longer than six days parks each payout staged before it whose first answe
 
 ### Settling it
 
-No back office page lists or settles parked payouts, so this is an API call. Both outcomes are a compare-and-set that takes only a marked row, needs a fresh sign-in and a reason, and writes one ops log row. The payout's creator may resolve it.
+The Payouts page lists and settles both kinds. Each outcome is a compare-and-set on a marked row, needs a fresh sign-in and a reason, and writes one ops log row. The payout's creator may resolve it.
 
 | Rail         | List                                               | Settle                                                                     |
 | ------------ | -------------------------------------------------- | -------------------------------------------------------------------------- |
