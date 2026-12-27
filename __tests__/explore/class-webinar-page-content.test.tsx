@@ -81,6 +81,7 @@ const classPage = (plan: object) =>
     <ClassDetails
       plan={plan as never}
       enrolledAppointmentIds={[]}
+      unfinishedSeats={[]}
       waitingAppointmentIds={[]}
       viewerUserId={null}
       profileZone="UTC"
@@ -95,6 +96,7 @@ const webinarPage = (plan: object) =>
       seatsTaken={0}
       instanceMaxParticipants={null}
       isRegistered={false}
+      unfinishedSeat={null}
       isWaiting={false}
       viewerUserId={null}
     />,

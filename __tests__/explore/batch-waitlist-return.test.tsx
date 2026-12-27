@@ -68,6 +68,7 @@ function show(second: BatchCard) {
         cards={[card("cls-1", true), second]}
         zone="UTC"
         enrolledAppointmentIds={[]}
+        unfinishedSeats={[]}
         waitingAppointmentIds={[]}
         viewerUserId="u-1"
       />

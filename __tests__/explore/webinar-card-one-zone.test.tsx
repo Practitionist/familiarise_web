@@ -44,6 +44,7 @@ const card = (
     nextSessionDate={new Date("2026-12-11T10:00:00Z")}
     sessionStatus="Upcoming"
     isRegistered={false}
+    unfinishedSeat={null}
     isWaiting={false}
     viewerUserId="u-1"
     waitlistEnabled={false}

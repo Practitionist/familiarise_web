@@ -147,7 +147,7 @@ A plan holds the default `maxParticipants`; an event may override it. The event'
 - **Raising** capacity above the current value and the seats taken reopens sales and tells the waitlist. **Lowering** it below the people already in it is refused with a 400, checked inside the update. Nobody is ever removed.
 - A save equal to the plan's default stores no override.
 
-A viewer's own seat is read uncached (`GET /api/participants/event-seats`). Link previews show no price or seats and are drawn for an anonymous visitor, so a hidden plan gets a generic title and `noindex`. The sitemap lists public, verified plans with a session ahead (5,000 of each kind). There is no `Event` markup, which Google does not support for online-only events.
+A viewer's own seat is read uncached (`GET /api/participants/event-seats`, and `viewerSeats` in `lib/data/viewer-seats.ts` on the plan pages). Only a seat that is paid for, or free, reads as registered. A seat held on an open order reads "Your payment is not finished", with the time the hold ends and a link to that order. A seat whose hold has ended reads as no seat, so the buy button is back. Link previews show no price or seats and are drawn for an anonymous visitor, so a hidden plan gets a generic title and `noindex`. The sitemap lists public, verified plans with a session ahead (5,000 of each kind). There is no `Event` markup, which Google does not support for online-only events.
 
 ## 6. An unverified expert
 

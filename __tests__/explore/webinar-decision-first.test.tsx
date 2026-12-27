@@ -46,6 +46,7 @@ const page = () => (
     seatsTaken={0}
     instanceMaxParticipants={null}
     isRegistered={false}
+    unfinishedSeat={null}
     isWaiting={false}
     viewerUserId={viewer.id}
   />

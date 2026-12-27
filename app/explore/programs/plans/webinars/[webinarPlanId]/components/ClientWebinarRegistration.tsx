@@ -26,6 +26,8 @@ import {
   PANEL_TITLE,
 } from "../../../components/panel";
 import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
+import { UnfinishedSeatNotice } from "../../../components/UnfinishedSeatNotice";
+import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 const PANEL_ID = "register";
 
@@ -36,8 +38,10 @@ type ClientWebinarRegistrationProps = {
   currency?: string | null;
   nextSessionDate?: Date;
   sessionStatus: TSessionStatus;
-  /** The signed-in viewer holds a seat; read by the server, never the shared payload. */
+  /** The signed-in viewer is registered; read by the server, never the shared payload. */
   isRegistered: boolean;
+  /** The viewer's seat whose payment is still open; read by the server. */
+  unfinishedSeat: UnfinishedSeat | null;
   /** The viewer is on the notify-me list; read by the server. */
   isWaiting: boolean;
   /** Who the server rendered for. */
@@ -62,6 +66,7 @@ export function ClientWebinarRegistration({
   nextSessionDate,
   sessionStatus,
   isRegistered,
+  unfinishedSeat,
   isWaiting,
   viewerUserId,
   waitlistEnabled,
@@ -335,6 +340,14 @@ export function ClientWebinarRegistration({
         </p>
       </>,
       { note: sessionInfoText, action: "Dashboard" },
+    );
+  }
+
+  // Before "sold out": the viewer's own held seat counts as taken.
+  if (upcoming && unfinishedSeat) {
+    return shell(
+      <UnfinishedSeatNotice seat={unfinishedSeat} zone={sessionZone} />,
+      { note: "Payment not finished", action: "Finish payment" },
     );
   }
 

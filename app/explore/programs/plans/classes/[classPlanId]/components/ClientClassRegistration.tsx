@@ -26,6 +26,8 @@ import {
   PANEL_TITLE,
 } from "../../../components/panel";
 import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
+import { UnfinishedSeatNotice } from "../../../components/UnfinishedSeatNotice";
+import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 /** "8 sessions · 3 seats left"; a late joiner is told how many are left. */
 function saleLine({ enrolment, seatsLeft }: BatchCard): string {
@@ -41,8 +43,10 @@ function saleLine({ enrolment, seatsLeft }: BatchCard): string {
 type ClientClassRegistrationProps = {
   readonly plan: ClassPlanProgram;
   maxParticipants?: number;
-  /** Batches' appointments the signed-in viewer holds a seat on; read by the server. */
+  /** Batches' appointments the signed-in viewer is enrolled in; read by the server. */
   enrolledAppointmentIds: readonly string[];
+  /** The viewer's seats whose payment is still open; read by the server. */
+  unfinishedSeats: readonly UnfinishedSeat[];
   /** Batches' appointments the viewer is on the notify-me list of; read by the server. */
   waitingAppointmentIds: readonly string[];
   /** Who the server rendered for. */
@@ -120,6 +124,7 @@ export function ClientClassRegistration({
   plan,
   maxParticipants,
   enrolledAppointmentIds,
+  unfinishedSeats,
   waitingAppointmentIds,
   viewerUserId,
   waitlistEnabled,
@@ -161,6 +166,9 @@ export function ClientClassRegistration({
   });
   const isFull = capacity.isFull;
   const batchAppointmentId = batchClass?.appointment?.id;
+  const unfinishedSeat = isLoggedIn
+    ? unfinishedSeats.find((seat) => seat.appointmentId === batchAppointmentId)
+    : undefined;
   const isWaiting =
     !!batchAppointmentId && waitingAppointmentIds.includes(batchAppointmentId);
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
@@ -290,6 +298,20 @@ export function ClientClassRegistration({
       We don’t add a booking fee, and you see the total before you pay.
     </p>
   );
+
+  // Before "sold out" and "closed": the viewer's own held seat counts as taken.
+  if (unfinishedSeat && !isAlreadyEnrolled) {
+    return shell(
+      <>
+        <p className="font-bold">{dateLine}</p>
+        {price}
+        <UnfinishedSeatNotice seat={unfinishedSeat} zone={zone} />
+        {choice}
+        {leaveRule}
+      </>,
+      { note: "Payment not finished", action: "Finish payment" },
+    );
+  }
 
   if (awaitsDates && !isAlreadyEnrolled) {
     return shell(
