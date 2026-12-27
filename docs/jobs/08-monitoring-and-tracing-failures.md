@@ -20,7 +20,7 @@ A job failed or did not run. This page says who is affected, what to read and wh
 | `/api/health/jobs` answers 503                  | A job is overdue, a setting is missing or a release is held | `reasons` in the body, then `overdue`                                              |
 | Sentry issue for one job target                 | No completed run or idle skip for three of its cadences     | The job's run rows                                                                 |
 | Sentry "`<job>`: N row(s) failing in a new way" | Some rows, failing in a way not yet reported                | The ids in the event                                                               |
-| Better Stack `Backlog: <gauge>` alert           | The oldest item of a queue is past its limit                | The Stuck tab of System health                                                     |
+| Better Stack `Backlog: <gauge>` alert           | The oldest item of a queue is past its limit                | The Backlog tab of System health                                                   |
 | The daily digest lists an item                  | A standing problem that pages nobody                        | The section it is listed under                                                     |
 | Digest heartbeat `/fail`                        | The digest email was refused or held                        | `EMAIL_DELIVERY_MODE` and the own-domain recipient                                 |
 
@@ -53,14 +53,14 @@ The `PAYOUT` `SystemEvent` from `handle-stuck-payouts` has no `correlationId` an
 
 **System health** (`/dashboard/admin/system-jobs`). The job tabs need the `systemJobs.manage` permission.
 
-| Tab      | What it shows                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------- |
-| Problems | Jobs that are failing or missed                                                                   |
-| Stuck    | Twelve queues of stuck work, oldest first, with an action on some rows                            |
-| Outages  | Declared platform incidents                                                                       |
-| All jobs | Every job with its runs over 7 days: p50 and p95 duration, idle skips, missed windows, Run it now |
+| Tab       | What it shows                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| Problems  | Jobs that are failing or missed                                                                |
+| Backlog   | Twelve queues of stuck work, oldest first, with an action on some rows                         |
+| Incidents | Declared platform incidents                                                                    |
+| All jobs  | Every job with its runs over 7 days: p50 and p95 duration, idle skips, missed windows, Run now |
 
-The twelve Stuck queues are refunds we owe, paid bookings that did not finish, wallet money that did not arrive, payments with no booking, refunds that did not go by themselves, refunded bookings that are still on, payouts that have not arrived, late-invoice notices, disputes that need our evidence, gateway messages we could not use, emails, and in-app notices. To add one, add an entry to `SOURCES` (`lib/backoffice/needs-attention.ts`) with its stuck query, a limit and a link to where the row is put right. The limit comes from `PENDING_AGE_LIMITS_MS`, or from `UNGAUGED_LIMITS_MS` for a queue only an operator clears.
+The twelve Backlog queues are refunds the bookings owe, captures parked for manual recovery, top-ups captured but never credited, captures nothing can take, automatic refunds that gave up, fully refunded bookings still live, payouts approved, in flight or failed, unsent overdue invoice notices, disputes inside their response window, unprocessed gateway webhooks, failed or overdue emails, and failed or overdue in-app notifications. To add one, add an entry to `SOURCES` (`lib/backoffice/needs-attention.ts`) with its stuck query, a limit and a link to where the row is put right. The limit comes from `PENDING_AGE_LIMITS_MS`, or from `UNGAUGED_LIMITS_MS` for a queue only an operator clears.
 
 **Entity trace** (`/dashboard/<tree>/trace`). One timeline for one booking or payment across the money, booking, support and audit tables. Staff and admins who can read payments may use it; a staff trace leaves out system events.
 
