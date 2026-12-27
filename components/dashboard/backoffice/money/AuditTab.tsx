@@ -213,7 +213,7 @@ function ActionDrawer({
           <Lines
             items={changes.map((change) => [
               change.label,
-              change.after ?? "nothing",
+              change.after ?? "Not recorded",
               change.before !== null &&
                 change.before !== change.after &&
                 `It was ${change.before}`,

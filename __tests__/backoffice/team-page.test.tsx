@@ -3,6 +3,7 @@
  * the steps an admin may take about them. Nobody is offered a step on
  * themselves, and staff are offered none.
  */
+import { onlineManager } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import "./route-body";
@@ -101,6 +102,25 @@ describe("one person", () => {
       drawer.queryByRole("button", { name: /Suspend|Reset|Send/ }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Add someone" })).toBeNull();
+  });
+
+  it("follows the list when a colleague changes them meanwhile", async () => {
+    let banned = false;
+    open([], {
+      [API]: () => ({
+        members: [member("ravi", "Ravi Shah", { banned })],
+        actionsSince: "2026-12-03",
+      }),
+    });
+    const drawer = await look("Ravi Shah");
+    expect(drawer.getByRole("button", { name: "Suspend" })).toBeEnabled();
+    banned = true;
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    expect(
+      await drawer.findByRole("button", { name: "Let them back" }),
+    ).toBeEnabled();
+    expect(drawer.queryByRole("button", { name: "Suspend" })).toBeNull();
   });
 
   it("offers nobody a step that locks themselves out", async () => {

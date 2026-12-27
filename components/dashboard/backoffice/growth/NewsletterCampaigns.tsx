@@ -9,6 +9,7 @@ import {
 } from "@/components/dashboard/backoffice/record-parts";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { campaignListSchema } from "@/lib/backoffice/people-list-schemas";
 
@@ -41,7 +42,7 @@ export function NewsletterCampaigns() {
       <ListPanel
         title="Sent"
         loading={campaigns.isPending}
-        failed={campaigns.isError && !campaigns.data}
+        failed={campaigns.isError && list.length === 0}
         onRetry={() => void campaigns.refetch()}
         errorTitle="Sent newsletters could not be loaded"
         isEmpty={list.length === 0}
@@ -68,6 +69,21 @@ export function NewsletterCampaigns() {
           />
         ))}
       </ListPanel>
+      {campaigns.isError && list.length > 0 && (
+        <div
+          role="alert"
+          className="mt-3 flex flex-wrap items-center gap-2 px-1 text-sm text-rose-700"
+        >
+          This list could not be loaded again, so it may be out of date.
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() => void campaigns.refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       {list.some((campaign) => campaign.unconfirmed > 0) && (
         <p className="mt-3 px-1 text-[13px] text-muted-foreground">
           “Not known” means it may have arrived, so we don’t send it again. Look

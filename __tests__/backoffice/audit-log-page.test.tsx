@@ -152,6 +152,22 @@ it("opens one action with who, why, what it was about and what changed", async (
   expect(drawer.getByText("refund.issue")).toBeInTheDocument();
 });
 
+it("says a value only the earlier record holds was not recorded, never that it is empty now", async () => {
+  const check = {
+    ...LOG,
+    before: { bankName: "R KAPOOR" },
+    after: { note: "" },
+  };
+  open("?page=2", { answer: pageOf([check]) });
+  press("Refunded a payment", await row("Refunded a payment"));
+  const drawer = await dialog();
+  const line = (label: string) =>
+    drawer.getByText(label).closest("div") as HTMLElement;
+  expect(line("Bank name")).toHaveTextContent("Not recorded");
+  expect(line("Bank name")).toHaveTextContent("It was R KAPOOR");
+  expect(line("Note")).toHaveTextContent("nothing");
+});
+
 it("says a failed read failed, never that nothing was done", async () => {
   open("?page=2", { answer: reply(500, {}) });
   expect(

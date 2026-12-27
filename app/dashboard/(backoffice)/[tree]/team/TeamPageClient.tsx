@@ -169,7 +169,7 @@ export function TeamPageClient() {
   const { can, viewerId, basePath } = useBackofficeCapability();
   const mayManage = can("users.moderate");
   const [adding, setAdding] = useState(false);
-  const [open, setOpen] = useState<MemberRow | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [pending, setPending] = useState<{
     action: RowAction;
     row: MemberRow;
@@ -185,6 +185,8 @@ export function TeamPageClient() {
       ),
   });
   const members = data?.members ?? [];
+  // The drawer reads the list, so a change made elsewhere shows in both.
+  const open = members.find((member) => member.id === openId);
 
   return (
     <>
@@ -213,7 +215,7 @@ export function TeamPageClient() {
             key={row.id}
             lead={<Initials name={row.name ?? row.email} />}
             title={
-              <RowButton onClick={() => setOpen(row)}>
+              <RowButton onClick={() => setOpenId(row.id)}>
                 {row.name ?? row.email}
                 {row.id === viewerId && " (you)"}
               </RowButton>
@@ -256,11 +258,11 @@ export function TeamPageClient() {
             mayManage
               ? (action) => {
                   setPending({ action, row: open });
-                  setOpen(null);
+                  setOpenId(null);
                 }
               : undefined
           }
-          onClose={() => setOpen(null)}
+          onClose={() => setOpenId(null)}
         />
       )}
       {pending && (

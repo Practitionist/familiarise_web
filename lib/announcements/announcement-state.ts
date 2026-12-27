@@ -24,7 +24,7 @@ export const ANNOUNCEMENT_STATE_BADGE: Record<
 > = {
   live: { label: "Showing now", tone: "success" },
   scheduled: { label: "Planned", tone: "info" },
-  draft: { label: "Not showing", tone: "neutral" },
+  draft: { label: "Turned off", tone: "neutral" },
   ended: { label: "Ended", tone: "neutral" },
 };
 
