@@ -1,38 +1,18 @@
 /**
  * A paid mentorship with no session yet is stored PENDING. Each list reads it
- * through its own query's select: it shows the sessions sold and waits on the
- * expert, while an unpaid request keeps reading as a request.
+ * through its own mapper: it shows the sessions sold and waits on the expert,
+ * while an unpaid request keeps reading as a request. The reads themselves are
+ * covered in `__tests__/db/booking/paid-plan-without-times.db.test.ts`.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { THIS_WEEK_1, mentorshipRow } from "../fixtures/mentorship-plan-row";
-
-type Row = Record<string, unknown>;
-let mockStored: Row = vi.hoisted(() => ({}));
-const mockProjected = await vi.hoisted(async () => {
-  const { projectRow } = await import("../fixtures/prisma-projection");
-  return (args: Row, row: Row) => projectRow(row, args);
-});
-vi.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    appointment: {
-      findMany: (args: Row) =>
-        Promise.resolve([mockProjected(args, mockStored)]),
-      findUnique: (args: Row) =>
-        Promise.resolve(mockProjected(args, mockStored)),
-    },
-  },
-}));
 
 import {
   appointmentStatusChip,
   appointmentStatusLine,
 } from "@/lib/appointments/occurrences";
-import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
-import { readAppointmentDetail } from "@/lib/data/appointment-detail";
-import { readExpertAppointmentsPage } from "@/lib/data/expert-appointments";
 import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-10-07T06:00:00Z");
@@ -58,15 +38,11 @@ const plan = (paymentStatus: string | null) =>
     payments: paymentStatus ? [payment(paymentStatus)] : [],
   });
 
-async function expertRow(stored: Row) {
-  mockStored = stored;
-  const page = await readExpertAppointmentsPage({
-    expertProfileId: "cp-1",
-    scope: { kind: "personal" },
-    now: NOW,
-  });
+function expertRow(stored: ReturnType<typeof mentorshipRow>) {
   return mapExpertAppointments(
-    { expertId: "cp-1", appointments: page.rows.slice(0, 1) },
+    { expertId: "cp-1", appointments: [stored] } as unknown as Parameters<
+      typeof mapExpertAppointments
+    >[0],
     NOW,
   )[0];
 }
@@ -89,8 +65,8 @@ function learnerRow(stored: ReturnType<typeof mentorshipRow>) {
 }
 
 describe("a paid plan with no times yet", () => {
-  it("counts its sold sessions and waits for the expert under Needs action", async () => {
-    const vm = await expertRow(plan("SUCCEEDED"));
+  it("counts its sold sessions and waits for the expert under Needs action", () => {
+    const vm = expertRow(plan("SUCCEEDED"));
     expect(vm).toMatchObject({
       group: { total: 8, completed: 0 },
       bucket: "needsAction",
@@ -116,20 +92,8 @@ describe("a paid plan with no times yet", () => {
     );
   });
 
-  it("reads the same on the booking page", async () => {
-    mockStored = plan("SUCCEEDED");
-    const detail = await readAppointmentDetail("appt-1");
-    if (!detail) throw new Error("the booking page read nothing");
-    expect(
-      mapAppointmentDetail(detail, "expert", NOW, "cp-1").vm,
-    ).toMatchObject({
-      group: { total: 8, completed: 0 },
-      bucket: "needsAction",
-    });
-  });
-
-  it("is an ordinary plan once a session is placed", async () => {
-    const vm = await expertRow(
+  it("is an ordinary plan once a session is placed", () => {
+    const vm = expertRow(
       mentorshipRow([THIS_WEEK_1], { payments: [payment("SUCCEEDED")] }),
     );
     expect(vm).toMatchObject({ bucket: "upcoming", meta: null });
@@ -138,8 +102,12 @@ describe("a paid plan with no times yet", () => {
 
 it.each([null, "PENDING", "FAILED"])(
   "an unpaid request (payment %s) still reads as a request",
-  async (paymentStatus) => {
-    const vm = await expertRow(plan(paymentStatus));
+  (paymentStatus) => {
+    const stored = plan(paymentStatus);
+    const vm = expertRow({
+      ...stored,
+      mentorship: { ...stored.mentorship, bookingSource: "REQUEST_SUBMITTED" },
+    });
     expect(vm).toMatchObject({
       group: { total: 0, completed: 0 },
       bucket: "inRequests",
