@@ -61,6 +61,8 @@ const WRITERS: ReadonlyArray<[file: string, call: string, sites: number]> = [
   ["lib/booking/extra-session-doors.ts", "lockHostBatchInTx(", 1],
   ["lib/collaborators/service.ts", "lockHostBatchInTx(", 1],
   ["app/api/meetings/[meetingId]/extend/route.ts", "lockHostBatchInTx(", 1],
+  // The re-mint of a lapsed pay link runs this first in its own transaction.
+  ["lib/booking/approve-recheck.ts", "lockHostBatchInTx(", 1],
 ];
 
 /** Files that take or define the Redis slot batch without opening the write transaction themselves. */
