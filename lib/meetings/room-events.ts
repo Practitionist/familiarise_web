@@ -40,11 +40,13 @@ export const announceStageChange = (
   senderUserId: string,
   targetUserId: string,
   action: NonNullable<z.infer<typeof stageChangedEventSchema>["action"]>,
+  permissions?: string[],
 ): Promise<boolean> =>
   announce(callId, senderUserId, {
     type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
     targetUserId,
     action,
+    ...(permissions && { permissions }),
   });
 
 /** Tells the room whether it is locked. */

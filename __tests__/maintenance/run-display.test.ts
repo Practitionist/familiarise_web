@@ -42,7 +42,8 @@ describe("run display", () => {
   });
 
   it("formats durations", () => {
-    expect(formatDuration(420)).toBe("420 ms");
-    expect(formatDuration(2500)).toBe("2.5 s");
+    expect(formatDuration(420)).toBe("under a second");
+    expect(formatDuration(2500)).toBe("2.5 seconds");
+    expect(formatDuration(150_000)).toBe("2.5 minutes");
   });
 });

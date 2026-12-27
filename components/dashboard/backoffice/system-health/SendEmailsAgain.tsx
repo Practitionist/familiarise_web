@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { z } from "zod";
 
-import { BulkBar } from "@/components/dashboard/BulkBar";
+import { plural } from "@/components/dashboard/backoffice/money/money-parts";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
@@ -37,7 +37,7 @@ async function replayEmails(ids: string[], reason: string): Promise<number> {
   if (!res.ok) {
     const refused = refusedSchema.safeParse(body);
     throw new ReplayRefused(
-      refused.success ? refused.data.error : "The emails were not sent again.",
+      refused.success ? refused.data.error : "The emails were not sent.",
       refused.success ? refused.data.failedEmailId : undefined,
     );
   }
@@ -45,68 +45,57 @@ async function replayEmails(ids: string[], reason: string): Promise<number> {
   return replayed.success ? replayed.data.requeued : ids.length;
 }
 
-const emails = (n: number) => (n === 1 ? "1 email" : `${n} emails`);
-
 /**
- * The bar under the failed-emails queue while rows are ticked: sends them
- * again in one request. The route sends all or none, so the email that blocks
- * a request is unticked and the rest can be confirmed again.
+ * Sends every given email again in one request. The route sends all or none, so
+ * the email that blocks a request is left out and the rest can be sent.
  */
-export function EmailReplayBar({
-  selectedIds,
-  onClear,
-  onBlocked,
-  onReplayed,
-}: Readonly<{
-  selectedIds: string[];
-  onClear: () => void;
-  /** The email the route named as the reason it sent none. */
-  onBlocked: (id: string) => void;
-  onReplayed: (count: number) => void;
-}>) {
+export function SendEmailsAgain({
+  ids,
+  onSent,
+}: Readonly<{ ids: string[]; onSent: (count: number) => void }>) {
   const [asking, setAsking] = useState(false);
-  const ids = selectedIds.slice(0, EMAIL_REPLAY_MAX);
+  const [blocked, setBlocked] = useState<readonly string[]>([]);
+  const sending = ids
+    .filter((id) => !blocked.includes(id))
+    .slice(0, EMAIL_REPLAY_MAX);
+  if (sending.length === 0) return null;
 
-  const replay = async (reason: string) => {
+  const send = async (reason: string) => {
     try {
-      onReplayed(await replayEmails(ids, reason));
+      onSent(await replayEmails(sending, reason));
     } catch (error) {
       const blockedId =
         error instanceof ReplayRefused ? error.blockedId : undefined;
       const why = error instanceof Error ? error.message : "";
-      // Unticking the only email would close this dialog with its reason unread.
-      if (blockedId && ids.length > 1) {
-        onBlocked(blockedId);
+      // Leaving out the only email would close this dialog with its reason unread.
+      if (blockedId && sending.length > 1) {
+        setBlocked((left) => [...left, blockedId]);
         throw new Error(
-          `None were sent again. ${why} That email (${blockedId}) is now unticked; confirm again to send the others.`,
+          `None went. ${why} That one (${blockedId}) is left out now, so press it again to send the others.`,
         );
       }
-      throw new Error(`None were sent again. ${why}`.trim());
+      throw new Error(`None went. ${why}`.trim());
     }
   };
 
   return (
-    <BulkBar
-      count={selectedIds.length}
-      onClear={onClear}
-      aria-label="Actions on the selected emails"
-    >
+    <>
       <Button
-        size="sm"
-        className="min-h-11 sm:min-h-8"
+        variant="outline"
+        className="min-h-10"
         onClick={() => setAsking(true)}
       >
-        Replay selected
+        Send all again
       </Button>
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}
-        title={`Send ${emails(ids.length)} again?`}
-        description="Each is sent again exactly as it was written. If one of them cannot be sent again, none are."
-        confirmLabel="Replay"
-        requireReason={{ label: "Reason (kept in the activity log)" }}
-        onConfirm={({ reason }) => replay(reason ?? "")}
+        title={`Send ${plural(sending.length, "email")} again?`}
+        description="Each one goes again exactly as it was written. If one of them can’t go, none do."
+        confirmLabel="Send them"
+        requireReason={{}}
+        onConfirm={({ reason }) => send(reason ?? "")}
       />
-    </BulkBar>
+    </>
   );
 }

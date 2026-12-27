@@ -7,6 +7,7 @@ import {
   useCall,
   useCallStateHooks,
 } from "@stream-io/video-react-sdk";
+import { z } from "zod";
 
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -17,6 +18,16 @@ import { stageChangedEventSchema } from "@/lib/meetings/stage-qa";
 import { filterStreamPublishPermissions } from "@/lib/stream/video-contracts";
 
 import type { RecordingChoice } from "../hooks/useRecordingNotice";
+import {
+  DEVICE_WORD,
+  type LockReader,
+  type VoiceDevice,
+  voiceLostCopy,
+} from "./class-room-copy";
+import { useClassVoice } from "./useClassVoice";
+import { useLockControl } from "./useLockControl";
+import { useLockNews } from "./useLockNews";
+import { useRoomLock } from "./useRoomLock";
 
 interface StageControlsArgs {
   appointmentType: string | null;
@@ -25,13 +36,25 @@ interface StageControlsArgs {
   recordingChoice?: RecordingChoice;
 }
 
+/** A device pressed before the recording question, and the lock version it was pressed under. */
+interface HeldPress {
+  device: VoiceDevice;
+  madeUnder: number;
+}
+
 const useDefaultTrue = () => true;
 const useDefaultUndefined = () => undefined;
+
+const refusalReason = z.object({ reason: z.string() });
 
 const stageUrl = (callId: string) =>
   `/api/meetings/${encodeURIComponent(callId)}/stage`;
 
-/** Going live, raised hands and who is on stage, for the bar, the line and the People panel. */
+const isShareRequest = ({ permissions }: PermissionRequestEvent) =>
+  permissions.length > 0 &&
+  permissions.every((permission) => permission === OwnCapability.SCREENSHARE);
+
+/** Going live, raised hands, who is on stage and a class room's lock, for the bar, the line and the People panel. */
 export function useStageControls({
   appointmentType,
   isHost,
@@ -44,13 +67,18 @@ export function useStageControls({
   const useOwnCapabilities = hooks.useOwnCapabilities ?? useDefaultUndefined;
   const useCallSettings = hooks.useCallSettings ?? useDefaultUndefined;
 
+  const useCallingState = hooks.useCallCallingState ?? useDefaultUndefined;
+
   const isCallLive = useIsCallLive();
+  const callingState = useCallingState();
   const ownCapabilities = useOwnCapabilities();
   const settings = useCallSettings();
 
   const [requests, setRequests] = useState<PermissionRequestEvent[]>([]);
   const [isGoingLive, setIsGoingLive] = useState(false);
   const [hasRaisedHand, setHasRaisedHand] = useState(false);
+  /** What a yes to the recording is asked for: a raised hand, or a device a class learner pressed. */
+  const [consentFor, setConsentFor] = useState<"hand" | HeldPress>("hand");
   const [askingConsent, setAskingConsent] = useState(false);
   // True from raising a hand until an answer, a grant or lowering it.
   const awaitingAnswer = useRef(false);
@@ -101,6 +129,9 @@ export function useStageControls({
   }, [call, toast, forgetHand]);
 
   const isOneToMany = isOneToManyAppointmentType(appointmentType);
+  const isClassRoom = appointmentType === "CLASS";
+  const lock = useRoomLock(call, callingState, isClassRoom);
+  const { locked, lockVersion, reload: reloadLock } = lock;
   const awaitingGoLive = isAwaitingHostGoLive({
     appointmentType,
     isCallLive,
@@ -123,6 +154,45 @@ export function useStageControls({
     ownCapabilities !== undefined &&
     (!canSendAudio || !canSendVideo);
 
+  const askForConsent = (reason: "hand" | HeldPress) => {
+    setConsentFor(reason);
+    setAskingConsent(true);
+  };
+  const needsConsent =
+    recordingChoice?.notice?.required === true &&
+    recordingChoice.notice.decision !== "GRANTED";
+
+  const voice = useClassVoice({
+    call,
+    lock,
+    hasVoice: canSendAudio && canSendVideo,
+    onRaiseHand: async () => {
+      void reloadLock();
+      await raiseHand(
+        "The host decides who speaks right now, so we asked them for you.",
+      );
+    },
+    onConsentNeeded: (device, madeUnder) =>
+      askForConsent({ device, madeUnder }),
+  });
+  const { isAsking } = voice;
+  const lockControl = useLockControl({
+    call,
+    lock,
+    enabled: isClassRoom && isHost,
+  });
+  let lockReader: LockReader = isSpeaker ? "speaker" : "learner";
+  if (isHost) lockReader = "host";
+  const lockNews = useLockNews({
+    call,
+    locked,
+    // Nobody can speak before the class starts, so there is nothing to tell yet.
+    isReady: isClassRoom && ownCapabilities !== undefined && !awaitingGoLive,
+    reader: lockReader,
+    hasVoice: canSendAudio || canSendVideo,
+  });
+  const { losing } = lockNews;
+
   useEffect(() => {
     if (canSendAudio && canSendVideo) forgetHand();
   }, [canSendAudio, canSendVideo, forgetHand]);
@@ -134,27 +204,57 @@ export function useStageControls({
     if (ownCapabilities === undefined) return;
     const granted = couldSpeak.current === false && canSendAudio;
     couldSpeak.current = canSendAudio;
-    if (!granted) return;
+    // A learner who pressed a device themselves gets that device, and needs no telling.
+    if (!granted || isAsking()) return;
     void call?.microphone.disable();
+    const title = isClassRoom ? "You can speak now." : "You're on stage.";
     toast({
-      title: runsTheRoom ? "You can be heard now." : "You're on stage.",
+      title: runsTheRoom ? "You can be heard now." : title,
       description: "Turn on your microphone to speak.",
     });
-  }, [ownCapabilities, canSendAudio, runsTheRoom, call, toast]);
+  }, [
+    ownCapabilities,
+    canSendAudio,
+    runsTheRoom,
+    isClassRoom,
+    isAsking,
+    call,
+    toast,
+  ]);
 
   // An attendee publishes only while on stage, so losing the right means a host took them off.
   const isOnStage = isOneToMany && !isHost && (canSendAudio || canSendVideo);
   const wasOnStage = useRef(false);
+  const withdrewConsent = useRef(false);
+  useEffect(() => {
+    withdrewConsent.current = needsConsent || recordingChoice?.saving === true;
+  }, [needsConsent, recordingChoice?.saving]);
+  /** A class learner is silent after a lock, their own no to the recording, or a host's choice; each needs other words. */
+  const explainLostVoice = useCallback(async () => {
+    if (withdrewConsent.current) return void toast(voiceLostCopy("consent"));
+    if (losing.explained()) return;
+    const wasLocked = losing.wasToldLocked();
+    losing.begin();
+    // A lock is saved before anyone is silenced, so the answer says whether it was one.
+    const isLocked = await reloadLock();
+    if (losing.explained() || (isLocked && !wasLocked)) return;
+    losing.end();
+    const why = isLocked ? "locked" : "open";
+    toast(voiceLostCopy(isLocked === null ? "unknown" : why));
+  }, [losing, reloadLock, toast]);
   useEffect(() => {
     if (wasOnStage.current && !isOnStage && !isSpeaker) {
-      toast({
-        title: "You're off the stage",
-        description:
-          "You can still watch. Raise your hand to ask to speak again.",
-      });
+      if (isClassRoom) {
+        if (!isAsking()) void explainLostVoice();
+      } else
+        toast({
+          title: "You're off the stage",
+          description:
+            "You can still watch. Raise your hand to ask to speak again.",
+        });
     }
     wasOnStage.current = isOnStage;
-  }, [isOnStage, isSpeaker, toast]);
+  }, [isOnStage, isSpeaker, isClassRoom, isAsking, explainLostVoice, toast]);
 
   const fail = (title: string, error: unknown, fallback: string) =>
     toast({
@@ -186,7 +286,9 @@ export function useStageControls({
     }
   };
 
-  const raiseHand = async () => {
+  const raiseHand = async (
+    description = "The host can see that you'd like to speak.",
+  ) => {
     if (!call) return;
     try {
       awaitingAnswer.current = true;
@@ -196,7 +298,7 @@ export function useStageControls({
       setHasRaisedHand(true);
       toast({
         title: "Hand raised",
-        description: "The host can see that you'd like to speak.",
+        description,
       });
     } catch (error) {
       awaitingAnswer.current = false;
@@ -227,18 +329,28 @@ export function useStageControls({
   const toggleHand = async () => {
     if (hasRaisedHand) return lowerHand();
     // Being on stage of a recordable session needs a yes, so the person is asked before the host is.
-    if (
-      recordingChoice?.notice?.required &&
-      recordingChoice.notice.decision !== "GRANTED"
-    ) {
-      setAskingConsent(true);
-      return;
-    }
+    if (needsConsent) return askForConsent("hand");
     await raiseHand();
   };
 
-  const allowAndRaise = async () => {
-    const result = await recordingChoice?.decide("GRANTED");
+  /** A class learner presses their microphone or camera. */
+  const askToSpeak = async (device: VoiceDevice) => {
+    if (needsConsent) return askForConsent({ device, madeUnder: lockVersion });
+    await voice.ask(device, lockVersion);
+  };
+
+  const allowAndContinue = async () => {
+    if (!recordingChoice) {
+      // The page could not read that this class may be recorded, so it has no choice to save.
+      setAskingConsent(false);
+      toast({
+        title: "We couldn’t save your choice",
+        description: "Reload this page and join again, then press once more.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const result = await recordingChoice.decide("GRANTED");
     if (!result) return;
     if (!result.ok) {
       toast({
@@ -249,7 +361,8 @@ export function useStageControls({
       return;
     }
     setAskingConsent(false);
-    await raiseHand();
+    if (consentFor === "hand") await raiseHand();
+    else await voice.ask(consentFor.device, consentFor.madeUnder);
   };
 
   const answer = async (
@@ -272,6 +385,13 @@ export function useStageControls({
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
+        const refusal = refusalReason.safeParse(body);
+        if (refusal.success && refusal.data.reason === "room_changed") {
+          // The request stays in the list, so the same button tries again.
+          throw new Error(
+            "The room was locked at the same moment. Press Let them speak once more.",
+          );
+        }
         throw new Error(
           body.error ||
             (action === "grant"
@@ -293,6 +413,18 @@ export function useStageControls({
     }
   };
 
+  const mayAsk = needsStageRequest && !awaitingGoLive;
+  // An open class room has a microphone and a camera in place of the hand; until the lock is known, neither.
+  // A hand already up stays, for its owner and for every host, until they speak or lower it, or a host answers.
+  const usesHand = !isClassRoom || locked === true || hasRaisedHand;
+  const usesDevices = isClassRoom && locked !== true && !lock.isWaiting;
+  // The right may come before the answer; until then their buttons still belong to that request.
+  const isAnswering = voice.asking.size > 0;
+  // A lock voids the press a question was asked for, so the question goes with it.
+  const isQuestionOpen =
+    askingConsent &&
+    (consentFor === "hand" || consentFor.madeUnder === lockVersion);
+
   return {
     awaitingGoLive,
     isGoingLive,
@@ -301,13 +433,32 @@ export function useStageControls({
     requests: isHost ? requests : [],
     approve: (request: PermissionRequestEvent) => answer(request, "grant"),
     decline: (request: PermissionRequestEvent) => answer(request, "revoke"),
-    needsStageRequest: needsStageRequest && !awaitingGoLive,
+    /** In a class learners may be speaking already, so a request to share a screen is named as one. */
+    wantsToShare: (request: PermissionRequestEvent) =>
+      isClassRoom && isShareRequest(request),
+    needsStageRequest: mayAsk && usesHand,
+    /** A class learner's own microphone and camera, before they have the right to use them. */
+    ownDevices:
+      (mayAsk && usesDevices) || isAnswering
+        ? { asking: voice.asking, onPress: askToSpeak }
+        : undefined,
+    isClassRoom,
+    /** Null outside a class room, and until it is known. */
+    roomLocked: locked,
+    lockControl: isClassRoom && isHost ? lockControl : undefined,
+    lockNews: lockNews.news,
+    /** Why a learner is silent, for as long as a lock keeps them so. */
+    mutedText: lockNews.mutedText,
+    isSpeaker,
     isOnStage,
     hasRaisedHand,
     toggleHand,
-    askingConsent,
+    askingConsent: isQuestionOpen,
     setAskingConsent,
-    allowAndRaise,
+    /** The device a yes would turn on, or null when it raises a hand. */
+    consentDevice:
+      consentFor === "hand" ? null : DEVICE_WORD[consentFor.device],
+    allowAndContinue,
     savingConsent: Boolean(recordingChoice?.saving),
   };
 }

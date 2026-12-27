@@ -161,6 +161,13 @@ export const overlapsIncident = (incident: IncidentRow) =>
     ],
   }) satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/** The sessions an incident settles: those it overlaps that have no remedy yet, even from another window. */
+export const settlesInIncident = (incident: IncidentRow) =>
+  ({
+    ...overlapsIncident(incident),
+    incidentRemedies: { none: {} },
+  }) satisfies Prisma.AppointmentOccurrenceWhereInput;
+
 /** Whether the session still stands as lost: void, or ended by its plan's cancel and since found lost to an outage. */
 export const standsLost = (occ: {
   completionStatus: OccurrenceCompletionStatus;
@@ -268,12 +275,8 @@ function remedyKindFor(
   return null;
 }
 
-/** One row per live seat that held the session; pure. A paid class seat with no stored list is refused, never guessed. */
-export function remedyRowsFor(
-  occ: RetroOccurrence,
-  incidentId: string,
-  now: Date,
-): Prisma.IncidentRemedyCreateManyInput[] {
+/** The live seats that held the session, each with its payment; pure. A paid class seat with no stored list is refused, never guessed. */
+export function seatsThatHeld(occ: RetroOccurrence) {
   const appt = occ.appointment;
   return appt.participants.flatMap((seat) => {
     const paymentId =
@@ -285,14 +288,24 @@ export function remedyRowsFor(
       appt.classId && paymentId
         ? storedSessionsSold(seat).includes(occ.ordinal)
         : seatHeldSession(seat, { ...occ, isClass: !!appt.classId });
-    if (!held) return [];
+    return held ? [{ userId: seat.userId, paymentId }] : [];
+  });
+}
+
+/** One row per seat that held the session; pure. */
+export function remedyRowsFor(
+  occ: RetroOccurrence,
+  incidentId: string,
+  now: Date,
+): Prisma.IncidentRemedyCreateManyInput[] {
+  return seatsThatHeld(occ).flatMap(({ userId, paymentId }) => {
     const kind = remedyKindFor(occ, paymentId);
     if (!kind) return [];
     return [
       {
         incidentId,
         occurrenceId: occ.id,
-        userId: seat.userId,
+        userId,
         paymentId,
         kind,
         dueAt:
@@ -888,9 +901,7 @@ export async function enumerateIncident(
     const page: RetroOccurrence[] = await prisma.appointmentOccurrence.findMany(
       {
         where: {
-          ...overlapsIncident(incident),
-          // One remedy per session, even where two declared windows overlap it.
-          incidentRemedies: { none: {} },
+          ...settlesInIncident(incident),
           ...(cursor ? { id: { gt: cursor } } : {}),
         },
         orderBy: { id: "asc" },

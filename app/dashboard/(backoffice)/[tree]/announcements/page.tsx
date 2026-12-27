@@ -1,7 +1,7 @@
 import { NewsletterManagement } from "@/components/dashboard/backoffice/growth/NewsletterManagement";
+import { UrlSectionTabs } from "@/components/dashboard/backoffice/money/money-parts";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { AnnouncementsPage } from "@/components/dashboard/shared/AnnouncementsPage";
-import { UrlTabs } from "@/components/dashboard/UrlTabs";
 import { requireBackofficePage } from "@/lib/auth-guard";
 import { can } from "@/lib/backoffice/capability";
 
@@ -15,14 +15,17 @@ export default async function BackofficeAnnouncementsPage({
     (await params).tree,
   );
   return (
-    <div className="space-y-6">
-      <PageHeader title="Announcements" />
-      <UrlTabs
+    <>
+      <PageHeader
+        title="Announcements"
+        description="One message to many people: across the top of the site, or by email."
+      />
+      <UrlSectionTabs
         tabs={[
           {
             value: "site",
             label: "On the site",
-            content: <AnnouncementsPage embedded />,
+            content: <AnnouncementsPage />,
           },
           {
             value: "newsletter",
@@ -32,6 +35,6 @@ export default async function BackofficeAnnouncementsPage({
           },
         ]}
       />
-    </div>
+    </>
   );
 }

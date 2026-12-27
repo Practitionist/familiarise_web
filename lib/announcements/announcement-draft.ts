@@ -134,26 +134,26 @@ export function changeConfirm(
   const next = announcementState(after, now);
   if (was === "live" && next !== "live") {
     return {
-      title: "Remove this banner for everyone now?",
-      description: "It stops showing on the site as soon as you confirm.",
-      confirmLabel: "Remove banner",
+      title: "Take this down for everyone now?",
+      description: "It leaves the site as soon as you confirm.",
+      confirmLabel: "Take it down",
       tone: "destructive",
     };
   }
   if (was !== "live" && next === "live") {
     return {
-      title: "Show this banner to everyone now?",
+      title: "Show this to everyone now?",
       description: "Every visitor sees it as soon as you confirm.",
-      confirmLabel: "Show banner",
+      confirmLabel: "Show it",
       tone: "default",
     };
   }
   const activated = after.isActive && !before?.isActive;
   if (activated && next === "scheduled" && after.startDate) {
     return {
-      title: "Schedule this banner for everyone?",
+      title: "Show this to everyone later?",
       description: `Every visitor sees it from ${formatOperatorInstant(after.startDate)}.`,
-      confirmLabel: "Schedule banner",
+      confirmLabel: "Plan it",
       tone: "default",
     };
   }
