@@ -21,7 +21,7 @@ const TABS: UrlTab[] = [
 export function CompliancePageClient() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Compliance" />
+      <PageHeader title="Data and privacy" />
       <UrlTabs tabs={TABS} />
     </div>
   );

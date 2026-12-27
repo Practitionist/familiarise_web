@@ -194,7 +194,7 @@ export function AuditTab({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Audit log"
+        title="Activity log"
         description={
           presetActive && data
             ? refundActionsLine(data.total, viewerIsAdmin)

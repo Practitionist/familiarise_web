@@ -57,7 +57,7 @@ export function InvoicesTaxPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Invoices & tax" />
+      <PageHeader title="Invoices and tax" />
       <Tabs value={tab} onValueChange={onTabChange}>
         <TabsList>
           {tabs.map((key) => (

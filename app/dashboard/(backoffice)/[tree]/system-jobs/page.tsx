@@ -198,7 +198,11 @@ export default async function BackofficeSystemHealthPage({
   const canDeclare = can(cap, "incidents.declare");
   return (
     <>
-      <PageHeader title="System health" actions={environmentLinks(health)} />
+      {/* A viewer with no job tab is shown the outages alone, under that name. */}
+      <PageHeader
+        title={health ? "System health" : "Outages"}
+        actions={environmentLinks(health)}
+      />
       <DashboardContent>
         {health && (
           <SystemHealthBanners

@@ -1,5 +1,5 @@
 /**
- * Pricing & referrals is one page of tabs. One function decides who is shown
+ * Prices and referrals is one page of tabs. One function decides who is shown
  * each tab; the page guard and the sidebar item both ask it, and `?tab=` opens
  * a tab the viewer holds.
  */
@@ -129,14 +129,14 @@ describe("the page guard and the sidebar item", () => {
   });
 
   it.each(["admin", "staff"] as const)(
-    "lists one Pricing & referrals item in the %s tree, because that role is shown a tab",
+    "lists one Prices and referrals item in the %s tree, because that role is shown a tab",
     (tree) => {
       const role = tree === "admin" ? "ADMIN" : "STAFF";
       const items = buildBackofficeNav(
         resolveBackofficeCapability(role, tree)!,
       ).flatMap((group) => group.items);
       expect(
-        items.filter((item) => item.name === "Pricing & referrals"),
+        items.filter((item) => item.name === "Prices and referrals"),
       ).toEqual([expect.objectContaining({ path: "referral-credits" })]);
       expect(opensPricingReferrals(as(role))).toBe(true);
       expect(items.map((item) => item.name)).not.toContain("Platform fees");
@@ -149,7 +149,7 @@ describe("the rendered tabs", () => {
   it("shows an admin the seven tabs and opens Fee schedule first", () => {
     render(<PricingReferralsPage />);
     expect(
-      screen.getByRole("heading", { name: "Pricing & referrals" }),
+      screen.getByRole("heading", { name: "Prices and referrals" }),
     ).toBeInTheDocument();
     expect(tabNames()).toEqual([
       "Fee schedule",

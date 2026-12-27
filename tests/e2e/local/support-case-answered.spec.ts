@@ -69,7 +69,10 @@ test("a learner opens a support case, staff answer it, and the learner reads the
   await expect(theirPage).toHaveURL(/\/auth\/two-factor/);
   await theirSignIn.enterCode(totpCode(STAFF.totpSecret));
 
+  await expect(theirPage).toHaveURL(/\/dashboard\/staff\/home/);
+
   const inbox = supportInboxScreen(theirPage);
+  await inbox.open();
   await expect(inbox.heading).toBeVisible();
   await inbox.openCase(SUBJECT);
   await expect(inbox.conversation).toContainText(QUESTION);
