@@ -29,6 +29,15 @@ function wholeMonths(from: Date, to: Date, anchorDay?: number): number {
 }
 
 /**
+ * The start a renewed licence counts its periods from. A term that ended on a short
+ * month's last day keeps the day it began on, so a licence of the 31st stays on the 31st.
+ */
+export const renewedStart = (startsAt: Date, renewedAt: Date): Date =>
+  isMonthEnd(renewedAt) && istDayOfMonth(startsAt) > istDayOfMonth(renewedAt)
+    ? startsAt
+    : renewedAt;
+
+/**
  * The end of one more term after `contract`: as many IST calendar months when it
  * spans whole months, else as many days. `replaced` is the contract it renewed;
  * one renewed early starts before that ends, so its term runs from that end.

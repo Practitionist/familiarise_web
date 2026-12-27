@@ -585,6 +585,58 @@ describe("a term the renewal job carries on", () => {
   });
 });
 
+describe("a monthly licence of the 31st whose term ends in February", () => {
+  runAsRegisteredPlatform();
+
+  const byHand = async () => {
+    const res = await supersede(
+      jsonRequest("POST", { reason: "RENEWAL", licenceBillPaise: 36_580_000 }),
+      params(),
+    );
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
+  };
+
+  it.each([
+    ["the renewal job", () => runAutoRenewContracts({}), true],
+    ["the owner, after it ended", byHand, false],
+  ])("costs one fee for the term %s renews", async (_who, renew, autoRenew) => {
+    await licence(
+      {
+        ...MONTHLY,
+        startsAt: day("2027-01-31"),
+        currentCycleStart: day("2027-01-31"),
+        currentCycleEnd: day("2027-02-28"),
+        nextInvoiceAt: day("2027-02-28"),
+      },
+      { effectiveTo: "2027-02-28", autoRenew },
+    );
+    await prisma.contract.update({
+      where: { id: contractId },
+      data: { effectiveFrom: day("2027-01-31") },
+    });
+    at("2027-03-01");
+    await renew();
+    expect(await clock()).toMatchObject({
+      currentCycleStart: day("2027-02-28"),
+      currentCycleEnd: day("2027-03-31"),
+      endsAt: day("2027-03-31"),
+    });
+    at("2027-04-01");
+    await everyJob();
+    expect(await subtotals()).toEqual([MONTH_FEE, MONTH_FEE]);
+  });
+});
+
+it("refuses an invoice whose last licence day is before its first", async () => {
+  await licence(MONTHLY);
+  await expect(billByHand("2027-01-20", "2027-01-10", 1)).rejects.toMatchObject(
+    {
+      code: "LICENCE_DAYS_OUT_OF_ORDER",
+    },
+  );
+  expect(await invoices()).toEqual([]);
+});
+
 describe("while no GST invoice can be issued", () => {
   runAsUnregisteredPlatform();
 

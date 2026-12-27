@@ -157,5 +157,7 @@ export const PATCH = withOpsAction(
   },
   {
     stepUp: true,
+    // The expiry job locks the contract before its licence, a fee change after it.
+    serializable: true,
   },
 );

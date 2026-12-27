@@ -13,7 +13,8 @@ import type { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { renewedEnd } from "@/lib/enterprise/contract-term";
+import { istDayOfMonth } from "@/lib/compliance/ist-period";
+import { renewedEnd, renewedStart } from "@/lib/enterprise/contract-term";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import {
   licencePeriodCarriesOn,
@@ -359,7 +360,17 @@ export async function replaceContractInTx(
   // moves to the successor. A period that carries on keeps its clock.
   if (oldSubscription && nextFee) {
     const start = nextPeriod?.nextStart;
-    const end = start && nextPeriodEnd(start, nextFee.cycle);
+    const startsAt =
+      body.reason === "RENEWAL"
+        ? renewedStart(oldSubscription.startsAt, effectiveFrom)
+        : effectiveFrom;
+    const end =
+      start &&
+      nextPeriodEnd(
+        start,
+        nextFee.cycle,
+        start > effectiveFrom ? undefined : istDayOfMonth(startsAt),
+      );
     await tx.billingSubscription.update({
       where: { id: oldSubscription.id },
       data: {
@@ -371,7 +382,7 @@ export async function replaceContractInTx(
           currentCycleStart: start,
           currentCycleEnd: end,
           nextInvoiceAt: end,
-          startsAt: effectiveFrom,
+          startsAt,
         }),
       },
     });

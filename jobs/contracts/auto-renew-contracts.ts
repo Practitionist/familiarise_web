@@ -30,7 +30,7 @@ import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { createRunReport } from "@/lib/email/send-report";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { transitionContract } from "@/lib/enterprise/transitions";
-import { renewedEnd } from "@/lib/enterprise/contract-term";
+import { renewedEnd, renewedStart } from "@/lib/enterprise/contract-term";
 import {
   announceSettledLicence,
   settleEndedTerm,
@@ -286,7 +286,9 @@ async function autoRenewContracts(opts: {
                 where: { id: oldSubscription.id },
                 data: {
                   contractId: successor.id,
-                  ...(licence?.moved && { startsAt: oldTo }),
+                  ...(licence?.moved && {
+                    startsAt: renewedStart(oldSubscription.startsAt, oldTo),
+                  }),
                   endsAt: newTo,
                   renewalReminderSentAt: null,
                 },

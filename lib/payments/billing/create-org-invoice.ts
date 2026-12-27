@@ -100,6 +100,13 @@ async function claimLicenceDays(
 ): Promise<void> {
   const { contractId, billingCycleStart, billingCycleEnd } = input;
   if (!contractId || !billingCycleStart || !billingCycleEnd) return;
+  if (istDayStart(billingCycleEnd) <= istDayStart(billingCycleStart)) {
+    throw new OpsRefusal(
+      "LICENCE_DAYS_OUT_OF_ORDER",
+      "The last licence day can’t be before the first.",
+      400,
+    );
+  }
   const held = await tx.billingSubscription.updateMany({
     where: { billingAccountId },
     data: { updatedAt: new Date() },
