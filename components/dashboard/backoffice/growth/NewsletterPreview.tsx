@@ -12,8 +12,8 @@ const SETTLE_MS = 400;
 
 type PreviewWidth = "desktop" | "narrow";
 const WIDTHS: { value: PreviewWidth; label: string }[] = [
-  { value: "desktop", label: "Desktop" },
-  { value: "narrow", label: "Narrow" },
+  { value: "desktop", label: "Computer" },
+  { value: "narrow", label: "Phone" },
 ];
 
 /** `value` once it has stopped changing for `delayMs`. */
@@ -49,13 +49,13 @@ export function NewsletterPreview({
   return (
     <section aria-label="Preview" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">Preview</p>
+        <p className="text-sm font-medium">How it looks</p>
         <div className="flex gap-1">
           {WIDTHS.map((option) => (
             <Button
               key={option.value}
               type="button"
-              size="sm"
+              className="min-h-10"
               variant={width === option.value ? "secondary" : "ghost"}
               aria-pressed={width === option.value}
               onClick={() => setWidth(option.value)}
@@ -69,8 +69,8 @@ export function NewsletterPreview({
         Subject: {subject.trim() || "(none yet)"}
       </p>
       {rendered.isError && (
-        <p role="alert" className="text-sm text-destructive">
-          The preview could not load.
+        <p role="alert" className="text-sm text-rose-700">
+          The preview could not be loaded.
         </p>
       )}
       {hasBody && rendered.data ? (
@@ -86,9 +86,7 @@ export function NewsletterPreview({
         />
       ) : (
         <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          {hasBody
-            ? "Rendering the preview…"
-            : "Write the body to see it here."}
+          {hasBody ? "Making the preview…" : "Write the text to see it here."}
         </p>
       )}
     </section>

@@ -17,6 +17,7 @@ vi.mock("@/lib/auth-helpers", async (original) => ({
 
 import { GET as disputesGet } from "@/app/api/admin/disputes/route";
 import { GET as earningsGet } from "@/app/api/admin/earnings/route";
+import { GET as reachGet } from "@/app/api/admin/incidents/affected/route";
 import { GET as orgPayoutsGet } from "@/app/api/admin/org-payouts/route";
 import { GET as nameChecksGet } from "@/app/api/admin/payout-accounts/name-checks/route";
 import { GET as frozenGet } from "@/app/api/admin/payout-accounts/unfreeze/route";
@@ -37,7 +38,19 @@ import {
 } from "@/schemas/backoffice/payout-accounts";
 import { payoutControlsViewSchema } from "@/schemas/payout-controls";
 
-import { HOUR_MS, seedHost, type SeededHost } from "../booking/harness";
+import {
+  futureAt,
+  HOUR_MS,
+  seedHost,
+  seedLearner,
+  seedOneToOne,
+  type SeededHost,
+} from "../booking/harness";
+import {
+  seatClassBuyer,
+  seedClassUnderWay,
+} from "../booking/harness-class-series";
+import { incidentOver } from "../booking/harness-incident";
 import { seedReadyEarning } from "../booking/harness-payout-failures";
 import { seedCompletedPayout } from "../booking/harness-payouts";
 import { seedSponsorOrg } from "../enterprise/harness-sponsor";
@@ -443,4 +456,96 @@ it("a dispute says who has it and when our evidence went", async () => {
       evidenceSubmittedAt: "2026-12-01T00:00:00.000Z",
     },
   ]);
+});
+
+describe("what an outage would reach", () => {
+  const iso = (at: number) => encodeURIComponent(new Date(at).toISOString());
+
+  it("counts the live sessions in the window and the people booked on them, and changes nothing", async () => {
+    as("ADMIN");
+    // A window of its own, two days back, on the hour no other fixture uses.
+    const start = futureAt(-2, 3, 17).getTime();
+    const window = {
+      startsAt: new Date(start),
+      endsAt: new Date(start + HOUR_MS),
+    };
+    const count = async () => {
+      const res = await reachGet(
+        url(`?startsAt=${iso(start)}&endsAt=${iso(start + HOUR_MS)}`),
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()) as { sessions: number; learners: number };
+    };
+    const declared = await prisma.platformIncident.count();
+    const before = await count();
+    const learner = await seedLearner();
+    for (const status of ["CONFIRMED", "CONFIRMED", "CANCELLED"] as const)
+      await seedOneToOne("consultation", await seedHost(), learner, window, {
+        status: status === "CANCELLED" ? "CANCELLED" : "APPROVED",
+        isTentative: false,
+        completionStatus: status === "CANCELLED" ? "CANCELLED" : "SCHEDULED",
+      });
+    const after = await count();
+    expect(after.sessions - before.sessions).toBe(2);
+    // One person booked on both is one person.
+    expect(after.learners - before.learners).toBe(1);
+    expect(await prisma.platformIncident.count()).toBe(declared);
+  });
+
+  it("leaves out a session another outage already put right, and a class learner whose seat starts later", async () => {
+    as("ADMIN");
+    const host = await seedHost();
+    const shape = { price: 10_000, sessions: 3, delivered: 2 };
+    const cls = await seedClassUnderWay(host, shape);
+    const whole = await seatClassBuyer(cls, shape);
+    const late = await seatClassBuyer(cls, shape);
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: cls.appointmentId, userId: late.userId },
+      data: { sessionsPurchased: 1, sessionsSold: [3] },
+    });
+    // The second session, moved into the last days so that the door takes its window.
+    const start = futureAt(-3, 3, 41).getTime();
+    const [, session] = cls.occurrenceIds;
+    await prisma.appointmentOccurrence.update({
+      where: { id: session },
+      data: { startsAt: new Date(start), endsAt: new Date(start + HOUR_MS) },
+    });
+    const counts = async () => {
+      const res = await reachGet(
+        url(`?startsAt=${iso(start)}&endsAt=${iso(start + HOUR_MS)}`),
+      );
+      return (await res.json()) as { sessions: number; learners: number };
+    };
+    const held = await counts();
+
+    const admin = await seedUser("ADMIN");
+    const incident = await incidentOver(new Date(start), admin.userId);
+    await prisma.incidentRemedy.create({
+      data: {
+        incidentId: incident.id,
+        occurrenceId: session,
+        userId: whole.userId,
+        paymentId: whole.paymentId,
+        kind: "CLASS_EXISTING",
+        dueAt: new Date(),
+      },
+    });
+    const left = await counts();
+    // The one who bought from the third session on was never counted.
+    expect(held.learners - left.learners).toBe(1);
+    expect(held.sessions - left.sessions).toBe(1);
+  });
+
+  it.each([
+    ["is not over yet", -HOUR_MS, HOUR_MS],
+    ["ends before it starts", -HOUR_MS, -2 * HOUR_MS],
+    ["is older than the door takes", -30 * DAY_MS, -30 * DAY_MS + HOUR_MS],
+  ])("refuses a window that %s", async (_why, from, to) => {
+    const now = Date.now();
+    const res = await reachGet(
+      url(`?startsAt=${iso(now + from)}&endsAt=${iso(now + to)}`),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "INVALID_WINDOW" });
+  });
 });

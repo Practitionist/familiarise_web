@@ -1,371 +1,273 @@
 "use client";
 
-/**
- * The Team page: everyone who can reach the console, whether they have
- * enrolled 2FA, and when they were last seen. ADMINs can add an operator,
- * resend a setup link, suspend or reactivate, and reset a lost second factor;
- * every button asks `can("users.moderate")`, the same matrix the API
- * enforces, so staff reading the roster see no buttons that would 403.
- */
-
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CancelImpactNotice } from "@/components/dashboard/backoffice/door-impact";
-import { TypedConfirmField } from "@/components/dashboard/TypedConfirm";
+import {
+  plural,
+  RowButton,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import { Choice, TextField } from "@/components/dashboard/form/fields";
+import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
+import {
+  Initials,
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { ResponsiveTable } from "@/components/ui/responsive-table";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { useToast } from "@/hooks/use-toast";
+import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import { userRoleLabel } from "@/lib/labels/personal-dashboard";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 
-import { teamColumns } from "./team-columns";
+import { MemberDrawer } from "./MemberDrawer";
 import {
   ROW_ACTIONS,
   teamRosterSchema,
   type MemberRow,
   type RowAction,
 } from "./team-row-actions";
-import { fetchWithReauth } from "@/lib/auth/reauth-client";
-import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
-import { readListBody } from "@/lib/backoffice/money-list-schemas";
 
-type Role = MemberRow["role"];
+const QUERY_KEY = ["team"] as const;
+const MEMBERS_API = "/api/admin/team/members";
+const MOST_DAYS = 365;
 
-async function call(url: string, init: RequestInit): Promise<unknown> {
-  const response = await fetchWithReauth(url, {
-    ...init,
-    headers: { "Content-Type": "application/json" },
-  });
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-  if (!response.ok) {
-    throw new Error(payload?.error ?? "That action could not be completed.");
-  }
-  return payload;
-}
-
-export function TeamPageClient() {
-  const { can, viewerId, basePath } = useBackofficeCapability();
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const mayManage = can("users.moderate");
-
-  const [addOpen, setAddOpen] = useState(false);
+/** Makes an account for a new colleague, who then gets an email to set it up. */
+function AddMemberDialog({ onClose }: Readonly<{ onClose: () => void }>) {
+  const door = useDoor([QUERY_KEY]);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
-  const [role, setRole] = useState<Role>("STAFF");
-  const [addReason, setAddReason] = useState("");
+  const [role, setRole] = useState<MemberRow["role"]>("STAFF");
+  return (
+    <ConfirmDialog
+      open
+      wide
+      onOpenChange={(open) => !open && onClose()}
+      title="Add someone to the team"
+      description="They get an email to choose a password, and set up two-step sign-in the first time they come in."
+      confirmLabel="Add them"
+      canConfirm={email.trim() !== "" && name.trim() !== ""}
+      requireReason={{}}
+      onConfirm={async ({ reason }) => {
+        await door(
+          MEMBERS_API,
+          { email: email.trim(), name: name.trim(), role, reason },
+          (data) =>
+            data.setupLinkSent === true
+              ? `Added. ${email.trim()} has an email with a link that works for 30 minutes`
+              : `Added, but the email didn’t go. Ask ${email.trim()} to use “Forgot password” on the sign-in page`,
+        );
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          id="member-name"
+          label="Full name"
+          value={name}
+          onChange={setName}
+          autoComplete="off"
+        />
+        <TextField
+          id="member-email"
+          label="Email"
+          type="email"
+          value={email}
+          onChange={setEmail}
+          autoComplete="off"
+        />
+      </div>
+      <Choice<MemberRow["role"]>
+        hideLegend
+        legend="What they may do"
+        value={role}
+        onChange={setRole}
+        options={[
+          {
+            value: "STAFF",
+            title: "Staff",
+            detail:
+              "Answers people. Can see the money, and refund small amounts from a case.",
+          },
+          {
+            value: "ADMIN",
+            title: "Admin",
+            detail: "Everything: refunds, payouts, accounts and settings.",
+          },
+        ]}
+      />
+    </ConfirmDialog>
+  );
+}
 
+/** One step about a colleague; a suspension also asks how long, and for a typed word. */
+function MemberActionDialog({
+  row,
+  action,
+  onClose,
+}: Readonly<{ row: MemberRow; action: RowAction; onClose: () => void }>) {
+  const door = useDoor([QUERY_KEY]);
+  const [days, setDays] = useState("30");
+  const { path, method, body, label, description, done, destructive } =
+    ROW_ACTIONS[action];
+  const suspending = action === "suspend";
+  const daysOk = /^\d+$/.test(days) && +days >= 1 && +days <= MOST_DAYS;
+  return (
+    <ConfirmDialog
+      open
+      wide={suspending}
+      tone={destructive ? "destructive" : "default"}
+      onOpenChange={(open) => !open && onClose()}
+      title={`${label}: ${row.name ?? row.email}`}
+      description={description}
+      confirmLabel={label}
+      canConfirm={!suspending || daysOk}
+      requireReason={{}}
+      requireTyped={suspending ? TYPED_CONFIRM_WORDS.cancel : undefined}
+      // The word confirms one length, so it clears when that changes.
+      confirmFor={days}
+      onConfirm={async ({ reason, typed }) => {
+        await door(
+          `${MEMBERS_API}/${row.id}${path}`,
+          {
+            ...body,
+            ...(suspending ? { suspensionDays: +days, confirm: typed } : {}),
+            reason,
+          },
+          done,
+          method,
+        );
+      }}
+    >
+      {suspending && (
+        <>
+          <CancelImpactNotice userId={row.id} />
+          <TextField
+            id="suspend-days"
+            label="For how many days"
+            inputMode="numeric"
+            value={days}
+            onChange={setDays}
+            problem={daysOk ? null : `A number from 1 to ${MOST_DAYS}.`}
+          />
+        </>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * Everyone who can reach this console. A row opens one person. Only a viewer
+ * with `users.moderate`, the surface the routes check, is offered a change.
+ */
+export function TeamPageClient() {
+  const { can, viewerId, basePath } = useBackofficeCapability();
+  const mayManage = can("users.moderate");
+  const [adding, setAdding] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [pending, setPending] = useState<{
     action: RowAction;
     row: MemberRow;
   } | null>(null);
-  const [reason, setReason] = useState("");
-  const [days, setDays] = useState("30");
-  // The word confirms one member and length, so it clears when either changes.
-  const [typed, setTyped] = useState("");
-  const openAction = (next: typeof pending) => {
-    setPending(next);
-    setTyped("");
-  };
 
-  const { data, isPending, error, refetch } = useQuery({
-    queryKey: ["team"],
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: QUERY_KEY,
     queryFn: async () =>
       readListBody(
-        await fetch("/api/admin/team/members"),
+        await fetch(MEMBERS_API),
         teamRosterSchema,
-        "Failed to load the team roster",
+        "The team could not be loaded",
       ),
   });
   const members = data?.members ?? [];
-  const actionsSince = data?.actionsSince ?? "";
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["team"] });
-  const fail = (title: string) => (cause: Error) =>
-    toast({ title, description: cause.message, variant: "destructive" });
-
-  const add = useMutation({
-    mutationFn: () =>
-      call("/api/admin/team/members", {
-        method: "POST",
-        body: JSON.stringify({ email, name, role, reason: addReason }),
-      }) as Promise<{ setupLinkSent?: boolean }>,
-    onSuccess: (result) => {
-      toast({
-        title: "Account created",
-        description: result.setupLinkSent
-          ? `${email} has been emailed a link to set their password. It expires in 30 minutes; they can request another with "Forgot password".`
-          : `The email did not send. Ask ${email} to use "Forgot password" on the sign-in page.`,
-      });
-      setAddOpen(false);
-      setEmail("");
-      setName("");
-      setAddReason("");
-      void refresh();
-    },
-    onError: fail("Could not add that person"),
-  });
-
-  const runAction = useMutation({
-    mutationFn: ({ action, row }: { action: RowAction; row: MemberRow }) => {
-      const { path, method, body } = ROW_ACTIONS[action];
-      const suspension =
-        action === "suspend" ? { suspensionDays: +days, confirm: typed } : {};
-      return call(`/api/admin/team/members/${row.id}${path}`, {
-        method,
-        body: JSON.stringify({ ...body, ...suspension, reason }),
-      });
-    },
-    onSuccess: (_result, { action }) => {
-      toast({ title: ROW_ACTIONS[action].done });
-      openAction(null);
-      setReason("");
-      void refresh();
-    },
-    onError: fail("That action could not be completed"),
-  });
-  const daysValid = /^\d+$/.test(days) && +days >= 1 && +days <= 365;
-
-  const columns = useMemo(
-    () =>
-      teamColumns({
-        basePath,
-        viewerId,
-        actionsSince,
-        onAction: mayManage
-          ? (action, row) => setPending({ action, row })
-          : undefined,
-      }),
-    [basePath, viewerId, actionsSince, mayManage],
-  );
+  // The drawer reads the list, so a change made elsewhere shows in both.
+  const open = members.find((member) => member.id === openId);
 
   return (
-    <div className="space-y-6">
+    <>
       <PageHeader
         title="Team"
-        description="Everyone who can reach this console."
+        description="Everyone who can use this side of the site."
+        actions={
+          mayManage && (
+            <Button className="min-h-10" onClick={() => setAdding(true)}>
+              Add someone
+            </Button>
+          )
+        }
       />
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-foreground">
-            Members ({members.length})
-          </h2>
-          {mayManage ? (
-            <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
-              Add staff
-            </Button>
-          ) : null}
-        </div>
-        <ResponsiveTable<MemberRow>
-          columns={columns}
-          rows={members}
-          getRowId={(row) => row.id}
-          isLoading={isPending && !data}
-          error={error && !data ? error : undefined}
-          onRetry={() => void refetch()}
-          empty={
-            <p className="py-10 text-center text-sm text-muted-foreground">
-              No staff on this deployment yet.
-            </p>
-          }
-        />
-      </section>
-
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add staff</DialogTitle>
-            <DialogDescription>
-              They get an email to set their password, then set up two-factor
-              authentication at their first sign-in.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid gap-2">
-              <Label htmlFor="member-email">Email address</Label>
-              <Input
-                id="member-email"
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="colleague@example.com"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="member-name">Full name</Label>
-              <Input
-                id="member-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="member-role">Role</Label>
-              <Select
-                value={role}
-                onValueChange={(value) =>
-                  setRole(value === "ADMIN" ? "ADMIN" : "STAFF")
-                }
-              >
-                <SelectTrigger id="member-role">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="STAFF">
-                    Staff: support, tickets, read-only money
-                  </SelectItem>
-                  <SelectItem value="ADMIN">
-                    Administrator: refunds, payouts, accounts
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <ReasonField
-              id="add-reason"
-              value={addReason}
-              onChange={setAddReason}
-            />
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setAddOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={
-                add.isPending ||
-                !email.trim() ||
-                !name.trim() ||
-                addReason.trim().length < 5
-              }
-              onClick={() => add.mutate()}
-            >
-              {add.isPending ? "Adding…" : "Add"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={pending !== null}
-        onOpenChange={(open) => !open && openAction(null)}
+      <ListPanel
+        loading={isPending}
+        failed={isError && !data}
+        onRetry={() => void refetch()}
+        errorTitle="The team could not be loaded"
+        isEmpty={members.length === 0}
+        empty={<EmptyState title="Nobody is on the team yet" />}
       >
-        <DialogContent>
-          {pending ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {ROW_ACTIONS[pending.action].label}: {pending.row.email}
-                </DialogTitle>
-                <DialogDescription>
-                  {ROW_ACTIONS[pending.action].description}
-                </DialogDescription>
-              </DialogHeader>
-              {pending.action === "suspend" ? (
-                <>
-                  <CancelImpactNotice userId={pending.row.id} />
-                  <div className="grid gap-2">
-                    <Label htmlFor="suspend-days">Suspend for (days)</Label>
-                    <Input
-                      id="suspend-days"
-                      inputMode="numeric"
-                      value={days}
-                      onChange={(event) => {
-                        setDays(event.target.value);
-                        setTyped("");
-                      }}
-                    />
-                  </div>
-                </>
-              ) : null}
-              <ReasonField
-                id="action-reason"
-                value={reason}
-                onChange={setReason}
-              />
-              {pending.action === "suspend" ? (
-                <TypedConfirmField
-                  word={TYPED_CONFIRM_WORDS.cancel}
-                  value={typed}
-                  onChange={setTyped}
-                  disabled={runAction.isPending}
-                />
-              ) : null}
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => openAction(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  variant={
-                    ROW_ACTIONS[pending.action].destructive
-                      ? "destructive"
-                      : "default"
-                  }
-                  disabled={
-                    runAction.isPending ||
-                    reason.trim().length < 5 ||
-                    (pending.action === "suspend" &&
-                      (!daysValid || typed !== TYPED_CONFIRM_WORDS.cancel))
-                  }
-                  onClick={() => runAction.mutate(pending)}
-                >
-                  {runAction.isPending
-                    ? "Working…"
-                    : ROW_ACTIONS[pending.action].label}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function ReasonField(props: {
-  id: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="grid gap-2">
-      <Label htmlFor={props.id}>Reason (recorded in the activity log)</Label>
-      <Textarea
-        id={props.id}
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-        rows={2}
-      />
-    </div>
+        {members.map((row) => (
+          <ListRow
+            roomy
+            key={row.id}
+            lead={<Initials name={row.name ?? row.email} />}
+            title={
+              <RowButton onClick={() => setOpenId(row.id)}>
+                {row.name ?? row.email}
+                {row.id === viewerId && " (you)"}
+              </RowButton>
+            }
+            detail={
+              <>
+                <span className="block">{row.email}</span>
+                <span className="block">
+                  {userRoleLabel(row.role)} ·{" "}
+                  {plural(row.openCases, "open case")} ·{" "}
+                  {row.lastActiveAt ? "last here " : ""}
+                  <OperatorTime
+                    value={row.lastActiveAt}
+                    fallback="never signed in"
+                  />
+                </span>
+              </>
+            }
+            meta={
+              <>
+                {row.banned && (
+                  <StatusBadge label="Suspended" tone="critical" />
+                )}
+                {!row.twoFactorEnabled && (
+                  <StatusBadge label="No two-step sign-in" tone="warning" />
+                )}
+              </>
+            }
+          />
+        ))}
+      </ListPanel>
+      {adding && <AddMemberDialog onClose={() => setAdding(false)} />}
+      {open && (
+        <MemberDrawer
+          row={open}
+          basePath={basePath}
+          viewerId={viewerId}
+          actionsSince={data?.actionsSince ?? ""}
+          onAction={
+            mayManage
+              ? (action) => {
+                  setPending({ action, row: open });
+                  setOpenId(null);
+                }
+              : undefined
+          }
+          onClose={() => setOpenId(null)}
+        />
+      )}
+      {pending && (
+        <MemberActionDialog {...pending} onClose={() => setPending(null)} />
+      )}
+    </>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { Section } from "@/components/dashboard/Section";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 
 const COPIED_MS = 2000;
@@ -40,7 +40,12 @@ function SecretLine({
         {prefix}
         {shown ? value : MASK}
       </code>
-      <Button type="button" variant="outline" size="sm" onClick={copy}>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-10"
+        onClick={copy}
+      >
         {copied ? "Copied" : `Copy ${label.toLowerCase()}`}
       </Button>
     </div>
@@ -57,15 +62,13 @@ export function MaintenanceBypassSecret({
 }: Readonly<{ secret: string; cookieToken: string | null }>) {
   const [shown, setShown] = useState(false);
   return (
-    <Section
-      variant="card"
-      title="Bypass access"
-      description="Send this as a request header or a browser cookie to get past maintenance."
-      actions={
+    <Panel
+      title="Get past the closed page"
+      action={
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          className="min-h-10"
           aria-pressed={shown}
           onClick={() => setShown((current) => !current)}
         >
@@ -73,7 +76,11 @@ export function MaintenanceBypassSecret({
         </Button>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-3 p-4 sm:p-5">
+        <p className="text-sm text-muted-foreground">
+          For engineers who test while the site is closed. Send either one with
+          a request.
+        </p>
         <SecretLine
           label="Header"
           prefix="x-maintenance-bypass: "
@@ -89,10 +96,10 @@ export function MaintenanceBypassSecret({
           />
         ) : (
           <p className="text-xs text-muted-foreground">
-            The signed cookie is unavailable; refresh the status.
+            The cookie isn’t there yet. Load the page again.
           </p>
         )}
       </div>
-    </Section>
+    </Panel>
   );
 }
