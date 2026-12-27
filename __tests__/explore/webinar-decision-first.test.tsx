@@ -17,6 +17,10 @@ vi.mock("@/app/checkout/plans/components/BuyerBusyHint", () => ({
   BuyerBusyHint: () => null,
 }));
 
+vi.mock("@/components/marketing/font", () => ({
+  hanken: { variable: "font-headline-variable" },
+}));
+
 import { WebinarDetails } from "@/app/explore/programs/plans/webinars/[webinarPlanId]/components/WebinarDetails";
 
 const page = () => (
@@ -48,15 +52,22 @@ const page = () => (
 );
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   viewer.id = "u-1";
 });
 
-it("registers before the host card and the details", () => {
+it("registers before the host and the details", () => {
   render(page());
   const register = screen.getByRole("link", { name: /Register Now/ });
   for (const later of [
-    screen.getByText("Your Host"),
-    screen.getByText("About this webinar"),
+    screen.getByRole("heading", { name: "Your host" }),
+    screen.getByRole("heading", { name: "About this webinar" }),
   ]) {
     expect(
       register.compareDocumentPosition(later) &
@@ -68,8 +79,9 @@ it("registers before the host card and the details", () => {
 it("names the price to a guest beside the date", () => {
   viewer.id = null;
   render(page());
-  const card = screen.getByText("Webinar Registration").closest("div")
-    ?.parentElement as HTMLElement;
+  const card = screen.getByRole("complementary", {
+    name: "Register for this webinar",
+  });
   expect(card.textContent).toMatch(/₹500/);
   expect(
     screen.getByRole("button", { name: "Sign in to Register" }),

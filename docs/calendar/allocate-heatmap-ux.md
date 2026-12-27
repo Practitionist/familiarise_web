@@ -103,7 +103,7 @@ The week header and the month view both say how many whole sessions each day's f
 
 ## 9. The time pickers
 
-There are three time pickers, one per job (owner decision 2026-11-12, built; see [the booking follow-up train](../decisions/2026-11-12-booking-follow-up-train.md) and [the trial and public booking surfaces record](../decisions/2026-11-13-trial-and-public-booking-surfaces.md)). Do not add a fourth, and do not give a new surface its own picker.
+There are three time pickers, one per job (owner decision 2026-11-12, built; see [bookable times](../booking/03-interval-math-and-calculations.md) and [trials](../booking/09-trials.md)). Do not add a fourth, and do not give a new surface its own picker.
 
 | Job                           | Component                                                                                                               | Used by                                                                                                                                                                                                                                                                                  |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

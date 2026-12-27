@@ -1063,9 +1063,9 @@ The platform runs 25+ automated jobs. An admin monitors them on System health, w
 | **Disputes**     | alert deadlines, handle lost, reconcile                                            | Track dispute windows and outcomes                         |
 | **Other**        | auth token cleanup, webhook archival, discount expiration, document reconciliation | General platform hygiene                                   |
 
-### Metrics
+### How support is doing
 
-**Where:** `/dashboard/staff/metrics` and `/dashboard/admin/metrics` (the same page in both trees)
+**Where:** `/dashboard/staff/support/figures` and `/dashboard/admin/support/figures` (the same page in both trees)
 
 - One question, whether support is keeping up, for the last 7, 30 or 90 India days ending today; the period is in the URL (`?days=`) and every figure follows it
 - First reply within target and Resolved within target, each as a share with what it counted ("92% (184 of 200)")
@@ -1355,9 +1355,9 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Approve an expert payout you created yourself; at ₹10,000 or more the dialog shows a red banner and keeps Approve off until you type APPROVE, and nothing on the page mentions a second admin
 - [ ] Check each typed word holds its confirm off until typed: REFUND on a refund or support refund approval of ₹10,000 or more and on a large parked capture's "Refund to source", CANCEL on Cancel booking and Cancel whole series, OFFLINE on Start offline mode, APPROVE on a fee schedule; each dialog's banner says what happens and whether it can be undone
 - [ ] As an ADMIN who is not on the class, Cancel whole series shows the paid seats and the total refund before you confirm, then cancels the class; afterwards neither the series page nor the booking page offers a cancel
-- [ ] While live payouts are off, every payout approval dialog (Payouts, Payouts › Organisations and the organisation's own Payouts page) says the money is held until transfers go live
+- [ ] While live payouts are off, every payout approval dialog (Payouts and Payouts › Organisations) says the money is held until transfers go live, and the organisation's own says it is kept until we're sending transfers
 - [ ] On a class series page, "Refund missed session" asks for REFUND and "Cancel for host" asks for CANCEL whatever the amount; on System health › Incidents, "Declare" and "Settle now" ask for REFUND; Set outcome on a class or webinar session asks for REFUND for an outcome that voids it and says how many paid seats are refunded and how many are left for a person; "Expire and refund" on an unbooked plan asks for no word (one learner)
-- [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount and the days, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office after typing APPROVE
+- [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount, the 30 days it is counted over and the 7 days after a change of account, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office after typing APPROVE
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
 - [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time, then approve it yourself at once by typing APPROVE (any ADMIN may, its author included); check the worked example against a real ₹1,000 booking
 - [ ] Send a newsletter test with a reason and find its audit row (`newsletter.broadcast`)

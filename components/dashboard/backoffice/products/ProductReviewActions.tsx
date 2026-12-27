@@ -63,7 +63,7 @@ export function ProductReviewActions({
           key={door}
           trigger={
             <Button
-              size="sm"
+              className="min-h-10"
               variant={door === "remove" ? "destructive" : "outline"}
             >
               {DOORS[door].label}
@@ -73,7 +73,7 @@ export function ProductReviewActions({
           description={DOORS[door].description}
           confirmLabel={DOORS[door].label}
           tone={door === "remove" ? "destructive" : "default"}
-          requireReason={{ label: "Reason (kept in the audit log)" }}
+          requireReason={{ label: "Reason (kept in the activity log)" }}
           onConfirm={async ({ reason }) => {
             const { url, body } = staffReviewRequest(
               review.id,

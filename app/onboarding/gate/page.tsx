@@ -4,7 +4,8 @@ import { requireAuth } from "@/lib/auth-guard";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import { OnboardingShell } from "@/components/onboarding/OnboardingShell";
 import { OnboardingGateForm } from "@/components/onboarding/OnboardingGateForm";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PAGE_TITLE } from "@/components/onboarding/parts";
+import { cn } from "@/utils/tailwind";
 import { canUseOnboardingGate } from "@/utils/onboarding-completion";
 
 /**
@@ -39,29 +40,26 @@ export default async function OnboardingGatePage({
   });
 
   return (
-    <OnboardingShell
-      header={
-        <div className="container mx-auto px-4 py-4">
-          <span className="text-xl font-semibold">Familiarise</span>
-        </div>
-      }
-    >
-      <Card className="shadow-elevation-2">
-        <CardHeader className="pb-2 text-center">
-          <CardTitle className="text-fluid-2xl tracking-tight">
+    <OnboardingShell>
+      <div className="grid items-start gap-7 pt-2 md:pt-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] lg:gap-[5vw]">
+        <div>
+          <h1
+            className={cn(
+              PAGE_TITLE,
+              "text-[clamp(2.25rem,4.2vw,4.5rem)] leading-[1.05]",
+            )}
+          >
             One last step
-          </CardTitle>
-          <p className="mt-1 text-sm text-muted-foreground">
+          </h1>
+          <p className="mt-4 max-w-[30em] text-lg">
             Confirm your age and agree to how we handle your data.
           </p>
-        </CardHeader>
-        <CardContent className="pt-6">
-          <OnboardingGateForm
-            callbackUrl={callbackUrl}
-            defaultDateOfBirth={stored?.dateOfBirth?.toISOString().slice(0, 10)}
-          />
-        </CardContent>
-      </Card>
+        </div>
+        <OnboardingGateForm
+          callbackUrl={callbackUrl}
+          defaultDateOfBirth={stored?.dateOfBirth?.toISOString().slice(0, 10)}
+        />
+      </div>
     </OnboardingShell>
   );
 }

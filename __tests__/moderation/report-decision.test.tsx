@@ -117,7 +117,7 @@ afterEach(() => {
 const decision = () => screen.getByRole("radiogroup", { name: "Decision" });
 const choose = (name: RegExp) =>
   fireEvent.click(within(decision()).getByRole("radio", { name }));
-const reasonField = () => screen.getByRole("textbox", { name: "Reason" });
+const reasonField = () => screen.getByRole("textbox", { name: "Why" });
 const typeCancel = (dialog: HTMLElement) =>
   fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
     target: { value: "CANCEL" },
@@ -130,11 +130,11 @@ it("shows the reported content with one reason field and five actions for an adm
   expect(screen.getAllByRole("textbox")).toEqual([reasonField()]);
   expect(within(decision()).getAllByRole("radio")).toHaveLength(5);
   for (const action of [
-    /^Dismiss/,
-    /^Warn/,
-    /^Remove content/,
-    /^Exclude from rating/,
-    /^Suspend or ban/,
+    /^Nothing wrong/,
+    /^Warn the author/,
+    /^Take it down/,
+    /^Leave it up/,
+    /^Suspend or ban the author/,
   ]) {
     expect(
       within(decision()).getByRole("radio", { name: action }),
@@ -145,7 +145,7 @@ it("shows the reported content with one reason field and five actions for an adm
   expect(screen.queryByText(/Suspension length/)).toBeNull();
   expect(screen.queryByText(/no automated\s+decision/i)).toBeNull();
   expect(screen.getAllByText("Never turned up").length).toBeGreaterThan(0);
-  expect(button("Decide and next")).toBeDisabled();
+  expect(button("Decide and open the next")).toBeDisabled();
 });
 
 it("offers staff only the decisions the server lets them take", async () => {
@@ -154,18 +154,20 @@ it("offers staff only the decisions the server lets them take", async () => {
   await screen.findByRole("radiogroup", { name: "Decision" });
   expect(within(decision()).getAllByRole("radio")).toHaveLength(3);
   expect(
-    within(decision()).queryByRole("radio", { name: /^Suspend or ban/ }),
+    within(decision()).queryByRole("radio", {
+      name: /^Suspend or ban the author/,
+    }),
   ).toBeNull();
   // Removing a public review needs the same grant as banning.
   expect(
-    within(decision()).queryByRole("radio", { name: /^Remove content/ }),
+    within(decision()).queryByRole("radio", { name: /^Take it down/ }),
   ).toBeNull();
 });
 
 it("requires the reason for everything except Dismiss, and sends the one reason as the note too", async () => {
   renderReport();
   await screen.findByRole("radiogroup", { name: "Decision" });
-  choose(/^Warn/);
+  choose(/^Warn the author/);
   expect(button("Decide")).toBeDisabled();
   fireEvent.change(reasonField(), { target: { value: "ok" } });
   expect(button("Decide")).toBeDisabled();
@@ -190,7 +192,7 @@ it("requires the reason for everything except Dismiss, and sends the one reason 
 it("dismisses with the reason left empty, and a preset chip fills the reason", async () => {
   renderReport();
   await screen.findByRole("radiogroup", { name: "Decision" });
-  choose(/^Dismiss/);
+  choose(/^Nothing wrong/);
   expect(button("Decide")).toBeEnabled();
   fireEvent.click(button("Spam or unverified claim"));
   expect(reasonField()).toHaveValue("Spam or unverified claim");
@@ -207,7 +209,7 @@ it("dismisses with the reason left empty, and a preset chip fills the reason", a
 it("asks for the suspension length only after Suspend is chosen, and sends it with the decision", async () => {
   renderReport();
   await screen.findByRole("radiogroup", { name: "Decision" });
-  choose(/^Suspend or ban/);
+  choose(/^Suspend or ban the author/);
   fireEvent.change(reasonField(), {
     target: { value: "Third abusive review this month" },
   });
@@ -260,7 +262,7 @@ it("asks for the suspension length only after Suspend is chosen, and sends it wi
 it("a ban of an account with no bookings says so, still asks for CANCEL, and sends no suspension length", async () => {
   renderReport({ impact: { booked: 0, hosted: 0 } });
   await screen.findByRole("radiogroup", { name: "Decision" });
-  choose(/^Suspend or ban/);
+  choose(/^Suspend or ban the author/);
   fireEvent.change(reasonField(), {
     target: { value: "Threatened the expert" },
   });
@@ -283,7 +285,7 @@ it("a ban of an account with no bookings says so, still asks for CANCEL, and sen
   });
 });
 
-it("Decide and next opens the next open report of the list the operator came from", async () => {
+it("Deciding and opening the next opens the next open report of the list the operator came from", async () => {
   renderReport({
     search: "type=REVIEW",
     list: [
@@ -303,8 +305,8 @@ it("Decide and next opens the next open report of the list the operator came fro
       ),
     ),
   ).toBe(true);
-  choose(/^Dismiss/);
-  fireEvent.click(button("Decide and next"));
+  choose(/^Nothing wrong/);
+  fireEvent.click(button("Decide and open the next"));
   await waitFor(() =>
     expect(mockPush).toHaveBeenCalledWith(
       `/dashboard/admin/moderation/reports/${NEXT_REPORT_ID}?type=REVIEW`,
@@ -313,16 +315,15 @@ it("Decide and next opens the next open report of the list the operator came fro
   expect(writes()[0].body.actionType).toBe("NO_ACTION");
 });
 
-it("Decide and next returns to the Reports tab when no open report is left", async () => {
+it("Deciding and opening the next returns to the Reports tab when no open report is left", async () => {
   renderReport({ search: "type=REVIEW", list: [listReport()] });
   await screen.findByRole("radiogroup", { name: "Decision" });
   // The breadcrumb names the sidebar item and keeps the list's filters.
-  expect(screen.getByRole("link", { name: "Moderation" })).toHaveAttribute(
-    "href",
-    "/dashboard/admin/moderation?type=REVIEW",
-  );
-  choose(/^Dismiss/);
-  fireEvent.click(button("Decide and next"));
+  expect(
+    screen.getByRole("link", { name: "Reported content" }),
+  ).toHaveAttribute("href", "/dashboard/admin/moderation?type=REVIEW");
+  choose(/^Nothing wrong/);
+  fireEvent.click(button("Decide and open the next"));
   await waitFor(() =>
     expect(mockPush).toHaveBeenCalledWith(
       "/dashboard/admin/moderation?type=REVIEW",
@@ -336,9 +337,9 @@ it("stays on the report and says so when the decision did not reach chat", async
     answer: { sideEffects: { stream: "failed" } },
   });
   await screen.findByRole("radiogroup", { name: "Decision" });
-  choose(/^Warn/);
+  choose(/^Warn the author/);
   fireEvent.change(reasonField(), { target: { value: "Abusive language" } });
-  fireEvent.click(button("Decide and next"));
+  fireEvent.click(button("Decide and open the next"));
   await waitFor(() =>
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -423,7 +424,7 @@ it("a ban with an old sign-in asks to sign in once, then sends the same typed ba
   renderReport();
   await screen.findByRole("radiogroup", { name: "Decision" });
   const { signIn, writes: sent } = refuseNextWriteAsStale();
-  choose(/^Suspend or ban/);
+  choose(/^Suspend or ban the author/);
   fireEvent.change(reasonField(), {
     target: { value: "Threatened the expert" },
   });

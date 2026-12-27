@@ -157,17 +157,17 @@ Example, with a ₹2,500 limit and a ₹5,000 cap: a first payout of ₹1,800 is
 
 The earlier rule approved by amount alone, and nothing asked whether the expert had ever been paid, had just changed bank details, or was being paid far more than usual. The controls let the owner launch in stages without a redeploy: a limit of ₹0 approves everything by hand, friendly experts are chosen by hand approval, and the limit is raised after clean weeks. Organisation payouts get only the stop switch, because each already needs the organisation's approval. One administrator decides, with no second approver at any amount.
 
-| Considered                                                  | Why not                                                                                 |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Settings in Upstash Redis                                   | It fails open when unreadable, which is wrong for money                                 |
-| One environment variable per setting                        | Every change needs a redeploy                                                           |
-| "Changed recently" of 48 hours, or of 14 or 30 days         | 48 hours never fires past the cooling-off; longer windows put honest experts in a queue |
-| Hold a payout over a daily cap for a person, or not mint it | More work for the same safety, or the payout is hidden from the expert for a week       |
-| One daily cap, or one across both rails                     | Two totals on this rail; org payouts approved twice would use up the experts' budget    |
-| Gates and caps on organisation payouts                      | They already need the organisation's approval, and the platform's above ₹50,000         |
-| Tell the expert which gate held them                        | It teaches which thresholds to stay under                                               |
-| A separate approve-by-hand switch, or an allowlist          | A second knob that can disagree with the limit                                          |
-| Reject a paused expert's pending payouts automatically      | It emails "payout failed" for an operator's precaution                                  |
+| Considered                                                  | Why not                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Settings in Upstash Redis                                   | It fails open when unreadable, which is wrong for money                                    |
+| One environment variable per setting                        | Every change needs a redeploy                                                              |
+| "Changed recently" of 48 hours, or of 14 or 30 days         | 48 hours never fires past the cooling-off; longer windows put honest experts in a queue    |
+| Hold a payout over a daily cap for a person, or not mint it | More work for the same safety, or the payout is hidden from the expert for a week          |
+| One daily cap, or one across both rails                     | Two totals on this rail; org payouts approved twice would use up the experts' budget       |
+| Gates and caps on organisation payouts                      | They already need the organisation's approval, and the platform's above ₹50,000 in 30 days |
+| Tell the expert which gate held them                        | It teaches which thresholds to stay under                                                  |
+| A separate approve-by-hand switch, or an allowlist          | A second knob that can disagree with the limit                                             |
+| Reject a paused expert's pending payouts automatically      | It emails "payout failed" for an operator's precaution                                     |
 
 **Example.** The starting values apply and Hannah's first payout of ₹4,000.00 is `PENDING` with `FIRST_PAYOUT` and `ABOVE_AUTO_LIMIT`. An administrator approves it and it is sent. Later the limit is ₹5,000.00, and other experts were sent ₹20,000.00 today and Hannah ₹4,000.00. Her ₹3,000.00 payout passes the gates, but ₹27,000.00 would cross the ₹25,000.00 platform cap, so it waits for the first run after IST midnight unless an administrator bypasses the caps for it.
 
@@ -235,7 +235,7 @@ Before it starts anything, the run checks the RazorpayX balance for the oldest p
 For each payout (`processSinglePayout`), in order:
 
 1. **Ask first if claimed before.** A row with `retryCount` above zero is looked up by its reference id; a payout RazorpayX already holds is bound and left `PROCESSING` for reconciliation, unsent.
-2. **Claim gate**, Serializable. `decidePayoutSend` checks, in a fixed order: live flag, platform hold (stop or pause), destination, live chargeback, refund in flight or owed, unpaid member overage, shortfall. A shortfall (refunds since batching leave the earnings owing less than the payout) fails it with `SHORTFALL_BEFORE_DISBURSEMENT` and returns the earnings. Then the daily caps, then `APPROVED` to `PROCESSING` with `dailyCapAdmittedAt`.
+2. **Claim gate**, Serializable. `decidePayoutSend` checks, in a fixed order: live flag, platform hold (stop or pause), destination, live chargeback, refund in flight, owed or [left to a person](../30-refunds-disputes/05-one-refund-per-obligation.md#a-payout-claimed-earlier-waits), unpaid member overage, shortfall. A shortfall (refunds since batching leave the earnings owing less than the payout) fails it with `SHORTFALL_BEFORE_DISBURSEMENT` and returns the earnings. Then the daily caps, then `APPROVED` to `PROCESSING` with `dailyCapAdmittedAt`.
 3. **Residency.** A non-resident expert's payout is failed: Section 195 withholding is not built.
 4. **TDS plan** ([TDS withholding](06-tds-withholding.md)).
 5. **Stage**, the send boundary, one Serializable transaction. It runs the gate again (a hold returns the payout to `APPROVED` with its cap admission cleared; a shortfall fails it), reads the account recorded at mint as it is now, never a later default (frozen, unverified or cooling off fails it; a payout minted before accounts were recorded uses the current default, which must also be out of cooling-off), makes a no-op write on the `FAILED` member overages behind its earnings so a concurrent overage retry is ordered against the send, writes `tdsAmountPaise`, `netAmountPaise` and `tdsDeductedAt` (the TDS date, which never moves), and records `debitAccountHash` and `sentFundAccountId` once. A conflict that outlasts its retries stages nothing and returns the payout to `APPROVED`. Only one payout a year holds the TDS catch-up; the loser is planned again on its own gross.
@@ -325,6 +325,7 @@ While maintenance is DEGRADED, `/api/admin/payouts`, the controls' writes except
 | A stored control stays in bounds                            | CHECK `platform_payout_config_amounts`, `payoutControlsProblem` | `__tests__/payments/payout-controls.test.ts`             |
 | A webhook applies once                                      | Terminal statuses excluded in `handlePayoutWebhook`             | `__tests__/enterprise/payout-webhook-reconciler.test.ts` |
 | A chargeback or in-flight refund blocks the send            | `DISPUTE_GATED_PAYMENT_WHERE`, `REFUND_GATED_PAYMENT_WHERE`     | `__tests__/payments/dispute-payout-block.test.ts`        |
+| A refund left to a person holds a payout claimed before it  | `awaitsPersonsAnswer`, `lockEarningsForSend`                    | `__tests__/db/booking/payout-person-answer.db.test.ts`   |
 | Stop and pause hold every mint and send they cover          | `readPayoutControls` in each mint; the send-start lock          | `__tests__/db/booking/payout-approval-gates.db.test.ts`  |
 
 ## Where in code

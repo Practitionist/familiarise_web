@@ -33,7 +33,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const card = (pricePaise: number) => (
+const card = (
+  pricePaise: number,
+  over: Partial<Parameters<typeof ClientWebinarRegistration>[0]> = {},
+) => (
   <ClientWebinarRegistration
     webinarPlanId="plan-1"
     webinarId="web-1"
@@ -47,6 +50,7 @@ const card = (pricePaise: number) => (
     seatsTaken={1}
     maxParticipants={10}
     refundWindowHours={24}
+    {...over}
   />
 );
 
@@ -63,4 +67,11 @@ it("prints the session and its free-cancellation deadline in the viewer's profil
 it("asks for no payment on a free webinar", () => {
   render(card(0));
   expect(screen.getByRole("link", { name: "Register Now" })).toBeTruthy();
+});
+
+it("says nothing of the plan's refund window to someone who holds a seat", () => {
+  // Their seat keeps the window it was sold with, which this card does not know.
+  render(card(50_000, { isRegistered: true, refundWindowHours: 720 }));
+  expect(screen.getByText(/Already registered/)).toBeTruthy();
+  expect(screen.queryByText(/Free cancellation/)).toBeNull();
 });

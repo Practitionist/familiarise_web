@@ -161,7 +161,7 @@ Each side may move a trial **once** (`MAX_TRIAL_RESCHEDULES_PER_SIDE`), through 
 
 ## 7. Completion and conversion
 
-`auto-complete-appointments` completes a `SCHEDULED` trial on a run after its sessions have been judged and ended at least one hour earlier (`completableTrialWhere`, `COMPLETION_BUFFER_HOURS`). A trial whose outcome is waiting for a person is not completed, and neither is a paid trial voided by an incident until the void is settled. An expert or staff can also complete it through `PATCH`. Either way the learner gets a bell and an email headed "Continue with {expert}" that open the plan's checkout, the expert gets a bell only, and a paid trial's earnings hold starts.
+`auto-complete-appointments` completes a `SCHEDULED` trial on a run after its sessions have been judged and ended at least one hour earlier (`completableTrialWhere`, `COMPLETION_BUFFER_HOURS`). A trial whose outcome is waiting for a person is not completed, and neither is a paid trial voided by an incident until the void is settled. An expert or staff can also complete it through `PATCH`. Either way the learner gets a bell and an email headed "Continue with {expert}" that open the plan's checkout, the expert gets a bell only, and a paid trial's earnings hold starts. A trial the expert missed sends neither notice.
 
 The learner's trial page also shows a "Continue with {expert}" card, quiet before the session and prominent once completed, when the expert's profile is public.
 

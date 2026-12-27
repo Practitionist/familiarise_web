@@ -81,7 +81,7 @@ A pick is filled with a check. It carries the availability row it was cut from, 
 | Instant | "Continue to Checkout" | Goes to checkout with the start, end and row                                                                                       |
 | Request | "Request this time"    | Sends the request; the dialog reads "Request sent", "You pay only once they confirm", and re-reads the grid past the browser cache |
 
-A paused expert shows that they take no new 1:1 bookings. The request door refuses an instant-booking expert with 409 `REQUEST_NOT_OFFERED`, so a held time is never turned into an unpaid request.
+The "Includes" row at checkout shows only what the expert entered or the plan states. A paused expert shows that they take no new 1:1 bookings. The request door refuses an instant-booking expert with 409 `REQUEST_NOT_OFFERED`, so a held time is never turned into an unpaid request.
 
 ### Why a held time on an instant expert is taken, not a request
 

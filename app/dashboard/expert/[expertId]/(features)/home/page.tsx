@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import HomePageClient from "./HomePageClient";
 import { OperatorHomeHeader } from "./OperatorHomeHeader";
-import { HomeSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { PersonalHomeSkeleton } from "@/components/dashboard/home/HomeSkeleton";
 import { DashboardHeader } from "@/components/dashboard/PageScaffold";
 import { NeedsYouCard } from "@/components/dashboard/NeedsYouCard";
 import { getSession } from "@/lib/auth-server";
@@ -44,74 +44,63 @@ export default async function HomePage({ params }: Readonly<PageProps>) {
   // get OperatorHomeHeader, which names the expert from the layout's cached profile.
   const firstName = session?.user?.name?.split(" ")[0];
 
-  // Everything below streams. Measured before this change: the first byte
-  // already arrived at ~0.4s, but the response did not complete until ~4.9s
-  // and FCP landed at 6.2s, because the page awaited every query before
-  // returning any JSX. The queries are unchanged — they just no longer gate
-  // the shell.
   return (
     <>
-      {/* Real text, rendered server-side outside every boundary. A skeleton
-          cannot trigger FCP — it has no text, image or SVG — which is why the
-          first pass moved the shell to 458ms and left FCP at ~6s anyway. */}
+      {/* Real text outside every boundary, so first paint does not wait on data. */}
       {access.isInspecting ? (
         <OperatorHomeHeader expertId={expertId} />
       ) : (
         <DashboardHeader
           title={firstName ? `Welcome back, ${firstName}` : "Welcome back"}
-          subtitle="Here's what's happening with your appointments today"
+          subtitle="What needs you, and what's next."
         />
       )}
-      {/* fallback={null}, not a skeleton: NeedsYouCard renders nothing for a
-          expert with no org contexts, so a placeholder would flash a card
-          that then vanishes. */}
-      {!access.isInspecting && (
-        <Suspense fallback={null}>
-          <NeedsYouSection userId={access.userId} expertId={expertId} />
-        </Suspense>
-      )}
-      <Suspense fallback={<HomeSkeleton withHeader={false} />}>
-        <DashboardSection expertId={expertId} />
+      <Suspense fallback={<PersonalHomeSkeleton withHeader={false} />}>
+        <DashboardSection
+          expertId={expertId}
+          viewerIsOwner={!access.isInspecting}
+          // Owner only: the summary counts the viewer's own memberships.
+          // No skeleton, since the card is usually empty.
+          elsewhere={
+            access.isInspecting ? null : (
+              <Suspense fallback={null}>
+                <NeedsYouSection userId={access.userId} expertId={expertId} />
+              </Suspense>
+            )
+          }
+        />
       </Suspense>
     </>
   );
 }
 
-/**
- * Cross-context roll-up (ADR 19's sanctioned "derived read"). Rendered only for
- * the profile owner: the summary keys off the VIEWER's memberships, which are
- * not the owner's when an ADMIN/STAFF inspects, so it would answer a question
- * nobody asked. Failure is non-fatal — the card is supplementary and the page
- * must not 500 because a count timed out.
- */
+/** Requests waiting in other dashboards. A failed read hides the card, never the page. */
 async function NeedsYouSection({
   userId,
   expertId,
 }: Readonly<{ userId: string; expertId: string }>) {
   const needsYou = await getNeedsYouSummary(userId, expertId).catch(() => null);
   if (!needsYou) return null;
-  // The shell owns the gutter (#1527 §15); no padding wrapper here.
   return <NeedsYouCard summary={needsYou} />;
 }
 
 /**
- * #890 — SSR prefetch the dashboard so the client useQuery hydrates without a
- * fetch waterfall. Key MUST match createExpertQueries(...).dashboard:
- * ["expert-dashboard", id]. The Home query is NOT org-scoped (the route
- * filters by expertProfileId only), so there is a single deterministic
- * payload to prefetch.
- *
- * The prefetch and the dehydrate must stay together in this component:
- * dehydrate only captures what has already resolved, so hoisting either half
- * back into the page would serialize an empty cache.
+ * Prefetches the dashboard under the client query's key. The prefetch and the
+ * dehydrate stay together: dehydrate only captures what has resolved.
  */
-async function DashboardSection({ expertId }: Readonly<{ expertId: string }>) {
+async function DashboardSection({
+  expertId,
+  viewerIsOwner,
+  elsewhere,
+}: Readonly<{
+  expertId: string;
+  viewerIsOwner: boolean;
+  elsewhere: React.ReactNode;
+}>) {
   const queryClient = new QueryClient();
-  // Read here and passed down exactly as the Appointments page does, so Home
-  // and Appointments show one clock time for one session (#1703).
+  // The Appointments page reads it the same way, so both show one clock time.
   const viewerZone = await getPersonalViewerZone("expert", expertId);
-  // Swallow, don't rethrow: a read failure should degrade to a client-side
-  // fetch rather than surfacing the Suspense error boundary for the whole tab.
+  // A failed read falls back to the client fetch and its own error state.
   await queryClient
     .prefetchQuery({
       queryKey: ["expert-dashboard", expertId],
@@ -121,7 +110,12 @@ async function DashboardSection({ expertId }: Readonly<{ expertId: string }>) {
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <HomePageClient expertId={expertId} viewerZone={viewerZone} />
+      <HomePageClient
+        expertId={expertId}
+        viewerZone={viewerZone}
+        viewerIsOwner={viewerIsOwner}
+        elsewhere={elsewhere}
+      />
     </HydrationBoundary>
   );
 }

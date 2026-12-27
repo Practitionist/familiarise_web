@@ -6,7 +6,6 @@
  * so no `[CONFLICT]` / code text ever reaches a toast (#1705).
  */
 
-import type { MentorshipEntitlement } from "@/lib/booking/entitlement";
 import { ALREADY_SCHEDULED_COPY } from "@/lib/scheduling/allocationMessages";
 import type {
   InboxBucket,
@@ -88,11 +87,6 @@ export const NEXT_CYCLE_BADGE = bookingStatusBadge(
   ),
 );
 
-/** "Set times for the next 2 · 4 of 24 booked" — sessions, never slots. */
-export function nextCycleLine(entitlement: MentorshipEntitlement): string {
-  return `Set times for the next ${entitlement.cycle.nextBatch} · ${entitlement.held} of ${entitlement.total} booked`;
-}
-
 /** A ranked sort pages a bounded window; say so when rows sit outside it. */
 const RANKED_WINDOW_KIND: Record<InboxSort, string> = {
   new: "newest",
@@ -120,8 +114,7 @@ export const CHECKOUT_HOLD_LINE =
   "The learner is paying now — nothing to do. The time stays held until then.";
 
 /** A request whose asked-for time is too close or gone. */
-export const REQUESTED_TIME_PASSED =
-  "Requested time has passed — propose new times";
+export const REQUESTED_TIME_PASSED = "Requested time has passed";
 
 /** One verb per toast. */
 export const TOAST = {

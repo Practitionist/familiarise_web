@@ -172,6 +172,11 @@ export async function readUser360Expert(
   const pan = await part("pan", () =>
     readPanState(expertProfileId, owner.name),
   );
+  const frozen = await part("payout account", () =>
+    prisma.payoutAccount.count({
+      where: { expertProfileId, payoutsFrozenAt: { not: null } },
+    }),
+  );
   const strikes = await part("strikes", () => readStrikes(expertProfileId));
   const collaborations = await part("collaborations", () =>
     readCollaborations(expertProfileId),
@@ -191,6 +196,7 @@ export async function readUser360Expert(
     verifications,
     pan,
     panFailed: failed.includes("pan"),
+    payoutsFrozen: frozen === null ? null : frozen > 0,
     strikes,
     collaborations,
   };

@@ -46,7 +46,7 @@ seats sold after the edit — a buyer's terms are fixed at the moment they
 paid.
 
 Superseded for classes by rule 9 of the
-[plans and classes record](2026-11-25-plans-and-classes-when-life-changes.md):
+[leaving and removal](../booking/27-leaving-removal-and-freezes.md):
 a class leave is priced on the platform ladder and the window applies to
 webinars only.
 

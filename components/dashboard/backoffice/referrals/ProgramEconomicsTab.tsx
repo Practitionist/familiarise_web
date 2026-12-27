@@ -1,33 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import {
+  plural,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import { Choice, TextField } from "@/components/dashboard/form/fields";
+import {
+  OpsDoorError,
+  useDoor,
+} from "@/components/dashboard/backoffice/money/ops-door";
+import {
+  Lines,
+  RowsLoading,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel } from "@/components/dashboard/Panel";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { bpsAsPercentInput, percentToBps } from "@/lib/backoffice/fee-percent";
+  bpsAsPercent,
+  bpsAsPercentInput,
+  percentToBps,
+} from "@/lib/backoffice/fee-percent";
 import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
-import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
-
-import { MIN_AUDIT_REASON_LENGTH, sendReferralAction } from "./referral-shared";
 
 const CONFIG_ENDPOINT = "/api/admin/referrals/config";
 const CONFIG_QUERY_KEY = ["admin-referral-program-config"];
@@ -57,37 +59,36 @@ interface ReferralProgramConfigData {
 }
 
 const FIELDS = [
-  { key: "monthlyBudget", id: "cfg-budget", label: "Monthly budget (₹)" },
-  { key: "referrerReward", id: "cfg-reward", label: "Referrer reward (₹)" },
+  {
+    key: "monthlyBudget",
+    id: "cfg-budget",
+    label: "The most we spend in a month (₹)",
+  },
+  {
+    key: "referrerReward",
+    id: "cfg-reward",
+    label: "The person who brings a friend gets (₹)",
+  },
   {
     key: "discountBps",
     id: "cfg-discount-bps",
-    label: "Referee discount (%)",
+    label: "The friend gets off (%)",
   },
   {
     key: "discountMax",
     id: "cfg-discount-max",
-    label: "Largest referee discount (₹)",
+    label: "The most the friend gets off (₹)",
   },
   {
     key: "redemptionCapBps",
     id: "cfg-redemption-bps",
-    label: "Redemption cap (%)",
+    label: "Credit can pay, of an order (%)",
   },
-  { key: "minOrder", id: "cfg-min-order", label: "Smallest order (₹)" },
+  { key: "minOrder", id: "cfg-min-order", label: "The smallest order (₹)" },
 ] as const;
 
 type FieldKey = (typeof FIELDS)[number]["key"];
 type FormValues = Record<FieldKey, string>;
-
-const EMPTY_FORM: FormValues = {
-  monthlyBudget: "",
-  referrerReward: "",
-  discountBps: "",
-  discountMax: "",
-  redemptionCapBps: "",
-  minOrder: "",
-};
 
 function formOf(cfg: ReferralProgramConfigData): FormValues {
   return {
@@ -135,15 +136,12 @@ function configPayload(
     discountMaxPaise === null ||
     minOrderPaise === null
   ) {
-    return "All rupee amounts must be valid numbers of zero or more.";
+    return "Enter every amount in rupees, zero or more.";
   }
   const discountBps = shareBps(form.discountBps);
   const redemptionCapBps = shareBps(form.redemptionCapBps);
   if (discountBps === null || redemptionCapBps === null) {
-    return "Percentages must be between 0 and 100, with at most two decimals.";
-  }
-  if (reason.trim().length < MIN_AUDIT_REASON_LENGTH) {
-    return "A reason of at least 5 characters is required.";
+    return "Enter percentages from 0 to 100, with at most two decimals.";
   }
   return {
     expectedVersion: version,
@@ -154,194 +152,190 @@ function configPayload(
     discountMaxPaise,
     redemptionCapBps,
     minOrderPaise,
-    reason: reason.trim(),
+    reason,
   };
 }
 
-const rupees = (paise: number) =>
-  formatCurrencyAmountDroppingZeroFraction(paise, "INR");
+type Status = "ACTIVE" | "PAUSED";
 
-/** This period's spend against the monthly budget, both as the config read returns them. */
-function BudgetBadge({ cfg }: Readonly<{ cfg: ReferralProgramConfigData }>) {
+/** Changes what a referral pays and its limits, over the version it was opened on. */
+function ProgrammeDialog({
+  cfg,
+  onClose,
+}: Readonly<{ cfg: ReferralProgramConfigData; onClose: () => void }>) {
+  const door = useDoor([CONFIG_QUERY_KEY]);
+  const [paused, setPaused] = useState(cfg.isPaused);
+  const [form, setForm] = useState<FormValues>(() => formOf(cfg));
   return (
-    <StatusBadge
-      label={`${rupees(cfg.currentMonthSpentPaise)} of ${rupees(cfg.monthlyBudgetPaise)} cap`}
-      tone={
-        cfg.currentMonthSpentPaise >= cfg.monthlyBudgetPaise
-          ? "warning"
-          : "neutral"
-      }
-    />
+    <ConfirmDialog
+      open
+      wide
+      onOpenChange={(open) => !open && onClose()}
+      title="Change the referral programme"
+      description="It counts for new referrals and payments as soon as you save it."
+      confirmLabel="Save it"
+      requireReason={{ placeholder: "Why the programme is changing" }}
+      onConfirm={async ({ reason }) => {
+        const payload = configPayload(cfg.version, paused, form, reason ?? "");
+        if (typeof payload === "string") throw new Error(payload);
+        await door(
+          CONFIG_ENDPOINT,
+          payload,
+          "Referral programme saved",
+          "PATCH",
+        ).catch((error: unknown) => {
+          throw error instanceof OpsDoorError && error.code === "CONFIG_CHANGED"
+            ? new Error(
+                "Someone else changed the programme while you were editing. Close this and look at it again.",
+              )
+            : error;
+        });
+      }}
+    >
+      <Choice<Status>
+        hideLegend
+        legend="Is it running?"
+        value={paused ? "PAUSED" : "ACTIVE"}
+        onChange={(value) => setPaused(value === "PAUSED")}
+        options={[
+          { value: "ACTIVE", title: "Running" },
+          {
+            value: "PAUSED",
+            title: "Paused",
+            detail: "New referrals pay nothing until it runs again.",
+          },
+        ]}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        {FIELDS.map((field) => (
+          <TextField
+            key={field.id}
+            id={field.id}
+            label={field.label}
+            inputMode="decimal"
+            value={form[field.key]}
+            onChange={(value) =>
+              setForm((prev) => ({ ...prev, [field.key]: value }))
+            }
+          />
+        ))}
+      </div>
+    </ConfirmDialog>
   );
 }
 
-/** What a referral pays and the limits on it; an admin edits it with a reason. */
+/** Whether a referral can pay anything now: running, and with a budget. */
+function programmeState(cfg: ReferralProgramConfigData): {
+  label: string;
+  tone: "success" | "warning" | "neutral";
+} {
+  if (!cfg.isActive) return { label: "Off", tone: "neutral" };
+  if (cfg.isPaused) return { label: "Paused", tone: "warning" };
+  return cfg.monthlyBudgetPaise > 0
+    ? { label: "Running", tone: "success" }
+    : { label: "No budget, so it pays nothing", tone: "warning" };
+}
+
+/** What this month spent; the stored figure counts only while its month is this one, in UTC. */
+const spentThisMonth = (cfg: ReferralProgramConfigData, now: Date) =>
+  cfg.currentPeriod === now.toISOString().slice(0, 7)
+    ? cfg.currentMonthSpentPaise
+    : 0;
+
+function programmeLines(cfg: ReferralProgramConfigData): Line[] {
+  return [
+    [
+      "Spent this month",
+      `${rupees(spentThisMonth(cfg, new Date()))} of ${rupees(cfg.monthlyBudgetPaise)}`,
+    ],
+    ["The person who brings a friend gets", rupees(cfg.referrerRewardPaise)],
+    [
+      "The friend gets off their first order",
+      `${bpsAsPercent(cfg.discountBps)}, up to ${rupees(cfg.discountMaxPaise)}`,
+    ],
+    ["An order must be at least", rupees(cfg.minOrderPaise)],
+    [
+      "Credit can pay at most",
+      `${bpsAsPercent(cfg.redemptionCapBps)} of an order`,
+      "And never more than our fee on it",
+    ],
+    ["Credit lasts", plural(cfg.creditExpiryDays, "day")],
+    [
+      "The friend’s first order must come within",
+      plural(cfg.qualifyWindowDays, "day"),
+    ],
+    [
+      "One person can earn at most",
+      `${rupees(cfg.perReferrerYearlyCapPaise)} a year`,
+    ],
+    [
+      "An expert who joins this way gets",
+      `${plural(cfg.expertWaiverSessions, "free session")}, for ${plural(cfg.expertWaiverDays, "day")}`,
+    ],
+  ];
+}
+
+/** What a referral pays and the limits on it; an admin changes it with a reason. */
 export function ProgramEconomicsTab() {
   const { can } = useBackofficeCapability();
   const canManage = can("referrals.manage");
-  const queryClient = useQueryClient();
-
-  const configQuery = useQuery({
+  const [changing, setChanging] = useState(false);
+  const query = useQuery({
     queryKey: CONFIG_QUERY_KEY,
     queryFn: async () => {
       const res = await fetch(CONFIG_ENDPOINT);
-      if (!res.ok) throw new Error("Failed to load referral program config");
-      const json: { config: ReferralProgramConfigData } = await res.json();
+      if (!res.ok) throw new Error("The programme could not be loaded");
+      const json: { config: ReferralProgramConfigData | null } =
+        await res.json();
       return json.config;
     },
   });
-  const cfg = configQuery.data;
+  const cfg = query.data;
 
-  const [paused, setPaused] = useState(false);
-  const [form, setForm] = useState<FormValues>(EMPTY_FORM);
-  const [reason, setReason] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!cfg) return;
-    setPaused(cfg.isPaused);
-    setForm(formOf(cfg));
-  }, [cfg]);
-
-  const updateConfigMutation = useMutation({
-    mutationFn: (payload: ConfigPayload) =>
-      sendReferralAction(
-        CONFIG_ENDPOINT,
-        "PATCH",
-        payload,
-        "Failed to update referral config",
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: CONFIG_QUERY_KEY });
-      setReason("");
-      setError(null);
-      setMessage("Programme economics updated.");
-    },
-    onError: (err: Error) => {
-      setMessage(null);
-      setError(err.message);
-    },
-  });
-
-  const handleSave = () => {
-    setError(null);
-    setMessage(null);
-    if (!cfg) return;
-    const payload = configPayload(cfg.version, paused, form, reason);
-    if (typeof payload === "string") {
-      setError(payload);
-      return;
-    }
-    updateConfigMutation.mutate(payload);
-  };
+  let body = <RowsLoading />;
+  if (cfg) body = <Lines items={programmeLines(cfg)} />;
+  else if (query.isError)
+    body = (
+      <ErrorState
+        title="The programme could not be loaded"
+        onRetry={() => void query.refetch()}
+      />
+    );
+  else if (cfg === null)
+    body = (
+      <EmptyState
+        title="The programme isn’t set up"
+        description="Nothing is paid for a referral until it is."
+      />
+    );
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="text-base">Programme economics</CardTitle>
-            <CardDescription>
-              What a referral pays, and the monthly cap on what the programme
-              spends.
-            </CardDescription>
-          </div>
-          {cfg && (
-            <div className="flex flex-wrap items-center gap-2">
-              <BudgetBadge cfg={cfg} />
-              <StatusBadge
-                label={cfg.isPaused ? "Paused" : "Active"}
-                tone={cfg.isPaused ? "warning" : "success"}
-              />
-            </div>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {configQuery.isLoading && (
-          <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading the programme…
-          </div>
-        )}
-        {!configQuery.isLoading && (
-          <>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="cfg-paused">Programme status</Label>
-                <Select
-                  disabled={!canManage}
-                  value={paused ? "PAUSED" : "ACTIVE"}
-                  onValueChange={(v) => setPaused(v === "PAUSED")}
-                >
-                  <SelectTrigger id="cfg-paused">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ACTIVE">Active</SelectItem>
-                    <SelectItem value="PAUSED">Paused</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {FIELDS.map((field) => (
-                <div key={field.id} className="space-y-1.5">
-                  <Label htmlFor={field.id}>{field.label}</Label>
-                  <Input
-                    id={field.id}
-                    type="number"
-                    disabled={!canManage}
-                    value={form[field.key]}
-                    onChange={(e) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        [field.key]: e.target.value,
-                      }))
-                    }
-                  />
-                </div>
-              ))}
-
-              {canManage && (
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="cfg-reason">Reason *</Label>
-                  <Input
-                    id="cfg-reason"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="Why the programme is changing"
-                  />
-                </div>
-              )}
-            </div>
-
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            {message && (
-              <output className="block text-sm text-muted-foreground">
-                {message}
-              </output>
-            )}
-
-            {canManage && (
-              <div className="flex justify-end">
-                <Button
-                  onClick={handleSave}
-                  disabled={updateConfigMutation.isPending}
-                >
-                  {updateConfigMutation.isPending && (
-                    <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                  )}
-                  Save programme
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <>
+      <Panel
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            The referral programme
+            {cfg && <StatusBadge {...programmeState(cfg)} />}
+          </span>
+        }
+        action={
+          cfg &&
+          canManage && (
+            <Button
+              variant="outline"
+              className="min-h-10"
+              onClick={() => setChanging(true)}
+            >
+              Change it
+            </Button>
+          )
+        }
+      >
+        {body}
+      </Panel>
+      {changing && cfg && (
+        <ProgrammeDialog cfg={cfg} onClose={() => setChanging(false)} />
+      )}
+    </>
   );
 }

@@ -29,8 +29,9 @@ its own record, and its own notice version.
    independently of any other information.
 4. **Add the gate call** at every point the purpose is actually used —
    `checkConsent({ userId, purposeCode })`, fail-closed. If the purpose is
-   _optional_, degrade rather than error; if it is _load-bearing_, throw
-   `ConsentRequiredError`.
+   _optional_, degrade rather than error; if it is _load-bearing_, answer with
+   a `Refusal` (`CONSENT_REQUIRED`). A server action returns it and never
+   throws it: production masks a thrown error's text.
 5. **Bump the notice version.** Existing artifacts carry `version`, but
    `checkConsent` does **not** read it today — see
    `references/gotchas.md`. Until that is fixed, new copy silently invalidates

@@ -58,6 +58,9 @@ export async function POST(request: NextRequest) {
   }));
   if (!prisma) return unavailable();
   const now = new Date();
+  const appRelease = process.env.BUILD_SHA ?? null;
+  const { TARGETS_RESULT_KEY, isFirstTickOf } =
+    await import("@/lib/cron/new-jobs");
   const claim = {
     reason: "tick-claim",
     tickId,
@@ -65,8 +68,11 @@ export async function POST(request: NextRequest) {
     attempt,
     host: host ?? null,
     tickerRelease: release ?? null,
-    appRelease: process.env.BUILD_SHA ?? null,
+    appRelease,
     receiptSkewMs: now.getTime() - Date.parse(slot),
+    ...((await isFirstTickOf(prisma, jobEnvironment(), appRelease))
+      ? { [TARGETS_RESULT_KEY]: TARGETS }
+      : {}),
   };
   try {
     await prisma.systemJobExecution.create({

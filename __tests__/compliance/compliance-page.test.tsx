@@ -23,6 +23,7 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { z } from "zod";
 
 const listeners = vi.hoisted(() => new Set<() => void>());
 const urlStore = vi.hoisted(() => ({
@@ -51,6 +52,9 @@ vi.mock("@/lib/navigation/history", () => ({
 
 import { CompliancePageClient } from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { registerReauthHandler } from "@/lib/auth/reauth-client";
+import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 
 const USER_ID = "0198c0de-0000-7000-8000-000000000001";
 
@@ -136,43 +140,41 @@ beforeEach(() => mockFetch.mockReset());
 afterEach(cleanup);
 
 describe("tabs", () => {
-  it("are erasure requests, data breaches and the grievance summary; failed emails are not here", async () => {
+  it("are erase requests, breaches and the complaints report; failed emails are not here", async () => {
     renderPage("?tab=emails");
 
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Erasure requests",
-      "Data breaches",
-      "Grievance summary",
-    ]);
+    expect(
+      within(screen.getByRole("navigation", { name: "Sections" }))
+        .getAllByRole("link")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Erase requests", "Breaches", "Complaints report"]);
     // The old tab's URL falls back to the first tab and reads no email list.
-    await screen.findByRole("table");
+    await screen.findByText("Olivia Rao wants their data erased");
     expect(gets().some((url) => url.includes("failed-emails"))).toBe(false);
     expect(document.body.textContent).not.toMatch(/dead.?letter/i);
   });
 });
 
 describe("erasure requests", () => {
-  it("list when it was asked, who asked, why and the status, with no invented due date", async () => {
+  it("list who asked, when, why and the status, with no invented due date", async () => {
     renderPage();
-    const table = await screen.findByRole("table");
-
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((th) => th.textContent)
-        .filter(Boolean),
-    ).toEqual(["Requested", "Person", "Reason", "Status"]);
-    const row = within(table);
+    const row = within(
+      (await screen.findByText("Olivia Rao wants their data erased")).closest(
+        "li",
+      ) as HTMLElement,
+    );
     expect(row.getByText("1 Dec 2026, 2:10 pm IST")).toBeTruthy();
-    expect(row.getByText("I no longer use the service")).toBeTruthy();
+    expect(row.getByText("“I no longer use the service”")).toBeTruthy();
     expect(row.getByText("Pending")).toBeTruthy();
     expect(
-      row.getByRole("link", { name: /Olivia Rao/ }).getAttribute("href"),
+      row
+        .getByRole("link", { name: "olivia@example.test" })
+        .getAttribute("href"),
     ).toBe(`/dashboard/admin/users/${USER_ID}`);
     expect(document.body.textContent).not.toMatch(/due by/i);
     // The existing actions are still on an open request.
-    expect(row.getByRole("button", { name: "Process" })).toBeTruthy();
-    expect(row.getByRole("button", { name: "Reject" })).toBeTruthy();
+    expect(row.getByRole("button", { name: "Erase" })).toBeTruthy();
+    expect(row.getByRole("button", { name: "Refuse" })).toBeTruthy();
   });
 
   it("opens on the open requests and keeps a picked status in the URL", async () => {
@@ -202,6 +204,93 @@ describe("erasure requests", () => {
     renderPage("?status=all&page=2");
     await waitFor(() =>
       expect(gets()).toContain("/api/admin/erasure-requests?page=2&limit=20"),
+    );
+  });
+});
+
+describe("deciding an erasure request", () => {
+  async function openDialog(button: "Erase" | "Refuse") {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    return within(await screen.findByRole("dialog"));
+  }
+
+  it("says what is erased, what is kept and that it can't be undone, and sends a body the door accepts", async () => {
+    const dialog = await openDialog("Erase");
+    expect(dialog.getByText(/can't be undone/)).toBeTruthy();
+    expect(dialog.getByText("Erased")).toBeTruthy();
+    expect(dialog.getByText("Kept, without their name")).toBeTruthy();
+    expect(dialog.getByText("Kept, with their name and email")).toBeTruthy();
+
+    const erase = dialog.getByRole("button", { name: "Erase" });
+    fireEvent.change(dialog.getByLabelText(/^Reason/), {
+      target: { value: "Asked for by the account holder" },
+    });
+    expect(erase).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm$/), {
+      target: { value: "ERASE" },
+    });
+    fireEvent.click(erase);
+
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [{ url, body }] = posts();
+    expect(url).toBe("/api/admin/erasure-requests/er-1/process");
+    const accepted = z.strictObject({
+      ...requiredConfirmShape("ERASE"),
+      reason: opsReasonSchema,
+    });
+    expect(accepted.parse(body)).toEqual({
+      reason: "Asked for by the account holder",
+      confirm: "ERASE",
+    });
+  });
+
+  it("asks for a fresh sign-in when the door does, and sends the same body again", async () => {
+    const dialog = await openDialog("Erase");
+    const listed = mockFetch.getMockImplementation();
+    let refused = false;
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method !== "POST" || refused) return listed?.(url, init);
+      refused = true;
+      const refusal = { code: "REAUTH_REQUIRED", error: "Confirm it's you." };
+      const json = async () => refusal;
+      return { ok: false, status: 403, json, clone: () => ({ json }) };
+    });
+    const reauthenticate = vi.fn(async () => true);
+    registerReauthHandler(reauthenticate);
+
+    fireEvent.change(dialog.getByLabelText(/^Reason/), {
+      target: { value: "Asked for by the account holder" },
+    });
+    fireEvent.change(dialog.getByLabelText(/to confirm$/), {
+      target: { value: "ERASE" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Erase" }));
+
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(reauthenticate).toHaveBeenCalledTimes(1);
+    expect(posts()[1].body).toEqual(posts()[0].body);
+    registerReauthHandler(null);
+  });
+
+  it("sends a refusal with its reason", async () => {
+    const dialog = await openDialog("Refuse");
+    fireEvent.change(
+      dialog.getByLabelText(
+        "Lawful ground for refusing, without personal details",
+      ),
+      {
+        target: { value: "Open dispute" },
+      },
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Refuse" }));
+    await waitFor(() =>
+      expect(posts()).toEqual([
+        {
+          url: "/api/admin/erasure-requests/er-1/reject",
+          body: { reason: "Open dispute" },
+        },
+      ]),
     );
   });
 });

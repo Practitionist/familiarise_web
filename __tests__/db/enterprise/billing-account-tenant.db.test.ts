@@ -112,7 +112,8 @@ describe("PATCH the billing account", () => {
     });
     const before = await account(org);
 
-    expect((await patch(org, { fundingSource: "LICENSE" })).status).toBe(409);
+    // A licence is the platform's to set up; monthly invoice is too.
+    expect((await patch(org, { fundingSource: "LICENSE" })).status).toBe(403);
     const manager = await addMember(org.orgId, "MANAGER");
     signIn(manager.userId);
     expect((await patch(org, { minBalancePaise: 1_000 })).status).toBe(403);

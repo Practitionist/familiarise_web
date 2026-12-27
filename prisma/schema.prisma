@@ -5587,6 +5587,11 @@ model Meeting {
   extendedSeconds Int @default(0)
   extensionsUsed  Int @default(0)
 
+  /// Whether a class room keeps its learners silent unless a host brings them on. Null until a host or the first learner to speak settles it: the room then follows its seats (`isLockedBySeats`).
+  isRoomLocked    Boolean?
+  /// Class learners who may be heard in this room, saved before Stream is told. A lock empties it.
+  speakingUserIds String[] @default([]) @db.Uuid
+
   /// When Stream's final participant record was stored as this room's MeetingPresence rows; set once, by compare-and-set.
   attendanceSettledAt              DateTime? @db.Timestamptz(3)
   /// Stream sessions of this occurrence whose stats report Stream announced ready (`call.stats_report_ready`); attendance settles only after them.
@@ -7995,7 +8000,7 @@ model ExpertProfileVerification {
   feedbackDetails String? @db.Text // Detailed feedback (e.g., "12th certificate appears to be forged")
 
   // Day-7 reminder stamp for an unanswered NEEDS_INFO; the day-14 sweep closes it.
-  // See docs/onboarding/05-schema-reference.md.
+  // See docs/onboarding/04-verification-lifecycle.md.
   reminderSentAt DateTime? @db.Timestamptz(3)
 
   documents ProfileVerificationDocument[]
@@ -8856,6 +8861,8 @@ enum StreamRevocationKind {
   RECORDING_STOP
   /// A recording start not confirmed yet, verified by the sweep if its request died; planId is the Meeting, userId who pressed Record.
   RECORDING_START_CHECK
+  /// A class learner's voice Stream has not confirmed as given or taken, so the sweep takes it; planId is the Meeting.
+  CLASS_VOICE_CHECK
 }
 
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,

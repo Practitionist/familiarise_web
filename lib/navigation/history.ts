@@ -15,3 +15,8 @@ export function replaceUrl(target: string): void {
 export function pushUrl(target: string): void {
   window.history.pushState(null, "", target);
 }
+
+/** Loads a page from the server, past anything the client router has cached for it. */
+export function loadPage(target: string): void {
+  window.location.assign(target);
+}

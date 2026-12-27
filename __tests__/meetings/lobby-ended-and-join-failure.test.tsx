@@ -26,6 +26,7 @@ vi.mock("../../lib/stream/audio-level", () => ({
 }));
 vi.mock("../../app/meetings/[id]/session-info", () => ({
   formatScheduledAt: () => null,
+  formatTimeOfDay: () => null,
   sessionHeading: () => "Session",
   sessionSubheading: () => null,
   useSessionInfo: () => ({

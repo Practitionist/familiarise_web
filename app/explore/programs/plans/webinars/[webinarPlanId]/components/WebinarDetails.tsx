@@ -2,34 +2,42 @@
 
 import { useState, useEffect } from "react";
 import Image from "next/image";
-import Link from "next/link";
-import { motion } from "framer-motion";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { DecisionColumn } from "@/app/explore/programs/plans/components/DecisionColumn";
-import { PlanDetailBody } from "../../../components/PlanDetailBody";
-import { planLevelLabel } from "@/lib/labels/plan-labels";
-import { Badge } from "@/components/ui/badge";
-import {
-  ArrowLeft,
-  Calendar,
-  Clock,
-  Users,
-  Video,
-  Globe,
-  GraduationCap,
-} from "lucide-react";
-import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
-import { ClientWebinarRegistration } from "./ClientWebinarRegistration";
-import { generateProgramImageUrl } from "@/lib/explore/programs";
+
+import { DetailsFrame } from "@/components/explore/details/DetailsFrame";
+import { Facts } from "@/components/explore/details/lists";
+import { DISPLAY } from "@/components/explore/details/styles";
+import { WRAP } from "@/components/marketing/Section";
+import { PALETTES } from "@/components/marketing/palettes";
+import { Shell } from "@/components/marketing/Shell";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-import { FeatureItem } from "@/app/explore/programs/plans/components/FeatureItem";
-import { PlanScoreLine } from "@/app/explore/programs/plans/components/PlanScoreLine";
-import {
-  CoHostList,
-  hasPublicExpertPage,
-} from "@/app/explore/programs/plans/components/CoHostList";
-import type { TWebinarPlanData, TSessionStatus } from "../types";
+import { hoursLong } from "@/lib/explore/plan-facts";
+import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import {
+  formatInViewerZone,
+  UTC_ZONE,
+  zoneLabel,
+} from "@/lib/time/viewer-zone";
+import { cn } from "@/utils/tailwind";
+
+import { CoHostList } from "../../../components/CoHostList";
+import { PlanCrumb } from "../../../components/PlanCrumb";
+import { PlanScoreLine } from "../../../components/PlanScoreLine";
+import {
+  menuOf,
+  PlanAbout,
+  PlanAudience,
+  PlanBefore,
+  PlanIncluded,
+  PlanOutcomes,
+  PlanQuestions,
+  planSectionsPresent,
+} from "../../../components/PlanSections";
+import { ClientWebinarRegistration } from "./ClientWebinarRegistration";
+import { Countdown } from "./Countdown";
+import { LiveRoom } from "./LiveRoom";
+import type { TWebinarPlanData, TSessionStatus } from "../types";
 
 interface WebinarDetailsProps {
   readonly plan: TWebinarPlanData;
@@ -45,7 +53,7 @@ interface WebinarDetailsProps {
   readonly isWaiting: boolean;
   /** Who the server rendered for, so the client can refresh on a mismatch. */
   readonly viewerUserId: string | null;
-  /** The plan's reviews, streamed by the server under the page's content. */
+  /** The plan's reviews, streamed by the server as the page's closing band. */
   readonly reviews?: React.ReactNode;
 }
 
@@ -66,10 +74,13 @@ export function WebinarDetails({
   viewerUserId,
   reviews,
 }: WebinarDetailsProps) {
-  const [timeZone, setTimeZone] = useState("UTC");
+  const [browserZone, setBrowserZone] = useState<string | null>(null);
   useEffect(() => {
-    setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    setBrowserZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
   }, []);
+  // The zone the registration panel prints in, so the page reads one way.
+  const viewer = useViewerZone(browserZone);
+  const timeZone = browserZone ? viewer.zone : UTC_ZONE;
   let sessionStatus: TSessionStatus = "To be announced";
   let formattedNextSessionDisplay = "To be announced";
 
@@ -107,195 +118,181 @@ export function WebinarDetails({
     );
   }
 
-  const getStatusBadgeClass = (status: TSessionStatus) => {
-    switch (status) {
-      case "Happening Now":
-        return "bg-emerald-500 text-white";
-      case "Completed":
-        return "bg-muted text-muted-foreground";
-      case "Upcoming":
-        return "bg-primary text-primary-foreground";
-      default:
-        return "bg-muted text-muted-foreground";
-    }
-  };
+  const startsAt = nextSession ? new Date(nextSession) : null;
+  const running =
+    sessionStatus === "Happening Now" || sessionStatus === "Completed";
+  const duration = plan.durationInHours
+    ? hoursLong(plan.durationInHours)
+    : null;
+
+  const facts = [
+    {
+      label: running ? "Status" : "Next session",
+      value:
+        startsAt && !running
+          ? formatInViewerZone(startsAt, timeZone, "EEE d MMM")
+          : formattedNextSessionDisplay,
+    },
+    ...(startsAt && !running
+      ? [
+          {
+            label: "Time",
+            value: `${formatInViewerZone(startsAt, timeZone, "h:mm a")} ${zoneLabel(startsAt, timeZone)}`,
+          },
+        ]
+      : []),
+    ...(duration ? [{ label: "Duration", value: duration }] : []),
+    { label: "Participants", value: `${plan.maxParticipants} max` },
+    { label: "Format", value: "Live online" },
+    { label: "Language", value: plan.language ?? "English" },
+    { label: "Level", value: planLevelLabel(plan.level) },
+    ...(plan.certificateProvided
+      ? [{ label: "Certificate", value: "Included" }]
+      : []),
+    ...(plan.recordingEnabled
+      ? [{ label: "Recording", value: "Up to the host" }]
+      : []),
+  ];
+
+  const present = planSectionsPresent(plan);
+  const menu = menuOf([
+    { id: "about", label: "About", present: present.about },
+    { id: "room", label: "The live room", present: true },
+    { id: "learn", label: "What you learn", present: present.learn },
+    { id: "included", label: "Included", present: present.included },
+    {
+      id: "people",
+      label: "Host and team",
+      present: !!plan.expertProfile || (plan.collaborators?.length ?? 0) > 0,
+    },
+    { id: "questions", label: "Questions", present: present.questions },
+    { id: "reviews", label: "Reviews", present: !!reviews },
+  ]);
 
   return (
-    <main className="min-h-screen bg-muted">
-      {/* Hero Banner */}
-      <div className="relative h-[350px] md:h-[400px] w-full overflow-hidden">
-        <Image
-          src={generateProgramImageUrl(plan.imageUrl)}
-          alt="Webinar cover"
-          fill
-          className="object-cover"
-          priority
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
-
-        {/* Title Overlay */}
-        <div className="absolute bottom-0 left-0 right-0 z-10">
-          <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 pb-8">
-            <div className="flex items-center gap-3 mb-4">
-              <Badge className="bg-background text-foreground">Webinar</Badge>
-              <Badge className={getStatusBadgeClass(sessionStatus)}>
-                {sessionStatus}
-              </Badge>
-            </div>
-            <h1 className="text-fluid-4xl tracking-tight font-bold text-white mb-2">
-              {plan.title}
-            </h1>
-            <div className="flex items-center gap-4 text-white/80">
-              <span className="text-2xl md:text-3xl font-bold text-white">
-                <BuyerPrice
-                  paise={plan.pricePaise}
-                  noteClassName="text-white/70"
-                />
-              </span>
-              <span className="text-white/60">•</span>
-              <span>{plan.durationInHours} hours</span>
-            </div>
-            <PlanScoreLine
-              publishedRating={plan.publishedRating}
-              ratedReviewerCount={plan.ratedReviewerCount}
+    <Shell palette={PALETTES.ink}>
+      <header className="relative isolate bg-page-deep text-white">
+        {plan.imageUrl ? (
+          <>
+            <Image
+              src={plan.imageUrl}
+              alt=""
+              fill
+              priority
+              sizes="100vw"
+              className="-z-20 object-cover"
             />
+            <div className="absolute inset-0 -z-10 bg-gradient-to-b from-[#1d061f]/85 via-[#1d061f]/65 to-[#1d061f]/95" />
+          </>
+        ) : (
+          <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_70%_80%_at_85%_10%,#7a2257,transparent_70%)]" />
+        )}
+        <div className={cn(WRAP, "pb-[clamp(1.75rem,4vw,3.5rem)] pt-3.5")}>
+          <PlanCrumb plan={plan} />
+          <div className="mt-[clamp(2.5rem,6vw,5.625rem)] grid items-end gap-x-[4vw] gap-y-6 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+            <div className="min-w-0">
+              <p className="mb-3.5 flex flex-wrap items-center gap-x-4 font-bold">
+                <span>Webinar</span>
+                <span className="border-l-2 border-current pl-4">
+                  {sessionStatus === "Happening Now"
+                    ? "Happening now"
+                    : sessionStatus}
+                </span>
+              </p>
+              <h1
+                className={cn(
+                  DISPLAY,
+                  "max-w-[9em] text-balance break-words text-[clamp(2.75rem,7vw,11.25rem)] leading-none",
+                )}
+              >
+                {plan.title}
+              </h1>
+              {plan.subtitle && (
+                <p className="mt-4 max-w-[36em] text-fluid-lg">
+                  {plan.subtitle}
+                </p>
+              )}
+              <p className="mt-3 flex flex-wrap items-center gap-x-4">
+                <b className="whitespace-nowrap font-headline text-4xl font-extrabold">
+                  <BuyerPrice
+                    paise={plan.pricePaise}
+                    noteClassName="text-white/70"
+                  />
+                </b>
+                {duration && <span>{duration}</span>}
+                <PlanScoreLine
+                  publishedRating={plan.publishedRating}
+                  ratedReviewerCount={plan.ratedReviewerCount}
+                />
+              </p>
+            </div>
+            {startsAt ? (
+              <p className="order-first whitespace-nowrap font-headline text-[clamp(10rem,23vw,28rem)] font-extrabold leading-[0.8] tracking-[-0.08em] text-page-line md:order-none md:text-right">
+                {formatInViewerZone(startsAt, timeZone, "d")}
+                <span className="block text-[clamp(2.125rem,4vw,3.75rem)] leading-snug tracking-[-0.03em] text-page-soft">
+                  {formatInViewerZone(startsAt, timeZone, "EEE · MMM yyyy")}
+                </span>
+              </p>
+            ) : (
+              <p className="font-headline text-[clamp(3.5rem,8vw,8rem)] font-extrabold leading-none text-page-line md:text-right">
+                To be announced
+              </p>
+            )}
+          </div>
+          <div className="mt-9 min-h-[7.5rem] border-t-[1.5px] border-white/30 pt-5">
+            {startsAt && sessionStatus === "Upcoming" ? (
+              <Countdown startsAt={startsAt.toISOString()} />
+            ) : (
+              <>
+                <p className="font-bold">{formattedNextSessionDisplay}</p>
+                <p className="font-headline text-[clamp(2.875rem,7vw,6rem)] font-extrabold leading-tight text-page-soft">
+                  {sessionStatus === "Happening Now" && "Live now"}
+                  {sessionStatus === "Completed" && "Ended"}
+                  {sessionStatus === "To be announced" && "Opening soon"}
+                </p>
+              </>
+            )}
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Content */}
-      <div className="w-full max-w-[92%] xl:max-w-[88%] 2xl:max-w-[1600px] mx-auto py-8 md:py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
-          <DecisionColumn
-            decision={
-              <ClientWebinarRegistration
-                webinarPlanId={plan.id}
-                webinarId={webinarId}
-                pricePaise={plan.pricePaise}
-                currency={SETTLEMENT_CURRENCY}
-                nextSessionDate={
-                  nextSession ? new Date(nextSession) : undefined
-                }
-                sessionStatus={sessionStatus}
-                isRegistered={isRegistered}
-                isWaiting={isWaiting}
-                viewerUserId={viewerUserId}
-                waitlistEnabled={plan.waitlistEnabled}
-                seatsTaken={seatsTaken}
-                maxParticipants={plan.maxParticipants ?? 100}
-                instanceMaxParticipants={instanceMaxParticipants}
-                refundWindowHours={plan.refundWindowHours}
-              />
-            }
-          >
-            {/* Instructor Card */}
-            <Card className="border-border shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg">Your Host</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
-                    <Image
-                      src={
-                        plan.expertProfile?.user?.image ??
-                        "/placeholder-user.jpg"
-                      }
-                      alt={plan.expertProfile?.user?.name ?? "Instructor"}
-                      fill
-                      className="object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-semibold text-foreground">
-                      {plan.expertProfile?.user?.name}
-                    </h3>
-                    <p className="text-sm text-muted-foreground">Expert Host</p>
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  An experienced professional dedicated to sharing knowledge and
-                  expertise.
-                </p>
-                {hasPublicExpertPage(plan.expertProfile) && (
-                  <Link
-                    href={`/explore/experts/${plan.expertProfile?.id}`}
-                    className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
-                  >
-                    View Full Profile
-                    <ArrowLeft className="w-4 h-4 rotate-180" />
-                  </Link>
-                )}
-              </CardContent>
-            </Card>
+      <DetailsFrame
+        menu={menu}
+        menuLabel="Sections"
+        panel={
+          <ClientWebinarRegistration
+            webinarPlanId={plan.id}
+            webinarId={webinarId}
+            pricePaise={plan.pricePaise}
+            currency={SETTLEMENT_CURRENCY}
+            nextSessionDate={startsAt ?? undefined}
+            sessionStatus={sessionStatus}
+            isRegistered={isRegistered}
+            isWaiting={isWaiting}
+            viewerUserId={viewerUserId}
+            waitlistEnabled={plan.waitlistEnabled}
+            seatsTaken={seatsTaken}
+            maxParticipants={plan.maxParticipants ?? 100}
+            instanceMaxParticipants={instanceMaxParticipants}
+            refundWindowHours={plan.refundWindowHours}
+          />
+        }
+      >
+        <Facts facts={facts} className="mt-8 lg:mt-10" />
+        <PlanAbout title="About this webinar" description={plan.description} />
+        <LiveRoom />
+        <PlanOutcomes items={plan.learningOutcomes} />
+        <PlanAudience items={plan.targetAudience} />
+        <PlanIncluded items={plan.whatsIncluded} />
+        <PlanBefore title="Before you come" plan={plan} />
+        <CoHostList
+          host={plan.expertProfile}
+          collaborators={plan.collaborators}
+        />
+        <PlanQuestions faqs={plan.faqs} />
+      </DetailsFrame>
 
-            <CoHostList collaborators={plan.collaborators} />
-          </DecisionColumn>
-
-          {/* Main Content */}
-          <motion.div
-            className="order-2 space-y-8 lg:col-span-2 lg:col-start-1 lg:row-start-1"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            {/* Features Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              <FeatureItem
-                icon={<Calendar className="h-5 w-5" />}
-                label={
-                  sessionStatus === "Happening Now" ||
-                  sessionStatus === "Completed"
-                    ? "Status"
-                    : "Next Session"
-                }
-                value={formattedNextSessionDisplay}
-              />
-              <FeatureItem
-                icon={<Clock className="h-5 w-5" />}
-                label="Duration"
-                value={`${plan.durationInHours} hours`}
-              />
-              <FeatureItem
-                icon={<Users className="h-5 w-5" />}
-                label="Participants"
-                value={`${plan.maxParticipants} max`}
-              />
-              <FeatureItem
-                icon={<Video className="h-5 w-5" />}
-                label="Format"
-                value="Live online"
-              />
-              <FeatureItem
-                icon={<Globe className="h-5 w-5" />}
-                label="Language"
-                value={plan.language ?? "English"}
-              />
-              <FeatureItem
-                icon={<GraduationCap className="h-5 w-5" />}
-                label="Level"
-                value={planLevelLabel(plan.level)}
-              />
-            </div>
-
-            {/* Shared with the other three plan pages — see PlanDetailBody. */}
-            <PlanDetailBody
-              aboutHeading="About this webinar"
-              description={plan.description}
-              learningOutcomes={plan.learningOutcomes}
-              targetAudience={plan.targetAudience}
-              whatsIncluded={plan.whatsIncluded}
-              prerequisites={plan.prerequisites}
-              materialProvided={plan.materialProvided}
-              filesIncluded={plan.materials}
-              faqs={plan.faqs}
-              topics={plan.topics}
-            />
-
-            {reviews}
-          </motion.div>
-        </div>
-      </div>
-    </main>
+      {reviews}
+    </Shell>
   );
 }

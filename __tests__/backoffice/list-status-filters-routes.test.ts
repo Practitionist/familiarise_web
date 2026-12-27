@@ -16,21 +16,27 @@ const mockAnnouncementCount = vi.hoisted(() => vi.fn());
 const mockAnnouncementUnique = vi.hoisted(() => vi.fn());
 const mockAnnouncementUpdate = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    erasureRequest: {
-      findMany: (...args: unknown[]) => mockErasureFind(...args),
-      count: (...args: unknown[]) => mockErasureCount(...args),
+vi.mock("@/lib/prisma", () => {
+  const announcement = {
+    findMany: (...args: unknown[]) => mockAnnouncementFind(...args),
+    count: (...args: unknown[]) => mockAnnouncementCount(...args),
+    findUnique: (...args: unknown[]) => mockAnnouncementUnique(...args),
+    update: (...args: unknown[]) => mockAnnouncementUpdate(...args),
+  };
+  const opsActionLog = { create: async () => ({ id: "log-1" }) };
+  return {
+    __esModule: true,
+    default: {
+      erasureRequest: {
+        findMany: (...args: unknown[]) => mockErasureFind(...args),
+        count: (...args: unknown[]) => mockErasureCount(...args),
+      },
+      announcement,
+      $transaction: (run: (tx: unknown) => unknown) =>
+        run({ announcement, opsActionLog }),
     },
-    announcement: {
-      findMany: (...args: unknown[]) => mockAnnouncementFind(...args),
-      count: (...args: unknown[]) => mockAnnouncementCount(...args),
-      findUnique: (...args: unknown[]) => mockAnnouncementUnique(...args),
-      update: (...args: unknown[]) => mockAnnouncementUpdate(...args),
-    },
-  },
-}));
+  };
+});
 vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },

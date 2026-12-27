@@ -8,7 +8,7 @@ import { z } from "zod";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader, PanelHeader } from "@/components/dashboard/PageScaffold";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
   keepPreviousPageOnly,
@@ -177,7 +177,12 @@ function AnnouncementList({
 }
 
 /** The site banner's announcements by state, with one form to create or edit one. */
-export function AnnouncementsPage() {
+export function AnnouncementsPage({
+  embedded = false,
+}: Readonly<{
+  /** Inside a tab of a page that already has the title. */
+  embedded?: boolean;
+}>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const list = useListParams({ filterKeys: FILTER_KEYS });
@@ -276,15 +281,26 @@ export function AnnouncementsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Announcements"
-        actions={
-          <Button onClick={() => setEditing("new")}>
-            <Plus className="mr-2 h-4 w-4" />
-            New announcement
-          </Button>
-        }
-      />
+      {embedded ? (
+        <PanelHeader
+          actions={
+            <Button onClick={() => setEditing("new")}>
+              <Plus className="mr-2 h-4 w-4" />
+              New announcement
+            </Button>
+          }
+        />
+      ) : (
+        <PageHeader
+          title="Announcements"
+          actions={
+            <Button onClick={() => setEditing("new")}>
+              <Plus className="mr-2 h-4 w-4" />
+              New announcement
+            </Button>
+          }
+        />
+      )}
       <Tabs
         value={tab}
         onValueChange={(value) => showTab(tabParam.parse(value))}

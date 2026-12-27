@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-15). Built on the branch `feat/train3-notices` (train 3 of the booking follow-up train) unless a decision says otherwise.
 - **Date**: 2026-11-15
 - **Author**: Platform engineering
-- **Related**: [Postgres is the only owner of notification preferences](2026-11-06-notification-single-preference-owner.md) (decision 11, required bells), [The booking follow-up train](2026-11-12-booking-follow-up-train.md) (decisions 6 and 12), [Notifications start here](../notifications/README.md), the follow-up tracking issue [#2720](https://github.com/Practitionist/familiarise_web/issues/2720)
+- **Related**: [Postgres is the only owner of notification preferences](2026-11-06-notification-single-preference-owner.md) (decision 11, required bells), [bookable times](../booking/03-interval-math-and-calculations.md) (decisions 6 and 12), [Notifications start here](../notifications/README.md), the follow-up tracking issue [#2720](https://github.com/Practitionist/familiarise_web/issues/2720)
 
 ## Context
 

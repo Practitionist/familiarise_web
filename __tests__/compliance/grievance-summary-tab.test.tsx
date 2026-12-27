@@ -6,6 +6,17 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+// The tab counts read the queues for the viewer's tree.
+vi.mock(
+  "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({
+      tree: "admin",
+      basePath: "/dashboard/admin",
+      can: () => true,
+    }),
+  }),
+);
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/compliance",
   useSearchParams: () => new URLSearchParams("tab=grievances"),
@@ -83,8 +94,8 @@ it("opens from ?tab=grievances on this India-time month with the four figures", 
     },
   ]);
   expect(
-    screen.getByRole("tab", { name: "Grievance summary" }),
-  ).toHaveAttribute("aria-selected", "true");
+    screen.getByRole("link", { name: "Complaints report" }),
+  ).toHaveAttribute("aria-current", "page");
   const { year, month } = operatorYearMonth(new Date());
   await waitFor(() =>
     expect(mockFetch.mock.calls.map(([url]) => String(url))).toContain(
@@ -93,14 +104,16 @@ it("opens from ?tab=grievances on this India-time month with the four figures", 
   );
   for (const [label, value] of [
     ["Received", "12"],
-    ["Acknowledged within 24 hours", "11"],
-    ["Resolved by the deadline", "9"],
+    ["Acknowledged within 24 hours", "11 of 12"],
+    ["Resolved by the deadline", "9 of 12"],
     ["Appeals", "1"],
   ]) {
-    const tile = (await screen.findByText(label)).closest("div")?.parentElement;
+    const tile = (await screen.findByText(label)).closest("div");
     expect(tile).toHaveTextContent(value);
   }
-  expect(screen.getByRole("button", { name: /Download CSV/ })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: /Download the cases/ }),
+  ).toBeEnabled();
   // The rules it answers to stay as a short caption, not running text.
   expect(
     screen.getByText(
@@ -112,7 +125,9 @@ it("opens from ?tab=grievances on this India-time month with the four figures", 
 it("has nothing to download for a month with no cases, and no old-form line when none is left", async () => {
   renderPage([]);
   await screen.findByText("Received");
-  expect(screen.getByRole("button", { name: /Download CSV/ })).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: /Download the cases/ }),
+  ).toBeDisabled();
   expect(screen.queryByText(/from the old form/)).toBeNull();
 });
 

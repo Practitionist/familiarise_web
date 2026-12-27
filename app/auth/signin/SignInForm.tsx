@@ -2,9 +2,8 @@
 
 import { SUPPORT_EMAIL } from "@/lib/company";
 import * as Sentry from "@sentry/nextjs";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { pendingToast, useToast } from "@/hooks/use-toast";
+import { useToast } from "@/hooks/use-toast";
 import { FieldError, invalidProps } from "@/components/ui/field-error";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { AuthEmailField } from "../AuthEmailField";
@@ -12,18 +11,33 @@ import {
   humanizeAuthError,
   isPasskeyCancellation,
   type AuthErrorAction,
-  type AuthErrorField,
+  type AuthErrorCopy,
 } from "@/lib/labels/auth-errors";
 import { signIn, useSession } from "@/lib/auth-client";
 import { authHref, pickedTimeReturn } from "@/lib/navigation/auth-return";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
-import { SocialLoginButtons } from "@/components/auth/social-login-buttons";
+import {
+  EmailDivider,
+  SocialLoginButtons,
+} from "@/components/auth/social-login-buttons";
+import { useConfiguredSocialProviders } from "@/components/auth/social-providers-context";
+import { AuthNotice, failureSentence } from "@/components/auth/AuthNotice";
+import {
+  AUTH_FIELD_ERROR,
+  AUTH_H1,
+  AUTH_INLINE_LINK,
+  AUTH_LABEL,
+  AUTH_LINK,
+  AUTH_OUTLINE,
+  AUTH_PRIMARY,
+} from "@/components/auth/auth-styles";
 import {
   AuthErrorAffordance,
   type AuthActionTarget,
 } from "@/components/auth/AuthErrorAffordance";
 import { useRetryAfterCapture } from "@/components/auth/useRetryAfterCapture";
 import { markExpectedUnreachable } from "@/lib/auth/expected-auth-failures";
+import { Building2, ChevronDown, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
@@ -60,12 +74,9 @@ function SignInContent() {
     };
   } | null>(null);
   const [ssoChecking, setSsoChecking] = useState(false);
-  // The sentence under the input the server refused, cleared on retype.
-  const [fieldError, setFieldError] = useState<
-    Partial<Record<AuthErrorField, string>>
-  >({});
-  // The catalog's "what to do next" for the last failure.
-  const [errorAction, setErrorAction] = useState<AuthErrorAction | null>(null);
+  // The last refusal, shown under its field or in a box until the next try.
+  const [failure, setFailure] = useState<AuthErrorCopy | null>(null);
+  const socialProviders = useConfiguredSocialProviders();
   const retryAfter = useRetryAfterCapture();
 
   const callbackUrl = useMemo(
@@ -87,13 +98,8 @@ function SignInContent() {
   useEffect(() => {
     if (!callbackError) return;
     const copy = humanizeAuthError("signin", { code: callbackError });
-    setErrorAction(copy.action ?? null);
-    toast({
-      title: copy.title,
-      description: copy.description,
-      variant: "destructive",
-    });
-  }, [callbackError, toast]);
+    setFailure({ ...copy, field: undefined });
+  }, [callbackError]);
 
   // Reassurance copy only, derived from the validated callbackUrl.
   const isPurchaseReturn = useMemo(
@@ -120,9 +126,10 @@ function SignInContent() {
 
   if (session?.user) {
     return (
-      <div className="flex flex-1 items-center justify-center bg-neutral-950 md:w-1/2">
-        <p className="text-white">Redirecting…</p>
-      </div>
+      <>
+        <h1 className={AUTH_H1}>You’re signed in</h1>
+        <p role="status">Redirecting…</p>
+      </>
     );
   }
 
@@ -158,25 +165,15 @@ function SignInContent() {
     callbackURL: string;
     errorCallbackURL: string;
   }) => {
+    setFailure(null);
     try {
       const res = await signIn.sso(ssoBody);
       if (res?.error) {
         const copy = humanizeAuthError("signin", res.error);
-        setErrorAction(copy.action ?? null);
-        toast({
-          title: copy.title,
-          description: copy.description,
-          variant: "destructive",
-        });
+        setFailure({ ...copy, field: undefined });
       }
     } catch {
-      const copy = humanizeAuthError("signin", { status: 0 });
-      setErrorAction(copy.action ?? null);
-      toast({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure(humanizeAuthError("signin", { status: 0 }));
     }
   };
 
@@ -190,13 +187,16 @@ function SignInContent() {
   // immediately fires the redirect if a provider is found.
   const handleManualSSOClick = async () => {
     if (!email || !email.includes("@")) {
-      toast({
-        title: "Enter your work email first",
-        description: "Type your corporate email address above, then try again.",
+      setFailure({
+        title: "",
+        description:
+          "Type your work email here first, then use the company button.",
+        field: "email",
       });
       return;
     }
     setSsoChecking(true);
+    setFailure(null);
     try {
       const res = await fetch(
         `/api/auth/sso/domain-check?email=${encodeURIComponent(email)}`,
@@ -211,18 +211,16 @@ function SignInContent() {
         });
         await startSsoSignIn(data.ssoBody);
       } else {
-        toast({
-          title: "No SSO provider found",
+        setFailure({
+          title: "No company sign-in for this email",
           description:
-            "No corporate SSO is configured for this email domain. Contact your IT admin.",
-          variant: "destructive",
+            "Your company hasn’t set one up here. Sign in another way, or ask your IT admin.",
         });
       }
     } catch {
-      toast({
-        title: "SSO check failed",
-        description: "Could not verify SSO for this domain. Please try again.",
-        variant: "destructive",
+      setFailure({
+        title: "We couldn’t check for a company sign-in",
+        description: "Please try again.",
       });
     } finally {
       setSsoChecking(false);
@@ -231,11 +229,9 @@ function SignInContent() {
 
   const handleEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFieldError({});
-    setErrorAction(null);
+    setFailure(null);
     retryAfter.clear();
     setIsLoading(true);
-    const settle = pendingToast({ title: "Signing in..." });
 
     /** Everything that depends on the *result* of `signIn.email`. */
     const applyResult = (data: object | null | undefined, error: unknown) => {
@@ -245,7 +241,7 @@ function SignInContent() {
         });
         // The server emails a fresh code alongside EMAIL_NOT_VERIFIED.
         if (copy.needsVerification) {
-          settle({ title: copy.title, description: copy.description });
+          toast({ title: copy.title, description: copy.description });
           stashPendingVerificationEmail(email);
           router.push(
             callbackUrl
@@ -254,20 +250,14 @@ function SignInContent() {
           );
           return;
         }
-        setErrorAction(copy.action ?? null);
-        if (copy.field) setFieldError({ [copy.field]: copy.description });
-        settle({
-          title: copy.title,
-          description: copy.description,
-          variant: "destructive",
-        });
+        setFailure(copy);
         return;
       }
       if (!data) return;
       // An enrolled operator has no session until the authenticator code is
       // verified on the challenge page.
       if ("twoFactorRedirect" in data && data.twoFactorRedirect) {
-        settle({ title: "Enter your authenticator code" });
+        toast({ title: "Enter your authenticator code" });
         router.push(
           callbackUrl
             ? `/auth/two-factor?callbackUrl=${encodeURIComponent(callbackUrl)}`
@@ -275,7 +265,7 @@ function SignInContent() {
         );
         return;
       }
-      settle({
+      toast({
         title: "Sign In Successful",
         description: callbackUrl
           ? "Redirecting to your destination..."
@@ -303,13 +293,7 @@ function SignInContent() {
         },
       });
       console.error("Sign in error:", error);
-      const copy = humanizeAuthError("signin", { status: 0 });
-      setErrorAction(copy.action ?? null);
-      settle({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure(humanizeAuthError("signin", { status: 0 }));
     } finally {
       setIsLoading(false);
     }
@@ -318,8 +302,7 @@ function SignInContent() {
   // A passkey sign-in updates the session store, so the signed-in redirect
   // effect above takes over exactly as after a password sign-in.
   const handlePasskeySignIn = async () => {
-    setFieldError({});
-    setErrorAction(null);
+    setFailure(null);
     retryAfter.clear();
     setPasskeyBusy(true);
     try {
@@ -334,20 +317,9 @@ function SignInContent() {
       const copy = humanizeAuthError("signin", error, {
         retryAfterSeconds: retryAfter.take(),
       });
-      setErrorAction(copy.action ?? null);
-      toast({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure({ ...copy, field: undefined });
     } catch {
-      const copy = humanizeAuthError("signin", { status: 0 });
-      setErrorAction(copy.action ?? null);
-      toast({
-        title: copy.title,
-        description: copy.description,
-        variant: "destructive",
-      });
+      setFailure(humanizeAuthError("signin", { status: 0 }));
     } finally {
       setPasskeyBusy(false);
     }
@@ -367,158 +339,186 @@ function SignInContent() {
     "contact-support": { kind: "link", href: `mailto:${SUPPORT_EMAIL}` },
   };
 
-  const errorTarget = errorAction ? actionTargets[errorAction] : undefined;
+  const enforced = ssoCheck?.enforceSSO === true;
+  const fieldShown =
+    failure?.field === "email" || (!enforced && failure?.field === "password")
+      ? failure.field
+      : null;
+  const emailError =
+    failure && fieldShown === "email" ? failureSentence(failure) : undefined;
+  const passwordError =
+    failure && fieldShown === "password" ? failureSentence(failure) : undefined;
+  // "Forgot password?" already sits beside the password field.
+  const affordance =
+    failure?.action &&
+    !(fieldShown === "password" && failure.action === "forgot-password") ? (
+      <AuthErrorAffordance
+        action={failure.action}
+        target={actionTargets[failure.action]}
+      />
+    ) : null;
+  const clearField = (field: "email" | "password") =>
+    setFailure((f) => (f?.field === field ? null : f));
 
   return (
-    <div className="flex flex-1 flex-col justify-center bg-neutral-950 p-6 text-white md:w-1/2 md:p-12">
-      <div className="mx-auto flex w-full max-w-md flex-col">
-        <h1 className="mb-2 text-fluid-3xl font-semibold tracking-tight">
-          Sign in to your account
-        </h1>
-        {/* A guest bounced from checkout must see their selection survived. */}
-        {picked && <PickedTimeNotice picked={picked} />}
-        {isPurchaseReturn && !picked && (
-          <div className="mb-4 rounded-md border border-emerald-600/60 bg-emerald-900/30 p-3">
-            <p className="text-sm text-emerald-300">
-              You&apos;re almost there — sign in to continue your booking. Your
-              selection is saved and will resume right where you left off.
-            </p>
-          </div>
-        )}
-        {wasRevokedElsewhere && (
-          <div className="mb-4 rounded-md border border-sky-600/60 bg-sky-900/30 p-3">
-            <p className="text-sm text-sky-300">
-              You were signed out — on this device or another one. Sign in again
-              to continue.
-            </p>
-          </div>
-        )}
-        <p className="mb-6 text-sm text-zinc-400 md:text-base">
-          Enter your email and password below to sign in.
-        </p>
-        <form onSubmit={handleEmailSignIn}>
-          <AuthEmailField
-            value={email}
-            onChange={(v) => {
-              setEmail(v);
-              setFieldError((f) => ({ ...f, email: undefined }));
-            }}
-            onBlur={handleEmailBlur}
-            disabled={isLoading || ssoChecking}
-            error={fieldError.email}
+    <>
+      <h1 className={AUTH_H1}>Sign in</h1>
+      {/* A guest bounced from checkout must see their selection survived. */}
+      {picked && <PickedTimeNotice picked={picked} />}
+      {isPurchaseReturn && !picked && (
+        <AuthNotice tone="good" title="You’re almost there">
+          Your selection is saved. Sign in and it carries on where you left off.
+        </AuthNotice>
+      )}
+      {wasRevokedElsewhere && (
+        <AuthNotice tone="info" title="You were signed out">
+          It happened on this device or another one. Sign in again to continue.
+        </AuthNotice>
+      )}
+      {failure && !fieldShown && (
+        <AuthNotice title={failure.title} action={affordance}>
+          {failure.description}
+        </AuthNotice>
+      )}
+      {!enforced && socialProviders.length > 0 && (
+        <>
+          <SocialLoginButtons
+            callbackURL={callbackUrl || "/dashboard"}
+            newUserCallbackURL={onboardingUrl}
+            errorCallbackURL={signInUrl}
+            isLoading={isLoading}
+            onFailure={setFailure}
           />
-          {!ssoCheck?.enforceSSO && (
-            <div className="grid gap-2 mt-4">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password">Password</Label>
-                <Link
-                  href="/auth/forgot-password"
-                  className="text-sm font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
-                >
-                  Forgot password?
-                </Link>
-              </div>
-              <PasswordInput
-                id="password"
-                name="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setFieldError((f) => ({ ...f, password: undefined }));
-                }}
-                required
-                disabled={isLoading}
-                {...invalidProps(fieldError.password, "password-error")}
-              />
-              <FieldError id="password-error" message={fieldError.password} />
+          <EmailDivider />
+        </>
+      )}
+      <form onSubmit={handleEmailSignIn} className="flex flex-col gap-5">
+        <AuthEmailField
+          value={email}
+          onChange={(v) => {
+            setEmail(v);
+            clearField("email");
+          }}
+          onBlur={handleEmailBlur}
+          disabled={isLoading || ssoChecking}
+          error={emailError}
+          action={fieldShown === "email" ? affordance : null}
+        />
+        {!enforced && (
+          <div className="grid gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <Label htmlFor="password" className={AUTH_LABEL}>
+                Password
+              </Label>
+              <Link href="/auth/forgot-password" className={AUTH_LINK}>
+                Forgot password?
+              </Link>
             </div>
-          )}
-          {ssoCheck?.enforceSSO ? (
-            <Button
-              type="button"
-              className="mt-4 w-full bg-white text-black hover:bg-white/90"
-              onClick={handleSSOSignIn}
-            >
-              Sign in with {ssoCheck.organizationName} SSO &rarr;
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              className="mt-4 w-full bg-white text-black hover:bg-white/90"
-              disabled={isLoading || passkeyBusy}
-            >
-              {isLoading ? "Signing In..." : "Sign In with Email"}
-            </Button>
-          )}
-          {ssoCheck && !ssoCheck.enforceSSO && (
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-2 w-full border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
-              onClick={handleSSOSignIn}
+            <PasswordInput
+              id="password"
+              name="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                clearField("password");
+              }}
+              required
               disabled={isLoading}
-            >
-              Sign in with {ssoCheck.organizationName} SSO &rarr;
-            </Button>
-          )}
-          {/* The toast carried the copy; this is only the next step. */}
-          <AuthErrorAffordance
-            action={errorAction ?? undefined}
-            target={errorTarget}
-          />
-        </form>
-        {!ssoCheck?.enforceSSO && (
+              {...invalidProps(passwordError, "password-error")}
+            />
+            <FieldError
+              id="password-error"
+              message={passwordError}
+              className={AUTH_FIELD_ERROR}
+            />
+            {fieldShown === "password" ? affordance : null}
+          </div>
+        )}
+        {ssoCheck?.enforceSSO ? (
           <>
-            <Button
+            <AuthNotice
+              tone="info"
+              title={`${ssoCheck.organizationName} uses its own sign-in`}
+            >
+              Use the button below. Password, Google and GitHub sign-in are
+              turned off for this email.
+            </AuthNotice>
+            <button
               type="button"
-              variant="outline"
-              className="mt-3 w-full border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
+              className={AUTH_PRIMARY}
+              onClick={handleSSOSignIn}
+            >
+              Sign in with {ssoCheck.organizationName}
+            </button>
+          </>
+        ) : (
+          <button
+            type="submit"
+            className={AUTH_PRIMARY}
+            disabled={isLoading || passkeyBusy}
+          >
+            {isLoading ? "Signing in…" : "Sign in"}
+          </button>
+        )}
+        {ssoCheck && !ssoCheck.enforceSSO && (
+          <button
+            type="button"
+            className={AUTH_OUTLINE}
+            onClick={handleSSOSignIn}
+            disabled={isLoading}
+          >
+            Sign in with {ssoCheck.organizationName}
+          </button>
+        )}
+      </form>
+      {!enforced && (
+        <details className="group border-t border-zinc-200">
+          <summary className="flex min-h-[3.25rem] cursor-pointer list-none items-center justify-between gap-3 font-bold focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-zinc-950 [&::-webkit-details-marker]:hidden">
+            Work or staff sign-in
+            <ChevronDown
+              aria-hidden="true"
+              className="h-5 w-5 shrink-0 transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="space-y-3 py-2">
+            <button
+              type="button"
+              className={AUTH_OUTLINE}
+              onClick={() => void handleManualSSOClick()}
+              disabled={isLoading || ssoChecking}
+            >
+              <Building2 aria-hidden="true" className="h-5 w-5" />
+              {ssoChecking ? "Checking…" : "Sign in with your company"}
+            </button>
+            <button
+              type="button"
+              className={AUTH_OUTLINE}
               onClick={() => void handlePasskeySignIn()}
               disabled={isLoading || passkeyBusy}
             >
+              <KeyRound aria-hidden="true" className="h-5 w-5" />
               {passkeyBusy
                 ? "Waiting for your passkey…"
-                : "Staff: sign in with a passkey"}
-            </Button>
-            {/* Always shown: the corporate SSO button remains even with no social providers. */}
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-white/15" />
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="bg-neutral-950 px-2 text-zinc-400">
-                  OR CONTINUE WITH
-                </span>
-              </div>
-            </div>
-            <SocialLoginButtons
-              callbackURL={callbackUrl || "/dashboard"}
-              newUserCallbackURL={onboardingUrl}
-              errorCallbackURL={signInUrl}
-              isLoading={isLoading}
-              ssoEnforced={false}
-              onSSOClick={handleManualSSOClick}
-              ssoChecking={ssoChecking}
-            />
-          </>
-        )}
-        <p className="mt-6 text-xs text-zinc-400">
-          Don't have an account?{" "}
-          <Link
-            href={signUpUrl}
-            className="font-medium text-white underline-offset-4 hover:underline"
-          >
-            Sign up
+                : "Staff: use a passkey"}
+            </button>
+          </div>
+        </details>
+      )}
+      <div className="space-y-2 border-t border-zinc-200 pt-3">
+        <p>
+          New here?{" "}
+          <Link href={signUpUrl} className={AUTH_LINK}>
+            Create a free account
           </Link>
         </p>
-        <p className="mt-2 text-xs text-zinc-400">
-          By clicking continue, you agree to our{" "}
+        <p className="text-[0.9375rem] text-zinc-600">
+          By signing in, you agree to our{" "}
           <Link
             href="/terms"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
+            className={AUTH_INLINE_LINK}
           >
             Terms of Service
           </Link>{" "}
@@ -527,14 +527,13 @@ function SignInContent() {
             href="/privacy"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
+            className={AUTH_INLINE_LINK}
           >
             Privacy Policy
           </Link>
           .
         </p>
       </div>
-      <div />
-    </div>
+    </>
   );
 }

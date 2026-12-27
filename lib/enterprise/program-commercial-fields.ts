@@ -37,7 +37,7 @@ export function validateProgramCommercialFields(params: {
       return {
         ok: false,
         error:
-          "Price cap per engagement must be blank or a positive rupee amount.",
+          "Leave the most one session can cost empty, or enter an amount above zero.",
       };
     }
     priceCapPerEngagementPaise = parsedCap;
@@ -53,15 +53,14 @@ export function validateProgramCommercialFields(params: {
       return {
         ok: false,
         error:
-          "Overage settings have no effect when sessions per cycle is unlimited. Either enter a positive cap or switch overage behaviour to Block.",
+          "With no limit on sessions, nobody runs out. Choose “Stop there” or set a number of sessions.",
       };
     }
     const parsed = rupeesToPaise(params.maxOveragePerCycleRupees);
     if (parsed === null || parsed < 1) {
       return {
         ok: false,
-        error:
-          "Max overage per cycle is required when overage charges the org/member — enter a positive rupee ceiling.",
+        error: "Set the most that can be paid for extra sessions.",
       };
     }
     maxOveragePerCyclePaise = parsed;
@@ -72,7 +71,7 @@ export function validateProgramCommercialFields(params: {
         return {
           ok: false,
           error:
-            "Overage surcharge must be blank or a non-negative percentage.",
+            "Leave the extra charge empty, or enter a percentage of zero or more.",
         };
       }
       overageSurchargeBps = Math.round(pct * 100);
@@ -84,7 +83,7 @@ export function validateProgramCommercialFields(params: {
     if (ratePaise === null) {
       return {
         ok: false,
-        error: "Rate per seat must be a non-negative number (in rupees).",
+        error: "Enter the price for each person.",
       };
     }
     const cap =
@@ -95,7 +94,7 @@ export function validateProgramCommercialFields(params: {
       return {
         ok: false,
         error:
-          "Covered engagements per cycle must be blank or a positive integer.",
+          "Sessions for each person must be a whole number above zero, or empty for no limit.",
       };
     }
     return {
@@ -114,7 +113,7 @@ export function validateProgramCommercialFields(params: {
   if (!Number.isFinite(credits) || credits < 1 || !Number.isInteger(credits)) {
     return {
       ok: false,
-      error: "Credits per cycle must be a positive integer.",
+      error: "Enter a whole number of rupees for each person.",
     };
   }
 

@@ -28,6 +28,9 @@ function toTypeLabel(value: unknown): string | null {
 }
 
 export interface SessionInfo {
+  appointmentId: string | null;
+  /** The plan owner's name, as the call states it. */
+  hostName: string | null;
   counterpartName: string | null;
   offeringTitle: string | null;
   /** The type that shapes the room; `typeLabel` names the booking itself. */
@@ -97,6 +100,8 @@ export function useSessionInfo(
   const organizationId = str(custom?.organizationId);
 
   return {
+    appointmentId: str(custom?.appointmentId),
+    hostName,
     counterpartName: isHost ? guestName : hostName,
     offeringTitle: str(custom?.offeringTitle),
     appointmentType: str(custom?.roomType) ?? str(custom?.appointmentType),
@@ -154,6 +159,19 @@ export function formatScheduledAt(
   if (dayDelta === 0) return `Today at ${time}`;
   if (dayDelta === 1) return `Tomorrow at ${time}`;
   return `${formatInViewerZone(startsAt, resolvedZone, "EEE d MMM")} at ${time}`;
+}
+
+/** A time of day in the viewer's zone, such as "4:45 PM IST". */
+export function formatTimeOfDay(
+  at: Date | null,
+  zone?: string | null,
+): string | null {
+  if (!at) return null;
+  const resolvedZone = resolveViewerZone({
+    userTimezone: zone,
+    fallbackZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  return `${formatInViewerZone(at, resolvedZone, "h:mm a")} ${zoneLabel(at, resolvedZone)}`;
 }
 
 export type SessionPhase =

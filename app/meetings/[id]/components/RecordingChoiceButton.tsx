@@ -1,8 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
-
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,9 +17,19 @@ import type {
   ConsentAudience,
   ConsentDecision,
 } from "@/lib/stream/recording-consent-contract";
+import { cn } from "@/utils/tailwind";
 
 import type { RecordingChoice } from "../hooks/useRecordingNotice";
 import { CONSENT_COPY } from "./RecordingConsentNotice";
+import {
+  ASK_FOOTER,
+  ASK_PANEL,
+  ASK_TEXT,
+  ASK_TITLE,
+  FOCUS,
+  roomButton,
+  Spinner,
+} from "./ui";
 
 interface ChoiceCopy {
   trigger: string;
@@ -133,33 +141,41 @@ export default function RecordingChoiceButton({
       <AlertDialogTrigger asChild>
         <button
           type="button"
-          className="rounded-lg border border-zinc-600 px-3 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className={cn(
+            "min-h-10 rounded-lg font-semibold underline underline-offset-4",
+            FOCUS,
+          )}
         >
           {copy.trigger}
         </button>
       </AlertDialogTrigger>
-      <AlertDialogContent>
+      <AlertDialogContent className={ASK_PANEL}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
-          <AlertDialogDescription>{copy.description}</AlertDialogDescription>
+          <AlertDialogTitle className={ASK_TITLE}>
+            {copy.title}
+          </AlertDialogTitle>
+          <AlertDialogDescription className={ASK_TEXT}>
+            {copy.description}
+          </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+        <AlertDialogFooter className={ASK_FOOTER}>
           <AlertDialogAction
             disabled={saving}
+            className={roomButton(allowed ? "red" : "main")}
             onClick={(event) => {
               event.preventDefault();
               void confirm();
             }}
           >
-            {saving && (
-              <Loader2
-                className="mr-2 h-4 w-4 animate-spin"
-                aria-hidden="true"
-              />
-            )}
+            {saving && <Spinner />}
             {copy.confirm}
           </AlertDialogAction>
+          <AlertDialogCancel
+            disabled={saving}
+            className={roomButton("ghost", "mt-0 text-white hover:text-white")}
+          >
+            Cancel
+          </AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

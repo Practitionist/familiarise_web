@@ -9,14 +9,12 @@
  */
 export const AUTH_PROVIDERS = [
   {
-    id: "github" as const,
-    label: "GitHub",
-    className: "bg-black hover:bg-gray-700",
-  },
-  {
     id: "google" as const,
     label: "Google",
-    className: "bg-red-600 hover:bg-red-500",
+  },
+  {
+    id: "github" as const,
+    label: "GitHub",
   },
 ] as const;
 

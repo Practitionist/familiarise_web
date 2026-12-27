@@ -30,7 +30,7 @@ export function ReasonDialog({
   title,
   description,
   confirmLabel,
-  reasonLabel = "Reason (kept in the audit log)",
+  reasonLabel = "Reason (kept in the activity log)",
   pending,
   canConfirm = true,
   onConfirm,

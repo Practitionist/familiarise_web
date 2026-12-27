@@ -23,7 +23,7 @@ These steps decide whether the live accounts can exist. They are owner and compa
 - [ ] A current account in the company's name is open and the capital deposit is made. The settlement account in 1.1 is this account.
 - [ ] INC-20A (the declaration that business can commence) is filed.
 - [ ] Razorpay is activated as a registered company. Activation reviews the public site, so the legal pages (`app/(pages)/terms`, `privacy`, `refund`) are live and describe what the platform does. An earlier individual application was rejected at KYC.
-- [ ] The expert-card badge wording is decided. Public marketing copy says experts are personally interviewed by the founder, but the badge on expert cards (`app/explore/experts/components/ExpertMiniCard.tsx`, `ExpertDetailsSheet.tsx`, `FeaturedExperts.tsx`, `ExpertCard.tsx`) still reads "Verified by Familiarise" when the expert's `isVerified` flag is true. The owner kept it on purpose; confirm the wording with the lawyer before go-live, or reword it to match the public claims.
+- [ ] The expert-card badge wording is decided. Public marketing copy says experts are personally interviewed by the founder, but the badge on expert cards (`components/explore/ExpertMiniCard.tsx`, `ExpertDetailsSheet.tsx`, `FeaturedExperts.tsx`, `ExpertCard.tsx`) still reads "Verified by Familiarise" when the expert's `isVerified` flag is true. The owner kept it on purpose; confirm the wording with the lawyer before go-live, or reword it to match the public claims.
 - [ ] RazorpayX: the bank account and the GSTIN question are confirmed, namely whether it can use the same current account and whether it needs a GSTIN while `PLATFORM_GSTIN` is unset.
 
 ## Launch posture (owner decisions of 11 December 2026)
@@ -415,15 +415,15 @@ flowchart TD
 - **Monitoring is on:** `handle-stuck-payouts` and the webhook sweep report to Sentry, and rule 4 in [1.7](#17-sentry-alerts-for-payments) alerts on them.
 - **The Better Stack responder seat is bought when its trigger fires.** Until then Better Stack stays on the free plan (3-day logs, email and Slack alerts); the trigger for the responder seat and the Telemetry Nano bundle is kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend). Once the seat exists, add phone and SMS to the five money backlog alerts (`refundsOwed`, `payoutsStuck`, `dunningNotices`, `disputesDue`, `parkedCaptures`) described in the [Better Stack setup guide](../../maintenance/00-betterstack-setup.md#owner-step-the-oldest-pending-age-alerts). Without it those five alert by email and Slack, and someone must read them daily.
 - **The job-freshness monitor exists and is green.** A Better Stack uptime monitor polls `https://familiarisenow.com/api/health/jobs` every 5 minutes with `Authorization: Bearer <CRON_SECRET>` and alerts on any non-2xx status (keyword `"healthy":false` as a belt). It exists since 2026-11-05 (monitor `familiarise job fleet probe (prod)`; see [the detector rollout decision](../../decisions/2026-11-05-detector-rollout-and-redundancy.md)). At launch, confirm it still shows Up, is not paused, and that its body reads `"healthy":true`; the [runbook](../../maintenance/00-betterstack-setup.md#runbook-create-the-better-stack-monitor-owner-step-done-2026-11-05) recreates it.
-- **Better Stack backlog alerts are unmuted.** The freshness alert and the seven backlog alerts were created paused on 2026-11-05 (ids in the [runbook](../../maintenance/00-betterstack-setup.md#owner-step-the-oldest-pending-age-alerts)). They are paused before launch because seeded and QA money rows on the shared database would fire them. Unmute them after the go-live data reset, once every money gauge in the latest `cron-tick summary` event reads zero. The digest cannot see these Telemetry alerts, so tick each one off here:
-  - [ ] `Ticker telemetry stale` (the tick-summary freshness alert)
-  - [ ] `Backlog: refundsOwed`
-  - [ ] `Backlog: payoutsStuck`
-  - [ ] `Backlog: dunningNotices`
-  - [ ] `Backlog: disputesDue`
-  - [ ] `Backlog: webhookEvents`
-  - [ ] `Backlog: emailRetries`
-  - [ ] `Backlog: notificationRetries`
+- **Better Stack backlog alerts are unmuted.** The freshness alert and the seven backlog alerts were created paused on 2026-11-05 (ids in the [runbook](../../maintenance/00-betterstack-setup.md#owner-step-the-oldest-pending-age-alerts)). The owner unpaused all eight on 24 December 2026, before the go-live data reset, after a two-day replay showed no incident. If QA rows fire one, clear the rows; do not pause it again. The digest cannot see these Telemetry alerts, so tick each one off here:
+  - [x] `Ticker telemetry stale` (the tick-summary freshness alert)
+  - [x] `Backlog: refundsOwed`
+  - [x] `Backlog: payoutsStuck`
+  - [x] `Backlog: dunningNotices`
+  - [x] `Backlog: disputesDue`
+  - [x] `Backlog: webhookEvents`
+  - [x] `Backlog: emailRetries`
+  - [x] `Backlog: notificationRetries`
   - [ ] `Backlog: parkedCaptures` (not created yet: create it paused with the others' settings, threshold above 0 s, **If data is missing** set to start an incident)
 
 ### 2.2 Sandbox proof

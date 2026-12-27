@@ -1,224 +1,165 @@
 "use client";
 
 /**
- * Spend — the cross-org billing roll-up ("Spend" everywhere, #1527 §10). Distinct from per-org /billing under
- * /dashboard/organization/[orgId]/billing — that page shows ONE org's
- * invoices + wallet. This one rolls up the operator's whole portfolio
- * so cash-flow at a glance is one click away.
- *
- * Read-only in v1. Mutations (issue invoice, top up wallet, void) live
- * on the per-org page and only fire there — we don't want a
- * "destructive action across 5 orgs from one button" surface.
- *
- * Client half of the split page. The server `page.tsx` SSR-prefetches the
- * billing roll-up under ["org-workspace-billing", orgWorkspaceId]; the
- * useWorkspaceBilling hook below hydrates from that cache verbatim.
+ * Spend: what the organisations this person owns owe and hold. Paying happens
+ * on each organisation's own Billing page.
  */
 
-import Link from "next/link";
-import { Building2 } from "lucide-react";
-
-import {
-  DashboardHeader,
-  DashboardContent,
-} from "@/components/dashboard/PageScaffold";
-import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { EmptyState } from "@/components/dashboard/DataCard";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Facts } from "@/components/dashboard/form/parts";
 import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import { formatCurrencyAmount } from "@/utils/formatting";
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
+import { FUNDING_SOURCE_LABEL, orgStatusLabel } from "@/lib/labels/org-labels";
+
 import { formatCurrencyTotals } from "../currency-totals";
-import { NotActiveGroup } from "../NotActiveGroup";
-import {
-  FUNDING_SOURCE_LABEL,
-  FUNDING_SOURCE_BADGE_CLASS,
-  orgStatusLabel,
-} from "@/lib/labels/org-labels";
 import {
   useWorkspaceBilling,
   type WorkspaceBillingPerOrgRow,
 } from "../hooks/useWorkspaceBilling";
+import { OrgRow } from "../OrgRows";
 
-const columns: ResponsiveColumn<WorkspaceBillingPerOrgRow>[] = [
-  {
-    key: "org",
-    header: "Organisation",
-    primary: true,
-    cell: (r) => (
-      <Link
-        href={`/dashboard/organization/${r.organizationId}/billing`}
-        className="hover:underline"
-      >
-        <div className="font-medium">{r.organizationName}</div>
-        <div className="text-xs text-muted-foreground">
-          {r.organizationSlug}
-          {r.organizationStatus !== "ACTIVE" && (
-            <span className="ml-2">
-              · {orgStatusLabel(r.organizationStatus)}
-            </span>
+const organisations = (n: number) =>
+  `${n} ${n === 1 ? "organisation" : "organisations"}`;
+
+function Figure({ paise, label }: Readonly<{ paise: number; label: string }>) {
+  return (
+    <span className="block sm:text-right">
+      <span className="block text-sm font-semibold tabular-nums">
+        {rupees(paise)}
+      </span>
+      <span className="block text-xs text-muted-foreground">{label}</span>
+    </span>
+  );
+}
+
+function Row({ org }: Readonly<{ org: WorkspaceBillingPerOrgRow }>) {
+  const wallet = org.fundingSource === "WALLET";
+  const owes = org.outstandingPaise > 0;
+  let figure = null;
+  if (owes) figure = <Figure paise={org.outstandingPaise} label="to pay" />;
+  else if (wallet) {
+    figure = <Figure paise={org.walletBalancePaise} label="in the wallet" />;
+  }
+  return (
+    <OrgRow
+      href={`/dashboard/organization/${org.organizationId}/billing`}
+      name={org.organizationName}
+      detail={[
+        org.fundingSource
+          ? FUNDING_SOURCE_LABEL[org.fundingSource]
+          : "Doesn’t pay for sessions",
+        org.outstandingCount > 0 && `${org.outstandingCount} unpaid`,
+        owes && wallet && `${rupees(org.walletBalancePaise)} in the wallet`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      aside={
+        <>
+          {org.organizationStatus !== "ACTIVE" && (
+            <StatusBadge
+              label={orgStatusLabel(org.organizationStatus)}
+              tone="neutral"
+              size="sm"
+            />
           )}
-        </div>
-      </Link>
-    ),
-  },
-  {
-    key: "funding",
-    header: "Funding",
-    cell: (r) =>
-      r.fundingSource ? (
-        <Badge
-          variant="outline"
-          className={FUNDING_SOURCE_BADGE_CLASS[r.fundingSource]}
-        >
-          {FUNDING_SOURCE_LABEL[r.fundingSource]}
-        </Badge>
-      ) : (
-        <span className="text-xs text-muted-foreground">None</span>
-      ),
-  },
-  {
-    key: "wallet",
-    header: "Wallet",
-    className: "text-right tabular-nums",
-    headClassName: "text-right",
-    // Each org in its own currency (#1527).
-    cell: (r) => formatCurrencyAmount(r.walletBalancePaise, r.currency),
-  },
-  {
-    key: "outstanding",
-    header: "Outstanding",
-    className: "text-right tabular-nums",
-    headClassName: "text-right",
-    cell: (r) => (
-      <div>
-        <div>{formatCurrencyAmount(r.outstandingPaise, r.currency)}</div>
-        {r.outstandingCount > 0 && (
-          <div className="text-xs text-muted-foreground">
-            {r.outstandingCount} open
-          </div>
-        )}
-      </div>
-    ),
-  },
-  {
-    key: "members",
-    header: "Members",
-    className: "text-right tabular-nums",
-    headClassName: "text-right",
-    cell: (r) => r.activeMembers.toLocaleString("en-IN"),
-  },
-];
+          {figure}
+        </>
+      }
+    />
+  );
+}
 
 export function BillingPageClient({
   orgWorkspaceId,
-}: {
-  orgWorkspaceId: string;
-}) {
-  const { data, isLoading, isError, refetch } =
-    useWorkspaceBilling(orgWorkspaceId);
+}: Readonly<{ orgWorkspaceId: string }>) {
+  const { data, isError, refetch } = useWorkspaceBilling(orgWorkspaceId);
 
-  const summary = data?.summary;
-  const rows = data?.perOrg ?? [];
-  const activeRows = rows.filter((r) => r.organizationStatus === "ACTIVE");
-  const inactiveRows = rows.filter((r) => r.organizationStatus !== "ACTIVE");
+  const body = () => {
+    if (isError && !data) {
+      return (
+        <ErrorState
+          title="We couldn’t load Spend"
+          description="This isn’t a zero balance. Check your connection and try again."
+          onRetry={() => void refetch()}
+        />
+      );
+    }
+    if (!data) return <PanelSkeleton />;
+    const { summary, perOrg } = data;
+    if (perOrg.length === 0) {
+      return (
+        <Panel>
+          <EmptyState
+            className="px-5"
+            title="Nothing to show yet"
+            description="Invoices and wallets of the organisations you own show here."
+          />
+        </Panel>
+      );
+    }
+    const open = perOrg.filter((o) => o.organizationStatus === "ACTIVE");
+    const closed = perOrg.filter((o) => o.organizationStatus !== "ACTIVE");
+    return (
+      <>
+        <Facts
+          items={[
+            {
+              label: "To pay",
+              value: formatCurrencyTotals(summary.outstandingByCurrency),
+              hint: organisations(
+                open.filter((o) => o.outstandingPaise > 0).length,
+              ),
+            },
+            {
+              label: "In wallets",
+              value: formatCurrencyTotals(summary.walletByCurrency),
+              hint: organisations(
+                open.filter((o) => o.fundingSource === "WALLET").length,
+              ),
+            },
+            {
+              label: "Members",
+              value: summary.totalActiveMembers.toLocaleString("en-IN"),
+              hint: organisations(summary.activeOrgs),
+            },
+          ]}
+        />
+        {open.length > 0 && (
+          <Panel title="By organisation">
+            <PanelRows>
+              {open.map((o) => (
+                <Row key={o.organizationId} org={o} />
+              ))}
+            </PanelRows>
+          </Panel>
+        )}
+        {closed.length > 0 && (
+          <Panel title="Not open, and left out of the totals">
+            <PanelRows>
+              {closed.map((o) => (
+                <Row key={o.organizationId} org={o} />
+              ))}
+            </PanelRows>
+          </Panel>
+        )}
+      </>
+    );
+  };
 
   return (
     <>
       <DashboardHeader
         title="Spend"
-        description="Outstanding invoices and wallet balances across the organizations you own."
+        description="What the organisations you own owe and hold."
       />
-      <DashboardContent>
-        {isError ? (
-          <ErrorState
-            title="Couldn't load the billing overview"
-            description="We hit an error fetching your cross-org billing roll-up."
-            onRetry={() => void refetch()}
-          />
-        ) : (
-          <>
-            <StatRow columns={3}>
-              {isLoading || !summary ? (
-                <>
-                  <StatSkeleton />
-                  <StatSkeleton />
-                  <StatSkeleton />
-                </>
-              ) : (
-                <>
-                  <Stat
-                    label="Outstanding"
-                    hint={`across ${summary.activeOrgs} active organisation${summary.activeOrgs === 1 ? "" : "s"}`}
-                    value={formatCurrencyTotals(summary.outstandingByCurrency)}
-                    tone={
-                      summary.outstandingByCurrency.some((t) => t.paise > 0)
-                        ? "warning"
-                        : "neutral"
-                    }
-                  />
-                  <Stat
-                    label="Wallet balance"
-                    hint="prepaid funds across active orgs"
-                    value={formatCurrencyTotals(summary.walletByCurrency)}
-                  />
-                  <Stat
-                    label="Funded orgs"
-                    hint="active orgs with a billing account"
-                    value={activeRows
-                      .filter((r) => r.fundingSource !== null)
-                      .length.toString()}
-                  />
-                </>
-              )}
-            </StatRow>
-
-            <section className="mt-6">
-              <h2 className="text-lg font-medium mb-3">
-                Per-organisation breakdown
-              </h2>
-              {isLoading ? (
-                <div className="space-y-2">
-                  {[1, 2, 3, 4].map((i) => (
-                    <Skeleton key={i} className="h-14 w-full rounded-lg" />
-                  ))}
-                </div>
-              ) : (
-                <ResponsiveTable
-                  columns={columns}
-                  rows={activeRows}
-                  getRowId={(r) => r.organizationId}
-                  empty={
-                    <EmptyState
-                      icon={Building2}
-                      title={
-                        inactiveRows.length > 0
-                          ? "No active organisations"
-                          : "No organisations to bill yet"
-                      }
-                      description="Create your first org from the Overview tab."
-                    />
-                  }
-                />
-              )}
-            </section>
-
-            {inactiveRows.length > 0 && (
-              <NotActiveGroup count={inactiveRows.length}>
-                <ResponsiveTable
-                  columns={columns}
-                  rows={inactiveRows}
-                  getRowId={(r) => r.organizationId}
-                />
-              </NotActiveGroup>
-            )}
-          </>
-        )}
-      </DashboardContent>
+      <DashboardContent>{body()}</DashboardContent>
     </>
   );
 }

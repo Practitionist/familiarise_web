@@ -544,12 +544,13 @@ registered as an **Authorized redirect URI**.
    - `http://localhost:3000/api/auth/callback/google` (local dev)
 5. Click **Save**. Changes propagate within ~5 minutes.
 
+Previews are not listed: they [sign in through dev](../authentication/sign-in-flows.md#google-sign-in-on-a-deploy-preview).
+
 ### Why `/api/auth/callback/google`?
 
-BetterAuth's Google provider uses the route `POST /api/auth/callback/google`
-for the OAuth2 code exchange. This is handled by the catch-all route at
-`app/api/auth/[...all]/route.ts`. If this URI is not whitelisted in GCP,
-the Google OAuth flow will fail with `redirect_uri_mismatch`.
+Google returns the visitor to this route, handled by
+`app/api/auth/[...all]/route.ts`. An address missing from GCP fails with
+`redirect_uri_mismatch`.
 
 ### Google Client ID and Secret
 

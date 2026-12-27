@@ -41,6 +41,8 @@ const EXEMPT: Record<string, string> = {
     "Archives an offering; it imports the live-seat predicate only, for the list its GET answers.",
   "POST /api/meetings/[meetingId]/stage":
     "Imports live-seat predicates only; moves a participant on or off stage.",
+  "DELETE /api/meetings/[meetingId]/stage":
+    "Imports live-seat predicates only; withdraws the caller's own request to speak.",
   "POST /api/scheduling/event-waitlist":
     "Joins a waitlist; the seat checks it imports only read.",
   "DELETE /api/scheduling/event-waitlist":

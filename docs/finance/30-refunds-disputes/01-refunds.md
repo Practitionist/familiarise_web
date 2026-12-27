@@ -231,8 +231,9 @@ The pass writes no money itself and never calls the refund endpoint, so the list
 | A refund pending at the gateway with no row          | Its own 25 places; read by id after 7 days (5 a run); dropped at 30 days                       |
 | Hand-overs that cost a gateway read and end deferred | 5 a run                                                                                        |
 | A hand-over that throws                              | 3 tries                                                                                        |
+| A rate-limited list (429)                            | Read again after about 1 s, then 3 s; then the run fails with its reason and the next resumes  |
 
-After 3 throws a refund is no longer retried. Refunds that leave the pass without being booked are reported by id under `reconcile-pending-refunds:discovery-unknown-payment`, `…-not-attempted` or `…-not-held`; an operator records the last group by hand. The list's filtering and order are read from the SDK and have not been checked against the gateway.
+Refunds that leave the pass without being booked are recorded by id under `reconcile-pending-refunds:discovery-unknown-payment`, `…-not-attempted`, `…-not-held` or `…-not-held-failed`; an operator records the last two by hand. Sentry hears of an unexplained refund only with live keys, because all environments share one Razorpay test account. A hand-over that kept failing always reports. The list's filtering and order are read from the SDK and have not been checked against the gateway.
 
 ## 6. Invariants
 

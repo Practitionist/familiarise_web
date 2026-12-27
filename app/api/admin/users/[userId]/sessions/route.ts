@@ -15,7 +15,7 @@ interface RouteParams {
 
 /**
  * GET /api/admin/users/[userId]/sessions — support visibility into a
- * user's signed-in devices (#1856, ADR 35).
+ * user's signed-in devices; see docs/authentication/architecture.md.
  *
  * `users.read` (OPERATORS): staff resolving "is someone else in my
  * account?" tickets can SEE the device list. Ending sessions is the

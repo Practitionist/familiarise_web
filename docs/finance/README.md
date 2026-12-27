@@ -50,11 +50,11 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 30-refunds-disputes
 
-[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md), [released seats and owed refunds](30-refunds-disputes/04-released-seats-and-owed-refunds.md).
+[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md), [released seats and owed refunds](30-refunds-disputes/04-released-seats-and-owed-refunds.md), [one refund per obligation](30-refunds-disputes/05-one-refund-per-obligation.md).
 
 ### 40-payouts
 
-[How payouts work](40-payouts/01-how-payouts-work.md), [earnings lifecycle](40-payouts/02-earnings-lifecycle.md), [expert payouts](40-payouts/03-expert-payouts.md), [RazorpayX](40-payouts/04-razorpayx.md), [organisation payouts and clawbacks](40-payouts/05-org-payouts-and-clawbacks.md), [TDS withholding](40-payouts/06-tds-withholding.md), [failed and lost payouts](40-payouts/07-failed-and-lost-payouts.md).
+[How payouts work](40-payouts/01-how-payouts-work.md), [earnings lifecycle](40-payouts/02-earnings-lifecycle.md), [expert payouts](40-payouts/03-expert-payouts.md), [RazorpayX](40-payouts/04-razorpayx.md), [organisation payouts and clawbacks](40-payouts/05-org-payouts-and-clawbacks.md), [TDS withholding](40-payouts/06-tds-withholding.md), [failed and lost payouts](40-payouts/07-failed-and-lost-payouts.md), [when Familiarise also approves an organisation payout](40-payouts/08-familiarise-check-on-organisation-payouts.md).
 
 ### 50-b2b
 
@@ -66,7 +66,7 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 70-operations
 
-[Scheduled jobs](70-operations/01-scheduled-jobs.md), [admin money doors](70-operations/02-admin-money-doors.md), [maintenance gate](70-operations/03-maintenance-gate-and-recovery.md), [webhook recovery](70-operations/04-webhook-recovery.md), [money runbooks](70-operations/05-money-runbooks.md), [ledger drift](70-operations/06-ledger-drift-runbook.md), [go-live checklist](70-operations/07-go-live-checklist.md).
+[Scheduled jobs](70-operations/01-scheduled-jobs.md), [admin money doors](70-operations/02-admin-money-doors.md), [maintenance gate](70-operations/03-maintenance-gate-and-recovery.md), [webhook recovery](70-operations/04-webhook-recovery.md), [money runbooks](70-operations/05-money-runbooks.md), [ledger drift](70-operations/06-ledger-drift-runbook.md), [go-live checklist](70-operations/07-go-live-checklist.md), [staff refund limits](70-operations/08-staff-refund-limits.md).
 
 ### 90-decisions
 

@@ -1,0 +1,79 @@
+/**
+ * Search and status for the organisation's appointments list. Search reaches
+ * only what the list already shows: the title, the expert, the person who
+ * asked for a one-to-one booking, and this organisation's paid seats. Another
+ * sponsor's or the public's seats are never matched.
+ */
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
+
+export const OrgAppointmentStatusSchema = z.enum([
+  "waiting",
+  "confirmed",
+  "completed",
+  "cancelled",
+]);
+export type OrgAppointmentStatus = z.infer<typeof OrgAppointmentStatusSchema>;
+
+export function orgAppointmentSearchWhere(
+  orgId: string,
+  q: string,
+): Prisma.AppointmentWhereInput {
+  const has = { contains: q, mode: "insensitive" as const };
+  const person = { OR: [{ name: has }, { email: has }] };
+  const plan = {
+    OR: [{ title: has }, { expertProfile: { user: { name: has } } }],
+  };
+  return {
+    OR: [
+      { consultation: { consultationPlan: plan } },
+      { consultation: { requestedBy: { user: person } } },
+      { mentorship: { mentorshipPlan: plan } },
+      { mentorship: { requestedBy: { user: person } } },
+      { webinar: { webinarPlan: plan } },
+      { class: { classPlan: plan } },
+      {
+        payments: {
+          some: {
+            organizationId: orgId,
+            ...orgFundedLegsWhere(),
+            user: person,
+          },
+        },
+      },
+    ],
+  };
+}
+
+const REQUEST_STATUSES = {
+  waiting: ["PENDING", "APPROVED_PENDING_PAYMENT"],
+  confirmed: ["APPROVED"],
+  completed: ["COMPLETED"],
+  cancelled: ["CANCELLED", "REJECTED", "EXPIRED"],
+} as const;
+
+/** A webinar or class has no waiting state of its own. */
+const EVENT_STATUS = {
+  waiting: null,
+  confirmed: "SCHEDULED",
+  completed: "COMPLETED",
+  cancelled: "CANCELLED",
+} as const;
+
+export function orgAppointmentStatusWhere(
+  status: OrgAppointmentStatus,
+): Prisma.AppointmentWhereInput {
+  const request = { status: { in: [...REQUEST_STATUSES[status]] } };
+  const event = EVENT_STATUS[status];
+  return {
+    OR: [
+      { consultation: request },
+      { mentorship: request },
+      ...(event
+        ? [{ webinar: { status: event } }, { class: { status: event } }]
+        : []),
+    ],
+  };
+}

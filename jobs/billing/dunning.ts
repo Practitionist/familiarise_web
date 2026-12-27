@@ -96,7 +96,7 @@ function overdueEmailArgs(
 }
 
 function overduePayUrl(inv: OverdueInvoice): string {
-  return `${getAppUrl()}/dashboard/organization/${inv.organizationId}/billing`;
+  return `${getAppUrl()}/dashboard/organization/${inv.organizationId}/billing/invoices/${inv.id}`;
 }
 
 /** Renders the overdue email before the claim; null leaves the render to the claim itself. */

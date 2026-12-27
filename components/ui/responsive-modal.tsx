@@ -25,9 +25,16 @@ const ResponsiveModal = Dialog;
 const ResponsiveModalTrigger = DialogTrigger;
 const ResponsiveModalClose = DialogClose;
 const ResponsiveModalHeader = DialogHeader;
-const ResponsiveModalFooter = DialogFooter;
 const ResponsiveModalTitle = DialogTitle;
 const ResponsiveModalDescription = DialogDescription;
+
+/** Buttons stack on a phone, so they need a gap of their own there. */
+const ResponsiveModalFooter = ({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogFooter>) => (
+  <DialogFooter className={cn("gap-2 sm:gap-0", className)} {...props} />
+);
 
 const ResponsiveModalContent = React.forwardRef<
   React.ElementRef<typeof DialogContent>,
@@ -47,7 +54,7 @@ const ResponsiveModalContent = React.forwardRef<
     <SheetContent
       ref={ref}
       side="bottom"
-      className={cn("gap-4 p-6", className)}
+      className={cn("grid content-start gap-4 p-6", className)}
       {...props}
     >
       {children}

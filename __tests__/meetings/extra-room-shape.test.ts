@@ -16,6 +16,7 @@ const call = vi.hoisted(() => ({
   updateCallMembers: vi.fn(async () => ({})),
   updateUserPermissions: vi.fn(async () => ({})),
   getOrCreate: vi.fn(async () => ({})),
+  sendCallEvent: vi.fn(async () => ({})),
 }));
 const guard = vi.hoisted(() => vi.fn());
 
@@ -81,6 +82,21 @@ vi.mock("@/lib/stream/access-revocation", () => ({
   fenceCollaboratorGrant: async () => ({ verified: true, lost: false }),
   fenceRoomGrant: async () => undefined,
 }));
+/** Its rules run on real rows in `class-room-lock.db.test.ts`; here only that the stage asks it. */
+const voice = vi.hoisted(() => ({
+  claimClassVoice: vi.fn(async () => ({
+    claimedAt: Date.now(),
+    streamCallId: "occurrence-1",
+  })),
+  confirmClassVoice: vi.fn(async () => true),
+  heardByRole: async () => new Set<string>(),
+}));
+vi.mock("@/lib/meetings/class-voice", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/meetings/class-voice")>(
+    "@/lib/meetings/class-voice",
+  )),
+  ...voice,
+}));
 vi.mock("@/lib/novu/policy", () => ({
   resolveRecipientBellPolicy: async (_workflow: string, ids: string[]) => ({
     allowedRecipients: ids,
@@ -89,12 +105,16 @@ vi.mock("@/lib/novu/policy", () => ({
 
 import { POST as join } from "@/app/api/meetings/[meetingId]/join/route";
 import { POST as reopen } from "@/app/api/meetings/[meetingId]/reopen/route";
-import { POST as stage } from "@/app/api/meetings/[meetingId]/stage/route";
+import {
+  DELETE as lowerHand,
+  POST as stage,
+} from "@/app/api/meetings/[meetingId]/stage/route";
 import { stageHostLiveBell } from "@/lib/meetings/host-live";
 
 const classPlan = {
   id: "class-plan-1",
   title: "Algebra",
+  maxParticipants: 12,
   expertProfileId: "expert-1",
   organizationId: null,
   expertProfile: { user: { name: "Hannah" } },
@@ -125,7 +145,12 @@ function admitted(role: "host" | "participant", appointment: unknown) {
     ok: true,
     userId: role === "host" ? "host-1" : "learner-1",
     meetingId: "meeting-1",
-    access: { role, streamCallId: "occurrence-1", appointment },
+    access: {
+      role,
+      meetingId: "meeting-1",
+      streamCallId: "occurrence-1",
+      appointment,
+    },
   });
 }
 
@@ -179,12 +204,48 @@ describe("the stage of an extra session", () => {
     expect(db.seatFind.mock.calls[0][0].where.appointmentId).toBe(
       "class-booking",
     );
+    expect(voice.claimClassVoice).toHaveBeenCalledWith({
+      meetingId: "meeting-1",
+      userId: "learner-1",
+      seats: 12,
+      byHost: true,
+    });
+    expect(voice.confirmClassVoice).toHaveBeenCalledOnce();
   });
 
   it("is not used for a mentorship's", async () => {
     admitted("host", extraOf(mentorshipBooking));
 
     expect((await grant()).status).toBe(400);
+  });
+});
+
+describe("an attendee lowering their hand", () => {
+  const lower = () => lowerHand(post(), params);
+
+  it("tells the room about the caller only, and changes no right", async () => {
+    admitted("participant", extraOf(classBooking));
+
+    expect((await lower()).status).toBe(200);
+
+    expect(call.sendCallEvent).toHaveBeenCalledWith({
+      user_id: "learner-1",
+      custom: {
+        type: "familiarise.stage.changed",
+        targetUserId: "learner-1",
+        action: "lower",
+      },
+    });
+    expect(call.updateUserPermissions).not.toHaveBeenCalled();
+  });
+
+  it("says so when the host could not be told, and is refused outside a group room", async () => {
+    admitted("participant", extraOf(classBooking));
+    call.sendCallEvent.mockRejectedValueOnce(new Error("down"));
+    expect((await lower()).status).toBe(503);
+
+    admitted("participant", extraOf(mentorshipBooking));
+    expect((await lower()).status).toBe(400);
   });
 });
 

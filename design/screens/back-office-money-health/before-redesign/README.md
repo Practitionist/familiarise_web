@@ -1,0 +1,5 @@
+# Before the redesign (December 2026)
+
+The money pages were wide tables of columns. Payments, Refunds, Disputes and Payouts each had a row of small buttons at the end; a payout had no page of its own, and the reasons it waited were not shown. The evidence form for a dispute sat open under the facts, with its one-time send beside "Save draft". Invoices and tax, and Pricing and referrals, were cards with a table inside and their forms open above it.
+
+Kept here as a reference, each file under a line naming its path: `src/money.tsx.txt` holds Payments, Refunds, Disputes, Payouts, Invoices and tax, and Pricing and referrals. To try one, copy its part back to that path; to bring a whole page back, check out the feature's parent commit.

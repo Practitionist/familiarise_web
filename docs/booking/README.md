@@ -40,6 +40,9 @@ How an expert's time is offered, held, sold, moved, cancelled and judged. New he
 | What does a buyer see when picking a time?                      | [Booking dialog](./22-explore-booking-dialog.md)                        |
 | Why does auto-schedule take the earliest time?                  | [Earliest-fit](./23-allocator-objective-earliest-fit.md)                |
 | What happens to a payment or seat on the wrong side of a start? | [Late joiners](./24-late-joiners.md)                                    |
+| What is a session recorded as, and what does it cost?           | [Session outcomes](./26-session-outcomes.md)                            |
+| What if someone leaves, is removed, banned or disputes?         | [Leaving, removal and freezes](./27-leaving-removal-and-freezes.md)     |
+| How does a host add a free session?                             | [Extra sessions](./28-extra-sessions.md)                                |
 
 ## Reading order
 
@@ -47,7 +50,7 @@ How an expert's time is offered, held, sold, moved, cancelled and judged. New he
 2. [Offerings](./02-event-types-and-validation.md) and [hours to times](./03-interval-math-and-calculations.md).
 3. [Detailed design](./01-architecture.md) and [concurrency](./12-concurrency-and-locking.md).
 4. [Checkout](./10-checkout-payment-integration.md), [requests](./11-requests-and-approval.md) and [trials](./09-trials.md).
-5. [Lifecycle](./06-booking-lifecycle.md), then moves, cancels and [plans and classes](./16-recurring-events-journey.md).
+5. [Lifecycle](./06-booking-lifecycle.md), then [moves](./07-rescheduling-flow.md), [cancels](./08-cancellation-flow.md), [outcomes](./26-session-outcomes.md) and [plans and classes](./16-recurring-events-journey.md).
 
 ## Related
 

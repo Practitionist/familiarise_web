@@ -241,16 +241,28 @@ function VideoConfigForm({
   );
 }
 
-export default function VideoConfigPageClient() {
+export default function VideoConfigPageClient({
+  embedded = false,
+}: Readonly<{
+  /** Inside a tab of a page that already has the title. */
+  embedded?: boolean;
+}>) {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: fetchVideoConfig });
 
   return (
     <>
-      <PageHeader
-        title="Video quality"
-        description="Applies to calls created or reopened after a change; calls already running keep their quality."
-      />
+      {embedded ? (
+        <p className="text-sm text-muted-foreground">
+          Applies to calls created or reopened after a change; calls already
+          running keep their quality.
+        </p>
+      ) : (
+        <PageHeader
+          title="Call quality"
+          description="Applies to calls created or reopened after a change; calls already running keep their quality."
+        />
+      )}
       <DashboardContent>
         <Card className="max-w-3xl">
           <CardHeader>

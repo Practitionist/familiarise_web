@@ -1,6 +1,6 @@
 /**
  * The booking panel's plan picker: a radio group naming every plan, its
- * length and price under the name, arrow keys moving the choice, and two
+ * length under the name and its price beside it, arrow keys moving the choice, and two
  * plans of the same length told apart by their names.
  */
 
@@ -51,15 +51,15 @@ it("is a radio group naming every plan, with its length and price", () => {
     screen.getByRole("radiogroup", { name: "Consultation plan" }),
   ).toBeInTheDocument();
   expect(screen.getAllByRole("radio")).toHaveLength(3);
-  expect(radio(/Career Strategy Session/)).toHaveTextContent("1 h · ₹1499");
-  expect(radio(/Mock Interview/)).toHaveTextContent("1 h · ₹1999");
+  expect(radio(/Career Strategy Session/)).toHaveTextContent("1 h₹1499");
+  expect(radio(/Mock Interview/)).toHaveTextContent("1 h₹1999");
 });
 
 it("tells two plans of the same length apart by name, with no (2) suffix", () => {
   render(<Picker />);
   const sameLength = screen
     .getAllByRole("radio")
-    .filter((el) => el.textContent?.includes("1 h ·"));
+    .filter((el) => el.textContent?.includes("1 h₹"));
   expect(
     sameLength.map((el) => el.querySelector("[title]")?.textContent),
   ).toEqual(["Career Strategy Session", "Mock Interview"]);
