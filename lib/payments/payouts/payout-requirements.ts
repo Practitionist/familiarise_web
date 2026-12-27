@@ -74,26 +74,45 @@ export function payoutAccountChangedAt(
     : null;
 }
 
-/** An org payout above this also needs a Familiarise admin's co-approval. */
+/** Past this over the window below, this payout included, an org payout also needs a Familiarise admin's co-approval. */
 export const ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE = 5_000_000;
+export const ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** So does one minted within this long after its payout account changed. */
 export const ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Which organisation payouts need that co-approval, in words: "above ₹50,000, or created within 7 days …". */
-export const ORG_PAYOUT_PLATFORM_APPROVAL_RULE = `above ${formatCurrencyAmountDroppingZeroFraction(ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE, "INR")}, or created within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to its payout account`;
+/** The rule's amount and window as people read them. */
+export const ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE =
+  formatCurrencyAmountDroppingZeroFraction(
+    ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE,
+    "INR",
+  );
+export const ORG_PAYOUT_PLATFORM_APPROVAL_DAYS =
+  ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS / 86_400_000;
 
-export function orgPayoutNeedsPlatformApproval(
+/** Which organisation payouts need that co-approval, in words that follow "An organisation payout". */
+export const ORG_PAYOUT_PLATFORM_APPROVAL_RULE = `that takes the organisation above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE} approved, sent or paid in ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days, or was created within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to its payout account`;
+
+/** Why a payout needs the co-approval; `recentPaise` is what the organisation's other payouts already add up to. */
+export type OrgPayoutPlatformReview =
+  { why: "amount"; recentPaise: number } | { why: "account-changed" };
+
+/** Null when the organisation's own approval is enough. `recentPaise` comes from `recentOrgPayoutPaise`. */
+export function orgPayoutPlatformReview(
   payout: { amountPaise: number; createdAt: Date },
   account: PayoutAccountHoldInput | null,
-): boolean {
-  if (payout.amountPaise > ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE) {
-    return true;
+  recentPaise: number,
+): OrgPayoutPlatformReview | null {
+  if (
+    payout.amountPaise + recentPaise >
+    ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE
+  ) {
+    return { why: "amount", recentPaise };
   }
   const changedAt = account ? payoutAccountChangedAt(account) : null;
-  return (
-    changedAt !== null &&
+  return changedAt !== null &&
     payout.createdAt.getTime() - changedAt < ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS
-  );
+    ? { why: "account-changed" }
+    : null;
 }
 
 /** Why mint must skip this default account right now, or null when it may pay it. */
