@@ -44,6 +44,8 @@ const disputeListSelect = (withEmail: boolean) =>
     paymentGateway: true,
     dueAt: true,
     createdAt: true,
+    evidenceSubmittedAt: true,
+    assignedTo: { select: { id: true, name: true } },
     payment: {
       select: {
         id: true,
@@ -142,6 +144,8 @@ function toDisputeListItem({ payment, ...d }: DisputeRow): DisputeListItem {
     paymentGateway: d.paymentGateway,
     dueAt: d.dueAt?.toISOString() ?? null,
     createdAt: d.createdAt.toISOString(),
+    evidenceSubmittedAt: d.evidenceSubmittedAt?.toISOString() ?? null,
+    assignedTo: d.assignedTo,
     payment: payment && {
       id: payment.id,
       paymentIntent: payment.paymentIntent,

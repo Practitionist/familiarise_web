@@ -1,94 +1,45 @@
 /**
- * @vitest-environment jsdom
+ * Invoices and tax: the two invoice lists with the amounts as stored, noting a
+ * bank transfer against an invoice, the monthly GST file, and the TDS quarters
+ * with the filing an admin records.
  */
-
-/**
- * Invoices and tax: the page tabs and who sees each, the two invoice tables with
- * their month, status and search in the URL, the GST register download on its
- * own tab and gone from Compliance, and the TDS tab leading with the quarters
- * waiting to be filed.
- */
-
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import * as React from "react";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { z } from "zod";
+import "./route-body";
+import {
+  confirm,
+  dialog,
+  press,
+  reads,
+  refusal,
+  renderConsole,
+  reply,
+  row,
+  sent,
+  serve,
+  toast,
+  type,
+} from "./console-page";
+import { bodyOf } from "./route-body";
 
-const PAGE = "/dashboard/admin/invoices";
-let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
-let mockBasePath = vi.hoisted(() => "/dashboard/admin");
+import { InvoicesTaxPage } from "@/components/dashboard/backoffice/invoices/InvoicesTaxPage";
+import { POST as sendDraft } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/issue/route";
+import { POST as notePayment } from "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/payments/route";
+import { invoiceTaxTabs } from "@/lib/backoffice/invoice-tax-tabs";
+import { tdsFilingShape } from "@/lib/backoffice/tds-schemas";
+import { istDateKey } from "@/lib/compliance/ist-period";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    refresh: vi.fn(),
-  }),
-  usePathname: () => "/dashboard/admin/invoices",
-  // The page reads the address the test set, as the App Router would hand it over.
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
-vi.mock(
-  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      tree: "admin",
-      basePath: mockBasePath,
-      role: "ADMIN",
-      viewerId: "admin-1",
-      can: (surface: string) =>
-        mockSurfaces === "all" || mockSurfaces.includes(surface),
-    }),
-  }),
-);
-vi.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: vi.fn() }),
-}));
-vi.mock(
-  "../../components/ui/select",
-  async () =>
-    await vi.importActual<typeof import("../fixtures/native-select")>(
-      "../fixtures/native-select",
-    ),
-);
+const INVOICES = "/api/admin/invoices";
+const TDS = "/api/admin/tds";
+const NOTE = "/api/admin/organizations/org-1/invoices/inv-o1/payments";
 
-import { CompliancePageClient } from "../../app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
-import { InvoicesTaxPage } from "../../components/dashboard/backoffice/invoices/InvoicesTaxPage";
-import { invoiceTaxTabs } from "../../lib/backoffice/invoice-tax-tabs";
-import { tdsFilingShape } from "../../lib/backoffice/tds-schemas";
-import { istDateKey } from "../../lib/compliance/ist-period";
-
-beforeAll(() => {
-  window.matchMedia = ((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
-
-const consumerInvoice = (overrides: Record<string, unknown> = {}) => ({
+const toLearner = (over: object = {}) => ({
   id: "inv-c1",
   paymentId: "pay-1",
   invoiceNumber: "FAM/26-27/000041",
   issuedAt: "2026-10-05T06:30:00.000Z",
-  buyer: { id: "user-1", name: "Asha Rao", email: "asha@example.test" },
+  buyer: { id: "u-1", name: "Asha Rao", email: "asha@example.test" },
   taxableValuePaise: 100_000,
   cgstPaise: 9_000,
   sgstPaise: 9_100,
@@ -97,12 +48,11 @@ const consumerInvoice = (overrides: Record<string, unknown> = {}) => ({
   currency: "INR",
   status: "ISSUED",
   creditNotes: [],
-  booking: { id: "appt-1", type: "CONSULTATION", title: "Career coaching" },
+  booking: { id: "a-1", type: "CONSULTATION", title: "Career coaching" },
   pdfUrl: "/api/payments/pay-1/invoice/pdf",
-  ...overrides,
+  ...over,
 });
-
-const orgInvoice = (overrides: Record<string, unknown> = {}) => ({
+const toOrg = (over: object = {}) => ({
   id: "inv-o1",
   invoiceNumber: "ACME-2026-001",
   status: "OVERDUE",
@@ -119,16 +69,32 @@ const orgInvoice = (overrides: Record<string, unknown> = {}) => ({
   totalPaise: 590_000,
   outstandingPaise: 240_000,
   currency: "INR",
-  pdfUrl: "/api/organizations/org-1/billing-account/invoices/inv-o1/pdf",
-  ...overrides,
+  pdfUrl: "/pdf",
+  ...over,
 });
-
-const tdsRow = {
+const paged = (invoices: object[], more: object = {}) => ({
+  invoices,
+  total: invoices.length,
+  page: 1,
+  limit: 20,
+  totalPages: 1,
+  ...more,
+});
+const quarterTwo = {
+  financialYear: "2026-27",
+  quarter: 2,
+  totalExperts: 1,
+  totalAmountCredited: 4_000_000,
+  totalTDSDeducted: 35_000,
+  totalRecords: 3,
+  unfiledRecords: 1,
+};
+const deductee = {
   id: "expert:cp-a",
   kind: "EXPERT",
   name: "Asha Rao",
   email: "asha@example.test",
-  userId: "user-a",
+  userId: "u-a",
   organizationId: null,
   panLast4: "234F",
   isPanVerified: true,
@@ -140,186 +106,56 @@ const tdsRow = {
   recordCount: 3,
   unfiledCount: 1,
 };
-
-const quarterTwo = {
-  financialYear: "2026-27",
-  quarter: 2,
-  totalExperts: 1,
-  totalAmountCredited: 4_000_000,
-  totalTDSDeducted: 35_000,
-  totalRecords: 3,
-  unfiledRecords: 1,
-};
-
-interface Served {
-  consumer?: unknown[];
-  org?: unknown[];
-  overdueCount?: number;
-  due?: unknown[];
-  cappedDeductees?: number;
-  /** The quarter's return export; null when none was made. */
-  returnExport?: null;
-}
-
-let requests: { url: string; init?: RequestInit }[] = [];
-
-const pageOf = (invoices: unknown[]) => ({
-  invoices,
-  total: invoices.length,
-  page: 1,
-  limit: 20,
-  totalPages: 1,
-});
-
-function tdsBody(url: string, served: Served, init?: RequestInit): unknown {
-  if (init?.method === "POST") return { message: "Updated 3 TDS record(s)" };
-  if (url.includes("view=quarter")) {
-    return {
-      financialYear: "2026-27",
-      quarter: 2,
-      rows: [tdsRow],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-      cappedDeductees: served.cappedDeductees ?? null,
+const tdsReads =
+  (over: Record<string, unknown> = {}) =>
+  (url: URL) => {
+    const view = url.searchParams.get("view") ?? "summary";
+    const answers: Record<string, unknown> = {
+      summary: { financialYear: "2026-27", quarters: [quarterTwo] },
+      quarter: {
+        financialYear: "2026-27",
+        quarter: 2,
+        rows: [deductee],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+        cappedDeductees: null,
+      },
+      due: {
+        quarters: [
+          {
+            financialYear: "2026-27",
+            quarter: 1,
+            tdsPaise: 50_000,
+            recordCount: 3,
+          },
+        ],
+      },
+      export: {
+        export: { exportedAt: "2026-10-05T01:55:00.000Z", recordCount: 3 },
+      },
+      ...over,
     };
-  }
-  if (url.includes("view=export")) {
-    return {
-      export:
-        served.returnExport === null
-          ? null
-          : { exportedAt: "2026-10-05T01:55:00.000Z", recordCount: 3 },
-    };
-  }
-  if (url.includes("view=due")) {
-    return {
-      quarters: served.due ?? [
-        {
-          financialYear: "2026-27",
-          quarter: 2,
-          tdsPaise: 50_000,
-          recordCount: 3,
-        },
-      ],
-    };
-  }
-  return { financialYear: "2026-27", quarters: [quarterTwo] };
-}
+    const answer = answers[view];
+    return typeof answer === "function" ? (answer() as unknown) : answer;
+  };
 
-function bodyFor(url: string, served: Served, init?: RequestInit): unknown {
-  if (url.startsWith("/api/admin/tds")) return tdsBody(url, served, init);
-  if (url.includes("scope=b2c")) return pageOf(served.consumer ?? []);
-  if (url.includes("scope=b2b")) {
-    return {
-      ...pageOf(served.org ?? []),
-      overdueCount: served.overdueCount ?? 0,
-    };
-  }
-  // The Compliance page's own lists.
-  return { data: [], total: 0, page: 1, pageSize: 20 };
-}
-
-function serve(served: Served = {}) {
-  requests = [];
-  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    requests.push({ url, init });
-    return {
-      ok: true,
-      status: 200,
-      json: async () => bodyFor(url, served, init),
-      headers: { get: () => null },
-      blob: async () => new Blob(["csv"]),
-    };
-  }) as unknown as typeof fetch;
-}
-
-const withQuery = (ui: React.ReactElement) => (
-  <QueryClientProvider
-    client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-  >
-    {ui}
-  </QueryClientProvider>
-);
-
-function renderPage(search = "", tdsEnabled = true) {
-  window.history.replaceState(null, "", `${PAGE}${search}`);
-  return render(withQuery(<InvoicesTaxPage tdsEnabled={tdsEnabled} />));
-}
-
-const paramsOf = (url: string) =>
-  Object.fromEntries(new URL(url, "http://test").searchParams);
-const requestsTo = (prefix: string) =>
-  requests.filter((r) => r.url.startsWith(prefix));
-const tabNames = () =>
-  screen.queryAllByRole("tab").map((tab) => tab.textContent);
-const headersOf = (table: HTMLElement) =>
-  within(table)
-    .getAllByRole("columnheader")
-    .map((h) => h.textContent);
-const pageText = () => document.body.textContent ?? "";
-
-const INVOICE_COLUMNS = [
-  "Number",
-  "Date",
-  "Buyer",
-  "Taxable value",
-  "CGST",
-  "SGST",
-  "IGST",
-  "Total",
-  "Status",
-  "PDF",
-];
-/** The organisation table says what is still owed, beside the total. */
-const ORG_INVOICE_COLUMNS = INVOICE_COLUMNS.flatMap((header) =>
-  header === "Total" ? [header, "Outstanding"] : [header],
-);
-
-const originalFetch = global.fetch;
-beforeEach(() => {
-  mockSurfaces = "all";
-  mockBasePath = "/dashboard/admin";
-});
-afterEach(() => {
-  global.fetch = originalFetch;
-});
-
-describe("page tabs", () => {
-  it("shows an admin B2C, B2B, GST register and TDS, opening on B2C", async () => {
-    serve();
-    renderPage();
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Invoices and tax",
-    );
-    expect(tabNames()).toEqual(["B2C", "B2B", "GST register", "TDS"]);
-    expect(
-      screen.getByRole("tab", { name: "B2C" }).getAttribute("aria-selected"),
-    ).toBe("true");
-    expect(paramsOf(requests[0].url).scope).toBe("b2c");
+function open(
+  query: string,
+  routes: object,
+  { tdsEnabled = true, role = "ADMIN" as "ADMIN" | "STAFF" } = {},
+) {
+  serve(routes as Record<string, unknown>);
+  renderConsole(<InvoicesTaxPage tdsEnabled={tdsEnabled} />, {
+    path: query,
+    role,
   });
+}
+const queryOf = (path: string) =>
+  Object.fromEntries(reads(path)[0].searchParams);
 
-  it("shows staff the two invoice lists only, and opens B2C for a tab they are not shown", async () => {
-    mockSurfaces = ["invoices.read", "users.read"];
-    serve();
-    renderPage("?tab=tds&fy=2026-27&quarter=2");
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(tabNames()).toEqual(["B2C", "B2B"]);
-    expect(requestsTo("/api/admin/tds")).toHaveLength(0);
-    expect(paramsOf(requests[0].url).scope).toBe("b2c");
-  });
-
-  it("has no TDS tab while its flag is off, whoever asks", async () => {
-    serve();
-    renderPage("?tab=tds", false);
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(tabNames()).toEqual(["B2C", "B2B", "GST register"]);
-    expect(requestsTo("/api/admin/tds")).toHaveLength(0);
-  });
-
-  it("gates TDS on tds.read with its flag, and the GST register on the download's own permission", () => {
+describe("which tabs a viewer has", () => {
+  it("follows the permission and the flag behind each", () => {
     const can =
       (...held: string[]) =>
       (surface: string) =>
@@ -331,519 +167,352 @@ describe("page tabs", () => {
       "gst-register",
       "tds",
     ]);
-    expect(invoiceTaxTabs(can("tds.read"), on)).toEqual(["b2c", "b2b", "tds"]);
+    expect(invoiceTaxTabs(can("tds.read"), { tdsEnabled: false })).toEqual([
+      "b2c",
+      "b2b",
+    ]);
     expect(invoiceTaxTabs(can("compliance.manage"), on)).toEqual([
       "b2c",
       "b2b",
       "gst-register",
     ]);
-    expect(
-      invoiceTaxTabs(can("tds.read", "compliance.manage"), {
-        tdsEnabled: false,
-      }),
-    ).toEqual(["b2c", "b2b", "gst-register"]);
   });
 
-  it("opens the tab the address names, and a switch starts the other tab clean", async () => {
-    serve();
-    renderPage("?tab=b2b&status=PAID&month=2026-10");
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(paramsOf(requests[0].url)).toMatchObject({
-      scope: "b2b",
-      status: "PAID",
-      month: "2026-10",
-    });
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "TDS" }));
-    expect(window.location.search).toBe("?tab=tds");
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "B2C" }));
-    expect(window.location.search).toBe("");
+  it("opens the first tab for one the viewer is not shown, and never reads it", async () => {
+    open("?tab=tds", { [INVOICES]: paged([toLearner()]) }, { role: "STAFF" });
+    await row("Asha Rao");
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(reads(TDS)).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /Download CSV/ })).toBeNull();
   });
 });
 
-describe("B2C tab", () => {
-  it("is one table of the stored amounts, each row opening the payment it bills", async () => {
-    serve({
-      consumer: [
-        consumerInvoice({
-          status: "CREDIT_NOTED",
-          creditNotes: [{ number: "CN/26-27/000007", commercial: false }],
-        }),
-      ],
-    });
-    renderPage();
-    const table = await screen.findByRole("table");
-    expect(headersOf(table)).toEqual(INVOICE_COLUMNS);
-    const row = within(table);
-    for (const amount of [
-      "₹1,000.00",
-      "₹90.00",
-      "₹91.00",
-      "₹0.00",
-      "₹1,181.00",
-    ]) {
-      expect(row.getByText(amount)).toBeTruthy();
-    }
-    expect(
-      row.getByRole("link", { name: "FAM/26-27/000041" }).getAttribute("href"),
-    ).toBe("/dashboard/admin/payments/pay-1");
-    expect(
-      row.getByRole("link", { name: /Asha Rao/ }).getAttribute("href"),
-    ).toBe("/dashboard/admin/users/user-1");
-    expect(row.getByRole("link", { name: "Career coaching" })).toBeTruthy();
-    const pdf = row.getByRole("link", {
-      name: "Download PDF for FAM/26-27/000041",
-    });
-    expect(pdf.getAttribute("href")).toBe("/api/payments/pay-1/invoice/pdf");
-  });
-
-  it("names the credit note that reversed an invoice, with the statute only in its title", async () => {
-    serve({
-      consumer: [
-        consumerInvoice({
+describe("invoices to learners", () => {
+  it("shows the stored amounts, the payment each bills, its PDF, and which credit note gave tax back", async () => {
+    open("", {
+      [INVOICES]: paged([
+        toLearner({
           status: "CREDIT_NOTED",
           creditNotes: [
-            { number: "CN/26-27/000007", commercial: false },
-            { number: "CN/26-27/000009", commercial: true },
+            { number: "CN/7", commercial: false },
+            { number: "CN/9", commercial: true },
           ],
         }),
-      ],
+      ]),
     });
-    renderPage();
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByText(/Reversed by credit notes/).textContent).toBe(
-      "Reversed by credit notes CN/26-27/000007, CN/26-27/000009",
+    const item = await row("Asha Rao");
+    expect(
+      item.getByText("₹1,000 before tax · CGST ₹90 · SGST ₹91"),
+    ).toBeInTheDocument();
+    expect(item.getByText("₹1,181")).toBeInTheDocument();
+    expect(item.getByRole("link", { name: "Asha Rao" })).toHaveAttribute(
+      "href",
+      "/dashboard/admin/payments/pay-1",
     );
-    expect(table.getByText("CN/26-27/000007").getAttribute("title")).toBe(
-      "Tax reversed under section 34 of the CGST Act",
+    expect(
+      item.getByRole("link", { name: "Download PDF for FAM/26-27/000041" }),
+    ).toHaveAttribute("href", "/api/payments/pay-1/invoice/pdf");
+    expect(item.getByText("CN/7").parentElement).toHaveTextContent(
+      "Reversed by credit note CN/7, tax given back",
     );
-    expect(table.getByText("CN/26-27/000009").getAttribute("title")).toBe(
-      "Raised after the tax-reversal cutoff, so no tax was reversed",
-    );
-    expect(pageText()).not.toMatch(/s\.\s?34|\bCN:/);
-  });
-
-  it("has no tiles and no word an operator should not read", async () => {
-    serve({ consumer: [consumerInvoice()] });
-    renderPage();
-    await screen.findByRole("table");
-    expect(pageText()).not.toMatch(
-      /Total B2C Invoices|Gross Invoiced|Taxable Supply|Credit Noted|consultant|consultee/i,
+    expect(item.getByText("CN/9").parentElement).toHaveTextContent(
+      "too late to give the tax back",
     );
   });
 
-  it("sends the status, month, search and page the address holds", async () => {
-    serve();
-    renderPage("?status=CREDIT_NOTED&month=2026-10&q=asha&page=2");
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(paramsOf(requests[0].url)).toEqual({
+  it("sends the address's filters, and exports them without the page", async () => {
+    open("?status=CREDIT_NOTED&month=2026-10&q=asha&page=2", {
+      [INVOICES]: paged([toLearner()]),
+    });
+    await row("Asha Rao");
+    const filters = {
       scope: "b2c",
       status: "CREDIT_NOTED",
       month: "2026-10",
       q: "asha",
-      page: "2",
-      limit: "20",
-    });
-  });
-
-  it("drops a month that is not one and a status the tab does not list", async () => {
-    serve();
-    renderPage("?status=PAID&month=2026-13");
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(paramsOf(requests[0].url)).toEqual({
-      scope: "b2c",
-      page: "1",
-      limit: "20",
-    });
-  });
-
-  it("writes a picked month and status to the address", async () => {
-    serve();
-    renderPage();
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    fireEvent.change(screen.getByLabelText("Month"), {
-      target: { value: "2026-09" },
-    });
-    expect(window.location.search).toBe("?month=2026-09");
-    const status = screen.getByLabelText("Status");
-    expect(
-      within(status)
-        .getAllByRole("option")
-        .map((o) => o.textContent),
-    ).toEqual(["All statuses", "Issued", "Credit note issued"]);
-    fireEvent.change(status, { target: { value: "CREDIT_NOTED" } });
-    expect(window.location.search).toBe("?month=2026-09&status=CREDIT_NOTED");
-  });
-
-  it("exports the filters the list sends, without its paging", async () => {
-    serve({ consumer: [consumerInvoice()] });
-    renderPage("?month=2026-10&q=asha&page=3");
-    await screen.findByRole("table");
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Export CSV/ }));
-    });
-    const exported = requests.find((r) => r.url.includes("format=csv"));
-    expect(paramsOf(exported?.url ?? "")).toEqual({
-      scope: "b2c",
-      month: "2026-10",
-      q: "asha",
+    };
+    expect(queryOf(INVOICES)).toEqual({ ...filters, page: "2", limit: "20" });
+    press("Download CSV");
+    await waitFor(() => expect(reads(INVOICES)).toHaveLength(2));
+    expect(Object.fromEntries(reads(INVOICES)[1].searchParams)).toEqual({
+      ...filters,
       format: "csv",
     });
   });
+
+  it("drops a month that is not one and a status this tab does not have", async () => {
+    open("?status=PAID&month=2026-13", { [INVOICES]: paged([]) });
+    await screen.findByText("No invoices yet");
+    expect(queryOf(INVOICES)).toEqual({ scope: "b2c", page: "1", limit: "20" });
+  });
+
+  it("says a failed read failed", async () => {
+    open("", { [INVOICES]: reply(500, {}) });
+    await screen.findByText("Invoices could not be loaded");
+    expect(screen.queryByText("No invoices yet")).toBeNull();
+  });
 });
 
-describe("B2B tab", () => {
-  it("is the same table with the buyer's GSTIN, and a draft says it is not issued", async () => {
-    serve({
-      org: [
-        orgInvoice(),
-        orgInvoice({
-          id: "inv-o2",
-          invoiceNumber: "ACME-2026-002",
-          status: "DRAFT",
-          issuedAt: null,
-          gstin: null,
-          pdfUrl: null,
-        }),
-      ],
-    });
-    renderPage("?tab=b2b");
-    const table = await screen.findByRole("table");
-    expect(headersOf(table)).toEqual(ORG_INVOICE_COLUMNS);
-    const rows = within(table);
-    expect(rows.getByText("29ABCDE1234F1Z5")).toBeTruthy();
-    expect(rows.getByText("No GSTIN")).toBeTruthy();
-    expect(rows.getByText("Created, not issued")).toBeTruthy();
-    expect(rows.getAllByText("₹5,900.00")).toHaveLength(2);
-    expect(
-      rows
-        .getAllByRole("link", { name: "Acme Learning" })[0]
-        .getAttribute("href"),
-    ).toBe("/dashboard/admin/organizations/org-1");
-    // Only the issued invoice has a document.
-    expect(rows.getAllByRole("link", { name: /Download PDF/ })).toHaveLength(1);
-    expect(pageText()).not.toMatch(
-      /Total B2B Invoices|Issued \(Pending\)|consultant/i,
+describe("invoices to organisations", () => {
+  const list = (rows: object[], overdueCount = 0) => ({
+    [INVOICES]: paged(rows, { overdueCount }),
+  });
+
+  it("says what is still owed only where something is, and links to exactly the late ones", async () => {
+    open(
+      "?tab=b2b",
+      list(
+        [
+          toOrg(),
+          toOrg({
+            id: "inv-o2",
+            invoiceNumber: "ACME-2",
+            organization: { id: "org-2", name: "Draft Co" },
+            status: "DRAFT",
+            issuedAt: null,
+            gstin: null,
+            pdfUrl: null,
+          }),
+        ],
+        3,
+      ),
     );
-  });
-
-  it("shows what each invoice still owes after its total, and a dash when nothing is owed", async () => {
-    serve({
-      org: [
-        orgInvoice(),
-        orgInvoice({
-          id: "inv-o2",
-          invoiceNumber: "ACME-2026-002",
-          status: "PAID",
-          paidAt: "2026-10-20T06:30:00.000Z",
-          outstandingPaise: 0,
-        }),
-        // A draft is not owed yet, whatever its total.
-        orgInvoice({
-          id: "inv-o3",
-          invoiceNumber: "ACME-2026-003",
-          status: "DRAFT",
-        }),
-      ],
-    });
-    renderPage("?tab=b2b");
-    const table = await screen.findByRole("table");
-    const at = ORG_INVOICE_COLUMNS.indexOf("Outstanding");
-    expect(ORG_INVOICE_COLUMNS[at - 1]).toBe("Total");
-    const owed = within(table)
-      .getAllByRole("row")
-      .slice(1)
-      .map((row) => within(row).getAllByRole("cell")[at].textContent);
-    expect(owed).toEqual(["₹2,400.00", "—", "—"]);
-  });
-
-  it("says how many invoices are overdue and links to the list filtered to them", async () => {
-    serve({ org: [orgInvoice()], overdueCount: 3 });
-    renderPage("?tab=b2b&month=2026-10");
-    expect(await screen.findByText(/3 invoices are overdue\./)).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "Show overdue" }).getAttribute("href"),
-    ).toBe("/dashboard/admin/invoices?tab=b2b&status=OVERDUE");
-  });
-
-  it("counts one overdue invoice in the singular, and says nothing when none is", async () => {
-    serve({ org: [orgInvoice()], overdueCount: 1 });
-    const one = renderPage("?tab=b2b");
-    expect(await screen.findByText(/1 invoice is overdue\./)).toBeTruthy();
-    one.unmount();
-
-    serve({ org: [orgInvoice({ status: "PAID" })], overdueCount: 0 });
-    renderPage("?tab=b2b");
-    await screen.findByRole("table");
-    expect(screen.queryByText(/overdue\./)).toBeNull();
-    expect(screen.queryByRole("link", { name: "Show overdue" })).toBeNull();
-  });
-
-  it("sends the overdue filter the Overdue line links to", async () => {
-    serve();
-    renderPage("?tab=b2b&status=OVERDUE");
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(paramsOf(requests[0].url)).toEqual({
-      scope: "b2b",
-      status: "OVERDUE",
-      page: "1",
-      limit: "20",
-    });
-  });
-});
-
-describe("GST register tab", () => {
-  it("holds the monthly register download, described in one sentence", async () => {
-    serve();
-    renderPage("?tab=gst-register");
-    expect(
-      await screen.findByText("GST outward-supplies register"),
-    ).toBeTruthy();
-    const description = screen.getByText(/^Every tax invoice and credit note/);
-    // One sentence: its only full stop is the last character.
-    expect(description.textContent?.indexOf(".")).toBe(
-      (description.textContent?.length ?? 0) - 1,
-    );
-    expect(
-      screen.getByRole("button", { name: /Download register/ }),
-    ).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Period (IST month)"), {
-      target: { value: "2026-10" },
-    });
-    expect(
-      screen
-        .getByRole("link", { name: /Download register/ })
-        .getAttribute("href"),
-    ).toBe("/api/admin/compliance/gst-register?period=2026-10");
-    // The tab reads no list of its own.
-    expect(requests).toHaveLength(0);
-  });
-
-  it("is gone from the Compliance page", async () => {
-    serve();
-    window.history.replaceState(null, "", "/dashboard/admin/compliance");
-    render(withQuery(<CompliancePageClient />));
-    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(tabNames()).not.toContain("GST register");
-    expect(pageText()).not.toMatch(/GST/);
-  });
-});
-
-describe("TDS tab", () => {
-  const TDS = "?tab=tds&fy=2026-27&quarter=2";
-
-  it("leads with the quarters waiting to be filed, then the picked quarter's deductees", async () => {
-    serve();
-    renderPage(TDS);
-    const table = await screen.findByRole("table");
-    expect(headersOf(table)).toEqual([
-      "Deductee",
-      "PAN",
-      "Section",
-      "Gross credited",
-      "TDS withheld",
-      "Challan",
-      "Certificate",
-      "Filing",
+    const late = await row("Acme Learning");
+    expect(late.getByText("₹2,400 owed")).toBeInTheDocument();
+    expect(late.getByText(/GSTIN 29ABCDE1234F1Z5/)).toBeInTheDocument();
+    // A draft is not owed yet, has no document, and can only be sent.
+    const draft = await row("Draft Co");
+    expect(draft.getByText(/made, not sent/)).toBeInTheDocument();
+    expect(draft.queryByText(/owed/)).toBeNull();
+    expect(draft.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Send it",
     ]);
-    const row = within(table);
-    for (const cell of [
-      "XXXXXX234F",
-      "Verified",
-      "194O",
-      "₹40,000.00",
-      "₹350.00",
-      "0510308/00042",
-      "Not filed",
-    ]) {
-      expect(row.getByText(cell)).toBeTruthy();
-    }
+    expect(draft.queryByRole("link", { name: /PDF/ })).toBeNull();
+    expect(screen.getByText(/3 invoices are late/)).toBeInTheDocument();
     expect(
-      row.getByRole("link", { name: /Asha Rao/ }).getAttribute("href"),
-    ).toBe("/dashboard/admin/users/user-a");
-
-    const due = screen.getByRole("heading", { name: "Not yet filed" });
-    // What is due comes before the quarter's table.
-    expect(
-      due.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.getByText("FY 2026-27 Q2 (Jul–Sep)")).toBeTruthy();
-    expect(
-      screen.getByText(/₹500\.00 withheld in 3 records not filed/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        /1 deductee · ₹40,000\.00 credited · ₹350\.00 withheld · 1 record not filed/,
-      ),
-    ).toBeTruthy();
-
-    expect(paramsOf(requestsTo("/api/admin/tds?view=quarter")[0].url)).toEqual({
-      view: "quarter",
-      fy: "2026-27",
-      quarter: "2",
-      page: "1",
-      pageSize: "20",
-    });
-  });
-
-  it("says how many deductees it shows when the quarter holds more than one read takes", async () => {
-    serve({ cappedDeductees: 4980 });
-    renderPage(TDS);
-    await screen.findByRole("table");
-    expect(
-      screen.getByText(
-        "Showing the first 4,980 deductees of this quarter. Search covers only these.",
-      ),
-    ).toBeTruthy();
-  });
-
-  it("says nothing of the kind for a quarter it read whole", async () => {
-    serve();
-    renderPage(TDS);
-    await screen.findByRole("table");
-    expect(pageText()).not.toMatch(/Showing the first/);
-  });
-
-  it("names no statute section in a heading, shows no tile, and never says Consultant", async () => {
-    serve();
-    renderPage(TDS);
-    await screen.findByRole("table");
-    expect(
-      screen.getAllByRole("heading").map((heading) => heading.textContent),
-    ).toEqual(["Invoices and tax", "Not yet filed"]);
-    expect(pageText()).not.toMatch(
-      /Section 194|194J|TDS Management|Total TDS Deducted|Unfiled Records|consultant/i,
+      screen.getByRole("link", { name: "Show late ones" }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/admin/invoices?tab=b2b&status=OVERDUE",
     );
   });
 
-  it("keeps every action: record a filing, export the quarter, export the year", async () => {
-    serve();
-    renderPage(TDS);
-    await screen.findByRole("table");
-    // One on the quarter waiting to be filed, one on the picked quarter.
+  it("gives staff no way to note a transfer", async () => {
+    open("?tab=b2b", list([toOrg()]), { role: "STAFF" });
+    const late = await row("Acme Learning");
+    expect(late.queryByRole("button", { name: "Note a transfer" })).toBeNull();
+  });
+
+  /** The invoice's own dialog opened on a transfer, its reference and day filled in. */
+  async function note(answer: unknown) {
+    open("?tab=b2b", { ...list([toOrg()]), [`POST ${NOTE}`]: answer });
+    press("Note a transfer", await row("Acme Learning"));
+    type("Bank reference (UTR)", "HDFCR52026101234");
+    type("Date it arrived", "2026-10-20");
+    type("Why", "on the October bank statement");
+    return dialog();
+  }
+
+  it("notes part of what is owed, says no money moves and what stays owed", async () => {
+    const shown = await note({ invoicePaid: false });
+    expect(shown.getByText(/₹2,400 still owed/)).toBeInTheDocument();
+    expect(shown.getByRole("note")).toHaveTextContent(
+      /No money moves.*can’t be taken back/,
+    );
+    // It starts at all that is owed.
+    expect(shown.getByText(/The invoice is then paid/)).toBeInTheDocument();
+    type("Amount received", "2500");
+    expect(
+      shown.getByText("Enter rupees, at most ₹2,400."),
+    ).toBeInTheDocument();
+    expect(
+      shown.getByRole("button", { name: "Save the bank transfer" }),
+    ).toBeDisabled();
+    type("Amount received", "1000.50");
+    expect(
+      shown.getByText("₹1,399.50 is still owed after this."),
+    ).toBeInTheDocument();
+    await confirm("Save the bank transfer");
     await waitFor(() =>
-      expect(
-        screen.getAllByRole("button", { name: "Record filing" }),
-      ).toHaveLength(2),
+      expect(toast).toHaveBeenCalledWith({
+        title: "Saved. The rest of the invoice is still owed",
+      }),
     );
-    expect(screen.getByRole("button", { name: /Export CSV/ })).toBeTruthy();
-    const year = screen.getByRole("button", { name: /Export year summary/ });
-    await waitFor(() => expect(year).not.toBeDisabled());
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Export CSV/ }));
+    expect(sent()[0].body).toEqual({
+      utr: "HDFCR52026101234",
+      amountPaise: 100_050,
+      receivedOn: "2026-10-20",
+      reason: "on the October bank statement",
     });
-    const exported = requests.find((r) => r.url.includes("format=csv"));
-    expect(paramsOf(exported?.url ?? "")).toEqual({
-      view: "quarter",
-      fy: "2026-27",
-      quarter: "2",
-      format: "csv",
-    });
+    expect(bodyOf(notePayment).safeParse(sent()[0].body).success).toBe(true);
   });
 
-  it("records a filing through the same route, with the same body", async () => {
-    serve();
-    renderPage(TDS);
-    const [record] = await screen.findAllByRole("button", {
-      name: "Record filing",
+  it("sends a draft after saying what it starts, and offers no document it doesn't have yet", async () => {
+    const draft = toOrg({ status: "DRAFT", issuedAt: null, pdfUrl: null });
+    open("?tab=b2b", {
+      ...list([draft]),
+      "POST /api/admin/organizations/org-1/invoices/inv-o1/issue": {},
     });
-    fireEvent.click(record);
-    const dialog = within(await screen.findByRole("dialog"));
-    expect(
-      dialog.getByText("Record Form 26Q (Form 140) filing for FY 2026-27 Q2"),
-    ).toBeTruthy();
-
-    // A reason is required before anything is sent.
-    fireEvent.click(dialog.getByRole("button", { name: "Save filing" }));
-    expect(dialog.getByRole("alert").textContent).toMatch(/reason/i);
-    expect(requests.some((r) => r.init?.method === "POST")).toBe(false);
-
-    // The export the filing is for, in India time.
-    await dialog.findByText(
-      /Marks the 3 records in the return export of 5 Oct 2026, 7:25 am IST/,
+    press("Send it", await row("Acme Learning"));
+    const shown = await dialog();
+    expect(shown.getByRole("note")).toHaveTextContent(
+      /can only be cancelled, with a credit note/,
     );
-    fireEvent.change(dialog.getByLabelText("Acknowledgement number"), {
-      target: { value: " ACK-77 " },
+    expect(shown.queryByRole("link")).toBeNull();
+    type("Why", "their address is filled in");
+    await confirm("Send the invoice");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(sendDraft).safeParse(sent()[0].body).success).toBe(true);
+  });
+
+  it("takes no reference with a space and no day still to come", async () => {
+    const shown = await note({});
+    const save = shown.getByRole("button", { name: "Save the bank transfer" });
+    await waitFor(() => expect(save).toBeEnabled());
+    type("Bank reference (UTR)", "HDFC 123456");
+    expect(save).toBeDisabled();
+    type("Bank reference (UTR)", "HDFC123456");
+    type("Date it arrived", "2999-01-01");
+    expect(save).toBeDisabled();
+  });
+
+  it("says someone may have saved a payment meanwhile when less is owed now, and reads the list again", async () => {
+    await note(refusal("RECEIPT_EXCEEDS_OUTSTANDING", "too much"));
+    await confirm("Save the bank transfer");
+    expect(
+      await screen.findByText(/Someone may have saved a payment meanwhile/),
+    ).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    await waitFor(() => expect(reads(INVOICES)).toHaveLength(2));
+  });
+});
+
+it("downloads one month's GST file, and nothing until a month is picked", async () => {
+  open("?tab=gst-register", {});
+  expect(screen.getByRole("button", { name: "Download" })).toBeDisabled();
+  type("Month (India)", "2026-10");
+  expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
+    "href",
+    "/api/admin/compliance/gst-register?period=2026-10",
+  );
+});
+
+describe("TDS", () => {
+  const at = "?tab=tds&fy=2026-27&quarter=2";
+
+  it("leads with what is not filed, then the quarter's people with their papers", async () => {
+    open(at, { [TDS]: tdsReads() });
+    const waiting = await row(/FY 2026-27 Q1/);
+    expect(
+      waiting.getByText("₹500 held back, in 3 records not filed"),
+    ).toBeInTheDocument();
+    const person = await row("Asha Rao");
+    expect(person.getByText("₹350")).toBeInTheDocument();
+    expect(person.getByText("of ₹40,000")).toBeInTheDocument();
+    expect(person.getByText(/PAN .*234F, checked/)).toBeInTheDocument();
+    expect(person.getByText("Challan 0510308/00042")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /1 person or organisation · ₹40,000 earned · ₹350 held back · 1 record not filed/,
+      ),
+    ).toBeInTheDocument();
+    press("Look at it", waiting);
+    expect(window.location.search).toContain("quarter=1");
+  });
+
+  it("says when the quarter holds more people than it read", async () => {
+    const quarter = {
+      ...(tdsReads()(new URL("http://x/?view=quarter")) as object),
+      cappedDeductees: 4980,
+    };
+    open(at, { [TDS]: tdsReads({ quarter }) });
+    expect(
+      await screen.findByText(/This shows the first 4,980 people/),
+    ).toBeInTheDocument();
+  });
+
+  it("says the totals failed, never ₹0 or filed, and reads them again", async () => {
+    let ok = false;
+    const summary = () =>
+      ok
+        ? { financialYear: "2026-27", quarters: [quarterTwo] }
+        : reply(500, {});
+    open(at, { [TDS]: tdsReads({ summary }) });
+    const alert = await screen.findByText(
+      /The quarter’s totals could not be loaded/,
+    );
+    expect(screen.queryByText(/all filed|₹0 /)).toBeNull();
+    ok = true;
+    fireEvent.click(
+      alert.querySelector("button") ?? document.createElement("i"),
+    );
+    expect(await screen.findByText(/1 record not filed/)).toBeInTheDocument();
+  });
+
+  it("tells the operator when the year's file could not be read whole", async () => {
+    open(at, { [TDS]: tdsReads({ experts: reply(500, {}) }) });
+    const year = await screen.findByRole("button", {
+      name: "Download the year",
     });
-    fireEvent.change(dialog.getByLabelText("Reason"), {
-      target: { value: "Filed the return on TRACES" },
-    });
-    await act(async () => {
-      fireEvent.click(dialog.getByRole("button", { name: "Save filing" }));
-    });
-    const [post] = requests.filter((r) => r.init?.method === "POST");
-    expect(post.url).toBe("/api/admin/tds");
-    const body = JSON.parse(String(post.init?.body));
+    await waitFor(() => expect(year).toBeEnabled());
+    fireEvent.click(year);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: "destructive" }),
+      ),
+    );
+  });
+
+  async function file(routes: Record<string, unknown>, over = {}) {
+    open(at, { [TDS]: tdsReads(over), ...routes });
+    await screen.findByText(/1 record not filed/);
+    press("Say it’s filed", await row(/FY 2026-27 Q1/));
+    type("Acknowledgement number", " ACK-77 ");
+    type("Reason", "filed on TRACES");
+  }
+
+  it("records a filing against the return file it marks", async () => {
+    await file({ [`POST ${TDS}`]: { message: "Updated 3 records" } });
+    await screen.findByText(
+      /Marks the 3 records in the return file of 5 Oct 2026, 7:25 am IST/,
+    );
+    await confirm("Save the filing");
+    await waitFor(() => expect(sent()).toHaveLength(1));
     // The route's own schema, which refuses a key it does not take.
     expect(
       z
         .object({ ...tdsFilingShape, reason: z.string() })
         .strict()
-        .safeParse(body).success,
+        .safeParse(sent()[0].body).success,
     ).toBe(true);
-    expect(body).toEqual({
+    expect(sent()[0].body).toEqual({
       financialYear: "2026-27",
-      quarter: 2,
+      quarter: 1,
       filingDate: istDateKey(new Date()),
       ackNumber: "ACK-77",
       isReportedInForm26Q: true,
       exportedAt: "2026-10-05T01:55:00.000Z",
-      reason: "Filed the return on TRACES",
+      reason: "filed on TRACES",
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("records no filing for a quarter that has no return export", async () => {
-    serve({ returnExport: null });
-    renderPage(TDS);
-    const [record] = await screen.findAllByRole("button", {
-      name: "Record filing",
-    });
-    fireEvent.click(record);
-    const dialog = within(await screen.findByRole("dialog"));
-    await dialog.findByText(/has no return export yet/);
-    fireEvent.change(dialog.getByLabelText("Reason"), {
-      target: { value: "Filed the return on TRACES" },
-    });
-    fireEvent.click(dialog.getByRole("button", { name: "Save filing" }));
-    expect(dialog.getByRole("alert").textContent).toMatch(/no return export/);
-    expect(requests.some((r) => r.init?.method === "POST")).toBe(false);
+  it("records nothing for a quarter with no return file", async () => {
+    await file({ [`POST ${TDS}`]: {} }, { export: { export: null } });
+    await screen.findByText(/has no return file yet/);
+    await confirm("Save the filing");
+    await screen.findByRole("alert");
+    expect(sent()).toHaveLength(0);
   });
 
-  it("opens a waiting quarter from its row", async () => {
-    serve({
-      due: [
-        {
-          financialYear: "2025-26",
-          quarter: 4,
-          tdsPaise: 20_000,
-          recordCount: 1,
-        },
-      ],
+  it("keeps the dialog with the refusal when a newer return file replaced it", async () => {
+    await file({
+      [`POST ${TDS}`]: refusal("EXPORT_CHANGED", "A newer file was made."),
     });
-    renderPage(`${TDS}&q=asha`);
-    await screen.findByRole("table");
-    expect(screen.getByText("FY 2025-26 Q4 (Jan–Mar)")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "View quarter" }));
-    expect(window.location.search).toBe("?tab=tds&fy=2025-26&quarter=4");
-  });
-
-  it("says so when no closed quarter is waiting", async () => {
-    serve({ due: [] });
-    renderPage(TDS);
+    await screen.findByText(/Marks the 3 records/);
+    await confirm("Save the filing");
     expect(
-      await screen.findByText("No closed quarter is waiting to be filed."),
-    ).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Not yet filed" })).toBeNull();
-  });
-
-  it("offers no filing action outside the admin tree", async () => {
-    mockBasePath = "/dashboard/staff";
-    serve();
-    renderPage(TDS);
-    await screen.findByRole("table");
-    await screen.findByText(/1 record not filed/);
-    expect(screen.queryByRole("button", { name: "Record filing" })).toBeNull();
-    expect(screen.getByRole("button", { name: "View quarter" })).toBeTruthy();
+      await screen.findByText("A newer file was made."),
+    ).toBeInTheDocument();
   });
 });

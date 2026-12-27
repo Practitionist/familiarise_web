@@ -43,6 +43,7 @@ export async function readOrgDetail(orgId: string) {
       billingAccount: {
         select: {
           id: true,
+          creditLimitPaise: true,
           fundingSource: true,
           walletBalancePaise: true,
           subscription: {

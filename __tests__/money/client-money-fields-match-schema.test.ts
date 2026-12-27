@@ -96,8 +96,8 @@ describe("client money interfaces name the field the schema declares", () => {
 
 describe("paise values reach a paise formatter", () => {
   const PAISE_PAGES = [
-    "components/dashboard/backoffice/refunds/refund-columns.tsx",
-    "components/dashboard/backoffice/disputes/dispute-columns.tsx",
+    "components/dashboard/backoffice/refunds/RefundsList.tsx",
+    "components/dashboard/shared/DisputesPage.tsx",
     "components/dashboard/shared/DisputeDetailPage.tsx",
   ];
 

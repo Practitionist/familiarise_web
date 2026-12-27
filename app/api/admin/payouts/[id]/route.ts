@@ -3,12 +3,14 @@
  * Approve, reject, or get details of specific payouts
  */
 
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
-import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
+import { readPayoutDetail } from "@/lib/api/operators";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { sessionRole } from "@/lib/auth/session-role";
+import { reportSentryError } from "@/lib/observability/report";
 import {
   assertTypedConfirm,
   typedConfirmShape,
@@ -17,7 +19,6 @@ import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
-  getPayoutById,
   approvePayout,
   rejectPayout,
   resolveParkedExpertPayout,
@@ -25,43 +26,35 @@ import {
   ParkedPayoutGatewayCheckError,
   PayoutNotParkedError,
 } from "@/lib/payments/payouts";
-import { gatewayPayoutIdSchema } from "@/schemas/payouts";
+import { gatewayPayoutIdSchema } from "@/schemas/backoffice/payout-accounts";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
 /**
- * GET /api/admin/payouts/[id]
- * Get payout details
+ * GET /api/admin/payouts/[id]: one payout for its page. The names on the bank
+ * account and the PAN go only to a viewer who decides payouts.
  */
 export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
     const auth = await requireBackofficeSurface("payouts.read");
     if (auth.error) return auth.error;
 
-    const { id } = await params;
-    const payout = await getPayoutById(id);
-
+    const payout = await readPayoutDetail((await params).id, {
+      seesNames: hasBackofficePermission(
+        sessionRole(auth.session.user.role),
+        "payouts.manage",
+      ),
+    });
     if (!payout) {
       return NextResponse.json({ error: "Payout not found" }, { status: 404 });
     }
-
-    return NextResponse.json({
-      payout: {
-        ...withSettlementCurrency(payout),
-        earnings: payout.earnings.map((earning) => ({
-          ...withSettlementCurrency(earning),
-          payment: withSettlementCurrency(earning.payment),
-        })),
-      },
+    return NextResponse.json(payout, {
+      headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
-    console.error("Error fetching payout:", error);
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "admin" } },
-    );
+    reportSentryError(error, { subsystem: "admin", op: "payouts.read-one" });
     return NextResponse.json(
       { error: "Failed to fetch payout" },
       { status: 500 },

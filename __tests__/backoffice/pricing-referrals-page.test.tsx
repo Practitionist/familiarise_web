@@ -146,31 +146,32 @@ describe("the page guard and the sidebar item", () => {
 });
 
 describe("the rendered tabs", () => {
-  it("shows an admin the seven tabs and opens Fee schedule first", () => {
+  it("shows an admin the three groups and opens our fee first", () => {
     render(<PricingReferralsPage />);
     expect(
       screen.getByRole("heading", { name: "Prices and referrals" }),
     ).toBeInTheDocument();
+    // The three groups, then the tabs of the open one.
     expect(tabNames()).toEqual([
-      "Fee schedule",
-      "Trial pricing",
-      "Discount codes",
-      "Programme economics",
-      "Fee waivers",
-      "Credits",
-      "Held referrals",
+      "Prices",
+      "Codes",
+      "Referrals",
+      "Our fee",
+      "Trial price",
     ]);
     expect(screen.getByText("fee schedule body")).toBeInTheDocument();
   });
 
-  it("shows staff no Trial pricing, Discount codes or Held referrals tab", () => {
+  it("shows staff no trial price, discount codes or held referrals", () => {
     mockRole = "STAFF";
+    mockSearch = "tab=credits";
     render(<PricingReferralsPage />);
     expect(tabNames()).toEqual([
-      "Fee schedule",
-      "Programme economics",
-      "Fee waivers",
-      "Credits",
+      "Prices",
+      "Referrals",
+      "Programme",
+      "Free sessions",
+      "Credit",
     ]);
   });
 
@@ -178,7 +179,7 @@ describe("the rendered tabs", () => {
     mockSearch = "tab=held";
     render(<PricingReferralsPage />);
     expect(screen.getByText("held referrals body")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Held referrals" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Held" })).toHaveAttribute(
       "aria-selected",
       "true",
     );

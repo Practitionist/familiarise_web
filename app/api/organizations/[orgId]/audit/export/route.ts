@@ -144,7 +144,7 @@ export async function GET(
       actorOrgMembershipId: access.member.id,
       category: "SETTINGS",
       action: AUDIT_ACTIONS.SETTINGS.AUDIT_LOG_EXPORTED,
-      description: `Audit log exported (${totalCount} rows)`,
+      description: `Activity log exported (${totalCount} rows)`,
       details: {
         filters: {
           categories: q.categories,

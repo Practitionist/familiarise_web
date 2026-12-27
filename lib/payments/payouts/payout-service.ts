@@ -270,26 +270,6 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
   }));
 }
 
-export async function getPayoutById(payoutId: string) {
-  // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
-  return prisma.expertPayout.findUnique({
-    where: { id: payoutId },
-    include: {
-      expertProfile: {
-        include: {
-          user: { select: { name: true, email: true } },
-          payoutAccounts: true,
-        },
-      },
-      earnings: {
-        include: {
-          payment: { select: { id: true, amountPaise: true, createdAt: true } },
-        },
-      },
-    },
-  });
-}
-
 export async function checkPayoutEligibility(
   expertProfileId: string,
 ): Promise<ExpertPayoutEligibility> {

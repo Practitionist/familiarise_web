@@ -1,30 +1,14 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
-import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  ResponsiveModal,
-  ResponsiveModalContent,
-  ResponsiveModalFooter,
-  ResponsiveModalHeader,
-  ResponsiveModalTitle,
-} from "@/components/ui/responsive-modal";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Choice, TextField } from "@/components/dashboard/form/fields";
+import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import {
   discountTermsLocked,
   type DiscountCodeRow,
+  type DiscountKind,
 } from "@/lib/backoffice/discount-codes";
 
 import {
@@ -37,39 +21,7 @@ import {
 export const DISCOUNT_CODES_ENDPOINT = "/api/admin/discount-codes";
 export const DISCOUNT_CODES_QUERY_KEY = ["admin-discount-codes"] as const;
 
-type TextKey = Exclude<keyof DiscountFormValues, "discountType">;
-
-function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  disabled,
-  placeholder,
-  type,
-}: Readonly<{
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-  placeholder?: string;
-  type?: "datetime-local";
-}>) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type={type}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  );
-}
+type TextKey = Exclude<keyof DiscountFormValues, "discountType" | "reason">;
 
 /**
  * The one form for a new discount code and for an edit. A used code shows its
@@ -83,151 +35,113 @@ export function DiscountCodeForm({
   code: DiscountCodeRow | null;
   onClose: () => void;
 }>) {
-  const queryClient = useQueryClient();
+  const door = useDoor([DISCOUNT_CODES_QUERY_KEY]);
   const [values, setValues] = useState(() => discountFormValues(code));
-  const [error, setError] = useState<string | null>(null);
   const locked = code !== null && discountTermsLocked(code);
   const percentage = values.discountType === "PERCENTAGE";
   const set = (key: TextKey) => (value: string) =>
     setValues((prev) => ({ ...prev, [key]: value }));
 
-  const save = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      code
-        ? callOpsDoor(`${DISCOUNT_CODES_ENDPOINT}/${code.id}`, body, "PATCH")
-        : callOpsDoor(DISCOUNT_CODES_ENDPOINT, body),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: [...DISCOUNT_CODES_QUERY_KEY],
-      });
-      onClose();
-    },
-    onError: (err: Error) => setError(err.message),
-  });
-
-  const handleSave = () => {
-    setError(null);
+  const save = async (reason: string) => {
+    const typed = { ...values, reason };
     const now = new Date();
     const body = code
-      ? editDiscountBody(code, values, now)
-      : createDiscountBody(values, now);
-    if (typeof body === "string") {
-      setError(body);
-      return;
-    }
-    save.mutate(body);
+      ? editDiscountBody(code, typed, now)
+      : createDiscountBody(typed, now);
+    if (typeof body === "string") throw new Error(body);
+    if (code)
+      await door(
+        `${DISCOUNT_CODES_ENDPOINT}/${code.id}`,
+        body,
+        "Code saved",
+        "PATCH",
+      );
+    else await door(DISCOUNT_CODES_ENDPOINT, body, "Code made");
   };
 
   return (
-    <ResponsiveModal open onOpenChange={(open) => !open && onClose()}>
-      <ResponsiveModalContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <ResponsiveModalHeader>
-          <ResponsiveModalTitle>
-            {code ? `Edit ${code.code}` : "New discount code"}
-          </ResponsiveModalTitle>
-        </ResponsiveModalHeader>
-
-        <div className="space-y-4">
-          {locked && (
-            <p className="text-sm text-muted-foreground">
-              This code has been used, so its code, type and value can no longer
-              change.
-            </p>
-          )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <TextField
-              id="discount-code"
-              label="Code *"
-              value={values.code}
-              onChange={set("code")}
-              disabled={locked}
-              placeholder="WELCOME10"
-            />
-            <TextField
-              id="discount-description"
-              label="What it is for"
-              value={values.description}
-              onChange={set("description")}
-            />
-            <div className="space-y-1.5">
-              <Label htmlFor="discount-type">Type *</Label>
-              <Select
-                value={values.discountType}
-                disabled={locked}
-                onValueChange={(next) => {
-                  if (next === "PERCENTAGE" || next === "FIXED_AMOUNT") {
-                    setValues((prev) => ({ ...prev, discountType: next }));
-                  }
-                }}
-              >
-                <SelectTrigger id="discount-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="PERCENTAGE">Percentage</SelectItem>
-                  <SelectItem value="FIXED_AMOUNT">Fixed amount</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <TextField
-              id="discount-value"
-              label={percentage ? "Percent off *" : "Amount off (₹) *"}
-              value={values.value}
-              onChange={set("value")}
-              disabled={locked}
-            />
-            {percentage && (
-              <TextField
-                id="discount-cap"
-                label="Most it takes off (₹)"
-                value={values.cap}
-                onChange={set("cap")}
-                placeholder="No cap"
-              />
-            )}
-            <TextField
-              id="discount-max-uses"
-              label="Use limit"
-              value={values.maxUses}
-              onChange={set("maxUses")}
-              placeholder="No limit"
-            />
-            <TextField
-              id="discount-expires"
-              label="Expires (IST)"
-              type="datetime-local"
-              value={values.expiresAt}
-              onChange={set("expiresAt")}
-            />
-          </div>
+    <ConfirmDialog
+      open
+      wide
+      onOpenChange={(open) => !open && onClose()}
+      title={code ? `Change ${code.code}` : "Make a discount code"}
+      description={
+        locked
+          ? "Someone has used it, so what it gives can’t change any more. You can still change its limits."
+          : "It works at checkout as soon as you save it. We pay for what it takes off."
+      }
+      confirmLabel={code ? "Save it" : "Make the code"}
+      requireReason={{
+        placeholder: code ? "Why it is changing" : "Why it is needed",
+      }}
+      onConfirm={({ reason }) => save(reason ?? "")}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          id="discount-code"
+          label="Code"
+          value={values.code}
+          onChange={set("code")}
+          disabled={locked}
+          autoComplete="off"
+        />
+        <TextField
+          id="discount-description"
+          label="What it is for"
+          value={values.description}
+          onChange={set("description")}
+        />
+      </div>
+      {!locked && (
+        <Choice<DiscountKind>
+          hideLegend
+          legend="What it takes off"
+          value={values.discountType}
+          onChange={(discountType) =>
+            setValues((prev) => ({ ...prev, discountType }))
+          }
+          options={[
+            { value: "PERCENTAGE", title: "A share of the price" },
+            { value: "FIXED_AMOUNT", title: "The same amount each time" },
+          ]}
+        />
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          id="discount-value"
+          label={percentage ? "Percent off" : "Amount off (₹)"}
+          inputMode="decimal"
+          value={values.value}
+          onChange={set("value")}
+          disabled={locked}
+        />
+        {percentage && (
           <TextField
-            id="discount-reason"
-            label="Reason *"
-            value={values.reason}
-            onChange={set("reason")}
-            placeholder={
-              code ? "Why the code is changing" : "Why the code is needed"
-            }
+            id="discount-cap"
+            label="Most it takes off (₹)"
+            inputMode="decimal"
+            value={values.cap}
+            onChange={set("cap")}
+            hint="Leave it empty for no top limit."
           />
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-
-        <ResponsiveModalFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={handleSave} disabled={save.isPending}>
-            {save.isPending && (
-              <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-            )}
-            {code ? "Save changes" : "Create code"}
-          </Button>
-        </ResponsiveModalFooter>
-      </ResponsiveModalContent>
-    </ResponsiveModal>
+        )}
+        <TextField
+          id="discount-max-uses"
+          label="How many times it works"
+          inputMode="numeric"
+          value={values.maxUses}
+          onChange={set("maxUses")}
+          hint="Leave it empty for no limit."
+        />
+        <TextField
+          id="discount-expires"
+          label="Ends (India time)"
+          type="datetime-local"
+          value={values.expiresAt}
+          onChange={set("expiresAt")}
+          hint="Leave it empty to keep it."
+        />
+      </div>
+    </ConfirmDialog>
   );
 }

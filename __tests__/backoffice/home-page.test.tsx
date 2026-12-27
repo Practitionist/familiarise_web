@@ -215,7 +215,7 @@ it("puts today's money in one band, each figure a link to its list", async () =>
   // `since` is 00:00 IST on 9 Dec: each link carries that day and the status its figure counts.
   expect(links).toEqual([
     "/dashboard/admin/money/payments?status=SUCCEEDED&from=2026-12-09&to=2026-12-09",
-    "/dashboard/admin/money/refunds?tab=all&status=SUCCEEDED&from=2026-12-09&to=2026-12-09",
+    "/dashboard/admin/money/refunds?status=SUCCEEDED&from=2026-12-09&to=2026-12-09",
     "/dashboard/admin/money/payouts?status=paid&from=2026-12-09&to=2026-12-09",
     "/dashboard/admin/money/disputes?state=all&from=2026-12-09&to=2026-12-09",
   ]);
