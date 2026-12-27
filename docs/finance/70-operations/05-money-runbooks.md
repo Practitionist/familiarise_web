@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Money runbooks
 
-Each runbook starts from a symptom, shows how to confirm it, names the door or job that fixes it, and says what a good result looks like. The Backlog tab of System health lists most of this work already, and its "How to fix" links open these sections.
+Each runbook starts from a symptom, shows how to confirm it, names the door or job that fixes it, and says what a good result looks like. The Stuck tab of System health lists most of this work already, and its "How to fix" links open these sections.
 
 ## Before you start
 
@@ -45,8 +45,8 @@ flowchart LR
 **Confirm.** Four lists show it.
 
 - A `SystemEvent` with correlation id `orphaned-payment:<paymentId>`, filed by `alert-orphaned-payments` for payments of the last 7 days. That job answers 500 while any exist, so it shows as failed in the tick log.
-- Backlog, "Captures parked for manual recovery": the payment's `description` starts `REQUIRES_MANUAL_RECOVERY:` and no sweep will touch it. The log names `CRITICAL_PAYMENT_WITHOUT_APPOINTMENT`, or `CRITICAL_PAYMENT_BOOKING_UNCONFIRMED` when a booking exists.
-- Backlog, "Captures no booking or invoice can take": no payment can accept the money.
+- Stuck, "Paid, but the booking didn’t finish": the payment's `description` starts `REQUIRES_MANUAL_RECOVERY:` and no sweep will touch it. The log names `CRITICAL_PAYMENT_WITHOUT_APPOINTMENT`, or `CRITICAL_PAYMENT_BOOKING_UNCONFIRMED` when a booking exists.
+- Stuck, "Payments with no booking": no payment can accept the money.
 - A `SystemEvent` `double-booking-blocked:<appointmentId>`: the booking exists but was never confirmed (step 2).
 
 ```sql
@@ -104,7 +104,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
    | `CAPTURE_IN_PROGRESS`                                    | Retry in a few minutes                                                                                           |
    | `ALREADY_RECOVERED`                                      | A booking is already linked                                                                                      |
 
-5. **Or refund.** Open the payment under Money and press **Issue refund**. A parked capture with no payment has **Refund to source** on its Backlog row, and "Send refund again" if the gateway never answered.
+5. **Or refund.** Open the payment under Money and press **Issue refund**. A parked capture with no payment has **Refund it** on its row in Stuck, and "Send it again" if the gateway never answered.
 6. **Two or more tentative bookings.** Deal with it before day 7. List them for the buyer:
 
    ```sql
@@ -128,7 +128,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 
 ## 2. A wallet top-up was paid but not credited
 
-**Confirm** on the Backlog tab, "Top-ups captured but never credited", or with:
+**Confirm** on the Stuck tab, "Wallet money that didn’t arrive", or with:
 
 ```sql
 SELECT "gatewayOrderId", "gatewayPaymentId", "amountPaise", "capturedAt", status
@@ -191,13 +191,13 @@ ORDER BY "failedAt" DESC LIMIT 5;
 
 A message saying "names a payment the gateway does not know" is this case. **Do not press Issue refund**, it fails the same way. Check `gatewayPaymentId`, and whether test or live keys captured it, in the Razorpay dashboard, and refund in that account. **Stop and ask** if you cannot find the payment.
 
-| What you see                                                                         | Who fixes it, and when to step in                                                                                                      |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `PENDING` refund row                                                                 | `reconcile-refunds` asks Razorpay, and resends a request Razorpay never got within 23 hours. A normal refund takes days                |
-| Owed marker, attempts under 3                                                        | `retry-auto-refunds`: after a failure it waits 1 hour, then 4. Leave it unless the buyer needs the money now                           |
-| Owed marker, attempts 3 (Backlog "Refunds the bookings owe")                         | Paged once. Rule out `GATEWAY_NOT_FOUND` above, then send it with **Issue refund**                                                     |
-| Capture refund that gave up (`Auto-refund stuck:`, "Automatic refunds that gave up") | Send it with **Issue refund**                                                                                                          |
-| `SUCCEEDED`, `cascadedAt` empty                                                      | `reconcile-refunds` re-drives the earnings cascade. At 3 `redrive_attempts` it stops: **stop and ask**, the refund itself has gone out |
+| What you see                                                                               | Who fixes it, and when to step in                                                                                                      |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `PENDING` refund row                                                                       | `reconcile-refunds` asks Razorpay, and resends a request Razorpay never got within 23 hours. A normal refund takes days                |
+| Owed marker, attempts under 3                                                              | `retry-auto-refunds`: after a failure it waits 1 hour, then 4. Leave it unless the buyer needs the money now                           |
+| Owed marker, attempts 3 (Stuck, "Refunds we owe")                                          | Paged once. Rule out `GATEWAY_NOT_FOUND` above, then send it with **Issue refund**                                                     |
+| Capture refund that gave up (`Auto-refund stuck:`, "Refunds that didn’t go by themselves") | Send it with **Issue refund**                                                                                                          |
+| `SUCCEEDED`, `cascadedAt` empty                                                            | `reconcile-refunds` re-drives the earnings cascade. At 3 `redrive_attempts` it stops: **stop and ask**, the refund itself has gone out |
 
 A third failure comes about 5 hours after the booking ended. A marker still open after 6 hours is also listed daily as a `WARN` event.
 
@@ -338,7 +338,7 @@ ORDER BY "createdAt" LIMIT 50;
 
 **Dunning** (`dunning`, 00:10, 01:10 and 02:10 UTC) moves a past-due `ISSUED` invoice to `OVERDUE` and notifies the organisation's finance roster, then reminds every 7 days, three times. It only chases organisations that are `ACTIVE`, `PENDING_VERIFICATION` or `SUSPENDED`. With `ENABLE_DUNNING_SUSPEND` set to `"true"`, 7 days after the last reminder it also stamps `dunningSuspendedAt`, at most 20 a day, and checkout refuses the organisation's new sponsored bookings until the invoice is paid.
 
-- **Backlog "Overdue invoice notices not sent", or no reminder:** check the invoice's `dueDate` and the organisation status, then run `dunning`.
+- **Stuck, "Late-invoice notices that didn’t go", or no reminder:** check the invoice's `dueDate` and the organisation status, then run `dunning`.
 - **Duplicate reminders:** check delivery in Novu first; the claim on `lastDunningReminderAt` makes a double claim very unlikely.
 - **Stopped after three:** by design (the count and the interval are code constants). Further collection is manual.
 
@@ -348,7 +348,7 @@ ORDER BY "createdAt" LIMIT 50;
 
 | Code                              | What to do                                                                                                                               |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `PAYMENT_CAPTURE_REQUIRES_REVIEW` | A capture did not match the debt. Refund it from "Captures no booking or invoice can take"                                               |
+| `PAYMENT_CAPTURE_REQUIRES_REVIEW` | A capture did not match the debt. Refund it from "Payments with no booking"                                                              |
 | `PAYMENT_CAPTURE_UNCONFIRMED`     | With a refund pending, wait. With none, compare the order's payments at Razorpay with the stored webhook events before anyone pays again |
 | `PAYMENT_IN_PROGRESS`             | An attempt is still processing. Wait                                                                                                     |
 
@@ -406,7 +406,7 @@ The MSME digest, dispute-deadline alerts and support SLA alerts go through the s
 | Invoice generation stalled      | Query A below                                                                              | act     | Runbook 7                                                 |
 | Cycle engine or renewal stalled | Queries B and C below                                                                      | act     | Runbook 8                                                 |
 | Overage ceiling wedged          | Query D below                                                                              | read    | Runbook 6                                                 |
-| Dunning not moving              | Backlog "Overdue invoice notices not sent"                                                 | read    | Runbook 7                                                 |
+| Dunning not moving              | Stuck, "Late-invoice notices that didn’t go"                                               | read    | Runbook 7                                                 |
 | Wallet below its floor          | `wallet-low-balance` notice to the organisation                                            | read    | [Wallet and top-ups](../50-b2b/02-wallet-and-top-ups.md)  |
 | MSME or finance alert missing   | No digest while payouts near their deadline                                                | read    | Runbook 10                                                |
 
