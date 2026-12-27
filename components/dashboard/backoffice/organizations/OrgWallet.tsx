@@ -49,7 +49,8 @@ function CorrectWalletDialog({
   const now = account.walletBalancePaise ?? 0;
   const typed = rupeesToPaise(amount);
   const readable = typed !== null && typed > 0;
-  const signed = readable ? (direction === "add" ? typed : -typed) : 0;
+  const magnitude = readable ? typed : 0;
+  const signed = direction === "add" ? magnitude : -magnitude;
   const after = now + signed;
   let problem: string | null = null;
   if (amount !== "" && !readable)
@@ -57,7 +58,7 @@ function CorrectWalletDialog({
   else if (after < 0)
     problem = `There is ${rupees(now)} in it, and it can’t go below zero.`;
   const ready = readable && problem === null;
-  const magnitude = Math.abs(signed);
+  const verb = direction === "add" ? "Add" : "Take";
 
   return (
     <ConfirmDialog
@@ -66,11 +67,7 @@ function CorrectWalletDialog({
       onOpenChange={(open) => !open && onClose()}
       title={`Correct ${org.name}’s wallet`}
       description="Use it to give them value or take back what they shouldn’t have. No money goes to or from a bank. You may be asked to sign in again."
-      confirmLabel={
-        ready
-          ? `${direction === "add" ? "Add" : "Take"} ${rupees(magnitude)}`
-          : "Correct it"
-      }
+      confirmLabel={ready ? `${verb} ${rupees(magnitude)}` : "Correct it"}
       canConfirm={ready}
       requireReason={{
         label: "Why",

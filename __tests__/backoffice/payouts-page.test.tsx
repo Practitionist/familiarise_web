@@ -449,7 +449,7 @@ describe("one payout", () => {
     it("one a whole day has room for waits for such a day", async () => {
       await openPayout({ ...held, dailyCaps: [held.dailyCaps[1]] });
       expect(
-        screen.queryByText(/It waits for a day with enough room\./),
+        screen.getByText(/It waits for a day with enough room\./),
       ).toBeInTheDocument();
     });
 

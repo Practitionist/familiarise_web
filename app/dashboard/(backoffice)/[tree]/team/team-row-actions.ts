@@ -116,8 +116,10 @@ export function actionsFor(row: MemberRow, viewerId: string): RowAction[] {
   const actions: RowAction[] = [];
   if (!row.twoFactorEnabled && !row.banned) actions.push("setup-link");
   if (row.id !== viewerId) {
-    actions.push(row.role === "ADMIN" ? "make-staff" : "make-admin");
-    actions.push(row.banned ? "reactivate" : "suspend");
+    actions.push(
+      row.role === "ADMIN" ? "make-staff" : "make-admin",
+      row.banned ? "reactivate" : "suspend",
+    );
   }
   if (row.twoFactorEnabled && row.id !== viewerId) actions.push("reset-2fa");
   return actions;
