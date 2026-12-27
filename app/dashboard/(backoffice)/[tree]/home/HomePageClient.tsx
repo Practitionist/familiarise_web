@@ -229,6 +229,8 @@ function RefundRoom() {
     queryKey: ["backoffice-refund-room"],
     queryFn: async () =>
       refundRoomSchema.parse(await readJson("/api/backoffice/refund-room")),
+    // A refund made elsewhere changes this, so coming back asks again.
+    refetchOnMount: "always",
     staleTime: 60_000,
     refetchOnWindowFocus: true,
   });
@@ -342,10 +344,10 @@ function YourCases() {
 }
 
 const outagesSchema = z.object({
-  incidents: z.array(
-    z.object({ startsAt: z.string(), settledAt: z.string().nullable() }),
-  ),
+  incidents: z.array(z.object({ startsAt: z.string() })),
 });
+
+const openOutagesSchema = z.object({ total: z.number() });
 
 const day = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
@@ -362,17 +364,29 @@ function Outages() {
       outagesSchema.parse(await readJson("/api/admin/incidents")),
     staleTime: 60_000,
   });
-  if (query.isError) {
+  // The list is one page, so the open ones are counted by the server.
+  const openQuery = useQuery({
+    queryKey: ["backoffice-home-open-outages"],
+    queryFn: async () =>
+      openOutagesSchema.parse(
+        await readJson("/api/admin/incidents?state=open"),
+      ),
+    staleTime: 60_000,
+  });
+  if (query.isError || openQuery.isError) {
     return (
       <ErrorState
         title="Outages could not be loaded"
-        onRetry={() => void query.refetch()}
+        onRetry={() => {
+          void query.refetch();
+          void openQuery.refetch();
+        }}
       />
     );
   }
-  if (!query.data) return <Loading />;
+  if (!query.data || !openQuery.data) return <Loading />;
   const { incidents } = query.data;
-  const open = incidents.filter((i) => !i.settledAt).length;
+  const open = openQuery.data.total;
   const last = incidents[0];
   let title = "No outage is open";
   if (open > 0)
@@ -427,7 +441,7 @@ const today = () =>
     timeZone: OPERATOR_ZONE,
   }).format(new Date());
 
-/** Home for both trees: what needs the viewer first, then today's money and their own work. */
+/** Home for both trees: what needs the viewer first, then their own work; today's money is admins' only. */
 export default function HomePageClient() {
   const openFind = useOpenFind();
   const { can, audience, role } = useBackofficeCapability();
@@ -443,7 +457,7 @@ export default function HomePageClient() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-6">
             <NeedsYou />
-            {can("analytics.read") && <MoneyToday />}
+            {role === "ADMIN" && <MoneyToday />}
           </div>
           <div className="min-w-0 space-y-6">
             {audience === "STAFF" && role === "STAFF" && <RefundRoom />}

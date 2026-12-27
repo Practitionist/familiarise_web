@@ -11,7 +11,7 @@ import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { useZonedFormat } from "@/lib/time/zoned-format";
 import { BellRing, CreditCard, LifeBuoy, Loader2, Timer } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -385,7 +385,7 @@ function ApproveOrDecline({
                   Keep request
                 </AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-red-600 text-white hover:bg-red-700"
+                  className={buttonVariants({ variant: "destructive" })}
                   disabled={declining}
                   onClick={(e) => {
                     e.preventDefault();
@@ -578,7 +578,7 @@ function RemindOrWithdraw({
                   Keep approval
                 </AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-red-600 text-white hover:bg-red-700"
+                  className={buttonVariants({ variant: "destructive" })}
                   disabled={withdrawing}
                   onClick={(e) => {
                     e.preventDefault();

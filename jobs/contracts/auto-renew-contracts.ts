@@ -11,7 +11,7 @@
  * autoRenewedAt null):
  *   1. Claim by stamping autoRenewedAt (gate doubles as the distributed lock).
  *   2. Mint the RENEWAL successor as DRAFT (same org/billingAccount/terms;
- *      effectiveFrom = old effectiveTo; effectiveTo = +same duration).
+ *      effectiveFrom = old effectiveTo; effectiveTo = one term later).
  *   3. Flip old → EXPIRED with the supersession link, then the successor →
  *      ACTIVE: a billing account holds one ACTIVE contract at a time.
  *
@@ -27,10 +27,15 @@ import { formatAuditDate } from "@/lib/labels/org-labels";
 import { Prisma } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { createRunReport } from "@/lib/email/send-report";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { transitionContract } from "@/lib/enterprise/transitions";
-import { renewedEnd } from "@/lib/enterprise/contract-term";
-import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
+import { renewedEnd, renewedStart } from "@/lib/enterprise/contract-term";
+import {
+  announceSettledLicence,
+  settleEndedTerm,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
@@ -167,6 +172,7 @@ async function autoRenewContracts(opts: {
   signal: AbortSignal;
 }): Promise<RenewStats> {
   const failures = createRunFailureReporter("jobs");
+  const notices = createRunReport();
   const stats: RenewStats = { scanned: 0, renewed: 0, skipped: 0, failed: 0 };
   const now = new Date();
   const asOf = opts.windowStart ?? now;
@@ -211,13 +217,15 @@ async function autoRenewContracts(opts: {
             // Same term again: successor runs [oldTo, oldTo + one term].
             const replaced = await tx.contract.findUnique({
               where: { supersededByContractId: c.id },
-              select: { effectiveTo: true, supersessionReason: true },
+              select: {
+                effectiveFrom: true,
+                effectiveTo: true,
+                supersessionReason: true,
+              },
             });
             const newTo = renewedEnd(
               { effectiveFrom: oldFrom, effectiveTo: oldTo },
-              replaced?.supersessionReason === "RENEWAL"
-                ? replaced.effectiveTo
-                : null,
+              replaced?.supersessionReason === "RENEWAL" ? replaced : null,
             );
 
             const successor = await tx.contract.create({
@@ -259,24 +267,28 @@ async function autoRenewContracts(opts: {
               data: { contractId: successor.id },
             });
 
-            // E2E-audit P0 fix — LICENSE CONTINUITY on renewal. Carry the
-            // BillingSubscription onto the renewed term (same re-pointing the
-            // manual supersede route does); leaving it stranded froze seat
-            // counts and left the renewed term unlicensed. The billing clock
-            // restarts at the new term start; no row is deleted.
+            // The licence moves to the successor. The old term's days are
+            // invoiced first, on the old contract; while they can't be, the
+            // billing clock carries on and they are billed later.
             const oldSubscription = await tx.billingSubscription.findUnique({
               where: { contractId: c.id },
             });
+            let licence: SettledLicence | null = null;
             if (oldSubscription) {
-              const subCycleEnd = nextPeriodEnd(oldTo, oldSubscription.cycle);
+              licence = await settleEndedTerm(tx, {
+                organizationId: c.organizationId,
+                sub: oldSubscription,
+                paymentTermsDays: c.paymentTermsDays,
+                end: oldTo,
+                ends: false,
+              });
               await tx.billingSubscription.update({
                 where: { id: oldSubscription.id },
                 data: {
                   contractId: successor.id,
-                  currentCycleStart: oldTo,
-                  currentCycleEnd: subCycleEnd,
-                  nextInvoiceAt: subCycleEnd,
-                  startsAt: oldTo,
+                  ...(licence?.moved && {
+                    startsAt: renewedStart(oldSubscription.startsAt, oldTo),
+                  }),
                   endsAt: newTo,
                   renewalReminderSentAt: null,
                 },
@@ -319,7 +331,7 @@ async function autoRenewContracts(opts: {
             const { stagedBells, stagedEmails } =
               await stageAutoRenewedNotifications(tx, {
                 organizationId: c.organizationId,
-                orgName: c.organization?.name ?? "Organization",
+                orgName: c.organization.name,
                 successorId: successor.id,
                 oldTo,
               });
@@ -327,6 +339,7 @@ async function autoRenewContracts(opts: {
             return {
               renewed: true as const,
               successorId: successor.id,
+              licence,
               stagedBells,
               stagedEmails,
             };
@@ -342,6 +355,7 @@ async function autoRenewContracts(opts: {
           result.stagedBells,
           result.stagedEmails,
         );
+        await announceSettledLicence(c.organizationId, result.licence, notices);
       } else {
         stats.skipped += 1;
       }
@@ -362,5 +376,6 @@ async function autoRenewContracts(opts: {
   }
 
   failures.flush();
+  notices.flush();
   return stats;
 }

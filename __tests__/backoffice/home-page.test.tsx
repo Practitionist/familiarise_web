@@ -53,6 +53,7 @@ function answer(url: string, counts: NavCounts): unknown {
   if (url.startsWith("/api/backoffice/nav-counts")) return counts;
   if (url.startsWith("/api/staff/support-inbox")) return { rows: [] };
   if (url.startsWith("/api/backoffice/refund-room")) return ROOM;
+  if (url.endsWith("/api/admin/incidents?state=open")) return { total: 0 };
   if (url.startsWith("/api/admin/incidents")) return { incidents: [] };
   return TODAY;
 }
@@ -66,10 +67,12 @@ function serve(counts: NavCounts) {
 const requested = () =>
   (global.fetch as Mock).mock.calls.map(([url]) => String(url));
 
-function renderHome(tree: "admin" | "staff" = "admin") {
-  const client = new QueryClient({
+function renderHome(
+  tree: "admin" | "staff" = "admin",
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   const role = tree === "admin" ? "ADMIN" : "STAFF";
   return render(
     <QueryClientProvider client={client}>
@@ -241,4 +244,39 @@ it("says so when the queues cannot be loaded, and still shows today's money", as
   await screen.findByText("The queues could not be loaded");
   await screen.findByText("Paid to us");
   expect(screen.queryByText("Nothing is waiting")).toBeNull();
+});
+
+it("keeps today's money off staff Home, and does not ask for it", async () => {
+  serve({ counts: {}, queues: {} });
+  renderHome("staff");
+  await screen.findByText("No outage is open");
+  expect(screen.queryByText("Money today")).toBeNull();
+  expect(requested()).not.toContain("/api/admin/stats");
+});
+
+it("counts open outages from the server's total, not the first page", async () => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith("?state=open")
+          ? { total: 2 }
+          : answer(url, { counts: {}, queues: {} }),
+    };
+  }) as unknown as typeof fetch;
+  renderHome("staff");
+  await screen.findByText("2 outages are open");
+});
+
+it("asks for the refund allowance again each time Home opens", async () => {
+  serve({ counts: {}, queues: {} });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnMount: false } },
+  });
+  client.setQueryData(["backoffice-refund-room"], ROOM);
+  renderHome("staff", client);
+  await waitFor(() =>
+    expect(requested()).toContain("/api/backoffice/refund-room"),
+  );
 });

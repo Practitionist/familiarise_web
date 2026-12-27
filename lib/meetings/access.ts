@@ -110,6 +110,7 @@ const SOLD_PLAN_INCLUDE = {
         select: {
           id: true,
           title: true,
+          maxParticipants: true,
           organizationId: true,
           expertProfileId: true,
           recordingEnabled: true,

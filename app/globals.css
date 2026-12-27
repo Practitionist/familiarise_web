@@ -18,7 +18,7 @@
     --muted-foreground: 0 0% 40%;
     --accent: 0 0% 96%;
     --accent-foreground: 0 0% 9%;
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 73.7% 41.8%;
     --destructive-foreground: 0 0% 98%;
     --warning: 38 92% 50%;
     --warning-foreground: 48 96% 10%;
@@ -118,8 +118,8 @@
        and the heaviest user of that class is `FieldError`, i.e. exactly the
        validation copy a person must be able to read.
        This value is 5.20:1 on --card and 5.49:1 on --background (AA is 4.5:1
-       for body text), and still reads unmistakably as red. The original
-       light-mode value is unchanged. */
+       for body text), and still reads unmistakably as red. It is too light to
+       carry white text, so the destructive button has its own dark fill. */
     --destructive: 0 75% 62%;
     --destructive-foreground: 0 0% 98%;
     --warning: 38 92% 50%;

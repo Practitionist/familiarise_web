@@ -570,6 +570,7 @@ describe("retryModerationEnforcement", () => {
               "COLLAB_REVOKE",
               "RECORDING_STOP",
               "RECORDING_START_CHECK",
+              "CLASS_VOICE_CHECK",
             ],
           },
         },
@@ -577,7 +578,10 @@ describe("retryModerationEnforcement", () => {
     });
     expect(redriveAccessRevocation).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "DM_REMOVE", userId: "client-1" }),
-      { deadlineMs: expect.any(Number) },
+      {
+        deadlineMs: expect.any(Number),
+        failures: expect.objectContaining({ add: expect.any(Function) }),
+      },
     );
     expect(outboxUpdateMany).toHaveBeenCalledWith({
       where: {
@@ -630,7 +634,10 @@ describe("retryModerationEnforcement", () => {
     expect(redriveAccessRevocation).toHaveBeenCalledTimes(1);
     expect(redriveAccessRevocation).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "SEAT_ACCESS_REVOKE" }),
-      { deadlineMs: 5_000_000 + 16_000 },
+      {
+        deadlineMs: 5_000_000 + 16_000,
+        failures: expect.objectContaining({ add: expect.any(Function) }),
+      },
     );
     expect(outboxUpdateMany).toHaveBeenCalledTimes(1);
     expect(outboxUpdateMany).toHaveBeenCalledWith(

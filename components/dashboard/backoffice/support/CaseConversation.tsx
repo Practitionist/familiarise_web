@@ -18,9 +18,11 @@ import type {
 import { cn } from "@/utils/tailwind";
 import { CaseInsertMenu } from "./CaseInsertMenu";
 import { useQuery } from "@tanstack/react-query";
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { supportKeys } from "@/lib/support/support-keys";
+import { clearSentDraft, readDraft, writeDraft } from "./replyDraftStore";
 import type { useCaseMutations } from "./useCaseMutations";
 
 export type ComposerMode = "reply" | "note";
@@ -110,6 +112,7 @@ export function CaseConversation({
   onModeChange,
   replyDraft,
   onReplyDraftChange,
+  onReplySent,
   sending,
   onSend,
   replies,
@@ -124,6 +127,8 @@ export function CaseConversation({
   onModeChange: (mode: ComposerMode) => void;
   replyDraft: string;
   onReplyDraftChange: (value: string) => void;
+  /** A reply went out: drop its draft, unless a newer one has replaced it. */
+  onReplySent: (message: string) => void;
   sending: boolean;
   onSend: (message: string, note: boolean) => Promise<unknown>;
   replies: SavedReply[];
@@ -184,7 +189,7 @@ export function CaseConversation({
     )
       return;
     if (isNote) changeNote("");
-    else onReplyDraftChange("");
+    else onReplySent(message);
     setNoteSaved(false);
   };
 
@@ -357,45 +362,34 @@ export function useCaseData(caseKey: string) {
   });
 }
 
-const draftKey = (caseKey: string) => `support-reply-draft:${caseKey}`;
-
-function readDraft(caseKey: string): string {
-  try {
-    return window.localStorage.getItem(draftKey(caseKey)) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeDraft(caseKey: string, value: string) {
-  try {
-    if (value) window.localStorage.setItem(draftKey(caseKey), value);
-    else window.localStorage.removeItem(draftKey(caseKey));
-  } catch {
-    // Private mode or a full quota: the draft just isn't kept.
-  }
-}
-
 /**
  * The reply being typed on one case, kept on this device so that moving to
  * another case, going back or reloading never loses it. The caller is mounted
  * per case.
  */
 export function useReplyDraft(caseKey: string) {
-  const [draft, setState] = useState(() => readDraft(caseKey));
+  const { viewerId } = useBackofficeCapability();
+  const [draft, setState] = useState(() => readDraft(viewerId, caseKey));
   const setDraft = useCallback(
     (next: string | ((current: string) => string)) => {
       // A plain value is stored even if the composer has gone, so a sent reply is cleared.
-      if (typeof next === "string") writeDraft(caseKey, next);
+      if (typeof next === "string") writeDraft(viewerId, caseKey, next);
       setState((current) => {
         const value = typeof next === "string" ? next : next(current);
-        writeDraft(caseKey, value);
+        writeDraft(viewerId, caseKey, value);
         return value;
       });
     },
-    [caseKey],
+    [viewerId, caseKey],
   );
-  return [draft, setDraft] as const;
+  const sent = useCallback(
+    (message: string) => {
+      clearSentDraft(viewerId, caseKey, message);
+      setState((current) => (current.trim() === message ? "" : current));
+    },
+    [viewerId, caseKey],
+  );
+  return [draft, setDraft, sent] as const;
 }
 
 /** The composer's state on one case: the mode, the kept reply and the saved replies. */
@@ -405,7 +399,7 @@ export function useCaseComposer(
   { reply, resolve }: ReturnType<typeof useCaseMutations>,
 ) {
   const [mode, setMode] = useState<ComposerMode>("reply");
-  const [replyDraft, setReplyDraft] = useReplyDraft(caseKey);
+  const [replyDraft, setReplyDraft, replySent] = useReplyDraft(caseKey);
   const insert = (text: string) => {
     setMode("reply");
     setReplyDraft((d) => (d.trim() ? `${d.trimEnd()}\n\n${text}` : text));
@@ -432,6 +426,7 @@ export function useCaseComposer(
     setMode,
     replyDraft,
     setReplyDraft,
+    replySent,
     insert,
     selectReplyMacro,
   };

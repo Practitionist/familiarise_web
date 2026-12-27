@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
 
 # Invoices, purchase orders and dunning
@@ -32,7 +32,7 @@ stateDiagram-v2
   PAID --> REFUNDED: gateway refund
 ```
 
-A tenant can only cancel a `DRAFT`; any other change answers 403 `INVOICE_CHANGE_PLATFORM_ONLY`. Cancelling a rollup draft returns its bookings and overages to the next rollup. Cancelling a licence draft returns its period to the next renewal run, or answers 409 once a later period has started or the contract was replaced or has ended, so a cancel delays a bill and never drops one. Issuing, voiding and recording payments are platform doors.
+A tenant can only cancel a `DRAFT`; any other change answers 403 `INVOICE_CHANGE_PLATFORM_ONLY`. Cancelling a rollup draft returns its bookings and overages to the next rollup. Cancelling a draft of licence days, automatic or [raised by hand](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#an-invoice-raised-by-hand), gives those days back to billing, or answers 409 when the licence clock has moved past them, so a cancel delays a bill and never drops one. Issuing, voiding and recording payments are platform doors.
 
 An invoice number is `<PREFIX>-<FY>-<SEQ>`: the organisation's `invoiceNumberPrefix` or upper-cased slug, the Indian fiscal year (April to March, in IST), and a four-digit sequence reserved per organisation and year from `OrgInvoiceCounter`. The prefix is shortened so the number stays within 16 characters, and `(organizationId, invoiceNumber)` is unique.
 
@@ -40,15 +40,15 @@ Issue date, due date and billing period are India calendar dates wherever they a
 
 ## Where invoices come from, and what issuing posts
 
-| Invoice                      | Created by                                       | GST already booked?                                           | Journal at issue             |
-| ---------------------------- | ------------------------------------------------ | ------------------------------------------------------------- | ---------------------------- |
-| Accrual rollup               | `settle-invoice-accruals`                        | Yes, each booking's `booking:` journal credited `GST_PAYABLE` | none                         |
-| Licence fee                  | `generate-subscription-invoices`                 | No, licensed bookings book no GST, so the fee is taxed here   | `invoice-issued:<invoiceId>` |
-| Manual programme or contract | `POST /api/admin/organizations/[orgId]/invoices` | No                                                            | `invoice-issued:<invoiceId>` |
+| Invoice                      | Created by                                                                                                         | GST already booked?                                           | Journal at issue             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------------- |
+| Accrual rollup               | `settle-invoice-accruals`                                                                                          | Yes, each booking's `booking:` journal credited `GST_PAYABLE` | none                         |
+| Licence fee                  | `generate-subscription-invoices`, the end or renewal of a term, or changing the fee or ending the contract partway | No, licensed bookings book no GST, so the fee is taxed here   | `invoice-issued:<invoiceId>` |
+| Manual programme or contract | `POST /api/admin/organizations/[orgId]/invoices`                                                                   | No                                                            | `invoice-issued:<invoiceId>` |
 
 A wallet top-up raises no invoice, because the bookings it funds book their own GST. `postInvoiceIssuedJournal` decides from the invoice itself: one that bills bookings posts nothing at issue, and any other posts `Dr ORG_RECEIVABLE(total) / Cr PLATFORM_FEE(subtotal) / Cr GST_PAYABLE(tax)`. So a supply is never taxed twice.
 
-**The licence job** claims the `BillingSubscription` with a compare-and-set on `nextInvoiceAt` and the terms it read, so a seat change or a suspension since the read bills nothing until the next run. It bills `flatFeePaise`, or `ratePerSeatPaise` times the active seats, and reminds the organisation 7 days before a renewal. The due date is the contract's payment terms after issue.
+**The licence job** claims the `BillingSubscription` with a compare-and-set on `nextInvoiceAt` and the terms it read, so a seat change or a suspension since the read bills nothing until the next run. It bills `flatFeePaise`, or `ratePerSeatPaise` times the active seats, and reminds the organisation 7 days before a renewal. The due date is the contract's payment terms after issue. A period is billed after it ends, less any days an invoice already names, and [the last one of a term](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#the-end-of-a-term) by the licence, renewal or expiry job. When the fee is changed or the contract is ended partway, [the days used](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#days-used-before-a-change) are invoiced then, by the same writer (`mintLicenceInvoice()`).
 
 **A manual invoice** needs an `ACTIVE` sponsor, a GST state for a domestic buyer, and a named purchase order if the organisation requires one. It is a `DRAFT` unless `issueImmediately` is set.
 
@@ -154,6 +154,7 @@ If Wipro pays nothing more, it turns `OVERDUE` at 05:40 IST on Saturday 3 April,
 | Parties and address            | `lib/payments/billing/invoice-parties.ts`                                                                                                  |
 | Purchase orders                | `lib/payments/billing/purchase-order-draw.ts`                                                                                              |
 | Jobs                           | `jobs/billing/settle-invoice-accruals.ts`, `jobs/billing/generate-subscription-invoices.ts`, `jobs/billing/dunning.ts`                     |
+| Licence fee invoices           | `lib/payments/billing/licence-invoice.ts`, `lib/payments/billing/used-licence.ts`                                                          |
 | Order recovery                 | `lib/payments/billing/reconcile-invoice-payments.ts`                                                                                       |
 | Credit notes                   | `lib/payments/operations/refund.ts`, `lib/payments/billing/credit-note-numbering.ts`                                                       |
 

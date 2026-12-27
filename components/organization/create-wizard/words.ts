@@ -10,10 +10,6 @@ export const PAY_WORDS: Record<
     title: "From a wallet (recommended)",
     text: "You add money first. Each booking is taken from it, so members don’t pay by card. Each top-up gets a GST tax invoice.",
   },
-  LICENSE: {
-    title: "With a licence",
-    text: "One flat fee for the contract period. Members you give a seat book covered sessions without paying.",
-  },
   PERSONAL: {
     title: "Members pay, and you pay them back",
     text: "Members pay with their own card or UPI. The booking is marked as your organisation’s, for reports only.",

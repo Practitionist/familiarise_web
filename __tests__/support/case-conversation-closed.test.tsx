@@ -36,6 +36,7 @@ function render(status: string, mode: ComposerMode): string {
         onModeChange={vi.fn()}
         replyDraft="Thanks for waiting"
         onReplyDraftChange={vi.fn()}
+        onReplySent={vi.fn()}
         sending={false}
         onSend={vi.fn()}
         replies={[]}
