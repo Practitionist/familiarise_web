@@ -16,6 +16,7 @@
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
+import type { OwedWeek } from "@/lib/booking/owed-sessions";
 import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
 import { customRowDaySlices } from "@/lib/booking/allocation/search/recurrence";
 import { reportIncompleteWeeklyRows } from "@/lib/scheduling/incomplete-weekly-rows";
@@ -62,14 +63,7 @@ export interface FeasibilityInput {
   /** Starts of this plan's own live sessions: they fill its weeks instead of competing for them. */
   ownSessionStarts?: readonly number[];
   /** Other sold plans' unplaced sessions, placed first so the buyer gets only what is left. */
-  reservedSessions?: readonly ReservedSessions[];
-}
-
-/** One sold plan's sessions still owed in one assessed week (zero-based). */
-export interface ReservedSessions {
-  week: number;
-  sessionMinutes: number;
-  count: number;
+  reservedSessions?: readonly OwedWeek[];
 }
 
 export interface WeekCapacity {
@@ -214,29 +208,51 @@ function earliestStart(
 }
 
 /**
+ * The zone-days on [fromMs, toMs) a plan can still take a session on: those
+ * without one of its own, each clipped to the range.
+ */
+export function openPlanDays(
+  plan: Pick<OwedWeek, "fromMs" | "toMs" | "zone" | "placedStarts">,
+): TimeSpan[] {
+  const count = Math.max(0, Math.ceil((plan.toMs - plan.fromMs) / DAY_MS) + 1);
+  const days = zoneDayBoundaries(plan.fromMs, plan.zone, count);
+  return days
+    .slice(0, -1)
+    .map((startMs, i) => ({ startMs, endMs: days[i + 1] }))
+    .filter(
+      (day) =>
+        !plan.placedStarts.some((at) => at >= day.startMs && at < day.endMs),
+    )
+    .map((day) => ({
+      startMs: Math.max(day.startMs, plan.fromMs),
+      endMs: Math.min(day.endMs, plan.toMs),
+    }))
+    .filter((day) => day.startMs < day.endMs);
+}
+
+/**
  * Places other plans' owed sessions earliest-first, one a day per plan (the
- * allocator's auto order), and returns the time they take. Sessions that fit
- * nowhere take nothing.
+ * allocator's auto order), and returns the time they take. A plan takes only
+ * time it can use, and sessions that fit nowhere take nothing.
  */
 function placeReservedSessions(
   free: readonly TimeSpan[],
-  days: readonly number[],
-  reservations: readonly ReservedSessions[],
+  reservations: readonly OwedWeek[],
   notBeforeMs: number,
 ): TimeSpan[] {
   const taken: TimeSpan[] = [];
   for (const reservation of reservations) {
     const sessionMs = reservation.sessionMinutes * 60_000;
     let left = reservation.count;
-    const lastDay = Math.min(reservation.week * 7 + 7, days.length - 1);
-    for (let day = reservation.week * 7; day < lastDay && left > 0; day += 1) {
+    for (const day of openPlanDays(reservation)) {
+      if (left === 0) break;
       const start = earliestStart(
         subtractSpans(free, taken),
-        Math.max(days[day], notBeforeMs),
-        days[day + 1],
+        Math.max(day.startMs, notBeforeMs),
+        day.endMs,
         sessionMs,
       );
-      if (start === null) continue;
+      if (start === null || start + sessionMs > reservation.toMs) continue;
       taken.push({ startMs: start, endMs: start + sessionMs });
       left -= 1;
     }
@@ -310,7 +326,6 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   );
   const reservedTime = placeReservedSessions(
     free,
-    days,
     input.reservedSessions ?? [],
     input.notBeforeMs,
   );

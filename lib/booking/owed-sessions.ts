@@ -14,8 +14,8 @@ import {
   mentorshipPlanEnd,
 } from "@/lib/booking/entitlement";
 import {
+  openPlanDays,
   subtractSpans,
-  zoneDayBoundaries,
   type TimeSpan,
 } from "@/lib/booking/feasibility";
 import { heldPlanWhere } from "@/lib/booking/plan-demand";
@@ -29,7 +29,7 @@ export interface OwedWeek {
   zone: string;
   sessionMinutes: number;
   count: number;
-  /** Starts of the plan's sessions already placed this week: those days are taken. */
+  /** Starts of the plan's sessions already placed: their days are taken. */
   placedStarts: readonly number[];
 }
 
@@ -59,20 +59,11 @@ function openDaysOf(
   starts: readonly number[],
   sessionMs: number,
 ): number[][] {
-  const days = zoneDayBoundaries(week.fromMs, week.zone, 7);
-  return days
-    .slice(0, -1)
-    .map((dayMs, i) => ({ dayMs, nextMs: days[i + 1] }))
-    .filter(
-      ({ dayMs, nextMs }) =>
-        !week.placedStarts.some((at) => at >= dayMs && at < nextMs),
-    )
-    .map(({ dayMs, nextMs }) =>
+  return openPlanDays(week)
+    .map((day) =>
       starts.filter(
         (at) =>
-          at >= Math.max(dayMs, week.fromMs) &&
-          at < nextMs &&
-          at + sessionMs <= week.toMs,
+          at >= day.startMs && at < day.endMs && at + sessionMs <= week.toMs,
       ),
     )
     .filter((day) => day.length > 0);

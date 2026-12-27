@@ -11,7 +11,8 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
-import type { ReservedSessions } from "@/lib/booking/feasibility";
+import { openPlanDays } from "@/lib/booking/feasibility";
+import type { OwedWeek } from "@/lib/booking/owed-sessions";
 import { PLAN_CLIENTS_FULL_MESSAGE } from "@/schemas/plan-clients";
 import {
   soldSessionMinutes,
@@ -38,7 +39,7 @@ export function heldPlanWhere(
 /**
  * Sold sessions not yet placed, per held plan and assessed week: its frozen
  * weekly cadence less the sessions it already holds there, never more than its
- * unplaced entitlement. Placed sessions are busy time already, so not counted here.
+ * unplaced entitlement or the days it can still use there. Placed sessions are busy time already, so not counted here.
  */
 export async function readUnplacedPlanSessions(
   db: Pick<Tx, "mentorship">,
@@ -49,10 +50,10 @@ export async function readUnplacedPlanSessions(
     excludeMentorshipIds: readonly string[];
     now: Date;
   },
-): Promise<ReservedSessions[]> {
+): Promise<OwedWeek[]> {
   const { weekStarts, now } = params;
   const weeks = weekStarts.length - 1;
-  const reserved: ReservedSessions[] = [];
+  const reserved: OwedWeek[] = [];
   if (weeks <= 0) return reserved;
   // join-loading: allow shared helper whose client can be a transaction
   const rows = await db.mentorship.findMany({
@@ -112,25 +113,33 @@ export async function readUnplacedPlanSessions(
       now,
     }).remaining;
     const sessionMinutes = soldSessionMinutes(row);
+    // The same rows readFeasibilitySpans counts as busy (OCCUPYING_OCCURRENCE_WHERE).
+    const placedStarts = occurrences
+      .filter(
+        (o) =>
+          !o.deletedAt &&
+          !o.hostCancelledAt &&
+          o.completionStatus !== "CANCELLED",
+      )
+      .map((o) => o.startsAt.getTime());
     for (let week = 0; week < weeks && unplaced > 0; week += 1) {
       const from = weekStarts[week];
       const to = weekStarts[week + 1];
       if (planStartMs >= to || planEndMs <= from) continue;
-      // The same rows readFeasibilitySpans counts as busy (OCCUPYING_OCCURRENCE_WHERE).
-      const placed = occurrences.filter(
-        (o) =>
-          !o.deletedAt &&
-          !o.hostCancelledAt &&
-          o.completionStatus !== "CANCELLED" &&
-          o.startsAt.getTime() >= from &&
-          o.startsAt.getTime() < to,
-      ).length;
-      const owed = Math.min(
+      const placed = placedStarts.filter((at) => at >= from && at < to).length;
+      const usable = {
+        fromMs: Math.max(from, planStartMs),
+        toMs: Math.min(to, planEndMs),
+        zone: row.schedulingTimezone,
+        placedStarts,
+      };
+      const count = Math.min(
         Math.max(0, terms.sessionsPerWeek - placed),
         unplaced,
+        openPlanDays(usable).length,
       );
-      if (owed > 0) reserved.push({ week, sessionMinutes, count: owed });
-      unplaced -= owed;
+      if (count > 0) reserved.push({ ...usable, sessionMinutes, count });
+      unplaced -= count;
     }
   }
   return reserved;

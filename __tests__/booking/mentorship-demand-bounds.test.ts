@@ -18,7 +18,12 @@ vi.mock("../../utils/appointmentlock", async () => {
   return { ...actual, lockRequestCap: vi.fn() };
 });
 
-import { assessFeasibility, type TimeSpan } from "@/lib/booking/feasibility";
+import {
+  assessExpertFeasibility,
+  assessFeasibility,
+  firstWeekPlaceable,
+  type TimeSpan,
+} from "@/lib/booking/feasibility";
 import {
   assertPlanClientRoom,
   heldPlanWhere,
@@ -32,6 +37,7 @@ import {
   classifyError,
 } from "@/lib/errors/classification/payment-error-classification";
 import type { Tx } from "@/lib/prisma";
+import { projectRow } from "../fixtures/prisma-projection";
 import {
   EventCheckoutBusyError,
   lockRequestCap,
@@ -77,7 +83,13 @@ const room = (
     perDayCap: 1,
     notBeforeMs: MONDAY,
     weeks: 1,
-    reservedSessions: owed.map((o) => ({ week: 0, ...o })),
+    reservedSessions: owed.map((o) => ({
+      fromMs: MONDAY,
+      toMs: MONDAY + 7 * DAY,
+      zone: "Asia/Kolkata",
+      placedStarts: [],
+      ...o,
+    })),
   }).weeks[0].placeable;
 
 /** A held plan row as `readUnplacedPlanSessions` selects it. */
@@ -146,14 +158,96 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
     });
     // 3 unplaced, and 3 − 1 placed (which is busy time already) = 2.
     expect(owed).toEqual([
-      { week: 0, sessionMinutes: 60, count: 3 },
-      { week: 0, sessionMinutes: 60, count: 2 },
+      expect.objectContaining({ count: 3, placedStarts: [] }),
+      expect.objectContaining({ count: 2, placedStarts: [placedMonday] }),
     ]);
+    expect(owed[0]).toMatchObject({
+      fromMs: MONDAY,
+      toMs: MONDAY + 7 * DAY,
+      sessionMinutes: 60,
+    });
     const where = findMany.mock.calls[0][0].where;
     // A renewal is never blocked by the plan it renews.
     expect(where.id).toEqual({ notIn: ["own-renewed-plan"] });
     // A lapsed checkout hold stops counting on its own expiry.
     expect(where.NOT).toEqual({ appointment: buildDeadHoldFilter(NOW) });
+  });
+
+  describe("keeps an hour for another plan only where that plan can use it", () => {
+    const THURSDAY = MONDAY + 3 * DAY;
+    const hours = (from: number, to: number): TimeSpan => ({
+      startMs: THURSDAY + from * HOUR,
+      endMs: THURSDAY + to * HOUR,
+    });
+    /** What a one-a-week buyer starting on Monday is offered in week one. */
+    async function buyerRoom(open: TimeSpan, held: ReturnType<typeof plan>) {
+      const busy = held.appointment.occurrences;
+      const db = {
+        expertProfile: {
+          findUnique: async () => ({
+            scheduleType: "CUSTOM",
+            availabilityWindowsWeekly: [],
+            availabilityWindowsCustom: [
+              {
+                startsAt: new Date(open.startMs),
+                endsAt: new Date(open.endMs),
+              },
+            ],
+          }),
+        },
+        appointmentOccurrence: { findMany: async () => busy },
+        mentorship: {
+          findMany: async (args: Record<string, unknown>) => [
+            projectRow(held, args),
+          ],
+        },
+      } as unknown as Tx;
+      return firstWeekPlaceable(
+        await assessExpertFeasibility(
+          db,
+          {
+            expertProfileId: "cp-1",
+            zone: "Asia/Kolkata",
+            sessionMinutes: 60,
+            sessionsPerWeek: 1,
+            perDayCap: 1,
+            notBeforeMs: MONDAY,
+            weeks: 1,
+            countBookings: true,
+            planDemand: { excludeMentorshipIds: [] },
+          },
+          NOW,
+        ),
+      );
+    }
+
+    it("sells the hour after the other plan has ended", async () => {
+      const ending = { ...plan(), planEndsAt: new Date(THURSDAY) };
+      expect(await buyerRoom(hours(18, 19), ending)).toBe(1);
+      // A day later the plan still runs on Thursday, so the hour is its own.
+      const running = { ...plan(), planEndsAt: new Date(THURSDAY + DAY) };
+      expect(await buyerRoom(hours(18, 19), running)).toBe(0);
+    });
+
+    it("sells the hour before the other plan starts", async () => {
+      const later = {
+        ...plan(),
+        schedulingPeriodStartsAt: new Date(THURSDAY + DAY),
+      };
+      expect(await buyerRoom(hours(18, 19), later)).toBe(1);
+    });
+
+    it("sells the second hour of a day the other plan already has a session on", async () => {
+      const placed = plan([THURSDAY + 18 * HOUR]);
+      expect(await buyerRoom(hours(18, 20), placed)).toBe(1);
+      expect(await buyerRoom(hours(18, 20), plan())).toBe(1);
+      expect(await buyerRoom(hours(18, 19), plan())).toBe(0);
+    });
+
+    it("still keeps the hours a placed plan needs on its other days", async () => {
+      const placed = plan([THURSDAY - 2 * DAY + 18 * HOUR]);
+      expect(await buyerRoom(hours(18, 19), placed)).toBe(0);
+    });
   });
 
   it("maps a busy request-cap key to the retried plan-checkout answer", async () => {
