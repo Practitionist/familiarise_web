@@ -30,6 +30,7 @@ import {
 } from "@/lib/dashboard/org-commerce/days";
 import {
   orgApi,
+  RefusalError,
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
@@ -38,6 +39,7 @@ import {
   contractIsEditable,
 } from "@/lib/labels/org-labels";
 import { useOrgRole, useRequireOrgAccess } from "../../useOrgRole";
+import { AskAboutLicence } from "../AskAboutLicence";
 import {
   contractKey,
   contractsKey,
@@ -46,7 +48,12 @@ import {
   fetchContracts,
   type Contract,
 } from "../contract-api";
-import { howYouPay, replacedBy, STATE } from "../contract-words";
+import {
+  howYouPay,
+  licenceBillText,
+  replacedBy,
+  STATE,
+} from "../contract-words";
 import { ContractInvoices } from "./ContractInvoices";
 import { ContractPrograms } from "./ContractPrograms";
 import { DraftTerms } from "./DraftTerms";
@@ -158,6 +165,12 @@ export default function OrgContractPage({
     try {
       await sendJson(url, method, body);
     } catch (error) {
+      if (
+        error instanceof RefusalError &&
+        error.code === "LICENCE_BILL_CHANGED"
+      ) {
+        await refresh();
+      }
       throw new Error(refusalText(error));
     }
   };
@@ -166,8 +179,12 @@ export default function OrgContractPage({
   const successor = all.data?.find((o) => o.id === c.supersededByContractId);
   const inForce = all.data?.find((o) => o.status === "ACTIVE" && o.id !== c.id);
   const [state, tone] = STATE[c.status];
-  const fact = factLine(c);
-  const { blockers } = page.data;
+  // A draft that carries a licence fee is never started by the organisation.
+  const licenceDraft =
+    c.status === "DRAFT" &&
+    (c.billingAccount?.fundingSource === "LICENSE" || c.subscription !== null);
+  const fact = licenceDraft ? "Nobody can use it" : factLine(c);
+  const { blockers, licenceBill } = page.data;
   const stuck = blockers.livePlaces > 0 || blockers.unpaidInvoices > 0;
 
   let actions: React.ReactNode = null;
@@ -191,9 +208,14 @@ export default function OrgContractPage({
   } else if (manages && c.status === "DRAFT") {
     actions = (
       <div className="flex gap-2">
-        <Button className="min-h-10 flex-1" onClick={() => setDialog("start")}>
-          Start this contract
-        </Button>
+        {!licenceDraft && (
+          <Button
+            className="min-h-10 flex-1"
+            onClick={() => setDialog("start")}
+          >
+            Start this contract
+          </Button>
+        )}
         <More
           items={
             c.programs.length === 0
@@ -225,7 +247,15 @@ export default function OrgContractPage({
         actions={actions}
       />
       <DashboardContent>
-        {c.status === "DRAFT" && manages && !c.locked ? (
+        {licenceDraft && manages && (
+          <Panel padded>
+            <AskAboutLicence
+              orgId={orgId}
+              text="Only Familiarise sets up a licence, so this draft can’t be started. Delete it and ask us."
+            />
+          </Panel>
+        )}
+        {c.status === "DRAFT" && manages && !c.locked && !licenceDraft ? (
           <DraftTerms
             key={c.id}
             orgId={orgId}
@@ -395,10 +425,19 @@ export default function OrgContractPage({
           confirmLabel="End contract"
           tone="destructive"
           onConfirm={async () => {
-            await change("PATCH", { status: "TERMINATED" });
+            await change("PATCH", {
+              status: "TERMINATED",
+              ...(licenceBill && { licenceBillPaise: licenceBill.totalPaise }),
+            });
             await refresh();
           }}
-        />
+        >
+          {licenceBill && (
+            <p className="text-sm font-medium">
+              {licenceBillText(licenceBill, "ending")}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
       {dialog === "delete" && (
         <ConfirmDialog

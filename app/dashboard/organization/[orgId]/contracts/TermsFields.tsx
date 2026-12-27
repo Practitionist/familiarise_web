@@ -4,7 +4,6 @@
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  Choice,
   SelectField,
   TextField,
   TwoFields,
@@ -90,58 +89,5 @@ export function TermsFields({
         />
       </TwoFields>
     </div>
-  );
-}
-
-const PAID = [
-  { value: "ANNUAL", label: "Every year" },
-  { value: "QUARTERLY", label: "Every three months" },
-  { value: "MONTHLY", label: "Every month" },
-];
-
-export function LicenceFields({
-  terms,
-  onChange,
-}: Readonly<{ terms: Terms; onChange: (change: Partial<Terms>) => void }>) {
-  const fields = (label: string, value: string, key: "fee" | "rate") => (
-    <TwoFields>
-      <TextField
-        label={label}
-        prefix="₹"
-        type="number"
-        value={value}
-        onChange={(v) => onChange({ [key]: v })}
-      />
-      <SelectField
-        label="Paid"
-        value={terms.cycle}
-        onChange={(v) => {
-          if (v === "ANNUAL" || v === "QUARTERLY" || v === "MONTHLY") {
-            onChange({ cycle: v });
-          }
-        }}
-        options={PAID}
-      />
-    </TwoFields>
-  );
-  return (
-    <Choice
-      legend="How the licence is charged"
-      hideLegend
-      value={terms.model}
-      onChange={(model) => onChange({ model })}
-      options={[
-        {
-          value: "FLAT_FEE",
-          title: "One fee for everyone",
-          extra: fields("Fee", terms.fee, "fee"),
-        },
-        {
-          value: "PER_SEAT",
-          title: "A fee for each person",
-          extra: fields("Fee for each person", terms.rate, "rate"),
-        },
-      ]}
-    />
   );
 }
