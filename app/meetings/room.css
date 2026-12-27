@@ -133,11 +133,7 @@
   .str-video__paginated-grid-layout__group {
   max-width: none;
   padding-inline: 0;
-}
-/* Each row of the grid gets its share of the height, so no tile ever covers the bar. */
-.rm-stage
-  .str-video__paginated-grid-layout
-  .str-video__paginated-grid-layout__group {
+  /* Each row gets its share of the height, so no tile ever covers the bar. */
   --rows: 4;
   height: 100%;
   align-content: center;

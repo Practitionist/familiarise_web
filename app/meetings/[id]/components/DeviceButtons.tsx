@@ -53,23 +53,22 @@ export function MicButton({ own }: Readonly<{ own?: OwnDevices }>) {
       .catch((error) => console.error("Error toggling microphone:", error));
   };
 
+  let label = on ? "Mute" : "Unmute";
+  let icon = on ? <Mic className="h-6 w-6" /> : <MicOff className="h-6 w-6" />;
+  if (isWaiting) {
+    label = "Turning on…";
+    icon = <Spinner className="h-6 w-6" />;
+  }
+
   return (
     <SpeakingWhileMutedNotification>
       <BarButton
         data-testid="mic-button"
-        label={isWaiting ? "Turning on…" : on ? "Mute" : "Unmute"}
+        label={label}
         look={on ? "plain" : "off"}
         {...waitingLook(isWaiting)}
         className="w-full"
-        icon={
-          isWaiting ? (
-            <Spinner className="h-6 w-6" />
-          ) : on ? (
-            <Mic className="h-6 w-6" />
-          ) : (
-            <MicOff className="h-6 w-6" />
-          )
-        }
+        icon={icon}
         onClick={press}
       />
     </SpeakingWhileMutedNotification>
@@ -99,6 +98,13 @@ export function CameraButton({ own }: Readonly<{ own?: OwnDevices }>) {
       .catch((error) => console.error("Error toggling camera:", error));
   };
 
+  let icon = on ? (
+    <Camera className="h-6 w-6" />
+  ) : (
+    <CameraOff className="h-6 w-6" />
+  );
+  if (isWaiting) icon = <Spinner className="h-6 w-6" />;
+
   return (
     <BarButton
       data-testid="camera-button"
@@ -106,15 +112,7 @@ export function CameraButton({ own }: Readonly<{ own?: OwnDevices }>) {
       label={isWaiting ? "Turning on…" : "Camera"}
       look={on ? "plain" : "off"}
       {...waitingLook(isWaiting)}
-      icon={
-        isWaiting ? (
-          <Spinner className="h-6 w-6" />
-        ) : on ? (
-          <Camera className="h-6 w-6" />
-        ) : (
-          <CameraOff className="h-6 w-6" />
-        )
-      }
+      icon={icon}
       onClick={press}
     />
   );

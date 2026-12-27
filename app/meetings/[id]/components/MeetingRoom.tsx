@@ -53,7 +53,7 @@ import { StagePinnedBannerOverlay } from "./StagePinnedBannerOverlay";
 import { StageQaDrawer } from "./StageQaDrawer";
 import { BarButton, HEADLINE } from "./ui";
 import { useRoomQaAndChat } from "./useRoomQaAndChat";
-import { useStageControls } from "./useStageControls";
+import { useStageControls, type StageState } from "./useStageControls";
 
 export { isInCallChatAllowed };
 
@@ -95,6 +95,11 @@ interface MeetingRoomProps {
   onRejoin: () => void;
   role?: "host" | "participant" | null;
 }
+
+const lockSlot = (stage: StageState) =>
+  function lock(className: string) {
+    return <LockButton stage={stage} className={className} />;
+  };
 
 const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   const router = useRouter();
@@ -493,13 +498,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
             handsWaiting={stage.requests.length}
             hand={hand}
             ownDevices={ownDevices}
-            lock={
-              stage.lockControl
-                ? (className) => (
-                    <LockButton stage={stage} className={className} />
-                  )
-                : undefined
-            }
+            lock={stage.lockControl ? lockSlot(stage) : undefined}
             record={record}
             leave={
               <CallExitButton

@@ -173,11 +173,8 @@ export function useStageControls({
     lock,
     enabled: isClassRoom && isHost,
   });
-  const lockReader: LockReader = isHost
-    ? "host"
-    : isSpeaker
-      ? "speaker"
-      : "learner";
+  let lockReader: LockReader = isSpeaker ? "speaker" : "learner";
+  if (isHost) lockReader = "host";
   const lockNews = useLockNews({
     call,
     locked,
