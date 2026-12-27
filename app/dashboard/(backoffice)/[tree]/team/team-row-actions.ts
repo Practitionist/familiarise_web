@@ -70,7 +70,7 @@ export const ROW_ACTIONS: Record<RowAction, RowActionSpec> = {
   "make-staff": {
     label: "Make them staff",
     description:
-      "They keep answering people, seeing the money and refunding small amounts. Payouts, larger refunds, accounts and settings stop at once.",
+      "They keep answering people, seeing the money and refunding small amounts. Payouts, larger refunds, accounts and settings are closed to them from now on. Something already under way may still finish.",
     done: "They are staff now",
     path: "",
     method: "PATCH",
