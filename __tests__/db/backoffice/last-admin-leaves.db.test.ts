@@ -181,9 +181,12 @@ describe("two admins leaving at the same moment", () => {
       expect(await requestState(request)).toEqual({ status: "PENDING" });
   });
 
+  const newStaff = async () => (await seedUser("STAFF")).userId;
   /** A staff member who is made an admin, and `suspended` banned, while they delete their account. */
-  async function promotedWhileLeaving(suspended: string[] = []) {
-    const { userId } = await seedUser("STAFF");
+  async function promotedWhileLeaving(
+    userId: string,
+    suspended: string[] = [],
+  ) {
     as(userId, "STAFF");
     const leaving = await prisma.$transaction(
       async (tx) => {
@@ -201,31 +204,34 @@ describe("two admins leaving at the same moment", () => {
       },
       { timeout: 20_000 },
     );
-    return { userId, answer: leaving.answer };
+    return leaving;
   }
 
   it("holds back someone who becomes the only admin while they are deleting", async () => {
-    const { userId, answer } = await promotedWhileLeaving([admin]);
+    const userId = await newStaff();
+    const { answer } = await promotedWhileLeaving(userId, [admin]);
     expect(await answer).toMatchObject({ status: 409, code: "LAST_ADMIN" });
     expect(await isErased(userId)).toBe(false);
   });
 
   it("never waits for the admins' rows while it holds the one of someone just promoted", async () => {
-    const { userId, answer } = await prisma.$transaction(
+    // The ids are random, so sort them: an admin action takes the admins' rows in that order.
+    const [first, promoted] = [await newStaff(), await newStaff()].sort();
+    await prisma.user.update({ where: { id: first }, data: { role: "ADMIN" } });
+    const { answer } = await prisma.$transaction(
       async (ordered) => {
-        // An admin action takes the admins' rows in order: the first now, the promoted one after it.
         const lock = (id: string) =>
           ordered.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR NO KEY UPDATE`;
-        await lock(admin);
-        const promoted = await promotedWhileLeaving();
+        await lock(first);
+        const leaving = await promotedWhileLeaving(promoted);
         await waitForLockWaiters(1);
-        await lock(promoted.userId);
-        return { ...promoted, answer: { done: promoted.answer } };
+        await lock(promoted);
+        return leaving;
       },
       { timeout: 20_000 },
     );
-    expect((await answer.done).status).toBeLessThan(300);
-    expect(await isErased(userId)).toBe(true);
+    expect((await answer).status).toBeLessThan(300);
+    expect(await isErased(promoted)).toBe(true);
   });
 });
 
