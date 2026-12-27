@@ -40,7 +40,7 @@ flowchart LR
 | `familiarise-prod`    | The production deploy and its jobs                                                                                    | A push to `prod` that changes `prisma/migrations`, once the owner approves it in `database-production` |
 | Throwaway Postgres 17 | CI's tests and build, and the owner's local check of a schema pull request (`npm run db:schema-pr-local`)             | Built from the migration history each time                                                             |
 
-A migration folder whose name ends in `_contract` runs only from a hand-started workflow that names it.
+Each `db-migrate.yml` run also checks that the objects the migrations declare are there. A migration folder whose name ends in `_contract` runs only from a hand-started workflow that names it.
 
 ## 1. Supabase
 
@@ -76,7 +76,8 @@ A new project has a new ref, new keys and a new pooler host, so every setting th
 4. Every local `.env` (which never holds production's strings), the Supabase MCP configuration and the code that names a ref (`seed-target.ts`, the SQL hook, `.mcp.json.example` and its test).
 5. Set the time zone before anything connects: the owner runs `ALTER DATABASE postgres SET timezone TO 'UTC'` ([every session is UTC](./database-connections.md#5-every-session-is-utc)). Then switch the Data API off.
 6. Run `db-migrate.yml` before the first build, because the build prerenders pages from the database. A hosted build never applies a migration itself.
-7. Load the reference data the owner picks (tax rates, the cancellation policy) and create the first admin with `scripts/bootstrap-admin.ts`. Production never receives the seed.
+7. Check the storage buckets against [the storage map](../storage/01-storage-map-and-buckets.md) and copy any file worth keeping: a new project has no files, and the app creates its registry buckets on first use.
+8. Load the reference data the owner picks (tax rates, the cancellation policy) and create the first admin with `scripts/bootstrap-admin.ts`. Production never receives the seed.
 
 `NEXT_PUBLIC_SUPABASE_URL` is built into the bundles, so redeploy each context after changing it. Then check, in order: the migration status and `scripts/ci/check-db-sidecars.ts`, the time zone through both URLs, the ref in each Netlify context, `/api/health`, and that a preview refuses to run jobs. Before any step that could lose data, [take a backup and prove it restores](./database-backup-and-restore.md).
 
