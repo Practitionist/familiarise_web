@@ -11,6 +11,7 @@ import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
 import { currentTeam, teamPlanOf } from "@/lib/collaborators/team";
 import { barredFromHosting } from "@/lib/enterprise/membership-guards";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
+import { resolveMeetingAccess } from "@/lib/meetings/access";
 import type { MeetingRouteGrant } from "@/lib/meetings/route-guard";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { roomAppointmentType } from "@/lib/meetings/room-type";
@@ -524,7 +525,8 @@ export async function lockClassRoom({
 /**
  * The sweep's turn at a voice nobody confirmed: its request died, or Stream refused the silence. It is
  * taken, and the learner may ask again. Does nothing once the order is no longer the `generation` the
- * sweep read. Returns the error to record, or null once nothing is left to take.
+ * sweep read, or once they are heard by their role, as a lock does. A role it can't read throws, so the order stays.
+ * Returns the error to record, or null once nothing is left to take.
  */
 export async function takeUnconfirmedVoice(
   meetingId: string,
@@ -532,6 +534,10 @@ export async function takeUnconfirmedVoice(
   generation: Date | null,
   run: SweepRun,
 ): Promise<string | null> {
+  const access = await resolveMeetingAccess(meetingId, userId);
+  if ("streamCallId" in access && (await heardByRole(access)).has(userId)) {
+    return null;
+  }
   const room = await forgetOwnedVoice(meetingId, userId, generation);
   if (!room?.owned) return null;
   const { streamCallId } = room;

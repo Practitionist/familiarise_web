@@ -3,7 +3,7 @@
  * against a fake Stream that answers who can publish, also when a lock and a grant cross each other.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { StreamRevocationOutbox } from "@prisma/client";
+import type { CollaboratorRole, StreamRevocationOutbox } from "@prisma/client";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
@@ -36,6 +36,12 @@ import {
   redriveAccessRevocation,
   revokeEndedSeatAccess,
 } from "../../../lib/stream/access-revocation";
+import {
+  inviteCollaborator,
+  removeCollaborator,
+  respondToInvitation,
+} from "../../../lib/collaborators/service";
+import * as guards from "../../../lib/enterprise/membership-guards";
 import redis from "../../../lib/redis";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
 import {
@@ -943,6 +949,76 @@ describe("the sweep and a late cleanup", () => {
     room.call().permissionsDown = true;
     expect(await room.redrive(order, { failures })).toMatch(/not confirmed/);
     expect(failures.add).toHaveBeenCalledTimes(1);
+  });
+
+  it("leave alone whoever is speaking crew by now, whom an earlier lock could not silence", async () => {
+    const { room, classId, host } = await classRoom();
+    const { classPlanId } = await prisma.class.findUniqueOrThrow({
+      where: { id: classId },
+      select: { classPlanId: true },
+    });
+    const ref = { planType: "class" as const, planId: classPlanId };
+    const member = await seedHost();
+    const joinTeam = async (role: CollaboratorRole) => {
+      const terms = { role, sharePercent: 5 };
+      const { expertProfileId, userId } = member;
+      const { id } = await inviteCollaborator({
+        ref,
+        expertProfileId,
+        invitedByProfileId: host.expertProfileId,
+        ...terms,
+      });
+      await respondToInvitation({
+        collaboratorId: id,
+        expertProfileId,
+        userId,
+        response: "ACCEPTED",
+        seenTerms: terms,
+      });
+      return id;
+    };
+    const watching = await joinTeam("CONTENT_CREATOR");
+    await room.enter(member.userId);
+    expect(await room.stage(member.userId, "grant")).toBe(200);
+    room.call().permissionsDown = true;
+    expect((await room.lock()).stillHeard).toEqual([member.userId]);
+    room.call().permissionsDown = false;
+    const [order] = await room.owed();
+
+    await removeCollaborator({
+      ref,
+      collaboratorId: watching,
+      removedByUserId: host.userId,
+    });
+    await joinTeam("GUEST_LECTURER");
+    await room.enter(member.userId);
+    expect(room.heard(member.userId)).toBe(true);
+    expect(await room.owed()).toEqual([order]);
+
+    expect(await room.redrive(order)).toBeNull();
+    expect(room.heard(member.userId)).toBe(true);
+    expect(room.call().muted).toEqual([]);
+  });
+
+  it("neither take nor give up a voice while its owner's role can't be read", async () => {
+    const {
+      room,
+      buyers: [learner],
+    } = await classRoom();
+    await room.claim(learner);
+    room.land(learner);
+    const [order] = await room.owed();
+    const unread = vi
+      .spyOn(guards, "barredFromHosting")
+      .mockRejectedValueOnce(new Error("database is away"));
+
+    await expect(room.redrive(order)).rejects.toThrow("database is away");
+    expect(unread).toHaveBeenCalledOnce();
+    expect(room.heard(learner)).toBe(true);
+    expect(await room.owed()).toEqual([order]);
+
+    expect(await room.redrive(order)).toBeNull();
+    expect(room.heard(learner)).toBe(false);
   });
 
   it("leave a newer grant to the same learner alone, on the list and at Stream", async () => {

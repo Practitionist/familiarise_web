@@ -252,6 +252,7 @@ export const fakeRoomsClient = {
   streamHttpStatus: (e: { status?: number }) => e?.status ?? null,
   streamErrorCode: (e: { code?: number }) => e?.code ?? null,
   isExpectedStreamError: (e: { code?: number }) => e?.code === 16,
+  isRateLimitError: (e: { status?: number }) => e?.status === 429,
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   getStreamVideoClient: () => ({
     video: { call: (_type: string, id: string) => videoCall(id) },
