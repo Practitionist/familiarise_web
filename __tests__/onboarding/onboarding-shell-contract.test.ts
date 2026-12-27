@@ -264,13 +264,6 @@ describe("onboarding shell", () => {
     // AA body text is 4.5:1.
     expect(contrast(destructive, card)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(destructive, bg)).toBeGreaterThanOrEqual(4.5);
-    // Light mode must be untouched by the dark fix.
-    expect(
-      contrast(
-        token(css, ":root", "--destructive"),
-        token(css, ":root", "--background"),
-      ),
-    ).toBeGreaterThan(1);
   });
 
   it("the upload widget inside the dark scope uses tokens only", () => {

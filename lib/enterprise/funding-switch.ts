@@ -283,7 +283,10 @@ async function licenceBlockers(
   return invoiced > 0 ? [] : [{ code: "LICENCE_PERIOD_NOT_INVOICED" }];
 }
 
-/** A licence charges nothing per booking, so nothing without a fee may carry over to it. */
+/**
+ * A licence charges nothing per booking, so nothing without a fee may carry over
+ * to it. An earlier licence is judged by the door that sets up the new one.
+ */
 async function toLicenceBlockers(
   db: PrismaLike,
   billingAccountId: string,
@@ -291,11 +294,7 @@ async function toLicenceBlockers(
   const contracts = await db.contract.count({
     where: { billingAccountId, status: { in: ["DRAFT", "ACTIVE"] } },
   });
-  if (contracts > 0) return [{ code: "CONTRACT_OPEN", count: contracts }];
-  const before = await db.billingSubscription.count({
-    where: { billingAccountId },
-  });
-  return before > 0 ? [{ code: "LICENCE_BEFORE" }] : [];
+  return contracts > 0 ? [{ code: "CONTRACT_OPEN", count: contracts }] : [];
 }
 
 /** Everything open that keeps the account on its present way of paying. */

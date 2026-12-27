@@ -14,8 +14,10 @@ import {
   ResponsiveModalHeader,
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
+import { dayStart } from "@/lib/dashboard/org-commerce/days";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { toOperatorWallTime } from "@/lib/time/operator-zone";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
 type LineItem = {
   key: string;
@@ -59,6 +61,25 @@ function invoiceDueDateBody(
     : defaultInvoiceDue(paymentTermsDays).at.toISOString();
 }
 
+const NO_DAYS = { from: "", last: "" };
+
+/** The licence days an invoice names, as the request takes them; null when half given. */
+function licenceDaysBody(
+  contractId: string | undefined,
+  { from, last }: typeof NO_DAYS,
+) {
+  if (!contractId || (!from && !last)) return {};
+  const start = dayStart(from);
+  const lastStart = dayStart(last);
+  if (!start || !lastStart || lastStart < start) return null;
+  return {
+    contractId,
+    billingCycleStart: start.toISOString(),
+    // The end day of a billed period is not one of its days.
+    billingCycleEnd: new Date(lastStart.getTime() + DAY_MS).toISOString(),
+  };
+}
+
 /**
  * The back-office manual invoice composer: ops issue the invoice an org
  * requested through the audited admin door, with a required reason.
@@ -66,10 +87,13 @@ function invoiceDueDateBody(
 export function InvoiceComposer({
   orgId,
   paymentTermsDays,
+  licenceContractId,
   open,
   onOpenChange,
 }: Readonly<{
   orgId: string;
+  /** The contract a licence is on; its days can then be named on the invoice. */
+  licenceContractId?: string;
   /** The org's own terms; the due date starts this many days after today. */
   paymentTermsDays: number;
   open: boolean;
@@ -82,6 +106,7 @@ export function InvoiceComposer({
   );
   const [dueEdited, setDueEdited] = useState(false);
   const [reason, setReason] = useState("");
+  const [days, setDays] = useState(NO_DAYS);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -115,18 +140,27 @@ export function InvoiceComposer({
       setError("Give a reason of at least 5 characters.");
       return;
     }
+    const licenceDays = licenceDaysBody(licenceContractId, days);
+    if (!licenceDays) {
+      setError("Give both licence days, the last on or after the first.");
+      return;
+    }
     setPending(true);
     try {
-      const res = await fetch(`/api/admin/organizations/${orgId}/invoices`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items,
-          dueDate: invoiceDueDateBody(dueDate, dueEdited, paymentTermsDays),
-          issueImmediately: true,
-          reason: reason.trim(),
-        }),
-      });
+      const res = await fetchWithReauth(
+        `/api/admin/organizations/${orgId}/invoices`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items,
+            ...licenceDays,
+            dueDate: invoiceDueDateBody(dueDate, dueEdited, paymentTermsDays),
+            issueImmediately: true,
+            reason: reason.trim(),
+          }),
+        },
+      );
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(errorMessageFromBody(body, "Failed to create invoice"));
@@ -139,6 +173,7 @@ export function InvoiceComposer({
       setDueDate(defaultInvoiceDue(paymentTermsDays).day);
       setDueEdited(false);
       setReason("");
+      setDays(NO_DAYS);
       onOpenChange(false);
     } catch {
       // #1527 review — the fetch itself (network failure) had no catch, so it
@@ -159,37 +194,39 @@ export function InvoiceComposer({
           <div className="space-y-2">
             <Label>Line items</Label>
             {lineItems.map((li, i) => (
-              <div key={li.key} className="flex items-end gap-2">
-                <Input
-                  aria-label="Description"
-                  placeholder="Description"
-                  value={li.description}
-                  onChange={(e) => setLine(i, { description: e.target.value })}
-                  className="flex-1"
-                />
-                <Input
-                  aria-label="Quantity"
-                  placeholder="Qty"
-                  type="number"
-                  min={1}
-                  value={li.quantity}
-                  onChange={(e) =>
-                    setLine(i, {
-                      quantity: Number.parseInt(e.target.value) || 1,
-                    })
-                  }
-                  className="w-16"
-                />
-                <Input
-                  aria-label="Unit price in rupees"
-                  placeholder="Price (INR)"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={li.unitPrice}
-                  onChange={(e) => setLine(i, { unitPrice: e.target.value })}
-                  className="w-28"
-                />
+              <div key={li.key} className="flex flex-wrap items-end gap-2">
+                <label className="min-w-0 basis-full space-y-1 text-xs text-muted-foreground sm:flex-1 sm:basis-0">
+                  Description
+                  <Input
+                    value={li.description}
+                    onChange={(e) =>
+                      setLine(i, { description: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="w-20 space-y-1 text-xs text-muted-foreground">
+                  Quantity
+                  <Input
+                    type="number"
+                    min={1}
+                    value={li.quantity}
+                    onChange={(e) =>
+                      setLine(i, {
+                        quantity: Number.parseInt(e.target.value) || 1,
+                      })
+                    }
+                  />
+                </label>
+                <label className="min-w-0 flex-1 space-y-1 text-xs text-muted-foreground sm:w-36 sm:flex-none">
+                  Unit price in rupees
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={li.unitPrice}
+                    onChange={(e) => setLine(i, { unitPrice: e.target.value })}
+                  />
+                </label>
                 {lineItems.length > 1 && (
                   <Button
                     variant="ghost"
@@ -224,6 +261,37 @@ export function InvoiceComposer({
               }}
             />
           </div>
+          {licenceContractId && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">
+                Licence days this invoice bills
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="min-w-0 space-y-1">
+                  <Label htmlFor="inv-from">First licence day</Label>
+                  <Input
+                    id="inv-from"
+                    type="date"
+                    value={days.from}
+                    onChange={(e) => setDays({ ...days, from: e.target.value })}
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label htmlFor="inv-last">Last licence day</Label>
+                  <Input
+                    id="inv-last"
+                    type="date"
+                    value={days.last}
+                    onChange={(e) => setDays({ ...days, last: e.target.value })}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Fill these when this invoice is the licence fee, so it isn’t
+                billed again. Leave them empty for anything else.
+              </p>
+            </fieldset>
+          )}
           <div className="space-y-2">
             <Label htmlFor="inv-reason">Reason</Label>
             <Input

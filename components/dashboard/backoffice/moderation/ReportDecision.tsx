@@ -630,6 +630,31 @@ function ResolvedDecision({
   );
 }
 
+/** The linked case, else the button that opens one for those who may. */
+function caseHeaderAction(
+  report: ModerationReportDetail,
+  basePath: string,
+  canOpenCase: boolean,
+  onOpen: () => void,
+): ReactNode {
+  if (report.supportCase) {
+    return (
+      <ReportCaseLink basePath={basePath} supportCase={report.supportCase} />
+    );
+  }
+  if (!canOpenCase) return undefined;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="min-h-10"
+      onClick={onOpen}
+    >
+      Open a case
+    </Button>
+  );
+}
+
 /**
  * One report at its own URL: what was reported and the decision, with who and
  * which booking beside them. A decision can move straight on to the next open
@@ -679,24 +704,12 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
     can("users.moderate") && detail.data.capabilities.canModerateUsers;
   const open = isOpenReport(report);
   const title = reportTitle(report);
-  const canOpenCase = can("tickets.manage");
-  let caseAction: ReactNode;
-  if (report.supportCase) {
-    caseAction = (
-      <ReportCaseLink basePath={basePath} supportCase={report.supportCase} />
-    );
-  } else if (canOpenCase) {
-    caseAction = (
-      <Button
-        type="button"
-        variant="outline"
-        className="min-h-10"
-        onClick={() => setCaseDialogOpen(true)}
-      >
-        Open a case
-      </Button>
-    );
-  }
+  const caseAction = caseHeaderAction(
+    report,
+    basePath,
+    can("tickets.manage"),
+    () => setCaseDialogOpen(true),
+  );
 
   // The next open row after this one; else any other open row; else the list.
   const nextRow = nextOpenReport(list.rows, reportId);

@@ -257,6 +257,27 @@ it("offers the next case on a solved one", async () => {
   );
 });
 
+it("still offers the row after this one once solving drops the case from the list", async () => {
+  const ids = ["case-a", "case-b", "case-c"];
+  renderCase("case-b", ids);
+  const skip = await screen.findByRole("link", { name: "Skip" });
+  await waitFor(() => expect(skip.getAttribute("href")).toContain("c_case-c"));
+
+  ids.splice(1, 1);
+  await resolveWithNote();
+  await waitFor(() =>
+    expect(
+      mockFetch.mock.calls.filter(([url]) =>
+        String(url).startsWith("/api/staff/support-inbox?"),
+      ),
+    ).toHaveLength(2),
+  );
+  await new Promise((settle) => setTimeout(settle, 50));
+  expect(
+    screen.getByRole("link", { name: "Skip" }).getAttribute("href"),
+  ).toContain("c_case-c");
+});
+
 it("does not move on when the case could not be resolved", async () => {
   renderCase("case-a", ["case-a", "case-b"]);
   await screen.findByRole("link", { name: "Skip" });

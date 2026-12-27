@@ -64,6 +64,19 @@ const INVOICE_COLUMNS: ResponsiveColumn<OrgInvoiceRow>[] = [
   },
 ];
 
+function invoiceRowAction(onOpen: (id: string) => void) {
+  return (invoice: OrgInvoiceRow) => (
+    <Button
+      variant="outline"
+      className="min-h-10"
+      aria-label={`Open invoice ${invoice.invoiceNumber}`}
+      onClick={() => onOpen(invoice.id)}
+    >
+      Open
+    </Button>
+  );
+}
+
 /** The ten invoices raised most recently, with a link to all of them in Invoices & tax. */
 export function OrgInvoicesTab({
   orgId,
@@ -79,16 +92,7 @@ export function OrgInvoicesTab({
         columns={INVOICE_COLUMNS}
         rows={invoices.data?.rows ?? []}
         getRowId={(invoice) => invoice.id}
-        rowActions={(invoice) => (
-          <Button
-            variant="outline"
-            className="min-h-10"
-            aria-label={`Open invoice ${invoice.invoiceNumber}`}
-            onClick={() => setOpenId(invoice.id)}
-          >
-            Open
-          </Button>
-        )}
+        rowActions={invoiceRowAction(setOpenId)}
         isLoading={invoices.isPending}
         isError={invoices.isError}
         onRetry={() => void invoices.refetch()}

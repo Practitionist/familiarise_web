@@ -246,7 +246,7 @@ describe("POST contracts/[contractId]/supersede — claim-before-repoint", () =>
       status: "ACTIVE",
       supersededByContractId: null,
       effectiveFrom: new Date("2026-01-01"),
-      effectiveTo: new Date("2026-12-31"),
+      effectiveTo: new Date("2099-12-31"),
       paymentTermsDays: 60,
       autoRenew: false,
       rateCardId: null,

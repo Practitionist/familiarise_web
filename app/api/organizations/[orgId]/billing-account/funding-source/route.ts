@@ -2,8 +2,8 @@
  * GET /api/organizations/[orgId]/billing-account/funding-source
  *
  * How the organisation pays now, and for each other way the page offers, what is
- * still open. Monthly invoice is left out because only Familiarise switches it on,
- * and a licence because an owner writes its fee and nothing checks the amount.
+ * still open. Monthly invoice and a licence are left out because only Familiarise
+ * switches them on.
  * The switch is `PATCH …/billing-account`, which decides again under a lock.
  */
 

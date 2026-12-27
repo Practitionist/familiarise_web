@@ -8,6 +8,7 @@ import { StreamChat } from "stream-chat";
 import { StreamClient } from "@stream-io/node-sdk";
 import { Refusal } from "@/lib/errors/refusal";
 import { createCircuitBreaker } from "@/lib/redis";
+import { STREAM_VIDEO_TIMEOUT_MS } from "@/lib/stream/batch";
 import type { RunFailureReporter } from "@/lib/observability/run-failures";
 
 // Environment validation
@@ -78,7 +79,7 @@ export function getStreamVideoClient(): StreamClient {
     videoClientInstance = new StreamClient(
       STREAM_API_KEY!,
       STREAM_API_SECRET!,
-      { timeout: 15_000 },
+      { timeout: STREAM_VIDEO_TIMEOUT_MS },
     );
   }
 

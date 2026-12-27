@@ -132,15 +132,12 @@ export function ExpertTab({
   const canOpenPayouts = can("payouts.read");
   const canOpenApplications = can("users.verify");
   const canPay = can("payouts.manage");
-  const part = <T,>(value: T | null, render: (value: T) => ReactNode) =>
-    partOrFailure(value, retry, render);
-
   return (
     <RecordLayout
       side={
         <>
           <Panel title="How reliable">
-            {part(data.strikes, (strikes) => (
+            {partOrFailure(data.strikes, retry, (strikes) => (
               <Strikes strikes={strikes} />
             ))}
           </Panel>
@@ -197,7 +194,7 @@ export function ExpertTab({
             />
           )}
         </PanelRows>
-        {part(data.earnings, (earnings) => (
+        {partOrFailure(data.earnings, retry, (earnings) => (
           <Lines
             items={[
               [
@@ -215,7 +212,7 @@ export function ExpertTab({
       </Panel>
 
       <Panel title="Last payouts">
-        {part(data.payouts, (payouts) =>
+        {partOrFailure(data.payouts, retry, (payouts) =>
           payouts.length === 0 ? (
             nothing("No payouts.")
           ) : (
@@ -251,7 +248,7 @@ export function ExpertTab({
         title="Applications"
         action={<StatusBadge {...expertVerificationStatus(verification)} />}
       >
-        {part(data.verifications, (verifications) =>
+        {partOrFailure(data.verifications, retry, (verifications) =>
           verifications.length === 0 ? (
             nothing("No verification submitted.")
           ) : (
@@ -286,7 +283,7 @@ export function ExpertTab({
       </Panel>
 
       <Panel title="Collaborations">
-        {part(data.collaborations, (collaborations) =>
+        {partOrFailure(data.collaborations, retry, (collaborations) =>
           collaborations.length === 0 ? (
             nothing("No collaborations.")
           ) : (
