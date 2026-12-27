@@ -3,7 +3,7 @@ title: Database environment facts
 type: reference
 audience: engineers and agents working with either database, a deploy or the seed
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Database environment facts
@@ -71,14 +71,14 @@ A ref is not a secret, since it is part of every URL the project serves. The pro
 A new project has a new ref, new keys and a new pooler host, so every setting that names the old one must move. The list:
 
 1. The Netlify context's database and Storage variables.
-2. The matching GitHub environment's `DIRECT_URL` and its `DATABASE_PROJECT_REF`, and for dev the repository-level secrets.
+2. The matching GitHub environment's `DIRECT_URL`, `DATABASE_PROJECT_REF` and `NETLIFY_BUILD_HOOK_URL`, and for dev the repository-level secrets.
 3. The mobile backend's database URL.
-4. Every local `.env`, the Supabase MCP configuration and the code that names a ref (`seed-target.ts`, the SQL hook, `.mcp.json.example` and its test).
+4. Every local `.env` (which never holds production's strings), the Supabase MCP configuration and the code that names a ref (`seed-target.ts`, the SQL hook, `.mcp.json.example` and its test).
 5. Set the time zone before anything connects (`prisma/sql/database-settings.sql`) and switch the Data API off.
 6. Run `db-migrate.yml` before the first build, because the build prerenders pages from the database. A hosted build never applies a migration itself.
 7. Load the reference data the owner picks (tax rates, the cancellation policy) and create the first admin with `scripts/bootstrap-admin.ts`. Production never receives the seed.
 
-Then check, in order: the migration status and `scripts/ci/check-db-sidecars.ts`, the time zone through both URLs, the ref in each Netlify context, `/api/health`, and that a preview refuses to run jobs. Before any step that could lose data, [take a backup and prove it restores](./database-backup-and-restore.md).
+`NEXT_PUBLIC_SUPABASE_URL` is built into the bundles, so redeploy each context after changing it. Then check, in order: the migration status and `scripts/ci/check-db-sidecars.ts`, the time zone through both URLs, the ref in each Netlify context, `/api/health`, and that a preview refuses to run jobs. Before any step that could lose data, [take a backup and prove it restores](./database-backup-and-restore.md).
 
 ### 1.4 Spending
 
@@ -88,7 +88,7 @@ Never switch on point-in-time recovery, a larger compute or a preview branch wit
 
 **Decided** by the owner in December 2026. **In force since** 12 December 2026, when `familiarise-prod` was created for production and `familiarise-dev` for everything else.
 
-A preview runs a branch's code. While previews shared production's database, one that read or wrote a table touched production rows, and a load test would have loaded production's pooler. The code's refusals (no jobs off production, no production-only Redis writes, no maintenance changes) reduce that, and they stay, because a preview pointed at production by mistake still needs them. The other reason is money: rows made with test payment keys must not sit in the database that live keys pay from. For example, the shared database held a ₹1,686.74 test earning marked ready, which a live payout batch could have picked up. So the split had to be done before the first live keys, not when customers arrived.
+A preview runs a branch's code. While previews shared production's database, one that read or wrote a table touched production rows, and a load test would have loaded production's pooler. The code's refusals (no jobs off production, no production-only Redis writes, no maintenance changes) reduce that, and they stay, because a preview pointed at production by mistake still needs them. The other reason is money: rows made with test payment keys must not sit in the database that live keys pay from. For example, the shared database held a ₹1,686.74 test earning marked ready, which a live payout batch could have picked up. So the split had to be done before the first live keys, not when customers arrived. For the same reason nobody takes a test checkout on the production site before the live keys ([Gate 1](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)).
 
 | Considered                                                   | Why not                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -107,15 +107,15 @@ The consequence is that a preview of a schema pull request cannot show its new s
 
 The deploy contexts and their domains are on [deployment](./README.md#2-the-three-contexts). These are the traps.
 
-| Fact                                                                                                                                                                                                                                    | What makes it true                                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A variable set for all contexts has one value for all of them, production included. To give production and previews different values, set it again for each context, production first.                                                  | `netlify env:set` without `--context` writes every context ([Netlify](./netlify.md)).                                                            |
-| Off production, a build takes its own address. It overrides `NEXT_PUBLIC_APP_URL` and `BETTER_AUTH_URL` with the deploy's prime URL and adds that URL to `BETTER_AUTH_TRUSTED_ORIGINS`. The dashboard value is not what a preview uses. | `RESOLVED_APP_URL` in `next.config.mjs`: when `CONTEXT` is set and is not `production`, it takes `DEPLOY_PRIME_URL`, else `NEXT_PUBLIC_APP_URL`. |
-| A deploy sends its sign-in calls to that one address. Another address of the same deploy, such as its per-deploy permalink, does not sign you in.                                                                                       | The same override.                                                                                                                               |
-| To see what a deploy really uses, ask the deploy, not the dashboard: start a sign-in and read the `redirect_uri` the redirect carries.                                                                                                  | Observed on the `dev` branch deploy, 12 December 2026.                                                                                           |
-| A value exported in the build's shell does not reach the functions at runtime. Only a value set in the Netlify UI, CLI or API carries the Functions scope.                                                                              | Netlify, "Environment variables overview", read 12 December 2026.                                                                                |
-| A build hook URL is a secret. A call to it starts a build of the branch the hook names, even one outside the allowed-branch list.                                                                                                       | The owner reported it.                                                                                                                           |
-| The site password lives only in the Netlify dashboard (Password Protection, "Protect all deploys"). No file holds it and no document may.                                                                                               | `.claude/skills/schema/references/runbook-cutover.md`, "The production fence"; the owner keeps it in a password manager.                         |
+| Fact                                                                                                                                                                                                                                    | What makes it true                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A variable set for all contexts has one value for all of them, production included. To give production and previews different values, set it again for each context, production first.                                                  | `netlify env:set` without `--context` writes every context ([Netlify](./netlify.md)).                                                                                                            |
+| Off production, a build takes its own address. It overrides `NEXT_PUBLIC_APP_URL` and `BETTER_AUTH_URL` with the deploy's prime URL and adds that URL to `BETTER_AUTH_TRUSTED_ORIGINS`. The dashboard value is not what a preview uses. | `RESOLVED_APP_URL` in `next.config.mjs`: when `CONTEXT` is set and is not `production`, it takes `DEPLOY_PRIME_URL`, else `NEXT_PUBLIC_APP_URL`. So a preview never signs in against production. |
+| A deploy sends its sign-in calls to that one address. Another address of the same deploy, such as its per-deploy permalink, does not sign you in.                                                                                       | The same override.                                                                                                                                                                               |
+| To see what a deploy really uses, ask the deploy, not the dashboard: start a sign-in and read the `redirect_uri` the redirect carries.                                                                                                  | Observed on the `dev` branch deploy, 12 December 2026.                                                                                                                                           |
+| A value exported in the build's shell does not reach the functions at runtime. Only a value set in the Netlify UI, CLI or API carries the Functions scope.                                                                              | Netlify, "Environment variables overview", read 12 December 2026.                                                                                                                                |
+| A build hook URL is a secret. A call to it starts a build of the branch the hook names, even one outside the allowed-branch list.                                                                                                       | The owner reported it.                                                                                                                                                                           |
+| The site password lives only in the Netlify dashboard (Password Protection, "Protect all deploys"). No file holds it and no document may.                                                                                               | `.claude/skills/schema/references/runbook-cutover.md`, "The production fence"; the owner keeps it in a password manager.                                                                         |
 
 **Example.** The dashboard shows production's `BETTER_AUTH_URL` for a preview. The build overrides it, so sign-in on the preview returns to the preview.
 
@@ -173,7 +173,7 @@ The script takes only the seeded `qa-admin-N` and `qa-staff-N` accounts that enr
 
 ### Email codes
 
-An email code cannot be read back. The `Verification` table stores it hashed with its attempt count (`verification.storeIdentifier` and `emailOTP.storeOTP` in `lib/auth.ts`), and a mail held by the pre-launch delivery guard carries a placeholder body ([email](../email/README.md)). A QA run that needs to sign in uses a seeded account ([which account for what](../start-here/10-environment-split.md#4-which-qa-account-to-use-for-what)) or an address that receives mail.
+An email code cannot be read back. The `Verification` table stores it hashed with its attempt count (`verification.storeIdentifier` and `emailOTP.storeOTP` in `lib/auth.ts`), and a mail held by the pre-launch delivery guard (`DEAD_LETTER`, `held:pre-launch`) carries a placeholder body ([email](../email/README.md)). A QA run that needs to sign in uses a seeded account ([which account for what](../start-here/10-environment-split.md#4-which-qa-account-to-use-for-what)) or an address that receives mail.
 
 ### Database writes through the Supabase MCP
 

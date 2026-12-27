@@ -3,7 +3,7 @@ title: Database backup and restore
 type: how-to
 audience: the owner or an operator taking a backup before a change that could lose data
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # Database backup and restore
@@ -42,7 +42,7 @@ flowchart TB
 
 The dump must hold the last write. For a backup that guards a destructive step:
 
-1. Close the site at the host: Netlify Password Protection on **Protect all deploys**, then confirm a request answers `401`.
+1. Pause the site monitors, which would page on a password. Then close the site at the host: Netlify Password Protection on **Protect all deploys**, and confirm a request answers `401`.
 2. Pause the job fleet with the [fleet switch](./README.md#3-the-ticker-and-the-fleet-switch), and stop the mobile backend, which has its own database connection.
 3. Wait 15 minutes, the longest a background function already running can take.
 4. Run this read-only query, before the dump and again after it. It must return no row.
@@ -58,6 +58,10 @@ ORDER BY backend_start;
 ```
 
 A `postgres` row named `Supavisor` is the pooler holding an idle connection: wait, and if it stays, restart the project. Any other row is a program or a person to find first.
+
+Keep the site closed only as long as needed, because vendor webhooks are refused meanwhile. Razorpay switches off an endpoint that fails for 24 hours, and Stream does not retry a `401`.
+
+Before a **wipe**, also confirm that no row is a real obligation: trace each `WALLET`, `INVOICE`, `LICENSE` and `CREDITS` row to its funding, and settle anything real first.
 
 ## 2. Take the dump
 
@@ -103,7 +107,7 @@ The table lists must match, and so must the counts, `Payment`, `ExpertEarnings`,
 3. Set the database time zone to UTC and recycle the pooler's connections ([go-live checklist, new database](../finance/70-operations/07-go-live-checklist.md#part-7-a-new-database-or-supabase-project)).
 4. Run the checks of step 3 against the project.
 5. Redeploy the build that matches the restored schema. A build with a pending migration is refused.
-6. Open the site, then start the jobs and the mobile backend.
+6. Open the site, then start the jobs, the monitors and the mobile backend, and re-enable any webhook a vendor switched off.
 
 A restore discards every write made after the dump. Once real money has moved through the database, prefer a forward fix.
 
@@ -120,7 +124,8 @@ A restore discards every write made after the dump. Once real money has moved th
 ## Measured
 
 - A seeded database (188 tables, about 12,000 rows, 31 MB) gave a 1.4 MB archive: the dump took 0.2 s and a restore under 1 s. With the three Supabase roles present, the row counts, a content hash per table and the whole catalog, grants included, matched (rehearsal, December 2026).
-- A `public`-schema dump of the shared database of the time restored into local Postgres 17 in 3 seconds with every row, 191 tables (reported by the owner, December 2026).
+- A `public`-schema dump of the shared database of the time restored into local Postgres 17 in 3 seconds with every row (reported by the owner, December 2026).
+- A dump of that database taken on 12 December 2026 restored with every row: 191 tables.
 
 ## Where in code
 

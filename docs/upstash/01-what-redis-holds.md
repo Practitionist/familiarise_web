@@ -3,7 +3,7 @@ title: What Redis holds
 type: explanation
 audience: engineers adding a key, a limiter or a lock, or reading a Redis incident
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-27
 ---
 
 # What Redis holds
@@ -53,8 +53,8 @@ Open and closed describe what the caller does on a Redis error. Read the owner f
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------- | ------------------------------------- |
 | `rl:ba:<digest of IP and path>`                                                                                                                                              | `lib/auth/rate-limit.ts`                            | The rule's window                            | Open                                  |
 | `rl:acct:signin:…`                                                                                                                                                           | `lib/auth/account-throttle.ts`                      | 15 minutes; a wait lasts as long as the wait | Open                                  |
-| `rl:<action>:…`                                                                                                                                                              | `lib/rate-limit.ts`                                 | About the limiter's window                   | Open                                  |
-| `rl:mail-recipient:…`                                                                                                                                                        | `lib/email/recipient-cap.ts`                        | 24 hours                                     | Open                                  |
+| `rl:<action>:…`                                                                                                                                                              | `lib/rate-limit.ts`                                 | Two of the limiter's windows                 | Open                                  |
+| `rl:mail-recipient:…`                                                                                                                                                        | `lib/email/recipient-cap.ts`                        | A 24-hour window                             | Open                                  |
 | `slot-booking:…`, `event-checkout:…`, `learner-booking:…`, `appointment-lock:…`, `request-cap:…`, `auto-allocate:…` and the approval, payment-mint and digital-product locks | `utils/appointmentlock.ts`                          | 30 to 75 seconds                             | Closed: a typed 503                   |
 | `lock:payout_batch_creation`                                                                                                                                                 | `lib/payments/payouts/payout-service.ts`            | 15 minutes                                   | Closed                                |
 | `lock:payout_processing`                                                                                                                                                     | `lib/payments/payouts/payout-service.ts`            | 35 minutes                                   | Closed                                |
@@ -75,11 +75,11 @@ A limiter counts in Redis, because every warm function has its own memory and a 
 
 The budgets and keys are on [rate limiting and abuse](../authentication/rate-limiting-and-abuse.md) and [organisation rate limits](../enterprise/20-iam-and-security/03-rate-limiting.md). How to add a limit is on the first of them.
 
-The sign-in throttle and the mail cap sit beside the limiters and use the same posture. The contact form's Turnstile check does not use Redis.
+The sign-in throttle and the mail cap sit beside the limiters and use the same posture.
 
 ## 4. Locks
 
-A lock is `SET key value NX PX ttl`: the key is set only if absent, with a random token as the value. Release deletes the key only if the value is still the holder's token (a Lua compare-and-delete), so one holder can never free another's lock. The expiry frees a holder that crashed.
+A lock is `SET key value NX PX ttl`: the key is set only if absent, with a random token as the value. Release deletes the key only if the value is still the holder's token (a Lua compare-and-delete), so one holder can never free another's lock. The expiry frees a holder that crashed, and must outlast the write it protects: the allocator derives its lifetime from the request budget (`ALLOCATION_GRANT_TTL_MS`).
 
 - **`acquireLock`** (`lib/redis.ts`) answers no token on any error, so every caller of it refuses: the payout services, the bank-account check and the staff refund limits.
 - **The payout batch and processing runs** also ping Redis first, within 1.5 seconds, and refuse a mock or an unreachable store (`CronLockUnavailableError`).
@@ -131,7 +131,15 @@ A limiter that refused on error would turn a Redis hiccup into a site outage. A 
 
 ### Why a managed Redis over HTTPS
 
-The first locking code used Redlock on a TCP client. A quorum of instances is ours to run, and edge runtimes cannot open TCP connections, so both locks and limits moved to Upstash's HTTPS client. The cost is one HTTP round trip per command. Upstash's queue and workflow products are not used: scheduled work runs on the ticker ([why no message broker](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker)).
+Edge runtimes cannot open TCP connections, so both locks and limits use Upstash's HTTPS client. The cost is one HTTP round trip per command.
+
+| Considered                     | Why not                                                        |
+| ------------------------------ | -------------------------------------------------------------- |
+| Redlock on a TCP client        | A quorum of Redis instances is ours to run, and no edge access |
+| Redis Cloud or AWS ElastiCache | No HTTPS API for edge and serverless code                      |
+| Vercel KV                      | It ties the store to one host                                  |
+
+Upstash's queue and workflow products are not used: scheduled work runs on the ticker ([why no message broker](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker)).
 
 ## Where in code
 
