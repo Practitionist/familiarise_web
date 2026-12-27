@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { OrgSupportTriage } from "../OrgSupportTriage";
 export default async function ActivityPage({
   params,
@@ -11,14 +10,5 @@ export default async function ActivityPage({
     permission: "operations.read",
   });
   if (access.error) notFound();
-  return (
-    <>
-      <PageHeader
-        headingLevel={2}
-        title="Member support activity"
-        description="Session-quality aggregates and support statuses. Members’ private conversations remain with the platform team."
-      />
-      <OrgSupportTriage orgId={orgId} />
-    </>
-  );
+  return <OrgSupportTriage orgId={orgId} />;
 }

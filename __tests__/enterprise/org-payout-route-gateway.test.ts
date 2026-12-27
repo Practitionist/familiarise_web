@@ -68,5 +68,6 @@ it("answers 409 with the paused sentence while payouts are stopped", async () =>
   expect(await res.json()).toEqual({
     error:
       "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
+    code: "PAYOUTS_STOPPED",
   });
 });

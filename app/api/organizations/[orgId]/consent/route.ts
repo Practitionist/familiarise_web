@@ -28,10 +28,12 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { describeConsentRows } from "@/lib/enterprise/consent-register";
 import {
   buildConsentArtifact,
   orgDataFiduciary,
@@ -44,6 +46,7 @@ import {
   SIGNUP_PURPOSES,
   TERMS_VERSION,
   normalizePurposeCode,
+  purposeCodeAliases,
   type PurposeCode,
 } from "@/lib/compliance/purpose-codes";
 import { isId } from "@/schemas/common/id";
@@ -142,6 +145,10 @@ const QuerySchema = z.object({
   userId: z.string().min(1).max(128).optional(),
   active: z.enum(["true", "false"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  // With `page`, a `consent.read` holder gets a page of the register: names,
+  // the total and when each member was asked to stop.
+  page: z.coerce.number().int().min(1).optional(),
+  q: z.string().trim().max(100).optional(),
 });
 
 export async function GET(
@@ -177,23 +184,29 @@ export async function GET(
   }
   const userId = readsOthers ? q.userId : selfId;
 
+  const register = readsOthers && q.page !== undefined;
+
   // This org's and the platform's artifacts only, for current members: another
   // org's fiduciary rows would reveal the user's membership there.
-  const consents = await prisma.consentArtifact.findMany({
-    where: {
-      ...(userId && { userId }),
-      dataFiduciary: { in: [orgDataFiduciary(orgId), PLATFORM_DATA_FIDUCIARY] },
-      user: {
-        orgMemberships: {
-          some: {
-            organizationId: orgId,
-            status: { in: ["ACTIVE", "SUSPENDED"] },
-          },
+  const where: Prisma.ConsentArtifactWhereInput = {
+    ...(userId && { userId }),
+    dataFiduciary: { in: [orgDataFiduciary(orgId), PLATFORM_DATA_FIDUCIARY] },
+    user: {
+      orgMemberships: {
+        some: {
+          organizationId: orgId,
+          status: { in: ["ACTIVE", "SUSPENDED"] },
         },
       },
-      ...(q.active === "true" && { withdrawnAt: null }),
-      ...(q.active === "false" && { withdrawnAt: { not: null } }),
+      ...(register && q.q ? { OR: nameOrEmail(q.q) } : {}),
     },
+    ...(q.active === "true" && { withdrawnAt: null }),
+    ...(q.active === "false" && { withdrawnAt: { not: null } }),
+    // A row `visibleToReader` drops must not take a place on a page.
+    ...(register && { AND: [shownToReader(selfId)] }),
+  };
+  const consents = await prisma.consentArtifact.findMany({
+    where,
     select: {
       id: true,
       userId: true,
@@ -206,9 +219,18 @@ export async function GET(
       version: true,
       hash: true,
     },
-    orderBy: { grantedAt: "desc" },
+    orderBy: [{ grantedAt: "desc" }, { id: "desc" }],
     take: q.limit,
+    ...(register && { skip: ((q.page ?? 1) - 1) * q.limit }),
   });
+
+  if (register) {
+    const [total, data] = await Promise.all([
+      prisma.consentArtifact.count({ where }),
+      describeConsentRows(orgId, visibleToReader(consents, selfId)),
+    ]);
+    return NextResponse.json({ data, total });
+  }
 
   // Only the member themselves sees the requests addressed to them; a platform
   // admin's stub id is no member's.
@@ -224,6 +246,22 @@ export async function GET(
 }
 
 const ORG_RELIED_PURPOSES = new Set<string>(SIGNUP_PURPOSES);
+
+const nameOrEmail = (q: string): Prisma.UserWhereInput[] => [
+  { name: { contains: q, mode: "insensitive" } },
+  { email: { contains: q, mode: "insensitive" } },
+];
+
+/** The rows `visibleToReader` keeps, as a filter. */
+const shownToReader = (selfId: string): Prisma.ConsentArtifactWhereInput => ({
+  OR: [
+    { userId: selfId },
+    { dataFiduciary: { not: PLATFORM_DATA_FIDUCIARY } },
+    {
+      purposeCodes: { hasSome: SIGNUP_PURPOSES.flatMap(purposeCodeAliases) },
+    },
+  ],
+});
 
 /**
  * Another member's platform consent is shown only for the purposes the org
