@@ -36,6 +36,12 @@ const REQUEST_STATUS: Record<RequestStatus, { label: string; tone: Tone }> = {
   FAILED: { label: "Failed", tone: "critical" },
 };
 
+/** A finished run keeps an error only when part of it failed. */
+const requestState = ({ status, lastError }: RunRequest) =>
+  status === "DONE" && lastError
+    ? { label: "Partly failed", tone: "caution" as const }
+    : REQUEST_STATUS[status];
+
 /** Admin runs that answer before they finish; a lost one is retried within the hour. */
 export function AdminRunRequests({
   refreshKey,
@@ -91,7 +97,7 @@ export function AdminRunRequests({
                 )}
               </>
             }
-            meta={<StatusBadge {...REQUEST_STATUS[request.status]} />}
+            meta={<StatusBadge {...requestState(request)} />}
           />
         ))}
       </PanelRows>

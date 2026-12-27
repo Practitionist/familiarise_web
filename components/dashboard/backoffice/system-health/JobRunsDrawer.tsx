@@ -151,7 +151,11 @@ function LastRuns({
                     Took {formatDuration(run.durationMs)}
                   </span>
                 )}
-                {detail && <span className="line-clamp-4 block">{detail}</span>}
+                {detail && (
+                  <span className="block whitespace-pre-wrap break-words">
+                    {detail}
+                  </span>
+                )}
               </>
             }
             meta={<StatusBadge {...runResult(run)} />}
