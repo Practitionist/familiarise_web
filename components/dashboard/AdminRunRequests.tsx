@@ -2,14 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
-import { Inbox } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+
+import { ListRow } from "@/components/dashboard/backoffice/record-parts";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import type { Tone } from "@/lib/ui/tone";
 import { OperatorTime } from "@/lib/time/operator-time";
@@ -35,9 +30,9 @@ const responseSchema = z.object({
 type RunRequest = z.infer<typeof responseSchema>["requests"][number];
 
 const REQUEST_STATUS: Record<RequestStatus, { label: string; tone: Tone }> = {
-  REQUESTED: { label: "Queued", tone: "caution" },
+  REQUESTED: { label: "In line", tone: "caution" },
   CLAIMED: { label: "Running", tone: "info" },
-  DONE: { label: "Done", tone: "success" },
+  DONE: { label: "Worked", tone: "success" },
   FAILED: { label: "Failed", tone: "critical" },
 };
 
@@ -78,38 +73,28 @@ export function AdminRunRequests({
 
   if (requests.length === 0) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Inbox className="h-5 w-5" />
-          Run requests
-        </CardTitle>
-        <CardDescription>
-          Background runs started from this page, newest first
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="space-y-2">
-          {requests.map((request) => (
-            <div
-              key={request.id}
-              className="flex flex-col gap-1 p-3 rounded-lg border border-border sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <p className="font-medium text-sm truncate">
-                  {jobTitles[request.job] ?? request.job}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  <OperatorTime value={request.createdAt} /> • attempts:{" "}
-                  {request.attempts}
-                  {request.lastError ? ` • ${request.lastError}` : ""}
-                </p>
-              </div>
-              <StatusBadge {...REQUEST_STATUS[request.status]} />
-            </div>
-          ))}
-        </div>
-      </CardContent>
-    </Card>
+    <Panel title="Jobs we started by hand">
+      <PanelRows>
+        {requests.map((request) => (
+          <ListRow
+            roomy
+            key={request.id}
+            title={jobTitles[request.job] ?? request.job}
+            detail={
+              <>
+                <span className="block">
+                  Started <OperatorTime value={request.createdAt} />
+                  {request.attempts > 1 && `, tried ${request.attempts} times`}
+                </span>
+                {request.lastError && (
+                  <span className="block">“{request.lastError}”</span>
+                )}
+              </>
+            }
+            meta={<StatusBadge {...REQUEST_STATUS[request.status]} />}
+          />
+        ))}
+      </PanelRows>
+    </Panel>
   );
 }

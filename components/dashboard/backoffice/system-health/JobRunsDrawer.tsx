@@ -1,29 +1,32 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { plural } from "@/components/dashboard/backoffice/money/money-parts";
+import {
+  Lines,
+  ListRow,
+  RowsLoading,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
+import { PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import type { JobLine } from "@/lib/backoffice/job-health";
 import type {
   JobRunMetric,
   MetricsEnvironment,
 } from "@/lib/backoffice/job-run-metrics";
+import type { SystemJobRow } from "@/lib/cron/job-categories";
 import {
   formatDuration,
   outcomeLabel,
@@ -53,61 +56,46 @@ export function runResult(run: JobRun): { label: string; tone: Tone } {
   if (run.status === "RUNNING") return { label: "Running", tone: "info" };
   if (run.status === "COMPLETED") {
     return run.outcome === "ATTENTION"
-      ? { label: "Needs attention", tone: "caution" }
-      : { label: "Completed", tone: "success" };
+      ? { label: "Found something", tone: "caution" }
+      : { label: "Worked", tone: "success" };
   }
   if (run.status === "FAILED") {
     return run.outcome === "PARTIAL"
-      ? { label: "Partial", tone: "caution" }
+      ? { label: "Partly failed", tone: "caution" }
       : { label: "Failed", tone: "critical" };
   }
-  return { label: outcomeLabel(run.outcome) ?? "Stood down", tone: "neutral" };
+  return { label: outcomeLabel(run.outcome) ?? "Didn’t run", tone: "neutral" };
 }
 
-const WINDOW: Record<JobRunMetric["missed"]["state"], string> = {
-  ok: "On time",
-  missed: "Overdue",
-  unscheduled: "Not scheduled",
-  "no-runs": "No runs here",
-};
-
-function duration(ms: number | null): string {
-  if (ms === null) return "—";
-  if (ms < 1_000) return `${ms} ms`;
-  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`;
-  return `${(ms / 60_000).toFixed(1)} min`;
-}
-
-/** The seven-day run figures of one job. */
-function RunFigures({ metric }: Readonly<{ metric: JobRunMetric }>) {
-  const figures: [string, string][] = [
-    ["Runs", String(metric.runs)],
-    ["Succeeded", String(metric.succeeded)],
-    ["Needs attention", String(metric.attention)],
-    ["Partial", String(metric.partial)],
-    ["Failed", String(metric.failed)],
-    ["Held / skipped", `${metric.held} / ${metric.skipped}`],
-    ["Skipped with no work", String(metric.idleSkips)],
-    ["Typical run time", duration(metric.p50Ms)],
-    ["Slow run time (95th percentile)", duration(metric.p95Ms)],
-    ["Items processed", String(metric.itemsProcessed)],
-    ["On schedule", WINDOW[metric.missed.state]],
+/** The seven-day figures of one job, and whether it keeps to its schedule. */
+function figureLines(metric: JobRunMetric): (Line | false)[] {
+  const { consecutiveFailures, lastSuccessAt, p50Ms, p95Ms } = metric;
+  const results = [
+    `${metric.succeeded} worked`,
+    metric.attention > 0 && `${metric.attention} found something`,
+    metric.partial > 0 && `${metric.partial} partly failed`,
+    metric.failed > 0 && `${metric.failed} failed`,
+    metric.held > 0 && `${metric.held} waited for another run`,
+    metric.skipped > 0 && `${metric.skipped} skipped`,
+    metric.idleSkips > 0 && `${metric.idleSkips} had nothing to do`,
+  ].filter(Boolean);
+  return [
+    [
+      "Last worked",
+      <OperatorTime key="at" value={lastSuccessAt} fallback="Never here" />,
+    ],
+    consecutiveFailures > 0 && [
+      "Failing",
+      `${plural(consecutiveFailures, "time")} in a row`,
+    ],
+    p50Ms !== null && [
+      "Usually takes",
+      formatDuration(p50Ms),
+      p95Ms !== null && `The slowest take ${formatDuration(p95Ms)}`,
+    ],
+    ["Last 7 days", plural(metric.runs, "run"), results.join(", ")],
+    ["Things handled", metric.itemsProcessed.toLocaleString("en-IN")],
   ];
-  return (
-    <details className="rounded-lg border border-border p-3 text-sm">
-      <summary className="cursor-pointer font-medium">
-        Run figures, last 7 days
-      </summary>
-      <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5">
-        {figures.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="text-right tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </details>
-  );
 }
 
 function LastRuns({
@@ -132,100 +120,110 @@ function LastRuns({
   });
   if (isError) {
     return (
-      <p role="alert" className="text-sm text-destructive">
+      <p role="alert" className="px-5 py-4 text-sm text-rose-700">
         The runs could not be loaded.
       </p>
     );
   }
-  if (!data) {
-    return <p className="text-sm text-muted-foreground">Loading runs…</p>;
-  }
+  if (!data) return <RowsLoading />;
   if (data.length === 0) {
-    return <p className="text-sm text-muted-foreground">No runs recorded.</p>;
+    return (
+      <p className="px-5 py-4 text-sm text-muted-foreground">
+        No runs recorded.
+      </p>
+    );
   }
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Time</TableHead>
-          <TableHead className="text-right">Duration</TableHead>
-          <TableHead>Result</TableHead>
-          <TableHead>Error</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {data.map((run) => {
-          const detail =
-            run.errorLog ?? summaryFields(run.result, 3).join(", ");
-          return (
-            <TableRow key={run.id}>
-              <TableCell className="whitespace-nowrap text-xs">
-                <OperatorTime value={run.startedAt} />
-              </TableCell>
-              <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
-                {run.durationMs === null ? "—" : formatDuration(run.durationMs)}
-              </TableCell>
-              <TableCell>
-                <StatusBadge {...runResult(run)} size="sm" />
-              </TableCell>
-              <TableCell className="text-xs text-muted-foreground">
-                {detail ? (
-                  <span title={detail} className="line-clamp-2 break-words">
-                    {detail}
+    <PanelRows>
+      {data.map((run) => {
+        const detail = run.errorLog
+          ? `“${run.errorLog}”`
+          : summaryFields(run.result, 3).join(", ");
+        return (
+          <ListRow
+            roomy
+            key={run.id}
+            title={<OperatorTime value={run.startedAt} />}
+            detail={
+              <>
+                {run.durationMs !== null && (
+                  <span className="block">
+                    Took {formatDuration(run.durationMs)}
                   </span>
-                ) : (
-                  "—"
                 )}
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
+                {detail && <span className="line-clamp-4 block">{detail}</span>}
+              </>
+            }
+            meta={<StatusBadge {...runResult(run)} />}
+          />
+        );
+      })}
+    </PanelRows>
   );
 }
 
-/** One job's last runs, its schedule and its seven-day figures. */
+/** One job in full: when it runs, how it has done, its last runs, and running it now. */
 export function JobRunsDrawer({
-  open,
-  onOpenChange,
-  name,
-  description,
-  schedule,
-  jobName,
-  metric,
+  line,
   environment,
-  note,
+  onRun,
+  onCheck,
+  onClose,
 }: Readonly<{
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  name: string;
-  description: string | null;
-  /** The schedule in IST and, for the hover, in UTC; null for a run name no job claims. */
-  schedule: { ist: string; utc: string } | null;
-  jobName: string;
-  metric: JobRunMetric | undefined;
+  line: JobLine;
   environment: MetricsEnvironment;
-  /** A line about the job from outside its run rows, e.g. the latest ledger check. */
-  note?: ReactNode;
+  onRun: (job: SystemJobRow) => void;
+  onCheck: () => void;
+  onClose: () => void;
 }>) {
+  const { job, metric } = line;
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full space-y-4 overflow-y-auto sm:max-w-xl">
-        <SheetHeader>
-          <SheetTitle>{name}</SheetTitle>
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl">
+        <SheetHeader className="space-y-1 border-b border-border px-5 py-4 text-left">
+          <SheetTitle>{line.name}</SheetTitle>
           <SheetDescription>
-            {description ? `${description}.` : "Runs recorded under this name."}
+            {job?.operatorDescription
+              ? `${job.operatorDescription}.`
+              : "Runs recorded under this name."}
           </SheetDescription>
+          {job && (
+            <p
+              className="text-sm text-muted-foreground"
+              title={job.scheduleUtc}
+            >
+              {job.schedule}
+            </p>
+          )}
         </SheetHeader>
-        {schedule && (
-          <p className="text-sm text-muted-foreground" title={schedule.utc}>
-            {schedule.ist}
-          </p>
+        <div className="flex-1">
+          {metric && <Lines items={figureLines(metric)} />}
+          <h3 className="border-y border-border bg-muted/50 px-4 py-1.5 text-[13px] font-medium text-muted-foreground sm:px-5">
+            Last runs
+          </h3>
+          <LastRuns jobName={line.jobName} environment={environment} />
+        </div>
+        {job && (
+          <SheetFooter className="sticky bottom-0 bg-background flex-col gap-2 border-t border-border px-5 py-3 sm:flex-row sm:items-center">
+            {job.runBlocked && (
+              <p className="flex-1 text-[13px] text-muted-foreground">
+                {job.runBlocked}
+              </p>
+            )}
+            {line.check && line.check !== "ledgers" && (
+              <Button variant="outline" className="min-h-10" onClick={onCheck}>
+                Run one part
+              </Button>
+            )}
+            <Button
+              className="min-h-10"
+              disabled={job.runBlocked !== null}
+              onClick={() => onRun(job)}
+            >
+              Run it now
+            </Button>
+          </SheetFooter>
         )}
-        {note && <p className="text-sm">{note}</p>}
-        {metric && <RunFigures metric={metric} />}
-        <LastRuns jobName={jobName} environment={environment} />
       </SheetContent>
     </Sheet>
   );

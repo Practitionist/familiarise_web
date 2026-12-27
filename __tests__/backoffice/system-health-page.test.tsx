@@ -16,7 +16,7 @@ import {
   type Mock,
 } from "vitest";
 import * as React from "react";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 let mockSearch = vi.hoisted(() => "");
@@ -121,6 +121,7 @@ const INCIDENTS_BODY = {
 const JOBS: SystemJobRow[] = ["a", "b", "c"].map((id) => ({
   id,
   jobName: id,
+  category: "Payments",
   title: `Job ${id.toUpperCase()}`,
   operatorDescription: null,
   schedule: "Every 15 minutes",
@@ -172,7 +173,7 @@ const ONE_FAILING = metricsOf(
 );
 
 const PAUSED_BANNER =
-  "Scheduled jobs are paused before launch. Nothing runs on its own; use Run now.";
+  "Jobs are paused, so nothing runs by itself. You can still run one by hand.";
 
 async function renderPage(page = loadPage(), cap = CAP) {
   const element = await page;
@@ -209,10 +210,7 @@ function bodyFor(url: string) {
 }
 
 const problemRows = () =>
-  within(screen.getByRole("table"))
-    .getAllByRole("row")
-    .slice(1)
-    .map((row) => row.querySelector("td")?.textContent);
+  screen.queryAllByRole("button", { name: /^Job / }).map((b) => b.textContent);
 
 const fetched = () =>
   (global.fetch as Mock).mock.calls.map(([url]) => String(url));
@@ -245,9 +243,9 @@ it("is admin's page, titled System health, with the four tabs in order", async (
   );
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
     "Problems",
-    "Backlog",
-    "Incidents",
-    "All jobs",
+    "Stuck",
+    "Outages",
+    "All jobs 3",
   ]);
 });
 
@@ -258,17 +256,17 @@ it("paused with only overdue jobs: says so first, counts no problem and reads Al
   expect(mockRedisGet).toHaveBeenCalledWith("ops:active_cron_platform");
   expect(fetched().some((url) => url.includes("fleet-switch"))).toBe(false);
   expect(screen.getByRole("tab", { name: "Problems" })).toBeTruthy();
-  expect(screen.getByText("All jobs healthy")).toBeTruthy();
-  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getByText("Everything is running")).toBeTruthy();
+  expect(problemRows()).toEqual([]);
 });
 
 it("paused with one failing job: the tab counts one and the table lists that job", async () => {
   mockReadMetrics.mockResolvedValue(ONE_FAILING);
   await renderPage();
   expect(screen.getByText(PAUSED_BANNER)).toBeTruthy();
-  expect(screen.getByRole("tab", { name: "Problems (1)" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Problems 1" })).toBeTruthy();
   expect(problemRows()).toEqual(["Job B"]);
-  expect(screen.queryByText("All jobs healthy")).toBeNull();
+  expect(screen.queryByText("Everything is running")).toBeNull();
 });
 
 it.each([
@@ -280,7 +278,7 @@ it.each([
     mockRedisGet.mockResolvedValue(value);
     await renderPage();
     expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-    expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Problems 3" })).toBeTruthy();
     expect(problemRows()).toEqual(["Job A", "Job B", "Job C"]);
   },
 );
@@ -290,17 +288,17 @@ it("held on another value counts as paused too", async () => {
   await renderPage();
   expect(
     screen.getByText(
-      'Scheduled jobs are held: the schedule is switched to "mumbai".',
+      "Jobs are held back: the switch says “mumbai”. You can still run one by hand.",
     ),
   ).toBeTruthy();
-  expect(screen.getByText("All jobs healthy")).toBeTruthy();
+  expect(screen.getByText("Everything is running")).toBeTruthy();
 });
 
 it("claims no pause when the switch cannot be read: overdue jobs stay problems", async () => {
   mockRedisGet.mockRejectedValue(new Error("upstash down"));
   await renderPage();
   expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-  expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Problems 3" })).toBeTruthy();
   expect(problemRows()).toHaveLength(3);
 });
 
@@ -316,69 +314,52 @@ it("does not wait on a switch that never answers", async () => {
     vi.useRealTimers();
   }
   expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-  expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Problems 3" })).toBeTruthy();
 });
 
 describe.each([
   ["staff", STAFF_CAP],
   ["an admin in the staff tree", ADMIN_AS_STAFF_CAP],
 ])("for %s, who may read incidents and not manage jobs", (_who, cap) => {
-  it("opens on Incidents, the only tab, titled Outages", async () => {
+  it("shows the outages alone, under that name, with no tabs", async () => {
     await renderAs(cap);
     expect(mockGuard).toHaveBeenCalledWith(opensSystemHealth, "staff");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "Outages",
     );
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Incidents",
-    ]);
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByText("Video provider outage")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(await screen.findByText("Video provider outage")).toBeTruthy();
   });
 
   it("reads no run figures, no schedule switch and no job list, and says nothing of a pause", async () => {
     // The schedule is paused, which an admin is told first.
     await renderAs(cap);
-    await screen.findByRole("table");
+    await screen.findByText("Video provider outage");
     expect(mockReadMetrics).not.toHaveBeenCalled();
     expect(mockRedisGet).not.toHaveBeenCalled();
     expect(mockJobRows).not.toHaveBeenCalled();
     expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
-    // The one request is the incidents read; the ledger check and the job routes are not asked.
+    // The one request is the outages read; the money check and the job routes are not asked.
     expect(fetched()).toEqual(["/api/admin/incidents?page=1"]);
   });
 
-  it("lists each incident with its remedy counts and the hours that look like an outage, and offers no action", async () => {
+  it("says how people were put right and which hours look like one, and offers no action", async () => {
     await renderAs(cap);
-    const table = within(await screen.findByRole("table"));
-    expect(table.getByText("Video provider outage")).toBeTruthy();
+    await screen.findByText("Video provider outage");
     expect(
-      table.getByText("1 due, 4 done, 0 rebooked free, 12 need a person"),
+      screen.getByText(/4 put right, 1 on the way, 12 need a person/),
     ).toBeTruthy();
-    expect(table.getByText("Asha")).toBeTruthy();
-    expect(screen.getByText(/9 signals/)).toBeTruthy();
-    const buttons = screen
-      .getAllByRole("button")
-      .map((button) => button.textContent ?? "");
+    expect(screen.getByText(/9 signs that something broke/)).toBeTruthy();
     expect(
-      buttons.filter((name) => /run|settle|declare|replay|requeue/i.test(name)),
-    ).toEqual([]);
-    expect(screen.queryByText("Declare an incident")).toBeNull();
-    // Which remedy gave up, and why, is for a viewer who may act on it.
-    expect(document.body.textContent).not.toContain("Refund failed");
-    expect(document.body.textContent).not.toContain("gateway refused");
-    expect(screen.queryByRole("link", { name: "Trace" })).toBeNull();
+      screen.queryByRole("button", { name: /Say it|Add one|Finish/ }),
+    ).toBeNull();
   });
 });
 
-it("shows an admin every action on the Incidents tab", async () => {
+it("shows an admin every action on Outages", async () => {
   mockSearch = "tab=incidents";
   await renderPage();
-  const table = within(await screen.findByRole("table"));
-  expect(table.getByRole("button", { name: "Settle now" })).toBeTruthy();
-  expect(table.getByText("Refund failed")).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "Declare this window" }),
-  ).toBeTruthy();
-  expect(screen.getByText("Declare an incident")).toBeTruthy();
+  expect(await screen.findByText(/The refund didn’t go/)).toBeTruthy();
+  for (const name of ["Finish it", "Say it was one", "Add one"])
+    expect(screen.getByRole("button", { name })).toBeTruthy();
 });

@@ -1,10 +1,14 @@
 /**
  * The Incidents tab's reads: declared incidents with their remedy counts and
- * the remedies that need a person, and a read-only suggestion of hours that
- * look like an outage. Nothing here declares an incident; only an operator does.
+ * the remedies that need a person, a read-only suggestion of hours that look
+ * like an outage, and what a window would touch. Nothing here declares an incident; only an operator does.
  */
 
-import { MeetingEndReason, type Prisma } from "@prisma/client";
+import {
+  MeetingEndReason,
+  type AppointmentsType,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
@@ -12,6 +16,8 @@ import {
   DEAD_LETTER_PREFIX,
   MAX_REMEDY_ATTEMPTS,
 } from "@/lib/booking/incident-keys";
+import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
+import { overlapsIncident } from "@/lib/booking/platform-incidents";
 
 const HOUR_MS = 3_600_000;
 const SUGGESTION_DAYS = 7;
@@ -276,4 +282,57 @@ export async function readIncidentSuggestions(
     ],
     now,
   );
+}
+
+/** The most sessions the count before a declaration reads; past it the answer says it is a floor. */
+const REACH_CAP = 5_000;
+
+/** What an outage window would touch: the sessions that overlap it, by kind, and the learners with a live seat in one. */
+export interface IncidentReach {
+  sessions: number;
+  learners: number;
+  byKind: Partial<Record<AppointmentsType, number>>;
+  /** The window holds more sessions than were read. */
+  capped: boolean;
+}
+
+/** Counted with the settle job's own overlap rule, so the number is what the job would look at. */
+export async function readIncidentReach(window: {
+  startsAt: Date;
+  endsAt: Date;
+}): Promise<IncidentReach> {
+  const rows = await prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
+    where: overlapsIncident({ id: "", ...window }),
+    orderBy: { id: "asc" },
+    take: REACH_CAP + 1,
+    select: {
+      appointment: {
+        select: {
+          appointmentType: true,
+          participants: {
+            where: {
+              role: "LEARNER",
+              status: { in: LIVE_PARTICIPANT_STATUSES },
+            },
+            select: { userId: true },
+          },
+        },
+      },
+    },
+  });
+  const sessions = rows.slice(0, REACH_CAP);
+  const learners = new Set<string>();
+  const byKind: IncidentReach["byKind"] = {};
+  for (const { appointment } of sessions) {
+    byKind[appointment.appointmentType] =
+      (byKind[appointment.appointmentType] ?? 0) + 1;
+    for (const seat of appointment.participants) learners.add(seat.userId);
+  }
+  return {
+    sessions: sessions.length,
+    learners: learners.size,
+    byKind,
+    capped: rows.length > REACH_CAP,
+  };
 }

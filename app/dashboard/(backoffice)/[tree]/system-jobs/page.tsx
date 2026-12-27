@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
+import { UrlSectionTabs } from "@/components/dashboard/backoffice/money/money-parts";
+import { EmailPanel } from "@/components/dashboard/backoffice/system-health/EmailPanel";
 import { IncidentsTab } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
 import { RunEnvironmentFilter } from "@/components/dashboard/backoffice/system-health/RunEnvironmentFilter";
 import { SystemBacklog } from "@/components/dashboard/backoffice/system-health/SystemBacklog";
@@ -10,7 +12,6 @@ import {
   PageHeader,
 } from "@/components/dashboard/PageScaffold";
 import { SystemJobsPanel } from "@/components/dashboard/SystemJobsPanel";
-import { UrlTabs } from "@/components/dashboard/UrlTabs";
 import { requireBackofficePage } from "@/lib/auth-guard";
 import { can } from "@/lib/backoffice/capability";
 import { jobLines, problemLines } from "@/lib/backoffice/job-health";
@@ -35,7 +36,6 @@ import {
 } from "@/lib/cron/fleet-switch-read";
 import type { SystemJobRow } from "@/lib/cron/job-categories";
 import { systemJobRows } from "@/lib/cron/job-catalog";
-import { EmailPlanLimitForm } from "@/components/dashboard/backoffice/system-health/EmailPlanLimitForm";
 import { readSendingStopView } from "@/lib/email/sending-stop";
 import type { SendingStopView } from "@/lib/email/sending-stop-copy";
 import prisma from "@/lib/prisma";
@@ -134,10 +134,10 @@ async function readJobHealth(
   };
 }
 
-function tabLabel(tab: SystemHealthTab, health: JobHealth | null): string {
-  const label = SYSTEM_HEALTH_TAB_LABEL[tab];
-  if (tab !== "problems" || !health || health.problems === 0) return label;
-  return `${label} (${health.problems})`;
+/** How many wait on a tab, where the page already knows it. */
+function tabCount(tab: SystemHealthTab, health: JobHealth | null) {
+  if (tab === "problems") return health?.problems;
+  return tab === "jobs" ? health?.jobs.length : undefined;
 }
 
 /** One tab's body. A job tab is shown only to a viewer the job figures were read for. */
@@ -154,13 +154,18 @@ function TabBody({
   if (!health) return null;
   if (tab === "backlog") return <SystemBacklog />;
   return (
-    <SystemJobsPanel
-      view={tab === "jobs" ? "all" : "problems"}
-      jobs={health.jobs}
-      metrics={health.metrics}
-      environment={health.environment}
-      schedulePaused={health.schedulePaused}
-    />
+    <>
+      <SystemJobsPanel
+        view={tab === "jobs" ? "all" : "problems"}
+        jobs={health.jobs}
+        metrics={health.metrics}
+        environment={health.environment}
+        schedulePaused={health.schedulePaused}
+      />
+      {tab === "problems" && health.emailStop && (
+        <EmailPanel view={health.emailStop} />
+      )}
+    </>
   );
 }
 
@@ -176,8 +181,7 @@ function environmentLinks(health: JobHealth | null): ReactNode {
 }
 
 /**
- * Job problems, the stuck-work backlog, declared incidents and every job, one
- * tab each. A viewer is shown the tabs their role may read, and the job
+ * Job problems, stuck work, declared outages and every job, one tab each. A viewer is shown the tabs their role may read, and the job
  * figures and the schedule switch are read only for a viewer shown a job tab.
  */
 export default async function BackofficeSystemHealthPage({
@@ -201,6 +205,11 @@ export default async function BackofficeSystemHealthPage({
       {/* A viewer with no job tab is shown the outages alone, under that name. */}
       <PageHeader
         title={health ? "System health" : "Outages"}
+        description={
+          health
+            ? "What runs by itself, what got stuck, and when our side broke."
+            : "Times our side broke, and what we did for the people in a session."
+        }
         actions={environmentLinks(health)}
       />
       <DashboardContent>
@@ -210,11 +219,11 @@ export default async function BackofficeSystemHealthPage({
             emailStop={health.emailStop}
           />
         )}
-        {health?.emailStop && <EmailPlanLimitForm view={health.emailStop} />}
-        <UrlTabs
+        <UrlSectionTabs
           tabs={tabs.map((tab) => ({
             value: tab,
-            label: tabLabel(tab, health),
+            label: SYSTEM_HEALTH_TAB_LABEL[tab],
+            count: tabCount(tab, health),
             content: (
               <TabBody tab={tab} health={health} canDeclare={canDeclare} />
             ),
