@@ -32,8 +32,8 @@ const program = {
   billedPerPerson: true,
 } as unknown as ProgramDetail;
 
-/** The server finds an old booking on the place that the page can't see. */
-let used = false;
+/** What the server knows of the place that the page doesn't: an old booking, or that it began meanwhile. */
+let used: "PLACE_USED" | "PLACE_STARTED" | null = null;
 const sent: { url: string; method?: string; body?: string }[] = [];
 
 beforeEach(() => {
@@ -44,7 +44,7 @@ beforeEach(() => {
     addEventListener: () => {},
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
-  used = false;
+  used = null;
   global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     sent.push({ url, method: init?.method, body: init?.body as string });
     if (used && init?.method === "DELETE") {
@@ -52,9 +52,8 @@ beforeEach(() => {
         ok: false,
         status: 409,
         json: async () => ({
-          code: "PLACE_USED",
-          error:
-            "Sessions are booked on this place, so it can’t be deleted. Cancel it instead.",
+          code: used,
+          error: "This place can’t be deleted. Cancel it instead.",
         }),
       };
     }
@@ -116,17 +115,20 @@ it("deletes a place that hasn't started, saying nothing is billed", async () => 
   );
 });
 
-it("offers to cancel a place the server won't delete", async () => {
-  await choose("Bilal", "Delete this place");
-  used = true;
-  fireEvent.click(screen.getByRole("button", { name: "Delete this place" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Cancel this place" }),
-  );
-  await waitFor(() =>
-    expect(sent.map((s) => [s.method, s.body])).toEqual([
-      ["DELETE", undefined],
-      ["PATCH", JSON.stringify({ cancel: true })],
-    ]),
-  );
-});
+it.each(["PLACE_USED", "PLACE_STARTED"] as const)(
+  "offers to cancel a place the server won't delete (%s)",
+  async (code) => {
+    await choose("Bilal", "Delete this place");
+    used = code;
+    fireEvent.click(screen.getByRole("button", { name: "Delete this place" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cancel this place" }),
+    );
+    await waitFor(() =>
+      expect(sent.map((s) => [s.method, s.body])).toEqual([
+        ["DELETE", undefined],
+        ["PATCH", JSON.stringify({ cancel: true })],
+      ]),
+    );
+  },
+);

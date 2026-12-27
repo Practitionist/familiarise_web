@@ -4,6 +4,7 @@
  * can't close while licence days are unbilled.
  */
 import "../../fixtures/erasure-vendors-succeed";
+import { Prisma } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runAdvanceProgramCycles } from "../../../jobs/billing/advance-program-cycles";
@@ -34,11 +35,12 @@ import { scrubUser } from "../../../lib/compliance/erasure/scrub-user";
 import { removeMember } from "../../../lib/enterprise/member-removal";
 import { createOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
 import prisma from "../../../lib/prisma";
+import { readOrgDetail } from "../../../lib/backoffice/org-detail";
 import {
   runAsRegisteredPlatform,
   runAsUnregisteredPlatform,
 } from "../../fixtures/gst-registered";
-import { seedUser, waitForLockWaiters } from "../seed";
+import { raceBehindLock, seedUser, waitForLockWaiters } from "../seed";
 import {
   addMember,
   jsonRequest,
@@ -333,10 +335,13 @@ const suspend = () =>
     orgParams(),
   );
 /** The admin's own door, as the invoice window sends it. */
-const raise = (days: { from?: string; to?: string; contract?: string } = {}) =>
+const raise = (
+  days: { from?: string; to?: string; contract?: string } = {},
+  unitPrice = 120_000,
+) =>
   raiseInvoice(
     jsonRequest("POST", {
-      items: [{ description: "Licence", quantity: 1, unitPrice: 120_000 }],
+      items: [{ description: "Licence", quantity: 1, unitPrice }],
       dueDate: day("2027-03-01").toISOString(),
       issueImmediately: true,
       reason: "Settling before closing",
@@ -360,14 +365,19 @@ const pay = () =>
     where: { organizationId: org.orgId, status: "ISSUED" },
     data: { status: "PAID", paidAt: new Date() },
   });
-const billByHand = (from: string, to: string, issueImmediately = true) =>
+const billByHand = (
+  from: string,
+  to: string,
+  issueImmediately = true,
+  unitPrice = 5_000,
+) =>
   prisma.$transaction((tx) =>
     createOrgInvoice(tx, {
       orgId: org.orgId,
       actorOrgMembershipId: org.owner.membershipId,
       input: {
         contractId,
-        items: [{ description: "Licence", quantity: 1, unitPrice: 5_000 }],
+        items: [{ description: "Licence", quantity: 1, unitPrice }],
         dueDate: day("2027-04-01"),
         billingCycleStart: day(from),
         billingCycleEnd: day(to),
@@ -569,6 +579,52 @@ describe("a place that ends partway through a period", () => {
       expect(await subtotals()).toEqual([2 * 20 * A_DAY]);
     },
   );
+
+  it("bills every day held once through a chain of replaced programs", async () => {
+    await twoPeople();
+    const replace = async (id: string) =>
+      (
+        await (
+          await supersede(jsonRequest("POST", {}), {
+            params: Promise.resolve({ orgId: org.orgId, programId: id }),
+          })
+        ).json()
+      ).program.id as string;
+    let current = await replace(programId);
+    at("2027-01-16");
+    current = await replace(current);
+    at("2027-01-18");
+    current = await replace(current);
+    at("2027-01-21");
+    await changeProgram(jsonRequest("PATCH", { status: "CANCELLED" }), {
+      params: Promise.resolve({ orgId: org.orgId, programId: current }),
+    });
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([2 * 20 * A_DAY]);
+  });
+
+  it("counts a backdated place from the day it was given, through a chain too", async () => {
+    await twoPeople();
+    const late = await addMember(org.orgId, "MEMBER");
+    await assignAgain(late.membershipId, "2027-01-01");
+    const pairs = [programId];
+    for (const key of ["2027-01-15", "2027-01-17"]) {
+      at(key);
+      const next = await supersede(jsonRequest("POST", {}), {
+        params: Promise.resolve({ orgId: org.orgId, programId: pairs.at(-1)! }),
+      });
+      pairs.push((await next.json()).program.id);
+    }
+    at("2027-01-21");
+    await changeProgram(jsonRequest("PATCH", { status: "CANCELLED" }), {
+      params: Promise.resolve({ orgId: org.orgId, programId: pairs.at(-1)! }),
+    });
+    at("2027-02-01");
+    await bill();
+    // Two people from the 1st, one from the 13th, all to the 20th.
+    expect(await subtotals()).toEqual([(2 * 20 + 8) * A_DAY]);
+  });
 
   it("bills a place up to its own last day when it is not renewed", async () => {
     const { first } = await twoPeople({ autoRenew: false });
@@ -805,6 +861,24 @@ describe("deleting a place, or moving its dates", () => {
     expect((await setDates(later.placeId, { from: "2027-01-25" })).status).toBe(
       200,
     );
+    const early = await setDates(later.placeId, { from: "2027-01-12" });
+    expect(early.status).toBe(409);
+    expect(await early.json()).toMatchObject({ code: "PLACE_START_PAST" });
+    expect((await setDates(later.placeId, { from: "2027-01-13" })).status).toBe(
+      200,
+    );
+  });
+
+  it("refuses to lengthen a place that ended on an earlier day", async () => {
+    const { first } = await twoPeople({ autoRenew: false });
+    await setDates(first.placeId, { until: "2027-01-16" });
+    at("2027-01-20");
+    const refused = await setDates(first.placeId, { until: "2027-02-01" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "PLACE_OVER" });
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([RATE + 15 * A_DAY]);
   });
 });
 
@@ -1141,7 +1215,12 @@ describe("closing an organisation", () => {
 
   it("issues a licence draft of a suspended organisation, and no other draft", async () => {
     await licensedOrg({ model: "FLAT_FEE" });
-    const licence = await billByHand("2027-01-01", "2027-01-13", false);
+    const licence = await billByHand(
+      "2027-01-01",
+      "2027-01-13",
+      false,
+      12 * A_DAY,
+    );
     const other = await prisma.$transaction((tx) =>
       createOrgInvoice(tx, {
         orgId: org.orgId,
@@ -1185,6 +1264,185 @@ describe("closing an organisation", () => {
     ];
     expect(answers.map((r) => r.status)).toEqual([409, 409, 409]);
     expect(await invoices()).toEqual([]);
+  });
+
+  it("takes from a suspended organisation only the amount its days cost", async () => {
+    await licensedOrg({ model: "FLAT_FEE" });
+    await suspend();
+    for (const wrong of [
+      await raise({ from: "2027-01-01", to: "2027-01-13" }, 119_999),
+      await raise({ from: "2027-01-01", to: "2027-01-13" }, 130_000),
+      await raise({ from: "2027-01-01", to: "2027-01-12" }),
+    ]) {
+      expect(wrong.status).toBe(409);
+      const { code, error } = await wrong.json();
+      expect(code).toBe("ORG_NOT_INVOICEABLE");
+      expect(error).toContain("1 Jan 2027 to 12 Jan 2027 (₹1,200 before GST)");
+    }
+    expect(await invoices()).toEqual([]);
+    // A part of the days, at what that part costs, is fine.
+    expect(
+      (await raise({ from: "2027-01-01", to: "2027-01-06" }, 5 * A_DAY)).status,
+    ).toBe(201);
+    const rest = await (await closeByUs()).json();
+    expect(rest.error).toContain("6 Jan 2027 to 12 Jan 2027 (₹700 before GST)");
+  });
+
+  it("invoices a suspended organisation for no period nobody held a place in", async () => {
+    await twoPeople();
+    await prisma.programAssignment.updateMany({
+      where: { programId },
+      data: { status: "CANCELLED", periodEnd: day("2027-01-01") },
+    });
+    await prisma.billingSubscription.update({
+      where: { billingAccountId: org.billingAccountId },
+      data: { activeSeatCount: 0 },
+    });
+    await suspend();
+    const refused = await raise({ from: "2027-01-01", to: "2027-01-13" });
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toContain("owes nothing");
+    expect(await invoices()).toEqual([]);
+  });
+
+  it("issues a suspended organisation's draft only at what its days cost", async () => {
+    await licensedOrg({ model: "FLAT_FEE" });
+    const wrong = await billByHand("2027-01-01", "2027-01-06", false);
+    const right = await billByHand(
+      "2027-01-06",
+      "2027-01-13",
+      false,
+      7 * A_DAY,
+    );
+    await suspend();
+    expect((await issue(wrong.invoice.id)).status).toBe(409);
+    expect((await issue(right.invoice.id)).status).toBe(200);
+    expect((await invoices()).map((row) => row.status)).toEqual([
+      "DRAFT",
+      "ISSUED",
+    ]);
+  });
+
+  it("issues a suspended organisation's drafts for a period the job has passed", async () => {
+    await licensedOrg({ model: "FLAT_FEE" });
+    // By hand for the first days; the job drafts the rest, with no address.
+    const mine = await billByHand(
+      "2027-01-01",
+      "2027-01-13",
+      false,
+      12 * A_DAY,
+    );
+    await prisma.organizationTaxInfo.update({
+      where: { organizationId: org.orgId },
+      data: {
+        registeredAddressLine1: null,
+        registeredCity: null,
+        registeredPostalCode: null,
+        registeredCountryCode: null,
+      },
+    });
+    at("2027-02-01");
+    await bill();
+    await prisma.organizationTaxInfo.update({
+      where: { organizationId: org.orgId },
+      data: {
+        registeredAddressLine1: "1 Test Road",
+        registeredCity: "Mumbai",
+        registeredPostalCode: "400001",
+        registeredCountryCode: "IN",
+      },
+    });
+    await suspend();
+    const drafts = await invoices();
+    expect(drafts).toMatchObject([
+      { id: mine.invoice.id, status: "DRAFT" },
+      { status: "DRAFT", autoGenerated: true, subtotalPaise: 19 * A_DAY },
+    ]);
+    for (const draft of drafts) {
+      expect((await issue(draft.id)).status).toBe(200);
+    }
+    expect((await closeByUs()).status).toBe(200);
+  });
+
+  it("shows an admin what a suspended organisation's licence owes, and nobody else's", async () => {
+    await licensedOrg({ model: "FLAT_FEE" });
+    expect((await readOrgDetail(org.orgId))?.openLicence).toEqual([]);
+    await suspend();
+    expect((await readOrgDetail(org.orgId))?.openLicence).toEqual([
+      {
+        from: day("2027-01-01"),
+        lastDay: day("2027-01-12"),
+        subtotalPaise: 12 * A_DAY,
+      },
+    ]);
+  });
+
+  it.each(["SUSPENDED", "ACTIVE"] as const)(
+    "leaves no invoice on a closed organisation when both arrive together (%s)",
+    async (status) => {
+      await licensedOrg({ model: "FLAT_FEE" });
+      if (status === "SUSPENDED") await suspend();
+      // Every day is billed, so the closing would go through.
+      await billByHand("2027-01-01", "2027-01-13");
+      const other = () =>
+        raiseInvoice(
+          jsonRequest("POST", {
+            items: [{ description: "Workshop", quantity: 1, unitPrice: 5_000 }],
+            dueDate: day("2027-03-01").toISOString(),
+            issueImmediately: false,
+            reason: "A second invoice",
+          }),
+          orgParams(),
+        );
+      const before = (await invoices()).length;
+      const answers = await raceBehindLock(
+        Prisma.sql`SELECT 1 FROM "BillingSubscription" WHERE "billingAccountId" = ${org.billingAccountId}::uuid FOR UPDATE`,
+        [closeByUs, other],
+      );
+      const [closed, raised] = answers.map((a) =>
+        a.status === "fulfilled" ? a.value.status : 0,
+      );
+      expect(closed).toBe(200);
+      expect(await orgStatus()).toBe("DEACTIVATED");
+      const kept = (await invoices()).length - before;
+      // Written before the closing or refused after it, never written into it.
+      expect([raised, kept]).toEqual(raised === 201 ? [201, 1] : [409, 0]);
+      expect(await (await other()).json()).toMatchObject({
+        code: "ORG_NOT_INVOICEABLE",
+      });
+    },
+  );
+
+  it("writes no licence draft on an organisation closed while it waited", async () => {
+    await licensedOrg({ model: "FLAT_FEE" });
+    await billByHand("2027-01-01", "2027-01-13");
+    // It names today, which closing never asks for, so only the status can stop it.
+    let release!: () => void;
+    const parked = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const holding = new Promise<void>((resolve) => (reached = resolve));
+    const closing = prisma.$transaction(
+      async (tx) => {
+        await tx.billingSubscription.updateMany({
+          where: { billingAccountId: org.billingAccountId },
+          data: { updatedAt: new Date() },
+        });
+        reached();
+        await parked;
+        await tx.organization.update({
+          where: { id: org.orgId },
+          data: { status: "DEACTIVATED" },
+        });
+      },
+      { timeout: 20_000 },
+    );
+    await holding;
+    const waiting = raise({ from: "2027-01-13", to: "2027-01-14" });
+    await waitForLockWaiters(1);
+    release();
+    await closing;
+    expect((await waiting).status).toBe(409);
+    expect(await invoices()).toHaveLength(1);
   });
 
   it("asks a suspended organisation for no day after a place's own end", async () => {

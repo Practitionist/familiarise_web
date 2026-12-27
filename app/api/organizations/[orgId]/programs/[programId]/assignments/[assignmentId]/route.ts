@@ -109,8 +109,10 @@ export async function GET(
   });
 }
 
+const placeRefusal = (code: string, message: string) =>
+  Object.assign(new Error(message), { httpStatus: 409, code });
 const placeStarted = (message: string) =>
-  Object.assign(new Error(message), { httpStatus: 409, code: "PLACE_STARTED" });
+  placeRefusal("PLACE_STARTED", message);
 
 /** The refusal for a place that no longer is as it was read: moved by another change, or over. */
 async function placeMoved(tx: Tx, assignmentId: string, over: Error) {
@@ -290,26 +292,51 @@ async function applyAssignmentPatch(
   };
 }
 
-/** Refuses dates that would drop days a started place on a per-person licence was already held. */
-async function assertKeepsBilledDays(
+/** Why these dates can't stand on a per-person licence; null when they can. */
+function heldDaysRefusal(
+  current: { periodStart: Date; periodEnd: Date },
+  nextStart: Date,
+  nextEnd: Date,
+) {
+  const now = new Date();
+  const today = istDayStart(now);
+  const movesStart = nextStart.getTime() !== current.periodStart.getTime();
+  if (current.periodStart > now) {
+    return movesStart && nextStart < today
+      ? placeRefusal(
+          "PLACE_START_PAST",
+          "This place can’t start before today. Choose today or later.",
+        )
+      : null;
+  }
+  if (movesStart) {
+    return placeStarted(
+      "This place has already started, so its first day can’t change.",
+    );
+  }
+  if (nextEnd < current.periodEnd && nextEnd < today) {
+    return placeStarted(
+      "This place has already started, so it can’t end before today. Choose today or later, or cancel it.",
+    );
+  }
+  return nextEnd > current.periodEnd && current.periodEnd < today
+    ? placeRefusal(
+        "PLACE_OVER",
+        "This place has already ended, so it can’t be made longer. Add the person again instead.",
+      )
+    : null;
+}
+
+/** Refuses dates that would drop days a person held on a per-person licence, or add days nobody did. */
+async function assertKeepsHeldDays(
   tx: Tx,
   programId: string,
   current: { periodStart: Date; periodEnd: Date },
   nextStart: Date,
   nextEnd: Date,
 ): Promise<void> {
-  const now = new Date();
-  if (current.periodStart > now) return;
-  const movesStart = nextStart.getTime() !== current.periodStart.getTime();
-  const endsBeforeToday =
-    nextEnd < current.periodEnd && nextEnd < istDayStart(now);
-  if (!movesStart && !endsBeforeToday) return;
-  if (!(await billsPerPerson(tx, programId))) return;
-  throw placeStarted(
-    movesStart
-      ? "This place has already started, so its first day can’t change."
-      : "This place has already started, so it can’t end before today. Choose today or later, or cancel it.",
-  );
+  const refusal = heldDaysRefusal(current, nextStart, nextEnd);
+  if (refusal && (await billsPerPerson(tx, programId))) throw refusal;
 }
 
 /**
@@ -335,7 +362,7 @@ async function editAssignmentPeriod(
       httpStatus: 400,
     });
   }
-  await assertKeepsBilledDays(tx, programId, current, nextStart, nextEnd);
+  await assertKeepsHeldDays(tx, programId, current, nextStart, nextEnd);
   // #1132 follow-up — period edits must not resurrect terminal rows. A
   // plain update() here let a MAINTAINER extend the period of a
   // ROLLED / CLOSED / CANCELLED assignment, silently re-arming the

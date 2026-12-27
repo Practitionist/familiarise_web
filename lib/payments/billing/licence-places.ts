@@ -59,6 +59,7 @@ export async function licencePlaces(
       ],
     },
     select: {
+      id: true,
       orgMembershipId: true,
       programId: true,
       status: true,
@@ -66,7 +67,9 @@ export async function licencePlaces(
       periodEnd: true,
       createdAt: true,
       rolledToAssignment: { select: { periodStart: true } },
-      rolledFromAssignment: { select: { periodStart: true, createdAt: true } },
+      rolledFromAssignment: {
+        select: { id: true, periodStart: true, createdAt: true },
+      },
       program: {
         select: {
           archivedAt: true,
@@ -122,11 +125,27 @@ export async function licencePlaces(
     return endedBefore(row) && !carriesOn(row) ? "lapsed" : "counted";
   };
 
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  /**
+   * When the person was first given the place this row carries on, through every
+   * roll and replacement. A link that is not in `rows` ended before the running
+   * period, so what came before it can't change a day of it.
+   */
+  const givenAt = (row: Row): Date => {
+    let at = row.createdAt;
+    let from = row.rolledFromAssignment;
+    while (from) {
+      at = from.createdAt;
+      from = byId.get(from.id)?.rolledFromAssignment ?? null;
+    }
+    return at;
+  };
+
   return rows.map((row) => {
     // The place that carries this one on takes over its days from its own start.
     const next = row.rolledToAssignment?.periodStart;
     // A place given a start in the past was held only since it was given.
-    const given = (row.rolledFromAssignment ?? row).createdAt;
+    const given = givenAt(row);
     return {
       orgMembershipId: row.orgMembershipId,
       programId: row.programId,

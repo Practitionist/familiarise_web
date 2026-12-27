@@ -8,7 +8,7 @@ import {
   readUnbilledRanges,
   type UnbilledRange,
 } from "@/lib/payments/billing/used-licence";
-import type { Tx } from "@/lib/prisma";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { formatInvoiceDate } from "@/lib/time/invoice-date";
 
 export interface UnbilledLicence {
@@ -20,17 +20,56 @@ export interface UnbilledLicence {
   inForce: boolean;
 }
 
+/** The licence's terms and how far it has been used by `now`; null when none has begun. */
+export async function readLicenceUse(
+  db: PrismaLike,
+  organizationId: string,
+  now: Date,
+) {
+  const sub = await db.billingSubscription.findFirst({
+    where: { billingAccount: { ownerOrgId: organizationId } },
+    include: { contract: { select: { status: true, effectiveTo: true } } },
+  });
+  if (!sub || sub.contract.status === "DRAFT") return null;
+  // A licence ended by hand stopped before its term did.
+  const ends = [now, sub.endsAt, sub.contract.effectiveTo].filter(
+    (at) => at !== null,
+  );
+  return {
+    sub,
+    until: new Date(Math.min(...ends.map((at) => at.getTime()))),
+  };
+}
+
+/** The days used, not on an invoice, and what they cost, oldest first. Reads only. */
+export async function readOpenLicence(
+  db: PrismaLike,
+  organizationId: string,
+  now: Date,
+  /** An invoice being refused, whose days are then still open. */
+  exceptInvoiceId?: string,
+): Promise<UnbilledRange[]> {
+  const use = await readLicenceUse(db, organizationId, now);
+  return use ? readUnbilledRanges(db, use.sub, use.until, exceptInvoiceId) : [];
+}
+
+/**
+ * Holds the billing clock as the licence job does. The closing doors and the
+ * platform's invoice doors take it before the organisation's row, so one waits
+ * for the other and then reads what it did.
+ */
+export const holdLicence = (tx: Tx, organizationId: string, now: Date) =>
+  tx.billingSubscription.updateMany({
+    where: { billingAccount: { ownerOrgId: organizationId } },
+    data: { updatedAt: now },
+  });
+
 export async function readUnbilledLicence(
   tx: Tx,
   organizationId: string,
   now: Date,
 ): Promise<UnbilledLicence> {
-  const billingAccount = { ownerOrgId: organizationId };
-  // Held as the licence job holds it, so a draft given back meanwhile is seen.
-  await tx.billingSubscription.updateMany({
-    where: { billingAccount },
-    data: { updatedAt: now },
-  });
+  await holdLicence(tx, organizationId, now);
   const drafts = await tx.organizationInvoice.count({
     where: {
       organizationId,
@@ -40,24 +79,22 @@ export async function readUnbilledLicence(
       totalPaise: { gt: 0 },
     },
   });
-  const sub = await tx.billingSubscription.findFirst({
-    where: { billingAccount },
-    include: { contract: { select: { status: true, effectiveTo: true } } },
-  });
-  if (!sub || sub.contract.status === "DRAFT") {
-    return { days: [], drafts, inForce: false };
-  }
-  // A licence ended by hand stopped before its term did.
-  const ends = [now, sub.endsAt, sub.contract.effectiveTo].filter(
-    (at) => at !== null,
-  );
-  const until = new Date(Math.min(...ends.map((at) => at.getTime())));
+  const use = await readLicenceUse(tx, organizationId, now);
   return {
-    days: await readUnbilledRanges(tx, sub, until),
+    days: use ? await readUnbilledRanges(tx, use.sub, use.until) : [],
     drafts,
-    inForce: sub.contract.status === "ACTIVE",
+    inForce: use?.sub.contract.status === "ACTIVE",
   };
 }
+
+/** "1 Jan 2027 to 12 Jan 2027 (₹1,200 before GST)", each run of days. */
+export const openLicenceText = (days: UnbilledRange[]): string =>
+  days
+    .map((range) => {
+      const lastDay = formatInvoiceDate(range.lastDay);
+      return `${formatInvoiceDate(range.from)} to ${lastDay} (${rupees(range.subtotalPaise)} before GST)`;
+    })
+    .join("; ");
 
 /** The back office's closing door: refuses with what is unbilled and how to bill it. */
 export async function assertLicenceBilled(
@@ -79,12 +116,6 @@ export async function assertLicenceBilled(
       `This organisation can’t close yet: ${waiting} still a draft, so the days on it aren’t billed. Issue it, then close. If it can’t be issued, check for a purchase order that covers it and a complete registered address.`,
     );
   }
-  const ranges = days
-    .map((range) => {
-      const lastDay = formatInvoiceDate(range.lastDay);
-      return `${formatInvoiceDate(range.from)} to ${lastDay} (${rupees(range.subtotalPaise)} before GST)`;
-    })
-    .join("; ");
   const raise =
     days.length === 1
       ? "raise an invoice that names the contract and those days"
@@ -94,6 +125,6 @@ export async function assertLicenceBilled(
     : `First ${raise}.`;
   throw new OpsRefusal(
     "LICENCE_DAYS_NOT_BILLED",
-    `This organisation can’t close yet. Licence days aren’t billed: ${ranges}. ${how}`,
+    `This organisation can’t close yet. Licence days aren’t billed: ${openLicenceText(days)}. ${how}`,
   );
 }

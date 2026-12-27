@@ -265,9 +265,12 @@ export function usedLicence(
 export function licenceInvoices(
   db: PrismaLike,
   sub: LicenceSubscription,
+  /** An invoice being checked, whose own days don't count. */
+  exceptInvoiceId?: string,
 ): Promise<InvoicedDays[]> {
   return db.organizationInvoice.findMany({
     where: {
+      ...(exceptInvoiceId && { id: { not: exceptInvoiceId } }),
       billingAccountId: sub.billingAccountId,
       contractId: { not: null },
       status: { notIn: ["VOID", "CANCELLED"] },
@@ -303,24 +306,68 @@ export async function readUnbilledRanges(
   db: PrismaLike,
   sub: LicenceSubscription,
   end: Date,
+  exceptInvoiceId?: string,
 ): Promise<UnbilledRange[]> {
   const places = await licencePlaces(db, sub, end);
-  const used = usedLicence(sub, end, await licenceInvoices(db, sub), places);
-  const ranges = (used?.spans ?? []).map(({ from, to }) => {
-    // Priced as if the days before it were on an invoice.
-    const alone = usedLicence(
-      sub,
-      to,
-      [{ billingCycleStart: sub.currentCycleStart, billingCycleEnd: from }],
-      places,
-    );
-    return {
-      from,
-      lastDay: lastDayBefore(to),
-      subtotalPaise: alone?.subtotalPaise ?? 0,
-    };
-  });
+  const invoiced = await licenceInvoices(db, sub, exceptInvoiceId);
+  const used = usedLicence(sub, end, invoiced, places);
+  const ranges = (used?.spans ?? []).map((span) => ({
+    from: span.from,
+    lastDay: lastDayBefore(span.to),
+    subtotalPaise: priceAlone(sub, span, places),
+  }));
   return ranges.filter((range) => range.subtotalPaise > 0);
+}
+
+/** PURE. What the days of `span` cost by themselves, as if those before it were on an invoice. */
+const priceAlone = (
+  sub: LicenceSubscription,
+  { from, to }: Span,
+  places: LicencePlace[],
+): number =>
+  usedLicence(
+    sub,
+    to,
+    [{ billingCycleStart: sub.currentCycleStart, billingCycleEnd: from }],
+    places,
+  )?.subtotalPaise ?? 0;
+
+/**
+ * PURE. The licence with its clock on the period that holds `day`, for days the
+ * clock has passed; null for a day before it, or off its run of periods.
+ */
+function clockAt(
+  sub: LicenceSubscription,
+  day: Date,
+): LicenceSubscription | null {
+  if (indiaDays(sub.currentCycleStart, day) >= 0) return sub;
+  if (indiaDays(sub.startsAt, day) < 0) return null;
+  let found: LicenceSubscription | null = null;
+  let start = sub.startsAt;
+  while (indiaDays(start, sub.currentCycleStart) > 0) {
+    const end = nextPeriodEnd(start, sub.cycle, istDayOfMonth(sub.startsAt));
+    if (!found && indiaDays(day, end) > 0) {
+      found = { ...sub, currentCycleStart: start, currentCycleEnd: end };
+    }
+    start = end;
+  }
+  return indiaDays(start, sub.currentCycleStart) === 0 ? found : null;
+}
+
+/**
+ * What the days from `from` up to `to` cost by themselves; 0 unless all of them
+ * were used before `until`. It reads no other invoice: `createOrgInvoice` refuses
+ * days another one covers, and the licence jobs leave out days one already has.
+ */
+export async function licenceDaysPaise(
+  db: PrismaLike,
+  sub: LicenceSubscription,
+  { from, to, until }: { from: Date; to: Date; until: Date },
+): Promise<number> {
+  const span = { from: istDayStart(from), to: istDayStart(to) };
+  const at = clockAt(sub, span.from);
+  if (!at || span.to <= span.from || span.to > istDayStart(until)) return 0;
+  return priceAlone(at, span, await licencePlaces(db, at, until));
 }
 
 /** The days before `end` that no invoice covers; null when there are none. */

@@ -90,10 +90,10 @@ export function ProgramPeople({
   const [page, setPage] = useState(1);
   const [opened, setOpened] = useState<Assignment | null>(null);
   const [leaving, setLeaving] = useState<Assignment | null>(null);
-  /** A place the server wouldn't delete, because sessions were booked on it. */
-  const [usedId, setUsedId] = useState<string | null>(null);
+  /** A place the server wouldn't delete, so it is cancelled instead. */
+  const [keptId, setKeptId] = useState<string | null>(null);
   const deletes =
-    leaving !== null && isDeletable(leaving) && leaving.id !== usedId;
+    leaving !== null && isDeletable(leaving) && leaving.id !== keptId;
 
   const wanted = search.trim().toLowerCase();
   const rows = (roster ?? []).filter(
@@ -247,9 +247,12 @@ export function ProgramPeople({
                 ? sendJson(url(leaving), "DELETE")
                 : sendJson(url(leaving), "PATCH", { cancel: true }));
             } catch (error) {
-              // Its bookings keep it, so the next press cancels it instead.
-              if (error instanceof RefusalError && error.code === "PLACE_USED")
-                setUsedId(leaving.id);
+              // It has bookings, or began meanwhile, so the next press cancels it.
+              if (
+                error instanceof RefusalError &&
+                (error.code === "PLACE_USED" || error.code === "PLACE_STARTED")
+              )
+                setKeptId(leaving.id);
               throw new Error(refusalText(error));
             }
             await onChanged();

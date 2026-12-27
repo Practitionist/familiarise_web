@@ -61,14 +61,13 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function compose(licenceContractId?: string, suspended = false) {
+function compose(licenceContractId?: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <InvoiceComposer
         orgId="org_1"
         paymentTermsDays={30}
         licenceContractId={licenceContractId}
-        suspended={suspended}
         open
         onOpenChange={() => {}}
       />
@@ -169,13 +168,70 @@ it("names the licence contract and its days, the last one included", async () =>
   });
 });
 
-it("asks for the licence days of a suspended organisation before it sends anything", async () => {
-  compose("contract-1", true);
-  fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
-  await screen.findByText(
-    "This organisation is suspended, so give the first and last licence day.",
-  );
-  expect(global.fetch).not.toHaveBeenCalled();
+describe("a suspended organisation", () => {
+  const day = (key: string) => new Date(`${key}T00:00:00+05:30`);
+  const owed = [
+    {
+      from: day("2027-01-01"),
+      lastDay: day("2027-01-04"),
+      subtotalPaise: 40_050,
+    },
+    {
+      from: day("2027-01-08"),
+      lastDay: day("2027-01-12"),
+      subtotalPaise: 50_000,
+    },
+  ];
+  const suspended = (owedOnly: typeof owed) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <InvoiceComposer
+          orgId="org_1"
+          paymentTermsDays={30}
+          licenceContractId="contract-1"
+          owedOnly={owedOnly}
+          open
+          onOpenChange={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+  const send = () => {
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Settling before closing" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+  };
+
+  it("starts from the first days its licence owes, and sends exactly those", async () => {
+    suspended(owed);
+    send();
+    expect(await sentBody()).toMatchObject({
+      contractId: "contract-1",
+      billingCycleStart: day("2027-01-01"),
+      billingCycleEnd: day("2027-01-05"),
+      items: [{ quantity: 1, unitPrice: 40_050 }],
+    });
+  });
+
+  it("fills in another run of days", async () => {
+    suspended(owed);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Fill in 8 Jan 2027 to 12 Jan 2027" }),
+    );
+    send();
+    expect(await sentBody()).toMatchObject({
+      billingCycleStart: day("2027-01-08"),
+      items: [{ quantity: 1, unitPrice: 50_000 }],
+    });
+  });
+
+  it("has nothing to send when its licence owes nothing", () => {
+    suspended([]);
+    expect(screen.getByText(/owes nothing now/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Issue invoice" }),
+    ).toBeDisabled();
+  });
 });
 
 it("asks to sign in again, then issues", async () => {

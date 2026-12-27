@@ -4,7 +4,7 @@
  * Platform ops raise a manual invoice for an org (the back-office composer).
  * ADMIN only (`invoices.manage`) on a freshly re-authenticated session, a
  * reason is required, and `withOpsAction` writes the OpsActionLog row in the invoice's transaction.
- * A suspended organisation is invoiced only for licence days it has used.
+ * A suspended organisation is invoiced only for what its licence owes.
  */
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
@@ -24,7 +24,6 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
-      await assertPlatformMayInvoice(tx, params.orgId, ["ACTIVE"], body);
       const created = await createOrgInvoice(tx, {
         orgId: params.orgId,
         // The org's audit page renders this prefix as "Platform admin".
@@ -32,6 +31,11 @@ export const POST = withOpsAction(
         input: body,
       });
       const { invoice } = created;
+      await assertPlatformMayInvoice(tx, {
+        orgId: params.orgId,
+        invoiceId: invoice.id,
+        statuses: ["ACTIVE"],
+      });
       return {
         target: { kind: "OrganizationInvoice", id: invoice.id },
         after: {

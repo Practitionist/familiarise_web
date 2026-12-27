@@ -27,8 +27,9 @@ On a per-person licence the days a place was held are billed once, on the invoic
 - **The amount** is `rate × days held ÷ days in the period`, added up over the people who left, rounded once, on a line of its own. Days are India days, and the day a place ends is not charged.
 - **A day is billed once per person and programme**, however many rows cover it. Places on two programmes are two places.
 - **A person still on the licence never pays twice.** Someone who still has a place, or got a new one, is already charged the whole period for it, so only days they held more places than that are added.
-- **Days nobody held are not billed.** A place given today with a start in the past counts from today. A place cancelled on an earlier day can't be brought back on its old start (409 `ASSIGNMENT_NOT_ACTIVE`), because its row would cover the days between; the person is added again from today.
+- **Days nobody held are not billed.** A place given today with a start in the past counts from today, and keeps that day through every roll and replacement. A place cancelled on an earlier day can't be brought back on its old start (409 `ASSIGNMENT_NOT_ACTIVE`), because its row would cover the days between; the person is added again from today.
 - **A started place can't lose its days.** Deleting it, moving its first day, or ending it before today answers 409 `PLACE_STARTED`. Cancel it instead.
+- **Dates can't add days nobody had.** Moving a place that hasn't started to a day before today answers 409 `PLACE_START_PAST`, and lengthening one that ended on an earlier day answers 409 `PLACE_OVER`.
 
 **Example.** Two people are on a licence of ₹3,100.00 a month. One leaves on 13 January. The January invoice has ₹3,100.00 for the other and ₹1,200.00 for 12 of 31 days, before GST. February has ₹3,100.00.
 
@@ -60,7 +61,9 @@ Nothing is billed once an organisation is closed. So both closing doors, the own
 
 The runs are listed apart because an invoice that covers days already invoiced is refused.
 
-**A suspended organisation is invoiced as it is.** The platform's two invoice doors, raise and issue, take one for days on its licence contract, up to today, and refuse anything else with 409 `ORG_NOT_INVOICEABLE` (`lib/payments/billing/platform-invoice-door.ts`). Its status, its public pages and its own doors do not change, so its owners are told of the invoice but can't pay it online; the platform notes their bank transfer.
+**A suspended organisation is invoiced as it is, for what its licence owes.** The platform's two invoice doors, raise and issue, take an invoice that names the licence contract, days that were used, and the amount those days cost before GST. The server works the amount out with the calculation every licence bill uses, so an admin can ask for a part of the days, never for another sum. Anything else answers 409 `ORG_NOT_INVOICEABLE` with the days and the amount that are owed (`lib/payments/billing/platform-invoice-door.ts`), and the invoice window starts from those. A draft the licence job made is issued as it stands. The organisation's status, its public pages and its own doors do not change, so its owners are told of the invoice but can't pay it online; the platform notes their bank transfer.
+
+**An invoice and a closing never cross.** Both take the licence clock, then the organisation's row, and the invoice doors read the status last. So a closing that got there first is seen and the invoice is rolled back, whatever it was for.
 
 An invoice that is issued and unpaid blocks an owner's closing (`invoices`), and not the platform's. After that nobody is chased for it, because dunning leaves out closed organisations.
 
