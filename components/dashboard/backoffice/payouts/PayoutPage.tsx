@@ -134,7 +134,7 @@ function WhatHappened({ payout }: Readonly<{ payout: PayoutDetail }>) {
           <PanelRow
             key={over.cap}
             title={`It would pass ${name.charAt(0).toLowerCase()}${name.slice(1)}`}
-            detail={`The limit is ${limit}. ${sent} ${until}`}
+            detail={`The limit is ${limit}. ${sent}${until}`}
           />
         );
       })}
@@ -522,7 +522,7 @@ export function PayoutPage({
           {!canManage && payout.dailyCaps.length > 0 && (
             <AdminOnly>
               Only an admin can let a payout go over the day’s limit. If {name}{" "}
-              asks, tell them it’s approved and waiting its turn.
+              asks, tell them it’s approved and not sent yet.
             </AdminOnly>
           )}
         </WhatsInIt>

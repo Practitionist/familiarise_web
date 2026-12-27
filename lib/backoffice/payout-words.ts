@@ -100,20 +100,25 @@ const DAILY_CAP_WORDS: Record<DailyCap["cap"], { name: string; to: string }> = {
   PLATFORM_DAILY_CAP: { name: "The day’s limit for all experts", to: "out" },
 };
 
-/** One of the day's limits an approved payout is over: its amount, what the day has sent, and when it could go by itself. */
+/** One of the day's limits an approved payout is over: its amount, what the day has sent, and whether it can ever go by itself. */
 export function dailyCapWait(
   payout: WaitingPayout,
   { cap, limitPaise, sentTodayPaise }: DailyCap,
 ): { name: string; limit: string; sent: string; until: string } {
   const { name, to } = DAILY_CAP_WORDS[cap];
+  const overADay = (limit: number) => payout.amountPaise > limit;
+  let until = " It waits for a day with enough room.";
+  if (overADay(limitPaise))
+    until =
+      " This payout is more than a whole day’s limit, so it never goes by itself.";
+  // Another limit already holds it for good.
+  else if (payout.dailyCaps.some((other) => overADay(other.limitPaise)))
+    until = "";
   return {
     name,
     limit: rupees(limitPaise),
     sent: `${sentTodayPaise === 0 ? "Nothing" : rupees(sentTodayPaise)} has gone ${to} today.`,
-    until:
-      payout.amountPaise > limitPaise
-        ? "This payout is more than a whole day’s limit, so it never goes by itself."
-        : "It waits for a day with enough room.",
+    until,
   };
 }
 

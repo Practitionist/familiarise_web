@@ -144,11 +144,6 @@ export function FoundingPlaces({
           detail={placeTerms(places)}
           actions={
             <>
-              {granted > 0 && (
-                <Button variant="ghost" onClick={onSeeWho}>
-                  See who has one
-                </Button>
-              )}
               {canManage && gives && remaining > 0 && (
                 <Button
                   variant="outline"
@@ -156,6 +151,11 @@ export function FoundingPlaces({
                   onClick={() => setGiving(true)}
                 >
                   Give a place
+                </Button>
+              )}
+              {granted > 0 && (
+                <Button variant="ghost" onClick={onSeeWho}>
+                  See who has one
                 </Button>
               )}
             </>

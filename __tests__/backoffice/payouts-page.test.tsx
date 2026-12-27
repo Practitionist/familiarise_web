@@ -432,9 +432,7 @@ describe("one payout", () => {
         screen.getByText(/The limit is ₹10,000\..*never goes by itself/),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(
-          "The limit is ₹25,000. ₹12,000 has gone out today. It waits for a day with enough room.",
-        ),
+        screen.getByText("The limit is ₹25,000. ₹12,000 has gone out today."),
       ).toBeInTheDocument();
       press("Let it go over the limit");
       const shown = await dialog();
@@ -446,6 +444,13 @@ describe("one payout", () => {
       await waitFor(() => expect(sent()).toHaveLength(1));
       expect(sent()[0]).toMatchObject({ method: "POST", url: DOOR });
       expect(bodyOf(skipLimit).safeParse(sent()[0].body).success).toBe(true);
+    });
+
+    it("one a whole day has room for waits for such a day", async () => {
+      await openPayout({ ...held, dailyCaps: [held.dailyCaps[1]] });
+      expect(
+        screen.queryByText(/It waits for a day with enough room\./),
+      ).toBeInTheDocument();
     });
 
     it("never says it goes while payouts are stopped", async () => {
