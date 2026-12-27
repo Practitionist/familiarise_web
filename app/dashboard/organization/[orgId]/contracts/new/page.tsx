@@ -27,8 +27,9 @@ import {
   fetchBillingAccount,
   fetchContracts,
 } from "../contract-api";
+import { AskAboutLicence } from "../AskAboutLicence";
 import { emptyTerms, readTerms, type Terms } from "../contract-form";
-import { LicenceFields, TermsFields } from "../TermsFields";
+import { TermsFields } from "../TermsFields";
 
 const created = z.object({ contract: z.object({ id: z.string() }) });
 
@@ -118,6 +119,16 @@ export default function NewContractPage({
         <Note>Contracts can be created once the organisation is active.</Note>
       );
     }
+    if (funding === "LICENSE") {
+      return (
+        <Panel title="Your licence" padded>
+          <AskAboutLicence
+            orgId={orgId}
+            text="Only Familiarise sets up a licence and its fee. Ask us, and we’ll add the contract."
+          />
+        </Panel>
+      );
+    }
     return (
       <form onSubmit={(e) => void submit(e)} className="space-y-6" noValidate>
         <Panel title="Terms" padded>
@@ -129,11 +140,6 @@ export default function NewContractPage({
             requiresPO={requiresPO}
           />
         </Panel>
-        {funding === "LICENSE" && (
-          <Panel title="Your licence fee" padded>
-            <LicenceFields terms={terms} onChange={onChange} />
-          </Panel>
-        )}
         <Panel padded>
           <Tick
             label="Renew by itself when it ends"

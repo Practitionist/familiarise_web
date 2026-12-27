@@ -182,7 +182,7 @@ Logos and banners go through the branding asset route, not this one. An organisa
 
 ### Billing changes a tenant cannot make
 
-`billing.manage` may lower a credit limit but never raise or remove it (`CREDIT_LIMIT_PLATFORM_ONLY`), and `billing.fundingSource.switch` moves only between `PERSONAL`, `WALLET` and `LICENSE`, because only the platform switches `INVOICE` on (`INVOICE_FUNDING_PLATFORM_ONLY`). Nothing may be open on the old way ([what blocks a change](03-funding-and-programs.md#what-blocks-a-change)).
+`billing.manage` may lower a credit limit but never raise or remove it (`CREDIT_LIMIT_PLATFORM_ONLY`), and `billing.fundingSource.switch` moves only to `PERSONAL` or `WALLET`, because only the platform switches `INVOICE` or `LICENSE` on (`INVOICE_FUNDING_PLATFORM_ONLY`, `LICENCE_SET_BY_US`). Nothing may be open on the old way ([what blocks a change](03-funding-and-programs.md#what-blocks-a-change)).
 
 ### Who may grant, change or remove a role
 
@@ -234,7 +234,7 @@ Records fall into three classes, and each has its own rule.
 
 ### Payout approval needs a second person
 
-An organisation payout batch is paid only after someone with `payouts.approve` approves it, and the person who created it cannot while another active holder exists (`403 PAYOUT_SECOND_APPROVER_REQUIRED`). A sole approver types the organisation's slug as `confirmSelfApproval`, and the audit row records `selfApproved`. Above ₹50,000.00 (5,000,000 paise), or within seven days of a payout account change, a Familiarise admin must also co-approve, and the batch stays `PENDING` until then. The states and the co-approval rule are in [organisation payouts](../../finance/40-payouts/05-org-payouts-and-clawbacks.md#approval-and-states).
+An organisation payout batch is paid only after someone with `payouts.approve` approves it, and the person who created it cannot while another active holder exists (`403 PAYOUT_SECOND_APPROVER_REQUIRED`). A sole approver types the organisation's slug as `confirmSelfApproval`, and the audit row records `selfApproved`. When the payout takes the organisation above ₹50,000.00 (5,000,000 paise) approved, sent or paid in 30 days, or within seven days of a payout account change, a Familiarise admin must also co-approve, and the batch stays `PENDING` until then. The states are in [organisation payouts](../../finance/40-payouts/05-org-payouts-and-clawbacks.md#approval-and-states), and the co-approval rule in [when Familiarise also approves](../../finance/40-payouts/08-familiarise-check-on-organisation-payouts.md).
 
 **Example.** Daniel Anderson is LearnPro's only approver. On 15 January 2027 at 11:00 IST he creates a batch of ₹6,400.00 (640,000 paise) and approves it by typing `learnpro-academy`.
 

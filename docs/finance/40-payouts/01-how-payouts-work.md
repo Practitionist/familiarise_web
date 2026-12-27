@@ -121,7 +121,7 @@ An organisation that hosts sessions earns a share into `OrganizationEarnings`, w
 
 1. Its `READY` earnings are gathered into one `PENDING` payout, by the same weekly job or by a person with `payouts.manage` in the organisation.
 2. Someone with `payouts.approve` approves it, and it must be a second person when the organisation has one.
-3. A platform administrator also co-approves a payout above ₹50,000.00, or one created within 7 days of the organisation changing its payout account.
+3. A platform administrator also co-approves a payout that takes the organisation above ₹50,000.00 approved, sent or paid in 30 days, or one created within 7 days of the organisation changing its payout account.
 4. The same hourly run sends approved, un-held organisation payouts.
 
 The organisation can cancel a payout only while it is `PENDING`. The platform can cancel a `PENDING` or `APPROVED` payout on either rail when a refund, chargeback or support hold appears on a payment in it, and its earnings return to `READY` (`cancelOpenPayoutsForPayment`). A failed organisation payout is never sent again; a new batch pays the earnings.
