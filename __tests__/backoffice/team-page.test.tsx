@@ -98,7 +98,7 @@ describe("one person", () => {
     const drawer = await look("Ravi Shah");
     expect(drawer.queryByText(/Things done/)).toBeNull();
     expect(
-      drawer.queryByRole("button", { name: /Suspend|Reset|Send/ }),
+      drawer.queryByRole("button", { name: /Suspend|Reset|Send|Make them/ }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Add someone" })).toBeNull();
   });
@@ -106,7 +106,9 @@ describe("one person", () => {
   it("offers nobody a step that locks themselves out", async () => {
     open([member("viewer-1", "Asha Rao")]);
     const drawer = await look("Asha Rao");
-    expect(drawer.queryByRole("button", { name: /Suspend|Reset/ })).toBeNull();
+    expect(
+      drawer.queryByRole("button", { name: /Suspend|Reset|Make them/ }),
+    ).toBeNull();
   });
 });
 
@@ -134,6 +136,32 @@ describe("the steps", () => {
     });
     expect(bodyOf(changeMember).safeParse(sent()[0].body).success).toBe(true);
   });
+
+  it.each([
+    ["STAFF", "Make them an admin", "ADMIN", /refunds of any size/],
+    ["ADMIN", "Make them staff", "STAFF", /stop at once/],
+  ])(
+    "from %s, %s says what changes, asks why and shows a refusal",
+    async (role, step, to, says) => {
+      open([member("ravi", "Ravi Shah", { role })], {
+        [`PATCH ${API}/ravi`]: refusal("NO_LONGER_ADMIN", "Not any more."),
+      });
+      press(step, await look("Ravi Shah"));
+      const shown = await dialog();
+      expect(shown.getByText(says)).toBeInTheDocument();
+      expect(shown.getByText("Signed out everywhere")).toBeInTheDocument();
+      expect(shown.getByRole("button", { name: step })).toBeDisabled();
+      type("Reason", "takes over payouts");
+      await confirm(step);
+      expect(await screen.findByText("Not any more.")).toBeInTheDocument();
+      expect(sent()[0].body).toEqual({
+        action: "change-role",
+        role: to,
+        reason: "takes over payouts",
+      });
+      expect(bodyOf(changeMember).safeParse(sent()[0].body).success).toBe(true);
+    },
+  );
 
   it("resetting two-step sign-in asks to check who asked, and shows a refusal", async () => {
     open([member("ravi", "Ravi Shah")], {

@@ -45,7 +45,7 @@ flowchart LR
 
 An account holds one value. A list of roles was rejected: every check would become a set test, and the back-office session rules would have to reason about mixed sets.
 
-`ORG_OPERATOR` gives no back-office surface, no operator second-factor rule and no role inside any organisation; the `OWNER` membership does that. BetterAuth's `/admin/set-role` is disabled, and no back-office screen changes a platform role.
+`ORG_OPERATOR` gives no back-office surface, no operator second-factor rule and no role inside any organisation; the `OWNER` membership does that. BetterAuth's `/admin/set-role` is disabled. The Team page moves an operator between `STAFF` and `ADMIN`; no screen gives or takes any other platform role.
 
 **Who may create an organisation** (`POST /api/organizations`): an `ORG_OPERATOR`, an `ADMIN`, or a `USER` who is not yet onboarded and sends the onboarding block. An onboarded `USER` answers 403. Experts and learners join organisations by invitation.
 

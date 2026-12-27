@@ -15,44 +15,30 @@ import {
   type ModerationReportRef,
   type TransactionalEffectResult,
 } from "@/lib/moderation/side-effects";
-import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
+import {
+  BACKOFFICE_ROLES,
+  changeOperatorRole,
+  lockActingAdmin,
+} from "@/lib/auth/operator-role";
+import { stampSessionEnds } from "@/lib/auth/session-access-log";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
 
 /**
- * #1927 — PATCH /api/admin/team/members/{userId}: suspend or reactivate a
- * platform operator.
+ * PATCH /api/admin/team/members/{userId} — an admin suspends a colleague, lets them back, or moves them between staff
+ * and admin. Each needs a fresh sign-in and a reason; none works on oneself, and an admin always remains.
  *
- * ## Why this is a separate door rather than two more buttons on the
- * moderation queue
- *
- * `lib/moderation/side-effects.ts` already does the hard part of a suspension
- * — `banned: true` + `banExpires` + `deleteMany` on every session, plus the
- * expert earnings hold and the collaborator-standings removal — and this
- * route calls it rather than re-implementing any of it. A second, thinner
- * implementation of "suspend a user" is how the two drift and how one of them
- * ends up missing the session revocation.
- *
- * What it does NOT do is create a `ModerationReport` or a `ModerationAction`.
- * A staff account being suspended is an ACCOUNT-STATE change taken by an
- * admin, not a response to a report about content, and forcing it through the
- * report queue would mean inventing a report to justify it. The audit trail
- * for this act is the `OpsActionLog` row `withOpsAction` writes, with the
- * reason, the actor and the before/after account state.
- *
- * ## No domain check, and no bulk form
- *
- * Suspension is per-USER. There is deliberately no "suspend everyone at
- * familiarisenow.com": staff addresses are a mix of personal and company mail,
- * so a domain-wide action removes exactly the people a domain-shaped mental
- * model says are safest.
+ * A suspension runs the moderation queue's own effects (`lib/moderation/side-effects.ts`): the ban flags, every session
+ * ended, their bookings cancelled. It opens no report, because nobody was reported; the audit row is its trail.
  */
 export const PATCH = withOpsAction(
   // Admin-only: the same grant that removes a role also removes access.
   "users.moderate",
   (body) => `team.member.${body.action}`,
   {
-    action: z.enum(["suspend", "reactivate"]),
+    action: z.enum(["suspend", "reactivate", "change-role"]),
+    /** The role `change-role` gives. */
+    role: z.enum(BACKOFFICE_ROLES).optional(),
     /**
      * Days until the suspension lapses. `USER_SUSPENDED` is a TIME box, not a
      * ban: `banExpires` past means BetterAuth's admin plugin auto-unbans at
@@ -78,6 +64,11 @@ export const PATCH = withOpsAction(
         );
       }
 
+      if (body.action === "change-role" && body.role === undefined) {
+        throw new OpsRefusal("INVALID_BODY", "Choose staff or admin.", 400);
+      }
+      if (body.action !== "reactivate") await lockActingAdmin(tx, actor.userId);
+
       const target = await tx.user.findUnique({
         where: { id: userId },
         select: {
@@ -99,7 +90,8 @@ export const PATCH = withOpsAction(
       // a `userId` is a `userId` — without this check it would be the most
       // convenient ban-a-customer route in the app, reached through an
       // operator-only URL.
-      if (!isBackofficeRole(target.role)) {
+      const role = BACKOFFICE_ROLES.find((known) => known === target.role);
+      if (!role) {
         throw new OpsRefusal(
           "NOT_AN_OPERATOR",
           "That account is not a staff member or administrator.",
@@ -107,29 +99,38 @@ export const PATCH = withOpsAction(
         );
       }
 
-      // The one genuinely dangerous interaction on this page: an admin
-      // suspending themselves locks themselves out of the only surface that
-      // can lift it, and with 2FA on there is no recovery path at all. Refused
-      // rather than warned, because a warning is a thing people click past
-      // during an incident.
       if (userId === actor.userId) {
-        throw new OpsRefusal(
-          "SELF_SUSPEND_FORBIDDEN",
-          "You cannot suspend your own account — you would lock yourself out of the only page that can lift it.",
-          409,
-        );
+        throw body.action === "change-role"
+          ? new OpsRefusal(
+              "SELF_ROLE_CHANGE_FORBIDDEN",
+              "You can’t change your own role. Another admin has to.",
+              409,
+            )
+          : new OpsRefusal(
+              "SELF_SUSPEND_FORBIDDEN",
+              "You cannot suspend your own account — you would lock yourself out of the only page that can lift it.",
+              409,
+            );
       }
-      if (target.role === "ADMIN" && body.action === "suspend") {
-        const otherAdmins = await tx.user.count({
-          where: { role: "ADMIN", banned: false },
-        });
-        if (otherAdmins <= 1) {
-          throw new OpsRefusal(
-            "LAST_ADMIN",
-            "This is the only administrator who can sign in. Suspending it would leave nobody able to lift the suspension, or to issue refunds.",
-            409,
-          );
-        }
+
+      if (body.action === "change-role" && body.role) {
+        const { revoked, ended } = await changeOperatorRole(
+          tx,
+          { id: target.id, role },
+          body.role,
+        );
+        return {
+          afterCommit: () => stampSessionEnds(ended),
+          target: { kind: "User", id: target.id },
+          correlationId: `user:${target.id}`,
+          before: { role },
+          after: { role: body.role, sessionsRevoked: revoked },
+          response: {
+            userId: target.id,
+            role: body.role,
+            sessionsRevoked: revoked,
+          },
+        };
       }
 
       if (body.action === "suspend") {

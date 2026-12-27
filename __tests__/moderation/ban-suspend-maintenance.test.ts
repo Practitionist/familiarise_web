@@ -84,7 +84,6 @@ const mockDb = vi.hoisted(() => ({
         banExpires: null,
       };
     }),
-    count: vi.fn(async () => 2),
     updateMany: vi.fn(async function () {
       return { count: 1 };
     }),
