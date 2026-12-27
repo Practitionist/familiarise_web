@@ -113,6 +113,7 @@ const UNLOGGED: Record<string, string> = {
   "POST /api/bookings/consultations/[consultationId]/validate": READ_ONLY,
   "POST /api/bookings/mentorships/[mentorshipId]/validate": READ_ONLY,
   "POST /api/bookings/webinars/[webinarId]/validate": READ_ONLY,
+  "DELETE /api/user/[id]": OWN_ACCOUNT,
   "POST /api/user/consent": OWN_ACCOUNT,
   "POST /api/user/reauthenticate": OWN_ACCOUNT,
   "actions/stream/chat/user.action.ts#upsertUserToStream": STREAM_PROFILE,
