@@ -511,7 +511,7 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
     await mount({ mentorshipId: "sub-1" });
     expect(screen.getByText("Limit reached")).toBeInTheDocument();
     expect(
-      screen.getAllByText(/Week 3 of 26 is set · next opens Mon,? 9 Nov/)
+      screen.getAllByText(/Week 3 of 26 is set · next opens Mon,? 2 Nov/)
         .length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/time is free in these two weeks/)).toBeNull();

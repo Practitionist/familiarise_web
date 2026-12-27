@@ -80,7 +80,7 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 **Expect:**
 
-- "This week" = `quotaFooterText`: "Week 1 of 4 · 0 of 3 booked" (picks may or may not count; record). After the week is full, "Week 1 of 4 is set · next opens <Mon D+7>".
+- "This week" = `quotaFooterText`: "Week 1 of 4 · 0 of 3 booked" (picks may or may not count; record). After this week and the next are full, "Week 2 of 4 is set · next opens <Mon D+7>", the day week 2 starts.
 - "Plan total" "0 of 12 placed" → "3 of 12 placed" with picks.
 - "Per day" "At most 1 session".
 

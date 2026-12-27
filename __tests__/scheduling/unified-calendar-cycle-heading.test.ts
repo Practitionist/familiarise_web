@@ -69,3 +69,49 @@ it.each([
 ])("%s", (_name, spec, expected) => {
   expect(heading(spec)).toBe(expected);
 });
+
+it.each([
+  [
+    "with this week and the next full, week 3 opens when week 2 starts",
+    "2026-03-02T09:00:00.000Z",
+    "Week 2 of 14 is set · next opens 9 Mar 2026 · 8 of 12 booked",
+  ],
+  [
+    "in the plan's last week no later week opens",
+    "2026-06-01T09:00:00.000Z",
+    "Week 14 of 14 is set · 4 of 12 booked",
+  ],
+])("%s", (_name, nowIso, expected) => {
+  const now = new Date(nowIso);
+  const days = nowIso.startsWith("2026-06") ? [0] : [0, 7];
+  const occurrences = days.flatMap((from) =>
+    [0, 1, 2, 3].map((i) => {
+      const startsAt = new Date(now.getTime() + ((from + i) * 24 + 1) * HOUR);
+      // The plan ends on 2 June: its last week holds the four in one day.
+      if (from === 0 && days.length === 1)
+        startsAt.setTime(now.getTime() + (i + 1) * HOUR);
+      return {
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HOUR),
+        completionStatus: "SCHEDULED",
+        isTentative: false,
+        deletedAt: null,
+      };
+    }),
+  );
+  expect(
+    mentorshipCycleHeading(
+      mentorshipEntitlement({
+        sessionsTotal: 12,
+        sessionsRefunded: 0,
+        sessionsPerWeek: 4,
+        durationInMonths: 3,
+        occurrences,
+        schedulingPeriodStartsAt: NOW,
+        schedulingTimezone: "UTC",
+        now,
+      }),
+      { zone: "UTC", locale: "en-GB" },
+    ),
+  ).toBe(expected);
+});

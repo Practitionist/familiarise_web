@@ -913,6 +913,7 @@ export function UnifiedCalendar({
       startDate: allowedStart,
       endDate: allowedEnd,
       maxTotalCalls,
+      planTotalSessions: entitlement?.total,
       pastConfirmedSlotCount,
       topUp,
       allowOverride: overrideNeeded || undefined,
@@ -936,6 +937,7 @@ export function UnifiedCalendar({
       allowedStart,
       allowedEnd,
       maxTotalCalls,
+      entitlement?.total,
       pastConfirmedSlotCount,
       topUp,
       overrideNeeded,
@@ -1988,10 +1990,19 @@ export function UnifiedCalendar({
 
   const slotsPerSession = Math.max(1, slotLimits.slotsPerSession || 1);
   const pickedSessions = Math.floor(selectedSlots.length / slotsPerSession);
-  const neededSessions = Math.max(
-    1,
-    Math.round(requiredSlots / slotsPerSession),
-  );
+  // This plan week and the next are full: nothing can be placed until a week opens.
+  const weeksFull =
+    mode === "allocate" &&
+    entitlement !== null &&
+    entitlement.rescheduling === 0 &&
+    entitlement.cycle.nextBatch === 0;
+  const nothingToPlace = weeksFull
+    ? "Every session that can be scheduled now already has a time."
+    : null;
+  const owedSessions = weeksFull
+    ? 0
+    : Math.round(requiredSlots / slotsPerSession);
+  const neededSessions = weeksFull ? 0 : Math.max(1, owedSessions);
   const missingSessions = neededSessions - pickedSessions;
   // The server places part of a mentorship's week and keeps the rest to be
   // placed later, except while released sessions are being re-placed.
@@ -2002,7 +2013,6 @@ export function UnifiedCalendar({
     missingSessions > 0 &&
     pickedSessions > 0 &&
     selectedSlots.length === pickedSessions * slotsPerSession;
-  const owedSessions = Math.round(requiredSlots / slotsPerSession);
   const nothingFits = openHoursFit === 0 && owedSessions > 0;
   const shortage =
     openHoursFit !== null && owedSessions > 0 && openHoursFit < owedSessions
@@ -2011,6 +2021,7 @@ export function UnifiedCalendar({
   const autoScheduleHint = (() => {
     if (isAllocating)
       return "Saving times — wait for the current attempt to finish.";
+    if (nothingToPlace) return nothingToPlace;
     if (nothingFits) return "None of these sessions fit in your open hours.";
     return classAdds
       ? "Automatically place the sessions still missing on free times."
@@ -2021,6 +2032,7 @@ export function UnifiedCalendar({
       return "Saving times — wait for the current attempt to finish.";
     if (eventSlotsFailed)
       return "This booking's own sessions didn't load. Try again before saving.";
+    if (nothingToPlace) return nothingToPlace;
     if (selectedSlots.length === 0) return "Pick the times first.";
     if (!isValid)
       return `This selection can't be saved: ${validationErrors.join(", ")}`;
@@ -2557,10 +2569,13 @@ export function UnifiedCalendar({
             actionsNote={
               savesPart
                 ? `The other ${sessionsPhrase(missingSessions)} ${missingSessions === 1 ? "stays" : "stay"} to be placed later. Your learner is told now how many are booked.`
-                : null
+                : nothingToPlace
             }
             status={statusNotes}
-            liveText={`${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`}
+            liveText={
+              nothingToPlace ??
+              `${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`
+            }
             actions={
               showAllocationButtons && mode === "allocate" ? (
                 <>
@@ -2583,7 +2598,7 @@ export function UnifiedCalendar({
                     variant="outline"
                     size="sm"
                     onClick={() => autoAllocate(availableSlots)}
-                    disabled={isAllocating || nothingFits}
+                    disabled={isAllocating || nothingFits || weeksFull}
                     title={autoScheduleHint}
                   >
                     <Zap className="mr-2 h-4 w-4" />

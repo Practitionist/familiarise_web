@@ -635,8 +635,8 @@ export function rescheduleWindow(
 /**
  * The allocate-page footer and the Home row read one short sentence:
  * "Week 3 of 26 · pick 3 for 16 – 22 Mar · 6 of 72 booked" while the open
- * week has room, "Week 4 of 26 is set · next opens 30 Mar · 9 of 72 booked"
- * once this week and the next are full, "All 72 sessions booked" at the end,
+ * week has room, "Week 4 of 26 is set · next opens 23 Mar · 9 of 72 booked"
+ * once this week and the next are full (week 5 opens when week 4 starts), "All 72 sessions booked" at the end,
  * and "Plan ended on 31 May" once the plan end has passed with sessions unplaced.
  */
 export function mentorshipCycleHeading(
@@ -654,8 +654,14 @@ export function mentorshipCycleHeading(
     return `All ${total} sessions booked`;
   if (windowEnd <= windowStart)
     return `Plan ended on ${formatDateLabel(lastDay, opts)} · ${booked}`;
-  if (targetBatch === 0)
-    return `${which} is set · next opens ${formatDateLabel(windowEnd, opts)} · ${booked}`;
+  if (targetBatch === 0) {
+    // The plan's last week has no week after it to open.
+    const opens =
+      ordinal + 1 < count
+        ? ` · next opens ${formatDateLabel(windowStart, opts)}`
+        : "";
+    return `${which} is set${opens} · ${booked}`;
+  }
   const window = formatDateRangeLabel(windowStart, lastDay, opts);
   return `${which} · pick ${targetBatch} for ${window} · ${booked}`;
 }
