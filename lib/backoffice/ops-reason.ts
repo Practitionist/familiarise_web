@@ -10,3 +10,6 @@ export const opsReasonSchema = z
   .trim()
   .min(5, REASON_MESSAGE)
   .max(1000);
+
+/** The audit row's reason when a door did not require one and none was sent. */
+export const NO_REASON_GIVEN = "No reason given";

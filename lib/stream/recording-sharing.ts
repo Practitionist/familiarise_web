@@ -14,6 +14,7 @@ import {
   FileRouteError,
   parseJsonBody,
 } from "@/lib/documents/api-error";
+import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import prisma from "@/lib/prisma";
 import {
@@ -32,6 +33,7 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  */
 
 interface Actor {
+  id: string;
   role: string | null | undefined;
   expertProfileId: string | null | undefined;
 }
@@ -226,6 +228,21 @@ export async function loadRecordingSource(
   return { sourceId, options };
 }
 
+/** What an operator's audit row says of a pin: the run and the source before and after. */
+const sourceChange = (
+  targetKind: "Class" | "Webinar",
+  targetId: string,
+  replaced: { sharedRecordingsFromId: string | null },
+  sourceId: string | null,
+) => ({
+  surface: "appointments.manage" as const,
+  action: "recording-source.set",
+  targetKind,
+  targetId,
+  before: { sourceId: replaced.sharedRecordingsFromId },
+  after: { sourceId },
+});
+
 /**
  * Sets or clears the pin. The source must be another run of the same plan that
  * has held a session; the caller's plan predicate and the source rule ride the
@@ -256,7 +273,7 @@ export async function setRecordingSource(
           deletedAt: null,
           classPlan: managedPlan(actor),
         },
-        select: { classPlanId: true },
+        select: { classPlanId: true, sharedRecordingsFromId: true },
       });
       if (!target) throw new FileRouteError("NOT_FOUND");
       await tx.$executeRaw`SELECT 1 FROM "ClassPlan" WHERE id = ${target.classPlanId} FOR UPDATE`;
@@ -272,7 +289,14 @@ export async function setRecordingSource(
         },
         data: { sharedRecordingsFromId: sourceId },
       });
-      if (count === 1) return { sourceId };
+      if (count === 1) {
+        await recordOperatorChange(
+          tx,
+          actor,
+          sourceChange("Class", instanceId, target, sourceId),
+        );
+        return { sourceId };
+      }
       const samePlan = sourceId
         ? await tx.class.count({
             where: {
@@ -290,7 +314,7 @@ export async function setRecordingSource(
         deletedAt: null,
         webinarPlan: managedPlan(actor),
       },
-      select: { webinarPlanId: true },
+      select: { webinarPlanId: true, sharedRecordingsFromId: true },
     });
     if (!target) throw new FileRouteError("NOT_FOUND");
     await tx.$executeRaw`SELECT 1 FROM "WebinarPlan" WHERE id = ${target.webinarPlanId} FOR UPDATE`;
@@ -306,7 +330,14 @@ export async function setRecordingSource(
       },
       data: { sharedRecordingsFromId: sourceId },
     });
-    if (count === 1) return { sourceId };
+    if (count === 1) {
+      await recordOperatorChange(
+        tx,
+        actor,
+        sourceChange("Webinar", instanceId, target, sourceId),
+      );
+      return { sourceId };
+    }
     const samePlan = sourceId
       ? await tx.webinar.count({
           where: {

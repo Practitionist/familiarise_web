@@ -238,7 +238,7 @@ function payoutActions(onAct: (acting: Acting) => void) {
   };
 }
 
-/** Organisation payouts: co-approve the large or recently re-routed ones, and hold or release any not yet sent. */
+/** Organisation payouts: co-approve those over the 30-day limit or recently re-routed, and hold or release any not yet sent. */
 export function OrgPayoutsTab({
   livePayoutsEnabled,
 }: Readonly<{ livePayoutsEnabled: boolean }>) {

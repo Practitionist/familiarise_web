@@ -23,9 +23,10 @@
  * `payouts.approve` holder exists. A one-person org self-approves by typing
  * its slug (`confirmSelfApproval`), and the audit row says so.
  *
- * A payout above ₹50,000, or minted within 7 days of the payout account
- * changing, stays PENDING after the org's approval until a Familiarise admin
- * co-approves it (`POST /api/admin/org-payouts/[id]/approve`).
+ * A payout that takes the org above ₹50,000 approved, sent or paid in 30 days,
+ * or was minted within 7 days of the payout account changing, stays PENDING
+ * after the org's approval until a Familiarise admin co-approves it
+ * (`POST /api/admin/org-payouts/[id]/approve`).
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -44,7 +45,11 @@ import {
   transitionOrgPayout,
 } from "@/lib/enterprise/transitions";
 import { requireFreshSession } from "@/lib/auth/step-up";
-import { orgPayoutNeedsPlatformApproval } from "@/lib/payments/payouts/payout-requirements";
+import {
+  lockOrgPayoutApprovals,
+  recentOrgPayoutPaise,
+} from "@/lib/payments/payouts/org-payout-approvals";
+import { orgPayoutPlatformReview } from "@/lib/payments/payouts/payout-requirements";
 import { ORG_PAYOUT_STATUS_LABEL } from "@/lib/labels/org-labels";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
@@ -176,6 +181,7 @@ export async function PATCH(
 
   try {
     const updated = await prisma.$transaction(async (tx) => {
+      if (body.status === "APPROVED") await lockOrgPayoutApprovals(tx, orgId);
       const current = await tx.organizationPayout.findFirst({
         where: { id: payoutId, organizationId: orgId },
       });
@@ -219,17 +225,19 @@ export async function PATCH(
           confirmSelfApproval: body.confirmSelfApproval,
         }));
 
-      const needsPlatform =
-        body.status === "APPROVED" &&
-        orgPayoutNeedsPlatformApproval(
-          current,
-          await tx.organizationPayoutAccount.findUnique({
-            where: { organizationId: orgId },
-            select: { payoutsAllowedFromAt: true },
-          }),
-        );
+      const platformReview =
+        body.status === "APPROVED"
+          ? orgPayoutPlatformReview(
+              current,
+              await tx.organizationPayoutAccount.findUnique({
+                where: { organizationId: orgId },
+                select: { payoutsAllowedFromAt: true },
+              }),
+              await recentOrgPayoutPaise(tx, current),
+            )
+          : null;
 
-      if (needsPlatform) {
+      if (platformReview) {
         // Stays PENDING, so the payout run cannot claim it until an admin co-approves.
         const stamped = await tx.organizationPayout.updateMany({
           where: {
@@ -263,6 +271,7 @@ export async function PATCH(
               from: current.status,
               to: current.status,
               platformApprovalRequired: true,
+              platformReview,
               notes: body.notes ?? null,
               ...(selfApproved && { selfApproved: true }),
             },
