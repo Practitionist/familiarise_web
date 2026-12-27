@@ -133,7 +133,7 @@ A moment is `timestamptz(3)`. A calendar day is `date`, and there are nine: `Use
 | Compare moments in raw SQL          | `epochOf(col)` with `epochParam(at)` (`lib/db/sql-instants.ts`). A bound `Date` loses its offset, and `col AT TIME ZONE 'UTC'` yields a plain time                                                                                                                                         |
 | Group by day in raw SQL             | `istDayOf(col)`, right for any column type and any session zone                                                                                                                                                                                                                            |
 | Store a day                         | UTC midnight of that day. A body goes through `CalendarDaySchema` (`schemas/calendar-day.ts`), which refuses 30 February; seeds use `calendarDay()`                                                                                                                                        |
-| Store the day of a moment           | `istCalendarDay(at)` (`lib/compliance/ist-period.ts`). A `date` column given the moment keeps the UTC day: a payment at 02:00 IST on 8 December would read 7 December                                                                                                                      |
+| Store the day of a moment           | `istCalendarDay(at)` (`lib/compliance/ist-period.ts`). A `date` column given the moment keeps the UTC day, so 02:00 IST on 8 December becomes 7 December                                                                                                                                   |
 | Show a day                          | `utils/calendar-day.ts`, which reads it in UTC; read in their own zone, a viewer west of UTC sees the day before                                                                                                                                                                           |
 | Decide whether a day has passed     | `isPastCalendarDay()` or `istCalendarDay(now)`, never `now`. A last day counts until its end in India                                                                                                                                                                                      |
 | "Today" for a person or a form      | `istDateKey()`. Someone turns 18 at 00:00 IST on their birthday (`ageInYears()`)                                                                                                                                                                                                           |
@@ -205,7 +205,7 @@ The cost: a foreign number in its national form, such as `020 7946 0958`, reads 
 
 ## 6. Names
 
-The database uses the Prisma name for every table, column and enum type, so a raw query names the same thing as the code.
+The database uses the Prisma name for every table, column and enum type.
 
 | Kind           | Rule                                             | Example                                                                                                             |
 | -------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -266,6 +266,6 @@ A general word such as `ok` or `processed` is renamed file by file, only where t
 - **An invitation's id as the proof in its link.**
 - **Plain `timestamp(3)`, `@db.Timestamptz` without `(3)`,** and a cursor that asked SQL to compare microseconds.
 - **`(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'`.** On a `timestamptz` it is 11 hours early; use `istDayOf`.
-- **A filing date as 00:00 IST, and `validUntil >= now`.** Both are calendar days.
-- **Bare `amount` and `price`, the suffix `InPaise`, and `DiscountCode.discountValue`,** which was a percentage or paise by type.
+- **A filing date as 00:00 IST, and `validUntil >= now`.**
+- **Bare `amount` and `price`, `InPaise`, and `DiscountCode.discountValue`,** which was a percentage or paise.
 - **The funding rail in `Payment.paymentMethod`.** Read the legs.
