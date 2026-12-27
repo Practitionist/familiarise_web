@@ -12,16 +12,16 @@ This page answers one question: what does the host limit, and why is the build c
 
 ## 1. The limits
 
-| Limit                      | Value                                                                      | What it means here                                                      |
-| -------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Synchronous function       | 60 s, not configurable                                                     | A page render that has started streaming is bounded by this             |
-| Edge wait for a first byte | about 26 s (measured), 37 to 38 s on the middleware path (Netlify support) | A route that awaits everything and then returns JSON is bounded by this |
-| Scheduled function         | 30 s, published deploys only                                               | The ticker only dispatches; the work runs in the request it posts to    |
-| Background function        | 15 minutes, answers 202 at once, retried after 1 minute and again after 2  | Does not run on deploy previews                                         |
-| Request and response body  | 6 MB buffered, 20 MB streamed, 256 KB for a background function            | Large files use signed storage links                                    |
-| Function package           | 250 MB unzipped                                                            | [Section 4](#4-the-250-mb-package-limit)                                |
-| Build container            | 8 GB of memory                                                             | [Section 5](#5-build-memory)                                            |
-| Requests per instance      | one at a time                                                              | A burst starts several instances                                        |
+| Limit                      | Value                                                                                                             | What it means here                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Synchronous function       | 60 s, not configurable                                                                                            | A page render that has started streaming is bounded by this             |
+| Edge wait for a first byte | about 26 s (measured), 37 to 38 s on the middleware path (Netlify support)                                        | A route that awaits everything and then returns JSON is bounded by this |
+| Scheduled function         | 30 s, published deploys only                                                                                      | The ticker only dispatches; the work runs in the request it posts to    |
+| Background function        | 15 minutes, answers 202 at once, retried after 1 minute and again after 2                                         | Does not run on deploy previews                                         |
+| Request and response body  | 6 MB buffered (about 4.5 MB of binary, which is base64-encoded), 20 MB streamed, 256 KB for a background function | Large files use signed storage links                                    |
+| Function package           | 250 MB unzipped                                                                                                   | [Section 4](#4-the-250-mb-package-limit)                                |
+| Build container            | 8 GB of memory                                                                                                    | [Section 5](#5-build-memory)                                            |
+| Requests per instance      | one at a time                                                                                                     | A burst starts several instances                                        |
 
 Netlify offers no Mumbai region, so functions run in Singapore. It also offers no provisioned or minimum instances, and reclaims an idle instance after roughly five minutes (both stated by Netlify support, September 2026).
 

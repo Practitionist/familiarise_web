@@ -330,7 +330,7 @@ npx vitest run __tests__/maintenance/cron-lock-registry.test.ts __tests__/mainte
 npm run cron:coverage && npm run cron:reference:check
 ```
 
-GitHub Actions schedules no registry job. The three scheduled workflows are checks. `db-live-drift.yml` fails when `DATABASE_URL` is missing, because `check-db-sidecars.ts` would otherwise exit 0 and report success.
+GitHub Actions schedules no registry job. The three scheduled workflows are checks, and GitHub switches a public repository's schedules off after 60 days without activity. `db-live-drift.yml` fails when `DATABASE_URL` is missing, because `check-db-sidecars.ts` would otherwise exit 0 and report success.
 
 | Workflow             | UTC schedule | What it checks                                            |
 | -------------------- | ------------ | --------------------------------------------------------- |

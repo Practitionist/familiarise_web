@@ -90,7 +90,6 @@ Then deploy, and **sign in with Google** on the deploy. A successful password si
 
 ## Deprecated & Superseded Approaches
 
-- **Credentials from another Google project.** They sat in Netlify and local files unnoticed until the client id's prefix was compared with the project number.
 - **Callback paths without `/api`, a `familiarise.com` domain, and a Supabase `/auth/v1/callback` URI.** All are wrong for Better Auth and can be deleted on sight.
 - **APIs & Services → Credentials** in the console. The clients are now under Google Auth Platform.
 - **`netlify env:set` with no context.**

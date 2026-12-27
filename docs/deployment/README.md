@@ -123,6 +123,7 @@ A large file goes straight between the browser and storage through a signed link
 The repository holds `Dockerfile.prod` and `docker-compose.prod.yml`. No deployment runs them today. Taking traffic elsewhere also needs:
 
 - a scheduler adapter that reads the fleet switch, with its own value in `FLEET_SWITCH_VALUES` **(planned)**;
+- per-deploy addresses for previews: `next.config.mjs` reads only Netlify's `DEPLOY_PRIME_URL` for the app URL, the Better Auth URL and the trusted origins, and Google sign-in on a preview must accept the new host's preview names **(planned)**;
 - a replacement for the two background functions **(planned)**;
 - a standalone build, `output: "standalone"` turned on by `NEXT_STANDALONE` **(planned)**;
 - `Vary: Cookie` beside `Netlify-Vary` on [cached answers that depend on the cookie](#cached-answers-that-depend-on-the-cookie) **(planned)**;

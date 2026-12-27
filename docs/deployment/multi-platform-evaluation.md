@@ -91,7 +91,7 @@ The last three come from a review of 30 October 2026 that was proposed and never
 
 Hosted job services are not places to run the web tier. Some call a route we host, and the one that runs code itself had no Asian region for the account tested: [the trip times](../jobs/07-job-runtime-measurements.md#2-distance-to-the-database).
 
-For the virtual machine of option 3, research of 31 October 2026 put AWS Lightsail in Mumbai first, because it is in the same AWS region as the database (1 to 3 ms, ESTIMATE, not probed) and includes a fixed address. It has no service level agreement. It ruled out Hetzner (no India region), Azure in India (Pune, not Mumbai), Oracle's free tier (capacity, and idle machines reclaimed) and E2E Networks (no small enough plan).
+For the virtual machine of option 3, research of 31 October 2026 put AWS Lightsail in Mumbai first, because it is in the same AWS region as the database (1 to 3 ms, ESTIMATE, not probed) and includes a fixed address. It has no service level agreement. It ruled out Hetzner (no India region), Azure in India (Pune, not Mumbai), Oracle's free tier (capacity, and idle machines reclaimed) and E2E Networks (no small enough plan). The image is built elsewhere and pushed, because a machine of 1 to 2 GB cannot build this app. An always-on host also means owning the preview environments and the deploy pipeline.
 
 ## 4. What would make us look again
 
@@ -122,7 +122,7 @@ flowchart LR
 The work list is on the overview: [what another host still needs](./README.md#what-another-host-still-needs). These conditions limit which host is worth choosing.
 
 - **Compute in India, next to the database.** A host without it keeps the cost in section 1.
-- **A fixed outbound address for live payouts, or the proxy.** RazorpayX accepts live calls only from listed addresses. Netlify functions have no fixed one, so the calls go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy only for code that runs there, by a reviewed change, keeping a route for failback.
+- **A fixed outbound address for live payouts, or the proxy.** RazorpayX accepts live calls only from listed addresses. Netlify functions have no fixed one, so the calls go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy only for code that runs there, by a reviewed change, keeping a route for failback. Before relying on it, check that the address a call leaves from is the one on the RazorpayX list.
 - **One cache for all instances.** In containers, ISR and tag caches are per instance: `revalidateTag` and `revalidatePath` reach only the instance that ran them. The app calls both, so more than one web instance needs a shared cache handler **(planned)**.
 - **The real app has to build and serve there.** On 31 October 2026 it did not on Vercel without build changes ([the attempt](../jobs/07-job-runtime-measurements.md#4-vercel)), so option 1 is not a configuration switch.
 - **CPU after the response.** Routes work in `after()` and the database pool keeps timers, so a host that throttles an idle container stalls both.

@@ -38,12 +38,12 @@ flowchart TB
   V --> Y["5. Older build serving?<br/>Clear proposals"]
 ```
 
-| Branch                       | What happens                        | How it recovers                                   |
-| ---------------------------- | ----------------------------------- | ------------------------------------------------- |
-| Old scheduler cannot stop    | The switch holds `paused-prelaunch` | A new host's scheduler must obey it **(planned)** |
-| Primary address is elsewhere | The switch is left as it is         | Wait for the DNS or proxy change                  |
-| Admin route down             | The key is set by REST, unaudited   | Record it in the incident notes                   |
-| Write or read-back fails     | The outcome is unknown              | Read the key again before retrying                |
+| Branch                       | What happens                                                      | How it recovers                                                                   |
+| ---------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Old scheduler cannot stop    | The switch holds `paused-prelaunch`, which stops Netlify's ticker | The old host's scheduler stops only if its adapter reads the switch **(planned)** |
+| Primary address is elsewhere | The switch is left as it is                                       | Wait for the DNS or proxy change                                                  |
+| Admin route down             | The key is set by REST, unaudited                                 | Record it in the incident notes                                                   |
+| Write or read-back fails     | The outcome is unknown                                            | Read the key again before retrying                                                |
 
 ## Implemented scheduler preference
 
@@ -70,7 +70,7 @@ The ticker does not run jobs itself. It sends every request to `CRON_TICK_BASE_U
 
 The background targets fail anywhere but Netlify because their path is `/.netlify/functions/...`.
 
-So the order is: stop the old clock, move traffic, check where the primary address answers from, then set the switch. Before an incident, check the override, which should be empty or a Netlify address of the standby. A change to it needs a new deploy.
+So the order is: stop the old clock, move traffic, check where the primary address answers from, then set the switch. Before an incident, check the override, which should be empty. It must never name `familiarise.netlify.app`: that host redirects, so the ticker's POST would not reach a job. A change to it needs a new deploy.
 
 ```bash
 netlify env:get CRON_TICK_BASE_URL --context production
@@ -145,14 +145,14 @@ Confirm the standby SHA, certificate, auth, application health and database reac
 
 Read the current scheduler preference using an authenticated Upstash REST GET. Normalize a trailing slash before appending the command path, as described by the [REST API semantics](https://upstash.com/docs/redis/features/restapi#api-semantics). Do not print credentials or place them in a URL. The following commands are operator actions for an authorized incident, not automatic maintenance steps.
 
-`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in these commands must be those of the production database, `Familiarise`, taken from the Upstash console. A local `.env` names `familiarise-e2e`, so a key read or written with it changes nothing on production. Before writing, read `get/cron%3Aheartbeat%3Alast` with the same two variables: production's job runs write that key (`lib/cron/with-cron-lock.ts`), so it holds a time from no earlier than shortly before the incident. A missing or much older time means the variables name another database.
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in these commands must be those of the production database, `Familiarise`, taken from the Upstash console. A local `.env` names `familiarise-e2e`, so a key read or written with it changes nothing on production. Before writing, read `get/cron%3Aheartbeat%3Alast` with the same two variables: production's job runs write that key (`lib/cron/with-cron-lock.ts`), so it holds a time from no earlier than shortly before the incident. A missing or much older time means the variables name another database, or the fleet was already paused.
 
 ```bash
 OPS_REDIS_BASE="${UPSTASH_REDIS_REST_URL%/}"
 curl --fail-with-body --silent --show-error   "${OPS_REDIS_BASE}/get/ops%3Aactive_cron_platform"   -H "Authorization: Bearer ${UPSTASH_REDIS_REST_TOKEN}"
 ```
 
-If the old trigger cannot be disabled, set the key to `paused-prelaunch` (by the route, or the step 3 command with that value) until step 3.
+If the old trigger cannot be disabled, set the key to `paused-prelaunch` (by the route, or the step 3 command with that value) until step 3. That keeps Netlify's ticker from running beside it. It stops the old scheduler only if that host's adapter reads the switch.
 
 ### 2. Restore traffic through the prepared route
 

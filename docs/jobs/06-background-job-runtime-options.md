@@ -71,11 +71,12 @@ flowchart LR
   end
 ```
 
-| Replacement for the ticker                                                   | What changes                                     | Verdict                                                    |
-| ---------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------- |
-| An external clock (QStash, Cloudflare Cron or a Trigger.dev schedule)        | Only the trigger                                 | Viable later, as a thin trigger adapter (planned)          |
-| An engine (Inngest, Trigger.dev tasks, Upstash Workflow or Vercel Workflows) | Jobs rewritten as steps, and an outbox is needed | Only for a few flows with several steps, ideally in Mumbai |
-| Netlify Background Functions                                                 | Long jobs get 15 minutes                         | In use for five jobs                                       |
+| Replacement for the ticker                                                   | What changes                                     | Verdict                                                                                                                          |
+| ---------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| An external clock (QStash, Cloudflare Cron or a Trigger.dev schedule)        | Only the trigger                                 | Viable later, as a thin trigger adapter (planned)                                                                                |
+| Supabase `pg_cron` with `pg_net`                                             | Only the trigger                                 | In reserve: it survives a host change unchanged, but its answers land in a table nothing watches. Not used while the ticker runs |
+| An engine (Inngest, Trigger.dev tasks, Upstash Workflow or Vercel Workflows) | Jobs rewritten as steps, and an outbox is needed | Only for a few flows with several steps, ideally in Mumbai                                                                       |
+| Netlify Background Functions                                                 | Long jobs get 15 minutes                         | In use for five jobs                                                                                                             |
 
 The one-scheduler rule bans a second clock beside the ticker, not a different one. An external clock would call one endpoint that runs whatever is due (planned), which cannot be a `_due` folder under `app/api/cleanup/`, because Next.js never routes a folder whose name starts with an underscore. Such a swap needs four things:
 
