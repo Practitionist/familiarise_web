@@ -317,10 +317,9 @@ it("Decide and next returns to the Reports tab when no open report is left", asy
   renderReport({ search: "type=REVIEW", list: [listReport()] });
   await screen.findByRole("radiogroup", { name: "Decision" });
   // The breadcrumb names the sidebar item and keeps the list's filters.
-  expect(screen.getByRole("link", { name: "Moderation" })).toHaveAttribute(
-    "href",
-    "/dashboard/admin/moderation?type=REVIEW",
-  );
+  expect(
+    screen.getByRole("link", { name: "Reported content" }),
+  ).toHaveAttribute("href", "/dashboard/admin/moderation?type=REVIEW");
   choose(/^Dismiss/);
   fireEvent.click(button("Decide and next"));
   await waitFor(() =>
