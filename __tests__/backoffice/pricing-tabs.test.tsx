@@ -37,6 +37,7 @@ import { PATCH as programme } from "@/app/api/admin/referrals/config/route";
 import { POST as giveCredit } from "@/app/api/admin/referrals/credits/route";
 import { POST as takeCredit } from "@/app/api/admin/referrals/credits/[creditId]/reverse/route";
 import { POST as decideHeld } from "@/app/api/admin/referrals/held/[referralId]/route";
+import { POST as givePlace } from "@/app/api/admin/referrals/founding-waivers/route";
 import { POST as waivers } from "@/app/api/admin/referrals/waivers/route";
 import type { DiscountCodeRow } from "@/lib/backoffice/discount-codes";
 import { istDayEnd } from "@/lib/backoffice/list-date-range";
@@ -570,6 +571,125 @@ describe("free sessions for experts", () => {
       waiverReason: "REFERRED_EXPERT",
       sessionsGranted: 3,
       expiresAt: END_OF_15_JAN,
+    });
+  });
+});
+
+describe("founding experts", () => {
+  const WAIVERS = "/api/admin/referrals/waivers";
+  const FOUNDING = "/api/admin/referrals/founding-waivers";
+  const EXPERT_PROFILE = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a22";
+  const places = (over: object = {}) => ({
+    data: [],
+    granted: 18,
+    cap: 30,
+    remaining: 12,
+    sessionsPerGrant: 3,
+    validityDays: 90,
+    ...over,
+  });
+  const waiver = {
+    id: "w-1",
+    expertProfileId: EXPERT_PROFILE,
+    reason: "FOUNDING_EXPERT",
+    sessionsRemaining: 2,
+    expiresAt: "2099-03-01T00:00:00.000Z",
+    referralId: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    expertProfile: {
+      id: EXPERT_PROFILE,
+      userId: found.users[0].id,
+      user: found.users[0],
+    },
+    referral: null,
+  };
+  const open = (
+    over: object = {},
+    routes: object = {},
+    role: "ADMIN" | "STAFF" = "ADMIN",
+  ) => {
+    serve({
+      [FOUNDING]: places(over),
+      [WAIVERS]: {
+        data: [waiver],
+        total: 1,
+        page: 1,
+        limit: 25,
+        totalPages: 1,
+      },
+      [USERS]: {
+        users: [{ ...found.users[0], expertProfileId: EXPERT_PROFILE }],
+      },
+      ...routes,
+    });
+    renderConsole(<FeeWaiversTab />, { role });
+  };
+
+  it("say how many places are left and what one gives, and list who has one", async () => {
+    open();
+    expect(
+      await screen.findByText("18 of 30 places given, 12 left"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Each gets 3 free sessions, to use within 90 days."),
+    ).toBeInTheDocument();
+    press("See who has one");
+    await waitFor(() =>
+      expect(reads(WAIVERS).at(-1)?.searchParams.get("reason")).toBe(
+        "FOUNDING_EXPERT",
+      ),
+    );
+  });
+
+  it("a place goes to one approved expert, with a reason", async () => {
+    open({}, { [`POST ${FOUNDING}`]: {} });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Give a place" }),
+    );
+    const shown = await dialog();
+    expect(shown.getByText("11")).toBeInTheDocument();
+    await pickPerson();
+    expect(reads(USERS).at(-1)?.searchParams.get("verified")).toBe("yes");
+    why();
+    await confirm("Give 3 free sessions");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(givePlace).parse(sent()[0].body)).toEqual({
+      expertProfileId: EXPERT_PROFILE,
+      reason: REASON,
+    });
+  });
+
+  it.each([
+    [{ granted: 30, remaining: 0 }, "All 30 places are given"],
+    [
+      { sessionsPerGrant: null, validityDays: null },
+      "The programme isn’t set up yet, so no place can be given.",
+    ],
+  ])("offer no place when none can be given: %o", async (over, says) => {
+    open(over);
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Give a place" })).toBeNull();
+  });
+
+  it("are read by staff, who give and take away nothing", async () => {
+    open({}, {}, "STAFF");
+    expect(await screen.findByText(/12 left/)).toBeInTheDocument();
+    await screen.findByText("Sana Qureshi");
+    expect(screen.queryByRole("button", { name: /Give|Take away/ })).toBeNull();
+  });
+
+  it("ending one says the place stays used", async () => {
+    open({}, { [`POST ${WAIVERS}`]: {} });
+    press("Take away", await row("Sana Qureshi"));
+    expect(
+      (await dialog()).getByText("Stays used, and they can’t get another"),
+    ).toBeInTheDocument();
+    why();
+    await confirm("Take them away");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(waivers).parse(sent()[0].body)).toMatchObject({
+      action: "REVOKE",
+      waiverId: "w-1",
     });
   });
 });

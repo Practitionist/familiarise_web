@@ -92,6 +92,17 @@ export interface FeeWaiverItem {
   } | null;
 }
 
+/** What the founding-expert places give, and how many are left, as the grant route's GET answers. */
+export const foundingPlacesSchema = z.object({
+  granted: z.number().int().nonnegative(),
+  cap: z.number().int().nonnegative(),
+  remaining: z.number().int().nonnegative(),
+  /** Null while the programme has no settings. */
+  sessionsPerGrant: z.number().int().nullable(),
+  validityDays: z.number().int().nullable(),
+});
+export type FoundingPlaces = z.infer<typeof foundingPlacesSchema>;
+
 /** One page of a referral list route. */
 export interface ReferralListPage<T> {
   data: T[];
@@ -116,7 +127,7 @@ export function parseInrInputToPaise(raw: string): number | null {
 export const WAIVER_KIND_LABEL: Record<FeeWaiverItem["reason"], string> = {
   REFERRED_EXPERT: "Joined through someone",
   REFERRING_EXPERT: "Brought another expert",
-  FOUNDING_EXPERT: "One of the first experts",
+  FOUNDING_EXPERT: "Founding expert",
 };
 
 /** A credit's state in words, for its badge. */
