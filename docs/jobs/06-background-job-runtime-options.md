@@ -71,12 +71,11 @@ flowchart LR
   end
 ```
 
-| Replacement for the ticker                                                   | What changes                                     | Verdict                                                                                                                          |
-| ---------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| An external clock (QStash, Cloudflare Cron or a Trigger.dev schedule)        | Only the trigger                                 | Viable later, as a thin trigger adapter (planned)                                                                                |
-| Supabase `pg_cron` with `pg_net`                                             | Only the trigger                                 | In reserve: it survives a host change unchanged, but its answers land in a table nothing watches. Not used while the ticker runs |
-| An engine (Inngest, Trigger.dev tasks, Upstash Workflow or Vercel Workflows) | Jobs rewritten as steps, and an outbox is needed | Only for a few flows with several steps, ideally in Mumbai                                                                       |
-| Netlify Background Functions                                                 | Long jobs get 15 minutes                         | In use for five jobs                                                                                                             |
+| Replacement for the ticker                                                                            | What changes                                     | Verdict                                                    |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------- |
+| An external clock (QStash, Cloudflare Cron, Trigger.dev, or `pg_cron`, whose answers nothing watches) | Only the trigger                                 | Viable later, as a thin trigger adapter (planned)          |
+| An engine (Inngest, Trigger.dev tasks, Upstash Workflow or Vercel Workflows)                          | Jobs rewritten as steps, and an outbox is needed | Only for a few flows with several steps, ideally in Mumbai |
+| Netlify Background Functions                                                                          | Long jobs get 15 minutes                         | In use for five jobs                                       |
 
 The one-scheduler rule bans a second clock beside the ticker, not a different one. An external clock would call one endpoint that runs whatever is due (planned), which cannot be a `_due` folder under `app/api/cleanup/`, because Next.js never routes a folder whose name starts with an underscore. Such a swap needs four things:
 
@@ -258,7 +257,7 @@ flowchart LR
 
 **Decided** 31 October 2026. **Enforced by** nothing yet: no such table exists, and owed work stays on business rows.
 
-When jobs move from timed sweeps to work queued at the change, the queue is one Prisma model and a small worker, drained by the ticker first. The job row is written in the change's own transaction and claimed with `FOR UPDATE SKIP LOCKED`. Retries back off, a key prevents double work, finished rows are pruned, and a job that runs out of retries is parked for a person. It must take back a crashed claim within a minute or two, hold a concurrency limit across workers and survive a duplicate start. The sweeps stay as safety nets. What was measured for pg-boss is on [the measurements page](./07-job-runtime-measurements.md#8-pg-boss-and-dbos).
+When jobs move from timed sweeps to work queued at the change, the queue is one Prisma model and a small worker, drained by the ticker first. The job row is written in the change's own transaction and claimed with `FOR UPDATE SKIP LOCKED`. Retries back off, a key prevents double work, finished rows are pruned, and a job that runs out of retries is parked for a person. It must take back a crashed claim within a minute or two, hold a concurrency limit across workers and survive a duplicate start. The sweeps stay as safety nets. [pg-boss was measured](./07-job-runtime-measurements.md#8-pg-boss-and-dbos).
 
 | Considered                 | Why not                                                                                   |
 | -------------------------- | ----------------------------------------------------------------------------------------- |
