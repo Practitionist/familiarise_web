@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
@@ -263,6 +263,14 @@ function Workspace({
   const [prioritising, setPrioritising] = useState(false);
   const [duplicateTarget, setDuplicateTarget] = useState<string | null>(null);
 
+  // Solving can drop this case from its list, so the row after it is remembered.
+  const at = inbox.rows.findIndex((row) => row.key === data?.key);
+  const rowAfter = at >= 0 ? (inbox.rows[at + 1]?.key ?? null) : undefined;
+  const [remembered, setRemembered] = useState<string | null>();
+  useEffect(() => {
+    if (rowAfter !== undefined) setRemembered(rowAfter);
+  }, [rowAfter]);
+
   if (!data) {
     return (
       <>
@@ -302,12 +310,10 @@ function Workspace({
   };
 
   // The next row of the list the operator came from; the inbox when this is its last.
-  const at = inbox.rows.findIndex((row) => row.key === data.key);
-  const nextRow =
-    at >= 0
-      ? inbox.rows[at + 1]
-      : inbox.rows.find((row) => row.key !== data.key);
-  const nextHref = nextRow ? inbox.caseHref(nextRow.key) : inbox.inboxHref;
+  let nextKey = rowAfter === undefined ? remembered : rowAfter;
+  if (nextKey === undefined)
+    nextKey = inbox.rows.find((row) => row.key !== data.key)?.key ?? null;
+  const nextHref = nextKey ? inbox.caseHref(nextKey) : inbox.inboxHref;
 
   let holder = "Nobody has it";
   if (data.assignee)
@@ -457,6 +463,7 @@ function Workspace({
               onModeChange={composer.setMode}
               replyDraft={composer.replyDraft}
               onReplyDraftChange={composer.setReplyDraft}
+              onReplySent={composer.replySent}
               sending={reply.isPending}
               onSend={(message, note) => reply.mutateAsync({ message, note })}
               replies={savedRepliesFor(data.topic)}

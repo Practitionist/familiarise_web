@@ -384,7 +384,7 @@ One screen is one address. A list row opens the record, and every decision is it
 
 ## Billing and Settings pages
 
-Changing how the organisation pays starts at Settings › Billing contact, which lists [what blocks it](../00-foundations/03-funding-and-programs.md#what-blocks-a-change). "Ask us for monthly invoices" opens a support case.
+Changing how the organisation pays starts at Settings › Billing contact, which lists [what blocks it](../00-foundations/03-funding-and-programs.md#what-blocks-a-change). "Ask us for monthly invoices" opens a support case, and so does "Ask us" wherever a [licence](07-contract-lifecycle.md#only-familiarise-sets-up-a-licence) would be chosen or priced.
 
 Closing answers 409 `ORG_WIND_DOWN_REQUIRED` with a count for each open thing (`lib/enterprise/closing-blockers.ts`).
 
@@ -452,7 +452,7 @@ expertProfile → learnerProfile`). Do not inline a ternary.
 `lib/labels/org-labels.ts`:
 
 - `SelfServiceFundingSourceSchema` limits the dropdown to `PERSONAL |
-WALLET | LICENSE`; INVOICE credit is set by a platform admin.
+WALLET`; INVOICE credit and a licence are set by a platform admin.
 - `SelfServiceMemberRoleSchema` limits the invite role selector to
   `OWNER | MAINTAINER | BILLING_ADMIN | MANAGER | LEARNER`.
 

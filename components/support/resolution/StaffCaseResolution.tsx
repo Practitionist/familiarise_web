@@ -452,6 +452,14 @@ const inr = (paise: number, currency: string) =>
 type Payment = StaffCasePayment;
 type Refunded = NonNullable<CaseBooking["facts"]["refunded"]> | null;
 
+/** "was paid" is said only of a payment that succeeded. */
+function moneyNow(payment: Payment | null | undefined): string {
+  if (!payment) return "";
+  const amount = inr(payment.amountPaise, payment.currency);
+  if (payment.status === "SUCCEEDED") return `${amount} was paid. `;
+  return `The ${amount} payment is ${payment.status.toLowerCase()}, not paid. `;
+}
+
 /**
  * What is true of the money now. A refunded total is named only where the case
  * carries one: `undefined` means it is not known here.
@@ -462,7 +470,11 @@ function refundLine(
   refunded: Refunded | undefined,
 ): string {
   const parts: string[] = [];
-  if (payment) {
+  if (payment && payment.status !== "SUCCEEDED")
+    parts.push(
+      `${inr(payment.amountPaise, payment.currency)} payment ${payment.status.toLowerCase()}`,
+    );
+  else if (payment) {
     const paid = `${inr(payment.amountPaise, payment.currency)} paid`;
     if (refunded)
       parts.push(`${paid}, ${inr(refunded.paise, refunded.currency)} refunded`);
@@ -677,11 +689,7 @@ export function StaffCaseResolution({
           button="Refund"
           buttonName="Refund"
           heading={`Refund ${person}`}
-          description={
-            amount
-              ? `${amount} was paid. A refund goes back the way it was paid and can’t be undone. Recommending one sends nothing until it is reviewed.`
-              : "A refund goes back the way it was paid and can’t be undone. Recommending one sends nothing until it is reviewed."
-          }
+          description={`${moneyNow(payment)}A refund goes back the way it was paid and can’t be undone. Recommending one sends nothing until it is reviewed.`}
           wide
         >
           {() => (

@@ -123,6 +123,7 @@ export function CasePane({
           onModeChange={composer.setMode}
           replyDraft={composer.replyDraft}
           onReplyDraftChange={composer.setReplyDraft}
+          onReplySent={composer.replySent}
           sending={mutations.reply.isPending}
           onSend={(message, note) =>
             mutations.reply.mutateAsync({ message, note })
