@@ -2,12 +2,12 @@
  * POST /api/organizations/[orgId]/appointments/[appointmentId]/allocate
  *
  * Allows an authorized organization governance actor (`OWNER` or `MAINTAINER`,
- * holding `appointments.allocate.calendarRead`) to allocate calendar slots on
+ * holding `appointments.allocate`) to allocate calendar slots on
  * behalf of the organization for an org-funded 1:1 consultation or mentorship
  * booking that is awaiting scheduling.
  *
  * Security & Integrity Guarantees:
- * - Requires active membership with `appointments.allocate.calendarRead`.
+ * - Requires active membership with `appointments.allocate`.
  * - Scopes the appointment lookup to `organizationId: orgId` (accepting either
  *   `Appointment.id` or the child `consultationId` / `mentorshipId` surfaced
  *   in the Unscheduled queue).
@@ -75,7 +75,7 @@ export async function POST(
   const { orgId, appointmentId } = await params;
 
   const access = await requireOrgAccess(orgId, {
-    permission: "appointments.allocate.calendarRead",
+    permission: "appointments.allocate",
     requireActive: true,
   });
   if (access.error) return access.error;

@@ -4155,6 +4155,31 @@ describe("a class with saved sessions is scheduled in parts", () => {
     ]);
   });
 
+  it('auto-schedule on a sold class with no room names the sold class, not "nothing changed"', async () => {
+    prismaDb.appointmentParticipant = mockTx.appointmentParticipant;
+    mockTx.appointmentParticipant.count.mockResolvedValue(1);
+    mockTx.class.findUnique.mockResolvedValue({
+      ...classOfFour(),
+      // The two saved sessions fill the whole scheduling period.
+      schedulingPeriodEndsAt: new Date("2025-01-14T00:00:00Z"),
+    });
+    const auto = (topUp?: boolean) =>
+      allocate({
+        eventType: "class",
+        eventId: "class-1",
+        mode: "auto",
+        allowPartial: true,
+        topUp,
+      });
+
+    expect(await auto()).toMatchObject({
+      success: false,
+      errorCode: "USE_RETIME",
+    });
+    // The hourly sweep asks for a top-up itself and still passes over it.
+    expect(await auto(true)).toMatchObject({ success: true, noChange: true });
+  });
+
   it("auto-schedule on a whole class answers that nothing changed", async () => {
     mockTx.appointment.findMany.mockResolvedValue([
       wrapper(["06", "13", "20", "27"]),
