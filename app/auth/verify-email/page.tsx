@@ -3,6 +3,7 @@
 import { SUPPORT_EMAIL } from "@/lib/company";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/auth/PasswordInput";
 import { FieldError, invalidProps } from "@/components/ui/field-error";
 import {
   humanizeAuthError,
@@ -34,8 +35,9 @@ import {
 } from "@/components/auth/auth-styles";
 import { emailOtp, useSession } from "@/lib/auth-client";
 import {
-  clearPendingVerificationEmail,
+  clearPendingVerification,
   readPendingVerificationEmail,
+  readPendingVerificationPassword,
 } from "../pending-verification";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import Link from "next/link";
@@ -74,6 +76,8 @@ function VerifyEmailContent() {
   const [presetEmail, setPresetEmail] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [askPassword, setAskPassword] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verified, setVerified] = useState(false);
   const [resending, setResending] = useState(false);
@@ -85,6 +89,9 @@ function VerifyEmailContent() {
   const captcha = useTurnstile();
 
   useEffect(() => {
+    const kept = readPendingVerificationPassword();
+    setPassword(kept);
+    setAskPassword(!kept);
     const stashed = EmailSchema.safeParse(readPendingVerificationEmail() ?? "");
     if (!stashed.success) return;
     setPresetEmail(stashed.data);
@@ -165,9 +172,10 @@ function VerifyEmailContent() {
     setSentTo(null);
     verifyRetryAfter.clear();
     try {
+      // The client's type does not know the password our server also requires.
+      const proof = { email: target, otp: code, password };
       const { data, error } = await emailOtp.verifyEmail({
-        email: target,
-        otp: code,
+        ...proof,
         fetchOptions: verifyRetryAfter.fetchOptions,
       });
       if (error) {
@@ -176,10 +184,14 @@ function VerifyEmailContent() {
         });
         setErrorCopy(copy);
         if (copy.field === "code") setCode("");
+        if (copy.field === "password") {
+          setPassword("");
+          setAskPassword(true);
+        }
         return;
       }
       setVerified(true);
-      clearPendingVerificationEmail();
+      clearPendingVerification();
       const onboarded = OnboardedSchema.safeParse(data.user);
       router.replace(
         onboarded.success ? callbackUrl || "/dashboard" : onboardingUrl,
@@ -194,6 +206,7 @@ function VerifyEmailContent() {
   // The permanent resend button services `resend-verification`.
   const actionTargets: Partial<Record<AuthErrorAction, AuthActionTarget>> = {
     "sign-in": { kind: "link", href: signInUrl },
+    "forgot-password": { kind: "link", href: "/auth/forgot-password" },
     "contact-support": { kind: "link", href: `mailto:${SUPPORT_EMAIL}` },
   };
   const errorTarget = errorCopy?.action
@@ -205,7 +218,12 @@ function VerifyEmailContent() {
     !presetEmail && errorCopy?.field === "email"
       ? failureSentence(errorCopy)
       : undefined;
-  const formError = errorCopy && !codeError && !emailError ? errorCopy : null;
+  const passwordError =
+    askPassword && errorCopy?.field === "password"
+      ? failureSentence(errorCopy)
+      : undefined;
+  const formError =
+    errorCopy && !codeError && !emailError && !passwordError ? errorCopy : null;
 
   if (isPending || verified || sessionUser?.emailVerified) {
     return <AuthCardSkeleton />;
@@ -322,10 +340,36 @@ function VerifyEmailContent() {
           />
           {codeError ? affordance : null}
         </div>
+        {askPassword && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="password" className={AUTH_LABEL}>
+              Password you signed up with
+            </Label>
+            <PasswordInput
+              id="password"
+              name="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setErrorCopy(null);
+              }}
+              disabled={verifying}
+              {...invalidProps(passwordError, "password-error")}
+            />
+            <FieldError
+              id="password-error"
+              message={passwordError}
+              className={AUTH_FIELD_ERROR}
+            />
+            {passwordError ? affordance : null}
+          </div>
+        )}
         <button
           type="submit"
           className={AUTH_PRIMARY}
-          disabled={verifying || code.length !== CODE_LENGTH}
+          disabled={verifying || code.length !== CODE_LENGTH || !password}
         >
           {verifying ? "Verifying…" : "Verify email"}
         </button>

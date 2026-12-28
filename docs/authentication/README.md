@@ -12,7 +12,7 @@ This folder answers "who is this user, and how do we know?". What a signed-in us
 
 ## The design in one paragraph
 
-A session is a Postgres row, read from the database on every request, so a revoke, ban or role change applies on the next request and a failed read is a 503, never a sign-out. A customer signs up with email and password and proves the address with a 6-digit code typed into the same tab, or uses Google or GitHub, and stays signed in for 30 days of sliding activity. An operator (`STAFF` or `ADMIN`) signs in with a password plus a mandatory authenticator code, or a passkey, and is signed out 12 hours later or after 2 idle hours. Gated changes need proof from the last 15 minutes. An organisation can add its own OIDC identity provider per verified domain. Abuse is slowed by BetterAuth's limiter in Upstash, Turnstile on the endpoints that send mail to a typed address, growing waits after wrong passwords and a daily cap on auth mail.
+A session is a Postgres row, read from the database on every request, so a revoke, ban or role change applies on the next request and a failed read is a 503, never a sign-out. A customer signs up with email and password and proves the address with a 6-digit code typed into the same tab, or uses Google or LinkedIn, and stays signed in for 30 days of sliding activity. An operator (`STAFF` or `ADMIN`) signs in with a password plus a mandatory authenticator code, or a passkey, and is signed out 12 hours later or after 2 idle hours. Gated changes need proof from the last 15 minutes. An organisation can add its own OIDC identity provider per verified domain. Abuse is slowed by BetterAuth's limiter in Upstash, Turnstile on the endpoints that send mail to a typed address, growing waits after wrong passwords and a daily cap on auth mail.
 
 ## System context
 
@@ -21,14 +21,14 @@ Look for what leaves our system. Only Postgres holds sessions and accounts.
 ```mermaid
 flowchart LR
   accTitle: Authentication system context
-  accDescr: A browser passes the edge middleware to BetterAuth or app routes guarded by the guards. BetterAuth uses Postgres and Upstash and talks to Google, GitHub, customer identity providers, Have I Been Pwned, Turnstile and Resend. Errors go to Sentry.
+  accDescr: A browser passes the edge middleware to BetterAuth or app routes guarded by the guards. BetterAuth uses Postgres and Upstash and talks to Google, LinkedIn, customer identity providers, Have I Been Pwned, Turnstile and Resend. Errors go to Sentry.
   B["Browser,<br/>one cookie, many tabs"] -->|"credentials, cookie"| E["Edge middleware"]
   E --> BA["BetterAuth<br/>/api/auth"]
   E --> G["App routes<br/>and guards"]
   G -->|"session read"| BA
   BA <-->|"users, sessions"| PG[("Postgres")]
   BA <-->|"limit counters"| R[("Upstash")]
-  BA <-->|"profile"| SOC["Google, GitHub"]
+  BA <-->|"profile"| SOC["Google, LinkedIn"]
   BA <-->|"ID token"| IDP["Customer identity<br/>provider"]
   BA -->|"hash prefix"| HIBP["Have I Been<br/>Pwned"]
   BA -->|"captcha token"| TS["Turnstile"]

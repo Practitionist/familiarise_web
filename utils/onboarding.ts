@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DisplayNameSchema } from "@/schemas/auth";
 import {
   ScheduleType,
   OnboardingPath,
@@ -187,7 +188,7 @@ const VerificationDocumentsSchema = z
 // #endregion
 
 export const OnboardingBaseSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: DisplayNameSchema,
   email: z.string().email("Invalid email address").max(320),
   phone: optionalE164PhoneSchema,
   address: z.string().optional(),
@@ -250,7 +251,7 @@ export const OnboardingDataSchema = z.discriminatedUnion("path", [
 // ============================================================================
 
 export const PersonalInfoAndRoleFormSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: DisplayNameSchema,
   email: z.string().email("Invalid email address").max(320),
   phone: optionalE164PhoneSchema,
   address: z.string().optional(),

@@ -15,9 +15,15 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { createAuthMiddleware } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins";
 import { corePolicy } from "../../lib/auth/core-policy";
+import { signInThrottle } from "../../lib/auth/account-throttle";
+import { verificationPassword } from "../../lib/auth/verification-password";
 import { breachedPasswordCheck } from "../../lib/auth/password-policy";
 import { stripSessionToken } from "../../lib/auth/strip-session-token";
 
+const mockSso = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/sso/enforce-session", () => ({
+  assertSsoSessionAllowed: (...a: unknown[]) => mockSso(...a),
+}));
 vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: vi.fn(),
 }));
@@ -81,6 +87,7 @@ const auth = betterAuth({
   plugins: [
     breachedPasswordCheck,
     corePolicy,
+    verificationPassword,
     emailOTP({
       overrideDefaultEmailVerification: true,
       sendVerificationOnSignUp: true,
@@ -137,6 +144,74 @@ afterAll(() => vi.restoreAllMocks());
 const signUp = (email: string, name = "Asha Rao", password = PASSWORD) =>
   call("/sign-up/email", { email, password, name });
 
+const verify = (email: string, otp: string, password: string = PASSWORD) =>
+  call("/email-otp/verify-email", { email, otp, password });
+
+describe("the sign-up password at verification", () => {
+  it("does not activate a password the person entering the code did not choose", async () => {
+    const failed = vi.spyOn(signInThrottle, "recordFailure");
+    const email = "owner@example.test";
+    await signUp(email, "Somebody Else", "chosen-by-somebody-else-1");
+    const code = lastOtp(email);
+
+    const refused = await verify(email, code);
+    expect(refused.status).toBe(401);
+    await expect(refused.json()).resolves.toMatchObject({
+      code: "VERIFICATION_PASSWORD_MISMATCH",
+    });
+    expect(sessionCookie(refused)).toBe("");
+    expect(db.user.find((u) => u.email === email)?.emailVerified).toBe(false);
+    expect(failed).toHaveBeenCalledWith(email, expect.any(String));
+
+    // The refusal did not spend the code.
+    const ok = await verify(email, code, "chosen-by-somebody-else-1");
+    expect(ok.status).toBe(200);
+  });
+
+  it("answers an unknown address like a wrong password", async () => {
+    const res = await verify("nobody@example.test", "123456");
+    expect(res.status).toBe(401);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "VERIFICATION_PASSWORD_MISMATCH",
+    });
+  });
+
+  it("names a missing password", async () => {
+    const res = await call("/email-otp/verify-email", {
+      email: "owner@example.test",
+      otp: "123456",
+    });
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "VERIFICATION_PASSWORD_REQUIRED",
+    });
+  });
+});
+
+describe("a domain whose organisation enforces SSO", () => {
+  it("refuses a password sign-up before any row or mail, known address or not", async () => {
+    const { APIError } = await import("better-auth/api");
+    await signUp("known@acme.test");
+    const [users, mails] = [db.user.length, otps.length];
+    mockSso.mockImplementation(async () => {
+      throw new APIError("FORBIDDEN", { code: "SSO_REQUIRED" });
+    });
+    try {
+      for (const email of ["known@acme.test", "new@acme.test"]) {
+        const res = await signUp(email);
+        expect(res.status).toBe(403);
+        await expect(res.json()).resolves.toMatchObject({
+          code: "SSO_REQUIRED",
+        });
+      }
+    } finally {
+      mockSso.mockReset();
+    }
+    expect(db.user.length).toBe(users);
+    expect(otps.length).toBe(mails);
+  });
+});
+
 describe("email OTP verification", () => {
   it("issues no session at sign-up and verifies with the emailed code", async () => {
     const email = "new@example.test";
@@ -148,19 +223,19 @@ describe("email OTP verification", () => {
 
     const code = lastOtp(email);
     const wrong = code === "000000" ? "111111" : "000000";
-    const bad = await call("/email-otp/verify-email", { email, otp: wrong });
+    const bad = await verify(email, wrong);
     expect(bad.status).toBe(400);
     await expect(bad.json()).resolves.toMatchObject({ code: "INVALID_OTP" });
 
-    const ok = await call("/email-otp/verify-email", { email, otp: code });
+    const ok = await verify(email, code);
     expect(ok.status).toBe(200);
     expect(sessionCookie(ok)).not.toBe("");
     expect(await ok.json()).not.toHaveProperty("token");
-    expect(verified).toEqual([email]);
+    expect(verified.filter((v) => v === email)).toHaveLength(1);
     expect(db.user.find((u) => u.email === email)?.emailVerified).toBe(true);
 
     // The code is single-use.
-    const replay = await call("/email-otp/verify-email", { email, otp: code });
+    const replay = await verify(email, code);
     expect(replay.status).toBe(400);
   });
 

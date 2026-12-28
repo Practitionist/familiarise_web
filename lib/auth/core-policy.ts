@@ -3,6 +3,8 @@ import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { DisplayNameSchema } from "@/schemas/auth";
 import { newId } from "@/lib/ids/new-id";
+import prisma from "@/lib/prisma";
+import { assertSsoSessionAllowed } from "@/lib/sso/enforce-session";
 
 const NAME_PATHS = new Set(["/sign-up/email", "/update-user"]);
 
@@ -53,6 +55,8 @@ export function parseDisplayName(raw: unknown): string {
 /**
  * Request-shape rules for the core credential flows:
  * - `name` on sign-up and profile update is a safe display name, trimmed.
+ * - No password sign-up on a domain whose organisation enforces SSO, judged on
+ *   the typed address before any lookup, so it does not reveal an account.
  * - Only email-verification codes can be requested over HTTP.
  * - Every sign-up answer has one shape, including one that loses the
  *   `User.email` unique race, so none reveals that the address exists.
@@ -69,6 +73,13 @@ export const corePolicy = {
           // update-user may leave the name untouched; sign-up always sets one.
           if (!("name" in fields) && ctx.path === "/update-user") return;
           const name = parseDisplayName(fields.name);
+          if (ctx.path === "/sign-up/email") {
+            await assertSsoSessionAllowed(prisma, {
+              email: typeof fields.email === "string" ? fields.email : null,
+              path: ctx.path,
+              providerId: undefined,
+            });
+          }
           return { context: { body: { ...fields, name } } };
         }),
       },

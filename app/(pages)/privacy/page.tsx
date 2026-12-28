@@ -497,8 +497,8 @@ export default function PrivacyPolicyPage() {
           characters of its SHA-1 hash, never the password.
         </li>
         <li>
-          <strong>Google and GitHub:</strong> Only if you choose to sign in with
-          them. They tell us your name, email address and profile photo.
+          <strong>Google and LinkedIn:</strong> Only if you choose to sign in
+          with them. They tell us your name, email address and profile photo.
         </li>
         <li>
           <strong>
