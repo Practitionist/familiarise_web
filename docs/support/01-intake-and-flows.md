@@ -70,7 +70,7 @@ If two intakes race and one loses on a unique index, the loser re-reads the winn
 
 A flow is a tree of PROMPT and TERMINAL nodes. `walkFlow()` (`lib/support/flow-walk.ts`) is a pure function: it takes the cursor and the choice and returns the next node, any action to offer (for example "cancel with refund" or "reschedule"), and whether the terminal resolves or escalates. An unknown cursor fails safe to a hand-off.
 
-**Appointment flows** (`lib/support/flows.ts`, keyed by `SupportThreadCategoryEnum` in `schemas/enums.ts`) are offered according to the booking's stage and the caller's role (`buildSupportContext()` in `lib/support/context.ts`): no-show (separate attendee and provider trees), cancel and refund, reschedule, payment status, recording access, quality complaint, technical, documents, sponsorship billing (organization context) and organization admin dispute (organization operators). **Safety concern** is offered to both sides at any stage; every branch escalates with an URGENT reason, and the copy tells a person in danger to call 113.
+**Appointment flows** (`lib/support/flows.ts`, keyed by `SupportThreadCategoryEnum` in `schemas/enums.ts`) are offered according to the booking's stage and the caller's role (`buildSupportContext()` in `lib/support/context.ts`): no-show (separate attendee and provider trees), cancel and refund, reschedule, payment status, recording access, quality complaint, technical, documents, sponsorship billing (organization context) and organization admin dispute (organization operators). **Safety concern** is offered to both sides at any stage; every branch escalates with an URGENT reason, and the copy tells a person in danger to call 112.
 
 ### A no-show report
 
