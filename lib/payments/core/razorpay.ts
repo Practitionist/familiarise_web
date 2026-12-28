@@ -730,6 +730,28 @@ function capturedMoney(payment: {
     : null;
 }
 
+/** The INR capture among an order's captures, null when there are none; throws when none of them is usable INR money. */
+function inrCaptureOf<P extends Parameters<typeof capturedMoney>[0]>(
+  orderId: string,
+  captures: P[],
+): { captured: P; amountPaise: number; foreign: ForeignCapture[] } | null {
+  if (captures.length === 0) return null;
+  const foreign: ForeignCapture[] = [];
+  let inr: { captured: P; amountPaise: number } | null = null;
+  for (const captured of captures) {
+    const money = capturedMoney(captured);
+    if (!money) continue;
+    if (money.currency !== SETTLEMENT_CURRENCY) foreign.push(money);
+    else inr ??= { captured, amountPaise: money.amount };
+  }
+  if (inr) return { ...inr, foreign };
+  if (foreign.length > 0) throw new ForeignCaptureError(orderId, foreign);
+  const [{ amount, currency }] = captures;
+  throw new Error(
+    `Order ${orderId} captured ${String(amount)} ${currency}, not positive whole INR paise`,
+  );
+}
+
 /**
  * Reads the order's payments; an order Razorpay does not know holds nothing.
  * Throws without a client or when the gateway cannot answer, so a caller never
@@ -753,25 +775,12 @@ export async function readRazorpayOrderHolding(
     if (isUnknownOrderId(error)) return { kind: "empty", onlyFailed: false };
     throw error;
   }
-  const captures = payments.items
-    .filter((p) => p.status === "captured")
-    .map((payment) => ({ payment, money: capturedMoney(payment) }));
-  const foreign = captures.flatMap(({ money }) =>
-    money && money.currency !== SETTLEMENT_CURRENCY ? [money] : [],
+  const inr = inrCaptureOf(
+    orderId,
+    payments.items.filter((p) => p.status === "captured"),
   );
-  const inr = captures.find(
-    ({ money }) => money?.currency === SETTLEMENT_CURRENCY,
-  );
-  if (captures.length > 0 && !inr?.money) {
-    if (foreign.length > 0) throw new ForeignCaptureError(orderId, foreign);
-    const [{ payment }] = captures;
-    throw new Error(
-      `Order ${orderId} captured ${String(payment.amount)} ${payment.currency}, not positive whole INR paise`,
-    );
-  }
-  if (inr?.money) {
-    const captured = inr.payment;
-    const amountPaise = inr.money.amount;
+  if (inr) {
+    const { captured, amountPaise, foreign } = inr;
     const startedAt = gatewayPaymentTime(captured.created_at);
     return {
       kind: "captured",

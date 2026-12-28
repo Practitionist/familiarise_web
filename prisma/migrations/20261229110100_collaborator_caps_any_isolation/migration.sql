@@ -15,14 +15,14 @@ BEGIN
   END IF;
 
   IF NEW."webinarPlanId" IS NOT NULL THEN
-    UPDATE "WebinarPlan" SET "updatedAt" = "updatedAt" WHERE "id" = NEW."webinarPlanId";
+    UPDATE "WebinarPlan" SET "updatedAt" = "updatedAt" + INTERVAL '0' WHERE "id" = NEW."webinarPlanId";
     SELECT count(*), COALESCE(sum("revenueShareBps"), 0)
       INTO live_count, live_share
       FROM "Collaborator"
       WHERE "webinarPlanId" = NEW."webinarPlanId"
         AND "status" IN ('PENDING', 'ACCEPTED');
   ELSE
-    UPDATE "ClassPlan" SET "updatedAt" = "updatedAt" WHERE "id" = NEW."classPlanId";
+    UPDATE "ClassPlan" SET "updatedAt" = "updatedAt" + INTERVAL '0' WHERE "id" = NEW."classPlanId";
     SELECT count(*), COALESCE(sum("revenueShareBps"), 0)
       INTO live_count, live_share
       FROM "Collaborator"

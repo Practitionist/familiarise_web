@@ -15,7 +15,7 @@ DECLARE
   v_charged_back BIGINT;
 BEGIN
   -- Refunds and amount cuts on one payment serialize here, so each sees the other's row.
-  UPDATE "Payment" SET "updatedAt" = "updatedAt" WHERE "id" = p_payment_id
+  UPDATE "Payment" SET "updatedAt" = "updatedAt" + INTERVAL '0' WHERE "id" = p_payment_id
     RETURNING "amountPaise" INTO v_amount;
   IF NOT FOUND THEN
     RETURN;
