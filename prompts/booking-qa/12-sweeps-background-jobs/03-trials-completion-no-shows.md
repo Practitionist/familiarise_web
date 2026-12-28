@@ -20,6 +20,8 @@ From code: `auto-complete-appointments` classifies each past `SCHEDULED` session
 
 **Aftermath:** B1's trial page says the hold expired and offers to book again; H1's trial list shows it cancelled with the reason.
 
+**Also check** a trial left without a time: a confirmed trial whose only session is `RESCHEDULED` after a declined move that could not restore it (`resolvedAt` 8 days back, owner-approved). The run ends it `CANCELLED`, refunds what was paid in full, tells both people once, and B1 can book a trial with H1 again. With `resolvedAt` 6 days back nothing changes. Database tier: `__tests__/db/booking/parked-trial.db.test.ts`.
+
 **Probe further:** which deadline did the job use, `paymentDueAt` or `Payment.expiresAt` (MO-07)? If they differ, does the checkout page show the one the job uses?
 
 ## SW-19 — Retired: no paid trial waits on the expert

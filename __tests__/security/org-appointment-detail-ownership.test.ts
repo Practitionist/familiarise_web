@@ -61,7 +61,7 @@ describe("org appointment detail binds both ids", () => {
       "if (access.error)",
       "if (!detail) notFound()",
       "if (appointment.organizationId !== orgId && !ownedByOrg && !onOrgTrial) {",
-      "if (suspended || !(ownedByOrg || managesTrial)) notFound()",
+      "if (suspended || !(ownedByOrg || onOrgTrial)) notFound()",
     ];
     for (const c of checks) expect(src).toContain(c);
     // #1527 — no act-for-org grant and no operations.read → 404.
