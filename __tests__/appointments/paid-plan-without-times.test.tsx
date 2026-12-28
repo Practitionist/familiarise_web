@@ -4,9 +4,25 @@
  * while an unpaid request keeps reading as a request. The reads themselves are
  * covered in `__tests__/db/booking/paid-plan-without-times.db.test.ts`.
  */
-import { describe, expect, it } from "vitest";
-import { THIS_WEEK_1, mentorshipRow } from "../fixtures/mentorship-plan-row";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import {
+  THIS_WEEK_1,
+  THIS_WEEK_2,
+  mentorshipRow,
+} from "../fixtures/mentorship-plan-row";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useParams: () => ({}),
+}));
+vi.mock("../../lib/auth-client", () => ({
+  useSession: () => ({ data: null }),
+}));
+
+import { AppointmentSheet } from "@/components/appointments/AppointmentSheet";
+import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
+import type { AppointmentVM } from "@/lib/appointments/view-model";
 import {
   appointmentStatusChip,
   appointmentStatusLine,
@@ -117,3 +133,35 @@ it.each([null, "PENDING", "FAILED"])(
     expect(appointmentStatusChip(vm, "expert").label).toBe("Requested");
   },
 );
+
+describe("the booking sheet's count of sold sessions with no time", () => {
+  const learner: AppointmentActionAdapter = {
+    role: "learner",
+    detailHref: () => null,
+    primaryAction: () => ({ kind: "view", label: "View" }),
+    overflowItems: () => [],
+    renderDialogs: () => null,
+  };
+  const open = (vm: AppointmentVM) =>
+    render(
+      <AppointmentSheet vm={vm} onOpenChange={vi.fn()} adapter={learner} />,
+    );
+
+  it("counts a voided session as one that still needs a time", () => {
+    const vm = learnerRow(
+      mentorshipRow([THIS_WEEK_1, { ...THIS_WEEK_2, status: "VOIDED" }]),
+    );
+    open(vm);
+    expect(
+      screen.getByText(/^7 of 8 sessions have no time yet\./),
+    ).toBeVisible();
+  });
+
+  it("is not shown on a class, whose cancelled session is already returned", () => {
+    const vm = learnerRow(
+      mentorshipRow([THIS_WEEK_1, { ...THIS_WEEK_2, status: "CANCELLED" }]),
+    );
+    open({ ...vm, kind: "CLASS", group: { total: 2, completed: 0 } });
+    expect(screen.queryByText(/no time yet/)).toBeNull();
+  });
+});
