@@ -1,7 +1,8 @@
 /**
  * A trial left without a time after a failed restore, on real Postgres: the
  * trial sweep leaves it alone inside 7 days, then ends it with whatever was
- * paid sent back, tells both people once, and frees the pair for another trial.
+ * paid sent back, tells both people once, and frees the pair for another trial. The expert
+ * gets one strike when the move was theirs, and none when it was the learner's.
  */
 import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
@@ -25,13 +26,18 @@ vi.mock("../../../lib/email/render", async () =>
   ).renderedEmailMock(),
 );
 
+import { expertReliabilityCorrelationId } from "../../../lib/booking/expert-reliability";
 import { blockingTrialWhere } from "../../../lib/trials/eligibility";
 import { expireUnpaidTrials } from "../../../scripts/trials/expire-unpaid-trials";
 
 refundOnRowsEachTest();
 
 /** A confirmed trial whose one session was released `parkedHoursAgo` ago and never placed again. */
-async function seedParkedTrial(parkedHoursAgo: number, paid: boolean) {
+async function seedParkedTrial(
+  parkedHoursAgo: number,
+  paid: boolean,
+  movedBy: "LEARNER" | "EXPERT" = "LEARNER",
+) {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await prisma.mentorshipPlan.create({
@@ -68,8 +74,8 @@ async function seedParkedTrial(parkedHoursAgo: number, paid: boolean) {
   await prisma.rescheduleRequest.create({
     data: {
       appointmentId,
-      initiatorRole: "LEARNER",
-      initiatedById: buyer.userId,
+      initiatorRole: movedBy,
+      initiatedById: movedBy === "EXPERT" ? host.userId : buyer.userId,
       status: "DECLINED",
       releasedOccurrenceIds: [],
       releasedSessions: [{ ordinal: 1, startsAt: startsAt.toISOString() }],
@@ -123,5 +129,26 @@ it.each([
         }),
       }),
     ).resolves.toBe(0);
+  },
+);
+
+it.each([
+  ["EXPERT", 1],
+  ["LEARNER", 0],
+] as const)(
+  "a move the %s started leaves the expert %i strike(s), however often the sweep runs",
+  async (movedBy, strikes) => {
+    const seeded = await seedParkedTrial(7 * 24 + 1, true, movedBy);
+    await expireUnpaidTrials();
+    await expireUnpaidTrials();
+    await expect(
+      prisma.systemEvent.count({
+        where: {
+          correlationId: expertReliabilityCorrelationId(
+            seeded.host.expertProfileId,
+          ),
+        },
+      }),
+    ).resolves.toBe(strikes);
   },
 );

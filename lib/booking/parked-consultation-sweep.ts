@@ -11,7 +11,6 @@ import {
   OccurrenceCompletionStatus,
   PaymentStatus,
   Prisma,
-  RescheduleInitiatorRole,
 } from "@prisma/client";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -32,13 +31,14 @@ import {
   withAppointmentLock,
 } from "@/utils/appointmentlock";
 import { persistSeatRevocation } from "@/lib/stream/access-revocation";
-import { recordExpertStrike } from "./expert-reliability";
 import {
-  PARK_ENDINGS,
+  PARKED_MOVE_SELECT,
   ParkedRefundHeldError,
   RELEASED_ROW,
+  expertStartedMove,
   restoreFailedBefore,
   stampWholeRefunds,
+  strikeForParkedMove,
   unplacedAfterMove,
 } from "./parked-booking";
 import { transitionParticipant } from "./participants";
@@ -115,23 +115,7 @@ export async function hasAgedParkedConsultation(
 const PARKED_SELECT = {
   id: true,
   updatedAt: true,
-  appointment: {
-    select: {
-      id: true,
-      organizationId: true,
-      occurrences: {
-        where: RELEASED_ROW,
-        orderBy: { startsAt: "asc" as const },
-        select: { id: true, startsAt: true },
-      },
-      rescheduleRequests: {
-        where: { status: { in: PARK_ENDINGS }, restoredAt: null },
-        orderBy: { resolvedAt: "desc" as const },
-        take: 1,
-        select: { initiatorRole: true },
-      },
-    },
-  },
+  appointment: { select: PARKED_MOVE_SELECT },
   requestedBy: { select: { user: { select: { id: true, name: true } } } },
   consultationPlan: {
     select: {
@@ -184,9 +168,7 @@ async function cancelOneParked(
   appointmentId: string,
   now: Date,
 ): Promise<CancelledParked> {
-  const expertInitiated =
-    row.appointment?.rescheduleRequests[0]?.initiatorRole ===
-    RescheduleInitiatorRole.EXPERT;
+  const expertInitiated = expertStartedMove(row.appointment);
   const learnerUserId = row.requestedBy?.user?.id ?? null;
   const expertUserId = row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
@@ -223,16 +205,11 @@ async function cancelOneParked(
             reason:
               "parked consultation never re-placed: automatic full refund",
           });
-          // The expert moved the session and never placed it again: their miss.
-          if (expertInitiated && row.consultationPlan?.expertProfileId) {
-            await recordExpertStrike(tx, {
-              expertProfileId: row.consultationPlan.expertProfileId,
-              cause: "EXPERT_CANCEL",
-              appointmentId,
-              occurrenceIds: released.map((o) => o.id),
-              organizationId: row.appointment?.organizationId ?? null,
-            });
-          }
+          await strikeForParkedMove(
+            tx,
+            row.consultationPlan?.expertProfileId,
+            row.appointment,
+          );
           const notice = await stageRequestEndedNotice(
             tx,
             {

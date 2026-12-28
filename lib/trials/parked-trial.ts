@@ -1,7 +1,8 @@
 /**
  * The exit for a trial left without a time: `SCHEDULED`, its session released by a move whose restore could not land,
  * nothing re-placed and no proposal open. After 7 days it ends `CANCELLED` with whatever was paid owed back in the same
- * commit, both people are told, and the pair may book a trial again.
+ * commit, both people are told, and the pair may book a trial again. The expert gets
+ * a strike only if they started that move.
  */
 import { Prisma, TrialStatus } from "@prisma/client";
 
@@ -15,9 +16,11 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import {
   PARKED_MAX_DAYS,
+  PARKED_MOVE_SELECT,
   ParkedRefundHeldError,
   restoreFailedBefore,
   stampWholeRefunds,
+  strikeForParkedMove,
   unplacedAfterMove,
 } from "@/lib/booking/parked-booking";
 import type { NoticeCopy, NoticeSide } from "@/lib/booking/outcome-notice-copy";
@@ -57,7 +60,7 @@ const PARKED_TRIAL_SELECT = {
   },
   learnerProfile: { select: { user: { select: { id: true, name: true } } } },
   mentorshipPlan: { select: { title: true } },
-  appointment: { select: { organizationId: true } },
+  appointment: { select: PARKED_MOVE_SELECT },
 } satisfies Prisma.TrialSelect;
 type ParkedTrial = Prisma.TrialGetPayload<{
   select: typeof PARKED_TRIAL_SELECT;
@@ -121,6 +124,11 @@ async function endOne(
             keyOf: (paymentId) => `trial-cancel:${trial.id}:${paymentId}`,
             reason: "trial left without a time: automatic full refund",
           });
+          await strikeForParkedMove(
+            tx,
+            trial.expertProfileId,
+            trial.appointment,
+          );
           const required = "CANCELLED_BY_STAFF" as const;
           const notices = await stagePlanSessionNotices(tx, {
             appointmentId,

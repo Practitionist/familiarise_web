@@ -2,6 +2,7 @@
 import {
   OccurrenceCompletionStatus,
   PaymentStatus,
+  RescheduleInitiatorRole,
   RescheduleRequestStatus,
   type Prisma,
 } from "@prisma/client";
@@ -11,6 +12,7 @@ import {
   stampRefundsOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
+import { recordExpertStrike } from "./expert-reliability";
 import { RESCHEDULE_OPEN_STATUSES } from "./transitions";
 
 /** A park nobody resolves is ended this long after the proposal closed. */
@@ -55,6 +57,47 @@ export function restoreFailedBefore(now: Date): Prisma.AppointmentWhereInput {
       },
     ],
   };
+}
+
+/** What the strike is decided on: the sessions left without a time, and the newest move that could not be put back. */
+export const PARKED_MOVE_SELECT = {
+  id: true,
+  organizationId: true,
+  occurrences: {
+    where: RELEASED_ROW,
+    orderBy: { startsAt: "asc" as const },
+    select: { id: true, startsAt: true },
+  },
+  rescheduleRequests: {
+    where: { status: { in: PARK_ENDINGS }, restoredAt: null },
+    orderBy: { resolvedAt: "desc" as const },
+    take: 1,
+    select: { initiatorRole: true },
+  },
+} satisfies Prisma.AppointmentSelect;
+export type ParkedMove = Prisma.AppointmentGetPayload<{
+  select: typeof PARKED_MOVE_SELECT;
+}>;
+
+export const expertStartedMove = (
+  move: Pick<ParkedMove, "rescheduleRequests"> | null,
+): boolean =>
+  move?.rescheduleRequests[0]?.initiatorRole === RescheduleInitiatorRole.EXPERT;
+
+/** The expert moved the session and it never got a time again: their miss, one strike in the ending's commit. */
+export async function strikeForParkedMove(
+  tx: Tx,
+  expertProfileId: string | null | undefined,
+  move: ParkedMove | null,
+): Promise<void> {
+  if (!move || !expertProfileId || !expertStartedMove(move)) return;
+  await recordExpertStrike(tx, {
+    expertProfileId,
+    cause: "EXPERT_CANCEL",
+    appointmentId: move.id,
+    occurrenceIds: move.occurrences.map((o) => o.id),
+    organizationId: move.organizationId,
+  });
 }
 
 /** Another door's partial refund already holds the payment: this ending waits. */
