@@ -52,6 +52,8 @@ import { sessionUser } from "./harness-session";
 import { assertGroupEventUnsoldInTx } from "../../../lib/booking/allocation/guards";
 import { readHostedClass } from "../../../lib/booking/class-sessions";
 import { retimeClassSeries } from "../../../lib/booking/class-retime";
+import { moveClassSessions } from "../../../lib/booking/class-session-move";
+import { notifyAppointmentRescheduled } from "../../../lib/novu/service";
 import { AllocationConflictError } from "../../../utils/scheduling-engine/errors";
 
 const HOUR_MS = 3_600_000;
@@ -132,7 +134,7 @@ describe("sold group events", () => {
     expect(cancelled).toBe(0);
   });
 
-  it("a request that stopped after its commit frees its key, and the retry moves, records and opens nothing more", async () => {
+  it("a request that stopped after its commit frees its key; the retry answers as it would have and leaves a later move alone, and a new key moves again", async () => {
     const host = await seedHost();
     const cls = await seedClassUnderWay(host, CLASS_UNDER_WAY);
     await seatClassBuyer(cls, CLASS_UNDER_WAY);
@@ -151,11 +153,11 @@ describe("sold group events", () => {
       onGrid(5 + i * 2, 7).toISOString(),
     );
     const key = `retime-${cls.classId}`;
-    const send = async () => {
+    const send = async (withKey = key) => {
       const answer = await retimeSeries(
         new NextRequest("http://localhost/api/retime-series", {
           method: "POST",
-          headers: { "Idempotency-Key": key },
+          headers: { "Idempotency-Key": withKey },
           body: JSON.stringify({ starts }),
         }),
         { params: Promise.resolve({ appointmentId: cls.appointmentId }) },
@@ -177,8 +179,25 @@ describe("sold group events", () => {
         select: { retimeDeadlineAt: true },
       }),
     });
-    expect((await send()).status).toBe(200);
+    const first = await send();
+    expect(first.status).toBe(200);
+    // Since then the host moved one session on its own.
+    const hosted = await readHostedClass(cls.appointmentId);
+    if (!hosted.found) throw new Error("class not seeded");
+    const [alone] = await prisma.appointmentOccurrence.findMany({
+      where: {
+        appointmentId: cls.appointmentId,
+        startsAt: new Date(starts[0]),
+      },
+    });
+    const kept = onGrid(6, 11);
+    await moveClassSessions({
+      hosted,
+      moves: [{ occurrenceId: alone.id, startsAt: kept }],
+      actorUserId: host.userId,
+    });
     const once = await stored();
+    vi.mocked(notifyAppointmentRescheduled).mockClear();
     // The process died before it stored its answer, and the lease has run out.
     await prisma.idempotencyRecord.updateMany({
       where: { key },
@@ -189,9 +208,16 @@ describe("sold group events", () => {
       },
     });
     const retry = await send();
-    expect(retry.status).toBe(409);
-    expect(await retry.json()).toMatchObject({ code: "RETIME_NOT_ALLOWED" });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(await first.json());
     expect(await stored()).toEqual(once);
+    expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
+
+    // A new key is a new request, and this is the series' second move.
+    expect((await send(`${key}-again`)).status).toBe(200);
+    expect(
+      (await stored()).sessions.find((s) => s.id === alone.id)?.startsAt,
+    ).toEqual(new Date(starts[0]));
   });
 
   it("refuses the wrong number of new times without moving anything", async () => {

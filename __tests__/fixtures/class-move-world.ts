@@ -220,6 +220,7 @@ export function buildWorld(
         status: "SCHEDULED",
         schedulingTimezone: "Asia/Kolkata",
       }),
+      findUniqueOrThrow: async () => ({ retimeDeadlineAt: OPEN }),
     },
     appointment: {
       findUnique: async () => ({

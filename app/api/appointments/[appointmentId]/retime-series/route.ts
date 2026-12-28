@@ -52,10 +52,10 @@ export async function POST(
     {
       scope: `class.retime-series:${appointmentId}`,
       userId: gate.session.user.id,
-      // A second run finds the sessions already at these times and refuses.
+      // The move records the operation's id, so a second run answers as the first did and moves nothing.
       rerunSafe: true,
     },
-    (rawBody) =>
+    (rawBody, operationId) =>
       answerClassMove(
         {
           appointmentId,
@@ -76,6 +76,7 @@ export async function POST(
               starts: body.data.starts.map((iso) => new Date(iso)),
               actorUserId: gate.session.user.id,
               viewer: await getViewerZone(),
+              operationId,
             }),
           );
         },
