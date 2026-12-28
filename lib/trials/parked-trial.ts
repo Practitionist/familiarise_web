@@ -40,7 +40,7 @@ import { softCancelTrialAppointmentInTx } from "./cancellation";
 export const PARKED_TRIAL_REASON =
   "No new time was found within 7 days after this trial was moved";
 
-/** Trials one run may end; the rest wait for the next run. */
+/** Trials one run may end, and its page size; trials that wait or fail are paged past. */
 const PARKED_TRIALS_PER_RUN = 25;
 
 /** Read by the cohort and the idle probe, and repeated in the ending's compare-and-set. */
@@ -53,6 +53,7 @@ export function parkedTrialWhere(now: Date): Prisma.TrialWhereInput {
 
 const PARKED_TRIAL_SELECT = {
   id: true,
+  updatedAt: true,
   appointmentId: true,
   expertProfileId: true,
   expertProfile: {
@@ -172,56 +173,90 @@ export async function hasParkedTrial(
   return trial !== null;
 }
 
-/** Ends every trial past its 7 days, oldest first. One another writer holds, or whose payment owes a partial refund, waits. */
+/** The next page past `after`, in (updatedAt asc, id asc) order. */
+function parkedTrialPage(
+  now: Date,
+  after: ParkedTrial | null,
+): Promise<ParkedTrial[]> {
+  const where = parkedTrialWhere(now);
+  return prisma.trial.findMany({
+    where: after
+      ? {
+          AND: [
+            where,
+            {
+              OR: [
+                { updatedAt: { gt: after.updatedAt } },
+                { updatedAt: after.updatedAt, id: { gt: after.id } },
+              ],
+            },
+          ],
+        }
+      : where,
+    select: PARKED_TRIAL_SELECT,
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take: PARKED_TRIALS_PER_RUN,
+  });
+}
+
+/**
+ * Ends trials past their 7 days, oldest first, until the cap or the run's end. One another writer holds, or whose
+ * payment owes a partial refund, waits, and is paged past so it never holds back a newer one.
+ */
 export async function endParkedTrials(opts: {
   now: Date;
   signal: AbortSignal;
   failures: RunFailureReporter;
 }): Promise<{ ended: number; errors: string[] }> {
-  const { now, signal, failures } = opts;
-  const trials = await prisma.trial.findMany({
-    where: parkedTrialWhere(now),
-    select: PARKED_TRIAL_SELECT,
-    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-    take: PARKED_TRIALS_PER_RUN,
-  });
-  const errors: string[] = [];
-  let ended = 0;
-  for (const trial of trials) {
-    if (signal.aborted) break;
-    if (!trial.appointmentId) continue;
-    try {
-      const { markers, notices } = await endOne(
-        trial,
-        trial.appointmentId,
-        now,
-      );
-      ended += 1;
-      for (const marker of markers) {
-        const outcome = await driveRefundOwed(marker);
-        // The marker is durable: `retry-auto-refunds` drives it again.
-        if (outcome.kind === "failed") {
-          failures.add("parked-trial-refund", outcome.error, {
-            trialId: trial.id,
-            paymentId: marker.paymentId,
-          });
-        }
-      }
-      await flushPlanSessionNotices(notices, "parked-trial", failures);
-    } catch (error) {
-      if (
-        error instanceof IllegalTransitionError ||
-        error instanceof AppointmentBusyError
-      ) {
-        continue;
-      }
-      if (!(error instanceof ParkedRefundHeldError)) {
-        failures.add("parked-trial-end", error, { trialId: trial.id });
-      }
-      errors.push(
-        `Trial ${trial.id} without a time did not end: ${error instanceof Error ? error.message : String(error)}`,
-      );
+  const { now, signal } = opts;
+  const run = { ended: 0, errors: [] as string[] };
+  let after: ParkedTrial | null = null;
+  while (run.ended < PARKED_TRIALS_PER_RUN && !signal.aborted) {
+    const trials: ParkedTrial[] = await parkedTrialPage(now, after);
+    for (const trial of trials) {
+      if (signal.aborted || run.ended >= PARKED_TRIALS_PER_RUN) break;
+      await settleOne(trial, now, run, opts.failures);
     }
+    after = trials.at(-1) ?? null;
+    if (!after || trials.length < PARKED_TRIALS_PER_RUN) break;
   }
-  return { ended, errors };
+  return run;
+}
+
+/** Ends one trial and sends what it owes; a trial that waits or fails leaves the run going. */
+async function settleOne(
+  trial: ParkedTrial,
+  now: Date,
+  run: { ended: number; errors: string[] },
+  failures: RunFailureReporter,
+): Promise<void> {
+  if (!trial.appointmentId) return;
+  try {
+    const { markers, notices } = await endOne(trial, trial.appointmentId, now);
+    run.ended += 1;
+    for (const marker of markers) {
+      const outcome = await driveRefundOwed(marker);
+      // The marker is durable: `retry-auto-refunds` drives it again.
+      if (outcome.kind === "failed") {
+        failures.add("parked-trial-refund", outcome.error, {
+          trialId: trial.id,
+          paymentId: marker.paymentId,
+        });
+      }
+    }
+    await flushPlanSessionNotices(notices, "parked-trial", failures);
+  } catch (error) {
+    if (
+      error instanceof IllegalTransitionError ||
+      error instanceof AppointmentBusyError
+    ) {
+      return;
+    }
+    if (!(error instanceof ParkedRefundHeldError)) {
+      failures.add("parked-trial-end", error, { trialId: trial.id });
+    }
+    run.errors.push(
+      `Trial ${trial.id} without a time did not end: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }

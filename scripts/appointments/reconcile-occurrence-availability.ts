@@ -59,6 +59,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
   errors: string[];
 }> {
   const errors: string[] = [];
+  let cleared = 0;
 
   console.log("🔍 Finding tentative slots with successful payments...");
 
@@ -154,7 +155,6 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       // cohort is skipped, and a time someone else holds, on the expert's or the
       // learner's calendar, is reported and left alone. The unconfirmed row
       // already reads as busy, so nobody new takes the time in between.
-      let cleared = 0;
       const heldByOthers: string[] = [];
       const unchecked: string[] = [];
       for (const slot of slotsToFix) {
@@ -170,8 +170,14 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
           });
           cleared += result.count;
         } catch (error) {
-          if (!isExclusionViolation(error)) throw error;
-          heldByOthers.push(slot.id);
+          if (isExclusionViolation(error)) {
+            heldByOthers.push(slot.id);
+            continue;
+          }
+          // One failed read or write leaves its own row for the next run.
+          const msg = `Failed to confirm paid session ${slot.id}: ${error}`;
+          console.error(`❌ ${msg}`);
+          errors.push(msg);
         }
       }
 
@@ -186,7 +192,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
         "Paid sessions stay unconfirmed: their time could not be checked, because no expert or learner is on record",
         unchecked,
       );
-      const left = heldByOthers.length + unchecked.length;
+      const left = heldByOthers.length + unchecked.length + errors.length;
       if (cleared + left < slotsToFix.length) {
         // Not an error: the skipped rows were rescheduled, cancelled or
         // soft-deleted mid-run and will be picked up by the cohort that owns
@@ -205,12 +211,12 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       return { cleared, errors };
     }
 
-    return { cleared: 0, errors };
+    return { cleared, errors };
   } catch (error) {
     const msg = `Failed to clear tentative flags: ${error}`;
     console.error(`❌ ${msg}`);
     errors.push(msg);
-    return { cleared: 0, errors };
+    return { cleared, errors };
   }
 }
 

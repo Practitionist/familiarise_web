@@ -270,6 +270,35 @@ describe("reconcile-occurrence-availability × overlapping tentative rows", () =
     warn.mockRestore();
   });
 
+  it("leaves a session whose calendar can't be read, reports it, and still clears the others", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
+      row("slot-first"),
+      row("slot-unreadable"),
+      row("slot-last"),
+    ]);
+    revalidateConflicts
+      .mockResolvedValueOnce({ isValid: true })
+      .mockRejectedValueOnce(new Error("connection lost"));
+    (prisma.appointmentOccurrence.updateMany as Mock).mockResolvedValue({
+      count: 1,
+    });
+
+    const result = await reconcileOccurrenceAvailability();
+
+    const written = (
+      prisma.appointmentOccurrence.updateMany as Mock
+    ).mock.calls.map((c) => c[0].where.id);
+    expect(written).toEqual(["slot-first", "slot-last"]);
+    expect(result.tentativeFlagsCleared).toBe(2);
+    expect(result.success).toBe(false);
+    expect(result.errors).toEqual([
+      expect.stringMatching(/slot-unreadable.*connection lost/),
+    ]);
+    error.mockRestore();
+  });
+
   it("never selects slots whose capture is parked for an auto-refund", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     await reconcileOccurrenceAvailability();
