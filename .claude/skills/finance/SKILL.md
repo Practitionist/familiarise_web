@@ -91,8 +91,8 @@ The referral programme design, launch scope and fraud doctrine live in the `grow
 
 ## Invoice capture recovery
 
-Provider holding reads reject nonpositive, unsafe or non-INR captured amounts;
-invalid evidence must retain the order reference for recovery.
+Provider holding reads reject nonpositive or unsafe captured amounts;
+keep the order reference then. Recover through `readHoldingParkingForeign`, which parks a non-INR one.
 
 Lock a payable invoice without invalidating its current order. Booking-refund
 credits and bank receipts retain the reference until gateway inspection; gateway

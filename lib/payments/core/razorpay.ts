@@ -17,10 +17,12 @@ import {
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import {
   assertInrSettlement,
+  ForeignCaptureError,
   GatewayCurrencyError,
   requireGatewayCurrency,
   SETTLEMENT_CURRENCY,
   toSettlementCurrency,
+  type ForeignCapture,
 } from "@/lib/payments/validation/currency-guards";
 import { normalizeRazorpayContact } from "@/lib/payments/razorpay-prefill";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
@@ -705,15 +707,34 @@ export type RazorpayOrderHolding =
       startedAt?: Date;
       /** Razorpay's `method` (card, netbanking, upi, wallet, ...). */
       method?: string;
+      /** Captures of the same order in another currency, when it holds any. */
+      foreign?: ForeignCapture[];
     }
   | { kind: "live" }
   /** `onlyFailed`: the order has attempts and every one of them failed. */
   | { kind: "empty"; onlyFailed: boolean };
 
+/** A capture's amount as positive whole minor units and its currency code, or null when either is unreadable. */
+function capturedMoney(payment: {
+  id: string;
+  amount?: number | string;
+  currency?: string | null;
+}): ForeignCapture | null {
+  const amount = Number(payment.amount);
+  const currency = gatewayCurrencySchema.safeParse(payment.currency).data;
+  return Number.isSafeInteger(amount) &&
+    amount > 0 &&
+    currency &&
+    /^[A-Z]{3}$/.test(currency)
+    ? { paymentId: payment.id, amount, currency }
+    : null;
+}
+
 /**
  * Reads the order's payments; an order Razorpay does not know holds nothing.
  * Throws without a client or when the gateway cannot answer, so a caller never
- * mistakes "unproven" for "empty".
+ * mistakes "unproven" for "empty". An INR capture wins over one in another
+ * currency; with only the latter it throws {@link ForeignCaptureError}.
  */
 export async function readRazorpayOrderHolding(
   orderId: string,
@@ -732,19 +753,25 @@ export async function readRazorpayOrderHolding(
     if (isUnknownOrderId(error)) return { kind: "empty", onlyFailed: false };
     throw error;
   }
-  const captured = payments.items.find((p) => p.status === "captured");
-  if (captured) {
-    const amountPaise = Number(captured.amount);
-    if (
-      !Number.isSafeInteger(amountPaise) ||
-      amountPaise <= 0 ||
-      gatewayCurrencySchema.safeParse(captured.currency).data !==
-        SETTLEMENT_CURRENCY
-    ) {
-      throw new Error(
-        `Order ${orderId} captured ${String(captured.amount)} ${captured.currency}, not positive whole INR paise`,
-      );
-    }
+  const captures = payments.items
+    .filter((p) => p.status === "captured")
+    .map((payment) => ({ payment, money: capturedMoney(payment) }));
+  const foreign = captures.flatMap(({ money }) =>
+    money && money.currency !== SETTLEMENT_CURRENCY ? [money] : [],
+  );
+  const inr = captures.find(
+    ({ money }) => money?.currency === SETTLEMENT_CURRENCY,
+  );
+  if (captures.length > 0 && !inr?.money) {
+    if (foreign.length > 0) throw new ForeignCaptureError(orderId, foreign);
+    const [{ payment }] = captures;
+    throw new Error(
+      `Order ${orderId} captured ${String(payment.amount)} ${payment.currency}, not positive whole INR paise`,
+    );
+  }
+  if (inr?.money) {
+    const captured = inr.payment;
+    const amountPaise = inr.money.amount;
     const startedAt = gatewayPaymentTime(captured.created_at);
     return {
       kind: "captured",
@@ -752,6 +779,7 @@ export async function readRazorpayOrderHolding(
       amountPaise,
       ...(startedAt ? { startedAt } : {}),
       ...(captured.method ? { method: captured.method } : {}),
+      ...(foreign.length > 0 ? { foreign } : {}),
     };
   }
   if (payments.items.some((p) => LIVE_ORDER_PAYMENT_STATUSES.has(p.status))) {
@@ -995,10 +1023,11 @@ function refundResultOf(
 
 type RazorpaySdkClient = NonNullable<ReturnType<typeof getRazorpayClient>>;
 
-/** The order's captured payment; refusing an order with nothing captured. */
+/** The order's one captured payment; refusing an order that holds none, or more than one to choose from. */
 async function capturedPaymentIdOfOrder(
   razorpayClient: RazorpaySdkClient,
   orderId: string,
+  expectedCurrency: string = SETTLEMENT_CURRENCY,
 ): Promise<string> {
   const payments = await withRazorpaySdkTimeout("orders.fetchPayments", () =>
     razorpayClient.orders.fetchPayments(orderId),
@@ -1014,14 +1043,25 @@ async function capturedPaymentIdOfOrder(
 
   // An order can carry failed attempts before the captured one, and one with
   // no captured payment has nothing to refund, so never fall back to items[0].
-  const payment = payments.items.find((p) => p.status === "captured");
-  if (!payment) {
+  const captured = payments.items.filter((p) => p.status === "captured");
+  if (captured.length === 0) {
     throw new RefundError(
       `Order ${orderId} has no captured payment — nothing to refund`,
       "NOT_CAPTURED",
       "RAZORPAY",
     );
   }
+  const [payment] = captured;
+  const currency = gatewayCurrencySchema.nullish().parse(payment.currency);
+  if (
+    captured.length > 1 ||
+    (currency ?? expectedCurrency) !== expectedCurrency
+  )
+    throw new RefundError(
+      `Order ${orderId} holds ${captured.length} captured payment(s), and none is known to be this booking's`,
+      "CAPTURE_AMBIGUOUS",
+      "RAZORPAY",
+    );
   return payment.id;
 }
 
@@ -1031,6 +1071,7 @@ async function capturedPaymentIdOfOrder(
  */
 export async function createRazorpayRefund({
   paymentIntentId,
+  capturedPaymentId,
   amount,
   reason,
   metadata,
@@ -1061,10 +1102,15 @@ export async function createRazorpayRefund({
   }
 
   try {
-    // A `pay_…` intent names one capture on a shared order; refund exactly it.
-    const paymentId = paymentIntentId.startsWith("pay_")
-      ? paymentIntentId
-      : await capturedPaymentIdOfOrder(razorpayClient, paymentIntentId);
+    // The capture stored on the payment, or a `pay_…` intent, names one capture on a shared order; refund exactly it.
+    const named = capturedPaymentId ?? paymentIntentId;
+    const paymentId = named.startsWith("pay_")
+      ? named
+      : await capturedPaymentIdOfOrder(
+          razorpayClient,
+          paymentIntentId,
+          expectedCurrency,
+        );
 
     // Create refund on the payment. Raw HTTP, not the SDK — see postRefund.
     const refund = await postRefund({

@@ -102,7 +102,7 @@ export async function resendReservedRefund(
 ): Promise<ResendOutcome> {
   const { paymentIntent, gatewayPaymentId } = refund.payment;
   if (!gatewayPaymentId) return { kind: "waits" };
-  // The first request went to the order's captured payment, so a resend goes out only while that is the listed one.
+  // A request that named no capture went to the one its order held, so a resend goes out only while that is the listed one.
   if (paymentIntent !== gatewayPaymentId) {
     const holding = await readRazorpayOrderHolding(paymentIntent);
     if (holding.kind !== "captured" || holding.paymentId !== gatewayPaymentId) {

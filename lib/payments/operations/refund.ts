@@ -482,6 +482,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
+      gatewayPaymentId: true,
       organizationId: true,
       refunds: { select: { amountPaise: true, status: true } },
     },
@@ -830,6 +831,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   try {
     gateway = await createRefund({
       paymentIntentId: payment.paymentIntent,
+      capturedPaymentId: payment.gatewayPaymentId,
       ...reservedRefundRequest({
         id: reserved.id,
         amountPaise: requested,

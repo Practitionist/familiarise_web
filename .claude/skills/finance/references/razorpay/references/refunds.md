@@ -21,6 +21,8 @@ Official citations:
 
 ---
 
+**Which capture.** `refundPayment` passes `capturedPaymentId` (`Payment.gatewayPaymentId`), and the refund goes to it. With none stored, `capturedPaymentIdOfOrder` accepts the order only when it holds exactly one capture, in INR; otherwise `CAPTURE_AMBIGUOUS`, a definitive refusal, because an order can also hold a parked capture in another currency.
+
 ## 1. Why `postRefund` Uses Raw `fetch` Instead of `razorpay-node`
 
 Every refund request must be idempotent so a network timeout or retry never refunds the buyer twice. Razorpay supports the `X-Refund-Idempotency` HTTP header on `POST /v1/payments/:id/refund`, **but `razorpay-node` v2.9.6 cannot send it**:

@@ -311,13 +311,12 @@ describe("₹600 paid late on a ₹3,000 seat with ₹2,800 refunded", () => {
       await prisma.$executeRaw`UPDATE "Payment" SET "updatedAt" = now() - interval '1 hour' WHERE id = ${seat.sideId}::uuid`;
       await retryAutoRefunds({ limit: 1_000 });
       await expectReturned(seat, before);
-      expect(createRefund).toHaveBeenCalledTimes(1);
-      // Sent to the very capture that paid it, not to whatever its order holds.
-      expect(createRefund.mock.calls[0][0]).toMatchObject({
-        paymentIntentId: seat.sideOrder,
-        capturedPaymentId: captureOf(seat),
-        amount: BASE,
-      });
+      // Sent once, to the very capture that paid it, not to whatever its order holds.
+      expect(
+        createRefund.mock.calls.filter(
+          ([request]) => request.paymentIntentId === seat.sideOrder,
+        ),
+      ).toMatchObject([[{ capturedPaymentId: captureOf(seat), amount: BASE }]]);
     },
   );
 
