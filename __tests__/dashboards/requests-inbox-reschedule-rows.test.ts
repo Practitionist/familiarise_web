@@ -113,6 +113,17 @@ describe("Requests inbox rows for a booking being moved", () => {
     );
   });
 
+  it("support's release: pick a new time, or keep the original", async () => {
+    const row = await rowFor("OPERATOR", false);
+    expect(actionsOf(row)).toEqual({
+      primary: { kind: "place-new-time" },
+      secondary: [{ kind: "keep-original" }],
+    });
+    expect(proposalLine(row, viewer)).toBe(
+      "Familiarise support asked to move this for Priya Nair · any time works — you pick",
+    );
+  });
+
   it("the expert's own proposal waits on the client, with Withdraw only", async () => {
     const row = await rowFor("EXPERT", true);
     expect(actionsOf(row)).toEqual({

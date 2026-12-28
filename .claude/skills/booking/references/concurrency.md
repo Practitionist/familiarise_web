@@ -546,8 +546,7 @@ doors that store the handler's `operationId`, which a takeover keeps: the class
 series move and an extra session's move write it as the id of one
 `BookingStatusHistory` row (`readCommittedMove`), so a second run answers from
 it and never undoes a later move; the reschedule stores it as
-`RescheduleRequest.id` and finishes from that request. Not a
-platform operator's reschedule, which opens no request. A new caller must be
+`RescheduleRequest.id` and finishes from that request. A new caller must be
 added to the door list in `__tests__/payments/idempotency-wrapper.test.ts`,
 which fails on an unlisted one.
 

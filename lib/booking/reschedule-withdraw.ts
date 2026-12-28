@@ -100,6 +100,10 @@ export async function rescheduleWithdrawAuthority(
   open: WithdrawableRequest,
   session: Session,
 ): Promise<WithdrawAuthority> {
+  // Platform staff act for neither side: the expert answers their release.
+  if (open.initiatorRole === "OPERATOR") {
+    return { allowed: false, refusal: "NOT_FOUND" };
+  }
   const isInitiator = open.initiatedById === session.user.id;
   const actsForSide = await actsForRescheduleSide(
     open.initiatorRole,
