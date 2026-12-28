@@ -3,12 +3,12 @@ title: Chargebacks
 type: explanation
 audience: engineers and finance operators handling gateway disputes
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Chargebacks
 
-A chargeback, called a dispute in this codebase, is a cardholder asking their bank to take money back from a payment. Razorpay relays it, the platform holds the payee's money while it is open, an administrator can contest it with evidence, and the verdict either releases the hold or reverses the sale. A complaint a person files with support is a different thing ([service complaints](03-service-complaints-and-remedies.md)).
+A chargeback, called a dispute in this codebase, is a cardholder asking their bank to take money back from a payment. Razorpay relays it, the platform holds the payee's money while it is open, an administrator can contest it with evidence, and the verdict either releases the hold or reverses the sale. The disputed payment is a booking's, or [an organisation's own money](#an-organisations-own-money): a wallet top-up, an invoice payment, or a capture held for refund. A complaint a person files with support is a different thing ([service complaints](03-service-complaints-and-remedies.md)).
 
 ## 1. The lifecycle
 
@@ -58,6 +58,39 @@ While the dispute is live, a new refund is refused (`REFUND_BLOCKED_BY_DISPUTE`)
 A class or webinar is one appointment carrying every seat's payment, so it can still be cancelled or re-timed. The cancel stamps every seat's refund, the disputed one included, but leaves that one unsent until the verdict. Hannah Anderson cancels her eight-session class after three sessions while Olivia Anderson's ₹8,000.00 seat is disputed: the other seats get ₹5,000.00 each at once; Olivia's is paid if the dispute is won, and comes off by what the bank took if it is lost.
 
 A dispute can be first seen already decided (a created event carrying a verdict, or the discovery pass in section 6). It is recorded and settled in one transaction, with no open state between. A loss cancels unsent payouts and places holds first, because the reversal works on held shares; a win holds and books nothing. The payer gets one notice, of the outcome, and a redelivery only fills a missing figure. A first-seen loss on a card payment with no booking journal writes nothing, defers and records `CRITICAL_DISPUTE_UNSETTLED`; a recorded dispute lost later commits the verdict and records a `LEDGER` system error for an operator to post the reversal.
+
+### An organisation's own money
+
+**Decided** 28 December 2026 by the owner. **Enforced by** `lib/payments/receipt-dispute.ts`, the CHECK `dispute_one_receipt` and `assertNoDisputedMoneyOwed` in both checkout gates.
+
+The capture's payment id names the receipt: a held capture first, as its refund does, then a wallet top-up, then an invoice payment. The case is a `Dispute` row with no `paymentId`, listed on the same Disputes page with the same deadline alerts, evidence form, poll and discovery walk. A top-up whose capture is not credited yet defers the event, so a capture that arrives later finds its case.
+
+```mermaid
+flowchart TB
+  accTitle: A lost dispute on an organisation's money
+  accDescr: A lost top-up takes the unspent part from the wallet and records the rest as owed. A lost invoice payment makes the invoice due again. A held capture's liability ends. While the organisation owes money, new bookings on its account pause.
+  L{"The bank takes<br/>back what?"}
+  T["Wallet top-up:<br/>unspent part leaves,<br/>the rest is owed"]
+  I["Invoice payment:<br/>due again, with<br/>the usual reminders"]
+  H["Held capture:<br/>nothing left<br/>to refund"]
+  P["New bookings on its<br/>money wait until<br/>it has paid"]
+  L --> T --> P
+  L --> I --> P
+  L --> H
+```
+
+- **Open.** What is unspent of a disputed top-up is held in the wallet ([wallet](../50-b2b/02-wallet-and-top-ups.md#when-the-bank-disputes-a-top-up)). An invoice stays paid. The organisation's owners and managers get a bell.
+- **Won, or closed with nothing taken.** The hold ends.
+- **Lost.** The organisation owes the money again, by a bell and an email. Sessions already booked still happen and their experts are still paid. No revenue, GST or credit note moves, because the bookings and the invoice stand.
+- **Lost with no figure.** Nothing is booked and the hold stays until a figure arrives or an operator records it, as for a booking.
+
+| Considered                                        | Why not                                                                |
+| ------------------------------------------------- | ---------------------------------------------------------------------- |
+| We bear the loss                                  | The organisation used what it paid for                                 |
+| Cancel its members' bookings                      | Learners and experts did nothing wrong                                 |
+| Take the whole top-up from later top-ups' balance | Only the disputed top-up's own unspent part leaves; the rest is a debt |
+
+**Example.** An organisation adds ₹50,000.00 and spends ₹35,000.00, and its bank takes the top-up back: ₹15,000.00 leaves the wallet and ₹35,000.00 is owed. Another pays a ₹20,000.00 invoice and its bank takes that back: the invoice is due again for ₹20,000.00.
 
 ## 3. Evidence
 
@@ -133,14 +166,50 @@ A dispute an earlier runtime had already settled (it has a `chargeback:` journal
 
 **Decided** 13 December 2026 by the owner. **Enforced by** `splitOnSale` in `lib/payments/dispute-taken-twice.ts` and trigger `payment_refunds_within_amount`, which still records money already moved.
 
-The figure reversed is the smaller of the bank's figure and what succeeded refunds and earlier settled losses have left of the payment. A refund and a loss therefore reverse the same total in either order, and the excess never falls on the sale or the expert. It is listed once for a person to recover from Razorpay with proof of the refund, and it is not booked, because no account holds money a gateway owes back. Until then the gateway balance in the books is too high by that much.
+The figure reversed is the smaller of the bank's figure and what succeeded refunds and earlier settled losses have left of the payment. A refund and a loss therefore reverse the same total in either order, and the excess never falls on the sale or the expert. It is booked as [money the bank took twice](#money-the-bank-took-twice) and listed once for a person to recover from Razorpay with proof of the refund.
 
 | Considered                      | Why not                                        |
 | ------------------------------- | ---------------------------------------------- |
 | Book the whole bank figure      | It reverses more than was sold                 |
 | Charge the excess to the expert | The expert did nothing; the gateway paid twice |
 
-**Example.** A ₹6,000.00 plan has ₹3,000.00 refunded and the bank then takes all ₹6,000.00: ₹3,000.00 reverses the sale and one item lists the other ₹3,000.00. A refund confirmed after such a loss raises its own item (`dispute-figure-mismatch:<paymentId>:<refundId>`): ₹6,000.00 paid, ₹2,000.00 refunded, ₹6,000.00 lost (lists ₹2,000.00), then a pending ₹1,000.00 refund of ours succeeds and lists ₹1,000.00. A pending refund that instead fails raises nothing. A refund found at Razorpay that is only partly over books the part the sale can still bear (the row keeps Razorpay's amount in `metadata.gatewayAmountPaise`) and lists the rest; one found after a loss took everything is booked nowhere, so its delivery is not retried.
+**Example.** A ₹6,000.00 plan has ₹3,000.00 refunded and the bank then takes all ₹6,000.00: ₹3,000.00 reverses the sale and one item lists the other ₹3,000.00. A refund confirmed after such a loss raises its own item (`dispute-figure-mismatch:<paymentId>:<refundId>`): ₹6,000.00 paid, ₹2,000.00 refunded, ₹6,000.00 lost (lists ₹2,000.00), then a pending ₹1,000.00 refund of ours succeeds and lists ₹1,000.00. A pending refund that instead fails raises nothing. A refund found at Razorpay that is only partly over books the part the sale can still bear (the row keeps Razorpay's amount in `metadata.gatewayAmountPaise`) and lists the rest; one found after a loss took everything books no refund, only the money owed back, so its delivery is not retried.
+
+### Money the bank took twice
+
+The transaction that lists the item books it: `gateway-receivable:<ref>`, Dr `GATEWAY_RECEIVABLE` / Cr `GATEWAY_CLEARING`, where `ref` is the item's key. What the bank took above the disputed amount is booked and listed the same way. The settlement job reads the matching lines as explained.
+
+The item stays on the Refunds list, at any age, until an operator answers it with **It came back** or **Give up on it** (`POST /api/admin/gateway-receivables`, `disputes.manage`, a re-confirmed session and a reason). It closes in full, once: `gateway-receivable-settled:<ref>` credits `GATEWAY_RECEIVABLE` and debits `GATEWAY_CLEARING` or `DISPUTE_COST`. The other answer afterwards is 409 `ALREADY_SETTLED`.
+
+### The bank's fee
+
+**Decided** 28 December 2026 by the owner. **Enforced by** `lib/payments/dispute-fee.ts` and the unique `DisputeFee(disputeRowId, phase)`.
+
+A dispute that goes past the first round can carry a `fee`, with a `phase` (`pre_arbitration` or `arbitration`), an `amount`, a `currency` and `reversed` ([fetch a dispute](https://razorpay.com/docs/api/disputes/fetch), read 28 December 2026). It is separate from `amount_deducted`. The webhook, the poll and the discovery walk all read it, and it is booked once per phase, whatever the dispute's status.
+
+```mermaid
+flowchart TB
+  accTitle: Who pays a dispute fee
+  accDescr: The expert pays when a session this payer held was confirmed as their absence or cut short by them. Otherwise the platform pays. A later ruling moves the fee once.
+  F["Fee charged"] --> Q{"A session this payer held:<br/>expert absent or cut short<br/>by them, confirmed?"}
+  Q -->|"yes"| E["The expert:<br/>a debt their next<br/>payouts pay"]
+  Q -->|"no"| W["We pay:<br/>DISPUTE_COST"]
+  E <-->|"a later ruling,<br/>once"| W
+```
+
+- **Whose session.** The host of the first such session, when this payment pays them. In a class or a webinar only a session the payer's own seat covers counts, up to the day the seat was released. A co-host who is not that host never pays.
+- **An expert's fee** is an ordinary debt, so each payout still sends at least ₹250.00 ([debts](../40-payouts/05-org-payouts-and-clawbacks.md)). The expert is told when it is charged and when it is lifted.
+- **A ruling that comes later** moves the fee once, by `reconcile-disputes`, within the hour. A change after that leaves it where it is.
+- **Given back.** When `reversed` turns true, whoever bears it is credited. An expert who had already paid it from a payout is left in credit, and one item asks a person to send them the money.
+- **Not booked.** A fee in another currency, one we cannot read, or a changed amount for a phase already booked writes one `ERROR` system event, `dispute-fee-unbooked:<disputeId>`. The dispute itself still settles.
+- GST on the fee is booked as part of its cost, with no input credit claimed.
+
+| Considered             | Why not                                              |
+| ---------------------- | ---------------------------------------------------- |
+| The expert always pays | Most disputes are not about anything the expert did  |
+| We always pay          | The expert who missed the session caused the dispute |
+
+**Example.** A learner disputes a ₹6,000.00 payment and the bank charges ₹3,540.00 for the final round. The expert was confirmed absent, so Dr `EXPERT_RECEIVABLE` 354,000 / Cr `GATEWAY_CLEARING` 354,000. We win and the bank gives it back: Dr `GATEWAY_CLEARING` 354,000 / Cr `EXPERT_RECEIVABLE` 354,000.
 
 ### What a loss reverses
 
@@ -183,6 +252,10 @@ Charlotte Brown paid ₹1,180.00 (118,000 paise) for Hannah Anderson's consultat
 
 A consumer credit note for ₹590.00 is minted. Had Hannah already been paid, the ₹400.00, less tax given back, would be a receivable netted from her next payout.
 
+### Holds a dispute was in the way of
+
+An operator hold kept for a refund top-up cannot be released while a dispute is open. When the verdict settles, the hold of a top-up already settled inside a seat's refund is tried once more in the same transaction (`releaseTopUpHoldsAfterDisputeTx`). A top-up paid by hand still waits for **Lift the hold**, which also works on an earning the bank reversed in full: the hold ends and the earning stays `REFUNDED`. The events the release reads are never purged while the hold is active.
+
 ## 6. If a webhook is missed
 
 `reconcile-disputes` (hourly, fail-closed lock) first polls Razorpay for disputes still open in our database: those due within seven days, with a third of the run kept for ones untouched for 24 hours, taken in turn. A changed status is adopted and settled in one transaction; a dispute it cannot link or map is flagged in `evidence` without moving. The poll stops starting disputes at half the run's start budget, so the discovery walk still runs.
@@ -196,6 +269,7 @@ The walk (`discoverGatewayDisputes`) covers what the poll cannot: a `created` ev
 | Listed `open`, stored `UNDER_REVIEW`          | Left alone: the list may be older than the row; a real re-open comes by webhook or poll |
 | Decided row, another status or a later phase  | Records the one `ERROR` event and changes nothing                                       |
 | Same status, row holds no figure the list has | Fills the figure                                                                        |
+| A fee, or its return, the books do not hold   | Books it                                                                                |
 | No payment row, or one still `PENDING`        | Nothing is written; reported by id (`reconcile-disputes:discovery-unknown-payment`)     |
 
 A dispute closed with a deduction settles like a loss, but its row stays `CLOSED`. The walk writes through the two handlers only. A hand-over that costs a gateway read and ends deferred waits 6 hours, at most 5 a run and 100 remembered, forgotten after 7 days untried (`…-not-attempted` lists what a run skipped). A hand-over that throws is retried up to 3 times, then reported under `…-discovery-failing` and retried after about 7 days (`…-failing-unremembered` when 100 ids are already held). Two cut runs in a row raise a finding.
@@ -209,6 +283,9 @@ A dispute closed with a deduction settles like a loss, but its row stays `CLOSED
 | One dispute is one row, however it arrived                      | unique `Dispute.disputeId`; one pair of handlers                   | `__tests__/db/booking/gateway-dispute-discovery.db.test.ts`             |
 | A live dispute blocks refunds and payouts                       | `REFUND_BLOCKED_BY_DISPUTE`; `DISPUTE_GATED_PAYMENT_WHERE`         | `__tests__/payments/dispute-payout-block.test.ts`                       |
 | A loss reverses at most what is left of the sale                | `splitOnSale`, `raiseTakenTwice`                                   | `__tests__/db/booking/dispute-lost-paid-payouts.db.test.ts`             |
+| Money taken twice is booked once and closed once                | `openGatewayReceivable`, `settleGatewayReceivable`                 | `__tests__/db/booking/gateway-receivable.db.test.ts`                    |
+| A bank fee is booked once per phase and moves once              | `recordDisputeFee`, `followDisputeFeeFaults`                       | `__tests__/db/booking/dispute-fees.db.test.ts`                          |
+| A top-up or an invoice payment the bank takes is owed again     | `updateReceiptDispute`, `assertNoDisputedMoneyOwed`                | `__tests__/db/enterprise/receipt-disputes.db.test.ts`                   |
 | A partial loss never over-reverses a share                      | `applyCappedEarningReversal`                                       | `__tests__/payments/dispute-earnings-hardening.test.ts`                 |
 | A refund never exceeds what the bank left                       | the recorded `deductedAmountPaise`                                 | `__tests__/payments/dispute-deduction-balance.test.ts`                  |
 | No figure, no booking; the figure settles once                  | `settleDisputeVerdict`, `fillUnrecordedDeduction`                  | `__tests__/payments/dispute-terminal-change-and-zero-deduction.test.ts` |
@@ -220,6 +297,7 @@ A dispute closed with a deduction settles like a loss, but its row stays `CLOSED
 
 - `app/api/webhooks/utils.ts`: `handleDisputeCreated`, `handleDisputeUpdated`, `settleDisputeVerdict`, `settleLostDispute`, `recordDisputeDeductionTx`, `applyB2cChargebackReversal`, `applyOrgChargeback`.
 - `lib/payments/dispute-status.ts`, `dispute-guard.ts`, `dispute-taken-twice.ts`, `core/razorpay-disputes.ts`, `lib/booking/dispute-freeze.ts`.
+- `lib/payments/receipt-dispute.ts`, `receipt-dispute-notices.ts`, `wallet-dispute.ts`: an organisation's money. `lib/payments/dispute-fee.ts`: bank fees. `lib/payments/ledger/gateway-receivable.ts`: money taken twice.
 - `app/api/payments/disputes/route.ts`, `app/api/admin/disputes/[disputeId]/` (`route.ts`, `deduction/route.ts`).
 - `scripts/disputes/reconcile-disputes.ts`, `lib/payments/discovery/dispute-discovery.ts`, `lib/support/sla-sweep.ts`.
 
@@ -229,4 +307,4 @@ A dispute closed with a deduction settles like a loss, but its row stays `CLOSED
 
 ## Deprecated & Superseded Approaches
 
-Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, documents a response by a `comments` field Razorpay does not send, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won. A figure once netted only refunds recorded during the figure wait, and a released seat's share was once measured without a session's still-owed marker, so a ban during an open dispute could return too much; one share function and the netting of every held top-up replaced both.
+Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, documents a response by a `comments` field Razorpay does not send, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won. A figure once netted only refunds recorded during the figure wait, and a released seat's share was once measured without a session's still-owed marker, so a ban during an open dispute could return too much; one share function and the netting of every held top-up replaced both. Money taken twice was once only listed, a dispute on a top-up or an invoice payment once waited for a booking payment that never came, and a dispute's fee was once not read.

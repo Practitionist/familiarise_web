@@ -1,0 +1,348 @@
+/**
+ * A pre-arbitration or arbitration fee on a dispute, on Postgres: booked once per phase, to the expert who was
+ * confirmed at fault for a session this payer held, else to the platform; moved once when a ruling comes later, and
+ * given back to whoever bore it. An expert's fee is an ordinary debt, so their next payout pays it and still sends
+ * at least ₹250.
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+import { gatewayReads } from "./harness-edges";
+import {
+  CONSULTATION_PRICE_PAISE,
+  never,
+  seedCapturedConsultation,
+} from "./harness-discovery";
+import { randomUUID } from "node:crypto";
+import type { OccurrenceOutcome } from "@prisma/client";
+import prisma from "../../../lib/prisma";
+import { HOUR_MS, seedHost } from "./harness";
+import {
+  acceptedCoInstructor,
+  seatClassBuyer,
+  seedClassUnderWay,
+} from "./harness-class-series";
+import { balancePaise, seedCompletedPayout } from "./harness-payouts";
+import { handleDisputeCreated } from "../../../app/api/webhooks/utils";
+import { discoverGatewayDisputes } from "../../../lib/payments/discovery/dispute-discovery";
+import {
+  followDisputeFeeFaults,
+  recordDisputeFee,
+} from "../../../lib/payments/dispute-fee";
+import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import { readExpertDebt } from "../../../lib/data/expert-debt";
+import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
+
+const FEE = 300_000;
+const fee = (over: Record<string, unknown> = {}) => ({
+  phase: "pre_arbitration",
+  amount: FEE,
+  currency: "INR",
+  reversed: false,
+  ...over,
+});
+
+const seedShare = (paymentId: string, expertProfileId: string) =>
+  prisma.expertEarnings.create({
+    data: {
+      expertProfileId,
+      paymentId,
+      grossAmountPaise: BigInt(50_000),
+      platformFeePaise: BigInt(10_000),
+      expertSharePaise: BigInt(40_000),
+      status: "PENDING",
+      holdUntilAt: new Date(Date.now() + 7 * 24 * HOUR_MS),
+    },
+  });
+
+async function dispute(gatewayPaymentId: string) {
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  await handleDisputeCreated(
+    disputeId,
+    gatewayPaymentId,
+    CONSULTATION_PRICE_PAISE,
+    "INR",
+    "goods_not_received",
+    "open",
+    Math.floor(Date.now() / 1000) + 5 * 24 * 3600,
+    false,
+    { phase: "chargeback", webhookEventId: `evt_dbtier_${randomUUID()}` },
+  );
+  return disputeId;
+}
+
+/** A disputed paid consultation whose expert is paid by this payment. */
+async function disputedConsultation() {
+  const { host, payment, gatewayPaymentId } = await seedCapturedConsultation();
+  await seedShare(payment.id, host.expertProfileId);
+  return {
+    host,
+    payment,
+    gatewayPaymentId,
+    disputeId: await dispute(gatewayPaymentId),
+  };
+}
+
+const rule = (
+  appointmentId: string,
+  outcome: OccurrenceOutcome,
+  confirmed: boolean,
+  ordinal = 1,
+) =>
+  prisma.appointmentOccurrence.updateMany({
+    where: { appointmentId, ordinal },
+    data: {
+      completionStatus: "VOIDED",
+      outcome,
+      outcomeAt: new Date(),
+      outcomeConfirmedAt: confirmed ? new Date() : null,
+    },
+  });
+
+const linesOf = async (idempotencyKey: string) => {
+  const txn = await prisma.ledgerTransaction.findUnique({
+    where: { idempotencyKey },
+    select: {
+      entries: {
+        select: {
+          direction: true,
+          amountPaise: true,
+          account: { select: { kind: true } },
+        },
+      },
+    },
+  });
+  return (
+    txn &&
+    Object.fromEntries(
+      txn.entries.map((e) => [
+        `${e.direction} ${e.account.kind}`,
+        Number(e.amountPaise),
+      ]),
+    )
+  );
+};
+
+const feeOf = (disputeId: string) =>
+  prisma.disputeFee.findMany({
+    where: { dispute: { disputeId } },
+    select: { phase: true, expertProfileId: true, reversedAt: true },
+  });
+
+const owedBy = (expertProfileId: string) =>
+  balancePaise("EXPERT_RECEIVABLE", expertProfileId);
+
+beforeEach(() => {
+  gatewayReads.listDisputes.mockReset();
+  gatewayReads.fetchPayment.mockReset();
+});
+
+describe("who pays the bank's fee", () => {
+  it("the platform, when no session was ruled against the expert, once however often it is delivered", async () => {
+    const { host, payment, disputeId } = await disputedConsultation();
+    // A verdict nobody confirmed blames no one.
+    await rule(payment.appointmentId!, "HOST_ABSENT", false);
+
+    await Promise.all([
+      recordDisputeFee(disputeId, fee()),
+      recordDisputeFee(disputeId, fee()),
+    ]);
+    await recordDisputeFee(disputeId, fee());
+
+    expect(
+      await linesOf(`dispute-fee:${disputeId}:PRE_ARBITRATION`),
+    ).toEqual({
+      "DEBIT DISPUTE_COST": FEE,
+      "CREDIT GATEWAY_CLEARING": FEE,
+    });
+    expect(await feeOf(disputeId)).toHaveLength(1);
+    expect(await owedBy(host.expertProfileId)).toBe(0);
+  });
+
+  it("the expert, when they were confirmed absent; the next phase is a fee of its own", async () => {
+    const { host, payment, disputeId } = await disputedConsultation();
+    await rule(payment.appointmentId!, "HOST_ABSENT", true);
+
+    await recordDisputeFee(disputeId, fee());
+    await recordDisputeFee(disputeId, fee({ phase: "arbitration", amount: 1 }));
+
+    expect(
+      await linesOf(`dispute-fee:${disputeId}:PRE_ARBITRATION`),
+    ).toEqual({
+      "DEBIT EXPERT_RECEIVABLE": FEE,
+      "CREDIT GATEWAY_CLEARING": FEE,
+    });
+    expect(await owedBy(host.expertProfileId)).toBe(FEE + 1);
+    const debt = await readExpertDebt(prisma, host.expertProfileId);
+    expect(debt.lines[0]).toMatchObject({ kind: "OWED", driver: "DISPUTE_FEE" });
+    expect(debt.howRecovered).toContain("a bank fee on a disputed payment");
+  });
+
+  it("never for a class session the payer did not hold, nor for a co-host who is not at fault", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, {
+      price: 800_000,
+      sessions: 4,
+      delivered: 4,
+    });
+    const cohost = await acceptedCoInstructor(cls.classId);
+    const { paymentId } = await seatClassBuyer(cls, {
+      price: 800_000,
+      sessions: 4,
+    });
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: cls.appointmentId, paymentId },
+      data: { sessionsSold: [3, 4], sessionsPurchased: 2 },
+    });
+    await seedShare(paymentId, host.expertProfileId);
+    await seedShare(paymentId, cohost.expertProfileId);
+    const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { gatewayPaymentId },
+    });
+    await rule(cls.appointmentId, "CUT_SHORT", true, 1);
+    const disputeId = await dispute(gatewayPaymentId);
+
+    await recordDisputeFee(disputeId, fee());
+    expect(await feeOf(disputeId)).toMatchObject([{ expertProfileId: null }]);
+
+    // Session 3 is one the seat covers: the fee follows the ruling to the host, and only to them.
+    await rule(cls.appointmentId, "CUT_SHORT", true, 3);
+    await followDisputeFeeFaults(never, 500);
+    expect(await feeOf(disputeId)).toMatchObject([
+      { expertProfileId: host.expertProfileId },
+    ]);
+    expect(await owedBy(cohost.expertProfileId)).toBe(0);
+  });
+});
+
+describe("a ruling after the fee is booked", () => {
+  it("moves it to the expert once, and a later change leaves it there", async () => {
+    const { host, payment, disputeId } = await disputedConsultation();
+    await recordDisputeFee(disputeId, fee());
+    await rule(payment.appointmentId!, "HOST_ABSENT", true);
+
+    await Promise.all([
+      followDisputeFeeFaults(never, 500),
+      followDisputeFeeFaults(never, 500),
+    ]);
+
+    expect(
+      await linesOf(`dispute-fee-moved:${disputeId}:PRE_ARBITRATION`),
+    ).toEqual({ "DEBIT EXPERT_RECEIVABLE": FEE, "CREDIT DISPUTE_COST": FEE });
+    expect(await owedBy(host.expertProfileId)).toBe(FEE);
+
+    await rule(payment.appointmentId!, "HELD", true);
+    await followDisputeFeeFaults(never, 500);
+    expect(await owedBy(host.expertProfileId)).toBe(FEE);
+  });
+
+  it("takes it off an expert who is cleared", async () => {
+    const { host, payment, disputeId } = await disputedConsultation();
+    await rule(payment.appointmentId!, "CUT_SHORT", true);
+    await recordDisputeFee(disputeId, fee());
+    await rule(payment.appointmentId!, "HELD", true);
+
+    await followDisputeFeeFaults(never, 500);
+
+    expect(
+      await linesOf(
+        `clawback-void:dispute-fee:${disputeId}:PRE_ARBITRATION`,
+      ),
+    ).toEqual({ "DEBIT DISPUTE_COST": FEE, "CREDIT EXPERT_RECEIVABLE": FEE });
+    expect(await owedBy(host.expertProfileId)).toBe(0);
+    expect(
+      (await readExpertDebt(prisma, host.expertProfileId)).lines,
+    ).toMatchObject([{ kind: "OWED" }, { kind: "VOIDED" }]);
+  });
+});
+
+describe("a fee the bank gives back", () => {
+  it("goes back to the platform when the platform paid it", async () => {
+    const { disputeId } = await disputedConsultation();
+    await recordDisputeFee(disputeId, fee());
+    await recordDisputeFee(disputeId, fee({ reversed: true }));
+    await recordDisputeFee(disputeId, fee({ reversed: true }));
+    expect(
+      await linesOf(`dispute-fee-reversed:${disputeId}:PRE_ARBITRATION`),
+    ).toEqual({
+      "DEBIT GATEWAY_CLEARING": FEE,
+      "CREDIT DISPUTE_COST": FEE,
+    });
+  });
+
+  it("clears the expert's debt, and lists what they had already paid for a person to send", async () => {
+    const { host, payment, disputeId } = await disputedConsultation();
+    await rule(payment.appointmentId!, "HOST_ABSENT", true);
+    await recordDisputeFee(disputeId, fee());
+    // A payout already took ₹1,000 of it.
+    const payoutId = await seedCompletedPayout(host.expertProfileId, 500_000);
+    await postLedgerTxn(prisma, {
+      idempotencyKey: `clawback-recovery:${payoutId}`,
+      kind: "PAYOUT",
+      payoutId,
+      postings: [
+        {
+          account: {
+            kind: "EXPERT_PAYABLE",
+            expertProfileId: host.expertProfileId,
+          },
+          direction: "DEBIT",
+          amountPaise: 100_000,
+        },
+        {
+          account: {
+            kind: "EXPERT_RECEIVABLE",
+            expertProfileId: host.expertProfileId,
+          },
+          direction: "CREDIT",
+          amountPaise: 100_000,
+        },
+      ],
+    });
+
+    await recordDisputeFee(disputeId, fee({ reversed: true }));
+
+    expect(await owedBy(host.expertProfileId)).toBe(-100_000);
+    const item = await prisma.systemEvent.findFirst({
+      where: {
+        correlationId: { startsWith: `${DISPUTE_FIGURE_MISMATCH_PREFIX}fee-paid:` },
+        message: { contains: disputeId },
+      },
+      select: { message: true },
+    });
+    expect(item?.message).toContain("Send them ₹1,000.00");
+  });
+});
+
+it("books nothing in another currency, and says so once", async () => {
+  const { disputeId } = await disputedConsultation();
+  await recordDisputeFee(disputeId, fee({ currency: "USD", amount: 60_000 }));
+  await recordDisputeFee(disputeId, fee({ currency: "USD", amount: 60_000 }));
+  expect(await feeOf(disputeId)).toEqual([]);
+  expect(
+    await prisma.systemEvent.count({
+      where: { correlationId: `dispute-fee-unbooked:${disputeId}` },
+    }),
+  ).toBe(1);
+});
+
+it("the discovery walk books a fee, and its return, on a dispute already recorded", async () => {
+  const { gatewayPaymentId, disputeId } = await disputedConsultation();
+  const listed = (over: Record<string, unknown>) => ({
+    id: disputeId,
+    payment_id: gatewayPaymentId,
+    amount: CONSULTATION_PRICE_PAISE,
+    currency: "INR",
+    status: "open",
+    phase: "pre_arbitration",
+    amount_deducted: 0,
+    fee: fee(over),
+  });
+  gatewayReads.listDisputes.mockResolvedValueOnce([listed({})]);
+  expect(await discoverGatewayDisputes(never)).toMatchObject({ errors: [] });
+  gatewayReads.listDisputes.mockResolvedValueOnce([listed({ reversed: true })]);
+  await discoverGatewayDisputes(never);
+  expect(await feeOf(disputeId)).toMatchObject([
+    { reversedAt: expect.any(Date) },
+  ]);
+});

@@ -1141,6 +1141,24 @@ Nothing is renamed. One route and one key are added.
 | `POST /api/appointments/[appointmentId]/add-sessions` | both | absent     | `{ starts }` in; `{ added: [{ occurrenceId, ordinal, startsAt }], attendeesWithClash }` out |
 | `GET /api/appointments/[appointmentId]/move-sessions` | res  | no `added` | `added: [{ occurrenceId, ordinal, startsAt, giveBackUntil, share }]`, beside `sessions`     |
 
+### 6.43 Disputes on an organisation's own money (`claude/disputes`)
+
+Nothing is renamed. A dispute can now be about a wallet top-up, an invoice payment or a held payment, so a payment that was always there can be null.
+
+| Route                                                   | Dir  | Old                                                 | New                                                                                                                       |
+| ------------------------------------------------------- | ---- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/admin/disputes`                               | res  | `payment` always set                                | `payment` null for these; `receipt: { kind, organization, invoiceNumber, gatewayPaymentId }`, null on a booking's dispute |
+| `GET /api/admin/disputes/[disputeId]`                   | res  | `payment` and `paymentId` always set                | both null for these; also `receipt`, `fees`, `deductedAmountPaise`, `walletHeldPaise`, `walletOwedPaise`                  |
+| `GET /api/payments/disputes`                            | res  | `payment` always set                                | null for these                                                                                                            |
+| `GET /api/organizations/[orgId]/disputes`               | res  | `relationship` of `BUYER`, `HOST`, `BUYER_AND_HOST` | also `WALLET_TOP_UP` and `INVOICE`, with `invoiceNumber`, `walletHeldPaise`, `walletOwedPaise`                            |
+| `GET /api/organizations/[orgId]/billing`                | res  | absent                                              | `walletHeldPaise`, and `disputedOwed: { walletPaise, invoiceNumbers }` or null                                            |
+| `GET /api/organizations/[orgId]/billing-account/wallet` | res  | ledger `reason` had no such value                   | also `TOPUP_TAKEN_BACK`                                                                                                   |
+| `GET /api/admin/refunds/needs-human`                    | res  | absent                                              | `receivableRef` on money the bank took twice                                                                              |
+| `POST /api/admin/gateway-receivables`                   | both | absent                                              | `{ ref, outcome: "RECOVERED" or "WRITTEN_OFF", reason }` in; `{ status, amountPaise }` out                                |
+| `POST /api/checkout`                                    | res  | not refused                                         | 403 `ORG_NOT_OPERATIONAL_ERROR` also while the organisation owes money its bank took back                                 |
+
+In the database `Dispute.paymentId` is nullable, and `WalletTopUp` and `OrganizationInvoiceReceipt` gain `returnedPaise`, `ParkedCapture` gains `takenBackMinor`, and `DisputeFee` is new.
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
