@@ -81,9 +81,13 @@ const PAID_BACK_SELECT = {
   },
 } satisfies Prisma.AppointmentSelect;
 
-type PaidBackBooking = Prisma.AppointmentGetPayload<{
-  select: typeof PAID_BACK_SELECT;
-}>;
+const readBooking = (tx: Tx, id: string) =>
+  tx.appointment.findUnique({
+    where: { id },
+    relationLoadStrategy: "join",
+    select: PAID_BACK_SELECT,
+  });
+type PaidBackBooking = NonNullable<Awaited<ReturnType<typeof readBooking>>>;
 
 /** Whether some of a payment is still with us, counting only refunds the bank confirmed. */
 function stillPaid(payment: PaidBackBooking["payments"][number]): boolean {
@@ -117,11 +121,7 @@ export async function endPaidBackBooking(
   appointmentId: string,
   { at, actorUserId = null }: { at: Date; actorUserId?: string | null },
 ): Promise<void> {
-  const booking = await tx.appointment.findUnique({
-    where: { id: appointmentId },
-    relationLoadStrategy: "join",
-    select: PAID_BACK_SELECT,
-  });
+  const booking = await readBooking(tx, appointmentId);
   const request = booking?.consultation ?? booking?.mentorship;
   if (!booking || !request || booking.payments.some(stillPaid)) return;
 
