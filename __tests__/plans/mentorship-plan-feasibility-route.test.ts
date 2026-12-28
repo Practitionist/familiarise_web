@@ -167,6 +167,31 @@ it("offers the first later week with room only when the chosen one has none, nev
   vi.mocked(Date.now).mockRestore();
 });
 
+it("looks past a short plan for a start, only when none of its own weeks has room", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-01T00:00:00Z"));
+  const at = (day: number) => Date.now() + day * 86_400_000;
+  const weeks = (...rooms: number[]) => ({
+    weeks: rooms.map((n, i) => ({ ...week(n), weekStartMs: at(i * 7) })),
+  });
+  (assessExpertFeasibility as Mock)
+    .mockResolvedValueOnce(weeks(0, 0))
+    .mockResolvedValueOnce(weeks(0, 0, 0, 2));
+  const body = await (await read()).json();
+  // The count stays the plan's own weeks; only the start comes from the wider read.
+  expect(body).toMatchObject({
+    fits: 0,
+    weeks: 2,
+    nextStartsAt: new Date(at(21)).toISOString(),
+  });
+  expect((assessExpertFeasibility as Mock).mock.calls[1][1].weeks).toBe(13);
+
+  (assessExpertFeasibility as Mock).mockClear();
+  (assessExpertFeasibility as Mock).mockResolvedValueOnce(weeks(1, 0));
+  expect((await (await read()).json()).nextStartsAt).toBeNull();
+  expect(assessExpertFeasibility).toHaveBeenCalledTimes(1);
+  vi.mocked(Date.now).mockRestore();
+});
+
 it("checks only the weeks a short plan runs", async () => {
   const plan = await db.mentorshipPlan.findUnique();
   db.mentorshipPlan.findUnique.mockResolvedValue({

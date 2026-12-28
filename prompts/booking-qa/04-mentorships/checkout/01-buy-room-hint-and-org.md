@@ -166,11 +166,11 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 - Step 2 API: GET → `fits: 1` and a `nextStartsAt` at the first instant of plan week 2. `POST /api/checkout` → 409 `ROOM_UNCONFIRMED`. No `Mentorship`, `Appointment` or `Payment` row (R-08 by `requestNotes` if you typed `qa-SU-28` in the notes).
 - Step 3: the page shows the later start, the box is empty again, and no link is offered, because the new first week has room.
 - Step 4: checkout succeeds.
-- Step 5: "None of your 4 sessions in the first 4 weeks can get a time right now. …", no "Start on" link (no counted week has room), and the tick is still enough to pay. Don't pay.
+- Step 5: "None of your 4 sessions in the first 4 weeks can get a time right now. …", no "Start on" link (no week in the next 90 days has room), and the tick is still enough to pay. Don't pay.
 
 **Probe further:**
 
-- The link looks only at the weeks counted (at most 4) and never offers a start more than 90 days ahead. Is an expert whose next open week is week 6 explained well enough without it? **MISSED-OPPORTUNITY** if not.
+- The link looks up to 90 days ahead, past the weeks of a short plan. For an expert whose next open week is week 6, expect that week's start; no link there is a **BUG** (P2).
 - The buyer's own open order never counts against them. With an expert whose first weeks have room for exactly one plan, start a gateway checkout (not mock), leave the order unpaid, then reload the page and open it in a second tab. Expect no warning; `POST /api/checkout` → 200 with `reused: true` and the same order id. A warning there is a **BUG** (P1). A second buyer on the same plan must read the warning while that hold is live.
 - After step 4, H4's allocate page for B3: one session fits in week 1 (the custom date). Do the tray warnings say the other weeks can't fit (SU-50)?
 

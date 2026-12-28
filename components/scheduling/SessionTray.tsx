@@ -23,7 +23,7 @@ export interface TrayAttention {
   onJump: () => void;
 }
 
-/** A labelled meter row: "Open week · 2 of 3 booked". */
+/** A labelled meter row: "This week · 2 of 3 booked". */
 export interface TrayMeter {
   label: string;
   value: string;

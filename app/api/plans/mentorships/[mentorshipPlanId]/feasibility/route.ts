@@ -27,6 +27,8 @@ import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
+const DAY_MS = 86_400_000;
+
 const QuerySchema = z.object({
   startsAt: z.string().datetime().optional(),
   renewsMentorshipId: z.string().uuid().optional(),
@@ -155,7 +157,8 @@ export async function GET(
       ? Date.parse(renewalStartsAt)
       : requestedStartMs;
     const zone = resolveSchedulingTimezone(plan.expertProfile?.user?.timezone);
-    const report = await assessExpertFeasibility(prisma, {
+    const latestStartMs = now + PLAN_START_HORIZON_DAYS * DAY_MS;
+    const question = {
       expertProfileId: plan.expertProfileId,
       zone,
       sessionMinutes: Math.round(plan.sessionDurationInHours * 60),
@@ -165,21 +168,37 @@ export async function GET(
         startsAtMs,
         now + leadMsFor("allocate", { settled: true }),
       ),
-      weeks: purchaseFeasibilityWeeks(plan),
       countBookings: true,
       // The checkout gate's count, so the notice and the refusal agree.
       planDemand: { excludeMentorshipIds: own.mentorshipIds },
+    };
+    const report = await assessExpertFeasibility(prisma, {
+      ...question,
+      weeks: purchaseFeasibilityWeeks(plan),
     });
 
-    const nextStart = query.data.renewsMentorshipId
+    let nextStart = query.data.renewsMentorshipId
       ? null
       : nextOpenWeekStart(report);
+    // None of the plan's own weeks has room, so look as far ahead as a plan may start.
+    const weeksAhead = Math.ceil((latestStartMs - startsAtMs) / (7 * DAY_MS));
+    if (
+      !query.data.renewsMentorshipId &&
+      planRoom(report, plan.sessionsPerWeek).fits === 0 &&
+      weeksAhead > report.weeks.length
+    ) {
+      nextStart = nextOpenWeekStart(
+        await assessExpertFeasibility(prisma, {
+          ...question,
+          weeks: weeksAhead,
+        }),
+      );
+    }
     return NextResponse.json(
       {
         ...planRoom(report, plan.sessionsPerWeek),
         nextStartsAt:
-          nextStart &&
-          nextStart.getTime() <= now + PLAN_START_HORIZON_DAYS * 86_400_000
+          nextStart && nextStart.getTime() <= latestStartMs
             ? nextStart.toISOString()
             : null,
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
