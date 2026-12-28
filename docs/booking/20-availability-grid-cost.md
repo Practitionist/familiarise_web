@@ -286,19 +286,6 @@ conditional branch. The gates' own resolved outcome — whether appointment
 details are included, and which learner id was accepted — is hashed into the
 tag, so the two payload shapes for the same URL cannot collide.
 
-### A defect found while measuring
-
-Both occupancy branches select `payment: { select: { expiresAt: true } }`, but
-`isOccupiedByLiveAppointment` reads `p.paymentStatus`, and the public branch
-also omits `consultation.bookingSource`. With those fields undefined the
-`allPaymentsDead` test can never be true, so the route's expired-hold handling
-is currently inert and the grid paints a lapsed hold as busy until the sweep
-tidies it. This is a correctness bug, not a performance one, and it is left for
-its own change. It means the clock fold described above is, today, defensive
-rather than load-bearing — the ETag will change when a hold lapses even though
-the current response would not have changed. That is over-invalidation, which
-is the harmless direction.
-
 ## Indexes
 
 No new index was added, and none was needed. The marker's plan shows every
@@ -333,18 +320,12 @@ the marker's cost is a single indexed probe per input and will not.
 
 ## What we did not do
 
-We did not build the `ExpertBusyInterval` read-model table (U8 in the
-wave-5 plan) — a denormalized, pre-merged busy-interval projection that the
-grid would read instead of recomputing occupancy from appointments. It is
-deferred until the measurement says the query, rather than the payload and the
-round trips, is the bottleneck under load. Today it plainly is not: the
-occupancy query executes in under ten milliseconds and spends more time being
-planned than run, while the cost that actually shows up is eight to eighteen
-serialized round trips and a 25 KB body, both of which the conditional GET
-removes outright. A read model would also introduce a second source of truth
-for occupancy that must be kept in step with every booking write, which is
-exactly the kind of machinery worth deferring until a load measurement demands
-it. Revisit under #874 when capacity work provides one.
+We did not build `ExpertBusyInterval`, a stored table of merged busy times that
+the grid would read instead of working them out. The occupancy query runs in under
+ten milliseconds; the cost is the eight to eighteen round trips and the 25 KB body,
+and the conditional GET removes both. A stored table would also be a second source
+of truth to keep in step with every booking write. Look again under #874 if a load
+measurement shows the query itself is the limit.
 
 ## Deprecated & Superseded Approaches
 
