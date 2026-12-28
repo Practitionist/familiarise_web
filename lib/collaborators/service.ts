@@ -234,6 +234,7 @@ async function readStanding(
   plan: { organizationId: string | null },
 ): Promise<Standing> {
   const profile = await db.expertProfile.findUnique({
+    relationLoadStrategy: "join",
     where: { id: expertProfileId },
     select: {
       deletedAt: true,
