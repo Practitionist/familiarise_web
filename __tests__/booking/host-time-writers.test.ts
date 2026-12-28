@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 
 import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import {
@@ -77,6 +78,88 @@ const NOT_A_WRITE_TRANSACTION = new Set([
 const REDIS_BATCH_CALL =
   /\b(?:lockSlotBatch|tryLockSlotBatch|lockSlotInterval|lockPickedSlots|withHostSlotBatch|lockTrialPick|lockBuyerSeatAtoms)\(/;
 
+/** Files that create or confirm a session without taking the locks themselves, each with why that is safe. */
+const NO_LOCK_OF_ITS_OWN: ReadonlyMap<string, string> = new Map([
+  // Helpers inside a listed writer's transaction.
+  ["lib/appointments/occurrences.ts", "the webinar editor holds the locks"],
+  ["lib/booking/editor-event-times.ts", "the editors hold the locks"],
+  [
+    "lib/booking/allocation/commit/create-appointments.ts",
+    "the allocator's modes hold the locks",
+  ],
+  [
+    "lib/payments/checkout/handlers/consultation.ts",
+    "the checkout commit holds the locks",
+  ],
+  // A session taking no new time: its hold already reads as busy.
+  [
+    "app/api/bookings/consultations/[consultationId]/route.ts",
+    "re-checks the held times, then confirms them",
+  ],
+  [
+    "app/api/bookings/mentorships/[mentorshipId]/route.ts",
+    "re-checks the held times, then confirms them",
+  ],
+  ["lib/payments/webhooks/handlers.ts", "confirms the paid hold"],
+  [
+    "lib/payments/webhooks/legacy-appointment-creation.ts",
+    "takes the host lock inside the capture's transaction",
+  ],
+  [
+    "lib/booking/reschedule-restore.ts",
+    "puts a session back on its own time; the overlap constraint decides",
+  ],
+  ["lib/booking/request-route-guards.ts", "cancels the rows it writes"],
+  [
+    "scripts/appointments/reconcile-occurrence-availability.ts",
+    "heals a paid session in place; the overlap constraint decides",
+  ],
+]);
+
+/** Whether `source` creates a session row, or writes one as anything but a plain hold. */
+function writesSessionTime(source: string): boolean {
+  if (!/isTentative|appointmentOccurrence|occurrences/.test(source)) {
+    return false;
+  }
+  if (/\bappointmentOccurrence\.(?:create|upsert)\w*\(/.test(source))
+    return true;
+  let found = false;
+  /** The nearest Prisma argument the node sits in, within its own function. */
+  const argument = (node: ts.Node): string | null => {
+    for (
+      let at: ts.Node | undefined = node.parent;
+      at && !ts.isFunctionLike(at);
+      at = at.parent
+    ) {
+      if (!ts.isPropertyAssignment(at)) continue;
+      const name = at.name.getText();
+      if (/^(?:data|create|where|select|include)$/.test(name)) return name;
+    }
+    return null;
+  };
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isPropertyAssignment(node) ||
+      ts.isShorthandPropertyAssignment(node)
+    ) {
+      const name = node.name.getText();
+      const value = ts.isPropertyAssignment(node) ? node.initializer : null;
+      if (name === "isTentative") {
+        found ||=
+          value?.kind !== ts.SyntaxKind.TrueKeyword &&
+          /^(?:data|create)$/.test(argument(node) ?? "");
+      } else if (name === "occurrences" && value) {
+        found ||=
+          ts.isObjectLiteralExpression(value) &&
+          value.properties.some((p) => p.name?.getText() === "create");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true));
+  return found;
+}
+
 function sourceFiles(dir: string): string[] {
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap(
     (entry) => {
@@ -127,6 +210,41 @@ describe("host-time writers take the database's locks first", () => {
           file !== "lib/payments/checkout/orchestrate.ts",
       );
     expect(unlisted).toEqual([]);
+  });
+
+  it("lists every file that creates or confirms a session, lock or not", () => {
+    const writers = ["app/api", "actions", "lib", "utils", "scripts"]
+      .flatMap(sourceFiles)
+      .filter((file) => !/^scripts\/(?:db|seed)/.test(file))
+      .filter((file) => writesSessionTime(read(file)));
+    const known = new Set([
+      ...WRITERS.map(([file]) => file),
+      ...NOT_A_WRITE_TRANSACTION,
+      ...NO_LOCK_OF_ITS_OWN.keys(),
+    ]);
+    expect(writers.filter((file) => !known.has(file))).toEqual([]);
+    // An exemption that writes no session any more is dropped.
+    expect(
+      [...NO_LOCK_OF_ITS_OWN.keys()].filter((file) => !writers.includes(file)),
+    ).toEqual([]);
+  });
+
+  it("sees a writer that takes neither lock, and no reader", () => {
+    expect(
+      writesSessionTime(
+        "tx.appointmentOccurrence.updateMany({ where: { id }, data: { startsAt, isTentative: false } })",
+      ),
+    ).toBe(true);
+    expect(
+      writesSessionTime(
+        "tx.appointment.create({ data: { occurrences: { create: { startsAt } } } })",
+      ),
+    ).toBe(true);
+    expect(
+      writesSessionTime(
+        "tx.appointment.updateMany({ where: { occurrences: { some: { isTentative: false } } }, data: { note } })",
+      ),
+    ).toBe(false);
   });
 
   it.each(["auto", "manual", "use-requested"])(
