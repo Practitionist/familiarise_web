@@ -22,6 +22,7 @@ import {
   assessExpertFeasibility,
   assessFeasibility,
   firstWeekPlaceable,
+  readFeasibilitySpans,
   type TimeSpan,
 } from "@/lib/booking/feasibility";
 import {
@@ -43,7 +44,11 @@ import {
   lockRequestCap,
   RequestCapBusyError,
 } from "@/utils/appointmentlock";
-import { buildDeadHoldFilter } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  buildDeadHoldFilter,
+  buildOccupiedAppointmentFilter,
+  timeHoldingParticipant,
+} from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   limitDraftFromInput,
   maxActivePlanClientsSchema,
@@ -283,6 +288,37 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
     it("still keeps the hours a placed plan needs on its other days", async () => {
       const placed = plan([THURSDAY - 2 * DAY + 18 * HOUR]);
       expect(await buyerRoom(hours(18, 19), placed)).toBe(0);
+    });
+  });
+
+  it("counts the hours the expert spends as a learner with someone else as busy", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = {
+      expertProfile: {
+        findUnique: async (args: Record<string, unknown>) =>
+          projectRow(
+            {
+              userId: "expert-user",
+              scheduleType: "CUSTOM",
+              availabilityWindowsWeekly: [],
+              availabilityWindowsCustom: [],
+            },
+            args,
+          ),
+      },
+      appointmentOccurrence: { findMany },
+    } as unknown as Tx;
+    await readFeasibilitySpans(
+      db,
+      "cp-1",
+      { fromMs: MONDAY, toMs: MONDAY + DAY },
+      NOW,
+    );
+    expect(findMany.mock.calls[0][0].where.OR).toContainEqual({
+      appointment: {
+        OR: buildOccupiedAppointmentFilter(),
+        participants: { some: timeHoldingParticipant(NOW, "expert-user") },
+      },
     });
   });
 

@@ -26,7 +26,9 @@ import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCo
 import {
   buildCohostCommitmentFilter,
   buildDeadHoldFilter,
+  buildOccupiedAppointmentFilter,
   OCCUPYING_OCCURRENCE_WHERE,
+  timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   partitionWeeklyRows,
@@ -417,6 +419,7 @@ export async function readFeasibilitySpans(
   const profile = await db.expertProfile.findUnique({
     where: { id: expertProfileId },
     select: {
+      userId: true,
       scheduleType: true,
       availabilityWindowsWeekly: { select: WEEKLY_COVERAGE_SELECT },
       availabilityWindowsCustom: {
@@ -456,11 +459,18 @@ export async function readFeasibilitySpans(
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: from },
       startsAt: { lt: to },
-      // The expert's own sessions, and those they co-host: the allocator treats both as busy.
+      // The expert's own sessions, those they co-host and those they attend as a learner:
+      // the allocator treats all three as busy.
       OR: [
         { expertProfileId },
         {
           appointment: { OR: buildCohostCommitmentFilter(expertProfileId) },
+        },
+        {
+          appointment: {
+            OR: buildOccupiedAppointmentFilter(),
+            participants: { some: timeHoldingParticipant(now, profile.userId) },
+          },
         },
       ],
       appointment: { deletedAt: null, NOT: buildDeadHoldFilter(now) },
