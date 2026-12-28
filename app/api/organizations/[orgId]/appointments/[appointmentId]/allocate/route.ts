@@ -107,6 +107,7 @@ export async function POST(
 
   try {
     const appointment = await prisma.appointment.findFirst({
+      relationLoadStrategy: "join",
       where: {
         organizationId: orgId,
         OR: [
