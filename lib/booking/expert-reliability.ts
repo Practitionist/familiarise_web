@@ -1,7 +1,7 @@
 /**
  * Expert reliability strikes: one SystemEvent per expert-side cancel of a
- * confirmed booking, free or paid, plan session dropped inside 24 hours, or
- * expert no-show, on the
+ * confirmed booking, free or paid, plan session dropped inside 24 hours or
+ * past the plan's free drops, or expert no-show, on the
  * `expert-reliability:` correlation (the class-series flag keeps its own
  * `class-reliability:` one). No money moves.
  */

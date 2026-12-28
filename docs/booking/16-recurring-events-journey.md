@@ -66,7 +66,7 @@ The weekly reminder reads only `APPROVED` plans with a confirmed session. A new 
 | ---------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Move a session               | Either   | Twice per session per side, within one plan week per release (409 `RELEASE_ONE_WEEK`)                                         |
 | Return a session to the plan | Learner  | 24 hours or more ahead, twice per plan, each moving the plan end 7 days                                                       |
-| "I can't make this session"  | Expert   | Before it starts, twice per plan, the end moves 7 days; a strike inside 24 hours                                              |
+| "I can't make this session"  | Expert   | Before it starts, the end moves 7 days; a strike inside 24 hours and from the third on                                        |
 | Expert does not turn up      | Outcomes | A strike once confirmed; a live plan whose money is held reopens until 7 days after the later of its end and the confirmation |
 
 None of these refunds at once. Who may do what is in [rescheduling](./07-rescheduling-flow.md) and [cancellation](./08-cancellation-flow.md).

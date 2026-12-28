@@ -738,10 +738,10 @@ session") with `POST
 parsed by `SessionDropSchema`). It shares the return's read, guards and release
 (the appointment lock, a Serializable transaction, no open reschedule, no active
 dispute), refuses once the session has started (re-checked on the database clock as the
-release lands, `releaseToPlan`, whose one reading also decides the strike), and spends one of two drops
-(`Mentorship.sessionsDroppedByExpert`, CHECK
-`mentorship_sessions_dropped_by_expert_range`) in the write that moves `planEndsAt`
-seven days. A drop less than 24 hours ahead records an `EXPERT_SHORT_NOTICE_DROP` strike, and
+release lands, `releaseToPlan`, whose one reading also decides the strike), and counts the drop
+(`Mentorship.sessionsDroppedByExpert`) in the write that moves `planEndsAt`
+seven days. A drop less than 24 hours ahead records an `EXPERT_SHORT_NOTICE_DROP` strike, a plan's
+third and later one an `EXPERT_REPEAT_DROP` strike whatever the notice (`dropStrike`), and either
 is refused (`SESSION_DROP_STRIKE_UNCONFIRMED`) unless the confirm the expert saw
 named it. Both sides get a bell and an email (`PLAN_SESSION_DROPPED`). No money
 moves; the session is undelivered and dates no tranche.

@@ -4,6 +4,7 @@
  * recipient's zone. A learner's notice never mentions a strike.
  */
 import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
+import { FREE_DROPS, type DropStrike } from "./session-drop-rules";
 
 const RECORD = "your reliability record, which only you and our team see";
 
@@ -16,9 +17,17 @@ interface PlanSessionNoticeInput {
   sessionWhen: string;
 }
 
+const DROP_REASON: Record<DropStrike, string> = {
+  LATE: "It was dropped less than 24 hours before it started",
+  PAST_FREE: `You had already dropped ${FREE_DROPS} sessions of this plan`,
+};
+
 /** The expert dropped one session back to the plan ("I can't make this session"). */
 export function droppedNoticeCopy(
-  input: PlanSessionNoticeInput & { expertName: string; strike: boolean },
+  input: PlanSessionNoticeInput & {
+    expertName: string;
+    strike: DropStrike | null;
+  },
 ): NoticeCopy {
   if (input.side === "learner") {
     return {
@@ -35,9 +44,7 @@ export function droppedNoticeCopy(
     lines: [
       `Your ${input.sessionWhen} session of ${input.planTitle} went back to the learner's plan, and the plan runs 7 days longer.`,
       ...(input.strike
-        ? [
-            `It was dropped less than 24 hours before it started, so it is added to ${RECORD}.`,
-          ]
+        ? [`${DROP_REASON[input.strike]}, so it is added to ${RECORD}.`]
         : []),
     ],
     actionLabel: ACTION,
