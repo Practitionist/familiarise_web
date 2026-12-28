@@ -173,6 +173,10 @@ import {
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 import { Refusal } from "@/lib/errors/refusal";
 import { RequestBudgetSpentError } from "@/lib/api/request-budget";
+import {
+  renewAppointmentLock,
+  withEventCheckoutLock,
+} from "@/utils/appointmentlock";
 import { cleanupTentativeOccurrences } from "../../scripts/appointments/cleanup-tentative-occurrences";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -221,6 +225,27 @@ function makeParams(appointmentId: string) {
 
 const FUTURE_DATE = new Date(Date.now() + 48 * 60 * 60 * 1000); // 48h ahead
 const NEAR_DATE = new Date(Date.now() + 12 * 60 * 60 * 1000); // 12h ahead
+
+// ─── Deadlock Victim ────────────────────────────────────────────────────────
+
+/** The first commit loses a deadlock; `renewals` are the locks each attempt must renew before it. */
+async function expectRenewedBeforeEachAttempt(
+  run: () => Promise<Response>,
+  renewals: Mock[],
+) {
+  const transaction = prisma.$transaction as Mock;
+  transaction.mockRejectedValueOnce(new Error("40P01: deadlock detected"));
+
+  expect((await run()).status).toBe(200);
+
+  const [first, second] = transaction.mock.invocationCallOrder;
+  for (const renewal of renewals) {
+    const [before, between] = renewal.mock.invocationCallOrder;
+    expect(before).toBeLessThan(first);
+    expect(between).toBeGreaterThan(first);
+    expect(between).toBeLessThan(second);
+  }
+}
 
 // ─── Slot & Appointment Factories ───────────────────────────────────────────
 
@@ -861,6 +886,20 @@ describe("Reschedule Route Handler - POST", () => {
     });
   });
 
+  it("renews the booking's lock before replaying a deadlocked release", async () => {
+    mockTx.appointment.findUnique.mockResolvedValue(
+      makeConsultationAppointment(),
+    );
+    await expectRenewedBeforeEachAttempt(
+      () =>
+        rescheduleHandler(
+          makeRescheduleRequest("apt-1", "CONSULTATION"),
+          makeParams("apt-1"),
+        ),
+      [renewAppointmentLock as Mock],
+    );
+  });
+
   // ─── Reschedule caps (counted from the release history) ─────────────────
 
   describe("caps", () => {
@@ -1413,6 +1452,18 @@ describe("Cancel Route Handler - POST", () => {
   });
 
   // ─── CONSULTATION Cancellation ──────────────────────────────────────────
+
+  it("renews both of its locks before replaying a deadlocked cancel", async () => {
+    const renewEventLock = vi.fn(async () => undefined);
+    (withEventCheckoutLock as Mock).mockImplementationOnce(
+      async (_key: unknown, fn: (renew: () => Promise<void>) => unknown) =>
+        fn(renewEventLock),
+    );
+    await expectRenewedBeforeEachAttempt(
+      () => cancelHandler(makeCancelRequest("apt-1", {}), makeParams("apt-1")),
+      [renewEventLock, renewAppointmentLock as Mock],
+    );
+  });
 
   describe("CONSULTATION", () => {
     it("should update consultation with cancellation data and soft-cancel slots", async () => {
