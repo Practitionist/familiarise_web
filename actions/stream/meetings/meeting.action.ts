@@ -24,7 +24,10 @@ import { Meeting, MeetingEndReason } from "@prisma/client";
 import { streamLogger } from "@/lib/stream-logger";
 import { isStreamConfigured } from "@/lib/stream-client";
 import { canonicalCallId } from "@/lib/stream/call-cid";
-import { getOrCreateSystemCall } from "@/lib/stream/system-video-user";
+import {
+  getOrCreateSystemCall,
+  keepCallOnTime,
+} from "@/lib/stream/system-video-user";
 import {
   fenceRoomGrant,
   releaseUnsavedRoom,
@@ -405,7 +408,11 @@ async function provisionRoom(
   created.grant = granted;
 
   try {
-    const { members } = await getOrCreateSystemCall(streamCallId, payload);
+    const { members, call } = await getOrCreateSystemCall(
+      streamCallId,
+      payload,
+    );
+    if (reuseExisting) await keepCallOnTime(streamCallId, call, payload);
     // A room no Meeting names yet may hold members an earlier, unsaved create wrote.
     if (!reuseExisting) {
       granted = roomGrantOf(authorized, [...named, ...members]);
