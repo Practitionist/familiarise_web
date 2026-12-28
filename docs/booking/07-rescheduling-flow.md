@@ -136,7 +136,7 @@ sequenceDiagram
 | Decline  | `DECLINED` still commits, the answer reads `RELEASED`, and a system event asks for a person           |
 | Expiry   | `EXPIRED` commits without the restore (`proposalsExpiredUnrestored`); only the system event is raised |
 
-After a decline or expiry the booking is **parked**: the request goes back to its origin status, so it is not taken for a paid booking that was never scheduled, and the sessions stay released in the expert's queue. On an approved plan, a released session left for 30 days goes back to the plan (`staleRescheduledHoldWhere`). A paid consultation left parked is cancelled with a full refund 7 days after the park or 48 hours after the old start, whichever is first ([sweeps](./13-cron-jobs-and-background-tasks.md)), with a strike only if the expert started the move.
+After a decline or expiry the booking is **parked**: the request goes back to its origin status, so it is not taken for a paid booking that was never scheduled, and the sessions stay released in the expert's queue. On an approved plan, a released session left for 30 days goes back to the plan (`staleRescheduledHoldWhere`). A paid consultation left parked is cancelled with a full refund 7 days after the park or 48 hours after the old start, whichever is first ([sweeps](./13-cron-jobs-and-background-tasks.md)), with a strike only if the expert started the move. A trial left parked ends 7 days after the park, under the same strike rule ([trials](./09-trials.md#6-moving-a-trial)).
 
 A whole-booking move is listed by who answers next: the proposer under Waiting, the other side under Needs you ("Answer the new time"). A single plan session being moved leaves its plan under Upcoming.
 
@@ -151,7 +151,7 @@ With no proposal to accept, the expert places the time on the allocate page or b
 - Placing closes every open request on those sessions: `ACCEPTED` if it named no times, `DECLINED` if it named others.
 - A second tab is refused when the released rows no longer match what its page counted.
 
-A 1:1 with a confirmed session cannot be allocated at all (409 `ALREADY_ALLOCATED`); only a reschedule moves it. Turning that allocation into a reschedule was rejected: that door asks nobody. Every placement records who made it, and a staff placement writes a `booking.allocate` row in the same transaction.
+A 1:1 with a confirmed session cannot be allocated at all (409 `ALREADY_ALLOCATED`); only a reschedule moves it. Every placement records who made it, and a staff placement writes a `booking.allocate` row in the same transaction.
 
 Changing published hours never moves a booking. Before saving, the settings page lists the bookings the new hours would no longer cover, counts the custom dates a weekly save removes, and links to reschedule or cancel them only after the save.
 

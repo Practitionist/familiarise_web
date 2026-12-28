@@ -295,8 +295,8 @@ describe("expire-unpaid-trials tombstones the held call", () => {
       ([, opts]) => opts.op === "expire-unpaid-trials-expire",
     );
     expect(expiry).toHaveLength(1);
-    // Lapse batch, then the repair arm.
-    expect(db.trial.findMany).toHaveBeenCalledTimes(2);
+    // Lapse batch, then the repair arm and the trials without a time.
+    expect(db.trial.findMany).toHaveBeenCalledTimes(3);
   });
 
   it("touches nothing when the trial was paid or scheduled in between", async () => {
@@ -320,5 +320,41 @@ describe("paid trials awaiting payment", () => {
     const cas = db.__tx.trial.updateMany.mock.calls[0][0].where;
     expect(cas.AND[0].paymentId).toBeNull();
     expect(cas.status).toEqual({ in: ["AWAITING_PAYMENT"] });
+  });
+
+  it("pages past trials without a time that can't be ended, so a newer one is still tried", async () => {
+    const parked = (n: number) => ({
+      id: `parked-${n}`,
+      updatedAt: new Date(Date.UTC(2026, 10, 1) + n),
+      appointmentId: `parked-appt-${n}`,
+      expertProfileId: "p-1",
+      expertProfile: { userId: "u-e", user: { name: "Olivia" } },
+      learnerProfile: { user: { id: "u1", name: "Sam" } },
+      mentorshipPlan: { title: "Plan" },
+      appointment: { organizationId: null, rescheduleRequests: [] },
+    });
+    const stuck = Array.from({ length: 25 }, (_, i) => parked(i + 1));
+    const pages = [stuck, [parked(26)]];
+    db.trial.findMany.mockReset();
+    // Only the arm for trials without a time selects the row's own clock.
+    db.trial.findMany.mockImplementation(async ({ select }) =>
+      select?.updatedAt || select?.expertProfileId ? (pages.shift() ?? []) : [],
+    );
+    db.__tx.trial.updateMany.mockRejectedValue(new Error("write failed"));
+
+    const result = await expireUnpaidTrials();
+
+    expect(result.parkedTrialsEnded).toBe(0);
+    expect(result.errors).toHaveLength(26);
+    expect(result.errors[25]).toContain("parked-26");
+    const second = db.trial.findMany.mock.calls
+      .map(([args]) => args)
+      .find((args) => JSON.stringify(args.where).includes("parked-25"));
+    expect(second.where.AND[1]).toEqual({
+      OR: [
+        { updatedAt: { gt: stuck[24].updatedAt } },
+        { updatedAt: stuck[24].updatedAt, id: { gt: "parked-25" } },
+      ],
+    });
   });
 });
