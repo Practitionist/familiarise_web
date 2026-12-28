@@ -256,7 +256,7 @@ describe("hostFeasibilityWarnings", () => {
       busy,
       windows: eveningWindows([0, 2, 4], 4),
     });
-    expect(hostFeasibilityWarnings(report, 3)).toEqual([
+    expect(hostFeasibilityWarnings(report, 3, 12)).toEqual([
       "2 sessions of this plan can't fit in your open hours in the next 4 weeks. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.",
     ]);
   });
@@ -269,7 +269,7 @@ describe("hostFeasibilityWarnings", () => {
       ownSessionStarts: [start],
       windows: eveningWindows([0, 2, 4], 4),
     });
-    expect(hostFeasibilityWarnings(report, 3)).toEqual([]);
+    expect(hostFeasibilityWarnings(report, 3, 11)).toEqual([]);
   });
 
   it("is silent when every week fits", () => {
@@ -277,6 +277,50 @@ describe("hostFeasibilityWarnings", () => {
       ...base,
       windows: eveningWindows([0, 1, 2, 3, 4], 4),
     });
-    expect(hostFeasibilityWarnings(report, 3)).toEqual([]);
+    expect(hostFeasibilityWarnings(report, 3, 12)).toEqual([]);
+  });
+
+  it("is silent when the sessions left fit, though a later week has no room", () => {
+    // Two weeks shown, two a week, all the open hours in the first: the last two sessions fit there.
+    const report = assessFeasibility({
+      ...base,
+      sessionsPerWeek: 2,
+      weeks: 2,
+      windows: eveningWindows([0, 2], 1),
+    });
+    expect(hostFeasibilityWarnings(report, 2, 2)).toEqual([]);
+    expect(hostFeasibilityWarnings(report, 2, 4)[0]).toMatch(/^2 sessions/);
+  });
+
+  it("is silent when the weekly number is impossible but what is left fits", () => {
+    const report = assessFeasibility({
+      ...base,
+      sessionsPerWeek: 5,
+      windows: eveningWindows([0, 2, 4], 4),
+    });
+    expect(report.verdict).toBe("impossible");
+    expect(hostFeasibilityWarnings(report, 5, 1)).toEqual([]);
+    expect(hostFeasibilityWarnings(report, 5, 0)).toEqual([]);
+    expect(hostFeasibilityWarnings(report, 5, 20)).toHaveLength(2);
+  });
+
+  it("does not count open hours after the plan ends", () => {
+    const report = assessFeasibility({
+      ...base,
+      sessionsPerWeek: 2,
+      weeks: 1,
+      windows: eveningWindows([4, 5], 1),
+      planEndsMs: MONDAY + 3 * 24 * HOUR,
+    });
+    expect(hostFeasibilityWarnings(report, 2, 2)[0]).toMatch(/^2 sessions/);
+  });
+
+  it("names only what the shown weeks miss of a long plan", () => {
+    const report = assessFeasibility({
+      ...base,
+      sessionsPerWeek: 3,
+      windows: eveningWindows([0, 2, 4], 3),
+    });
+    expect(hostFeasibilityWarnings(report, 3, 40)[0]).toMatch(/^3 sessions/);
   });
 });

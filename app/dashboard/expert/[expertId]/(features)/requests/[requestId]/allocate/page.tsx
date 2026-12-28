@@ -290,7 +290,9 @@ export default async function AllocateSlotsPage({
     ? Math.min(HOST_FEASIBILITY_WEEKS, cycle.count - cycle.ordinal)
     : HOST_FEASIBILITY_WEEKS;
   const warnings =
-    request.eventType === "mentorship" && request.sessionsPerWeek
+    request.eventType === "mentorship" &&
+    request.sessionsPerWeek &&
+    request.entitlement
       ? hostFeasibilityWarnings(
           await assessExpertFeasibility(prisma, {
             expertProfileId: expertId,
@@ -308,8 +310,10 @@ export default async function AllocateSlotsPage({
             ownSessionStarts: request.slots
               .filter((slot) => !slot.isTentative && !isDeadOccurrence(slot))
               .map((slot) => new Date(slot.startsAt).getTime()),
+            planEndsMs: request.entitlement.planEndsAt.getTime(),
           }),
           request.sessionsPerWeek,
+          request.entitlement.remaining,
         )
       : [];
 

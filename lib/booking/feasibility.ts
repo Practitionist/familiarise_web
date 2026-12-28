@@ -64,6 +64,8 @@ export interface FeasibilityInput {
   weeksFromMs?: number;
   /** Starts of this plan's own live sessions: they fill its weeks instead of competing for them. */
   ownSessionStarts?: readonly number[];
+  /** Where the plan ends: no session of it fits past this instant. */
+  planEndsMs?: number;
   /** Other sold plans' unplaced sessions, placed first so the buyer gets only what is left. */
   reservedSessions?: readonly OwedWeek[];
 }
@@ -75,6 +77,8 @@ export interface WeekCapacity {
   publishedCapacity: number;
   /** Sessions this week holds: the plan's own plus those that fit around existing bookings, capped by the cadence. */
   placeable: number;
+  /** The plan's own live sessions among `placeable`. */
+  own: number;
 }
 
 export type FeasibilityReasonCode =
@@ -265,7 +269,11 @@ export function zoneDayBoundaries(
 export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   const sessionMs = input.sessionMinutes * 60_000;
   const windows = mergeSpans(input.windows);
-  const free = subtractSpans(windows, input.busy);
+  const free = clip(
+    subtractSpans(windows, input.busy),
+    input.notBeforeMs,
+    input.planEndsMs ?? Number.POSITIVE_INFINITY,
+  );
   const days = zoneDayBoundaries(
     input.weeksFromMs ?? input.notBeforeMs,
     input.zone,
@@ -281,10 +289,7 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     input.perDayCap,
     input.notBeforeMs,
   );
-  const reservedTime = placeOwedSessions(
-    clip(free, input.notBeforeMs, Number.POSITIVE_INFINITY),
-    input.reservedSessions ?? [],
-  );
+  const reservedTime = placeOwedSessions(free, input.reservedSessions ?? []);
   const placeableByDay = sessionsByStartDay(
     reservedTime.length > 0 ? subtractSpans(free, reservedTime) : free,
     days,
@@ -299,15 +304,21 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   const weeks: WeekCapacity[] = [];
   let bestWeekPublishedSessions = 0;
   for (let week = 0; week < input.weeks; week += 1) {
+    const weekStartMs = days[week * 7];
+    const weekEndMs = days[(week + 1) * 7];
+    const own = (input.ownSessionStarts ?? []).filter(
+      (at) => at >= weekStartMs && at < weekEndMs,
+    ).length;
     const published = weekTotal(publishedByDay, week);
     bestWeekPublishedSessions = Math.max(bestWeekPublishedSessions, published);
     weeks.push({
-      weekStartMs: days[week * 7],
+      weekStartMs,
       publishedCapacity: Math.min(input.sessionsPerWeek, published),
       placeable: Math.min(
         input.sessionsPerWeek,
         weekTotal(placeableByDay, week),
       ),
+      own: Math.min(input.sessionsPerWeek, own),
     });
   }
 
@@ -618,22 +629,28 @@ export async function planPublishFeasibility(
 
 /**
  * What the allocate page tells the expert about a mentorship's coming
- * weeks, counting today's bookings: nothing when every week fits, otherwise
- * which weeks can't and what happens to sessions that never get a time.
+ * weeks, counting today's bookings: nothing when every session due there or
+ * still left in the plan fits, otherwise how many can't and what happens to them.
  */
 export function hostFeasibilityWarnings(
   report: FeasibilityReport,
   sessionsPerWeek: number,
+  /** Sold sessions still without a time, in any week. */
+  sessionsLeft: number,
 ): string[] {
+  const { fits, needed } = planRoom(report, sessionsPerWeek);
+  const newThatFit = report.weeks.reduce(
+    (sum, week) => sum + week.placeable - week.own,
+    0,
+  );
+  const missing = Math.min(needed - fits, sessionsLeft - newThatFit);
+  if (missing <= 0) return [];
   if (report.verdict === "impossible") {
     return [
       ...report.reasons.map((reason) => reason.message),
       "Sessions that never get a time are refunded to the client when the plan ends.",
     ];
   }
-  const { fits, needed } = planRoom(report, sessionsPerWeek);
-  const missing = needed - fits;
-  if (missing <= 0) return [];
   const weeks = report.weeks.length;
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
   return [
