@@ -46,6 +46,9 @@ export const EXPERT_DEBT_REPAYMENT_KEY_PREFIX = "expert-debt-repayment:";
 /** `expert-debt-write-off:<uuid>`: part or all of a debt an administrator cancelled. */
 export const EXPERT_DEBT_WRITE_OFF_KEY_PREFIX = "expert-debt-write-off:";
 
+/** Every bank-fee journal's key starts with this: charged, moved or given back. */
+export const DISPUTE_FEE_KEY_FAMILY = "dispute-fee";
+
 /** What one journal did to what a payee owes. */
 export type ReceivableJournalKind =
   "OWED" | "RECOVERED" | "RELEASED" | "VOIDED" | "REPAID" | "WRITTEN_OFF";
@@ -69,10 +72,11 @@ export function classifyReceivableJournal(
   return direction === "CREDIT" ? "OWED" : "RECOVERED";
 }
 
-/** What drove a debt, read from its `clawback:<driver>:<payoutId>` key. */
+/** What drove a debt, read from its `clawback:<driver>:<payoutId>` or `dispute-fee…` key. */
 export function clawbackDriverOf(
   key: string,
-): "REFUND" | "DISPUTE" | "SHORTFALL" | null {
+): "REFUND" | "DISPUTE" | "DISPUTE_FEE" | "SHORTFALL" | null {
+  if (key.startsWith(DISPUTE_FEE_KEY_FAMILY)) return "DISPUTE_FEE";
   if (!key.startsWith(ORG_CLAWBACK_KEY_PREFIX)) return null;
   const driver = key.slice(ORG_CLAWBACK_KEY_PREFIX.length);
   if (driver.startsWith("shortfall:")) return "SHORTFALL";

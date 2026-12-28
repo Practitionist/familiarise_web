@@ -39,10 +39,17 @@ import {
   type RefundNeed,
 } from "./refund-needs";
 
+/** What became of money the bank took twice. */
+interface ReceivableAnswer {
+  ref: string;
+  outcome: "RECOVERED" | "WRITTEN_OFF";
+}
+
 interface NeedActions {
   basePath: string;
   onRefund: (request: RefundDialogRequest) => void;
   onRecordDeduction: (disputeRowId: string) => void;
+  onSettleReceivable: (settle: ReceivableAnswer) => void;
   onReleaseHold: (holdRef: string) => void;
   onNoCreditOwed: (paymentId: string) => void;
   onRefundShare: (item: RefundNeed) => void;
@@ -55,7 +62,7 @@ function NeedRowActions({
   actions,
 }: Readonly<{ item: RefundNeed; actions: NeedActions }>) {
   const refundLabel = refundActionLabel(item);
-  const { disputeRowId, holdRef, paymentId } = item;
+  const { disputeRowId, holdRef, paymentId, receivableRef } = item;
   return (
     <>
       {item.kind === "support-recommendation" && item.caseId && (
@@ -80,6 +87,32 @@ function NeedRowActions({
         >
           Say how much it took
         </Button>
+      )}
+      {receivableRef && (
+        <>
+          <Button
+            variant="outline"
+            onClick={() =>
+              actions.onSettleReceivable({
+                ref: receivableRef,
+                outcome: "RECOVERED",
+              })
+            }
+          >
+            It came back
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() =>
+              actions.onSettleReceivable({
+                ref: receivableRef,
+                outcome: "WRITTEN_OFF",
+              })
+            }
+          >
+            Give up on it
+          </Button>
+        </>
       )}
       {item.releasable && holdRef && (
         <Button
@@ -141,7 +174,10 @@ export function shareRefundLines({ sharePaise, share }: RefundNeed): Line[] {
 /** Who it is about: the payer, else what the row is. */
 function needTitle(item: RefundNeed): string {
   const person = item.target?.person;
-  return person ? formatPerson(person).primary : "Payment not named";
+  if (person) return formatPerson(person).primary;
+  return item.kind?.startsWith("dispute-")
+    ? "An organisation’s payment"
+    : "Payment not named";
 }
 
 /** The refunds the automatic paths left for a person: the set the Refunds badge counts. */
@@ -155,6 +191,8 @@ export function RefundsNeedsAction({
   const [releasing, setReleasing] = useState<string | null>(null);
   // The dispute whose deducted figure an operator is recording, and what they typed.
   const [recording, setRecording] = useState<string | null>(null);
+  // The money taken twice an operator is closing, and how.
+  const [settling, setSettling] = useState<ReceivableAnswer | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
   // The row left to a person an operator is refunding, as it was clicked, and the rupees typed.
@@ -183,6 +221,7 @@ export function RefundsNeedsAction({
       setTakenEvidence("");
       setRecording(disputeRowId);
     },
+    onSettleReceivable: setSettling,
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
     // Nothing is preset: the row's figure does not net the refunds it lists, which a person sizes.
@@ -266,6 +305,41 @@ export function RefundsNeedsAction({
             toast({ title: "Hold lifted" });
             refresh();
             setReleasing(null);
+          }}
+        />
+      )}
+      {settling !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setSettling(null)}
+          title={
+            settling.outcome === "RECOVERED"
+              ? "Did Razorpay return this money?"
+              : "Give up on this money?"
+          }
+          description={
+            settling.outcome === "RECOVERED"
+              ? "Check that the whole amount is back in Razorpay first. This closes it in our books."
+              : "We take the loss for the whole amount, and the expert pays nothing."
+          }
+          confirmLabel={
+            settling.outcome === "RECOVERED" ? "It came back" : "Give up on it"
+          }
+          warning="This can’t be changed after."
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            // A refusal can mean someone answered first, so the list is read again either way.
+            await callOpsDoor("/api/admin/gateway-receivables", {
+              ...settling,
+              reason,
+            }).finally(refresh);
+            toast({
+              title:
+                settling.outcome === "RECOVERED"
+                  ? "Marked as returned"
+                  : "Closed as our loss",
+            });
+            setSettling(null);
           }}
         />
       )}

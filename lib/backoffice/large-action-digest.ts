@@ -205,6 +205,10 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     label: "Dispute deduction recorded",
     amount: afterKey("deductedAmountPaise"),
   },
+  "gatewayReceivable.settle": {
+    label: "Money taken twice settled",
+    amount: afterKey("amountPaise"),
+  },
   "expertDebt.writeOff": {
     label: "Expert debt written off",
     amount: (row) =>

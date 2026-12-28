@@ -86,8 +86,38 @@ export function debtWrittenOffMessage(
 
 const owedNow = (paise: number) => (paise > 0 ? rupees(paise) : "nothing");
 
+/** A bank charged a fee on a disputed payment, and the expert was at fault for a session it paid for. */
+export function disputeFeeChargedMessage(
+  feePaise: number,
+  cutShort: boolean,
+): string {
+  const why = cutShort
+    ? "a session it paid for was cut short on your side"
+    : "you didn't join a session it paid for";
+  return `A learner disputed a payment with their bank, and the bank charged a fee of ${rupees(feePaise)}. You pay it because ${why}. We take it from your next payouts, and each payout still sends you at least ₹250.`;
+}
+
+/** The fee is off the expert: the bank gave it back, or the session no longer counts against them. */
+export function disputeFeeLiftedMessage(
+  feePaise: number,
+  because: "GIVEN_BACK" | "NOT_AT_FAULT",
+): string {
+  const why =
+    because === "GIVEN_BACK"
+      ? "The bank gave it back."
+      : "The session it was for is no longer counted against you.";
+  return `You no longer pay the ${rupees(feePaise)} bank fee on a disputed payment. ${why}`;
+}
+
 /** The Earnings page's one line while the expert owes the platform money. */
-export function expertOwesLine(owedPaise: number): string {
+export function expertOwesLine(
+  owedPaise: number,
+  /** A bank fee on a disputed payment is part of what they owe. */
+  includesDisputeFee = false,
+): string {
+  if (includesDisputeFee) {
+    return `You owe ${rupees(owedPaise)}, which includes a bank fee on a disputed payment. We take it from your next payouts, and each payout still sends you at least ₹250.`;
+  }
   return `You owe ${rupees(owedPaise)} from a session that was refunded after you were paid. We take it from your next payouts, and each payout still sends you at least ₹250.`;
 }
 

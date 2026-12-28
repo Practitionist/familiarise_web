@@ -15,6 +15,7 @@ import { getInvoiceCreditLimitPaise } from "@/lib/enterprise/governance";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
+import { assertNoDisputedMoneyOwed } from "@/lib/payments/wallet-dispute";
 import { verifyPlanExistsInsideLock } from "@/lib/payments/checkout/locks";
 import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 import {
@@ -231,6 +232,7 @@ export async function revalidateInsideLock(
           );
         }
       }
+      await assertNoDisputedMoneyOwed(tx, orgContext.organizationId);
       if (ENABLE_DUNNING_SUSPEND) {
         const suspended = await tx.organizationInvoice.findFirst({
           where: {

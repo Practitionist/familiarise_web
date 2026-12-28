@@ -18,6 +18,8 @@
  *     creditUsedPaise: number | null,
  *     pendingCharges: { amount: number, paymentCount: number } | null,
  *     walletLeftPaise: number,
+ *     walletHeldPaise: number,
+ *     disputedOwed: { walletPaise: number, invoiceNumbers: string[] } | null,
  *     memberPaid: boolean,
  *     paymentTermsDays: number,
  *     invoiceAddressProblem: string | null,
@@ -36,6 +38,9 @@
  *
  * `walletLeftPaise` is wallet money on an org that pays another way (a refund that
  * came back later), and `memberPaid` keeps the pay-back list in reach after one.
+ *
+ * `walletHeldPaise` is wallet money an open bank dispute holds, and `disputedOwed` what the bank took
+ * back that is owed again: while there is any, checkout refuses new bookings on the org's money.
  *
  * #1427/#1430 — `walletFrozen` and `dunningSuspended` were previously only
  * ever read inside checkout's own block predicates, so an org hit a wall at
@@ -64,6 +69,10 @@ import {
   orgFundedPaymentWhere,
 } from "@/lib/data/org-sponsored-seats";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  heldForOpenDisputesPaise,
+  readDisputedMoneyOwed,
+} from "@/lib/payments/wallet-dispute";
 import {
   readInvoiceExposurePaise,
   readUnbilledAccrualPaise,
@@ -240,7 +249,12 @@ export async function GET(
       : Promise.resolve(null),
   ]);
 
+  const disputedOwed = await readDisputedMoneyOwed(prisma, orgId);
+  const walletHeldPaise = await heldForOpenDisputesPaise(prisma, orgId);
+
   return NextResponse.json({
+    disputedOwed,
+    walletHeldPaise,
     walletFrozen,
     dunningSuspended: suspendingInvoice !== null,
     dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,

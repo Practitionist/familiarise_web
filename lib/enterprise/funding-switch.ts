@@ -14,6 +14,7 @@ import {
   type FundingBlocker,
 } from "@/lib/enterprise/funding-blockers";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import {
   fundingSourceChangedError,
   readUnbilledAccrualPaise,
@@ -169,6 +170,21 @@ async function walletBlockers(
       code: "WALLET_TOP_UP_PENDING",
       count: topUps.length,
       amountPaise: topUps.reduce((sum, t) => sum + sumPaise(t.amountPaise), 0),
+    });
+  }
+  // A loss would be owed by a wallet that only a top-up can settle.
+  const disputed = await db.dispute.findMany({
+    where: {
+      organizationId: account.ownerOrgId,
+      walletTopUpId: { not: null },
+      ...BOOKING_FROZEN_DISPUTE_WHERE,
+    },
+    select: { amountPaise: true },
+  });
+  if (disputed.length > 0) {
+    out.push({
+      code: "WALLET_TOP_UP_DISPUTED",
+      amountPaise: disputed.reduce((sum, d) => sum + d.amountPaise, 0),
     });
   }
   const shortfall = await openShortfallReceivablePaise(db, account.ownerOrgId);

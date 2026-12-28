@@ -43,6 +43,10 @@ import {
   TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
   walletEntryReason,
 } from "@/lib/labels/money-labels";
+import {
+  heldForOpenDisputesPaise,
+  settleWalletDisputeDebt,
+} from "@/lib/payments/wallet-dispute";
 
 /**
  * #1477 — an org that has run its wallet down is refusing a booking, not
@@ -153,8 +157,39 @@ export async function walletDebit(
     select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
+  await refuseHeldSpend(tx, {
+    billingAccountId: params.billingAccountId,
+    ownerOrgId: acct.ownerOrgId,
+    amountPaise: params.amountPaise,
+    balanceAfter,
+  });
   // Every caller must post the matching Dr WALLET line, against ownerOrgId, in this same transaction.
   return { balanceAfter, ownerOrgId: acct.ownerOrgId };
+}
+
+/**
+ * Refuses a debit that took money held for an open dispute, giving it back first for a caller that carries on.
+ * The debit holds the wallet's row lock, which a dispute takes before it places its hold, so neither misses the other.
+ */
+async function refuseHeldSpend(
+  tx: Tx,
+  debit: {
+    billingAccountId: string;
+    ownerOrgId: string;
+    amountPaise: number;
+    balanceAfter: number;
+  },
+): Promise<void> {
+  const heldPaise = await heldForOpenDisputesPaise(tx, debit.ownerOrgId);
+  if (debit.balanceAfter >= heldPaise) return;
+  await tx.billingAccount.updateMany({
+    where: { id: debit.billingAccountId },
+    data: { walletBalancePaise: { increment: debit.amountPaise } },
+  });
+  throw new WalletInsufficientFundsError(
+    debit.billingAccountId,
+    debit.amountPaise,
+  );
 }
 
 /** A checkout wallet debit whose booking journal carries no Dr WALLET line. */
@@ -331,11 +366,16 @@ export async function adjustWallet(
     where: { id: billingAccountId },
     select: { walletBalancePaise: true },
   });
-  return {
-    replayed: false,
-    balanceAfter: readCachedBalance(billingAccountId, acct),
-    ownerOrgId,
-  };
+  const balanceAfter = readCachedBalance(billingAccountId, acct);
+  if (!isCredit) {
+    await refuseHeldSpend(tx, {
+      billingAccountId,
+      ownerOrgId,
+      amountPaise: magnitude,
+      balanceAfter,
+    });
+  }
+  return { replayed: false, balanceAfter, ownerOrgId };
 }
 
 /**
@@ -482,6 +522,7 @@ async function settleTopUp(
       topUp.amountPaise,
       await openShortfallReceivablePaise(tx, ownerOrgId),
     );
+    await settleWalletDisputeDebt(tx, ownerOrgId, receivableSettledPaise);
     const walletPaise = topUp.amountPaise - receivableSettledPaise;
     const credits: Posting[] = [
       {

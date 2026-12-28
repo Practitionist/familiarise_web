@@ -35,7 +35,10 @@ export const moneyResultExtensions = {
     ratePerSeatPaise: fn("ratePerSeatPaise"),
     flatFeePaise: fn("flatFeePaise"),
   },
-  walletTopUp: { amountPaise: f("amountPaise") },
+  walletTopUp: {
+    amountPaise: f("amountPaise"),
+    returnedPaise: f("returnedPaise"),
+  },
   licensedSeatConfig: {
     ratePerSeatPaise: f("ratePerSeatPaise"),
     priceCapPerEngagementPaise: fn("priceCapPerEngagementPaise"),
@@ -75,7 +78,10 @@ export const moneyResultExtensions = {
     sgstPaise: f("sgstPaise"),
     totalPaise: f("totalPaise"),
   },
-  organizationInvoiceReceipt: { amountPaise: f("amountPaise") },
+  organizationInvoiceReceipt: {
+    amountPaise: f("amountPaise"),
+    returnedPaise: f("returnedPaise"),
+  },
   invoiceLineItem: {
     unitPricePaise: f("unitPricePaise"),
     taxPaise: fn("taxPaise"),
@@ -121,13 +127,17 @@ export const moneyResultExtensions = {
   parkedCapture: {
     amountMinor: f("amountMinor"),
     refundedMinor: f("refundedMinor"),
+    takenBackMinor: f("takenBackMinor"),
     claimAmountMinor: fn("claimAmountMinor"),
   },
   parkedCaptureRefund: { amountMinor: f("amountMinor") },
   dispute: {
     amountPaise: f("amountPaise"),
     deductedAmountPaise: fn("deductedAmountPaise"),
+    walletHeldPaise: f("walletHeldPaise"),
+    walletOwedPaise: f("walletOwedPaise"),
   },
+  disputeFee: { amountPaise: f("amountPaise") },
   expertEarnings: {
     grossAmountPaise: f("grossAmountPaise"),
     platformFeePaise: f("platformFeePaise"),

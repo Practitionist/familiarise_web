@@ -17,6 +17,7 @@ import { isDefinitiveRefundRefusal } from "@/lib/payments/core/types";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
 import { GatewayCurrencyError } from "@/lib/payments/validation/currency-guards";
 import { consoleRefundStep } from "@/lib/payments/parked-capture-retry";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import {
   BOOKING_CAPTURE_CURRENCY,
   capturedAmountText,
@@ -79,6 +80,7 @@ const PARKED_SELECT = {
   currency: true,
   amountMinor: true,
   refundedMinor: true,
+  takenBackMinor: true,
   status: true,
   closedAt: true,
   consoleAttempts: true,
@@ -193,13 +195,15 @@ export async function applyParkedCaptureRefund(
   });
   const succeeds = next === RefundStatus.SUCCEEDED;
   const refundedMinor = capture.refundedMinor + (succeeds ? amountMinor : 0);
-  if (refundedMinor > capture.amountMinor) {
+  // What the bank took back on a lost dispute is no longer here to refund.
+  const refundableMinor = capture.amountMinor - capture.takenBackMinor;
+  if (refundedMinor > refundableMinor) {
     throw new ParkedCaptureOverRefundError(
       capture.gatewayPaymentId,
       report.gatewayRefundId,
     );
   }
-  const full = refundedMinor === capture.amountMinor;
+  const full = refundedMinor === refundableMinor;
   const keepsClaim = claimed && !endsClaim && !full;
   const pending =
     (next ?? prior?.status) === RefundStatus.PENDING ||
@@ -214,6 +218,7 @@ export async function applyParkedCaptureRefund(
       id: capture.id,
       status: capture.status,
       refundedMinor: capture.refundedMinor,
+      takenBackMinor: capture.takenBackMinor,
       consoleAttempts: capture.consoleAttempts,
       claimOpsActionId: capture.claimOpsActionId,
     },
@@ -378,6 +383,17 @@ async function reserveConsoleAttempt(
       const pendingAtGateway = await tx.parkedCaptureRefund.count({
         where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
       });
+      const disputed = await tx.dispute.findFirst({
+        // Open, or decided against us with what the bank took still unknown.
+        where: { parkedCaptureId: capture.id, ...BOOKING_FROZEN_DISPUTE_WHERE },
+        select: { id: true },
+      });
+      if (disputed) {
+        throw new OpsRefusal(
+          "DISPUTE_ACTIVE",
+          "The payer’s bank is deciding about this payment. A refund now could pay them twice, so wait for its answer in Disputes.",
+        );
+      }
       const now = new Date();
       // The same rule the Backlog shows the action by.
       const step = consoleRefundStep(capture, pendingAtGateway, now);
@@ -386,7 +402,10 @@ async function reserveConsoleAttempt(
         const reserved: ReservedAttempt = {
           attempt: capture.consoleAttempts + 1,
           initiatorOpsActionId: opsActionId,
-          amountMinor: capture.amountMinor - capture.refundedMinor,
+          amountMinor:
+            capture.amountMinor -
+            capture.refundedMinor -
+            capture.takenBackMinor,
         };
         const claimed = await tx.parkedCapture.updateMany({
           where: {

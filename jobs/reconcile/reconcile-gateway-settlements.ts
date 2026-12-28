@@ -31,6 +31,7 @@ import {
   postGatewayFee,
 } from "@/lib/payments/ledger/gateway-fee";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
+import { gatewayReceivableKey } from "@/lib/payments/ledger/gateway-receivable";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { reportSentryMessage } from "@/lib/observability/report";
@@ -314,7 +315,15 @@ interface PageLookups {
   refundTopUps: Map<string, { id: string }>;
   /** Σ DEBIT of each `topup-refund:` / `invoice-refund:` journal, by key. */
   refundJournals: Map<string, number>;
-  disputes: Map<string, { id: string; amountPaise: number }>;
+  /** Disputes by `disp_` id, with every other figure the gateway moves for one: what it took, its fees, money taken twice. */
+  disputes: Map<
+    string,
+    { id: string; amountPaise: number; explainedPaise: number[] }
+  >;
+  /** What of each `rfnd_` refund the bank had already taken back, booked as owed by the gateway. */
+  refundedTwice: Map<string, number>;
+  /** Our payment row by `pay_` id, for a refund booked only as owed back by the gateway. */
+  refundPayments: Map<string, string>;
   /** Parked captures by `pay_` id; the amount is null when the capture is not in INR. */
   parkedCaptures: Map<string, { id: string; amountPaise: number | null }>;
   /** Refunds of parked captures by `rfnd_` id; the amount is null until the refund has succeeded and booked its journal. */
@@ -414,13 +423,28 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     where: { providerPaymentId: { in: providerPaymentIds } },
     select: { id: true, providerPaymentId: true },
   });
+  const receiptByRef = new Map(
+    (
+      await prisma.organizationInvoiceReceipt.findMany({
+        where: { reference: { in: providerPaymentIds }, method: "GATEWAY" },
+        select: { reference: true, invoiceId: true, amountPaise: true },
+      })
+    ).map((r) => [r.reference, r]),
+  );
   const refunds = await prisma.refund.findMany({
     where: { refundId: { in: refundIds } },
     select: { id: true, refundId: true, amountPaise: true },
   });
   const disputes = await prisma.dispute.findMany({
     where: { disputeId: { in: disputeIds } },
-    select: { id: true, disputeId: true, amountPaise: true },
+    select: {
+      id: true,
+      disputeId: true,
+      amountPaise: true,
+      deductedAmountPaise: true,
+      paymentId: true,
+      fees: { select: { amountPaise: true } },
+    },
   });
   const parkedCaptures = await prisma.parkedCapture.findMany({
     where: { gatewayPaymentId: { in: paymentIds } },
@@ -453,7 +477,22 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
         : [],
     ),
   );
-  const invoicePayIds = new Set(invoices.map((i) => i.providerPaymentId));
+  const invoicePayIds = new Set([
+    ...invoices.map((i) => i.providerPaymentId),
+    ...receiptByRef.keys(),
+  ]);
+  const disputeExplained = await disputeFigures(disputes);
+  const refundPayments = new Map(
+    (
+      await prisma.payment.findMany({
+        where: { gatewayPaymentId: { in: refundPaymentIds } },
+        select: { id: true, gatewayPaymentId: true },
+      })
+    ).flatMap((p) =>
+      p.gatewayPaymentId ? [[p.gatewayPaymentId, p.id] as const] : [],
+    ),
+  );
+  const refundedTwice = await twiceRefunded(rows, refundPayments);
   const refundJournals = await debitTotalsByKey(
     rows.flatMap((r) => {
       if (r.type !== "refund" || !r.payment_id) return [];
@@ -484,8 +523,8 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
           : [],
       ),
     ),
-    invoices: new Map(
-      invoices.flatMap((i) =>
+    invoices: new Map([
+      ...invoices.flatMap((i) =>
         i.providerPaymentId
           ? [
               [
@@ -498,7 +537,12 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
             ]
           : [],
       ),
-    ),
+      // An invoice paid again after a lost dispute has one receipt per capture, each with its own amount.
+      ...[...receiptByRef].map(
+        ([payId, r]) =>
+          [payId, { id: r.invoiceId, bookedPaise: r.amountPaise }] as const,
+      ),
+    ]),
     refunds: new Map(
       refunds.map((r) => [
         r.refundId,
@@ -510,9 +554,15 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     disputes: new Map(
       disputes.map((d) => [
         d.disputeId,
-        { id: d.id, amountPaise: d.amountPaise },
+        {
+          id: d.id,
+          amountPaise: d.amountPaise,
+          explainedPaise: disputeExplained.get(d.id) ?? [],
+        },
       ]),
     ),
+    refundedTwice,
+    refundPayments,
     parkedCaptures: new Map(
       parkedCaptures.map((c) => [
         c.gatewayPaymentId,
@@ -538,6 +588,76 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
       }),
     ),
   };
+}
+
+/** What a refund with no `Refund` row booked: its journal, and the part owed back by the gateway; null when neither is there. */
+function bookedRefundPaise(
+  lookups: PageLookups,
+  journalKey: string,
+  twicePaise: number,
+): number | null {
+  const journalPaise = lookups.refundJournals.get(journalKey);
+  if (journalPaise === undefined && twicePaise === 0) return null;
+  return (journalPaise ?? 0) + twicePaise;
+}
+
+/** Every figure the books hold for each dispute besides the disputed amount, so its adjustment lines read as explained. */
+async function disputeFigures(
+  disputes: {
+    id: string;
+    disputeId: string;
+    paymentId: string | null;
+    amountPaise: number;
+    deductedAmountPaise: number | null;
+    fees: { amountPaise: number }[];
+  }[],
+): Promise<Map<string, number[]>> {
+  // The keys `raiseTakenTwice`, `raiseOverDeduction` and a receipt's loss book money taken twice under.
+  const refsOf = (d: (typeof disputes)[number]) => ({
+    twice: d.id,
+    over: d.paymentId ? `${d.paymentId}:${d.disputeId}` : `${d.id}:over`,
+  });
+  const booked = await debitTotalsByKey(
+    disputes.flatMap((d) => Object.values(refsOf(d))).map(gatewayReceivableKey),
+  );
+  return new Map(
+    disputes.map((d) => {
+      const refs = refsOf(d);
+      const twice = booked.get(gatewayReceivableKey(refs.twice)) ?? 0;
+      const over = booked.get(gatewayReceivableKey(refs.over)) ?? 0;
+      return [
+        d.id,
+        [
+          d.deductedAmountPaise ?? 0,
+          ...d.fees.map((f) => f.amountPaise),
+          twice,
+          over,
+          over > 0 ? d.amountPaise + over : 0,
+        ].filter((paise) => paise > 0),
+      ];
+    }),
+  );
+}
+
+/** What of each refund line is booked as owed back by the gateway, by `rfnd_` id. */
+async function twiceRefunded(
+  rows: ReconRow[],
+  refundPayments: ReadonlyMap<string, string>,
+): Promise<Map<string, number>> {
+  const refs = rows.flatMap((r) => {
+    if (r.type !== "refund") return [];
+    const paymentId = r.payment_id && refundPayments.get(r.payment_id);
+    return [
+      {
+        refundId: r.entity_id,
+        key: gatewayReceivableKey(
+          paymentId ? `${paymentId}:${r.entity_id}` : r.entity_id,
+        ),
+      },
+    ];
+  });
+  const booked = await debitTotalsByKey(refs.map((r) => r.key));
+  return new Map(refs.map((r) => [r.refundId, booked.get(r.key) ?? 0]));
 }
 
 function amountCheck(
@@ -595,9 +715,16 @@ function matchLine(row: ReconRow, lookups: PageLookups): LineMatch {
     return unmatched;
   }
   if (row.type === "refund") {
+    // The part the bank had already taken back is booked as owed by the gateway, not as a refund.
+    const twicePaise = lookups.refundedTwice.get(row.entity_id) ?? 0;
     const refund = lookups.refunds.get(row.entity_id);
     if (refund) {
-      return amountCheck("REFUND", refund.id, row.amount, refund.amountPaise);
+      return amountCheck(
+        "REFUND",
+        refund.id,
+        row.amount,
+        refund.amountPaise + twicePaise,
+      );
     }
     const parkedRefund = lookups.parkedRefunds.get(row.entity_id);
     if (parkedRefund) {
@@ -616,7 +743,7 @@ function matchLine(row: ReconRow, lookups: PageLookups): LineMatch {
         "TOPUP",
         topUp.id,
         row.amount,
-        lookups.refundJournals.get(topUpRefundKey(row.entity_id)) ?? null,
+        bookedRefundPaise(lookups, topUpRefundKey(row.entity_id), twicePaise),
       );
     }
     const invoice = lookups.invoices.get(row.payment_id);
@@ -625,16 +752,26 @@ function matchLine(row: ReconRow, lookups: PageLookups): LineMatch {
         "INVOICE",
         invoice.id,
         row.amount,
-        lookups.refundJournals.get(invoiceRefundKey(row.entity_id)) ?? null,
+        bookedRefundPaise(lookups, invoiceRefundKey(row.entity_id), twicePaise),
       );
+    }
+    const paymentId = lookups.refundPayments.get(row.payment_id);
+    if (paymentId && twicePaise > 0) {
+      return amountCheck("PAYMENT", paymentId, row.amount, twicePaise);
     }
     return unmatched;
   }
   if (row.type === "adjustment" && row.dispute_id) {
     const dispute = lookups.disputes.get(row.dispute_id);
-    return dispute
-      ? amountCheck("DISPUTE", dispute.id, row.amount, dispute.amountPaise)
-      : unmatched;
+    if (!dispute) return unmatched;
+    return amountCheck(
+      "DISPUTE",
+      dispute.id,
+      row.amount,
+      dispute.explainedPaise.includes(row.amount)
+        ? row.amount
+        : dispute.amountPaise,
+    );
   }
   return unmatched;
 }

@@ -221,6 +221,8 @@ export function FinanceOverview({
         <PaymentsHeld
           walletFrozen={billing.data.walletFrozen}
           dunningSuspended={billing.data.dunningSuspended}
+          walletHeldPaise={billing.data.walletHeldPaise}
+          disputedOwed={billing.data.disputedOwed}
           help={
             <Button
               asChild

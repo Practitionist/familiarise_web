@@ -64,6 +64,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "feeSchedule.propose": "Proposed new fees",
   "feedback.status": "Marked feedback",
   "fleet-switch.set": "Changed where jobs run",
+  "gatewayReceivable.settle": "Closed money the bank took twice",
   "incident.declare": "Said our side was broken",
   "incident.settle": "Finished putting an outage right",
   "lead.transition": "Moved an organisation enquiry on",

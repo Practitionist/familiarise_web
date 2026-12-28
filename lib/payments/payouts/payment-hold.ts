@@ -148,7 +148,8 @@ export async function releasePaymentHolds(
   releasedById: string | null,
 ): Promise<string[]> {
   if (sourceRefs.length === 0) return [];
-  const held = await earningsOf(tx, paymentIds, [EarningStatus.HELD]);
+  // A fully reversed earning can still carry the hold; releasing it leaves the earning's status alone.
+  const held = await earningsOf(tx, paymentIds, Object.values(EarningStatus));
   const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs };
   const opts = { releasedById };
   const expert = await releaseEarningsHolds(

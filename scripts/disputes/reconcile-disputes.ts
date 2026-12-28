@@ -10,7 +10,7 @@
  * This module exports the core reconciliation function, driven by the
  * `/api/cleanup/reconcile-disputes` twin on the Netlify ticker. Its last pass
  * discovers gateway disputes the database holds no row for, or holds in
- * another status.
+ * another status. Before it, bank fees follow the rulings that say who bears them.
  */
 
 import prisma from "../../lib/prisma";
@@ -31,6 +31,11 @@ import {
 } from "@/lib/payments/dispute-status";
 import { toSettlementCurrency } from "@/lib/payments/validation/currency-guards";
 import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
+import {
+  followDisputeFeeFaults,
+  recordDisputeFee,
+} from "@/lib/payments/dispute-fee";
+import { updateReceiptDispute } from "@/lib/payments/receipt-dispute";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
@@ -150,6 +155,24 @@ async function flagDisputeForManualReview(
     },
   });
   console.warn(`⚠️ Dispute ${dispute.disputeId}: ${note}`);
+}
+
+/** An organisation's top-up, its invoice payment or a held capture: the webhook's own handler takes the polled status. */
+async function adoptReceiptStatus(
+  polled: Awaited<ReturnType<typeof getRazorpayDispute>>,
+): Promise<{ moved: boolean; unadopted: boolean }> {
+  const outcome = await updateReceiptDispute({
+    disputeId: polled.disputeId,
+    status: polled.status,
+    phase: null,
+    dueAt: polled.dueAt ?? null,
+    amountDeductedPaise: polled.amountDeductedPaise,
+    evidence: polled.evidence as Prisma.InputJsonValue,
+  });
+  return {
+    moved: outcome?.moved ?? false,
+    unadopted: outcome?.unadopted != null,
+  };
 }
 
 /** Open Razorpay disputes; both cohorts below narrow it. */
@@ -352,6 +375,19 @@ async function reconcileDisputesUnlocked(
       const gatewayDispute = await getRazorpayDispute(dispute.disputeId);
       // Its figures are paise only in INR, so any other currency fails the dispute before a write.
       toSettlementCurrency(gatewayDispute.currency);
+      await recordDisputeFee(dispute.disputeId, gatewayDispute.fee);
+      if (dispute.paymentId === null) {
+        const { moved, unadopted } = await adoptReceiptStatus(gatewayDispute);
+        if (moved) reconciledCount++;
+        if (unadopted) {
+          await flagDisputeForManualReview(
+            dispute,
+            `Unknown gateway dispute status "${gatewayDispute.status}" — flagged for manual review (status unchanged)`,
+          );
+          razorpayManualReviewCount++;
+        }
+        continue;
+      }
       const settlementPayment = await resolveRazorpayDisputePayment(
         dispute,
         gatewayDispute.paymentId,
@@ -461,6 +497,9 @@ async function reconcileDisputesUnlocked(
       );
     }
   }
+
+  const fees = await followDisputeFeeFaults(pastDeadline);
+  errors.push(...fees.errors);
 
   let discovery: DisputeReconciliationResult["discovery"] = null;
   let checkpoint: string | undefined;

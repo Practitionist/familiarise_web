@@ -7,6 +7,10 @@ import prisma from "@/lib/prisma";
 import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
+import {
+  DISPUTE_RECEIPT_SELECT,
+  disputeReceiptOf,
+} from "@/lib/backoffice/dispute-receipt";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -68,6 +72,20 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         assignedTo: { select: { id: true, name: true } },
         createdAt: true,
         updatedAt: true,
+        deductedAmountPaise: true,
+        walletHeldPaise: true,
+        walletOwedPaise: true,
+        fees: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            phase: true,
+            amountPaise: true,
+            reversedAt: true,
+            expertProfile: { select: { user: { select: { name: true } } } },
+          },
+        },
+        ...DISPUTE_RECEIPT_SELECT,
         payment: {
           select: {
             id: true,
@@ -207,8 +225,21 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         }
       : null;
 
+    const {
+      fees,
+      organization: _organization,
+      walletTopUp: _walletTopUp,
+      invoiceReceipt: _invoiceReceipt,
+      parkedCapture: _parkedCapture,
+      ...facts
+    } = dispute;
     return NextResponse.json({
-      ...withSettlementCurrency(dispute),
+      ...withSettlementCurrency(facts),
+      receipt: disputeReceiptOf(dispute),
+      fees: fees.map(({ expertProfile, ...fee }) => ({
+        ...fee,
+        paidBy: expertProfile?.user.name ?? null,
+      })),
       payment: dispute.payment
         ? {
             ...withSettlementCurrency(dispute.payment),

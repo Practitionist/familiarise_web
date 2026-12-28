@@ -3,6 +3,7 @@ import { EarningStatus, EarningsHoldReason, type Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { Posting } from "@/lib/payments/ledger/post";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { settleWalletDisputeDebt } from "@/lib/payments/wallet-dispute";
 import {
   placeEarningsHolds,
   releaseEarningsHolds,
@@ -536,6 +537,7 @@ async function recarveWalletBase(
     receivablePaise,
     await openShortfallReceivablePaise(tx, ownerOrgId),
   );
+  await settleWalletDisputeDebt(tx, ownerOrgId, receivableBackPaise);
   const settledBackPaise = receivablePaise - receivableBackPaise;
   if (legPaise + settledBackPaise > 0) {
     await walletCredit(tx, {

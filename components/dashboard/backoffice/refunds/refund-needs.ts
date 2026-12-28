@@ -38,6 +38,8 @@ export const refundNeedsSchema = z.object({
       caseId: z.string().nullish(),
       /** A refund waiting seven days for a dispute's missing figure: the dispute an operator records it on. */
       disputeRowId: z.string().nullish(),
+      /** Money the bank took twice, still owed back by Razorpay: the key an operator closes it by. */
+      receivableRef: z.string().nullish(),
       /** A refund left to a person: the row's own figure, before any refund. */
       sharePaise: z.number().nullish(),
       /** The payment as it stands for such a row, and the most the row's refund may send now. */

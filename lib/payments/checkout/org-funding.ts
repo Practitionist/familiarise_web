@@ -16,6 +16,7 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { assertNoDisputedMoneyOwed } from "@/lib/payments/wallet-dispute";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -308,6 +309,8 @@ export async function resolveOrgFunding(
         );
       }
     }
+
+    await assertNoDisputedMoneyOwed(prisma, org.id);
 
     // SECURITY: Verify the caller is an active OrgMembership of this org.
     const callerMembership = await prisma.orgMembership.findUnique({

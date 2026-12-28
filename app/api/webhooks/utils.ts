@@ -11,6 +11,7 @@ import {
 } from "@/lib/payments/operations/refund-cause";
 import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
+import { releaseTopUpHoldsAfterDisputeTx } from "@/lib/backoffice/top-up-hold";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { bookTopUpRefund } from "@/lib/payments/operations/wallet-refund";
 import { prorate } from "@/lib/payments/utils/money";
@@ -101,11 +102,19 @@ import {
   remainingOrgInvoiceCreditPaise,
 } from "@/lib/payments/operations/refund";
 import { settleRefundSeatTx } from "@/lib/payments/operations/refund-seat";
+import {
+  recordReceiptDeductionTx,
+  recordReceiptDispute,
+  updateReceiptDispute,
+  type ReceiptDisputeOutcome,
+} from "@/lib/payments/receipt-dispute";
+import type { ReceiptDisputeNotices } from "@/lib/payments/receipt-dispute-notices";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
 import { invoiceRefundDebits } from "@/lib/payments/billing/org-invoice-journal";
 import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
+  takeInvoiceRefundTx,
 } from "@/lib/payments/billing/org-invoice-settlement";
 import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
@@ -932,13 +941,20 @@ export async function handleRefundCreated(
                 );
                 return;
               }
+              // What a lost dispute already took back is not refunded again: that part is owed back by the gateway.
+              const bookedPaise = await takeInvoiceRefundTx(tx, {
+                gatewayPaymentId: providerPaymentId,
+                refundId,
+                amountPaise: amount,
+              });
+              if (bookedPaise === 0) return;
 
               // #776 / PR#785 review — mint the GST credit note (Sec 34) for the
               // refunded invoice. One per gateway refund, idempotent on gatewayRefundId.
               const { creditNoteId } = await mintInvoiceRefundCreditNote(tx, {
                 invoiceId: invoice.id,
                 gatewayRefundId: refundId,
-                amountPaise: amount,
+                amountPaise: bookedPaise,
                 reason: `Invoice ${invoice.invoiceNumber} refund`,
               });
 
@@ -971,11 +987,11 @@ export async function handleRefundCreated(
                     actorOrgMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
-                    description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, SETTLEMENT_CURRENCY)})`,
+                    description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(bookedPaise, SETTLEMENT_CURRENCY)})`,
                     details: {
                       invoiceId: invoice.id,
                       refundId,
-                      amount,
+                      amount: bookedPaise,
                       currency: SETTLEMENT_CURRENCY,
                       providerPaymentId,
                     },
@@ -1013,7 +1029,7 @@ export async function handleRefundCreated(
                   ...(await invoiceRefundDebits(tx, {
                     invoiceId: invoice.id,
                     organizationId: invoice.organizationId,
-                    amountPaise: amount,
+                    amountPaise: bookedPaise,
                     creditNoteId,
                   })),
                   creditAsWallet
@@ -1023,12 +1039,12 @@ export async function handleRefundCreated(
                           organizationId: invoice.organizationId,
                         },
                         direction: "CREDIT",
-                        amountPaise: amount,
+                        amountPaise: bookedPaise,
                       }
                     : {
                         account: gatewayCashAccount(),
                         direction: "CREDIT",
-                        amountPaise: amount,
+                        amountPaise: bookedPaise,
                       },
                 ],
               });
@@ -1037,7 +1053,7 @@ export async function handleRefundCreated(
                 // the journal succeeded so the two can never diverge here.
                 await walletCredit(tx, {
                   billingAccountId: ba.id,
-                  amountPaise: amount,
+                  amountPaise: bookedPaise,
                   reason: "REFUND",
                   notes: `Invoice ${invoice.invoiceNumber} refund (${refundId})`,
                 });
@@ -1530,11 +1546,32 @@ interface UnadoptedDisputeEvent {
   dispute: {
     id: string;
     disputeId: string;
-    paymentId: string;
+    /** Null on an organisation's top-up, its invoice payment or a held capture. */
+    paymentId: string | null;
     status: DisputeStatus;
   };
   incomingStatus: string;
   phase: string | null;
+}
+
+/** A dispute on a booking's payment; every other dispute settles in `lib/payments/receipt-dispute.ts`. */
+function isBookingDispute<
+  D extends { paymentId: string | null; payment: unknown },
+>(
+  dispute: D,
+): dispute is D & { paymentId: string; payment: NonNullable<D["payment"]> } {
+  return dispute.paymentId !== null;
+}
+
+/** What a dispute event answers once its receipt's own handler has run. */
+async function finishReceiptDispute(
+  outcome: ReceiptDisputeOutcome,
+  webhookEventId: string | null,
+): Promise<DeferSignal | undefined> {
+  if (outcome.unadopted) {
+    await recordUnadoptedDisputeEvent(outcome.unadopted, webhookEventId);
+  }
+  return outcome.deferReason ? new DeferSignal(outcome.deferReason) : undefined;
 }
 
 /**
@@ -1595,6 +1632,21 @@ export async function handleDisputeCreated(
 ) {
   // Any currency but INR dead-letters before a deferral is chosen or an INR row is written.
   toSettlementCurrency(currency);
+  const receipt = await recordReceiptDispute({
+    disputeId,
+    gatewayPaymentId: chargeId,
+    amountPaise: amount,
+    currency,
+    reason,
+    status,
+    phase: options?.phase ?? null,
+    dueAt: dueAt ? new Date(dueAt * 1000) : null,
+    isChargeRefundable,
+    amountDeductedPaise: options?.amountDeductedPaise ?? null,
+  });
+  if (receipt) {
+    return finishReceiptDispute(receipt, options?.webhookEventId ?? null);
+  }
   const gateway = PaymentGateway.RAZORPAY;
   const razorpayClient = getRazorpayClient();
   let resolvedPaymentIntent: string | undefined;
@@ -1688,6 +1740,7 @@ export async function handleDisputeCreated(
               tx,
               {
                 ...existingDispute,
+                paymentId: payment.id,
                 payment: { amountPaise: payment.amountPaise },
               },
               mapDisputeStatus(status),
@@ -2047,6 +2100,8 @@ export async function recordDisputeDeductionTx(
 ): Promise<{
   deductedAmountPaise: number;
   settlement: DisputeVerdictSettlement;
+  /** What to tell an organisation once the transaction commits. */
+  receiptNotices: ReceiptDisputeNotices | null;
 }> {
   const dispute = await tx.dispute.findUnique({
     where: { id: disputeRowId },
@@ -2086,12 +2141,12 @@ export async function recordDisputeDeductionTx(
       400,
     );
   }
-  const filled = await fillUnrecordedDeduction(
-    tx,
-    dispute,
-    dispute.status,
-    figurePaise,
-  );
+  const receipt = isBookingDispute(dispute)
+    ? null
+    : await recordReceiptDeductionTx(tx, disputeRowId, figurePaise);
+  const filled = isBookingDispute(dispute)
+    ? await fillUnrecordedDeduction(tx, dispute, dispute.status, figurePaise)
+    : receipt?.filled && { kind: "recorded" as const };
   if (!filled) {
     throw new DisputeDeductionRefusal(
       "FIGURE_ALREADY_RECORDED",
@@ -2105,6 +2160,7 @@ export async function recordDisputeDeductionTx(
       filled.kind === "settled"
         ? filled.settlement
         : noMismatch(NO_CLAWBACK_PAGE),
+    receiptNotices: receipt?.notices ?? null,
   };
 }
 
@@ -2749,6 +2805,7 @@ async function settleDisputeOnFigure(
     settledAs,
     now: new Date(),
   });
+  await releaseTopUpHoldsAfterDisputeTx(tx, dispute.paymentId);
   return {
     ...settlement,
     deductionMismatch:
@@ -2878,13 +2935,23 @@ export async function handleDisputeUpdated(
 ) {
   // Any currency but INR dead-letters before an INR row is read for writing or a deferral is chosen.
   toSettlementCurrency(currency);
+  const receipt = await updateReceiptDispute({
+    disputeId,
+    status,
+    phase,
+    dueAt: respondBy ? new Date(respondBy * 1000) : null,
+    amountDeductedPaise,
+    ...(evidence === null ? {} : { evidence }),
+  });
+  if (receipt) return finishReceiptDispute(receipt, webhookEventId);
   const txOutcome = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const dispute = await tx.dispute.findUnique({
+        const stored = await tx.dispute.findUnique({
           where: { disputeId },
           include: { payment: { select: { id: true, amountPaise: true } } },
         });
+        const dispute = stored && isBookingDispute(stored) ? stored : null;
 
         if (!dispute) {
           console.warn(`Dispute not found: ${disputeId}`);
