@@ -207,6 +207,16 @@ const EXPLORE_BACK: BackLink = {
   label: "Explore experts",
 };
 
+/** The notice up to the new total; it names the old one when the server sent it. */
+function priceChangeLead(changed: DiscountPriceChanged): string {
+  if (changed.totalUnchanged) {
+    return "Your discount changed. Your total is still";
+  }
+  return changed.previousTotalPaise === undefined
+    ? "The price changed. New total"
+    : `The price changed from ${formatCurrencyAmount(changed.previousTotalPaise, changed.currency)} to`;
+}
+
 export function LoadError({
   message,
   recovery,
@@ -845,9 +855,7 @@ export function PlanCheckoutShell({
       {awaitingConfirm && (
         <CheckoutNotice tone="warn" role="alert">
           <p className="font-medium">
-            {awaitingConfirm.totalUnchanged
-              ? "Your discount changed. Your total is still"
-              : "The price changed. New total"}{" "}
+            {priceChangeLead(awaitingConfirm)}{" "}
             {formatCurrencyAmount(
               awaitingConfirm.newTotalPaise,
               awaitingConfirm.currency,

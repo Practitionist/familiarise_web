@@ -10,6 +10,10 @@ import { NextRequest } from "next/server";
 
 import prisma from "../../lib/prisma";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
+import {
+  expectOrderTimeoutAnswer,
+  orderTimedOut,
+} from "../fixtures/order-timeout";
 
 vi.mock("../../lib/auth-helpers", async () => ({
   ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
@@ -54,14 +58,17 @@ async function seedWalletOrg() {
   return { orgId, billingAccountId: account.id };
 }
 
-async function post(orgId: string, body: Record<string, unknown>) {
-  const response = await initiate(
+const send = (orgId: string, body: Record<string, unknown>) =>
+  initiate(
     new NextRequest(
       `http://localhost/api/organizations/${orgId}/billing-account/wallet/top-ups`,
       { method: "POST", body: JSON.stringify(body) },
     ),
     { params: Promise.resolve({ orgId }) },
   );
+
+async function post(orgId: string, body: Record<string, unknown>) {
+  const response = await send(orgId, body);
   return { status: response.status, body: await response.json() };
 }
 
@@ -227,4 +234,52 @@ it("exactly one of two concurrent retries takes over a stale claim", async () =>
       body: { code: "TOPUP_IN_PROGRESS" },
     });
   }
+}, 30_000);
+
+it("an order the gateway never answers for is refused with a retry, and the same key then starts again", async () => {
+  const { orgId, billingAccountId } = await seedWalletOrg();
+  const clientIdempotencyKey = randomUUID();
+  const body = { amountPaise: 150_000, clientIdempotencyKey };
+  const rows = () =>
+    prisma.walletTopUp.findMany({
+      where: { billingAccountId },
+      select: { gatewayOrderId: true },
+    });
+  mockCreateOrder.mockRejectedValueOnce(orderTimedOut());
+
+  await expectOrderTimeoutAnswer(await send(orgId, body));
+  // The row this request made is gone, so nothing unpaid is left on the wallet.
+  expect(await rows()).toEqual([]);
+
+  expect((await post(orgId, body)).status).toBeLessThan(300);
+  expect(await rows()).toEqual([
+    { gatewayOrderId: expect.stringMatching(/^order_/) },
+  ]);
+}, 30_000);
+
+it("a retry that takes over a dead request's row hands its claim back when its own order gets no answer", async () => {
+  const { orgId, billingAccountId } = await seedWalletOrg();
+  const clientIdempotencyKey = randomUUID();
+  await prisma.walletTopUp.create({
+    data: {
+      billingAccountId,
+      amountPaise: 150_000,
+      clientIdempotencyKey,
+      status: "PENDING",
+    },
+  });
+  mockCreateOrder.mockRejectedValueOnce(orderTimedOut());
+
+  await expectOrderTimeoutAnswer(
+    await send(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+  );
+
+  expect(
+    await prisma.walletTopUp.findMany({
+      where: { billingAccountId },
+      select: { status: true, orderMintClaimId: true, gatewayOrderId: true },
+    }),
+  ).toEqual([
+    { status: "PENDING", orderMintClaimId: null, gatewayOrderId: null },
+  ]);
 }, 30_000);

@@ -13,6 +13,7 @@ import {
   cancelRazorpayOrder,
   createRazorpayOrder,
 } from "@/lib/payments/core/razorpay";
+import { orderTimeoutAnswer } from "@/lib/payments/core/order-timeout-answer";
 import { savedCardCustomerId } from "@/lib/payments/core/saved-card-customer";
 import { deriveDigitalProductCharge } from "@/lib/payments/pricing/digital-product-price";
 import type { digitalProductChargeNotesSchema } from "@/lib/payments/webhooks/digital-product-purchase";
@@ -262,6 +263,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         { status: error.httpStatus },
       );
     }
+    const timedOut = orderTimeoutAnswer(error);
+    if (timedOut) return timedOut;
     // A set but unusable PLATFORM_GSTIN refuses pricing with a typed 503.
     const refused = refusalJson(error);
     if (refused) return refused;
