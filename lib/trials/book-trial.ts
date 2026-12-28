@@ -20,6 +20,7 @@ import { SEAT_CLASH_CONFIRMED_REASON } from "@/lib/booking/seat-clash";
 import { appendCreationHistory } from "@/lib/booking/transitions";
 import { expertPublicScalars } from "@/lib/data/expert-public";
 import { blockingTrialWhere } from "@/lib/trials/eligibility";
+import { freeTrialAgainAt } from "@/lib/trials/free-trial-limit";
 import { payWindowEnd } from "@/lib/payments/operations/approval-payment";
 import {
   TRIAL_WINDOW_REFUSAL_COPY,
@@ -58,6 +59,14 @@ export class TrialDailyLimitError extends Error {
   constructor(readonly retryAt: Date) {
     super("You've reached today's trial request limit.");
     this.name = "TrialDailyLimitError";
+  }
+}
+
+/** The learner has used their free trials for now; nothing was written. */
+export class FreeTrialLimitError extends Error {
+  constructor(readonly againAt: Date) {
+    super("The learner has used their free trials for now");
+    this.name = "FreeTrialLimitError";
   }
 }
 
@@ -107,6 +116,9 @@ export interface BookTrialArgs {
  *  the caller holds the learner lock and the window's slot atoms. */
 export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const now = args.now ?? new Date();
+  // Both limits are read under the learner lock; the longer one answers first.
+  const againAt = args.paid ? null : await freeTrialAgainAt(tx, args, now);
+  if (againAt) throw new FreeTrialLimitError(againAt);
   // Counted under the caller's learner lock, in the transaction that
   // inserts, so two requests cannot both take the day's last trial.
   const requestedToday = await tx.trial.findMany({

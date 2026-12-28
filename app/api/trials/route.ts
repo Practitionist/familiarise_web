@@ -11,6 +11,7 @@ import { createApprovalPaymentIntent } from "@/lib/payments/operations/approval-
 import { persistTrialPayLink } from "@/lib/trials/pay-link";
 import {
   bookTrialInTx,
+  FreeTrialLimitError,
   lockTrialPick,
   lockTrialPickInTx,
   TrialDailyLimitError,
@@ -22,6 +23,10 @@ import {
   stageTrialScheduledNotices,
   type StagedScheduleNotices,
 } from "@/lib/trials/schedule-notices";
+import {
+  FREE_TRIAL_LIMIT_CODE,
+  freeTrialLimitMessage,
+} from "@/lib/trials/free-trial-limit";
 import { TRIAL_WINDOW_REFUSAL_COPY } from "@/lib/trials/slot-check";
 import { reportSentryError } from "@/lib/observability/report";
 import { NextRequest, NextResponse } from "next/server";
@@ -738,6 +743,16 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       if (isRefusal(error)) return apiError({ tag: "[trials.POST]", error });
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
+      if (error instanceof FreeTrialLimitError) {
+        return NextResponse.json(
+          {
+            error: freeTrialLimitMessage(error.againAt, session.user.timezone),
+            code: FREE_TRIAL_LIMIT_CODE,
+            retryAt: error.againAt.toISOString(),
+          },
+          { status: 409 },
+        );
+      }
       if (error instanceof TrialDailyLimitError) {
         const retryAfter = Math.max(
           1,
