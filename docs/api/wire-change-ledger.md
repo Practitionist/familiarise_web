@@ -1096,6 +1096,16 @@ Nothing is renamed. These doors ask for more than before; all of them are for `S
 | the same route                                                                                                                                           | res | a refusal for a closed or missing request had no `code` | `ERASURE_REQUEST_CLOSED`, `ERASURE_ACCOUNT_REMOVED`, `NOT_FOUND`, `ERASURE_FAILED` or `ERASURE_UNFINISHED`; every success also carries `opsActionId` |
 | `POST /api/admin/erasure-requests/[id]/reject`                                                                                                           | req | `reason` of 1 to 2,000 characters                       | `reason` of 5 to 1,000 characters                                                                                                                    |
 
+### 6.38 A checkout must name its attempt (`fix/seat-opened-email-and-checkout-words`)
+
+Nothing is renamed. `POST /api/checkout` used to make a key for a body that had none, which protected nothing against a retry.
+
+| Route                | Dir | Old                                                   | New                                                                                                                             |
+| -------------------- | --- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/checkout` | req | `clientIdempotencyKey` optional (8 to 128 characters) | required; without it 400 with `errorType: "IDEMPOTENCY_KEY_REQUIRED"` and `yourCardWasNotCharged: true`, and nothing is written |
+
+Send one key per attempt and the same key on every retry of it. The other checkout reads (`own-open-order`, `buyer-clashes`, the discount check) still take a body without it.
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

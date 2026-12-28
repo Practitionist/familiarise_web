@@ -100,6 +100,7 @@ import { EventWaitlistListResponseSchema } from "@/schemas/interest";
 import { INTEREST_RENOTIFY_COOLDOWN_MS } from "@/lib/booking/interest/lifecycle";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { stageEventSeatOpenedEmails } from "@/lib/email/senders/booking";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   assertSeatRemintable,
   canBuySeat,
@@ -200,6 +201,10 @@ function runningClass(seats: number, cutoff: number) {
 const waiters = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `wl-${i}`, userId: `w-${i}` }));
 
+/** What the releasing transaction staged by email, if anything. */
+const emailed = () =>
+  vi.mocked(stageEventSeatOpenedEmails, { deep: true }).mock.lastCall?.[1];
+
 /** Every delegate call, by name, in order. */
 function txCalls(): string[] {
   const named: [string, Mock][] = [
@@ -239,7 +244,7 @@ describe("stageSeatOpenedNotices", () => {
       take: 200,
     });
     expect(staged.pages.map((p) => p.recipients.length)).toEqual([100, 100]);
-    expect(staged.email?.userIds).toHaveLength(200);
+    expect(emailed()?.userIds).toHaveLength(200);
   });
 
   it("notifies in one compare-and-set carrying the status and cooldown predicate", async () => {
@@ -274,7 +279,7 @@ describe("stageSeatOpenedNotices", () => {
   ])("stages nothing when %s", async (_label, opts) => {
     findUnique.mockResolvedValue(eventRow(opts));
     const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
-    expect(staged).toEqual({ pages: [], email: null });
+    expect(staged).toEqual({ pages: [], emails: [] });
     expect(waitlistFindMany).not.toHaveBeenCalled();
   });
 
@@ -287,13 +292,13 @@ describe("stageSeatOpenedNotices", () => {
     paymentFindMany.mockResolvedValueOnce([
       { userId: "w-1", paymentStatus: "PENDING", amount: 0, refunds: [] },
     ]);
-    const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
+    await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
 
     expect(waitlistUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ["wl-0"] }, status: { in: ["WAITING", "NOTIFIED"] } },
       data: { status: "BOOKED", bookedAt: NOW },
     });
-    expect(staged.email?.userIds).toEqual(["w-2"]);
+    expect(emailed()?.userIds).toEqual(["w-2"]);
     participantFindMany.mockReset();
     participantFindMany.mockResolvedValue([]);
   });
@@ -322,18 +327,32 @@ describe("stageSeatOpenedNotices", () => {
     expect(JSON.stringify(findUnique.mock.calls)).not.toContain("quietHours");
   });
 
-  it("claims each email once per waiter and cooldown bucket after the commit", async () => {
+  it("stages the emails in the releasing transaction, and the finish only sends them", async () => {
+    const rows = [{ staged: { id: "mail-1" } }];
+    vi.mocked(stageEventSeatOpenedEmails, { deep: true }).mockResolvedValueOnce(
+      rows as never,
+    );
     findUnique.mockResolvedValue(eventRow({}));
-    waitlistFindMany.mockResolvedValueOnce(waiters(1));
+    waitlistFindMany.mockResolvedValueOnce(waiters(2));
     const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
-    await finishSeatOpenedNotices(staged);
+    expect(stageEventSeatOpenedEmails).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      expect.objectContaining({
+        appointmentId: "appt-1",
+        userIds: ["w-0", "w-1"],
+        planTitle: "Deep work",
+      }),
+    );
 
-    const bucket = Math.floor(NOW.getTime() / INTEREST_RENOTIFY_COOLDOWN_MS);
-    const claim = vi.mocked(stageEventSeatOpenedEmails, { deep: true }).mock
-      .calls[0][1];
-    expect(claim.scope).toBe("event-waitlist.seat-opened");
-    expect(claim.key("w-0")).toBe(`appt-1:${bucket}:w-0`);
-    expect(claim.ttlMs).toBe(2 * INTEREST_RENOTIFY_COOLDOWN_MS);
+    await finishSeatOpenedNotices(staged);
+    expect(stageEventSeatOpenedEmails).toHaveBeenCalledTimes(1);
+    expect(flushNotificationsAfter).toHaveBeenCalledWith(
+      {
+        bells: staged.pages,
+        emails: [{ rows, emailType: "EVENT_SEAT_OPENED" }],
+      },
+      "event-waitlist.seat-opened",
+    );
   });
 });
 
@@ -629,8 +648,8 @@ describe("a running class with late join open counts as on sale", () => {
     const { cls, roster: appt } = runningClass(1, 2);
     findUnique.mockResolvedValue({ ...appt, webinar: null, class: cls });
     waitlistFindMany.mockResolvedValueOnce(waiters(1));
-    const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
-    expect(staged.email?.checkoutUrl).toBe(
+    await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
+    expect(emailed()?.checkoutUrl).toBe(
       "/checkout/plans/class/plan-1?eventId=cls-1",
     );
   });
@@ -702,12 +721,8 @@ describe("a published class whose dates are not all set", () => {
     it("still tells them when the dates are set", async () => {
       read({ placed: 2, waitlistEnabled: false });
       waitlistFindMany.mockResolvedValueOnce(waiters(2));
-      const staged = await stageClassDatesSetNotices(
-        tx as never,
-        "appt-1",
-        NOW,
-      );
-      expect(staged.email?.userIds).toEqual(["w-0", "w-1"]);
+      await stageClassDatesSetNotices(tx as never, "appt-1", NOW);
+      expect(emailed()?.userIds).toEqual(["w-0", "w-1"]);
     });
 
     it.each([
@@ -745,8 +760,8 @@ describe("a published class whose dates are not all set", () => {
   it("tells everyone still waiting once every session has a time", async () => {
     read({ placed: 2 });
     waitlistFindMany.mockResolvedValueOnce(waiters(3));
-    const staged = await stageClassDatesSetNotices(tx as never, "appt-1", NOW);
-    expect(staged.email).toMatchObject({
+    await stageClassDatesSetNotices(tx as never, "appt-1", NOW);
+    expect(emailed()).toMatchObject({
       userIds: ["w-0", "w-1", "w-2"],
       datesSet: true,
       startsAt: later,

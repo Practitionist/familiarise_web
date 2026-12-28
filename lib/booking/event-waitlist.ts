@@ -2,7 +2,7 @@
  * "Notify me" on a sold-out webinar or class, or on a published class whose
  * dates are not all set: notify-only, nothing is reserved.
  * A release path stages the notice inside its own transaction
- * (`stageSeatOpenedNotices`) and finishes it after the commit
+ * (`stageSeatOpenedNotices`) and sends it after the commit
  * (`finishSeatOpenedNotices`); every waiter hears at once and the first to pay
  * gets the seat. Rows are ordered by `createdAt`, so an ordered offer wave is a
  * `take` on the same compare-and-set.
@@ -50,11 +50,10 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   EVENT_SEAT_OPENED_EMAIL_TYPE,
   stageEventSeatOpenedEmails,
-  type EventSeatOpenedEmailArgs,
+  type StagedRecipientEmail,
 } from "@/lib/email/senders/booking";
 import { BookingRuleError } from "./booking-rule-error";
 import {
-  INTEREST_RENOTIFY_COOLDOWN_MS,
   OPEN_INTEREST,
   notifiableInterest,
   purgeSettledEventWaitlist,
@@ -64,7 +63,6 @@ import {
 
 /** Open rows one learner may hold across events. */
 export const EVENT_WAITLIST_USER_CAP = 5;
-export const EVENT_SEAT_OPENED_CLAIM_SCOPE = "event-waitlist.seat-opened";
 
 export type EventWaitlistKind = "WEBINAR" | "CLASS";
 
@@ -587,10 +585,10 @@ export async function listEventWaitlist(
 
 export interface StagedSeatOpened {
   pages: StagedTrigger[];
-  email: EventSeatOpenedEmailArgs | null;
+  emails: StagedRecipientEmail[];
 }
 
-const NOTHING: StagedSeatOpened = { pages: [], email: null };
+const NOTHING: StagedSeatOpened = { pages: [], emails: [] };
 
 function notifiableWhere(
   appointmentId: string,
@@ -602,7 +600,7 @@ function notifiableWhere(
 /**
  * A seat on this event may have freed: inside the releasing transaction, flip
  * every eligible waiter to NOTIFIED in one compare-and-set and stage their
- * bells. The query count is the same for one waiter or two hundred. Pass the
+ * bells and emails, so no waiter is marked told without a stored notice. The query count is the same for one waiter or two hundred. Pass the
  * releasing transaction's own instant: an aborted attempt's writes roll back
  * with it, so only the committed attempt's bells and keys remain.
  */
@@ -756,39 +754,31 @@ async function stageWaiterNotices(
     dedupeKey: `${reason.datesSet ? "dates-set" : "seat-opened"}:${appointmentId}:${bucket}`,
     entityRef: `appointment:${appointmentId}`,
   });
-  return {
-    pages,
-    email: {
-      appointmentId,
-      bucket,
-      userIds: recipients,
-      planTitle: plan.title,
-      kind: view.kind,
-      startsAt: nextStart(view, now),
-      checkoutUrl,
-      ...reason,
-    },
-  };
+  const emails = await stageEventSeatOpenedEmails(tx, {
+    appointmentId,
+    userIds: recipients,
+    planTitle: plan.title,
+    kind: view.kind,
+    startsAt: nextStart(view, now),
+    checkoutUrl,
+    ...reason,
+  });
+  return { pages, emails };
 }
 
-/** After the commit only: attempt the bells, then render and stage the emails once per waiter and bucket. */
+/** After the commit only: attempt the stored bells and emails; the relays deliver what this misses. */
 export async function finishSeatOpenedNotices(
   staged: StagedSeatOpened | null | undefined,
 ): Promise<void> {
   if (!staged) return;
-  const op = "event-waitlist.seat-opened";
-  await flushNotificationsAfter({ bells: staged.pages }, op);
-  const email = staged.email;
-  if (!email || email.userIds.length === 0) return;
-  const rows = await stageEventSeatOpenedEmails(email, {
-    scope: EVENT_SEAT_OPENED_CLAIM_SCOPE,
-    key: (userId) =>
-      `${email.appointmentId}:${email.datesSet ? "dates:" : ""}${email.bucket}:${userId}`,
-    ttlMs: 2 * INTEREST_RENOTIFY_COOLDOWN_MS,
-  });
   await flushNotificationsAfter(
-    { emails: [{ rows, emailType: EVENT_SEAT_OPENED_EMAIL_TYPE }] },
-    op,
+    {
+      bells: staged.pages,
+      emails: [
+        { rows: staged.emails, emailType: EVENT_SEAT_OPENED_EMAIL_TYPE },
+      ],
+    },
+    "event-waitlist.seat-opened",
   );
 }
 

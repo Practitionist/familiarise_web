@@ -336,7 +336,7 @@ async function deliveryState(
 
   let occ = r.qualifyingOccurrence;
   if (!occ || occ.deletedAt || occ.completionStatus === "RESCHEDULED") {
-    const nextId = await firstLiveOccurrenceId(tx, pay.appointmentId);
+    const nextId = await firstLiveOccurrenceId(tx, pay);
     occ = nextId
       ? await tx.appointmentOccurrence.findUnique({
           where: { id: nextId },

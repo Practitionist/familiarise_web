@@ -14,17 +14,28 @@ export const UNDELIVERED_OCCURRENCE_STATUSES = [
   "VOIDED",
 ] as const;
 
-/** The first live session of the paid appointment: the one that must be delivered to vest. */
+/**
+ * The first live session the payment bought, the one that must be delivered to
+ * vest: a class seat's stored session numbers leave out those held before a late join.
+ */
 export async function firstLiveOccurrenceId(
   tx: Tx,
-  appointmentId: string | null,
+  payment: { id: string; appointmentId: string | null },
 ): Promise<string | null> {
+  const { appointmentId } = payment;
   if (!appointmentId) return null;
+  const seat = await tx.appointmentParticipant.findFirst({
+    where: { appointmentId, paymentId: payment.id },
+    select: { sessionsSold: true },
+  });
   const occ = await tx.appointmentOccurrence.findFirst({
     where: {
       appointmentId,
       deletedAt: null,
       completionStatus: { notIn: [...UNDELIVERED_OCCURRENCE_STATUSES] },
+      ...(seat?.sessionsSold.length
+        ? { ordinal: { in: seat.sessionsSold } }
+        : {}),
     },
     orderBy: { startsAt: "asc" },
     select: { id: true },
@@ -98,10 +109,7 @@ export async function recordReferralCapture(
     status: "QUALIFYING" as const,
     qualifiedAt: now,
     qualifyingPaymentId: payment.id,
-    qualifyingOccurrenceId: await firstLiveOccurrenceId(
-      tx,
-      payment.appointmentId,
-    ),
+    qualifyingOccurrenceId: await firstLiveOccurrenceId(tx, payment),
   };
 
   if (

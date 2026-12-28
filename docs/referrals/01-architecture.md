@@ -70,6 +70,8 @@ A `Referral` moves through the states shown below. `EXPIRED` is not written to t
 
 One more state sits beside `QUALIFYING`. A referral that trips a review rule at vest moves `QUALIFYING` to `HELD`. An ADMIN then moves it `HELD` to `QUALIFYING` (release) or `HELD` to `VOID` with reason `REVIEW_REJECTED` (void).
 
+The session that must be delivered is the first live session the payment bought (`firstLiveOccurrenceId` in `lib/referrals/capture.ts`). For a class it is one of the session numbers stored on the seat, so a session held before a late buyer joined never counts. For example, a friend who joins a 10-session class at session 4 vests the reward after session 4, not session 1.
+
 The vest sweep decides each `QUALIFYING` referral in this order:
 
 1. A succeeded refund on the qualifying payment ends the referral. If the buyer asked for the refund, or the refund's initiator was never recorded, the referral becomes `VOID` with reason `REFUNDED`. If the expert or the platform caused the refund, a consumer referral reopens to `SIGNED_UP`, and an expert referral becomes `VOID`.
