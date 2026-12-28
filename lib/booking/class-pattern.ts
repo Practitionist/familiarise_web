@@ -48,6 +48,7 @@ export type PatternProblem =
   | "BAD_START_DATE"
   | "OFF_GRID_TIME"
   | "DUPLICATE_ROW"
+  | "OVERLAPPING_ROWS"
   | "TOO_MANY_PER_DAY";
 
 /** The zone's atom phase on `startDate`, read at local noon; an unreadable date reads now. */
@@ -59,10 +60,28 @@ export function startDatePhase(startDate: string, zone: string): number {
   );
 }
 
+const WEEK_MINUTES = 7 * 24 * 60;
+
+/** The first two rows whose sessions overlap on the wall clock, across midnight and the week's end too. */
+function overlappingRows(
+  rows: readonly PatternRow[],
+  sessionMinutes: number,
+): [PatternRow, PatternRow] | null {
+  const atOf = (row: PatternRow) => row.weekday * 24 * 60 + row.startMinutes;
+  const inOrder = [...rows].sort((a, b) => atOf(a) - atOf(b));
+  for (const [i, row] of inOrder.entries()) {
+    const next = inOrder[(i + 1) % inOrder.length];
+    const gap = (atOf(next) - atOf(row) + WEEK_MINUTES) % WEEK_MINUTES;
+    if (next !== row && gap < sessionMinutes) return [row, next];
+  }
+  return null;
+}
+
 /** Why a pattern can't be projected, or null when it can. */
 export function patternProblem(
   pattern: ClassPattern,
   perDayCap: number,
+  sessionMinutes = 30,
 ): PatternProblem | null {
   if (pattern.rows.length === 0) return "NO_ROWS";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(pattern.startDate)) return "BAD_START_DATE";
@@ -89,16 +108,38 @@ export function patternProblem(
   for (const count of perDay.values()) {
     if (count > perDayCap) return "TOO_MANY_PER_DAY";
   }
-  return null;
+  return overlappingRows(pattern.rows, sessionMinutes)
+    ? "OVERLAPPING_ROWS"
+    : null;
 }
 
-export const PATTERN_PROBLEM_COPY: Record<PatternProblem, string> = {
+const PATTERN_PROBLEM_COPY: Record<PatternProblem, string> = {
   NO_ROWS: "Add at least one weekday and time.",
   BAD_START_DATE: "Pick the date the class starts.",
   OFF_GRID_TIME: "Pick each time from the list.",
   DUPLICATE_ROW: "Two rows have the same day and time.",
+  OVERLAPPING_ROWS: "Two sessions overlap. Change one of the two times.",
   TOO_MANY_PER_DAY: "A class meets at most twice on one day.",
 };
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+/** What the host reads for a problem; an overlap names both sessions. */
+export function patternProblemCopy(
+  problem: PatternProblem,
+  pattern: ClassPattern,
+  sessionMinutes: number,
+): string {
+  const pair =
+    problem === "OVERLAPPING_ROWS" &&
+    overlappingRows(pattern.rows, sessionMinutes);
+  if (!pair) return PATTERN_PROBLEM_COPY[problem];
+  const [first, second] = pair.map(
+    (row) =>
+      `${WEEKDAYS[row.weekday]} ${formatClockTime(new Date(row.startMinutes * 60_000), { zone: "UTC" })}`,
+  );
+  return `${first} and ${second} overlap, because each session is ${sessionMinutes} minutes long. Change one of the two times.`;
+}
 
 /** A local date (`yyyy-MM-dd`) and time ("23:30") in the pattern's zone. */
 export interface WallTime {
