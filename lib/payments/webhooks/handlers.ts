@@ -1904,7 +1904,7 @@ export async function handlePaymentFailure(
     preRenderedFailedEmail = undefined;
   }
 
-  const staged = await prisma.$transaction(async (tx) => {
+  const failInTx = async (tx: Tx) => {
     const expertUserSelect = {
       select: {
         expertProfile: {
@@ -2070,6 +2070,11 @@ export async function handlePaymentFailure(
       `📧 Payment failure notification staged for payment ${paymentIntentId}`,
     );
     return { failedEmail, bell: bell?.staged ?? null, freed };
+  };
+  // A freed seat renders one email per waiter inside, too long for the default 5 s.
+  const staged = await prisma.$transaction(failInTx, {
+    maxWait: 10_000,
+    timeout: 15_000,
   });
 
   if (staged?.failedEmail) {
