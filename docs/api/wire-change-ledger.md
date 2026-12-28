@@ -1114,6 +1114,15 @@ Nothing is renamed. `POST /api/checkout` used to make a key for a body that had 
 
 Send one key per attempt and the same key on every retry of it. The other checkout reads (`own-open-order`, `buyer-clashes`, the discount check) still take a body without it.
 
+### 6.41 A limit on free trials (`feat/three-free-trials-a-month`)
+
+Nothing is renamed. One refusal is added.
+
+| Route                               | Dir | Old                    | New                                                                                     |
+| ----------------------------------- | --- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `POST /api/trials`                  | res | absent                 | 409 `FREE_TRIAL_LIMIT` with `error` (say it as it is) and `retryAt`                     |
+| `GET /api/trials/check-eligibility` | res | did not know the limit | `isEligible: false` and the same sentence in `reason`, for a free trial of a named plan |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
