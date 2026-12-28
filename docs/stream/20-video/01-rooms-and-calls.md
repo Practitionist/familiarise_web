@@ -85,6 +85,8 @@ Then:
 
 The host reopen route builds its call with the same function (`buildRoomCallPlan` in `lib/meetings/call-provisioning.ts`), so a reopened room is identical to a new one.
 
+Stream answers an existing call as it was first created, so a room opened before its session moved would show the old time. When a join reuses a room, `keepCallOnTime` (`lib/stream/system-video-user.ts`) writes the current start and end if they differ. A failed write is reported and does not hold up the join.
+
 ### What the call is created with
 
 Everything comes from Postgres. Nothing the browser sends reaches Stream.
