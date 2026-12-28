@@ -86,9 +86,11 @@ import {
   type NoShowSibling,
   type SessionNoShowRefund,
 } from "@/lib/booking/expert-no-show";
-import { applyEventHostMissTx } from "@/lib/booking/event-host-miss";
+import {
+  applyEventHostMissTx,
+  finishEventHostMiss,
+} from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
-import { flushPlanSessionNotices } from "@/lib/booking/plan-session-notices";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
 import { lateOutageShortfall, readPlanClose } from "@/lib/booking/late-outage";
 import { settleCancelledClassMissTx } from "@/lib/booking/cancelled-class-miss";
@@ -909,7 +911,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     to === "VOIDED" && args.outcome === "HOST_ABSENT" && plan
       ? await applyPlanNoShow(tx, occ.id, now, closedPlanVoid)
       : null;
-  // An expert's absence from a webinar or a trial strikes once and frees a free trial's pair.
+  // An expert's absence from a webinar or a trial strikes once, frees a trial's pair and refunds a paid one.
   const hostMiss =
     to === "VOIDED" && args.outcome === "HOST_ABSENT"
       ? await applyEventHostMissTx(tx, { occurrenceId: occ.id, now })
@@ -961,7 +963,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
               );
             }
             await finishPlanNoShow(planNoShow, "plan-no-show");
-            await flushPlanSessionNotices(hostMiss, "event-host-miss");
+            await finishEventHostMiss(hostMiss);
             if (makeUp?.bells.length) {
               await flushNotificationsAfter(
                 { bells: makeUp.bells },
@@ -1139,7 +1141,7 @@ export async function confirmSessionOutcome(
       afterCommit: async () => {
         await flushClassVoidNotices(voided);
         await finishPlanNoShow(planNoShow, "plan-no-show");
-        await flushPlanSessionNotices(hostMiss, "event-host-miss");
+        await finishEventHostMiss(hostMiss);
       },
     }),
   };
@@ -1354,7 +1356,7 @@ async function readPageReports(
 /**
  * Sessions only a human can decide: an INCONCLUSIVE verdict, a consultation
  * host no-show the detector declined, a call the maintenance drain cut, a
- * paid trial that was voided (D4), a negative verdict whose window closed
+ * voided paid trial nobody has refunded, a negative verdict whose window closed
  * unconfirmed, and one a participant reported on. None of them moves money on
  * its own. One page in three statements: the list, its count and one batched
  * user read, plus one report read when the page holds a negative verdict.

@@ -1,20 +1,28 @@
 /**
- * What an expert's confirmed absence from a webinar or a trial does beside its refund: one strike per session, and a
- * free trial ends cancelled, so its learner may book this expert again. A paid trial keeps its status, because a
- * person decides its refund. A webinar's buyers may leave with a full refund while its host has 3 days to set a new
+ * What an expert's confirmed absence from a webinar or a trial does: one strike per session, and a trial ends cancelled,
+ * so its learner may book this expert again. A paid trial owes its full refund in the same commit. A webinar's buyers may leave with a full refund while its host has 3 days to set a new
  * date. Classes, consultations and mentorships have rules of their own.
  */
 import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
+import type { RunFailureReporter } from "@/lib/observability/run-failures";
+import {
+  driveRefundOwed,
+  stampOwedOrHeld,
+  type RefundOwedMarker,
+} from "@/lib/payments/operations/refund-owed";
 import { freeTrialPair } from "@/lib/trials/free-trial-pair";
 import { getAppUrl } from "@/lib/url";
+import { expertAbsentRefundKey } from "./expert-absent-refund";
 import { recordExpertStrike } from "./expert-reliability";
 import { hadNewDate, newDateWindow } from "./misses";
 import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
 import { readOverlappingOutages } from "./outage-windows";
 import { liveLearnerSeat } from "./participants";
 import {
+  flushPlanSessionNotices,
+  reportPlanSessionFailure,
   stagePlanSessionNotices,
   type StagedPlanSessionNotices,
 } from "./plan-session-notices";
@@ -35,6 +43,11 @@ const EVENT_MISS_SELECT = {
   appointment: {
     select: {
       organizationId: true,
+      payments: {
+        where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+        select: { id: true },
+        take: 1,
+      },
       webinar: {
         select: {
           webinarPlan: {
@@ -51,7 +64,6 @@ const EVENT_MISS_SELECT = {
       trial: {
         select: {
           id: true,
-          paymentId: true,
           expertProfileId: true,
           expertProfile: {
             select: { userId: true, user: { select: { name: true } } },
@@ -115,17 +127,27 @@ function trialCopyOf(
     when: string;
     expertName: string;
     trialFreed: boolean;
+    paid: boolean;
   },
 ): NoticeCopy {
-  const { title, when, expertName, trialFreed } = args;
+  const { title, when, expertName, trialFreed, paid } = args;
   if (side === "learner") {
     return {
       subject: "Your expert missed your trial",
       lines: [
-        `It is confirmed that ${expertName} didn't join your ${when} trial of ${title}, so it is cancelled.`,
-        `You can book another free trial with ${expertName}, or find another expert at ${getAppUrl()}${EXPERTS}.`,
+        `It is confirmed that ${expertName} didn't join your ${when} trial of ${title}${trialFreed ? ", so it is cancelled" : ""}.`,
+        ...(paid
+          ? [
+              "What you paid for it is refunded in full. You don't need to do anything.",
+            ]
+          : []),
+        ...(trialFreed
+          ? [
+              `You can book another ${paid ? "" : "free "}trial with ${expertName}, or find another expert at ${getAppUrl()}${EXPERTS}.`,
+            ]
+          : []),
       ],
-      actionLabel: "Book another trial",
+      actionLabel: trialFreed ? "Book another trial" : "Find an expert",
     };
   }
   return {
@@ -135,10 +157,44 @@ function trialCopyOf(
       ...(trialFreed
         ? ["The trial is cancelled, and the learner can book another one."]
         : []),
+      ...(paid ? ["What the learner paid is refunded in full."] : []),
       RELIABILITY,
     ],
     actionLabel: "Open the booking",
   };
+}
+
+/** What the absence committed: the notices to send and a paid trial's refund to drive. */
+export interface EventHostMissApplied {
+  notices: StagedPlanSessionNotices;
+  refund: RefundOwedMarker | null;
+}
+
+/**
+ * Owes a paid trial's full refund on the caller's transaction and settles its session with it. While another door's owed
+ * refund holds the payment, the session stays on the needs-human list for the rest.
+ */
+async function oweTrialRefundTx(
+  tx: Tx,
+  args: { occurrenceId: string; paymentId: string; now: Date },
+): Promise<RefundOwedMarker | null> {
+  const { occurrenceId, paymentId, now } = args;
+  const marker: RefundOwedMarker = {
+    paymentId,
+    amountPaise: null,
+    key: expertAbsentRefundKey(occurrenceId, paymentId),
+    reason: "expert missed the paid trial",
+  };
+  if (await stampOwedOrHeld(tx, marker)) return null;
+  await tx.appointmentOccurrence.updateMany({
+    where: {
+      id: occurrenceId,
+      completionStatus: "VOIDED",
+      seatsSettledAt: null,
+    },
+    data: { seatsSettledAt: now },
+  });
+  return marker;
 }
 
 /**
@@ -148,7 +204,7 @@ function trialCopyOf(
 export async function applyEventHostMissTx(
   tx: Tx,
   args: { occurrenceId: string; now: Date },
-): Promise<StagedPlanSessionNotices | null> {
+): Promise<EventHostMissApplied | null> {
   const occ = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
     select: EVENT_MISS_SELECT,
@@ -195,9 +251,15 @@ export async function applyEventHostMissTx(
     },
   });
   const trialFreed =
-    !!trial &&
-    trial.paymentId === null &&
-    (await freeTrialPair(tx, trial.id, "expert no-show confirmed"));
+    !!trial && (await freeTrialPair(tx, trial.id, "expert no-show confirmed"));
+  const payment = trial ? occ.appointment.payments[0] : undefined;
+  const refund = payment
+    ? await oweTrialRefundTx(tx, {
+        occurrenceId: occ.id,
+        paymentId: payment.id,
+        now: args.now,
+      })
+    : null;
   const expertUserId = event.expertProfile?.userId;
   const expertName = event.expertProfile?.user.name ?? "The expert";
   const seats = webinar
@@ -211,7 +273,7 @@ export async function applyEventHostMissTx(
       ? newDateWindow(occ.outcomeConfirmedAt)
       : null;
   const required = "NO_SHOW_CONFIRMED" as const;
-  return await stagePlanSessionNotices(tx, {
+  const notices = await stagePlanSessionNotices(tx, {
     appointmentId: occ.appointmentId,
     organizationId,
     key: marker,
@@ -222,7 +284,7 @@ export async function applyEventHostMissTx(
         side: "learner" as const,
         required,
       })),
-      ...(trialFreed && trial.learnerProfile
+      ...(trial?.learnerProfile && (trialFreed || payment)
         ? [
             {
               userId: trial.learnerProfile.userId,
@@ -251,10 +313,31 @@ export async function applyEventHostMissTx(
             when: when(occ.startsAt),
             expertName,
             trialFreed,
+            paid: !!payment,
           }),
     hrefFor: (side) =>
       side === "learner" && trial
         ? `${EXPERTS}/${event.expertProfileId}`
         : null,
   });
+  return { notices, refund };
+}
+
+/** After the confirming commit: drives a paid trial's refund (a failure stays on its marker for the retry sweep), then attempts the notices. */
+export async function finishEventHostMiss(
+  applied: EventHostMissApplied | null,
+  failures?: RunFailureReporter,
+): Promise<void> {
+  if (!applied) return;
+  const { notices, refund } = applied;
+  const outcome = refund && (await driveRefundOwed(refund));
+  if (outcome?.kind === "failed") {
+    reportPlanSessionFailure(
+      failures,
+      "event-host-miss.trial-refund",
+      outcome.error,
+      { paymentId: refund?.paymentId, key: refund?.key },
+    );
+  }
+  await flushPlanSessionNotices(notices, "event-host-miss", failures);
 }
