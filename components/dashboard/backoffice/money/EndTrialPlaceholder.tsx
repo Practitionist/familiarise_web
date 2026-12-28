@@ -14,13 +14,13 @@ export function isOpenPaidTrial(v: BookingOpsView): boolean {
   );
 }
 
-/** Staff have no door that ends a paid trial, so the button is off and says what to do instead. */
+/** No back-office door ends a paid trial, so the button is off and says whom to ask. */
 export function EndTrialPlaceholder() {
   const reasonId = useId();
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border px-4 py-3 sm:px-5">
       <p id={reasonId} className="min-w-0 text-[13px] text-muted-foreground">
-        Not available yet. Use the incident refund for this trial.
+        Not available yet. Ask an admin.
       </p>
       {/* `aria-disabled`, not `disabled`: it keeps its place in the tab order, so the reason is reached. */}
       <Button

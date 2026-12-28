@@ -96,7 +96,7 @@ describe("End trial", () => {
     expect(button).not.toHaveAttribute("disabled");
     button.focus();
     expect(button).toHaveFocus();
-    const reason = "Not available yet. Use the incident refund for this trial.";
+    const reason = "Not available yet. Ask an admin.";
     expect(button).toHaveAccessibleDescription(reason);
     expect(screen.getByText(reason)).toBeVisible();
 
