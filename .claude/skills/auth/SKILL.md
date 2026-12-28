@@ -50,4 +50,4 @@ Keep `better-auth` and every `@better-auth/*` package on one version. Read the a
 npx vitest run __tests__/auth __tests__/sso __tests__/mobile
 ```
 
-`email-otp-verification.real-instance.test.ts` and `oidc-round-trip.test.ts` run a real Better Auth instance, and `__tests__/mobile/auth-doors.real-auth.test.ts` runs the site's own configuration behind the middleware; extend those instead of mocking the library. On a preview, Turnstile uses Cloudflare's always-pass test keys and Google returns through the dev site.
+`email-otp-verification.real-instance.test.ts` and `oidc-round-trip.test.ts` run a real Better Auth instance, and `__tests__/db/mobile-auth-doors.db.test.ts` runs the site's own configuration behind the middleware; extend those instead of mocking the library. On a preview, Turnstile uses Cloudflare's always-pass test keys and Google returns through the dev site.

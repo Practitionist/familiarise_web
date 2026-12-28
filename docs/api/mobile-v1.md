@@ -140,7 +140,7 @@ The website's own wait after wrong passwords and its daily cap on mail to one ad
 1. Write the route with `mobileDoor` and, for a signed-in person, `requireMobileUser` (`lib/mobile/v1/door.ts`).
 2. Put a strict response schema in `schemas/mobile/v1/` and one example in `schemas/mobile/v1/examples/`, and add both to `__tests__/mobile/contract.test.ts`. The app's repository gets the same file.
 3. Give a write its line in `WRITE_BLOCKED_IN_DEGRADED` (`lib/maintenance-edge.ts`).
-4. Test the door through the middleware, as `__tests__/mobile/auth-doors.real-auth.test.ts` does.
+4. Test the door through the middleware, as `__tests__/db/mobile-auth-doors.db.test.ts` does.
 5. Add it to this page.
 
 ## Where in code
