@@ -132,7 +132,7 @@ An unpaid learner can also leave through the abandon door, `POST /api/bookings/[
 | A member with `catalog.manage` in the organisation that owns the plan | Yes        | 100 %, no strike                    |
 | Staff or admin who are not a party                                    | No         | 403 `PLATFORM_CANCEL_DOOR_REQUIRED` |
 
-An organisation that only pays has no say, and no staff door for a trial exists yet. Someone who is on the trial acts as that side first, so a manager who booked it cancels as its learner. An expert who has left the organisation that owns the plan changes nothing on it. The tiers themselves are in [cancellation](./08-cancellation-flow.md).
+The organisation that owns the plan also sees the trial on its Appointments ([what organisations see](../enterprise/20-iam-and-security/05-what-organisations-see.md)). An organisation that only pays has no say, and no staff door for a trial exists yet. Someone who is on the trial acts as that side first, so a manager who booked it cancels as its learner. An expert who has left the organisation that owns the plan changes nothing on it. The tiers themselves are in [cancellation](./08-cancellation-flow.md).
 
 - **Window.** From 15 minutes before the start until the end the answer is 409 `SESSION_IN_PROGRESS`, and a delivered trial answers 409 `SESSION_ALREADY_DELIVERED`.
 - **One transaction.** Under the appointment lock: the status move from the status the caller read, the expert's strike, any open reschedule declined, the session and seats moved to `CANCELLED` and tombstoned (nothing is deleted), and the refund-owed marker. The unpaid order of a held trial dies first, in the capture's own lock order, and is cancelled at Razorpay after the commit.
@@ -155,6 +155,7 @@ Each side may move a trial **once** (`MAX_TRIAL_RESCHEDULES_PER_SIDE`), through 
 - **Confirming.** `confirmTrialProposal` (`lib/booking/trial-reschedule.ts`) moves the released session in one transaction after checking length, lead, open hours and both calendars. A learner's proposal confirms at once if it passes, and otherwise is withdrawn with 409 `TIMES_TAKEN` or `TIME_NOT_BOOKABLE`. An expert's proposal waits for the learner to accept or decline.
 - **While a move is open** the session is released (`RESCHEDULED`, tentative) and the trial stays `SCHEDULED`.
 - **Restoring.** Decline, withdraw and expiry put the session back and stamp `restoredAt`, so the request costs no move. A cancel declines an open request in its own commit.
+- **Left without a time.** If the old time was taken meanwhile, the session cannot be put back. Unless someone places it, the trial ends `CANCELLED` 7 days after that (`endParkedTrials`, `lib/trials/parked-trial.ts`, run by `expire-unpaid-trials`). Whatever was paid is owed back in full in the same commit, both people are told, and the learner may book that expert again. The expert gets a strike only if they started the move.
 - **Caps.** A second move by the learner answers 422 `MAX_RESCHEDULES_EXCEEDED`, by the expert 409 `EXPERT_RESCHEDULE_CAP`.
 
 **Example.** Priya's free trial is Friday 10:00 IST. On Monday she moves it to Saturday 11:00, which is free, so it confirms at once. On Wednesday Hannah proposes Saturday 15:00 and Priya declines, so the trial returns to 11:00 and Hannah has not used her move.
