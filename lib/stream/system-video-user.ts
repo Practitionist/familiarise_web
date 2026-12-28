@@ -83,8 +83,8 @@ export async function keepCallOnTime(
   { data }: CreatePayload,
 ): Promise<void> {
   const planned = data?.custom ?? {};
-  if (SESSION_TIMES.every((key) => held.custom[key] === planned[key])) return;
   try {
+    if (SESSION_TIMES.every((key) => held.custom[key] === planned[key])) return;
     await withStreamCircuitBreaker(() =>
       getStreamVideoClient()
         .video.call(STREAM_CALL_TYPE, streamCallId)
