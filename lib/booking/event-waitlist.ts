@@ -667,9 +667,10 @@ function notifiableWhere(
 /**
  * A seat on this event may have freed: inside the releasing transaction, flip
  * every eligible waiter to NOTIFIED in one compare-and-set and stage their
- * bells; a waiter the seat is not for is told why and keeps waiting. The query count is the same for one waiter or two hundred. Pass the
- * releasing transaction's own instant: an aborted attempt's writes roll back
- * with it, so only the committed attempt's bells and keys remain.
+ * bells; a waiter the seat is not for is told why and keeps waiting. The query
+ * count is the same for one waiter or two hundred. Pass the releasing
+ * transaction's own instant: an aborted attempt's writes roll back with it, so
+ * only the committed attempt's bells and keys remain.
  */
 export function stageSeatOpenedNotices(
   tx: Tx,
