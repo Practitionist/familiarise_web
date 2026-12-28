@@ -128,6 +128,7 @@ vi.mock("../../lib/prisma", () => {
         class: { classPlan: { title: "Python", recordingEnabled: true } },
         // No seat here is paid by the session.
         payments: [],
+        occurrences: [],
         participants: ["0190a000-0000-7000-8000-000000000002", "absent"].map(
           (userId) => ({
             userId,

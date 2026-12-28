@@ -11,7 +11,15 @@ import {
   applyCappedOrgEarningReversal,
   type EarningReversalSource,
 } from "@/lib/payments/payouts/earning-reversal-cas";
-import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
+import { EXPERT_SEND_SELECT } from "@/lib/payments/payouts/cancel-open-payouts";
+import {
+  type PlatformMiss,
+  postKeptPay,
+  readKeptPay,
+  type ReversibleShare,
+  sentAtOf,
+  splitReversal,
+} from "@/lib/payments/payouts/kept-pay";
 import {
   accumulatePaidExpertClawback,
   applyPaidExpertClawbacks,
@@ -27,7 +35,7 @@ export const PAYMENT_SHARES_INCLUDE = {
     include: {
       payout: {
         select: {
-          status: true,
+          ...EXPERT_SEND_SELECT,
           amountPaise: true,
           tdsAmountPaise: true,
           clawbackInitiatedAt: true,
@@ -57,11 +65,84 @@ type ShareReversalBy = {
   amountPaise: number;
   reason: string;
   initiatedByUserId?: string | null;
+  /** The session the refund pays for, when a platform problem voided it: pay already sent for it stays with its payee. */
+  miss?: PlatformMiss | null;
 };
 
 /**
+ * What each expert and organisation share gives back of a reversal; the part the platform bears instead is journalled
+ * here. Both writers of a refund on the shares, cash and credit, split through it.
+ */
+export async function splitShares(
+  tx: Tx,
+  payment: {
+    id: string;
+    earnings: readonly (Omit<ReversibleShare, "payee" | "sentAt"> & {
+      expertProfileId: string;
+      payoutId: string | null;
+      payout: Parameters<typeof sentAtOf>[1];
+    })[];
+    organizationEarnings: readonly {
+      id: string;
+      organizationId: string;
+      status: string;
+      holdUntilAt: Date | null;
+      orgSharePaise: number;
+      refundedAmountPaise: number;
+      orgPayoutId: string | null;
+      orgPayout: Parameters<typeof sentAtOf>[1];
+    }[];
+  },
+  by: {
+    /** What a group of rows still owes of the reversal, before what the platform already bears. */
+    targetOf: (rows: readonly ReversibleShare[]) => number;
+    refundId?: string;
+    miss?: PlatformMiss | null;
+  },
+): Promise<{ expert: Map<string, number>; org: Map<string, number> }> {
+  // Only a share that went into a payout can have been kept.
+  const kept =
+    payment.earnings.some((e) => e.payoutId) ||
+    payment.organizationEarnings.some((o) => o.orgPayoutId)
+      ? await readKeptPay(tx, [payment.id])
+      : [];
+  const split = (rows: readonly ReversibleShare[]) =>
+    splitReversal(rows, by.targetOf, by.miss ?? null, kept);
+  const expert = split(
+    payment.earnings.map((e) => ({
+      ...e,
+      payee: e.expertProfileId,
+      sentAt: sentAtOf(e.status, e.payout),
+    })),
+  );
+  const org = split(
+    payment.organizationEarnings.map((o) => ({
+      id: o.id,
+      status: o.status,
+      holdUntilAt: o.holdUntilAt,
+      cycleOrdinal: null,
+      payee: o.organizationId,
+      expertSharePaise: o.orgSharePaise,
+      refundedSharePaise: o.refundedAmountPaise,
+      sentAt: sentAtOf(o.status, o.orgPayout),
+    })),
+  );
+  if (by.refundId) {
+    for (const [shareId, paise] of [...expert.keep, ...org.keep]) {
+      await postKeptPay(tx, {
+        paymentId: payment.id,
+        refundId: by.refundId,
+        shareId,
+        paise,
+      });
+    }
+  }
+  return { expert: expert.take, org: org.take };
+}
+
+/**
  * Brings every share of the payment to its floored part of a sale reversed up to `reversedPaise` in all, less what it
- * already gave back, so split reversals round as one.
+ * already gave back or the platform already bears for it, so split reversals round as one.
  */
 export async function reverseShares(
   tx: Tx,
@@ -78,18 +159,17 @@ export async function reverseShares(
   // A mentorship's rows are one tranche per cycle, a class seat's one per session, and the refund
   // is the UNDELIVERED sessions, so the clawback (one proportion of the
   // summed share) is consumed newest-tranche-first rather than pro rata per
-  // row. Rows with no ordinal keep the per-row proportion below; the ledger
+  // row. Rows with no ordinal keep the per-row proportion; the ledger
   // debits in Step 9 read what each row actually absorbed.
-  const trancheAbsorb = allocateClawbackByPayee(payment.earnings, (rows) =>
-    shareReversal(
-      rows.reduce((s, e) => s + e.expertSharePaise, 0),
-      rows.reduce((s, e) => s + e.refundedSharePaise, 0),
-    ),
-  );
-  const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
-    typeof earnings.cycleOrdinal !== "number"
-      ? shareReversal(earnings.expertSharePaise, earnings.refundedSharePaise)
-      : (trancheAbsorb.get(earnings.id) ?? 0);
+  const takes = await splitShares(tx, payment, {
+    targetOf: (group) =>
+      shareReversal(
+        group.reduce((s, e) => s + e.expertSharePaise, 0),
+        group.reduce((s, e) => s + e.refundedSharePaise, 0),
+      ),
+    refundId: by.refundId,
+    miss: by.miss,
+  });
 
   let expertEarningsReversed = 0;
   // What each row ACTUALLY absorbed, by earning id (absent = 0). Step 9's
@@ -99,7 +179,7 @@ export async function reverseShares(
   let clawbackInitiated = false;
   const expertClawbacks = new Map<string, PendingExpertClawback>();
   for (const earnings of payment.earnings) {
-    const shareReversal = reversalOf(earnings);
+    const shareReversal = takes.expert.get(earnings.id) ?? 0;
     if (shareReversal <= 0) continue;
     // Capped at the share, so a second reversal never takes it past the whole; the cap and the
     // status predicate live in the writer's WHERE, which also asserts the transition.
@@ -184,10 +264,7 @@ export async function reverseShares(
 
   for (const orgEarn of payment.organizationEarnings) {
     // `refundedAmountPaise` is the organisation's part only; the expert's is on their own earning.
-    const orgShareRev = shareReversal(
-      orgEarn.orgSharePaise,
-      orgEarn.refundedAmountPaise,
-    );
+    const orgShareRev = takes.org.get(orgEarn.id) ?? 0;
     if (orgShareRev <= 0) continue;
 
     // Capped at the organisation's share by the shared writer, as above.

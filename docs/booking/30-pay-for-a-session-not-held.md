@@ -1,0 +1,57 @@
+---
+title: Pay for a session not held
+type: reference
+audience: engineers changing session outcomes, earnings, refunds or payouts
+status: live
+last-reviewed: 2026-12-28
+---
+
+# Pay for a session not held
+
+A class pays its expert per session held and a mentorship per week of sessions held, seven days later. A session can be ruled not held after its pay was released. This page says what happens to that pay, on the expert's earnings and on the organisation's alike. The learner's refund never depends on it. The short version is in [rules at a glance](./29-rules-at-a-glance.md).
+
+## Pay the bank does not have is taken back
+
+The share returns to `PENDING` with no date when it is available, frozen by a hold, or in a payout whose send has not started, claimed or not (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT` in `lib/payments/payouts/cancel-open-payouts.ts`). That payout is cancelled and its other shares are available again. A claimed one also loses its place under the daily caps, its tax stamp and the debt it had recovered.
+
+The cancel and the send's start mark (`markExpertSendStarting`, `markOrgSendStarting`) are compare-and-sets on the same payout row, so one of them wins. Example: ₹1,200 is claimed on Friday at 10:00, and its session is ruled not held a second later, before the request to the bank. Nothing is sent, and the next payout leaves it out. Had the request started first, the ₹1,200 would stay in it.
+
+## Shares are placed by count, not by number
+
+`placeShares` gives each payee's shares the sessions that stand. The shares already sent take the first places, whatever their `cycleOrdinal`; the unsent ones follow in order. So a share paid out of turn, while a lower one was held, counts. Example: sessions 1 and 2 were held, share 2 was sent and share 1 is on hold. Session 2 is voided: one session stands and one share was sent, so share 1 loses its date.
+
+A sent share past the standing sessions loses its date too. If its payout then fails or comes back, `returnExpertShares` and `returnOrgShares` hand it back as `PENDING`, not `READY`, so the next batch does not pay it.
+
+## A learner who left
+
+Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`openVoidsOfReleased`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
+
+The organisation's share of that seat is dated once the seat has left, not when the class ends. Those sessions were held, so the share is earned, and the expert is paid for them on the same basis.
+
+## Pay the bank already has goes by fault
+
+**Decided** 28 December 2026 by the owner. A refund whose key names one session reads why it was not held (`platformMissOf`):
+
+- **The expert was absent or cut it short**, and every refund that names no session (a cancel, a dispute, support): the share comes back, from unsent shares first and then as a debt taken from later payouts, each of which still sends at least ₹250.
+- **Any other cause:** the share the bank had when the session was voided stays with its payee (`splitReversal`): no reversal row, no tax given back, no debt. One journal, `kept-pay:<refund>:<share>`, moves its cost from `PLATFORM_FEE` to `PLATFORM_GOODWILL`. Later reversals and dates read that journal, so the share is neither asked for again nor counted for another session.
+
+If the bank hands that payout back, the share is reversed after all (`kept-pay-returned:`). Example: ₹1,200 for session 1 was paid and a platform problem voids session 1; sessions 2 to 4 are held. The learner gets ₹1,500, and the expert is paid four shares, one at the platform's cost. Had the expert cut session 1 short, they would be paid three.
+
+A refund at a plan's end or on a cancel prices many sessions at once and names none, so it takes sent pay back as before.
+
+## The lock order
+
+The booking's tranche lock (`lockPlanTranches`), the `Payment` rows, the unsettled payouts that hold their shares (`lockPayoutsOf`), then the shares of those payments and payouts together (`lockShares`), each in id order.
+
+Every door that moves a payout (the claim, a rejection, a failure, a completion) writes the payout first and its earnings after, so a door that starts from a payment does the same: `lockBookingPayments`, `cancelOpenPayoutsForPayments`, `holdForPersonsAnswer` and the send's staging (`lockEarningsForSend`). Linked rows are read again after locking. A batch that claimed a share in between made a payout nobody had locked; it is taken only while free (`SKIP LOCKED`), otherwise the door answers `PAYMENT_BUSY` and changes nothing. Payout rows are locked `FOR NO KEY UPDATE`, so a refund writing a reversal row that names the payout never waits.
+
+Example: ₹1,200 and ₹800 in one ₹2,000 payout belong to two sessions ruled not held together. The second ruling waits on the payout row, then finds it cancelled and takes its own share back.
+
+## Where in code
+
+| What                                        | Where                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------ |
+| Take-back, places and locks                 | `lib/payments/payouts/take-back-released.ts`, `cancel-open-payouts.ts`         |
+| Dates of a class seat and of a plan's weeks | `lib/payments/payouts/class-seat-pay.ts`, `lib/booking/mentorship-cycle.ts`    |
+| Shares a failed payout hands back           | `lib/payments/payouts/returned-earnings.ts`                                    |
+| Who bears a refund on the shares            | `lib/payments/payouts/kept-pay.ts`, `lib/payments/operations/platform-miss.ts` |

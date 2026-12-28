@@ -111,6 +111,7 @@ import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
 import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
+import { keptPaiseOf, readKeptPay } from "@/lib/payments/payouts/kept-pay";
 import { revokeStandaloneSaleEntitlement } from "@/lib/payments/digital-product-entitlement";
 import {
   applyReversal,
@@ -2399,12 +2400,17 @@ export async function settleLostDispute(
   >();
   const expertClawbackKeys: string[] = [];
   // A plan's tranches bear their sold total's target less what they already bear, unpaid first, so the order of losses never changes the sum.
+  // Pay the platform left with its payee for an earlier refund is already borne.
+  const kept = expertEarnings.some((e) => e.payoutId)
+    ? await readKeptPay(tx, [dispute.paymentId])
+    : [];
   const trancheAbsorb = allocateClawbackByPayee(
     expertEarnings,
     (rows) =>
       shareTarget(
         rows.reduce((total, e) => total + e.expertSharePaise, 0),
-        rows.reduce((total, e) => total + e.refundedSharePaise, 0),
+        rows.reduce((total, e) => total + e.refundedSharePaise, 0) +
+          keptPaiseOf(kept, rows),
       ),
     (e) => LOST_REVERSIBLE.includes(e.status),
   );
@@ -2414,7 +2420,10 @@ export async function settleLostDispute(
       earning,
       typeof earning.cycleOrdinal === "number"
         ? (trancheAbsorb.get(earning.id) ?? 0)
-        : shareTarget(earning.expertSharePaise, earning.refundedSharePaise),
+        : shareTarget(
+            earning.expertSharePaise,
+            earning.refundedSharePaise + keptPaiseOf(kept, [earning]),
+          ),
       { cause: "CHARGEBACK", disputeId: dispute.id },
       LOST_REVERSIBLE,
     );
@@ -2517,6 +2526,9 @@ export async function settleLostDispute(
       orgPayout: { select: { status: true } },
     },
   });
+  const keptOfOrg = lostOrgEarnings.some((o) => o.orgPayoutId)
+    ? await readKeptPay(tx, [dispute.paymentId])
+    : [];
   for (const oe of lostOrgEarnings) {
     // The shared CAS writer pins the prior amount and writes an absolute
     // value, so two LOST disputes compose to min(share, a + b).
@@ -2524,7 +2536,10 @@ export async function settleLostDispute(
       await applyCappedOrgEarningReversal(
         tx,
         oe,
-        shareTarget(oe.orgSharePaise, oe.refundedAmountPaise),
+        shareTarget(
+          oe.orgSharePaise,
+          oe.refundedAmountPaise + keptPaiseOf(keptOfOrg, [oe]),
+        ),
       )
     ).reversedPaise;
 

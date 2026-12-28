@@ -42,6 +42,8 @@ export function creditRailTxBase() {
     refund,
     // No credit return of the payment waits for a person.
     systemEvent: { findMany: vi.fn().mockResolvedValue([]) },
+    // No refund left pay with its payee.
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
     // The reversal writer's row for each earning it reverses.
     expertEarningsReversal: {
       create: vi.fn(async function (..._a: unknown[]) {

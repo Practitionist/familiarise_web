@@ -128,6 +128,7 @@ const mockDb = await vi.hoisted(async () => {
       ),
     }),
     expertEarnings: strict("prisma.expertEarnings", {
+      findMany: vi.fn(async () => []),
       findFirst: vi.fn(async ({ where }: { where: { payment: unknown } }) => {
         const gate =
           where.payment === DISPUTE_GATED_PAYMENT_WHERE

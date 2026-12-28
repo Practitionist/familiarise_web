@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
  * A session ruled not held takes back its share while no bank has it: a READY share, one frozen from READY and one
- * in a payout never sent return to PENDING without a date. A share already sent stays. Classes and mentorships alike.
+ * in a payout never sent return to PENDING without a date. A share already sent stays, without the date it no longer
+ * stands on. Classes and mentorships alike.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,7 +20,10 @@ vi.mock("../../lib/enterprise/system-events", () => ({
 
 import { redateTranchesAfterVoid } from "../../lib/booking/mentorship-cycle";
 import { dateClassSeatPay } from "../../lib/payments/payouts/class-seat-pay";
-import { RELEASED_UNSENT_EXPERT } from "../../lib/payments/payouts/take-back-released";
+import {
+  isUnsentPayout,
+  UNSENT_EXPERT_PAYOUT,
+} from "../../lib/payments/payouts/cancel-open-payouts";
 import type { Tx } from "../../lib/prisma";
 
 const DAY = 24 * 3_600_000;
@@ -141,7 +145,12 @@ function world(args: {
         : null,
     occurrences: args.sessions,
     participants: [
-      { paymentId: "pay-1", sessionsSold: args.sessionsSold ?? [1, 2, 3, 4] },
+      {
+        id: "seat-1",
+        status: "CONFIRMED",
+        paymentId: "pay-1",
+        sessionsSold: args.sessionsSold ?? [1, 2, 3, 4],
+      },
     ],
     payments: [
       {
@@ -162,6 +171,8 @@ function world(args: {
     expertPayout: memTable(payouts),
     organizationPayout: memTable(payouts),
     payment: memTable([payment]),
+    // No refund left pay with its payee.
+    ledgerTransaction: memTable([]),
     systemEvent: memTable([
       { id: "told", correlationId: "class-pay-per-session:apt-1" },
     ]),
@@ -277,28 +288,47 @@ describe.each(KINDS)("a %s session ruled not held", (kind) => {
   });
 
   it.each([
-    ["PAID", "COMPLETED", 0],
-    ["BATCHED", "PROCESSING", 0],
+    ["PAID", "COMPLETED", 0, NOW],
+    ["BATCHED", "PROCESSING", 0, NOW],
     // Claimed once before: it may have reached the bank.
-    ["BATCHED", "APPROVED", 1],
+    ["BATCHED", "APPROVED", 1, null],
   ])(
-    "leaves a %s share of a %s payout (claimed %i times before) where it is",
-    async (status, payoutStatus, retryCount) => {
-      const w = threeReleased(
+    "leaves a %s share of a %s payout (claimed %i times before) where it is, and it no longer stands",
+    async (status, payoutStatus, retryCount, sendStartedAt) => {
+      const sent = (n: number) => ({
+        ...released(n),
+        status,
+        payoutId: "po-1",
+      });
+      const w = world({
         kind,
-        { ...released(3), status, payoutId: "po-1" },
-        [
+        sessions: [
+          session(1),
+          session(2),
+          session(3, "VOIDED"),
+          session(4, "SCHEDULED", {
+            endsAt: new Date(NOW.getTime() + 5 * DAY),
+          }),
+        ],
+        shares: [sent(1), sent(2), sent(3), { ordinal: 3, status: "PENDING" }],
+        payouts: [
           {
             id: "po-1",
             status: payoutStatus,
             retryCount,
+            sendStartedAt,
+            needsReconciliationAt: null,
             providerPayoutId: null,
           },
         ],
-      );
+      });
       await w.run();
       expect(w.payouts[0].status).toBe(payoutStatus);
-      expect(w.experts()[2]).toEqual([status, -3]);
+      expect(w.experts().slice(0, 3)).toEqual([
+        [status, -23],
+        [status, -13],
+        [status, null],
+      ]);
       expect(w.expert[2].payoutId).toBe("po-1");
     },
   );
@@ -352,12 +382,27 @@ describe.each(KINDS)("a %s session ruled not held", (kind) => {
     expect(w.orgs()[0][0]).toBe("PENDING");
   });
 
-  it("locks the unsent shares before it reads them", async () => {
-    const w = threeReleased(kind);
-    await w.run();
-    expect(w.tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      w.tx.expertEarnings.findMany.mock.invocationCallOrder[0],
+  it("a share paid out of turn counts: only as many unsent ones stay due as sessions stand beyond it", async () => {
+    const w = threeReleased(
+      kind,
+      { ...released(3), status: "PAID", payoutId: "po-1" },
+      [
+        {
+          id: "po-1",
+          status: "COMPLETED",
+          retryCount: 0,
+          providerPayoutId: "p",
+        },
+      ],
     );
+    await w.run();
+    // Two sessions stand; one of their shares was sent as the third.
+    expect(w.experts()).toEqual([
+      ["READY", -23],
+      ["PENDING", null],
+      ["PAID", -3],
+      ["PENDING", null],
+    ]);
   });
 });
 
@@ -403,9 +448,28 @@ it("a made-up session gives the share its date again", async () => {
   expect(w.experts()[2]).toEqual(["PENDING", 6]);
 });
 
-it("reads a batched share only while its payout is still open", () => {
-  expect(RELEASED_UNSENT_EXPERT.at(-1)).toMatchObject({
-    status: "BATCHED",
-    payout: { status: { in: ["PENDING", "APPROVED"] } },
-  });
-});
+it.each([
+  ["waits for approval", { status: "PENDING" }, true],
+  ["is claimed and not sent", { status: "PROCESSING" }, true],
+  ["is being sent", { status: "PROCESSING", sendStartedAt: NOW }, false],
+  ["was claimed before", { status: "APPROVED", retryCount: 1 }, false],
+  [
+    "is parked for a person",
+    { status: "PROCESSING", needsReconciliationAt: NOW },
+    false,
+  ],
+  ["has a bank id", { status: "PROCESSING", providerPayoutId: "p" }, false],
+] as const)(
+  "a payout that %s: the query and its in-memory twin agree",
+  (_state, over, unsent) => {
+    const payout = {
+      retryCount: 0,
+      sendStartedAt: null,
+      needsReconciliationAt: null,
+      providerPayoutId: null,
+      ...over,
+    };
+    expect(isUnsentPayout(payout)).toBe(unsent);
+    expect(matchesWhere(payout, UNSENT_EXPERT_PAYOUT)).toBe(unsent);
+  },
+);

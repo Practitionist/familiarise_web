@@ -44,6 +44,7 @@ How an expert's time is offered, held, sold, moved, cancelled and judged. New he
 | What if someone leaves, is removed, banned or disputes?         | [Leaving, removal and freezes](./27-leaving-removal-and-freezes.md)     |
 | How does a host add a free session?                             | [Extra sessions](./28-extra-sessions.md)                                |
 | What are all the rules, their numbers and who can change them?  | [Rules at a glance](./29-rules-at-a-glance.md)                          |
+| What happens to pay for a session later ruled not held?         | [Pay for a session not held](./30-pay-for-a-session-not-held.md)        |
 
 ## Reading order
 
