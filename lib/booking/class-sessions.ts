@@ -1055,6 +1055,8 @@ export async function scheduleClassMakeUp(
     bypassWindow?: { opsActorUserId: string; reason: string };
     /** The zone a refusal names its deadline or time in. */
     viewer?: ViewerZone;
+    /** Who places it from the host's side; absent from the back office. */
+    actorUserId?: string;
   } = {},
 ) {
   const bypass = opts.bypassWindow;
@@ -1167,6 +1169,18 @@ export async function scheduleClassMakeUp(
               viewer: opts.viewer,
             });
             if (expertProfileId) {
+              // Only the plan's expert may place it outside published hours.
+              if (
+                opts.actorUserId &&
+                opts.actorUserId !== plan.expertProfile?.user.id
+              ) {
+                await verifyWithinHostHours(tx, {
+                  expertProfileId,
+                  windows: [{ startsAt, endsAt }],
+                  actorUserId: opts.actorUserId,
+                  viewer: opts.viewer,
+                });
+              }
               await verifyHostFreeForMove(tx, {
                 expertProfileId,
                 expertUserId: plan.expertProfile?.user.id ?? "",

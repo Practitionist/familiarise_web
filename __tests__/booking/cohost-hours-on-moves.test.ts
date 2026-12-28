@@ -5,7 +5,7 @@
 /**
  * A class series move, a make-up and a webinar move each refuse a time outside
  * a co-host's published hours, read in the transaction; nothing is written.
- * An organisation's own move also stays inside the expert's published hours.
+ * An organisation's own move or make-up also stays inside the expert's published hours.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -107,6 +107,14 @@ describe.each(Object.entries(doors))("%s", (_name, move) => {
 
 describe.each([
   ["class series move", (start: Date, by: string) => moveSeries([start], by)],
+  [
+    "make-up",
+    (start: Date, actorUserId: string) =>
+      scheduleClassMakeUp(hosted, "missed", start, {
+        viewer: VIEWER,
+        actorUserId,
+      }),
+  ],
   [
     "move of one class session",
     (start: Date, actorUserId: string) =>

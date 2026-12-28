@@ -116,15 +116,15 @@ describe("the refused custom date in Settings", () => {
       NEW_YORK,
     );
 
-  it("dates an end past midnight and names both clocks of the repeated hour, in the editor's 24-hour time", () => {
+  it("dates an end past midnight and names both clocks of the repeated hour, on the 12-hour clock", () => {
     expect(sentence(OVERNIGHT)).toBe(
-      "Sunday, December 20, 23:30 to 00:30 (Mon 21 Dec) overlaps another time on your list.",
+      "Sunday, December 20, 11:30 PM to 12:30 AM (Mon 21 Dec) overlaps another time on your list.",
     );
     expect(sentence(REPEATED)).toBe(
-      "Sunday, November 7, 01:30 EDT to 01:30 EST overlaps another time on your list.",
+      "Sunday, November 7, 1:30 AM EDT to 1:30 AM EST overlaps another time on your list.",
     );
     expect(sentence(PLAIN)).toBe(
-      "Monday, December 21, 10:00 to 11:00 overlaps another time on your list.",
+      "Monday, December 21, 10:00 AM to 11:00 AM overlaps another time on your list.",
     );
   });
 });
