@@ -1,7 +1,7 @@
 /**
  * Search and status for the organisation's appointments list. Search reaches
  * only what the list already shows: the title, the expert, the person who
- * asked for a one-to-one booking, and this organisation's paid seats. Another
+ * asked for a one-to-one booking or a trial, and this organisation's paid seats. Another
  * sponsor's or the public's seats are never matched.
  */
 import type { Prisma } from "@prisma/client";
@@ -34,6 +34,9 @@ export function orgAppointmentSearchWhere(
       { mentorship: { requestedBy: { user: person } } },
       { webinar: { webinarPlan: plan } },
       { class: { classPlan: plan } },
+      { trial: { mentorshipPlan: { title: has } } },
+      { trial: { expertProfile: { user: { name: has } } } },
+      { trial: { learnerProfile: { user: person } } },
       {
         payments: {
           some: {
@@ -54,6 +57,13 @@ const REQUEST_STATUSES = {
   cancelled: ["CANCELLED", "REJECTED", "EXPIRED"],
 } as const;
 
+const TRIAL_STATUSES = {
+  waiting: ["AWAITING_PAYMENT"],
+  confirmed: ["SCHEDULED"],
+  completed: ["COMPLETED", "CONVERTED"],
+  cancelled: ["CANCELLED"],
+} as const;
+
 /** A webinar or class has no waiting state of its own. */
 const EVENT_STATUS = {
   waiting: null,
@@ -71,6 +81,7 @@ export function orgAppointmentStatusWhere(
     OR: [
       { consultation: request },
       { mentorship: request },
+      { trial: { status: { in: [...TRIAL_STATUSES[status]] } } },
       ...(event
         ? [{ webinar: { status: event } }, { class: { status: event } }]
         : []),

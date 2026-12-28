@@ -72,3 +72,4 @@ Recognise these leftovers and delete them; never reintroduce them.
   `authorizeEventAccess` and `resolveEventHostActor` once took the expert named
   on an organisation's consultation or mentorship plan without reading their
   membership. Every plan kind now asks `isNamedExpertOfPlan`.
+- "An organisation has no trials": its appointments list refused the TRIAL filter and only catalogue managers could open a trial on its plan. It lists the trials on the plans it owns (`orgPlanTrialWhere`), metadata only.
