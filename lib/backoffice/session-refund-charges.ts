@@ -14,10 +14,11 @@ import {
 } from "@/lib/booking/entitlement";
 import {
   isLiveSession,
-  isSettleableVoidVerdict,
   missedAt,
+  isSettleableVoidVerdict,
 } from "@/lib/booking/misses";
 import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";
+import { isOwedInFull } from "@/lib/booking/late-outage";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,
@@ -420,8 +421,15 @@ async function planShares(
   if (settlesAtEnd && (session.seatsSettledAt || refundStarted(session))) {
     return [];
   }
-  // A cancelled, expired or rejected plan's own refund paid its voids; a late outage still tops one up.
-  if (!settlesAtEnd && wasVoid && decision !== "PLATFORM_OUTAGE") return [];
+  // A cancelled, expired or rejected plan's own refund paid its final voids; one ruled owed in full still tops one up.
+  if (
+    !settlesAtEnd &&
+    wasVoid &&
+    isSettleableVoidVerdict(session) &&
+    !isOwedInFull(decision)
+  ) {
+    return [];
+  }
   const { standing, voids } = planCounts(money, total, session);
   const shares: Share[] = [];
   for (const payment of money.payments) {
@@ -453,9 +461,9 @@ async function sharesOf(
     return absentExpertShares(db, money, session);
   }
   if (!parent) return [];
-  // A class outage also owes each seat released after the session its share.
+  // A class session not held also owes each seat released after it its share; what a cancelled class's expert missed a person decides.
   const released =
-    isClass && decision === "PLATFORM_OUTAGE"
+    isClass && (decision === "PLATFORM_OUTAGE" || parent.status !== "CANCELLED")
       ? (await releasedSeatsOwed(db, session, { write: false })).map(
           ({ paymentId, amountPaise }) => ({
             paymentId,

@@ -137,7 +137,10 @@ const sessionsReturned = (metadata: unknown): number => {
   return parsed.success ? parsed.data.sessions : 1;
 };
 
-/** The items still open on these payments that hold their earnings; a plan's holds nothing, since its tranches stay undated until the return is answered. */
+/**
+ * The items still open on these payments that hold their earnings. A plan's own item holds nothing, since its tranches
+ * stay undated until the return is answered; one queued later for a single session finds them dated, so it holds them.
+ */
 export async function openCreditItemsOn(
   db: PrismaLike,
   paymentIds: readonly string[],
@@ -145,7 +148,7 @@ export async function openCreditItemsOn(
   if (paymentIds.length === 0) return [];
   const items = await db.systemEvent.findMany({
     where: { correlationId: { in: paymentIds.map(partialCreditKey) } },
-    select: { createdAt: true, correlationId: true },
+    select: { createdAt: true, correlationId: true, context: true },
   });
   if (items.length === 0) return [];
   const plans = await db.payment.findMany({
@@ -158,11 +161,15 @@ export async function openCreditItemsOn(
   return openCreditItems(
     db,
     items
-      .map(({ createdAt, correlationId }) => ({
+      .map(({ createdAt, correlationId, context }) => ({
         createdAt,
+        ofSession: queuedForSession.safeParse(context).success,
         paymentId: correlationId?.slice(PARTIAL_CREDIT_PREFIX.length) ?? null,
       }))
-      .filter((item) => !plans.some((plan) => plan.id === item.paymentId)),
+      .filter(
+        (item) =>
+          item.ofSession || !plans.some((plan) => plan.id === item.paymentId),
+      ),
   );
 }
 

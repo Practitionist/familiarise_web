@@ -64,11 +64,7 @@ import {
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
-import {
-  releasedSeatsOwed,
-  RULED_OUTAGE_REASON,
-  stampReleasedSeats,
-} from "@/lib/booking/released-seat-outage";
+import { oweReleasedSeats } from "@/lib/booking/released-seat-outage";
 import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
@@ -95,7 +91,11 @@ import {
 } from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
-import { lateOutageShortfall, readPlanClose } from "@/lib/booking/late-outage";
+import {
+  isOwedInFull,
+  lateOutageShortfall,
+  readPlanClose,
+} from "@/lib/booking/late-outage";
 import { settleCancelledClassMissTx } from "@/lib/booking/cancelled-class-miss";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {
@@ -534,9 +534,10 @@ async function applyPlanNoShow(
   occurrenceId: string,
   now: Date,
   prior: PriorVerdict,
+  restOwed = false,
 ): Promise<PlanNoShowApplied | null> {
   try {
-    return await applyPlanNoShowTx(tx, { occurrenceId, now, prior });
+    return await applyPlanNoShowTx(tx, { occurrenceId, now, prior, restOwed });
   } catch (error) {
     if (error instanceof PlanNoShowDuringOutageError) throw duringOutage();
     if (error instanceof PlanNoShowMovedError) throw sessionMoved();
@@ -779,10 +780,14 @@ async function flushReviewedNotices(
   );
 }
 
-/** Ruling a void an outage after the learner's cancel owes what the cancel left of its share, under the session's own key. */
-async function oweRuledOutageTx(
+/**
+ * A void the learner's cancel had priced on its terms, now ruled one that is owed in full (an outage or the expert's
+ * absence), owes what the cancel left of its share, under the session's own key.
+ */
+async function oweRestOfShareTx(
   tx: Tx,
   occ: OverturnRow,
+  outcome: OccurrenceOutcome,
 ): Promise<RefundOwedMarker | null> {
   const { mentorship: plan, mentorshipId } = occ.appointment;
   const close =
@@ -803,31 +808,18 @@ async function oweRuledOutageTx(
     paymentId: short.paymentId,
     amountPaise: short.amountPaise,
     key: occurrenceRefundKey(occ.id, short.paymentId),
-    reason:
-      "a session of a cancelled plan ruled lost to a platform problem, the rest of its share of the price",
+    reason: `a session of a cancelled plan ruled ${outcome === "HOST_ABSENT" ? "missed by the expert" : "lost to a platform problem"}, the rest of its share of the price`,
   };
   // Another refund still owed on the payment goes first; nothing is ruled until it is done.
   if (!(await stampRefundOwed(tx, marker))) {
-    throw await heldMarkerRefusal(tx, marker.paymentId, {
-      occurrenceId: occ.id,
-    });
+    throw await heldMarkerRefusal(
+      tx,
+      marker.paymentId,
+      { occurrenceId: occ.id },
+      "session",
+    );
   }
   return marker;
-}
-
-/** Ruling a class session an outage owes each released seat that had it its share; the owed-refund sweep sends them. */
-async function oweReleasedSeatsTx(tx: Tx, occ: OverturnRow): Promise<void> {
-  const owed = await releasedSeatsOwed(tx, occ);
-  const [blocked] = await stampReleasedSeats(tx, owed, {
-    key: ({ paymentId }) => occurrenceRefundKey(occ.id, paymentId),
-    reason: RULED_OUTAGE_REASON,
-  });
-  // Another refund still owed on the payment goes first; nothing is ruled until it is done.
-  if (blocked) {
-    throw await heldMarkerRefusal(tx, blocked.paymentId, {
-      occurrenceId: occ.id,
-    });
-  }
 }
 
 /** Overturn one past session's outcome; the status follows the outcome. */
@@ -917,12 +909,26 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   let prior: PriorVerdict = "final";
   if (openVoid) prior = "open";
   else if (closedPlanVoid) prior = "held";
+  // A void the learner's cancel had already priced, now one that is owed in full, owes the rest of its share.
+  const lateOutage =
+    occ.completionStatus === "VOIDED" &&
+    !openVoid &&
+    isOwedInFull(args.outcome) &&
+    plan?.status === "CANCELLED"
+      ? await oweRestOfShareTx(tx, occ, args.outcome)
+      : null;
   // A plan's expert absence, now confirmed by the operator, extends the plan and strikes once. Any other void of a
   // session a cancelled plan had left waiting owes its share.
   let planNoShow: PlanNoShowApplied | null = null;
   if (to === "VOIDED" && plan) {
     if (args.outcome === "HOST_ABSENT") {
-      planNoShow = await applyPlanNoShow(tx, occ.id, now, prior);
+      planNoShow = await applyPlanNoShow(
+        tx,
+        occ.id,
+        now,
+        prior,
+        lateOutage !== null,
+      );
     } else if (prior !== "final") {
       planNoShow = await oweCancelledPlanVoidTx(tx, occ.id);
     }
@@ -941,17 +947,9 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   const driveRefund = refund
     ? await oweSessionRefund(tx, occ, refund, now)
     : null;
-  const lateOutage =
-    occ.completionStatus === "VOIDED" &&
-    !openVoid &&
-    args.outcome === "PLATFORM_OUTAGE" &&
-    plan?.status === "CANCELLED"
-      ? await oweRuledOutageTx(tx, occ)
-      : null;
-  if (args.outcome === "PLATFORM_OUTAGE" && occ.appointment.classId) {
-    await oweReleasedSeatsTx(tx, occ);
-  }
   if (occ.appointment.classId) {
+    // A ruling is final as it is written, so a learner who left is owed the session's share with it.
+    if (to === "VOIDED") await oweReleasedSeats(tx, occ, args.outcome);
     await settleCancelledClassMissTx(tx, occ.id);
     if (occ.completionStatus === "VOIDED") {
       await withdrawReliabilityFlag(tx, occ.appointmentId, now);
@@ -1137,12 +1135,25 @@ export async function confirmSessionOutcome(
     select: {
       completionStatus: true,
       appointmentId: true,
+      ordinal: true,
+      voidedAt: true,
       appointment: { select: { classId: true, mentorshipId: true } },
     },
   });
   const isVoid = stamped?.completionStatus === "VOIDED";
   if (isVoid && stamped.appointment.classId) {
     await settleCancelledClassMissTx(tx, args.occurrenceId);
+    await oweReleasedSeats(
+      tx,
+      {
+        id: args.occurrenceId,
+        appointmentId: stamped.appointmentId,
+        ordinal: stamped.ordinal,
+        voidedAt: stamped.voidedAt,
+        outcome,
+      },
+      outcome,
+    );
   }
   const voided =
     isVoid && stamped.appointment.classId

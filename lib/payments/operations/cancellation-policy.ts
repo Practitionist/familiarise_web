@@ -512,7 +512,7 @@ function namedOutage(
     : NO_OUTAGE;
 }
 
-/** The quote a plan's cancel would have given had it known that `voids` of its unplaced sessions were outages; its excess over the first one is still owed. */
+/** The quote a plan's cancel would have given had it known that `voids` more of its unplaced sessions were owed in full; its excess over the first one is still owed. */
 export const requoteWithLateOutages = (
   input: BookingRefundQuoteInput,
   voids: number,

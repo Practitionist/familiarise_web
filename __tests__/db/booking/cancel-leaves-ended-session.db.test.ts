@@ -15,6 +15,7 @@ vi.mock("../../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
 
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
@@ -31,6 +32,9 @@ import {
   voidForIncident,
 } from "../../../lib/booking/platform-incidents";
 import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
+import { stampTranchesOnCancel } from "../../../lib/booking/mentorship-cycle";
+import { closeCreditReturnWithoutCredit } from "../../../lib/payments/operations/credit-plan-return";
+import { openCreditItemsOn } from "../../../lib/payments/operations/partial-credit";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import {
   createEarningsFromPayment,
@@ -48,7 +52,7 @@ import {
 } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { incidentOver } from "./harness-incident";
-import { planAfter, seedLivePlan } from "./harness-plan-sessions";
+import { payInCredit, planAfter, seedLivePlan } from "./harness-plan-sessions";
 import { refundedPaise, refundOnRows } from "./harness-refunds";
 import { fileReport, settledRoomWithStay } from "./harness-verdicts";
 import { seedUser } from "../seed";
@@ -461,6 +465,122 @@ it("a ban leaves an unconfirmed void that a declared incident then covers, and i
   expect(await refundedPaise(f.plan.paymentId)).toBe(AHEAD + UNIT);
 });
 
+it("a plan paid in credit: session 8 found not held after the credit came back holds the pay until a person answers it", async () => {
+  const f = await endedEighth();
+  const { paymentId } = f.plan;
+  await payInCredit(f.plan);
+  await DOORS["the learner"](f);
+  // A person returned the sixteen sessions' credit, which dated what the plan keeps.
+  await prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: BigInt(0),
+      status: "SUCCEEDED",
+      refundId: `credits_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      endsSeat: false,
+      metadata: { source: "free-credit-partial", sessions: 16 },
+    },
+  });
+  await prisma.$transaction((tx) =>
+    stampTranchesOnCancel(tx, { paymentId, now: new Date() }),
+  );
+  expect(await openCreditItemsOn(prisma, [paymentId])).toEqual([]);
+
+  await FOUND_NOT_HELD["an operator rules a parked session cut short"](f);
+
+  expect(await openCreditItemsOn(prisma, [paymentId])).toHaveLength(1);
+  expect(await releasedPay(f)).toBe(0);
+  const { userId } = await seedUser("ADMIN");
+  await prisma.$transaction((tx) =>
+    closeCreditReturnWithoutCredit(tx, {
+      paymentId,
+      initiatedByUserId: userId,
+      reason: "database tier",
+    }),
+  );
+  expect(await releasedPay(f)).toBeGreaterThan(0);
+});
+
+const topUpsOn = ({ plan }: Fixture) =>
+  prisma.systemEvent.count({
+    where: {
+      correlationId: {
+        startsWith: `${OWED_ALREADY_HELD_PREFIX}${plan.paymentId}:`,
+      },
+    },
+  });
+
+/** The expert cancelled, and the bank could not take the ₹24,000 yet: its refund still owns the payment. */
+async function cancelStillOwed(): Promise<Fixture> {
+  const f = await endedEighth();
+  const down = new Error("the bank is down");
+  refundDoor.refundBookingPayment
+    .mockRejectedValueOnce(down)
+    .mockRejectedValueOnce(down);
+  await DOORS["the expert"](f);
+  expect(await refundedPaise(f.plan.paymentId)).toBe(0);
+  return f;
+}
+const bankTakesIt = async ({ plan }: Fixture) => {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await prisma.payment.update({
+      where: { id: plan.paymentId },
+      data: { refundOwedNextAt: null },
+    });
+    await sweepOwed(plan.paymentId);
+  }
+};
+const verdictOf = ({ eighth }: Fixture) =>
+  prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: eighth },
+    select: { completionStatus: true, outcome: true, outcomeConfirmedAt: true },
+  });
+
+it("while the ₹24,000 is being sent, session 8's confirmation waits and then its ₹1,500 is paid by itself, once", async () => {
+  const f = await cancelStillOwed();
+  await judge(f, [f.plan.learner.userId]);
+
+  await windowCloses(f.eighth);
+  expect(await verdictOf(f)).toMatchObject({ outcomeConfirmedAt: null });
+  expect(await refundedPaise(f.plan.paymentId)).toBe(0);
+  expect((await planAfter(f.plan)).strikes).toEqual(["EXPERT_CANCEL"]);
+
+  await bankTakesIt(f);
+  expect(await refundedPaise(f.plan.paymentId)).toBe(AHEAD);
+  for (let pass = 0; pass < 2; pass += 1) {
+    await confirmClosedOutcomes(new Date(), () => false);
+    await sweepOwed(f.plan.paymentId);
+  }
+
+  expect(await refundedPaise(f.plan.paymentId)).toBe(AHEAD + UNIT);
+  expect(await topUpsOn(f)).toBe(0);
+});
+
+it("a person who rules session 8 while the ₹24,000 is being sent is told to try again, with nothing written", async () => {
+  const f = await cancelStillOwed();
+  await judge(f, [f.plan.learner.userId]);
+  const before = await verdictOf(f);
+  const rule = async () =>
+    overturnSessionOutcome({
+      occurrenceId: f.eighth,
+      outcome: "PLATFORM_OUTAGE",
+      actorUserId: await operatorOf(),
+    });
+
+  await expect(rule()).rejects.toMatchObject({
+    httpStatus: 409,
+    userMessage: expect.stringMatching(/try again in a few minutes/i),
+  });
+  expect(await verdictOf(f)).toEqual(before);
+  expect(await topUpsOn(f)).toBe(0);
+
+  await bankTakesIt(f);
+  await rule();
+  await sweepOwed(f.plan.paymentId);
+  expect(await refundedPaise(f.plan.paymentId)).toBe(AHEAD + UNIT);
+});
+
 it("a cancel and the confirmation of a void at the same moment owe session 8 once, whichever wins", async () => {
   for (const first of ["cancel", "confirm"]) {
     const f = await endedEighth();
@@ -480,16 +600,10 @@ it("a cancel and the confirmation of a void at the same moment owe session 8 onc
     await confirmClosedOutcomes(new Date(), () => false);
     await sweepOwed(f.plan.paymentId);
 
-    // Confirmed while the ban's own refund was still being sent, its share waits for an operator's top-up instead.
-    const topUps = await prisma.systemEvent.count({
-      where: {
-        correlationId: {
-          startsWith: `${OWED_ALREADY_HELD_PREFIX}${f.plan.paymentId}:`,
-        },
-      },
-    });
-    expect((await refundedPaise(f.plan.paymentId)) + topUps * UNIT).toBe(
-      AHEAD + UNIT,
-    );
+    // Confirmed while the ban's own refund still owned the payment, it waited: the next pass owes it, and no one pays by hand.
+    await confirmClosedOutcomes(new Date(), () => false);
+    await sweepOwed(f.plan.paymentId);
+    expect(await refundedPaise(f.plan.paymentId)).toBe(AHEAD + UNIT);
+    expect(await topUpsOn(f)).toBe(0);
   }
 });

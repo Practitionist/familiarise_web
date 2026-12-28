@@ -49,6 +49,7 @@ import {
   seatLedgerFrom,
   seatSessionsByAppointment,
   releasedSeatOwedPaise,
+  leftToVerdict,
   releasedSeatRefundPaise,
   refundPaidForPaise,
   sessionsOwedPaiseFrom,
@@ -877,6 +878,8 @@ type ReleasedSeatArgs = {
   deliveredHeld?: number;
   /** With `undeliveredPaise`, what each session number it pays under its price is paid. */
   sessionPrices?: ReadonlyMap<number, number>;
+  /** The seat leaves a class that goes on: a void nobody confirmed is not refunded here, but once its verdict is (`oweReleasedSeats`). */
+  openVoidsWait?: true;
   /** The caller already holds the payment row `FOR UPDATE`, so the share does not lock it again. */
   paymentLocked?: true;
 };
@@ -1137,11 +1140,15 @@ function sizeReleasedSeatFrom(
   const seat = facts.seats.find(
     (s) => s.appointmentId === args.appointmentId && s.userId === args.userId,
   );
-  const sessions = facts.sessions.get(args.appointmentId) ?? {
+  const read = facts.sessions.get(args.appointmentId) ?? {
     N: 0,
     isClass: false,
     occurrences: [],
   };
+  const sessions =
+    args.openVoidsWait && read.isClass
+      ? { ...read, occurrences: read.occurrences.map(leftToVerdict) }
+      : read;
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
   const { refundPaise: heldPaise, deliveredHeld } = releasedSeatRefundPaise({
     ...sessions,

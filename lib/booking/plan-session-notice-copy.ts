@@ -54,12 +54,13 @@ export function droppedNoticeCopy(
 /**
  * What the confirmation did to the plan and the session's money: reopened the
  * plan until a new end; refunded the session now, because the plan closed
- * counting it as held; left it refunded by the cancel or plan end that closed
- * the plan; or left it to plan end, less what already went back.
+ * counting it as held; refunds what a cancel's terms had left of it; left it
+ * refunded by the cancel or plan end that closed the plan; or left it to plan end, less what already went back.
  */
 export type MissedPlan =
   | { state: "reopened"; newEndWhen: string }
   | { state: "late-refund" }
+  | { state: "rest-refund" }
   | { state: "refunded"; at: "cancelled" | "ended" }
   | { state: "returned" };
 
@@ -69,6 +70,12 @@ type Lines = Record<NoticeSide, string>;
 const LATE_REFUND: Lines = {
   learner: "Your plan has ended, so we'll refund this session instead.",
   host: "The plan has ended, so we'll refund the learner for this session.",
+};
+
+const REST_REFUND: Lines = {
+  learner:
+    "Part of this session was refunded when your plan was cancelled. We'll refund the rest.",
+  host: "The learner was refunded part of this session when the plan was cancelled. We'll refund them the rest.",
 };
 
 const REFUNDED: Record<"cancelled" | "ended", Lines> = {
@@ -97,6 +104,8 @@ function missedPlanLine(side: NoticeSide, plan: MissedPlan): string {
         : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
     case "late-refund":
       return LATE_REFUND[side];
+    case "rest-refund":
+      return REST_REFUND[side];
     case "refunded":
       return REFUNDED[plan.at][side];
     case "returned":

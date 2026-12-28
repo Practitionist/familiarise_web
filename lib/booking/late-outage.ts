@@ -1,6 +1,6 @@
 /**
- * An outage found on a mentorship plan that has already closed: what the ruined session is still short of its full
- * share. The learner's cancel stores the inputs of its quote, and the same quote asked again with the outage known
+ * A session owed in full found on a mentorship plan that has already closed, lost to a platform problem or missed by
+ * the expert: what it is still short of its full share. The learner's cancel stores the inputs of its quote, and the same quote asked again with that session known
  * says what the plan owed; a session the plan had held is owed its unit. Everything the payment already gave back
  * towards that comes off, whichever door sent it, so no session is paid twice.
  */
@@ -176,6 +176,10 @@ function pricedAs(
   return cancel && !cancel.outageVoidIds.includes(occ.id) ? "void" : null;
 }
 
+/** The rulings a plan's cancel refunds in full whatever its terms say. */
+export const isOwedInFull = (outcome: string): boolean =>
+  outcome === "PLATFORM_OUTAGE" || outcome === "HOST_ABSENT";
+
 export type LateOutageShortfall =
   /** The close returned this session at its full share, or it was never part of the plan's price. */
   | { kind: "not-priced" }
@@ -186,7 +190,7 @@ export type LateOutageShortfall =
   | { kind: "credit" };
 
 /**
- * What `occ`, just found lost to a platform problem, is still owed by one payment of its closed plan: what the plan
+ * What `occ`, just found owed in full, is still owed by one payment of its closed plan: what the plan
  * owes for every such session, less all it gave back towards them, and never more than this session adds. The
  * caller holds the booking's lock and the plan's payments (`lockBookingPayments`).
  */
@@ -222,7 +226,10 @@ export async function lateOutageShortfall(
     where: {
       appointmentId: occ.appointmentId,
       id: { not: occ.id },
-      outcome: "PLATFORM_OUTAGE",
+      OR: [
+        { outcome: "PLATFORM_OUTAGE" },
+        { outcome: "HOST_ABSENT", outcomeConfirmedAt: { not: null } },
+      ],
     },
     select: RUINED_SELECT,
   });
@@ -310,7 +317,7 @@ export async function lateOutageShortfall(
     sendsPaise: amountPaise,
     goodwillPaise: goodwillRoomPaise(payment),
     key: `outage:${occ.id}`,
-    reason: "a session of a closed plan lost to a platform problem",
+    reason: "a session of a closed plan that is owed in full",
   });
   return amountPaise > 0
     ? {

@@ -192,6 +192,8 @@ export async function applyPlanNoShowTx(
     /** The confirmation's time, from the confirming door. */
     now: Date;
     prior: PriorVerdict;
+    /** The cancel had refunded part of this session, and the door has just owed the rest. */
+    restOwed?: boolean;
   },
 ): Promise<PlanNoShowApplied | null> {
   const occ = await tx.appointmentOccurrence.findUnique({
@@ -268,7 +270,9 @@ export async function applyPlanNoShowTx(
       correlationId: marker,
     },
   });
-  const closed = closedPlanState(sub.status, effect, late);
+  const closed: Exclude<MissedPlan, { state: "reopened" }> = args.restOwed
+    ? { state: "rest-refund" }
+    : closedPlanState(sub.status, effect, late);
   const learnerUserId = sub.requestedBy?.userId;
   const expertUserId = plan.expertProfile?.userId;
   const required = "NO_SHOW_CONFIRMED" as const;

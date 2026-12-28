@@ -1,19 +1,18 @@
 /**
  * A class seat released while the class keeps its sessions keeps paying for the ones it had by then. When one of
- * those is later found lost to a platform problem, the seat is owed its share: once, whichever door names the
- * outage, less money already given back towards it, and never past what was paid. Cancelling the class
- * releases every seat still on it.
+ * those is later found not held, by a verdict that is final, the seat is owed its share: once, whichever door
+ * finds it, less money already given back towards it, and never past what was paid. Cancelling the class
+ * releases every seat still on it; what the expert missed of a cancelled class a person decides.
  */
-import type { Prisma } from "@prisma/client";
+import type { OccurrenceOutcome, Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import { rupees } from "@/lib/payments/operations/owed-refund-failure";
-import { holdForCreditReturnTx } from "@/lib/payments/operations/partial-credit";
 import {
-  heldInsteadOf,
+  heldMarkerRefusal,
   stampRefundsOwed,
 } from "@/lib/payments/operations/refund-owed";
 import {
@@ -32,6 +31,7 @@ import {
   storedSessionsSold,
 } from "./class-series";
 import { INCIDENT_UNDATED_SEAT_PREFIX } from "./incident-keys";
+import { isNegativeMoneyOutcome } from "./misses";
 import {
   goodwillPaise,
   moneyOnlyPaise,
@@ -44,6 +44,7 @@ import {
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { seatReleasedAt } from "./seat-history";
+import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 
 const SESSION_SELECT = {
   id: true,
@@ -52,6 +53,7 @@ const SESSION_SELECT = {
   endsAt: true,
   completionStatus: true,
   outcome: true,
+  outcomeConfirmedAt: true,
   voidedAt: true,
   hostCancelledAt: true,
 } satisfies Prisma.AppointmentOccurrenceSelect;
@@ -59,13 +61,25 @@ type ClassSession = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof SESSION_SELECT;
 }>;
 
-/** The session named an outage, as the door read it before its own write. */
+/** The session found not held, as the door read it before its own write. */
 export type RuinedClassSession = {
   id: string;
   appointmentId: string;
   ordinal: number;
   voidedAt: Date | null;
+  outcome?: OccurrenceOutcome | null;
+  outcomeConfirmedAt?: Date | null;
 };
+
+/** When a void became final: its confirmation for a verdict against someone, else the void itself; null before that. */
+const finalAt = (s: {
+  voidedAt: Date | null;
+  outcome?: OccurrenceOutcome | null;
+  outcomeConfirmedAt?: Date | null;
+}): Date | null =>
+  isNegativeMoneyOutcome(s.outcome ?? null)
+    ? (s.outcomeConfirmedAt ?? null)
+    : s.voidedAt;
 
 const PAYMENT_SELECT = {
   id: true,
@@ -95,9 +109,11 @@ const readSeatPayments = (
   });
 type SeatPayment = Awaited<ReturnType<typeof readSeatPayments>>[number];
 
-/** The reason on a refund owed because the session itself was named an outage, not an incident. */
-export const RULED_OUTAGE_REASON =
-  "a class session lost to a platform problem, the share of a seat released after it";
+/** The reason on a refund owed because the session itself was ruled not held, not covered by an incident. */
+const releasedShareReason = (ruling: OccurrenceOutcome | null) =>
+  ruling === "PLATFORM_OUTAGE"
+    ? "a class session lost to a platform problem, the share of a seat released after it"
+    : "a class session that was not held, the share of a seat released after it";
 
 /** A released seat that had the session and is still owed money for it. */
 export type ReleasedSeatShare = {
@@ -107,11 +123,13 @@ export type ReleasedSeatShare = {
 };
 
 /**
- * What one released seat is still owed for session number `ordinal`. `sessions` are the class's, the ruined one as
- * the door read it. Pure.
+ * What one released seat is still owed for session number `ordinal`, found not held. `sessions` are the class's, the
+ * ruined one as the door read it. Pure.
  */
 export function releasedSeatOutagePaise(args: {
   ordinal: number;
+  /** The session the door found not held, whatever its row says yet. */
+  ruinedId?: string;
   sold: readonly number[];
   releasedAt: Date;
   sessions: readonly ClassSession[];
@@ -123,7 +141,7 @@ export function releasedSeatOutagePaise(args: {
   if (!sold.includes(ordinal)) return 0;
   const carriers = (numbers: ReadonlySet<number>) =>
     new Set(sessions.filter((s) => numbers.has(s.ordinal)).map((s) => s.id));
-  /** Started before the release and not already missed by then, with no make-up held in its place. */
+  /** Started before the release and not finally missed by then, with no make-up held in its place. */
   const had = (n: number) => {
     const rows = sessions.filter((s) => s.ordinal === n);
     return (
@@ -131,13 +149,20 @@ export function releasedSeatOutagePaise(args: {
         (s) =>
           s.startsAt <= releasedAt &&
           !s.hostCancelledAt &&
-          !(s.voidedAt && s.voidedAt <= releasedAt) &&
+          !missedBy(s) &&
           s.completionStatus !== "CANCELLED" &&
           s.completionStatus !== "RESCHEDULED",
       ) && !rows.some((s) => isDelivered(s, releasedAt) && !isRuined(s))
     );
   };
-  const isRuined = (s: ClassSession) => s.outcome === "PLATFORM_OUTAGE";
+  const isRuined = (s: ClassSession) =>
+    s.id === args.ruinedId ||
+    s.outcome === "PLATFORM_OUTAGE" ||
+    (s.completionStatus === "VOIDED" && finalAt(s) !== null);
+  const missedBy = (s: ClassSession) => {
+    const at = finalAt(s);
+    return !!s.voidedAt && !!at && at <= releasedAt;
+  };
   const ruined = new Set(
     sold.filter(
       (n) =>
@@ -214,7 +239,7 @@ export async function classCancellation(
 }
 
 /**
- * The released seats still owed for `occ`, just named an outage or, on a cancelled class, a session the expert missed; a credit seat's share is queued for an operator
+ * The released seats still owed for `occ`, just found not held by a final verdict; a credit seat's share is queued for an operator
  * here, and so is a seat with no recorded release time. The caller holds the class's payments
  * (`lockBookingPayments`), except for a price asked with `write: false`, which queues nothing.
  */
@@ -268,7 +293,12 @@ export async function releasedSeatsOwed(
   });
   const sessions = rows.map((s) =>
     s.id === occ.id
-      ? { ...s, voidedAt: occ.voidedAt, outcome: "PLATFORM_OUTAGE" as const }
+      ? {
+          ...s,
+          voidedAt: occ.voidedAt,
+          outcome: occ.outcome ?? null,
+          outcomeConfirmedAt: occ.outcomeConfirmedAt ?? null,
+        }
       : s,
   );
   const held = await tx.systemEvent.findMany({
@@ -303,6 +333,7 @@ export async function releasedSeatsOwed(
       isFreeCreditIntent(payment.paymentIntent);
     const amountPaise = releasedSeatOutagePaise({
       ordinal: occ.ordinal,
+      ruinedId: occ.id,
       sold,
       releasedAt,
       sessions,
@@ -325,7 +356,6 @@ export async function releasedSeatsOwed(
         occurrenceId: occ.id,
         sessionsTotal: sold.length,
       });
-      await holdForCreditReturnTx(tx, payment.id);
     }
   }
   return owed;
@@ -398,29 +428,37 @@ export async function stampReleasedSeats(
 }
 
 /**
- * The attendance verdict's own outage: each released seat's share is stamped under the session's key, and one that
- * another door's owed refund stands in front of is left to an operator as a held top-up.
+ * In the transaction that made a class session's void final, by the attendance verdict, its confirmation or a person's
+ * ruling: each released seat that had it is owed its share under the session's key; the owed-refund sweep sends them.
+ * Another refund still owed on a payment goes first: this throws its refusal, so nothing of the verdict is written and
+ * it is tried again. A cancelled class's session the expert missed is a person's to decide (`settleCancelledClassMissTx`).
  */
 export async function oweReleasedSeats(
   tx: Tx,
   occ: RuinedClassSession,
+  ruling: OccurrenceOutcome | null,
 ): Promise<void> {
-  const key = (s: ReleasedSeatShare) =>
-    occurrenceRefundKey(occ.id, s.paymentId);
-  const reason = RULED_OUTAGE_REASON;
-  const blocked = await stampReleasedSeats(
+  if (
+    ruling &&
+    HOST_ATTRIBUTED_OUTCOMES.includes(ruling) &&
+    (await classCancellation(tx, occ.appointmentId))
+  ) {
+    return;
+  }
+  const [blocked] = await stampReleasedSeats(
     tx,
     await releasedSeatsOwed(tx, occ),
-    { key, reason },
+    {
+      key: ({ paymentId }) => occurrenceRefundKey(occ.id, paymentId),
+      reason: releasedShareReason(ruling),
+    },
   );
-  // Never stamped again one by one: a session's own key is refused on a seat that has left.
-  await heldInsteadOf(
-    tx,
-    blocked.map((share) => ({
-      paymentId: share.paymentId,
-      amountPaise: share.amountPaise,
-      key: key(share),
-      reason,
-    })),
-  );
+  if (blocked) {
+    throw await heldMarkerRefusal(
+      tx,
+      blocked.paymentId,
+      { occurrenceId: occ.id },
+      "session",
+    );
+  }
 }

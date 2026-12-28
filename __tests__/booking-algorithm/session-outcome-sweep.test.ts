@@ -154,6 +154,9 @@ vi.mock("../../lib/prisma", () => {
     appointmentParticipant: {
       updateMany: (...a: unknown[]) => seatUpdate(...a),
     },
+    // No pay on this booking sits in a payout.
+    expertEarnings: { findMany: async () => [] },
+    organizationEarnings: { findMany: async () => [] },
     user: { findMany: vi.fn().mockResolvedValue([]) },
     emailOutbox: { create: vi.fn().mockResolvedValue({ id: "fe-1" }) },
     emailSuppression: { findMany: vi.fn().mockResolvedValue([]) },

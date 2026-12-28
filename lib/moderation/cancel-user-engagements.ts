@@ -1281,6 +1281,7 @@ async function removeAttendee(
             payment: paid,
             releasedAt: now,
             cause: "moderation",
+            openVoidsWait: true,
           })
         : null;
       const owed =

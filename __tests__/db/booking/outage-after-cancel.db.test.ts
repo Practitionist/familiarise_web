@@ -185,6 +185,27 @@ it("an operator who rules the void an outage after the cancel pays the shortfall
   expect(await refundedPaise(plan.paymentId)).toBe(SHARE);
 });
 
+it("half-refund terms: a cut-short session refunded ₹750 by the cancel, then ruled expert absent, is owed its other ₹750 once", async () => {
+  const plan = await planWith("cut short, already void");
+  await noRefundPolicy(plan.appointmentId, 5_000);
+  await cancels(plan);
+  expect(await refundedPaise(plan.paymentId)).toBe(225_000);
+  const { userId: actorUserId } = await seedLearner();
+  const rule = (outcome: "HOST_ABSENT" | "PLATFORM_OUTAGE") =>
+    overturnSessionOutcome({
+      occurrenceId: plan.occurrenceId,
+      outcome,
+      actorUserId,
+    });
+
+  await rule("HOST_ABSENT");
+  expect(await refundedPaise(plan.paymentId)).toBe(300_000);
+
+  // Ruled an outage afterwards, it has already come back in full.
+  await rule("PLATFORM_OUTAGE");
+  expect(await refundedPaise(plan.paymentId)).toBe(300_000);
+});
+
 it("a ₹500 goodwill refund before the cancel counts towards the ruined session's ₹1,500, as it does when the outage is known first", async () => {
   const known = await planWith("cut short, already void");
   const later = await planWith("cut short, already void");

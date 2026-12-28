@@ -16,16 +16,18 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
+import { holdForCreditReturnTx } from "@/lib/payments/operations/partial-credit";
 import { PARTIAL_CREDIT_PREFIX } from "@/lib/payments/operations/refund-purpose";
 import {
-  stampOwedOrHeld,
+  heldMarkerRefusal,
+  stampRefundOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
 import { expertAbsentRefundKey } from "./expert-absent-refund";
 import { refundNamesSession } from "./plan-no-show-rules";
 
 export interface LateNoShowRefund {
-  /** Something is still owed for the session: by these markers, another door's held marker, or an operator's credit return. */
+  /** Something is still owed for the session: by these markers, or an operator's credit return. */
   owes: boolean;
   /** Markers this commit stamped, for the caller to drive after it. */
   markers: RefundOwedMarker[];
@@ -75,7 +77,7 @@ export function lateNoShowRefundPaise(
   );
 }
 
-/** Queues one session of a credit-paid plan for an operator's credit return, once per session. */
+/** Queues one session of a credit-paid booking for an operator's credit return, once per session, and holds the payment's pay until it is answered. */
 export async function queuePartialCreditReturn(
   tx: Tx,
   args: {
@@ -109,9 +111,13 @@ export async function queuePartialCreditReturn(
     },
     correlationId,
   });
+  await holdForCreditReturnTx(tx, args.paymentId);
 }
 
-/** Stamps what each payment owes for the session on the ruling's transaction; another door's marker holds the payment for a hand top-up instead. */
+/**
+ * Stamps what each payment owes for the session on the ruling's transaction. While another refund still owns a payment's
+ * marker this throws its refusal, so the ruling writes nothing and is tried again once that refund is done.
+ */
 export async function oweLateNoShowRefundTx(
   tx: Tx,
   args: {
@@ -203,7 +209,15 @@ export async function oweLateNoShowRefundTx(
       key,
       reason: args.reason,
     };
-    if (!(await stampOwedOrHeld(tx, marker))) owed.markers.push(marker);
+    if (!(await stampRefundOwed(tx, marker))) {
+      throw await heldMarkerRefusal(
+        tx,
+        payment.id,
+        { occurrenceId: args.occurrenceId },
+        "session",
+      );
+    }
+    owed.markers.push(marker);
   }
   return owed;
 }

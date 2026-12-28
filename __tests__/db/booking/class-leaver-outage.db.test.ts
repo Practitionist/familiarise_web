@@ -452,9 +452,18 @@ describe("while the leave's own ₹6,000 could not be sent yet", () => {
       select: { context: true },
     });
 
-  it("the attendance sweep records its verdict and leaves the ₹1,000 to an operator, once", async () => {
+  it("the attendance sweep leaves the session unjudged, and its next pass judges it and pays the ₹1,000 by itself", async () => {
     const f = await leaveStillOwed("SCHEDULED");
-    const declared = await incidentOver(f.startsAt, f.host.userId);
+    await incidentOver(f.startsAt, f.host.userId);
+
+    await autoCompleteAppointments();
+
+    expect(await session(f)).toEqual({
+      completionStatus: "SCHEDULED",
+      outcome: null,
+    });
+    expect(await owedKeyOf(f.seat.paymentId)).toBe(f.leaveKey);
+    await leaveIsRefunded(f);
 
     await autoCompleteAppointments();
 
@@ -462,18 +471,8 @@ describe("while the leave's own ₹6,000 could not be sent yet", () => {
       completionStatus: "VOIDED",
       outcome: "PLATFORM_OUTAGE",
     });
-    expect(await owedKeyOf(f.seat.paymentId)).toBe(f.leaveKey);
-    expect(await topUps(f.seat.paymentId)).toEqual([
-      { context: expect.objectContaining({ owedPaise: UNIT }) },
-    ]);
-    await leaveIsRefunded(f);
-    await plainRefund(f.seat.paymentId, UNIT);
-
-    await settlePlatformIncidentForOne(declared.id);
-    await ruled(f);
-
     expect(await total(f.seat.paymentId)).toBe(7 * UNIT);
-    expect(await topUps(f.seat.paymentId)).toHaveLength(1);
+    expect(await topUps(f.seat.paymentId)).toEqual([]);
   });
 
   it("a staff ruling is refused with its message and changes nothing, then pays once the leave is refunded", async () => {
