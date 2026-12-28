@@ -22,6 +22,7 @@ import {
   occurrenceRefundKey,
   onClassSessionVoided,
   onClassVoidConfirmed,
+  withdrawReliabilityFlag,
 } from "@/lib/booking/class-sessions";
 import { isCompletedOccurrence } from "@/lib/booking/entitlement";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -935,6 +936,9 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   }
   if (occ.appointment.classId) {
     await settleCancelledClassMissTx(tx, occ.id);
+    if (occ.completionStatus === "VOIDED") {
+      await withdrawReliabilityFlag(tx, occ.appointmentId, now);
+    }
     // The ruling may have held or un-held the session: each seat's shares take the dates it stands at now.
     if (to !== occ.completionStatus) {
       await dateClassSeatPay(tx, { appointmentId: occ.appointmentId, now });

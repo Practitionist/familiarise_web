@@ -56,7 +56,11 @@ import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { settleCancelledClassMissTx } from "./cancelled-class-miss";
 import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
-import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
+import {
+  onClassSessionVoided,
+  prepareClassVoidEmail,
+  withdrawReliabilityFlag,
+} from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
 import { lockPlanTranches, redateTranchesAfterVoid } from "./mentorship-cycle";
@@ -832,6 +836,7 @@ async function commitIncidentVoid(
         outcome = "relabelled";
         if (occ.appointment.classId) {
           await settleCancelledClassMissTx(tx, occ.id);
+          await withdrawReliabilityFlag(tx, occ.appointmentId, now);
         }
       }
       const created = await createRemedies(tx, rows);

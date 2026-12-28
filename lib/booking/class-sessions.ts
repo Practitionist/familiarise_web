@@ -19,7 +19,10 @@ import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
-import { recordSystemError } from "@/lib/enterprise/system-events";
+import {
+  recordSystemError,
+  recordSystemEvent,
+} from "@/lib/enterprise/system-events";
 import { recomputeEarningsHold } from "@/lib/payments/payouts/earnings-hold";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
@@ -96,11 +99,12 @@ import {
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
-import { isReliabilityClear } from "./reliability-flag";
+import { isOperatorFlag, isReliabilityClear } from "./reliability-flag";
 import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
   seatLedger,
+  seriesLedger,
   seriesLedgerAfterMiss,
   storedSessionsSold,
   type SeriesLedger,
@@ -244,6 +248,46 @@ export function reliabilityFlagDue(
 ): boolean {
   if (!latest) return true;
   return isReliabilityClear(latest.context) && lastMissAt > latest.createdAt;
+}
+
+/**
+ * A confirmed void of the class stopped being the host's, in the caller's transaction: the flag raised for it is
+ * withdrawn when the host misses left no longer meet the threshold. The exit right is read from the sessions themselves.
+ */
+export async function withdrawReliabilityFlag(
+  tx: Tx,
+  appointmentId: string,
+  now: Date,
+): Promise<void> {
+  const appointment = await tx.appointment.findUnique({
+    where: { id: appointmentId },
+    select: { organizationId: true, class: { select: { id: true } } },
+  });
+  if (!appointment?.class) return;
+  const correlationId = `class-reliability:${appointment.class.id}`;
+  const latest = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    orderBy: { createdAt: "desc" },
+    select: { context: true },
+  });
+  if (
+    !latest ||
+    isReliabilityClear(latest.context) ||
+    isOperatorFlag(latest.context) ||
+    reliabilityThresholdMet(await seriesLedger(tx, appointmentId, now))
+  ) {
+    return;
+  }
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    organizationId: appointment.organizationId,
+    category: "BOOKING",
+    severity: "INFO",
+    message: `Class ${appointment.class.id} reliability flag withdrawn: a session it counted is no longer the host's miss`,
+    context: { cleared: true },
+    correlationId,
+  });
 }
 
 /**
