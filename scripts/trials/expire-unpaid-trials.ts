@@ -330,7 +330,8 @@ export async function hasUnpaidTrialWork(
     },
     select: { id: true },
   });
-  return trial !== null || (await hasParkedTrial(db, now));
+  if (trial !== null || outOfTime()) return true;
+  return hasParkedTrial(db, now);
 }
 
 async function expireUnpaidTrialsUnlocked(
