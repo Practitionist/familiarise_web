@@ -13,6 +13,7 @@ import prisma from "../../../lib/prisma";
 import { seedCase } from "../seed";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { failRefund } from "../../../lib/payments/operations/refund-owed";
+import { placeEarningsHolds } from "../../../lib/payments/payouts/earnings-holds";
 import {
   handleRefundCreated,
   settleDisputeVerdict,
@@ -237,6 +238,17 @@ const CLOSES: Record<string, (p: SeededPlan) => Promise<unknown>> = {
         deductedAmountPaise: BigInt(PRICE),
       },
     });
+    // As the dispute's opening does: a loss takes back only what it froze.
+    const unpaid = {
+      where: { paymentId: p.paymentId, status: "PENDING" as const },
+      select: { id: true },
+    };
+    const expert = await prisma.expertEarnings.findMany(unpaid);
+    const org = await prisma.organizationEarnings.findMany(unpaid);
+    const hold = { reason: "DISPUTE" as const, sourceRef: dispute.id };
+    const idsOf = (rows: { id: string }[]) => rows.map((row) => row.id);
+    await placeEarningsHolds(prisma, "expert", idsOf(expert), hold);
+    await placeEarningsHolds(prisma, "org", idsOf(org), hold);
     await prisma.$transaction((tx) =>
       settleDisputeVerdict(
         tx,
@@ -406,7 +418,7 @@ describe("goodwill of the whole price", () => {
     expect(await kept(p)).toEqual({ expert: SPLIT.expert, org: SPLIT.org });
   });
 
-  it("then a lost chargeback of it leaves what the chargeback alone leaves", async () => {
+  it("then a lost chargeback of it takes back the rest, as the chargeback alone does", async () => {
     const close = "a lost chargeback of the whole payment";
     const without = await plan(1);
     await CLOSES[close](without);
@@ -415,7 +427,8 @@ describe("goodwill of the whole price", () => {
 
     await CLOSES[close](p);
 
-    expect(await kept(p)).toEqual(await kept(without));
+    expect(await kept(without)).toEqual({ expert: 0, org: 0 });
+    expect(await kept(p)).toEqual({ expert: 0, org: 0 });
   });
 
   it("then an outage found in the one session held takes back its share too", async () => {
