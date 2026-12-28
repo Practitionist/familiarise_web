@@ -6,7 +6,8 @@
  * - 1-hour reminders: appointments starting in 45-75 minutes
  * - 15-minute reminders: appointments starting in 5-21 minutes
  * Group events remind paid seats only; unpaid HELD seats hear nothing.
- * The same run rings the hosts' daily seats-sold summary (lib/booking/seats-sold-summary.ts).
+ * The same run rings the hosts' daily seats-sold summary (lib/booking/seats-sold-summary.ts)
+ * and reminds the host of a sold class whose dates run low (lib/booking/class-dates-low.ts).
  *
  * This module exports the core function.
  * It is imported by:
@@ -21,6 +22,7 @@ import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
 import { paidParticipant } from "@/lib/booking/participants";
+import { remindClassDatesLow } from "@/lib/booking/class-dates-low";
 import { sendSeatsSoldSummaries } from "@/lib/booking/seats-sold-summary";
 import {
   notifyAppointmentReminder,
@@ -86,6 +88,7 @@ export interface ReminderResult {
   reminders1h: number;
   reminders15m: number;
   seatsSoldSummaries: number;
+  classDatesReminders: number;
   errors: string[];
   timestamp: string;
 }
@@ -890,11 +893,22 @@ async function sendAppointmentRemindersUnlocked(
     errors: [`Seats-sold summaries stopped: ${error}`],
   }));
 
+  const datesLow = await remindClassDatesLow({
+    db: prisma,
+    now: new Date(),
+    inTx: (write) => prisma.$transaction(write, { timeout: 15_000 }),
+    pastDeadline,
+  }).catch((error: unknown) => ({
+    sent: 0,
+    errors: [`Class dates reminders stopped: ${error}`],
+  }));
+
   const allErrors = [
     ...result24h.errors,
     ...result1h.errors,
     ...result15m.errors,
     ...summaries.errors,
+    ...datesLow.errors,
   ];
   // An unfinished window is not a failed run: the sessions it did not reach
   // are still in the cohort for the next tick, and the warning names the window.
@@ -907,6 +921,7 @@ async function sendAppointmentRemindersUnlocked(
     reminders1h: result1h.sent,
     reminders15m: result15m.sent,
     seatsSoldSummaries: summaries.sent,
+    classDatesReminders: datesLow.sent,
     errors: allErrors,
     timestamp: new Date().toISOString(),
   };

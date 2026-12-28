@@ -25,6 +25,7 @@ const ALLOWED: Record<string, string> = {
   "lib/appointments/session-schedule.ts":
     "day keys in the scheduling zone and UTC date-range labels",
   "lib/booking/batch-cards.ts": "batch weekday and day labels in the plan zone",
+  "lib/booking/class-dates-low.ts": "the reminder's day, in the host zone",
   "lib/booking/seats-sold-summary.ts":
     "the day a summary closes, in the host zone",
   "lib/booking/week-nudge.ts": "the week a nudge counts, in the host zone",
