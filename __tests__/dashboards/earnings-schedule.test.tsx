@@ -141,13 +141,13 @@ describe("deriveEarningsSchedule", () => {
     expect(
       group.lines.map((l) => [l.partLabel, l.state, l.amountPaise, l.line]),
     ).toEqual([
+      [null, "IN_HOLD", 50_000, expect.stringContaining("Available on")],
       [
         null,
         "NOT_DELIVERED",
         100_000,
         "Available 7 days after each session is held.",
       ],
-      [null, "IN_HOLD", 50_000, expect.stringContaining("Available on")],
     ]);
   });
 

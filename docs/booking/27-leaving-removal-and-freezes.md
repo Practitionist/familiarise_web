@@ -159,7 +159,7 @@ flowchart TD
 
 A verdict for the platform moves the plan end by the time it was paused, only if it was paused, and only when no other live dispute holds it. A late freeze (a redelivery or the poll) pauses from then, so the extension counts from then. A partly lost dispute follows the lost rule, netting what the bank took. A verdict with no figure books nothing and leaves the booking frozen. What the dispute does to money, evidence and deadlines is [chargebacks](../finance/30-refunds-disputes/02-chargebacks.md#the-booking-follows-the-money).
 
-## When a class pays its expert
+### When a class pays its expert
 
 **A class pays for each session held, 7 days after it** (plus 3 days for a new expert). A session that was not held pays nothing until its make-up is held.
 
