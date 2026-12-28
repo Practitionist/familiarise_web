@@ -51,13 +51,11 @@ export function can(
   );
 }
 
-/** Q12 — admins land on "Needs attention", staff on the Support inbox. */
+/** Both trees open on Home. */
 export function backofficeLandingHref(
   cap: Pick<BackofficeCapability, "tree">,
 ): string {
-  return cap.tree === "admin"
-    ? "/dashboard/admin/home"
-    : "/dashboard/staff/support";
+  return `/dashboard/${cap.tree}/home`;
 }
 
 /** STAFF opening `/dashboard/admin/…` get the same page in their own tree. */

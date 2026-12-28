@@ -6,6 +6,7 @@
  *  - a request whose order was captured, or is already EXPIRED, returns none;
  *  - a second lapse, sequential or concurrent, returns nothing more.
  */
+import "./harness-empty-orders";
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

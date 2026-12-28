@@ -1,33 +1,43 @@
 /**
- * #779 §A — pure date-math + decision helpers for the program-cycle engine.
- *
- * No Prisma, no IO — just the math the advance-program-cycles cron leans on,
- * extracted so the month-end/clamp/roll-vs-close edges are unit-testable
- * without a DB. Mirrors the cycle-advance arithmetic in
- * generate-subscription-invoices.ts (MONTHLY/QUARTERLY/ANNUAL).
+ * Pure date math and decisions for the program-cycle engine and the licence
+ * clock: no Prisma, no IO.
  */
 
 import type { BillingCycle } from "@prisma/client";
 
-/**
- * Advance a period start by one billing cycle.
- *
- * Uses JS Date month arithmetic, which clamps overflowing day-of-month to the
- * target month's last day (e.g. Jan-31 + 1 MONTHLY → Feb-28/29). We re-clamp
- * explicitly so a multi-step QUARTERLY (Aug-31 → Nov-30) doesn't carry the
- * "spilled" day forward the way naive setMonth chaining would.
- */
-export function nextPeriodEnd(start: Date, cycle: BillingCycle): Date {
-  const next = new Date(start);
-  const day = next.getUTCDate();
-  if (cycle === "MONTHLY") next.setUTCMonth(next.getUTCMonth() + 1);
-  else if (cycle === "QUARTERLY") next.setUTCMonth(next.getUTCMonth() + 3);
-  else next.setUTCFullYear(next.getUTCFullYear() + 1); // ANNUAL
+import { addIstMonths, istDayOfMonth } from "@/lib/compliance/ist-period";
 
-  // Month overflow guard: if the day-of-month rolled (e.g. 31 → Mar-03 because
-  // Feb is short), pin to the last day of the intended month instead.
-  if (next.getUTCDate() !== day) next.setUTCDate(0);
-  return next;
+const CYCLE_MONTHS: Record<BillingCycle, number> = {
+  MONTHLY: 1,
+  QUARTERLY: 3,
+  ANNUAL: 12,
+};
+
+/**
+ * One billing cycle after `start`, counted on the India calendar. A day the
+ * target month lacks becomes its last (31 January, then 28 February);
+ * `anchorDay` brings it back afterwards (then 31 March).
+ */
+export function nextPeriodEnd(
+  start: Date,
+  cycle: BillingCycle,
+  anchorDay?: number,
+): Date {
+  return addIstMonths(start, CYCLE_MONTHS[cycle], anchorDay);
+}
+
+/**
+ * The anchor day for the period after one that started on `periodStart`. The
+ * period before it keeps the day where two short month ends run together.
+ */
+export function chainAnchorDay(
+  periodStart: Date,
+  previousStart?: Date | null,
+): number {
+  return Math.max(
+    istDayOfMonth(periodStart),
+    previousStart ? istDayOfMonth(previousStart) : 0,
+  );
 }
 
 export const computeCycleEnd = nextPeriodEnd;
@@ -46,7 +56,10 @@ export type CycleDecision =
   /** Mint the successor + mark old ROLLED. */
   | { action: "ROLL"; reason: "AUTORENEW" }
   /** Claim old → CLOSED; no successor. */
-  | { action: "CLOSE"; reason: "CONTRACT_INACTIVE" | "AUTORENEW_OFF" | "CLAMPED" };
+  | {
+      action: "CLOSE";
+      reason: "CONTRACT_INACTIVE" | "AUTORENEW_OFF" | "CLAMPED";
+    };
 
 /**
  * Roll-vs-close decision table (#779 locked decision #3):
@@ -55,7 +68,9 @@ export type CycleDecision =
  *   successor end > effectiveTo      → CLOSE (CLAMPED)  // don't outlive the term
  *   else                             → ROLL  (AUTORENEW)
  */
-export function decideCycleTransition(input: CycleDecisionInput): CycleDecision {
+export function decideCycleTransition(
+  input: CycleDecisionInput,
+): CycleDecision {
   if (input.contractStatus !== "ACTIVE") {
     return { action: "CLOSE", reason: "CONTRACT_INACTIVE" };
   }
@@ -83,8 +98,6 @@ export function resolveProgramCycle(program: {
   creditPoolConfig: { cycle: BillingCycle } | null;
 }): BillingCycle | null {
   return (
-    program.licensedSeatConfig?.cycle ??
-    program.creditPoolConfig?.cycle ??
-    null
+    program.licensedSeatConfig?.cycle ?? program.creditPoolConfig?.cycle ?? null
   );
 }

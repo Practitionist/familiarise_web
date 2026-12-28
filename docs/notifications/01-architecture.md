@@ -350,6 +350,7 @@ To protect the 5,000/month Sentry error quota:
 - Neither `runEmailRetryTick` nor `runNotificationDrainTick` emits per-row `Sentry.captureMessage` or `Sentry.captureException` calls inside row processing loops.
 - `runEmailRetryTick` collects terminal and exhausted row failures into a per-tick `alerts` map keyed by reason/type, emits deduplicated alerts after the loop with `tags: { subsystem: "email", outbox_dead_letter: "true" }`, records the `email.outbox.dead_letter` gauge, and posts a single summary alert via `postOpsChat`.
 - `runNotificationDrainTick` suppresses per-row Sentry reports (`suppressSentry: true`), emits one summary `Sentry.captureException` per failing tick, records `notifications.outbox.pending` and `notifications.outbox.dead_letter` gauges, and posts a summary alert via `postOpsChat`. Expected skips (`policy:` dead letters) are excluded from the alert, the gauge, the ops digest and the Backlog tab of System health (`DEAD_LETTER_BELL_WHERE` in `lib/backoffice/queue-predicates.ts`).
+- The alert to set: any event tagged `outbox_dead_letter:true`, or `email.outbox.pending` or `notifications.outbox.pending` above 100 for 15 minutes. No code creates this alert.
 
 ---
 

@@ -25,12 +25,12 @@ export type JobHealth =
 
 export const JOB_HEALTH: Record<JobHealth, { label: string; tone: Tone }> = {
   failing: { label: "Failing", tone: "critical" },
-  overdue: { label: "Overdue", tone: "warning" },
+  overdue: { label: "Late", tone: "warning" },
   paused: { label: "Paused", tone: "neutral" },
-  attention: { label: "Needs attention", tone: "caution" },
-  healthy: { label: "Healthy", tone: "success" },
-  unscheduled: { label: "Not scheduled", tone: "neutral" },
-  "no-runs": { label: "No runs here", tone: "neutral" },
+  attention: { label: "Found something", tone: "caution" },
+  healthy: { label: "Fine", tone: "success" },
+  unscheduled: { label: "No schedule", tone: "neutral" },
+  "no-runs": { label: "Not run here", tone: "neutral" },
 };
 
 /**

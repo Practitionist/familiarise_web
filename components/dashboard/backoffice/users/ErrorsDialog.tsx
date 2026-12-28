@@ -74,7 +74,7 @@ export function ErrorsDialog({
     <ResponsiveModal open={open} onOpenChange={onOpenChange}>
       <ResponsiveModalContent className="sm:max-w-3xl">
         <ResponsiveModalHeader>
-          <ResponsiveModalTitle>Errors for this user</ResponsiveModalTitle>
+          <ResponsiveModalTitle>Errors they hit</ResponsiveModalTitle>
           <ResponsiveModalDescription>
             Unresolved errors from the last 14 days.
           </ResponsiveModalDescription>

@@ -189,7 +189,7 @@ export function AccountActionDialog({
                   <Button
                     key={preset}
                     type="button"
-                    size="sm"
+                    className="min-h-10"
                     variant={days === preset ? "default" : "outline"}
                     aria-pressed={days === preset}
                     onClick={() => pickDays(preset)}
@@ -204,7 +204,7 @@ export function AccountActionDialog({
                   min={1}
                   max={MAX_SUSPENSION_DAYS}
                   step={1}
-                  className="w-24"
+                  className="min-h-10 w-24"
                   value={Number.isFinite(days) ? days : ""}
                   // An empty or fractional entry is not a length; Confirm waits for a whole number.
                   onChange={(e) =>
@@ -237,7 +237,7 @@ export function AccountActionDialog({
               />
               <p className="text-xs text-muted-foreground">
                 At least {MIN_REASON_LENGTH} characters. This is kept in the
-                audit log.
+                activity log.
               </p>
             </div>
           ) : (
@@ -266,6 +266,7 @@ export function AccountActionDialog({
             <Button
               type="button"
               variant="outline"
+              className="min-h-10"
               onClick={() => setOpen(false)}
               disabled={pending}
             >
@@ -274,6 +275,7 @@ export function AccountActionDialog({
             <Button
               type="submit"
               variant="destructive"
+              className="min-h-10"
               disabled={pending || !ready}
             >
               {pending && (

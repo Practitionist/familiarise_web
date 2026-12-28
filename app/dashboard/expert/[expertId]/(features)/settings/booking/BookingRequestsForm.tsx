@@ -2,13 +2,17 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { TExpertProfile } from "types/expert";
-import { Card, CardContent } from "@/components/ui/card";
+import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { useToast } from "@/hooks/use-toast";
-import { BookingRequestsSection } from "../sections/BookingRequestsSection";
-import { SettingsFormActions } from "../SettingsFormActions";
+import {
+  BookingLimitsSection,
+  BookingSwitches,
+  type BookingLimits,
+} from "../sections/BookingRequestsSection";
 import {
   bookingRequestSettingsChange,
   getInitialBookingRequestSettings,
+  type BookingRequestSettings,
 } from "../settings";
 import { useSaveBookingRequestSettings } from "../use-save-booking-request-settings";
 import { useExpertDemand } from "../use-expert-demand";
@@ -23,69 +27,67 @@ const limitText = (limit: number | null) =>
   limit === null ? "" : String(limit);
 
 /**
- * The Booking mode section's form. It sends only the fields the user
- * changed, each with the value it replaces, so a save can never undo a change
- * made in another tab (the server answers SETTINGS_CHANGED instead).
+ * The Booking mode page. The switches save as they are turned; the limits save
+ * from the bar. Each save sends only what changed, with the value it replaces,
+ * so it can never undo a change made in another tab (SETTINGS_CHANGED).
  */
 export function BookingRequestsForm({
   expert,
 }: Readonly<{ expert: TExpertProfile }>) {
   const save = useSaveBookingRequestSettings(expert.id);
+  const flip = useSaveBookingRequestSettings(expert.id);
   const { toast } = useToast();
-  const {
-    bookingMode,
-    isAcceptingRequests,
+  const shown = getInitialBookingRequestSettings(expert);
+  const { maxOpenRequests, maxActivePlanClients } = shown;
+  const [limits, setLimits] = useState<BookingLimits>({
     maxOpenRequests,
     maxActivePlanClients,
-  } = getInitialBookingRequestSettings(expert);
-  const shown = {
-    bookingMode,
-    isAcceptingRequests,
-    maxOpenRequests,
-    maxActivePlanClients,
-  };
-  const [settings, setSettings] = useState(shown);
-  // The limit as typed; it reaches `settings` only once the route's schema accepts it.
+  });
+  // The limit as typed; it reaches `limits` only once the route's schema accepts it.
   const [limitDraft, setLimitDraft] = useState<string | null>(
     limitText(maxActivePlanClients),
   );
   const limitCheck = parsePlanClientLimitInput(limitDraft);
   const planClients = usePlanClients(expert.id);
   const demand = useExpertDemand(expert.id);
-  // New server values (a save, or a change made elsewhere) replace the form.
+  // New saved limits replace the fields; turning a switch leaves a draft alone.
   useEffect(() => {
-    setSettings({
-      bookingMode,
-      isAcceptingRequests,
-      maxOpenRequests,
-      maxActivePlanClients,
-    });
+    setLimits({ maxOpenRequests, maxActivePlanClients });
     setLimitDraft(limitText(maxActivePlanClients));
-  }, [bookingMode, isAcceptingRequests, maxOpenRequests, maxActivePlanClients]);
+  }, [maxOpenRequests, maxActivePlanClients]);
+
+  const reset = () => {
+    setLimits({ maxOpenRequests, maxActivePlanClients });
+    setLimitDraft(limitText(maxActivePlanClients));
+  };
 
   const onLimitDraftChange = (raw: string | null) => {
     setLimitDraft(raw);
     const checked = parsePlanClientLimitInput(raw);
     if (checked.ok) {
-      setSettings((prev) => ({ ...prev, maxActivePlanClients: checked.value }));
+      setLimits((prev) => ({ ...prev, maxActivePlanClients: checked.value }));
     }
+  };
+
+  // A refused flip falls back to the saved value once the request ends.
+  const switches: BookingRequestSettings = {
+    ...shown,
+    ...(flip.isPending ? flip.variables.set : {}),
+  };
+
+  const onFlip = (next: Partial<BookingRequestSettings>) => {
+    const change = bookingRequestSettingsChange(shown, { ...shown, ...next });
+    if (!change) return;
+    flip.mutate(change, { onSuccess: () => toast({ title: "Saved" }) });
   };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!limitCheck.ok) {
-      toast({
-        title: "Check the plan-client limit",
-        description: limitCheck.error,
-        variant: "destructive",
-      });
-      return;
-    }
-    const change = bookingRequestSettingsChange(shown, settings);
-    if (!change) {
-      toast({ title: "Nothing to save" });
-      return;
-    }
+    const change = bookingRequestSettingsChange(shown, {
+      ...shown,
+      ...limits,
+    });
+    if (!limitCheck.ok || !change) return;
     save.mutate(change, {
       onSuccess: () => {
         toast({ title: "Booking settings saved" });
@@ -94,35 +96,41 @@ export function BookingRequestsForm({
     });
   };
 
+  const isDirty =
+    !limitCheck.ok ||
+    limits.maxOpenRequests !== maxOpenRequests ||
+    limits.maxActivePlanClients !== maxActivePlanClients;
+
   return (
     <form
       onSubmit={onSubmit}
       className="space-y-6"
       aria-label="Booking mode form"
     >
-      <Card>
-        <CardContent className="p-6 space-y-8">
-          <BookingRequestsSection
-            value={settings}
-            onChange={setSettings}
-            activePlanClients={planClients.data?.activePlanClients ?? null}
-            openRequests={demand.data?.openRequests ?? null}
-            onRetryOpenRequests={
-              demand.isError ? () => void demand.refetch() : undefined
-            }
-            limitDraft={limitDraft}
-            limitError={limitCheck.ok ? null : limitCheck.error}
-            countLimit={shownPlanClientLimit(limitDraft, maxActivePlanClients)}
-            onLimitDraftChange={onLimitDraftChange}
-          />
-        </CardContent>
-      </Card>
-      <SettingsFormActions
+      <BookingSwitches
+        value={switches}
+        saving={flip.isPending}
+        onChange={onFlip}
+      />
+      <BookingLimitsSection
+        value={limits}
+        onChange={setLimits}
+        activePlanClients={planClients.data?.activePlanClients ?? null}
+        openRequests={demand.data?.openRequests ?? null}
+        onRetryOpenRequests={
+          demand.isError ? () => void demand.refetch() : undefined
+        }
+        limitDraft={limitDraft}
+        limitError={limitCheck.ok ? null : limitCheck.error}
+        countLimit={shownPlanClientLimit(limitDraft, maxActivePlanClients)}
+        onLimitDraftChange={onLimitDraftChange}
+      />
+      <SettingsSaveBar
         isSaving={save.isPending}
-        onReset={() => {
-          setSettings(shown);
-          setLimitDraft(limitText(maxActivePlanClients));
-        }}
+        isDirty={isDirty}
+        onReset={reset}
+        saveBlockedReason={limitCheck.ok ? null : limitCheck.error}
+        guardLeave
       />
     </form>
   );

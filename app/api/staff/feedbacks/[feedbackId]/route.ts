@@ -5,6 +5,7 @@ import prisma from "lib/prisma";
 import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { setFeedbackStatus } from "@/lib/backoffice/feedback-status";
+import { opsActorOf } from "@/lib/backoffice/ops-action-log";
 import { PatchFeedbackSchema } from "@/schemas/moderation";
 
 const patchFeedbackSchema = PatchFeedbackSchema.strict();
@@ -76,7 +77,11 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid status" }, { status: 400 });
     }
 
-    const result = await setFeedbackStatus(feedbackId, parsed.data.status);
+    const result = await setFeedbackStatus(
+      opsActorOf(auth.session),
+      feedbackId,
+      parsed.data.status,
+    );
 
     if (result.kind === "not_found") {
       return NextResponse.json(

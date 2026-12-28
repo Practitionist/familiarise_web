@@ -369,7 +369,12 @@ it("an extra session's room holds the class's roles, and its stage follows the s
   expect(await stage(callId, coHost.userId, stranger, "grant")).toBe(403);
   expect(await stage(callId, coHost.userId, host.userId, "revoke")).toBe(403);
   expect(room.events.map((e) => stageChangedEventSchema.parse(e))).toEqual([
-    { type: "familiarise.stage.changed", targetUserId: buyer },
+    {
+      type: "familiarise.stage.changed",
+      targetUserId: buyer,
+      action: "grant",
+      permissions: ["send-audio", "send-video"],
+    },
   ]);
 });
 

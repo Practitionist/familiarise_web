@@ -29,6 +29,7 @@ const mockTx = vi.hoisted(() => ({
   $executeRaw: vi.fn(async () => 1),
   class: { findFirst: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
   webinar: { findFirst: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
+  opsActionLog: { create: vi.fn(async () => ({ id: "log-1" })) },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -188,7 +189,7 @@ describe("PATCH recording-source", () => {
         deletedAt: null,
         classPlan: { expertProfileId: "someone" },
       },
-      select: { classPlanId: true },
+      select: { classPlanId: true, sharedRecordingsFromId: true },
     });
     expect(mockTx.class.updateMany).not.toHaveBeenCalled();
   });

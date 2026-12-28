@@ -1,7 +1,7 @@
 ---
 title: Org support queues, activity, and data retention
 excerpt: Sponsorship billing questions, admin visibility, recording and chat retention.
-updated: October 2026
+updated: December 2026
 contactCategory: enterprise
 related:
   - organizations/wallet-invoice-billing
@@ -15,4 +15,4 @@ Booking issues tied to sponsored members route through dedicated queues (sponsor
 
 ## Retention knobs
 
-Your plan sets recording retention (around 90 days by default) and chat retention (up to a year). Shorter windows reduce storage and compliance surface but give learners less time to revisit — choose deliberately and tell members where to save critical takeaways.
+Your plan sets recording retention (by default 90 days for one-to-one and mentorship recordings, and 365 days for classes and webinars) and chat retention (up to a year). Shorter windows reduce storage and compliance surface but give learners less time to revisit — choose deliberately and tell members where to save critical takeaways.

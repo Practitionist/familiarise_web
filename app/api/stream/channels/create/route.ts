@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { createChannel } from "@/actions/stream/chat/channel.action";
 import { getSession } from "@/lib/auth-server";
+import { callAsOperator } from "@/lib/backoffice/shared-route-log";
 import { parseJsonRequest } from "@/lib/api/parse";
 import { channelCreateSchema } from "@/schemas/stream-channels";
 import { streamLogger } from "@/lib/stream-logger";
@@ -75,15 +76,30 @@ export async function POST(req: NextRequest) {
     // #B2 Stream.io org tagging — generic admin-created custom channels
     // are not bound to an org event; pass `null` explicitly so the new
     // param is unambiguous (vs. forgotten).
-    const result = await createChannel({
-      channelType: channelType as "messaging" | "team",
-      channelId,
-      channelName,
-      members: members || [createdById],
-      createdById,
-      additionalData: { custom: true },
-      organizationId: null,
-    });
+    const result = await callAsOperator(
+      session.user,
+      {
+        surface: "threads.manage",
+        action: "chat.channel.create",
+        targetKind: "StreamChannel",
+        targetId: channelId,
+        after: {
+          channelType,
+          createdById,
+          memberIds: members || [createdById],
+        },
+      },
+      () =>
+        createChannel({
+          channelType: channelType as "messaging" | "team",
+          channelId,
+          channelName,
+          members: members || [createdById],
+          createdById,
+          additionalData: { custom: true },
+          organizationId: null,
+        }),
+    );
 
     return NextResponse.json({
       success: true,

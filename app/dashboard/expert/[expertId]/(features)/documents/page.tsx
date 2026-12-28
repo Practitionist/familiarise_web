@@ -40,7 +40,7 @@ export default async function ExpertDocumentsRoute({
     <>
       <DashboardHeader
         title="Session documents"
-        description="Your learners' files and your replies, by booking. Open a booking to review."
+        description="Files your learners share for review, your replies, and every earlier version."
       />
       <DashboardContent>
         <DisplayZoneProvider zone={viewerZone.zone}>

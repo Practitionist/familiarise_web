@@ -1,53 +1,39 @@
 "use client";
 
 /**
- * Org-wide appointments feed — the Everyone tab of the org
- * Appointments page. `operations.read` at the org. Calls
- * `/api/organizations/[orgId]/appointments`, which is forced to
- * scope=org:<orgId> server-side and auth-gates via `requireOrgAccess`.
+ * The Everyone tab: every booking of this organisation, for `operations.read`.
+ * Type, status, search and page are server filters, kept in the address. Rows
+ * show when and with whom, never what was shared.
  *
- * This table used to render four columns — Type, Plan, Member, Booked — with
- * no status, no session date, no filters and no way through to anything. An
- * operator could see that bookings existed and nothing else. The underlying
- * query already returned slot times and `completionStatus`; the table simply
- * wasn't showing them.
- *
- * Filters: `appointmentType` is a server filter (the route accepts it, so it
- * applies across the whole result set and resets pagination). Status and
- * search are client-side over the current page — the endpoint has no
- * equivalent parameter, and adding one is a backend change that belongs with
- * the query, not here. The distinction is surfaced in the UI so an operator
- * isn't misled into thinking a search covers everything.
- *
- * The server page (#890) prefetches page 1 with no type filter into the
- * queryKey ["org-appointments", orgId, 1, undefined], so the first paint
- * hydrates without a fetch.
+ * The server page prefetches page 1 unfiltered into the queryKey
+ * ["org-appointments", orgId, 1, undefined].
  */
 
 import { useZoneClock } from "@/lib/time/use-zone-clock";
-import { datedStamp } from "@/lib/time/zone-clock";
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { format } from "date-fns";
+import { ChevronRight } from "lucide-react";
 
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import {
-  ScopedListTable,
-  type Column,
-} from "@/components/dashboard/ScopedListTable";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
   isDeadOccurrence,
   isDeliberateEnd,
   isOccurrenceHeld,
 } from "@/lib/appointments/occurrences";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { OrgAppointmentStatusSchema } from "@/lib/appointments/org-list-filters";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import {
-  BOOKING_WORDS,
   bookingStatus,
   missedSessionOf,
   type OpenRescheduleInput,
@@ -63,6 +49,10 @@ interface AppointmentSlot {
   deletedAt?: string | null;
   meeting?: { endedAt: string | null; endedReason: string | null } | null;
 }
+
+type ExpertOf = {
+  user: { name: string | null } | null;
+} | null;
 
 export interface AppointmentRow {
   id: string;
@@ -84,17 +74,23 @@ export interface AppointmentRow {
   consultation: {
     status: string;
     bookingSource?: string | null;
-    consultationPlan: { title: string };
+    consultationPlan: { title: string; expertProfile?: ExpertOf };
     requestedBy: { user: { id: string; name: string | null; email: string } };
   } | null;
   mentorship: {
     status: string;
     bookingSource?: string | null;
-    mentorshipPlan: { title: string };
+    mentorshipPlan: { title: string; expertProfile?: ExpertOf };
     requestedBy: { user: { id: string; name: string | null; email: string } };
   } | null;
-  webinar: { status: string; webinarPlan: { title: string } } | null;
-  class: { status: string; classPlan: { title: string } } | null;
+  webinar: {
+    status: string;
+    webinarPlan: { title: string; expertProfile?: ExpertOf };
+  } | null;
+  class: {
+    status: string;
+    classPlan: { title: string; expertProfile?: ExpertOf };
+  } | null;
   /**
    * Seats in this session that THIS org funded, pre-filtered server-side to the
    * viewing org. Present on the "Everyone" scope only; a group event shares one
@@ -107,6 +103,8 @@ export interface AppointmentRow {
   }[];
   /** Delivered by one of this org's owners (shown so finance can review it). */
   relatedParty?: boolean;
+  /** The row's own member is suspended here. */
+  suspendedMember?: boolean;
 }
 
 interface AppointmentsResponse {
@@ -116,10 +114,7 @@ interface AppointmentsResponse {
   perPage: number;
 }
 
-// No TRIAL: a trial is a B2C acquisition session and checkout never stamps an
-// organizationId on one, so this filter had exactly zero rows to return in
-// every org. It read as "this org has no trials yet" rather than "an org does
-// not have trials", which is a different and untrue thing to say.
+// No TRIAL: checkout never stamps an organisation on a trial, so none is ever listed.
 const APPOINTMENT_TYPES = [
   "CONSULTATION",
   "MENTORSHIP",
@@ -127,15 +122,24 @@ const APPOINTMENT_TYPES = [
   "CLASS",
 ] as const;
 
+const KIND: Record<string, string> = {
+  CONSULTATION: "One-to-one call",
+  MENTORSHIP: "Mentorship",
+  WEBINAR: "Webinar",
+  CLASS: "Class",
+};
+
 const TYPE_OPTIONS = [
-  { value: "all", label: "All types" },
-  ...APPOINTMENT_TYPES.map((t) => ({ value: t, label: humanizeEnum(t) })),
+  { value: "all", label: "Every type" },
+  ...APPOINTMENT_TYPES.map((t) => ({ value: t, label: KIND[t] })),
 ];
 
-/** The booking words a row can show, in lifecycle order, for the filter. */
 const STATUS_OPTIONS = [
   { value: "all", label: "Any status" },
-  ...BOOKING_WORDS.map((s) => ({ value: s, label: s })),
+  { value: "waiting", label: "Waiting" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled or expired" },
 ];
 
 function getPlanTitle(row: AppointmentRow): string {
@@ -148,23 +152,33 @@ function getPlanTitle(row: AppointmentRow): string {
   );
 }
 
-function getMember(row: AppointmentRow): string {
-  const u =
-    row.consultation?.requestedBy?.user ?? row.mentorship?.requestedBy?.user;
-  if (u) return u.name || u.email;
+function expertName(row: AppointmentRow): string | null {
+  const plan =
+    row.consultation?.consultationPlan ??
+    row.mentorship?.mentorshipPlan ??
+    row.webinar?.webinarPlan ??
+    row.class?.classPlan;
+  return plan?.expertProfile?.user?.name ?? null;
+}
 
-  // Group events share one appointment across every registrant, so there is no
-  // single "member" — but `payment` is pre-filtered server-side to THIS org's
-  // funded seats, so these are our people and only ours. Without this the row
-  // read "—" and a sponsor could see that it had paid for a webinar without
-  // being told whom it had paid for.
-  const funded = row.payments ?? [];
-  const names = funded
+/** Who the row is with: a one-to-one's member and expert, or an event's expert and our own seats. */
+function whoLine(row: AppointmentRow): string {
+  const member =
+    row.consultation?.requestedBy?.user ?? row.mentorship?.requestedBy?.user;
+  const expert = expertName(row);
+  if (member) {
+    const name = member.name || member.email;
+    return expert ? `${name}, with ${expert}` : name;
+  }
+  // A group event is shared by every registrant; `payments` is already this
+  // organisation's seats only.
+  const ours = (row.payments ?? [])
     .map((p) => p.user?.name || p.user?.email)
     .filter((n): n is string => Boolean(n));
-  if (names.length === 0) return "—";
-  if (names.length === 1) return names[0];
-  return `${names[0]} +${names.length - 1}`;
+  let seats: string | null = null;
+  if (ours.length === 1) seats = ours[0];
+  else if (ours.length > 1) seats = `${ours.length} of your members`;
+  return [expert, seats].filter(Boolean).join(" · ");
 }
 
 /** Earliest live slot that hasn't ended yet, else the latest live slot (or latest dead slot if all dead). */
@@ -237,211 +251,206 @@ export function rowStatus(stored: AppointmentRow): {
   return { label, tone };
 }
 
-function rowSessionDate(row: AppointmentRow, zone: string): string {
+function Row({
+  row,
+  orgId,
+  zone,
+}: Readonly<{ row: AppointmentRow; orgId: string; zone: string }>) {
   const slot = displaySlot(row.occurrences);
-  // The year stays: the feed pages back through historical bookings.
-  return slot ? datedStamp(slot.startsAt, zone) : "—";
+  const at = (pattern: string) =>
+    slot ? formatInViewerZone(slot.startsAt, zone, pattern) : "";
+  const detail = [
+    KIND[row.appointmentType] ?? humanizeEnum(row.appointmentType),
+    whoLine(row),
+    row.suspendedMember ? "suspended" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li className="relative flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-muted/50 sm:flex-nowrap sm:px-5">
+      <div className="w-24 shrink-0 text-sm tabular-nums">
+        <p className="font-medium">{slot ? at("d MMM yyyy") : "No time"}</p>
+        <p className="text-xs text-muted-foreground">
+          {slot ? at("h:mm a") : "not set"}
+        </p>
+      </div>
+      <div className="min-w-0 flex-1">
+        <Link
+          href={`/dashboard/organization/${orgId}/appointments/${row.id}`}
+          className="break-words rounded-sm text-sm font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+        >
+          {getPlanTitle(row)}
+        </Link>
+        <p className="break-words text-[13px] leading-5 text-muted-foreground">
+          {detail}
+        </p>
+      </div>
+      <div className="order-last flex w-full flex-wrap items-center gap-2 pl-28 sm:order-none sm:w-auto sm:pl-0">
+        {row.relatedParty && (
+          <StatusBadge label="Owner is the expert" tone="neutral" size="sm" />
+        )}
+        <StatusBadge {...rowStatus(row)} size="sm" />
+      </div>
+      <ChevronRight
+        className="h-4 w-4 shrink-0 text-muted-foreground"
+        aria-hidden
+      />
+    </li>
+  );
 }
 
-function columns(orgId: string, zone: string): Column<AppointmentRow>[] {
-  return [
-    {
-      header: "Type",
-      accessor: (r) => humanizeEnum(r.appointmentType),
-    },
-    {
-      // #1527 — every row opens the detail (metadata view for operators, the
-      // full page for a participant, actions for the funding org's admins).
-      header: "Plan / Title",
-      accessor: (r) => (
-        <>
-          <Link
-            href={`/dashboard/organization/${orgId}/appointments/${r.id}`}
-            className="font-medium underline-offset-2 hover:underline"
-          >
-            {getPlanTitle(r)}
-          </Link>
-          {r.relatedParty ? (
-            <span className="ml-2">
-              <StatusBadge label="Owner is the expert" tone="neutral" />
-            </span>
-          ) : null}
-        </>
-      ),
-    },
-    { header: "Member", accessor: (r) => getMember(r) },
-    {
-      header: "Session",
-      accessor: (r) => rowSessionDate(r, zone),
-    },
-    {
-      header: "Status",
-      accessor: (r) => <StatusBadge {...rowStatus(r)} />,
-    },
-    {
-      header: "Booked",
-      accessor: (r) => format(new Date(r.createdAt), "PP"),
-    },
-  ];
-}
-
-export function AppointmentsPageClient({ orgId }: { orgId: string }) {
+export function AppointmentsPageClient({ orgId }: Readonly<{ orgId: string }>) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // Clamp to a positive integer — `?page=-1` / `?page=abc` would otherwise
-  // flow into the queryKey + fetch (Number("-1") is truthy, so `|| 1` misses).
+  // `?page=-1` and `?page=abc` read as page 1.
   const rawPage = Number(searchParams?.get("page") ?? "1");
   const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
-
-  // Same discipline as the `page` clamp above. An unrecognised value still
-  // filtered the fetch, but the Select had no matching item so its trigger fell
-  // back to the "All types" placeholder — the control then misreported which
-  // filter was actually active.
-  const rawTypeFilter = searchParams?.get("appointmentType");
-  const typeFilter = (APPOINTMENT_TYPES as readonly string[]).includes(
-    rawTypeFilter ?? "",
-  )
-    ? (rawTypeFilter as string)
-    : undefined;
-
-  // #1527 decision 6 — the action centre links here for suspended members'
-  // sessions; the default (unfiltered) query key must match the SSR seed.
+  const rawType = searchParams?.get("appointmentType");
+  const typeFilter = APPOINTMENT_TYPES.find((t) => t === rawType);
+  const status = OrgAppointmentStatusSchema.safeParse(
+    searchParams?.get("status"),
+  ).data;
+  const q = searchParams?.get("q")?.trim() ?? "";
   const suspendedOnly = searchParams?.get("members") === "suspended";
 
-  const [status, setStatus] = useState<string>("all");
-  const [search, setSearch] = useState("");
-
-  const { data, isLoading, isError } = useQuery<AppointmentsResponse>({
-    queryKey: [
-      "org-appointments",
-      orgId,
-      page,
-      typeFilter,
-      ...(suspendedOnly ? ["suspended"] : []),
-    ],
+  const extras = [
+    ...(suspendedOnly ? ["suspended"] : []),
+    ...(q ? [`q:${q}`] : []),
+    ...(status ? [`status:${status}`] : []),
+  ];
+  const list = useQuery<AppointmentsResponse>({
+    queryKey: ["org-appointments", orgId, page, typeFilter, ...extras],
     queryFn: async () => {
       const sp = new URLSearchParams({ page: String(page) });
       if (typeFilter) sp.set("appointmentType", typeFilter);
       if (suspendedOnly) sp.set("members", "suspended");
+      if (q) sp.set("q", q);
+      if (status) sp.set("status", status);
       const res = await fetch(
         `/api/organizations/${orgId}/appointments?${sp.toString()}`,
       );
-      // A refusal carries the server's sentence; the table shows its own copy.
       return (await requireJsonResponse(
         res,
-        "Couldn't load appointments",
+        "We couldn't load appointments",
       )) as AppointmentsResponse;
     },
   });
 
-  // Server filter — applies across the whole result set, so pagination resets.
-  const setTypeFilter = (next: string) => {
+  // Every filter applies across the whole list, so it starts again at page 1.
+  const setParams = (changes: Record<string, string | null>) => {
     const params = new URLSearchParams(searchParams?.toString() ?? "");
-    if (next === "all") params.delete("appointmentType");
-    else params.set("appointmentType", next);
     params.delete("page");
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null || value === "" || value === "all") params.delete(key);
+      else params.set(key, value);
+    }
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
+  const goTo = (next: number) => {
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    params.set("page", String(next));
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   };
 
-  // Memoised so the `?? []` fallback doesn't mint a fresh array every render
-  // and defeat the filter memo below.
-  const items = useMemo(() => data?.items ?? [], [data?.items]);
-
-  // Client filters — this page only. See the header note.
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items.filter((row) => {
-      if (status !== "all" && rowStatus(row).label !== status) return false;
-      if (!q) return true;
-      return (
-        getPlanTitle(row).toLowerCase().includes(q) ||
-        getMember(row).toLowerCase().includes(q)
-      );
-    });
-  }, [items, status, search]);
-
-  const isNarrowed = status !== "all" || search.trim().length > 0;
   const { zone } = useZoneClock();
-  const tableColumns = useMemo(() => columns(orgId, zone), [orgId, zone]);
+  const items = useMemo(() => list.data?.items ?? [], [list.data?.items]);
+  const narrowed = Boolean(q || status || typeFilter || suspendedOnly);
+  const clear = () =>
+    setParams({
+      q: null,
+      status: null,
+      appointmentType: null,
+      members: null,
+    });
 
-  const toolbar = (
-    <div className="space-y-2">
-      <div role="search" aria-label="Filter organization appointments">
-        <FilterBar
-          search={{
-            label: "Search plan or member on this page",
-            placeholder: "Search plan or member on this page…",
-            value: search,
-            onChange: setSearch,
-          }}
-          selects={[
-            {
-              key: "type",
-              label: "Type",
-              value: typeFilter ?? "all",
-              options: TYPE_OPTIONS,
-              onChange: setTypeFilter,
-            },
-            {
-              key: "status",
-              label: "Status",
-              value: status,
-              options: STATUS_OPTIONS,
-              onChange: setStatus,
-            },
-          ]}
-          onClear={() => {
-            setSearch("");
-            setStatus("all");
-            if (typeFilter) setTypeFilter("all");
-          }}
-          canClear={isNarrowed || typeFilter !== undefined}
+  const body = () => {
+    if (list.isError && !list.data) {
+      return (
+        <ErrorState
+          title="We couldn’t load appointments"
+          description="Your bookings are safe. Check your connection and try again."
+          onRetry={() => void list.refetch()}
         />
-      </div>
-      {isNarrowed && (
-        <p aria-live="polite" className="text-xs text-muted-foreground">
-          Showing {filtered.length} of {items.length} on this page. Status and
-          search filter the current page only; type filters everything.
-        </p>
-      )}
-    </div>
-  );
-
-  const listDescription = suspendedOnly ? (
-    <>
-      Sessions booked for members whose membership is suspended.{" "}
-      <Link
-        href={`/dashboard/organization/${orgId}/appointments?tab=everyone`}
-        className="underline underline-offset-2"
-      >
-        Show everyone
-      </Link>
-    </>
-  ) : undefined;
+      );
+    }
+    if (!list.data) return <PanelSkeleton />;
+    if (items.length === 0) {
+      return narrowed ? (
+        <NoResults title="Nothing matches these filters" onClear={clear} />
+      ) : (
+        <EmptyState
+          className="px-5"
+          title="No sessions yet"
+          description="Sessions people book through your organisation show here."
+        />
+      );
+    }
+    return (
+      <PanelRows>
+        {items.map((row) => (
+          <Row key={row.id} row={row} orgId={orgId} zone={zone} />
+        ))}
+      </PanelRows>
+    );
+  };
 
   return (
-    <div className="space-y-6">
-      <ScopedListTable
-        description={listDescription}
-        isLoading={isLoading}
-        isError={isError}
-        items={filtered}
-        // Pagination stays bound to the server result — a client filter
-        // narrows the rows on screen, not the number of pages.
-        total={data?.total ?? 0}
-        page={data?.page ?? page}
-        perPage={data?.perPage ?? 20}
-        columns={tableColumns}
-        rowKey={(r) => r.id}
-        toolbar={toolbar}
-        emptyMessage={
-          isNarrowed
-            ? "No appointments on this page match those filters."
-            : "No appointments under this organization yet. Bookings members make under it appear here."
-        }
-      />
-    </div>
+    <>
+      <Panel>
+        <div
+          role="search"
+          aria-label="Filter organization appointments"
+          className="border-b border-border px-4 py-3 sm:px-5 [&_button]:min-h-10 [&_input]:min-h-10"
+        >
+          <FilterBar
+            search={{
+              label: "Search by person or session",
+              value: q,
+              onChange: (value) => setParams({ q: value }),
+            }}
+            selects={[
+              {
+                key: "type",
+                label: "Type",
+                value: typeFilter ?? "all",
+                options: TYPE_OPTIONS,
+                onChange: (value) => setParams({ appointmentType: value }),
+              },
+              {
+                key: "status",
+                label: "Status",
+                value: status ?? "all",
+                options: STATUS_OPTIONS,
+                onChange: (value) => setParams({ status: value }),
+              },
+              {
+                key: "members",
+                label: "People",
+                value: suspendedOnly ? "suspended" : "all",
+                options: [
+                  { value: "all", label: "Everyone" },
+                  { value: "suspended", label: "Suspended members" },
+                ],
+                onChange: (value) => setParams({ members: value }),
+              },
+            ]}
+            onClear={clear}
+            canClear={narrowed}
+          />
+        </div>
+        {body()}
+        {list.data && list.data.total > 0 && (
+          <TablePagination
+            className="border-t border-border px-4 py-3 sm:px-5"
+            page={list.data.page}
+            pageSize={list.data.perPage}
+            total={list.data.total}
+            onPageChange={goTo}
+          />
+        )}
+      </Panel>
+    </>
   );
 }

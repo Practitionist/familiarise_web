@@ -53,14 +53,14 @@ function renderPanel(filters: Partial<IExpertFilters> = {}) {
 }
 
 describe("Filters panel: expert type", () => {
-  it("offers All, Independent and Agency / Org with their counts", () => {
+  it("offers All, Independent and Agency or organisation with their counts", () => {
     renderPanel();
     const group = screen.getByRole("radiogroup", { name: "Expert type" });
     expect(group).toHaveTextContent("All experts");
     expect(group).toHaveTextContent("15");
     expect(group).toHaveTextContent("Independent");
     expect(group).toHaveTextContent("9");
-    expect(group).toHaveTextContent("Agency / Org");
+    expect(group).toHaveTextContent("Agency or organisation");
     expect(group).toHaveTextContent("6");
   });
 
@@ -118,7 +118,10 @@ describe("expert type as an active filter", () => {
       affiliationType: "agency",
     });
     expect(result.current.chips).toEqual([
-      expect.objectContaining({ label: "Type", value: "Agency / Org" }),
+      expect.objectContaining({
+        label: "Type",
+        value: "Agency or organisation",
+      }),
     ]);
   });
 

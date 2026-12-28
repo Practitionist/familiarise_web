@@ -2,7 +2,7 @@
 
 **Needs:** `qa-WE-05` (H2, 90 min, ₹500, capacity 5, next Wednesday 18:00 IST) from 05-a; F-PL2 free 60-minute webinar. **[local]** for paid seats.
 **Personas:** H2 (IST) host; buyers B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), DR (Australia/Sydney), B4 (IST); ST.
-**Docs under test:** `docs/booking/02-event-types-and-validation.md` (capacity), `lib/payments/checkout/handlers/webinar.ts`, `lib/booking/event-waitlist.ts`, `components/booking/CancellationPolicyNote.tsx`, `docs/decisions/2026-09-27-offering-plan-draft-status.md`.
+**Docs under test:** `docs/booking/02-event-types-and-validation.md` (capacity), `lib/payments/checkout/handlers/webinar.ts`, `lib/booking/event-waitlist.ts`, `components/booking/CancellationPolicyNote.tsx`, `docs/booking/02-event-types-and-validation.md`.
 
 Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars/[planId]`, then `/checkout/plans/webinar/[planId]?eventId=<webinarId>`. A seat is an `AppointmentParticipant` (`role = LEARNER`) on the webinar's one shared appointment: `HELD` while a card payment is pending, `CONFIRMED` once paid (or at once for a free webinar). Races on the last seat in depth are 09's (`CC-`).
 

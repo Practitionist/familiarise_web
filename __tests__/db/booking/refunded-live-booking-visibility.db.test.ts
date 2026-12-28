@@ -197,7 +197,7 @@ it("lists a live booking or seat a refund made outside the app covered in full",
       { label: "Booking", path: `appointments/${full.appointmentId}` },
       { label: "Payment", path: `payments/${full.payment.id}` },
       {
-        label: "Entity trace",
+        label: "Follow the money",
         path: `trace?kind=payment&id=${full.payment.id}`,
       },
     ],

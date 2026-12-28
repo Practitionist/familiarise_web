@@ -2,12 +2,11 @@
  * Unpaid Trial Expiry - Core Logic
  *
  * Cancels a paid trial the learner never paid for once `paymentDueAt` (15 minutes
- * before the session at the latest) has passed. Without this an AWAITING_PAYMENT
- * trial holds the expert's time indefinitely: it counts as occupied in
- * `buildOccupiedAppointmentFilter`. No money moves: nothing was captured.
+ * before the session at the latest) has passed. Its time is already free by the
+ * clock (`buildDeadHoldFilter`); this ends the row, tells both parties and lets
+ * the pair book again. No money moves: nothing was captured.
  *
- * The status move drops the trial out of that filter; since #1591 J4-P0-03
- * the held appointment is tombstoned too (softCancelTrialAppointment), so the
+ * The held appointment is tombstoned too (softCancelTrialAppointment), so the
  * occurrence stops arming the overlap constraint and the seats read CANCELLED.
  *
  * The learner is not penalised: a cancelled trial frees the

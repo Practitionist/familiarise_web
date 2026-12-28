@@ -1,138 +1,71 @@
 import { redirect } from "next/navigation";
+import { z } from "zod";
 
-import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
-import {
-  materialScopeLabelOf,
-  materialScopeSelect,
-  resolveMaterialPlanRef,
-} from "@/lib/plans/material-plan-ref";
+import { withQuery } from "@/lib/navigation/with-query";
 
-import { CatalogClient } from "./CatalogClient";
+import { readOrgExperts } from "./offerings-access";
+import { OfferingsList } from "./OfferingsList";
+
+/** The page's tabs before each type became a choice in one list. */
+const EARLIER_TABS = {
+  webinars: "webinar",
+  classes: "class",
+  consultations: "consultation",
+  mentorships: "mentorship",
+  products: "product",
+} as const;
+
+const Search = z.object({
+  tab: z
+    .enum([
+      "webinars",
+      "classes",
+      "consultations",
+      "mentorships",
+      "products",
+      "materials",
+    ])
+    .optional()
+    .catch(undefined),
+  planId: z.string().optional().catch(undefined),
+  status: z.string().optional().catch(undefined),
+});
 
 /**
- * /dashboard/organization/[orgId]/catalog — the offerings this org OWNS.
- *
- * Separate from the sibling `programs` page on purpose, and for the same reason
- * ADR 19 keeps `my-program` separate from `programs`: they are different
- * objects, not two scopes of one. Catalog is host-side — what the org sells.
- * Programs is sponsor-side — the entitlement that funds bookings of anybody's
- * plans. No toggle sensibly spans them.
- *
- * Only Webinar and Class appear here. `ConsultationPlan` and `MentorshipPlan`
- * require an `expertProfileId` in the schema, so an org can never solely own
- * one — those stay on the expert's own Sell pages with the org as a tag.
+ * Offerings: what this organisation owns and sells. Programs is the other side,
+ * what it pays for. A one-to-one plan belongs to its expert, so it is listed
+ * here only where the organisation owns one, and never added from here.
  */
-export default async function OrgCatalogPage({
+export default async function OrgOfferingsPage({
   params,
-}: {
+  searchParams,
+}: Readonly<{
   params: Promise<{ orgId: string }>;
-}) {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}>) {
   const { orgId } = await params;
-
   const access = await requireOrgAccess(orgId, {
     readOnly: true,
     permission: "catalog.manage",
     canHost: true,
   });
-  if (access.error) {
-    redirect(`/dashboard/organization/${orgId}/home`);
+  if (access.error) redirect(`/dashboard/organization/${orgId}/home`);
+
+  const { tab, planId, status } = Search.parse(await searchParams);
+  const base = `/dashboard/organization/${orgId}/catalog`;
+  if (tab === "materials") {
+    redirect(withQuery(`${base}/files`, { planId }));
   }
+  if (tab) redirect(withQuery(base, { type: EARLIER_TABS[tab], status }));
 
-  const [expertMemberships, materials, materialsTotal, orgPlans] =
-    await Promise.all([
-      readExperts(orgId),
-      // #1527-4d — the Materials tab is metadata only (ADR 20).
-      prisma.planMaterial.findMany({
-        relationLoadStrategy: "join",
-        where: { organizationId: orgId },
-        select: {
-          id: true,
-          originalName: true,
-          fileSize: true,
-          mimeType: true,
-          description: true,
-          uploadedAt: true,
-          consultationPlan: { select: { id: true, title: true } },
-          mentorshipPlan: { select: { id: true, title: true } },
-          webinarPlan: { select: { id: true, title: true } },
-          classPlan: { select: { id: true, title: true } },
-          ...materialScopeSelect,
-        },
-        orderBy: { uploadedAt: "desc" },
-        take: 200,
-      }),
-      prisma.planMaterial.count({ where: { organizationId: orgId } }),
-      readOrgPlans(orgId),
-    ]);
-
-  const experts = expertMemberships.map((m) => ({
-    expertProfileId: m.expertProfileId as string,
-    name: m.user.name ?? m.user.email,
-    isVerified: m.expertProfile?.verificationStatus === "VERIFIED",
-  }));
-
+  const experts = await readOrgExperts(orgId);
   return (
-    <CatalogClient
+    <OfferingsList
       orgId={orgId}
-      experts={experts}
-      materials={materials.map((m) => {
-        const planRef = resolveMaterialPlanRef(m);
-        return {
-          id: m.id,
-          originalName: m.originalName,
-          fileSize: m.fileSize,
-          mimeType: m.mimeType,
-          description: m.description,
-          uploadedAt: m.uploadedAt,
-          planId: planRef?.planId ?? null,
-          planTitle: planRef?.title ?? null,
-          planType: planRef?.planType ?? "CLASS",
-          scopeLabel: materialScopeLabelOf(planRef?.planType ?? null, m),
-        };
-      })}
-      materialsTotal={materialsTotal}
-      orgPlans={orgPlans}
-      productsEnabled={isHostOrgsEnabled()}
+      hasExperts={experts.length > 0}
+      sellsProducts={isHostOrgsEnabled()}
     />
   );
-}
-
-function readExperts(orgId: string) {
-  // The pickable deliverers. An org plan with no expert behind it is not
-  // bookable, so the form requires one and the API re-checks the membership —
-  // this list is convenience, not authorization.
-  return prisma.orgMembership.findMany({
-    where: {
-      organizationId: orgId,
-      status: "ACTIVE",
-      persona: "EXPERT",
-      expertProfileId: { not: null },
-    },
-    select: {
-      expertProfileId: true,
-      expertProfile: { select: { verificationStatus: true } },
-      user: { select: { name: true, email: true } },
-    },
-    orderBy: { createdAt: "asc" },
-  });
-}
-
-/** The organisation's plans, for Catalog › Materials' plan picker. */
-async function readOrgPlans(orgId: string) {
-  const where = { organizationId: orgId };
-  const select = { id: true, title: true } as const;
-  const [consultations, mentorships, webinars, classes] = await Promise.all([
-    prisma.consultationPlan.findMany({ where, select, take: 100 }),
-    prisma.mentorshipPlan.findMany({ where, select, take: 100 }),
-    prisma.webinarPlan.findMany({ where, select, take: 100 }),
-    prisma.classPlan.findMany({ where, select, take: 100 }),
-  ]);
-  return [
-    ...consultations.map((p) => ({ ...p, planType: "CONSULTATION" as const })),
-    ...mentorships.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
-    ...webinars.map((p) => ({ ...p, planType: "WEBINAR" as const })),
-    ...classes.map((p) => ({ ...p, planType: "CLASS" as const })),
-  ];
 }

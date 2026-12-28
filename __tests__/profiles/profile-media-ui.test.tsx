@@ -29,6 +29,7 @@ vi.mock("@/components/dashboard/account/AccountDetailsSection", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ expertId: "cp1" }),
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({

@@ -36,7 +36,11 @@ export async function GET(req: NextRequest) {
           : {}),
       },
     },
-    orderBy: [{ respondedAt: "asc" }, { dueAt: "asc" }],
+    // Unanswered first, so the limit only ever drops old answered ones.
+    orderBy: [
+      { respondedAt: { sort: "desc", nulls: "first" } },
+      { dueAt: "asc" },
+    ],
     take: 100,
     select: {
       id: true,

@@ -18,7 +18,7 @@ Razorpay collects, RazorpayX pays out, and every charge is in INR.
 
 **Decided** 9 November 2026 by the owner. **Enforced by** `assertGatewayUsable` and `assertInrSettlement`.
 
-Razorpay takes UPI and cards and settles in INR. It is also what the regulatory position rests on: a plain gateway relationship that settles into the platform's account, with experts paid from that account through RazorpayX, so the platform is not a payment aggregator ([RBI posture](../../enterprise/40-compliance-and-data/07-rbi-payment-aggregator-posture.md)). A learner abroad pays the same INR order with an international card.
+Razorpay takes UPI and cards and settles in INR. It is also what the regulatory position rests on: a plain gateway relationship that settles into the platform's account, with experts paid from that account through RazorpayX, so the platform is not a payment aggregator ([payment-aggregator conditions](../../enterprise/40-compliance-and-data/01-compliance-dpdp-gst-tds-msme.md)). A learner abroad pays the same INR order with an international card.
 
 | Rejected                                                                 | Why                                                                                        |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
@@ -26,7 +26,7 @@ Razorpay takes UPI and cards and settles in INR. It is also what the regulatory 
 | A US company using Stripe US                                             | Stripe's cross-border payouts do not reach India, so experts could not be paid that way    |
 | Merchant-of-record platforms (Dodo, Polar, Lemon Squeezy, Paddle, Creem) | Their use policies exclude one-to-one services and marketplaces; none offers split payouts |
 
-The research is dated 5 October 2026.
+The research is dated 5 October 2026. Its tax and legal side, for a US company and for a merchant of record, is kept in Notion (Familiarise / Tax & CA Working Notes).
 
 | Deferred | What it would be for           | Look again when                                                                                                                                     |
 | -------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |

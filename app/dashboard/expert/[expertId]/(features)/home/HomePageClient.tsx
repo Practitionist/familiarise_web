@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Inbox } from "lucide-react";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
-import { HomeSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { PersonalHomeSkeleton } from "@/components/dashboard/home/HomeSkeleton";
 import { EmptyState } from "@/components/dashboard/DataCard";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { createExpertQueries } from "@/lib/dashboard-queries";
@@ -14,14 +14,16 @@ import type { TExpertDashboardResponse } from "@/types/expert-events";
 export default function HomePageClient({
   expertId,
   viewerZone,
-}: Readonly<{ expertId: string; viewerZone: ViewerZone }>) {
-  // The factory's staleTime (2 min) is deliberately NOT overridden here. This
-  // used to force `staleTime: 0` under a comment about showing stale data
-  // immediately, which is not what staleTime does: it marks the server-prefetched
-  // cache entry stale on mount, so the client refetched
-  // GET /api/dashboard/expert/[id] straight after hydration and recomputed
-  // the identical payload the page had just dehydrated — doubling every query
-  // behind it. Harmless before #890 seeded the cache; pure waste after. (#1121)
+  viewerIsOwner,
+  elsewhere,
+}: Readonly<{
+  expertId: string;
+  viewerZone: ViewerZone;
+  viewerIsOwner: boolean;
+  /** The other-dashboards card, kept on screen when this read fails. */
+  elsewhere?: React.ReactNode;
+}>) {
+  // No staleTime override: it would refetch the payload the page just dehydrated.
   const dashboardQuery = {
     ...createExpertQueries(expertId).dashboard,
     refetchOnWindowFocus: false,
@@ -35,17 +37,20 @@ export default function HomePageClient({
 
   // Show skeleton only for initial load when no data exists
   if (isLoading && !dashboardData) {
-    // Header is owned by the server page now — see its comment on FCP.
-    return <HomeSkeleton withHeader={false} />;
+    // The server page owns the header.
+    return <PersonalHomeSkeleton withHeader={false} />;
   }
 
   if (error && !dashboardData) {
     return (
-      <ErrorState
-        title="Couldn't load your dashboard"
-        description="Check your connection and try again."
-        onRetry={() => void refetch()}
-      />
+      <div className="space-y-6">
+        {elsewhere}
+        <ErrorState
+          title="Couldn't load your dashboard"
+          description="Check your connection and try again."
+          onRetry={() => void refetch()}
+        />
+      </div>
     );
   }
 
@@ -76,6 +81,8 @@ export default function HomePageClient({
         viewerZone={viewerZone}
         performanceSnapshot={dashboardData.performanceSnapshot}
         financialSummary={dashboardData.financialSummary}
+        viewerIsOwner={viewerIsOwner}
+        elsewhere={elsewhere}
       />
     </DashboardErrorBoundary>
   );

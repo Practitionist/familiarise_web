@@ -27,6 +27,9 @@ const mockLedgerEntryFindMany = vi.hoisted(() => vi.fn());
 const mockPaymentFindMany = vi.hoisted(() => vi.fn());
 const mockInvoiceFindMany = vi.hoisted(() => vi.fn());
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -99,6 +102,8 @@ describe("an org that has never accrued", () => {
       clearedPaise: 0,
       outstandingPaise: 0,
       postings: [],
+      page: 1,
+      pageSize: ORG_RECEIVABLES_PAGE_SIZE,
       totalPostings: 0,
     });
     expect(mockLedgerEntryFindMany).not.toHaveBeenCalled();
@@ -157,7 +162,8 @@ describe("the totals describe the account, not the page", () => {
           accountId: ACCOUNT_ID,
           transaction: { NOT: ORG_CLAWBACK_KEY_FILTER },
         },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: 0,
         take: ORG_RECEIVABLES_PAGE_SIZE,
       }),
     );
@@ -169,6 +175,15 @@ describe("the totals describe the account, not the page", () => {
     expect(mockLedgerEntryFindMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 5 }),
     );
+  });
+
+  it("starts a later page after the rows before it", async () => {
+    const result = await getOrgReceivables(ORG, "OWNER", 5, 3);
+
+    expect(mockLedgerEntryFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 10, take: 5 }),
+    );
+    expect(result).toMatchObject({ page: 3, pageSize: 5 });
   });
 });
 
@@ -332,17 +347,13 @@ describe("a booking charge reads its invoice from the payment, as the summary do
     const html = renderToStaticMarkup(
       createElement(AccruedUsagePanel, { receivables: result }),
     );
-    expect(html).toContain("WIPRO-2026-0004 · Void");
-    expect(html).not.toContain("Not yet invoiced");
-    // The Outstanding tile sums ISSUED and OVERDUE invoices, due date or not.
-    expect(html).toContain(
-      "Outstanding above counts only issued invoices not yet paid, including those not yet due.",
-    );
+    expect(html).toContain("invoice WIPRO-2026-0004, cancelled");
+    expect(html).not.toContain("not invoiced yet");
   });
 
   it.each([
-    ["OWNER", "WIPRO-2026-0001 · Draft", "inv-1"],
-    ["MANAGER", "On an invoice not yet issued", null],
+    ["OWNER", "invoice WIPRO-2026-0001, not sent yet", "inv-1"],
+    ["MANAGER", "on an invoice not sent yet", null],
   ] as const)(
     "shows a booking's draft invoice to a %s as %s",
     async (role, cell, invoiceId) => {

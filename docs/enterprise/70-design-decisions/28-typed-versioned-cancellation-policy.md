@@ -70,6 +70,6 @@ The decision should be revisited if organisations start needing per-plan rather 
 
 - ADR 02 (integer paise and basis points) — why the percentages are stored in basis points.
 - ADR 13 (Postgres-native concurrency) — the Serializable rotation that keeps one version active, in the absence of the staged index.
-- ADR 18 (open B2B/B2C boundary) — the funding-source reading that decides an organisation's ladder governs what the organisation funds.
+- [The open B2B and B2C boundary](../00-foundations/01-overview.md#why-the-b2b-and-b2c-sides-stay-open-to-each-other) — the funding-source reading that decides an organisation's ladder governs what the organisation funds.
 - `docs/booking/08-cancellation-flow.md` (where the tiers come from; the credit rule), `docs/booking/17-org-funded-checkout.md` (whose policy applies on the org rails).
 - #1499 (the model), #1500 (the credit rule), #1503 (the booking closure train).

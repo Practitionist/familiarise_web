@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
+import { Panel } from "@/components/dashboard/Panel";
+import { KeyValueList } from "@/components/dashboard/Section";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { REFUND_PURPOSE_COPY } from "@/lib/booking/refund-purpose-choice";
 import { paymentLegLabel } from "@/lib/labels/money-labels";
@@ -258,14 +259,13 @@ export function MoneyTrail({
   captured: boolean;
 }>) {
   return (
-    <Section
-      title="Where the money went"
-      description={
-        captured ? undefined : "No money moved: this payment was not completed."
-      }
-      variant="card"
-    >
+    <Panel title="Where the money went" padded>
+      {!captured && (
+        <p className="mb-3 text-sm text-muted-foreground">
+          No money moved: this payment was not completed.
+        </p>
+      )}
       <KeyValueList items={trailItems(payment, links, captured)} />
-    </Section>
+    </Panel>
   );
 }

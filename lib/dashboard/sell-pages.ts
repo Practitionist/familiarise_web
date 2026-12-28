@@ -6,6 +6,11 @@ export const SELL_TAB_SCHEMAS = {
   programs: z.enum(["webinars", "classes"]).catch("webinars"),
 };
 
+/** A Sell page's `?view=`; anything but `grid` is the list. */
+export const SellViewSchema = z.enum(["list", "grid"]).catch("list");
+
+export type SellView = z.infer<typeof SellViewSchema>;
+
 export type SellPage = keyof typeof SELL_TAB_SCHEMAS;
 export type SessionsTab = z.infer<typeof SELL_TAB_SCHEMAS.sessions>;
 export type ProgramsTab = z.infer<typeof SELL_TAB_SCHEMAS.programs>;

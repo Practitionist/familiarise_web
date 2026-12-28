@@ -177,6 +177,7 @@ describe("the custom-date calendar", () => {
         onUpdateSlot={noop}
         onDeleteSlot={noop}
         onCopyDay={noop}
+        onSetDayOpen={noop}
         timezone="Asia/Kolkata"
         profileTimezone="Asia/Kolkata"
         browserTimezone="Asia/Kolkata"

@@ -6,8 +6,8 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { applyRateLimit, staffCreateLimiter } from "@/lib/rate-limit";
+import { BACKOFFICE_ROLES } from "@/lib/auth/operator-role";
 import {
-  BACKOFFICE_ROLES,
   createBackofficeUser,
   sendOperatorSetupLink,
 } from "@/lib/auth/operators";

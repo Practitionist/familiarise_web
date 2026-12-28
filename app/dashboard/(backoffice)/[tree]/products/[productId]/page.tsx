@@ -2,8 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
-import { OrganizationOwner } from "@/components/dashboard/backoffice/OrganizationOwner";
-import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import {
   FILE_STATUS,
   PRODUCT_STATUS,
@@ -12,19 +10,13 @@ import {
 import { ProductDecision } from "@/components/dashboard/backoffice/products/ProductDecision";
 import { ProductReviewActions } from "@/components/dashboard/backoffice/products/ProductReviewActions";
 import {
-  DashboardContent,
-  PageHeader,
-} from "@/components/dashboard/PageScaffold";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
+  Lines,
+  ListRow,
+  RecordLayout,
+} from "@/components/dashboard/backoffice/record-parts";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { requireBackofficePage } from "@/lib/auth-guard";
 import { can } from "@/lib/backoffice/capability";
 import {
@@ -39,7 +31,8 @@ import {
 } from "@/lib/digital-products/constants";
 import { formatFileSize } from "@/lib/documents/document-utils";
 import { fileTypeLabel } from "@/lib/documents/file-policy";
-import { OperatorTime, OperatorTimeStack } from "@/lib/time/operator-time";
+import { formatPerson } from "@/lib/backoffice/person";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
@@ -49,10 +42,13 @@ export const metadata: Metadata = { title: "Product — Familiarise" };
 const fileFacts = (file: BackofficeProductFile) =>
   `${fileTypeLabel(file)}, ${formatFileSize(file.sizeBytes)}`;
 
+const Nothing = ({ children }: Readonly<{ children: string }>) => (
+  <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">{children}</p>
+);
+
 /**
- * One product as a decision page: the listing, its files and its reviews on
- * the left; its open reports with the dismiss, takedown and restore actions on
- * the right.
+ * One product as a decision page: its open reports with dismiss, takedown and
+ * restore, then its files and reviews, with the listing beside them.
  */
 export default async function BackofficeProductDetailPage({
   params,
@@ -73,6 +69,7 @@ export default async function BackofficeProductDetailPage({
       ? `/api/digital-products/${encodeURIComponent(product.id)}/assets/${encodeURIComponent(file.id)}/download`
       : null;
 
+  const owner = product.owner ? formatPerson(product.owner) : null;
   return (
     <>
       <PageHeader
@@ -84,259 +81,201 @@ export default async function BackofficeProductDetailPage({
           `${cap.basePath}/moderation?tab=products`,
         )}
         meta={
-          <span className="flex flex-wrap items-center gap-2">
+          <>
             <StatusBadge
               {...(product.takenDownAt
                 ? TAKEN_DOWN
                 : PRODUCT_STATUS[product.status])}
             />
             <CopyId value={product.id} label="Product ID" />
-          </span>
+          </>
         }
       />
-      <DashboardContent>
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="min-w-0 space-y-6 lg:col-span-2">
-            <Section variant="card" title="Listing">
-              <KeyValueList
-                items={[
-                  {
-                    label: "Owner",
-                    value: product.owner ? (
-                      <PersonCell person={product.owner} />
-                    ) : (
-                      <OrganizationOwner name={product.organizationName} />
-                    ),
-                  },
-                  {
-                    label: "Category",
-                    value: DIGITAL_PRODUCT_CATEGORY_LABEL[product.category],
-                  },
-                  {
-                    label: "Price",
-                    value:
-                      product.pricePaise === 0
-                        ? "Free"
-                        : formatCurrencyAmount(product.pricePaise, "INR"),
-                  },
-                  { label: "Purchases", value: String(product.purchases) },
-                  {
-                    label: "Current files",
-                    value: `${product.fileCount} · ${formatFileSize(product.totalBytes)}`,
-                    hint:
-                      product.videoSeconds !== null
-                        ? (formatRunningTime(product.videoSeconds) ??
-                          "Length unknown")
-                        : undefined,
-                  },
-                  {
-                    label: "Published",
-                    value: <OperatorTime value={product.publishedAt} />,
-                  },
-                ]}
-              />
-            </Section>
+      <RecordLayout
+        side={
+          <Panel title="The listing">
+            <Lines
+              items={[
+                owner
+                  ? ["Sold by", owner.primary, owner.secondary]
+                  : ["Sold by", product.organizationName ?? "No owner"],
+                ["Category", DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]],
+                [
+                  "Price",
+                  product.pricePaise === 0
+                    ? "Free"
+                    : formatCurrencyAmount(product.pricePaise, "INR"),
+                ],
+                ["Buyers", String(product.purchases)],
+                [
+                  "Current files",
+                  `${product.fileCount}, ${formatFileSize(product.totalBytes)}`,
+                  product.videoSeconds === null
+                    ? null
+                    : (formatRunningTime(product.videoSeconds) ??
+                      "Length unknown"),
+                ],
+                [
+                  "Published",
+                  <OperatorTime key="at" value={product.publishedAt} />,
+                ],
+              ]}
+            />
+          </Panel>
+        }
+      >
+        <Panel title="Reports and decision">
+          <ProductDecision
+            product={{
+              id: product.id,
+              title: product.title,
+              takenDownAt: product.takenDownAt?.toISOString() ?? null,
+              takedownReason: product.takedownReason,
+            }}
+            openReports={openReports.map((r) => ({
+              id: r.id,
+              reason: r.reason,
+              createdAt: r.createdAt.toISOString(),
+              reporter: r.reporter,
+            }))}
+            canModerate={canModerate}
+            canRestore={can(cap, "users.moderate")}
+          />
+        </Panel>
 
-            <Section title="Files">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>File</TableHead>
-                    <TableHead>Version</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Reject reason</TableHead>
-                    <TableHead>Added</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {product.files.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="text-muted-foreground">
-                        No files.
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
-                  {product.files.map((f) => {
-                    const href = downloadHref(f);
-                    return (
-                      <TableRow key={f.id}>
-                        <TableCell className="[overflow-wrap:anywhere]">
-                          {f.originalName}
-                          {href ? (
-                            <a
-                              href={href}
-                              className="block text-xs underline underline-offset-2"
-                            >
-                              Download
-                            </a>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {fileFacts(f)}
-                          {f.durationSeconds ? (
-                            <div className="text-xs text-muted-foreground">
-                              {formatRunningTime(f.durationSeconds)}
-                            </div>
-                          ) : null}
-                        </TableCell>
-                        <TableCell>{f.version}</TableCell>
-                        <TableCell>
-                          <StatusBadge {...FILE_STATUS[f.status]} />
-                        </TableCell>
-                        <TableCell>{f.rejectReason ?? "—"}</TableCell>
-                        <TableCell>
-                          <OperatorTimeStack value={f.createdAt} />
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </Section>
-
-            {closedReports.length > 0 ? (
-              <Section title="Resolved reports">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Reporter</TableHead>
-                      <TableHead>Reason</TableHead>
-                      <TableHead>Reported</TableHead>
-                      <TableHead>Resolved</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {closedReports.map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell>
-                          <PersonCell person={r.reporter} />
-                        </TableCell>
-                        <TableCell className="max-w-96 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                          {r.reason}
-                        </TableCell>
-                        <TableCell>
-                          <OperatorTimeStack value={r.createdAt} />
-                        </TableCell>
-                        <TableCell>
-                          <OperatorTimeStack value={r.resolvedAt} />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Section>
-            ) : null}
-
-            <Section title="Reviews">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Author</TableHead>
-                    <TableHead>Rating</TableHead>
-                    <TableHead>Review</TableHead>
-                    <TableHead>Seller reply</TableHead>
-                    <TableHead>Report</TableHead>
-                    <TableHead>State</TableHead>
-                    {canModerate ? <TableHead>Actions</TableHead> : null}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {product.reviews.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-muted-foreground">
-                        No reviews yet.
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
-                  {product.reviews.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell>
-                        <PersonCell person={r.buyer} />
-                        <OperatorTimeStack value={r.createdAt} />
-                      </TableCell>
-                      <TableCell>{r.rating} / 5</TableCell>
-                      <TableCell className="max-w-96 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                        {r.body ?? "—"}
-                        {r.revisionNo > 1 ? (
-                          <div className="text-xs text-muted-foreground">
-                            Edited
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="max-w-72 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                        {r.replyBody ?? "—"}
-                        {r.replyRemovedAt ? (
-                          <div className="text-xs text-muted-foreground">
-                            Removed by staff
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="max-w-72 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                        {r.reportReason ?? "—"}
-                        {r.reportedAt ? (
-                          <div className="text-xs text-muted-foreground">
-                            {r.reportResolvedAt ? "Resolved" : "Open"}
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        {r.removedAt ? (
-                          <>
-                            Removed
-                            <div className="text-xs text-muted-foreground">
-                              {r.removalReason}
-                            </div>
-                          </>
-                        ) : (
-                          "Shown"
+        <Panel title="Files" count={product.files.length}>
+          {product.files.length === 0 ? (
+            <Nothing>No files.</Nothing>
+          ) : (
+            <PanelRows>
+              {product.files.map((f) => {
+                const href = downloadHref(f);
+                return (
+                  <ListRow
+                    key={f.id}
+                    title={
+                      <span className="[overflow-wrap:anywhere]">
+                        {f.originalName}
+                      </span>
+                    }
+                    detail={
+                      <>
+                        <span className="block">
+                          {[
+                            fileFacts(f),
+                            f.durationSeconds
+                              ? formatRunningTime(f.durationSeconds)
+                              : null,
+                            `version ${f.version}`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          {", added "}
+                          <OperatorTime value={f.createdAt} />
+                        </span>
+                        {f.rejectReason && (
+                          <span className="block">
+                            Rejected: {f.rejectReason}
+                          </span>
                         )}
-                      </TableCell>
-                      {canModerate ? (
-                        <TableCell>
-                          <ProductReviewActions
-                            review={{
-                              id: r.id,
-                              removed: r.removedAt !== null,
-                              openReport:
-                                r.reportedAt !== null &&
-                                r.reportResolvedAt === null,
-                              liveReply:
-                                r.replyBody !== null &&
-                                r.replyRemovedAt === null,
-                            }}
-                          />
-                        </TableCell>
-                      ) : null}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Section>
-          </div>
+                      </>
+                    }
+                    meta={<StatusBadge {...FILE_STATUS[f.status]} />}
+                    actions={
+                      href ? (
+                        <a
+                          href={href}
+                          className="inline-flex min-h-10 items-center text-sm font-medium underline underline-offset-4"
+                        >
+                          Download
+                        </a>
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
+            </PanelRows>
+          )}
+        </Panel>
 
-          <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">
-            <Section variant="card" title="Decision">
-              <ProductDecision
-                product={{
-                  id: product.id,
-                  title: product.title,
-                  takenDownAt: product.takenDownAt?.toISOString() ?? null,
-                  takedownReason: product.takedownReason,
-                }}
-                openReports={openReports.map((r) => ({
-                  id: r.id,
-                  reason: r.reason,
-                  createdAt: r.createdAt.toISOString(),
-                  reporter: r.reporter,
-                }))}
-                canModerate={canModerate}
-                canRestore={can(cap, "users.moderate")}
-              />
-            </Section>
-          </div>
-        </div>
-      </DashboardContent>
+        <Panel title="Reviews" count={product.reviews.length}>
+          {product.reviews.length === 0 ? (
+            <Nothing>No reviews yet.</Nothing>
+          ) : (
+            <PanelRows>
+              {product.reviews.map((r) => (
+                <li key={r.id} className="space-y-2 px-4 py-3 text-sm sm:px-5">
+                  <p className="font-medium">
+                    {formatPerson(r.buyer).primary} · {r.rating} out of 5
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      <OperatorTime value={r.createdAt} />
+                      {r.revisionNo > 1 && ", edited"}
+                    </span>
+                  </p>
+                  {r.body && (
+                    <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {r.body}
+                    </p>
+                  )}
+                  {r.replyBody && (
+                    <p className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+                      Seller’s reply: {r.replyBody}
+                      {r.replyRemovedAt && " (removed by staff)"}
+                    </p>
+                  )}
+                  {r.reportReason && (
+                    <p className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+                      {r.reportResolvedAt ? "Report, closed" : "Reported"}:{" "}
+                      {r.reportReason}
+                    </p>
+                  )}
+                  {r.removedAt && (
+                    <p className="text-destructive">
+                      Removed{r.removalReason ? `: ${r.removalReason}` : ""}
+                    </p>
+                  )}
+                  {canModerate && (
+                    <ProductReviewActions
+                      review={{
+                        id: r.id,
+                        removed: r.removedAt !== null,
+                        openReport:
+                          r.reportedAt !== null && r.reportResolvedAt === null,
+                        liveReply:
+                          r.replyBody !== null && r.replyRemovedAt === null,
+                      }}
+                    />
+                  )}
+                </li>
+              ))}
+            </PanelRows>
+          )}
+        </Panel>
+
+        {closedReports.length > 0 && (
+          <Panel title="Resolved reports">
+            <PanelRows>
+              {closedReports.map((r) => (
+                <ListRow
+                  key={r.id}
+                  title={formatPerson(r.reporter).primary}
+                  detail={
+                    <>
+                      <span className="block whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        {r.reason}
+                      </span>
+                      <span className="block">
+                        Reported <OperatorTime value={r.createdAt} />, closed{" "}
+                        <OperatorTime value={r.resolvedAt} />
+                      </span>
+                    </>
+                  }
+                />
+              ))}
+            </PanelRows>
+          </Panel>
+        )}
+      </RecordLayout>
     </>
   );
 }

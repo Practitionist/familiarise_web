@@ -7,6 +7,7 @@ import {
   eventPlanMetadata,
   eventPlanPath,
   hiddenPlanMetadata,
+  personPlanMetadata,
 } from "@/lib/seo/event-plan-share";
 
 const plan = {
@@ -70,5 +71,48 @@ describe("hiddenPlanMetadata", () => {
     const meta = hiddenPlanMetadata();
     expect(meta.title).toBe("Page not found");
     expect(meta.robots).toEqual({ index: false, follow: false });
+  });
+});
+
+describe("personPlanMetadata", () => {
+  const person = {
+    id: "m-1",
+    title: "Move into data",
+    subtitle: "Three months, one mentor.",
+    imageUrl: "https://cdn.example/plan.webp",
+    expertProfile: {
+      user: {
+        name: "Asha",
+        image: "https://cdn.example/account.jpg",
+        profileDisplayImage: "https://cdn.example/photo.jpg",
+      },
+    },
+  };
+
+  it("previews a plan with its own picture, on its canonical path", () => {
+    const meta = personPlanMetadata(person, "mentorship");
+    expect(meta.title).toBe("Move into data with Asha — Familiarise");
+    expect(meta.description).toBe("Three months, one mentor.");
+    expect(meta.openGraph).toMatchObject({
+      url: "/explore/programs/plans/mentorships/m-1",
+      images: [{ url: "https://cdn.example/plan.webp" }],
+    });
+    expect(meta.twitter).toMatchObject({ card: "summary_large_image" });
+  });
+
+  it("falls back to the expert's photo, then to no picture at all", () => {
+    const photo = personPlanMetadata(
+      { ...person, imageUrl: null },
+      "consultation",
+    );
+    expect(photo.openGraph).toMatchObject({
+      images: [{ url: "https://cdn.example/photo.jpg" }],
+    });
+    expect(photo.twitter).toMatchObject({ card: "summary" });
+    const none = personPlanMetadata(
+      { ...person, imageUrl: null, expertProfile: null },
+      "consultation",
+    );
+    expect(none.openGraph).not.toHaveProperty("images");
   });
 });

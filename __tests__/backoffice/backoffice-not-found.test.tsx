@@ -43,10 +43,10 @@ it("links an admin back to Home, in the admin tree", async () => {
   expect(html).toContain("Back to Home");
 });
 
-it("links the staff tree back to the Support inbox", async () => {
+it("links the staff tree back to its Home", async () => {
   const html = await notFoundAt("/dashboard/staff/leads");
-  expect(html).toContain('href="/dashboard/staff/support"');
-  expect(html).toContain("Back to the Support inbox");
+  expect(html).toContain('href="/dashboard/staff/home"');
+  expect(html).toContain("Back to Home");
 });
 
 it("never links to a customer dashboard; with no path to read, the role router decides", async () => {

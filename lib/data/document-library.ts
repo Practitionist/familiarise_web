@@ -27,25 +27,28 @@ import { getMaterialViewerUrl } from "@/lib/documents/urls";
 import { materialReaderWhere } from "@/lib/plans/material-access";
 import { libraryBucket } from "@/lib/documents/thread-copy";
 import { toLibraryThread } from "@/lib/library/document-threads";
+import { personNameArms, planTitleArms } from "./library-search";
 import {
   LIBRARY_PAGE_SIZE,
+  arrangeLibrary,
   compareLibraryThreads,
   everyoneLibraryQuery,
   type LibraryDocStatus,
   type LibraryDocument,
+  type LibraryFacts,
   type LibraryGroup,
   type LibraryKind,
-  type LibraryMaterial,
   type LibraryPage,
   type LibraryQuery,
   type LibrarySession,
 } from "@/lib/library/library-query";
 
 /**
- * The Documents library read, for the personal trees and the org tree. A page
- * is a page of bookings, read in one query; each carries its threads with
- * every version and, apart, the plan materials the viewer may open. The org
- * Everyone view returns counts only.
+ * The Documents library read, for the personal trees and the org tree. The
+ * newest candidates are read in one statement, and what is shown is decided in
+ * memory, so `total`, the sort cover every booking before the page is
+ * cut. Each booking carries its threads with every version and, apart, the plan
+ * materials the viewer may open. The org Everyone view returns counts only.
  */
 
 export type LibraryOwner =
@@ -53,6 +56,8 @@ export type LibraryOwner =
   | { kind: "org"; orgId: string; everyone: boolean };
 
 const FILES_PER_SESSION = 50;
+/** Retention, status and parties are decided in memory over at most this many newest candidates. */
+const CANDIDATE_CAP = 500;
 const PEOPLE_FACET_CAP = 100;
 const DOCUMENT_KINDS = ["CONSULTATION", "MENTORSHIP", "TRIAL"] as const;
 
@@ -151,28 +156,55 @@ function sessionsWhere(
   owner: LibraryOwner,
   query: LibraryQuery,
   role: DocumentPartyRole,
-  plans: ReadablePlans | null,
+  materials: MaterialRow[],
 ): Prisma.AppointmentWhereInput {
-  const documentFilter: Prisma.AppointmentDocumentWhereInput = {
-    deletedAt: null,
-    ...(query.status ? STATUS_PREFILTER[query.status](role) : {}),
-    ...(query.q ? { OR: [{ originalName: contains(query.q) }] } : {}),
-  };
   const hasFiles: Prisma.AppointmentWhereInput[] = [];
   if (query.source !== "materials") {
-    hasFiles.push({ documents: { some: documentFilter } });
+    hasFiles.push({
+      documents: {
+        some: {
+          deletedAt: null,
+          ...(query.status ? STATUS_PREFILTER[query.status](role) : {}),
+        },
+      },
+    });
   }
-  if (plans) {
-    hasFiles.push(
-      { consultation: { consultationPlanId: { in: plans.consultation } } },
-      { mentorship: { mentorshipPlanId: { in: plans.mentorship } } },
-    );
-  }
+  hasFiles.push(...materialArms(materials));
+  // No file and no material: a `some` over nothing matches no booking.
+  if (hasFiles.length === 0) hasFiles.push({ id: { in: [] } });
 
   const and: Prisma.AppointmentWhereInput[] = [
     scopeWhere(userId, owner),
     { OR: hasFiles },
   ];
+  if (query.q) {
+    const sides =
+      owner.kind === "personal"
+        ? [owner.side === "learner" ? "expert" : "learner"]
+        : ["expert", "learner"];
+    const needle = query.q.toLowerCase();
+    and.push({
+      OR: [
+        ...planTitleArms(query.q),
+        ...sides.flatMap((side) =>
+          personNameArms(query.q, side as "expert" | "learner"),
+        ),
+        {
+          documents: {
+            some: {
+              deletedAt: null,
+              originalName: contains(query.q),
+            },
+          },
+        },
+        ...materialArms(
+          materials.filter((m) =>
+            m.originalName.toLowerCase().includes(needle),
+          ),
+        ),
+      ],
+    });
+  }
   if (query.kind) and.push({ appointmentType: query.kind });
   if (query.person) and.push(personWhere(query.person, owner));
   if (query.from || query.to) {
@@ -188,26 +220,28 @@ function sessionsWhere(
   return { AND: and };
 }
 
-function firstStart(
-  sessions: { startsAt: Date }[],
-  fallback: Date | null,
-): string | null {
-  const times = sessions.map((s) => s.startsAt.getTime());
-  if (times.length > 0) return new Date(Math.min(...times)).toISOString();
-  return fallback?.toISOString() ?? null;
+/** Bookings on a plan that has one of these materials. */
+function materialArms(
+  materials: MaterialRow[],
+): Prisma.AppointmentWhereInput[] {
+  const ids = (key: "consultationPlanId" | "mentorshipPlanId") => [
+    ...new Set(materials.flatMap((m) => m[key] ?? [])),
+  ];
+  const consultation = ids("consultationPlanId");
+  const mentorship = ids("mentorshipPlanId");
+  return [
+    ...(consultation.length > 0
+      ? [{ consultation: { consultationPlanId: { in: consultation } } }]
+      : []),
+    ...(mentorship.length > 0
+      ? [{ mentorship: { mentorshipPlanId: { in: mentorship } } }]
+      : []),
+  ];
 }
 
-interface ReadablePlans {
-  consultation: string[];
-  mentorship: string[];
-}
-
-/** Plans with a material the viewer may open (and matching `q`), resolved once so later filters are id lists. */
-async function readablePlans(
-  userId: string,
-  q: string,
-): Promise<ReadablePlans> {
-  const rows = await prisma.planMaterial.findMany({
+/** Every 1:1 plan material the viewer may open, in one read. */
+function readableMaterials(userId: string) {
+  return prisma.planMaterial.findMany({
     where: {
       AND: [
         materialReaderWhere(userId),
@@ -217,16 +251,30 @@ async function readablePlans(
             { mentorshipPlanId: { not: null } },
           ],
         },
-        ...(q ? [{ originalName: contains(q) }] : []),
       ],
     },
-    distinct: ["consultationPlanId", "mentorshipPlanId"],
-    select: { consultationPlanId: true, mentorshipPlanId: true },
+    orderBy: [{ order: "asc" }, { uploadedAt: "asc" }],
+    select: {
+      id: true,
+      originalName: true,
+      mimeType: true,
+      fileSize: true,
+      uploadedAt: true,
+      consultationPlanId: true,
+      mentorshipPlanId: true,
+    },
   });
-  return {
-    consultation: [...new Set(rows.flatMap((r) => r.consultationPlanId ?? []))],
-    mentorship: [...new Set(rows.flatMap((r) => r.mentorshipPlanId ?? []))],
-  };
+}
+
+type MaterialRow = Awaited<ReturnType<typeof readableMaterials>>[number];
+
+function firstStart(
+  sessions: { startsAt: Date }[],
+  fallback: Date | null,
+): string | null {
+  const times = sessions.map((s) => s.startsAt.getTime());
+  if (times.length > 0) return new Date(Math.min(...times)).toISOString();
+  return fallback?.toISOString() ?? null;
 }
 
 /** Users on the other side of a set of bookings, as the expert or the learner. */
@@ -287,7 +335,7 @@ async function peopleFacet(
   return users.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The page's rows: booking facts by profile id, so names are one read for the page. */
+/** A candidate row: booking facts by profile id, so names are one read for them all. */
 const libraryBookingSelect = {
   id: true,
   appointmentType: true,
@@ -345,7 +393,7 @@ type LibraryBookingRow = Prisma.AppointmentGetPayload<{
   select: typeof libraryBookingSelect;
 }>;
 
-/** Names and user ids of the page's parties, keyed by profile id. */
+/** Names and user ids of the candidates' parties, keyed by profile id. */
 async function partiesOf(
   rows: LibraryBookingRow[],
 ): Promise<Map<string, DocumentPartyProfile>> {
@@ -474,6 +522,134 @@ function toBookingRow(
   return null;
 }
 
+/** One booking as it is shown, or null when nothing on it passes the filters. */
+function toGroup(
+  row: LibraryBookingRow,
+  ctx: {
+    userId: string;
+    pageRole: DocumentPartyRole;
+    everyone: boolean;
+    query: LibraryQuery;
+    parties: Map<string, DocumentPartyProfile>;
+    materials: MaterialRow[];
+  },
+): { group: LibraryGroup<LibraryDocument>; facts: LibraryFacts } | null {
+  const { everyone, query } = ctx;
+  const bookingRow = toBookingRow(row, ctx.parties);
+  const booking = bookingRow ? toDocumentBooking(bookingRow) : null;
+  if (!booking) return null;
+  const role = partyRoleOf(booking, ctx.userId) ?? ctx.pageRole;
+  const counterpart =
+    role === "learner" ? booking.expert.name : booking.learner.name;
+  const session: LibrarySession = {
+    appointmentId: row.id,
+    kind: row.appointmentType as LibraryKind,
+    title: booking.title,
+    startsAt: firstStart(
+      row.occurrences,
+      row.mentorship?.schedulingPeriodStartsAt ?? null,
+    ),
+    sessionCount: row.occurrences.length,
+    expertName: booking.expert.name,
+    counterpartName: everyone ? null : counterpart,
+  };
+  const threads = isPastRetention(booking.keptUntil)
+    ? []
+    : buildThreadViews(row.documents, {
+        viewerRole: role,
+        writable: documentWriteRefusal(booking) === null,
+        withdrawable: documentWithdrawalRefusal(booking) === null,
+      });
+  const inStatus = (thread: ThreadView) =>
+    !query.status || threadMatches(thread, query.status, role);
+  const factsAt = (times: string[]): LibraryFacts => ({
+    // ISO instants, so the greatest string is the latest time.
+    activity:
+      times.reduce((latest, time) => (time > latest ? time : latest), "") ||
+      session.startsAt,
+    person: session.counterpartName,
+  });
+
+  if (everyone) {
+    if (!threads.some(inStatus)) return null;
+    const done = threads.filter(
+      (t) => t.status === "APPROVED" || t.status === "NOT_ACCEPTED",
+    ).length;
+    return {
+      group: {
+        session,
+        files: [],
+        summary: {
+          documents: {
+            threads: threads.length,
+            done,
+            open: threads.length - done,
+          },
+        },
+      },
+      facts: factsAt(threads.map((t) => t.updatedAt)),
+    };
+  }
+
+  const needle = query.q.toLowerCase();
+  // A booking found by its title or person keeps every file.
+  const found =
+    !needle ||
+    booking.title.toLowerCase().includes(needle) ||
+    counterpart.toLowerCase().includes(needle);
+  const named = (name: string) => found || name.toLowerCase().includes(needle);
+
+  const materials =
+    query.status === null &&
+    (query.source === null || query.source === "materials")
+      ? ctx.materials.filter(
+          (m) =>
+            ((m.consultationPlanId &&
+              m.consultationPlanId === row.consultation?.consultationPlanId) ||
+              (m.mentorshipPlanId &&
+                m.mentorshipPlanId === row.mentorship?.mentorshipPlanId)) &&
+            named(m.originalName),
+        )
+      : [];
+  const files =
+    query.source === "materials"
+      ? []
+      : threads
+          .filter(
+            (thread) =>
+              inStatus(thread) &&
+              thread.versions.some((v) => named(v.originalName)),
+          )
+          .map((thread) =>
+            toLibraryThread(thread, {
+              viewerRole: role,
+              learnerName: booking.learner.name,
+              expertName: booking.expert.name,
+            }),
+          )
+          .filter((t) => !query.source || query.source === t.source)
+          .sort(compareLibraryThreads)
+          .slice(0, FILES_PER_SESSION);
+  if (files.length === 0 && materials.length === 0) return null;
+  return {
+    group: {
+      session,
+      files,
+      materials: materials.map((m) => ({
+        id: m.id,
+        title: m.originalName,
+        fileType: fileTypeLabel(m),
+        fileSize: m.fileSize,
+        url: getMaterialViewerUrl(m.id),
+      })),
+    },
+    facts: factsAt([
+      ...files.map((f) => f.latest.uploadedAt),
+      ...materials.map((m) => m.uploadedAt.toISOString()),
+    ]),
+  };
+}
+
 export async function readDocumentLibrary(args: {
   userId: string;
   owner: LibraryOwner;
@@ -488,160 +664,41 @@ export async function readDocumentLibrary(args: {
     !everyone &&
     query.status === null &&
     (query.source === null || query.source === "materials");
-  const plans = withMaterials ? await readablePlans(userId, query.q) : null;
-  const where = sessionsWhere(userId, owner, query, pageRole, plans);
+  const materials = withMaterials ? await readableMaterials(userId) : [];
+  const where = sessionsWhere(userId, owner, query, pageRole, materials);
 
-  const [total, rows, people] = await Promise.all([
-    prisma.appointment.count({ where }),
+  const [rows, people] = await Promise.all([
     prisma.appointment.findMany({
       relationLoadStrategy: "join",
       where,
       select: libraryBookingSelect,
       orderBy: { createdAt: "desc" },
-      take: LIBRARY_PAGE_SIZE,
-      skip: (query.page - 1) * LIBRARY_PAGE_SIZE,
+      take: CANDIDATE_CAP,
     }),
     everyone ? Promise.resolve([]) : peopleFacet(userId, owner),
   ]);
   const parties = await partiesOf(rows);
-
-  const pagePlans = {
-    consultation: rows.flatMap((r) => r.consultation?.consultationPlanId ?? []),
-    mentorship: rows.flatMap((r) => r.mentorship?.mentorshipPlanId ?? []),
-  };
-  const materials = plans
-    ? await prisma.planMaterial.findMany({
-        where: {
-          OR: [
-            {
-              consultationPlanId: {
-                in: pagePlans.consultation.filter((id) =>
-                  plans.consultation.includes(id),
-                ),
-              },
-            },
-            {
-              mentorshipPlanId: {
-                in: pagePlans.mentorship.filter((id) =>
-                  plans.mentorship.includes(id),
-                ),
-              },
-            },
-          ],
-          ...(query.q ? { originalName: contains(query.q) } : {}),
-        },
-        orderBy: [{ order: "asc" }, { uploadedAt: "asc" }],
-        select: {
-          id: true,
-          originalName: true,
-          mimeType: true,
-          fileSize: true,
-          consultationPlanId: true,
-          mentorshipPlanId: true,
-        },
-      })
-    : [];
-
-  const groups = rows.flatMap((row): LibraryGroup<LibraryDocument>[] => {
-    const bookingRow = toBookingRow(row, parties);
-    const booking = bookingRow ? toDocumentBooking(bookingRow) : null;
-    if (!booking) return [];
-    const role = partyRoleOf(booking, userId) ?? pageRole;
-    const session: LibrarySession = {
-      appointmentId: row.id,
-      kind: row.appointmentType as LibraryKind,
-      title: booking.title,
-      startsAt: firstStart(
-        row.occurrences,
-        row.mentorship?.schedulingPeriodStartsAt ?? null,
-      ),
-      sessionCount: row.occurrences.length,
-      expertName: booking.expert.name,
-      counterpartName: everyone
-        ? null
-        : role === "learner"
-          ? booking.expert.name
-          : booking.learner.name,
-    };
-    const threads = isPastRetention(booking.keptUntil)
-      ? []
-      : buildThreadViews(row.documents, {
-          viewerRole: role,
-          writable: documentWriteRefusal(booking) === null,
-          withdrawable: documentWithdrawalRefusal(booking) === null,
-        });
-
-    if (everyone) {
-      const done = threads.filter(
-        (t) => t.status === "APPROVED" || t.status === "NOT_ACCEPTED",
-      ).length;
-      return [
-        {
-          session,
-          files: [],
-          summary: {
-            documents: {
-              threads: threads.length,
-              done,
-              open: threads.length - done,
-            },
-          },
-        },
-      ];
-    }
-
-    const groupMaterials: LibraryMaterial[] =
-      query.source === null || query.source === "materials"
-        ? materials
-            .filter(
-              (m) =>
-                (m.consultationPlanId &&
-                  m.consultationPlanId ===
-                    row.consultation?.consultationPlanId) ||
-                (m.mentorshipPlanId &&
-                  m.mentorshipPlanId === row.mentorship?.mentorshipPlanId),
-            )
-            .map((m) => ({
-              id: m.id,
-              title: m.originalName,
-              fileType: fileTypeLabel(m),
-              fileSize: m.fileSize,
-              url: getMaterialViewerUrl(m.id),
-            }))
-        : [];
-
-    const needle = query.q.toLowerCase();
-    const files: LibraryDocument[] =
-      query.source === "materials"
-        ? []
-        : threads
-            .map((thread) =>
-              toLibraryThread(thread, {
-                viewerRole: role,
-                learnerName: booking.learner.name,
-                expertName: booking.expert.name,
-              }),
-            )
-            .filter(
-              (thread, i) =>
-                (!query.source || query.source === thread.source) &&
-                (!query.status ||
-                  threadMatches(threads[i]!, query.status, role)) &&
-                (!needle ||
-                  booking.title.toLowerCase().includes(needle) ||
-                  thread.versions.some((v) =>
-                    v.originalName.toLowerCase().includes(needle),
-                  )),
-            )
-            .sort(compareLibraryThreads)
-            .slice(0, FILES_PER_SESSION);
-    if (files.length === 0 && groupMaterials.length === 0) return [];
-    return [{ session, files, materials: groupMaterials }];
-  });
+  const shown = arrangeLibrary(
+    rows.flatMap(
+      (row) =>
+        toGroup(row, {
+          userId,
+          pageRole,
+          everyone,
+          query,
+          parties,
+          materials,
+        }) ?? [],
+    ),
+    (entry) => entry.facts,
+    query,
+  );
+  const skip = (query.page - 1) * LIBRARY_PAGE_SIZE;
 
   return {
-    groups,
-    total,
+    groups: shown.slice(skip, skip + LIBRARY_PAGE_SIZE).map((e) => e.group),
+    total: shown.length,
+    ...(rows.length === CANDIDATE_CAP ? { cappedAt: CANDIDATE_CAP } : {}),
     page: query.page,
     pageSize: LIBRARY_PAGE_SIZE,
     facets: { people },

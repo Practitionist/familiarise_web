@@ -12,7 +12,6 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { disputeKeepsBookingFrozen } from "@/lib/payments/dispute-status";
 import {
-  cancelExtrasAhead,
   LIVE_MENTORSHIP_STATUSES,
   transitionOccurrenceCompletion,
   transitionRescheduleRequest,
@@ -27,6 +26,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
+import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
@@ -513,11 +513,7 @@ async function applyVerdictToPlan(
 ): Promise<void> {
   // The payment is lost, so the free extras still ahead go too, also when the plan is already over.
   if (args.settledAs === "lost") {
-    await cancelExtrasAhead(tx, booking.id, {
-      organizationId: booking.organizationId,
-      reason: DISPUTE_FREEZE_REASON,
-      at: args.now,
-    });
+    await endExtrasOfPaidBackPlan(tx, booking.id, { at: args.now });
   }
   if (!LIVE_MENTORSHIP_STATUSES.includes(sub.status)) return;
   const plan: MarkedPlan = {

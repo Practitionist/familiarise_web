@@ -128,7 +128,7 @@ Each gap has a job that reads the rows and completes it. Cadences are in [schedu
 
 ## 6. When this design should change
 
-There is no broker because the rows already carry each pending obligation ([ADR 14](../../enterprise/70-design-decisions/14-async-queue-posture.md), [ADR 22](../../enterprise/70-design-decisions/22-queue-posture-revisited-with-measurements.md), [ADR 27](../../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md)). Look again when a second independently deployed service needs the same events, when webhooks sustain tens of events a second, or when the app leaves serverless hosting and can run a consumer all day. The first step then is an HTTP queue driving the same cleanup routes, not a streaming platform. The cost is that a reader has to know the jobs exist.
+There is no broker because the rows already carry each pending obligation ([why state in Postgres is the queue](../../jobs/05-outboxes-and-owed-work.md#4-why-state-in-postgres-is-the-queue)). Look again when a second independently deployed service needs the same events, when webhooks sustain tens of events a second, or when the app leaves serverless hosting and can run a consumer all day. The first step then is an HTTP queue driving the same cleanup routes, not a streaming platform. The cost is that a reader has to know the jobs exist.
 
 ## Where in code
 

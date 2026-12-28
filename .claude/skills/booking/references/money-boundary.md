@@ -25,10 +25,11 @@ legacy rows that carry a null `expiresAt`. `Payment` is indexed on
 A paid trial holds the learner's picked time the same way: a tentative session
 while the trial is `AWAITING_PAYMENT`, with `Trial.paymentDueAt` and the order's
 `expiresAt` both at `payWindowEnd` (24 hours, never later than 15 minutes before
-the session). The capture webhook confirms it (`transitionTrial` to `SCHEDULED`,
-then `confirmExistingAppointment`), and the expire-unpaid-trials sweep cancels
+the session). The capture webhook confirms it (`confirmExistingAppointment`, then
+`transitionTrial` to `SCHEDULED`), and the expire-unpaid-trials sweep cancels
 and tombstones a lapsed one (`bookTrialInTx` in `lib/trials/book-trial.ts`).
-The hold occupies its time until the sweep releases it.
+The hold occupies its time until `paymentDueAt` passes; the sweep then ends the
+row (`references/availability.md` §5).
 
 A webinar or class seat holds for 15 minutes instead: a 12-minute gateway
 window plus a 3-minute capture grace (`SEAT_CHECKOUT_HOLD_MS`; see
@@ -414,6 +415,23 @@ capture commit closes the request as EXPIRED, releases its holds, and the paymen
 takes the late-capture path and is refunded in full
 (`closeStartedBeforePayment` in `lib/payments/webhooks/handlers.ts`).
 
+**A paid trial whose time went to someone else is never booked.**
+`confirmExistingAppointment` re-checks a trial's session as it does a
+consultation's: inside the pay window it yields to a confirmed session of either
+party, past it also to another booking's live hold. A refused trial ends
+`CANCELLED` in the capture's own commit with its session, seats and appointment
+released (`closeTrialAtCapture`), both parties get the `trial-session-cancelled`
+notice, and the payment is refunded in full once through the double-booking
+marker. The orphan-confirmation sweep closes a refused trial the same way and
+leaves the refund to `retry-auto-refunds`; it never re-drives a payment that
+already carries a refund marker. A trial a sweep does confirm moves to
+`SCHEDULED` in the same commit (`scheduleTrialAtCapture`).
+
+**A wrong-amount capture frees the time it held.** The commit that marks it for
+refund releases a consultation's, mentorship's or trial's unpaid hold
+(`releaseRefusedHold`). A webinar or class payment points at the shared event
+appointment, so nothing there is released.
+
 **A trial converts only when the plan is paid.** `convertCompletedTrial`
 (`lib/trials/conversion.ts`) moves the learner's COMPLETED trial with the same
 expert (any plan) to CONVERTED and stamps `convertedToMentorshipId`, by CAS,
@@ -611,12 +629,14 @@ keys take.
 **A door that leaves a refund to a person holds the earnings with the row.** No
 marker is stamped, so `holdForPersonsAnswer` (`lib/payments/payouts/payment-hold.ts`)
 places an `OPERATOR` hold keyed on the row in the same commit, and only the
-row's answer ends it. A new kind of row a person sizes needs both: the hold when
-it is written, and its release in every way it closes. A held top-up counts in a
+row's answer ends it. A new kind of row needs all three: that hold, its release in
+every way it closes, and a place in the send gate's read (`awaitsPersonsAnswer`),
+which holds a payout claimed earlier. A held top-up counts in a
 released seat's figure as if it had been sent: `settleTopUpsIntoSeatSharesTx`
 settles that part and leaves the rest owed.
 
-**An operator's refund settles the owed refund by hand.** Every operator door
+**An operator's refund settles the owed refund by hand**, unless its key
+[names another obligation](../../../../docs/finance/30-refunds-disputes/05-one-refund-per-obligation.md). Every operator door
 passes `settlesOwedByHand` to `refundBookingPayment`: the issue and ladder
 override door (`app/api/admin/refunds/issue/route.ts`), the admin single-payment
 refund (`app/api/admin/refunds/route.ts`) and the approved support remedy
@@ -631,8 +651,8 @@ only the remainder. The outcome is written to the Refund row's
 `metadata.settledOwed` (`key`, `reason`, `owedPaise`, `settledPaise`,
 `stillOwedPaise`, `note`), returned as `settledOwed`, and the refund dialog shows
 its note: "The owed ₹Y is fully settled." or "Settled ₹X of the owed ₹Y; ₹Z
-still owed and retrying." A marker whose own refund is PENDING refuses the hand refund
-with 409 `OWED_REFUND_IN_FLIGHT`. Every marker drive, the door's
+still owed and retrying." A marker whose own refund is PENDING refuses it (409
+`OWED_REFUND_IN_FLIGHT`). Every marker drive, the door's
 own first drive included, carries the marker as `owedMarker`, and each rail's
 transaction checks the marker still holds the payment at that amount
 (`assertOwedMarkerHeld`). A drive whose marker was cleared ends `settled`, and
@@ -948,6 +968,12 @@ maintenance, drives the markers, and each marker holds its payment's earnings
 (`RELEASABLE_PAYMENT` waits for `refundOwedKey: null`) until the refund settles
 and reverses the refunded share.
 
+**A host who ends a class early** (`endClassEarly`, `lib/booking/class-end-early.ts`)
+owes under the same key, sized as a released seat at that instant
+(`stampClassEndedEarlyRefundsOwed`), so missed sessions are in it and get
+`seatsSettledAt`. A `class-end:` refund keeps the seat while it leaves anything of
+the payment (`keepSeatIfPartial` in `driveRefundOwed`).
+
 **A class session the learner took back is not charged again.** When a seat ends,
 that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`
 (`lib/booking/class-series.ts`) keeps its own refund off the other sessions, at
@@ -961,6 +987,11 @@ highest number carries the seat's rounding remainder, less the parts a person
 returned (`metadata.paysSession`, under a key of their own). For a credit seat
 all three write one item per session number through `queueCreditSessionTx`
 (`lib/booking/credit-session-item.ts`).
+
+**A session returned in full closes its room to that seat**
+([the rule](../../../../docs/stream/20-video/02-joining-and-access.md#the-seat)). A new
+door that admits a class seat to one session's room asks
+`readSessionsReturnedToSeats` too.
 
 ## Deprecated & Superseded Approaches
 

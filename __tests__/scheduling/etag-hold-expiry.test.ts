@@ -160,11 +160,11 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     return { sql: sql.replace(/\s+/g, " "), values };
   }
 
-  it("folds the earliest still-future PENDING deadline over every reached appointment", async () => {
+  it("folds the earliest still-future hold deadline, an order's or a trial's, over every reached appointment", async () => {
     const { sql, values } = await capturedSql();
     const hold = sql.slice(sql.indexOf('min(p."expiresAt")'));
     expect(hold).toMatch(
-      /^min\(p\."expiresAt"\) FROM "Payment" p JOIN reach r ON r\.id = p\."appointmentId" WHERE p\."paymentStatus" = 'PENDING' AND p\."expiresAt" > now\(\)\) AS "nextHoldExpiry"/,
+      /^min\(p\."expiresAt"\) AS t FROM "Payment" p JOIN reach r ON r\.id = p\."appointmentId" WHERE p\."paymentStatus" = 'PENDING' AND p\."expiresAt" > now\(\) UNION ALL SELECT min\(ts\."paymentDueAt"\) FROM "Trial" ts JOIN reach r ON r\.id = ts\."appointmentId" WHERE ts\.status::text = 'AWAITING_PAYMENT' AND ts\."paymentDueAt" > now\(\) \) h\) AS "nextHoldExpiry"/,
     );
     // `reach` spans the expert, learner and co-host arms, in the window.
     expect(sql).toContain('WHERE p."userId" = $?');

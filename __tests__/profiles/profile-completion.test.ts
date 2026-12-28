@@ -80,13 +80,7 @@ describe("recomputeProfileCompletion", () => {
   }
 
   /** A profile with nothing but custom dates, counted the way the read asks. */
-  function dbWithCustomDates(
-    customEnds: Date[],
-    schedule: { scheduleType: string; weekly: number } = {
-      scheduleType: "CUSTOM",
-      weekly: 0,
-    },
-  ) {
+  function dbWithCustomDates(customEnds: Date[]) {
     const update = vi.fn().mockResolvedValue({});
     const findUnique = vi.fn(async ({ select }: ProfileRead) => {
       const counted = select._count.select.availabilityWindowsCustom;
@@ -94,7 +88,6 @@ describe("recomputeProfileCompletion", () => {
         description: null,
         headline: null,
         experience: null,
-        scheduleType: schedule.scheduleType,
         verificationStatus: "PENDING_VERIFICATION",
         user: {
           image: null,
@@ -104,7 +97,7 @@ describe("recomputeProfileCompletion", () => {
         _count: {
           subDomains: 0,
           tags: 0,
-          availabilityWindowsWeekly: schedule.weekly,
+          availabilityWindowsWeekly: 0,
           availabilityWindowsCustom:
             counted === true
               ? customEnds.length
@@ -137,17 +130,5 @@ describe("recomputeProfileCompletion", () => {
     await expect(recomputeProfileCompletion(db, "cp-1", now)).resolves.toBe(
       PROFILE_COMPLETION_WEIGHTS.availability,
     );
-  });
-
-  it("counts only the schedule the expert publishes", async () => {
-    const score = async (scheduleType: string) =>
-      recomputeProfileCompletion(
-        dbWithCustomDates([], { scheduleType, weekly: 2 }).db,
-        "cp-1",
-        now,
-      );
-    // The weekly rows stay stored after a switch to custom dates.
-    expect(await score("CUSTOM")).toBe(0);
-    expect(await score("WEEKLY")).toBe(PROFILE_COMPLETION_WEIGHTS.availability);
   });
 });

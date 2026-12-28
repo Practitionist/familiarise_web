@@ -88,10 +88,31 @@ describe("org-scope payloads never carry session content", () => {
     }
   });
 
-  it("documents: the metadata select still carries what the org table renders", () => {
+  it("documents: the organisation's select names no file and no review note", () => {
+    const body = metadataSelectBody(read(DOCUMENTS), "documentOrgSelect");
+
+    for (const field of [
+      "fileName",
+      "originalName",
+      "reviewNotes",
+      "description",
+      "mimeType",
+      "fileUrl",
+      "storagePath",
+      // A spread would carry another select's fields in unseen.
+      "...",
+    ]) {
+      expect(body).not.toContain(field);
+    }
+    expect(read(DOCUMENTS)).toContain(
+      'params.scope.kind === "org" ? documentOrgSelect : documentMetadataSelect',
+    );
+  });
+
+  it("documents: the back-office select still carries what its page renders", () => {
     const body = metadataSelectBody(read(DOCUMENTS), "documentMetadataSelect");
 
-    // DocumentsClient's own DocumentRow interface.
+    // DocumentsPage's own DocumentRow interface.
     for (const field of [
       "id",
       "fileName",

@@ -2,13 +2,18 @@
  * An expert member leaves from Compensation, the organisation page they do reach:
  * the page offers the exit, and a refused one comes back there with its reason.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { access, removeMember } = vi.hoisted(() => ({
+const { access, removeMember, replace } = vi.hoisted(() => ({
+  replace: vi.fn(),
   access: { current: {} as Record<string, unknown> },
   removeMember: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn(),
+  useRouter: () => ({ replace, refresh: vi.fn() }),
 }));
 vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: async () => access.current,
@@ -37,7 +42,6 @@ vi.mock("@/lib/data/org-member-arrangement", () => ({
     scopedRateCards: [],
     payoutAccount: null,
     earnings: [],
-    upcomingSessions: [],
   }),
 }));
 vi.mock(
@@ -51,26 +55,26 @@ import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
 
 const params = Promise.resolve({ orgId: "org_1" });
 
-async function openCompensation(query: { leaveError?: string } = {}) {
-  render(
-    await CompensationPage({ params, searchParams: Promise.resolve(query) }),
+/** Opens My pay and confirms the exit; the page's request goes to the real route. */
+async function leaveFromCompensation() {
+  vi.stubGlobal("fetch", (url: string, init?: { method?: string }) =>
+    leave(new NextRequest(`https://app.test${url}`, { method: init?.method }), {
+      params,
+    }),
   );
-  const form = screen
-    .getByRole("button", { name: "Confirm leave organization", hidden: true })
-    .closest("form");
-  return form?.getAttribute("action") ?? "";
+  render(await CompensationPage({ params }));
+  fireEvent.click(screen.getByRole("button", { name: "Leave LearnPro" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
 }
 
-const submit = (action: string) =>
-  leave(
-    new NextRequest(`https://app.test${action}`, {
-      method: "POST",
-      headers: { accept: "text/html,application/xhtml+xml" },
-    }),
-    { params },
-  );
-
 beforeEach(() => {
+  removeMember.mockReset();
+  replace.mockReset();
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
   access.current = {
     session: { user: { id: "user_1" } },
     member: {
@@ -86,27 +90,43 @@ beforeEach(() => {
 });
 
 describe("an expert member's exit", () => {
-  it("is on Compensation and ends the membership", async () => {
-    const response = await submit(await openCompensation());
+  it("is on My pay and ends the membership", async () => {
+    await leaveFromCompensation();
 
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
     expect(removeMember).toHaveBeenCalledWith(
       expect.objectContaining({ memberId: "mem_1", force: false }),
     );
-    expect(response.headers.get("location")).toBe("https://app.test/dashboard");
   });
 
-  it("comes back to Compensation, which says why, while they still host sessions", async () => {
+  it("stays on My pay, which says why, while they still host sessions", async () => {
     removeMember.mockRejectedValueOnce(
-      new MembershipGuardError("EXPERT_HOSTS_SESSIONS", "refused", 409),
+      new MembershipGuardError(
+        "EXPERT_HOSTS_SESSIONS",
+        "You still host sessions here.",
+        409,
+        undefined,
+        [
+          {
+            appointmentId: "appt_1",
+            kind: "WEBINAR",
+            title: "Reading a balance sheet",
+            startsAt: null,
+          },
+        ],
+      ),
     );
-    const response = await submit(await openCompensation());
-    const back = new URL(response.headers.get("location") ?? "");
-    expect(back.pathname).toBe("/dashboard/organization/org_1/compensation");
+    await leaveFromCompensation();
 
-    cleanup();
-    await openCompensation(Object.fromEntries(back.searchParams));
-    expect(screen.getByRole("alert").textContent).toContain(
-      "You still host sessions on this organization's offerings.",
+    const link = await screen.findByRole("link", {
+      name: "Open Reading a balance sheet",
+    });
+    expect(link.getAttribute("href")).toBe(
+      "/dashboard/organization/org_1/appointments/appt_1",
     );
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "You can’t leave yet",
+    );
+    expect(replace).not.toHaveBeenCalled();
   });
 });

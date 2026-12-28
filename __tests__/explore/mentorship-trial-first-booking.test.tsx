@@ -11,6 +11,7 @@ import { CreateTrialSchema } from "@/schemas/trials";
 
 const mockToast = vi.hoisted(() => vi.fn());
 
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "u-expert" } } }),
 }));

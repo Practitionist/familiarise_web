@@ -26,9 +26,6 @@ import {
   memberRoleLabel,
   deriveCapabilityKind,
   CAPABILITY_LABEL,
-  CAPABILITY_BADGE_CLASS,
-  FUNDING_SOURCE_LABEL,
-  FUNDING_SOURCE_BADGE_CLASS,
 } from "@/lib/labels/org-labels";
 import {
   buildOrganizationNav,
@@ -114,6 +111,9 @@ function AccessDenied({ title, message }: { title: string; message: string }) {
   );
 }
 
+/** An invoice's address has a level that is no page: the list is a tab of Billing. */
+const PATHLESS_SEGMENTS: ReadonlySet<string> = new Set(["invoices"]);
+
 export default function OrgDashboardShell(
   props: Readonly<{
     children: React.ReactNode;
@@ -192,9 +192,10 @@ function OrgDashboardShellInner({
     pathname,
     basePath: nav.basePath,
     pageLabels: ORGANIZATION_PAGE_LABELS,
+    pathlessSegments: PATHLESS_SEGMENTS,
   });
   // A settings section's crumb carries the section's own label: the segment
-  // `billing` is "Billing contacts" there, not the Billing page.
+  // `billing` is "Billing contact" there, not the Billing page.
   const settingsSection = ORG_SETTINGS_SECTIONS.find((section) =>
     pathname.startsWith(`${nav.basePath}/settings/${section.key}`),
   );
@@ -238,7 +239,6 @@ function OrgDashboardShellInner({
     org.organization.canSponsor,
     org.organization.canHost,
   );
-  const fundingSource = org.organization.fundingSource;
   const settingsOpen =
     org.membership.status === "ACTIVE" &&
     canOpenOrgSettings(org.membership.role);
@@ -281,16 +281,8 @@ function OrgDashboardShellInner({
         badges: [
           {
             label: CAPABILITY_LABEL[capability],
-            className: CAPABILITY_BADGE_CLASS[capability],
+            className: "bg-zinc-100 text-zinc-700",
           },
-          ...(fundingSource
-            ? [
-                {
-                  label: FUNDING_SOURCE_LABEL[fundingSource],
-                  className: FUNDING_SOURCE_BADGE_CLASS[fundingSource],
-                },
-              ]
-            : []),
         ],
         breadcrumbs,
       }}

@@ -109,6 +109,23 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
   return { orgId, billingAccountId };
 }
 
+/** An ACTIVE organisation billed by monthly invoice, whose member's credit pool covers consultations. */
+export async function seedInvoicedMember(userId: string) {
+  const { orgId, billingAccountId } = await seedFundedMember(
+    userId,
+    { name: "Invoiced org", slug: "invoiced", fundingSource: "INVOICE" },
+    {
+      type: "CREDIT_POOL",
+      name: "Pool",
+      coveredPlanTypes: ["CONSULTATION"],
+      creditPoolConfig: {
+        create: { cycle: "MONTHLY", creditBudgetPaise: 10_000_000 },
+      },
+    },
+  );
+  return { orgId, billingAccountId };
+}
+
 /** A card-paid parent's unpaid ₹236 member overage (₹200 surcharge and its GST), as allocation records one. */
 export async function seedUnpaidMemberOverage(
   parent: { id: string; amountPaise: number },

@@ -17,6 +17,10 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { ProductPurchasePanel } from "@/app/explore/products/[slug]/ProductPurchasePanel";
+import {
+  BuyerRatingForm,
+  BuyerReviewProvider,
+} from "@/components/digital-products/reviews/BuyerFilesWithReview";
 import { DigitalProductLibrary } from "@/components/dashboard/library/DigitalProductLibrary";
 import { REVIEW_NOT_OPENED_TEXT } from "@/lib/digital-products/review-display";
 
@@ -103,22 +107,24 @@ const unopened = { review: null, canReview: false };
 
 const surfaces = {
   "the product page's owned panel": (paid: boolean) => (
-    <ProductPurchasePanel
-      productId="dp_1"
-      slug="guide-1"
-      title="Guide"
-      quote={null}
-      review={unopened}
-      viewer={{
-        kind: "owned",
-        libraryHref: null,
-        free: !paid,
-        refundable: paid,
-        files: [video, pdf],
-        removed: [],
-        sections: [],
-      }}
-    />
+    <BuyerReviewProvider productId="dp_1" review={unopened}>
+      <ProductPurchasePanel
+        productId="dp_1"
+        slug="guide-1"
+        title="Guide"
+        quote={null}
+        viewer={{
+          kind: "owned",
+          libraryHref: null,
+          free: !paid,
+          refundable: paid,
+          files: [video, pdf],
+          removed: [],
+          sections: [],
+        }}
+      />
+      <BuyerRatingForm productId="dp_1" />
+    </BuyerReviewProvider>
   ),
   "the Library card": (paid: boolean) => (
     <DigitalProductLibrary
@@ -147,9 +153,16 @@ const surfaces = {
   ),
 };
 
+/** The Library keeps a product's files folded until asked. */
+const show = (ui: Parameters<typeof render>[0]) => {
+  render(ui);
+  const folded = screen.queryByRole("button", { name: /2 files/ });
+  if (folded) fireEvent.click(folded);
+};
+
 describe.each(Object.entries(surfaces))("%s", (_name, mount) => {
   it("unlocks the form after the first play succeeds", async () => {
-    render(mount(false));
+    show(mount(false));
     expect(screen.getByText(REVIEW_NOT_OPENED_TEXT)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
     expect(await screen.findByText("Rate this product")).toBeTruthy();
@@ -158,7 +171,7 @@ describe.each(Object.entries(surfaces))("%s", (_name, mount) => {
   });
 
   it("unlocks the form after the first download, confirmed while the refund window is open", async () => {
-    render(mount(true));
+    show(mount(true));
     fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
     fireEvent.click(await screen.findByRole("link", { name: "Download" }));
     expect(
@@ -169,7 +182,7 @@ describe.each(Object.entries(surfaces))("%s", (_name, mount) => {
 
   it("keeps the form locked and re-reads nothing when the first play fails", async () => {
     playOk = false;
-    render(mount(false));
+    show(mount(false));
     fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
     await waitFor(() =>
       expect(mockFetch).toHaveBeenCalledWith(PLAY_URL, expect.anything()),
@@ -181,7 +194,7 @@ describe.each(Object.entries(surfaces))("%s", (_name, mount) => {
 });
 
 it("downloads straight through once the window is closed, and still re-reads", async () => {
-  render(surfaces["the Library card"](false));
+  show(surfaces["the Library card"](false));
   fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
   expect(
     await screen.findByText("Rate this product", {}, { timeout: 4_000 }),
@@ -196,7 +209,7 @@ describe("a failed eligibility re-read is tried again inside the window", () => 
     "after a download, %s then a ready answer unlocks",
     async (_case, failure) => {
       reviewFailures = [failure];
-      render(surfaces["the Library card"](false));
+      show(surfaces["the Library card"](false));
       fireEvent.click(screen.getByLabelText("Download Guide.pdf"));
       expect(
         await screen.findByText("Rate this product", {}, { timeout: 4_000 }),
@@ -206,7 +219,7 @@ describe("a failed eligibility re-read is tried again inside the window", () => 
 
   it("after a play, a 503 then a ready answer unlocks", async () => {
     reviewFailures = [503];
-    render(surfaces["the product page's owned panel"](false));
+    show(surfaces["the product page's owned panel"](false));
     fireEvent.click(screen.getByRole("button", { name: "Play Lesson 1.mp4" }));
     expect(
       await screen.findByText("Rate this product", {}, { timeout: 4_000 }),

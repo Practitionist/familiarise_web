@@ -48,6 +48,7 @@ const metric = (
 const job = (id: string, jobName = id): SystemJobRow => ({
   id,
   jobName,
+  category: "Payments",
   title: `Title of ${id}`,
   operatorDescription: null,
   schedule: "Every 15 minutes",

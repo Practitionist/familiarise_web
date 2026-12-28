@@ -4,7 +4,7 @@
 
 /**
  * #1757 — the process-payouts job failed every weekly run with "processing
- * lock unavailable" while the ADR 11 freeze (ENABLE_LIVE_PAYOUTS off) was the
+ * lock unavailable" while the live-payout freeze (ENABLE_LIVE_PAYOUTS off) was the
  * real reason the service returned []. Flag off + waiting rows is a parked
  * notice; flag on + waiting rows + nothing processed is still the lock/Redis
  * failure the guard was written for.

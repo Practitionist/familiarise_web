@@ -136,6 +136,7 @@ import {
 import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
@@ -267,26 +268,6 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
     earningsCount: p.earnings.length,
     createdAt: p.createdAt,
   }));
-}
-
-export async function getPayoutById(payoutId: string) {
-  // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
-  return prisma.expertPayout.findUnique({
-    where: { id: payoutId },
-    include: {
-      expertProfile: {
-        include: {
-          user: { select: { name: true, email: true } },
-          payoutAccounts: true,
-        },
-      },
-      earnings: {
-        include: {
-          payment: { select: { id: true, amountPaise: true, createdAt: true } },
-        },
-      },
-    },
-  });
 }
 
 export async function checkPayoutEligibility(
@@ -2125,7 +2106,9 @@ async function runExpertPayoutClaimGate(
       controls,
       now: admittedAt,
     });
-    if (caps.length > 0) return { kind: "cap_held", caps };
+    if (caps.length > 0) {
+      return { kind: "cap_held", caps: caps.map(({ cap }) => cap) };
+    }
   }
 
   // Only a payout with nothing staged is ever APPROVED, so the claim finds no TDS stamp to clear.
@@ -2173,12 +2156,12 @@ async function claimExpertPayoutForDisbursement(
   }
   if (claimOutcome.kind === "refund_blocked") {
     console.warn(
-      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a refund in flight or owed`,
+      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a refund in flight, owed or left to a person`,
     );
     failures.add(
       "payout.held-by-refund",
       new Error(
-        "Payout held: an earning's payment has a refund in flight or owed",
+        "Payout held: an earning's payment has a refund in flight, owed or left to a person",
       ),
       { payoutId },
       { expected: true },
@@ -2548,6 +2531,7 @@ async function processSinglePayout(
           await lockMemberOveragesForSend(tx, {
             earnings: { some: { payoutId: payout.id } },
           });
+          await lockEarningsForSend(tx, "expert", payout.id);
           const recoveredPaise = await clawbackRecoveredPaise(tx, payout.id);
           const cashPaise =
             payout.amountPaise - p.withholdPaise + p.creditPaise;
@@ -3093,7 +3077,9 @@ function expertMoneyChecks(
     })) !== null;
   return {
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
-    refundInFlightOrOwed: () => gated(REFUND_GATED_PAYMENT_WHERE),
+    refundInFlightOrOwed: async () =>
+      (await gated(REFUND_GATED_PAYMENT_WHERE)) ||
+      awaitsPersonsAnswer(db, "expert", payoutId),
     memberOverageUnpaid: () => gated(MEMBER_OVERAGE_GATED_PAYMENT_WHERE),
     shortfall: async () => {
       const owedAgg = await db.expertEarnings.aggregate({
@@ -3343,6 +3329,7 @@ export async function retryStagedExpertPayout(
         await lockMemberOveragesForSend(tx, {
           earnings: { some: { payoutId } },
         });
+        await lockEarningsForSend(tx, "expert", payoutId);
         const attempt = await tx.expertPayout.updateMany({
           where: {
             id: payoutId,

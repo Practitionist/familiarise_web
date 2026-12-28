@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { paidParticipant } from "@/lib/booking/participants";
+import { readSessionsReturnedToSeats } from "@/lib/booking/session-number-refunds";
 import {
   getStreamVideoClient,
   isStreamConfigured,
@@ -76,7 +77,8 @@ async function addViewers(
 
 /**
  * Adds confirmed webinar or class attendees, as viewers, to the Stream calls already provisioned
- * for the appointment and its extra sessions, so their join skips the membership write. A host or
+ * for the appointment and its extra sessions, so their join skips the membership write. A class
+ * session the seat got back in full, or is owed, is left out, as the join gate refuses it. A host or
  * team member who also holds a seat keeps their own call role, also one who came to it while this
  * wrote. Best effort and post-commit: a missing call is fine because the join route adds any member
  * the call lacks. The caller fences the seats.
@@ -94,7 +96,15 @@ export async function addSeatHoldersToOpenCalls(
         deletedAt: null,
       },
     },
-    select: { streamCallId: true },
+    select: {
+      streamCallId: true,
+      occurrence: {
+        select: {
+          ordinal: true,
+          appointment: { select: { classId: true } },
+        },
+      },
+    },
   });
   if (meetings.length === 0) return;
 
@@ -105,11 +115,23 @@ export async function addSeatHoldersToOpenCalls(
   const attendeeIds = userIds.filter((userId) => !staff.has(userId));
   if (attendeeIds.length === 0) return;
 
+  const sessionReturned = meetings.some((m) => m.occurrence.appointment.classId)
+    ? await readSessionsReturnedToSeats(prisma, appointmentId, attendeeIds)
+    : () => false;
   const written = new Set<string>();
   const results = await Promise.allSettled(
-    meetings.map(({ streamCallId }) =>
+    meetings.map(({ streamCallId, occurrence }) =>
       withStreamCircuitBreaker(() =>
-        addViewers(streamCallId, attendeeIds, written),
+        addViewers(
+          streamCallId,
+          // An extra session's number is its own, so no class session's refund closes it.
+          occurrence.appointment.classId
+            ? attendeeIds.filter(
+                (userId) => !sessionReturned(userId, occurrence.ordinal),
+              )
+            : attendeeIds,
+          written,
+        ),
       ),
     ),
   );

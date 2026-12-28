@@ -10,10 +10,10 @@ export function signUpScreen(page: Page) {
       { name, email }: { name: string; email: string },
       secret: string,
     ) {
-      await page.getByLabel("Name", { exact: true }).fill(name);
+      await page.getByLabel("Your name", { exact: true }).fill(name);
       await page.getByLabel("Email", { exact: true }).fill(email);
       await page.getByLabel("Password", { exact: true }).fill(secret);
-      await page.getByRole("button", { name: "Create Account" }).click();
+      await page.getByRole("button", { name: "Create account" }).click();
     },
   };
 }

@@ -73,7 +73,6 @@ import {
 import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import {
   getFeaturedReviews,
-  getHomeExperts,
   getHomeReviews,
   getHomeStats,
 } from "@/lib/data/home";
@@ -84,10 +83,8 @@ import {
   listProductTopics,
   listPublicDigitalProducts,
 } from "@/lib/data/digital-products-public";
-import {
-  DEFAULT_ORGANISATION_FILTERS,
-  getOrganisationsPage,
-} from "@/lib/data/explore-organisations";
+import { getOrganisationsPage } from "@/lib/data/explore-organisations";
+import { DEFAULT_ORGANISATION_FILTERS } from "@/lib/explore/organisation-types";
 import { parseProductsQuery } from "@/lib/explore/products-query";
 
 const req = (path: string) => new NextRequest(`http://localhost${path}`);
@@ -96,6 +93,17 @@ const planParams = <K extends string>(key: K) => ({
 });
 const productsQuery = parseProductsQuery({});
 const orgFilters = DEFAULT_ORGANISATION_FILTERS;
+type OrgReadArgs = {
+  select: {
+    orgMemberships: {
+      select: {
+        expertProfile: {
+          select: { consultationPlans: { where: unknown; orderBy: unknown } };
+        };
+      };
+    };
+  };
+};
 
 const trendingRows = [{ id: "p1", webinars: [], classes: [] }];
 
@@ -167,7 +175,6 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "findMany",
       () => getExpertReviews("0190a000-0000-7000-8000-000000000001"),
     ],
-    ["home experts", "expertProfile", "findMany", () => getHomeExperts()],
     ["home reviews", "expertReview", "findMany", () => getHomeReviews()],
     [
       "featured reviews",
@@ -206,16 +213,6 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "organization",
       "findMany",
       () => getOrganisationsPage(orgFilters),
-    ],
-    [
-      "organisations ranked by experts",
-      "organization",
-      "findMany",
-      () => getOrganisationsPage({ ...orgFilters, sort: "expertsDesc" }),
-      () =>
-        (rows["organization.findMany"] = [
-          { id: "o1", name: "A", _count: { orgMemberships: 1 } },
-        ]),
     ],
   ];
 
@@ -294,14 +291,6 @@ it("orders each list a consumer reads first or truncates", async () => {
   expect(await getFeaturedReviews()).toEqual([]);
 
   calls.length = 0;
-  await getHomeExperts();
-  const home = calls[0].args as {
-    select: Record<string, { orderBy?: unknown }>;
-  };
-  expect(home.select.reviews.orderBy).toEqual({ createdAt: "desc" });
-  expect(home.select.mentorshipPlans.orderBy).toEqual({ pricePaise: "asc" });
-
-  calls.length = 0;
   await fetchOrgBySlug("acme");
   const org = calls[0].args as {
     select: Record<string, { orderBy?: unknown }>;
@@ -374,7 +363,6 @@ describe("the star samples nested in an expert row", () => {
   });
 
   it.each<[string, () => Promise<unknown>]>([
-    ["home expert cards", () => getHomeExperts()],
     ["curated expert rows", () => getCuratedExperts("rating")],
     ["a category's top experts", () => getTopExpertsInDomain("d1")],
     ["the default expert page", () => getDefaultExpertsPage("recommended", 10)],
@@ -395,4 +383,21 @@ describe("the star samples nested in an expert row", () => {
     await readProfile();
     expect(sampleFilters()).toEqual([{ deletedAt: null }]);
   });
+});
+
+it("prices a person by the same calls on the list and the organisation page", async () => {
+  await getOrganisationsPage(orgFilters);
+  await fetchOrgBySlug("acme");
+  const [list, page] = ["findMany", "findFirst"].map((method) => {
+    const call = calls.find(
+      (c) => c.model === "organization" && c.method === method,
+    );
+    const { where, orderBy } = (call?.args as OrgReadArgs).select.orgMemberships
+      .select.expertProfile.select.consultationPlans;
+    return { where, orderBy };
+  });
+  expect(page).toEqual(list);
+  expect(list.where).toEqual(
+    expect.objectContaining({ status: "PUBLISHED", archivedAt: null }),
+  );
 });

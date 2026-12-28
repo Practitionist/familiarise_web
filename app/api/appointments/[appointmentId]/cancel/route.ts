@@ -1377,13 +1377,12 @@ export async function POST(
               // The from-set rides in `fromIn`, never in `where`: the helper
               // overwrites `completionStatus` in the caller's WHERE with its own
               // from-set, so a status left there is silently discarded.
-              // #1778 — a cancelled 1:1 frees its times: tell anyone waiting.
-              const holdNotices =
-                appointment.consultation || appointment.mentorship
-                  ? await stageNoticesForAppointmentHolds(tx, appointmentId, {
-                      includeConfirmed: true,
-                    })
-                  : null;
+              // A cancelled booking or event frees its host's times: tell anyone waiting.
+              const holdNotices = await stageNoticesForAppointmentHolds(
+                tx,
+                appointmentId,
+                { includeConfirmed: true },
+              );
               const slotsCancelled = await transitionOccurrenceCompletion(tx, {
                 ...auditMeta,
                 where: sessionScope,

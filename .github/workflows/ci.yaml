@@ -97,7 +97,7 @@ jobs:
           esac
           if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
             git diff -z --name-only --no-renames "$range" -- > /tmp/all.z
-            if ! grep -zvE '^(docs/|\.claude/|prompts/)|\.md$' /tmp/all.z > /dev/null &&
+            if ! grep -zvE '^(docs/|\.claude/|prompts/|scripts/ci/docs-baseline\.json$)|\.md$' /tmp/all.z > /dev/null &&
               ! grep -zqxF docs/enterprise/50-operations/07-required-secrets.md /tmp/all.z; then
               code=false
               db=false
@@ -129,6 +129,13 @@ jobs:
         # planning ids (AGENTS.md §1.5). Diff-only, so old comments never block a release.
         if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
         run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
+
+      - name: Docs ratchets
+        # New broken links, overlong pages and broken diagrams fail; the known ones are in
+        # scripts/ci/docs-baseline.json.
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || needs.changes.outputs.before || 'all' }}
+        run: bash scripts/ci/docs-ratchets.sh "$BASE"
 
       - name: Suites that read docs
         run: |
@@ -271,11 +278,12 @@ jobs:
         if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
         run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
 
-      - name: Docs drift guard (warn-only)
-        # Cited repo paths, relative links and start-here line numbers in docs/
-        # and .claude/skills/. Warn-only until the existing docs are clean.
-        continue-on-error: true
-        run: node_modules/.bin/tsx scripts/ci/check-docs-drift.ts
+      - name: Docs ratchets
+        # New broken links, overlong pages and broken diagrams fail; the known ones are in
+        # scripts/ci/docs-baseline.json.
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || needs.changes.outputs.before || 'all' }}
+        run: bash scripts/ci/docs-ratchets.sh "$BASE"
 
       - name: Migration lock-risk lint (Squawk)
         # Only the migration files a pull request adds or changes; rules in .squawk.toml.

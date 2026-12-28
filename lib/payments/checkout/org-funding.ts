@@ -45,6 +45,15 @@ export function assertWithinInvoiceCreditLimit(
   );
 }
 
+/** The organisation changed how it pays between pricing and the booking's commit. */
+export const fundingSourceChangedError = () =>
+  Object.assign(
+    new Error(
+      "This organization's funding source changed while this booking was in progress. Please refresh and try again.",
+    ),
+    { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
+  );
+
 /**
  * An org's unbilled invoice accruals NET of their refund reversal legs
  * (mirrors invoice-rollup.ts, which bills the net). The credit-limit exposure
@@ -217,7 +226,7 @@ export async function resolveOrgFunding(
   let fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE" | null =
     null;
   let programAssignmentId: string | null = null;
-  // ADR 18 — Program behind the assignment above; feeds the curated-panel
+  // Program behind the assignment above; feeds the curated-panel
   // check in revalidateInsideLock.
   let fundingProgramId: string | null = null;
   let callerMembershipId: string | null = null;

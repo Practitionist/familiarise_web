@@ -153,6 +153,13 @@ export async function sentTodayPaise(
 
 export type DailyPayoutCap = "PLATFORM_DAILY_CAP" | "EXPERT_DAILY_CAP";
 
+/** A daily cap a payout would cross, with its amount and what the day has already sent toward it. */
+export interface CrossedDailyCap {
+  cap: DailyPayoutCap;
+  limitPaise: number;
+  sentTodayPaise: number;
+}
+
 /** The daily caps this first send would cross, platform first; empty when it may go. */
 export async function dailyCapsCrossed(
   db: Pick<Tx, "expertPayout">,
@@ -162,23 +169,26 @@ export async function dailyCapsCrossed(
     controls: PayoutControlValues;
     now: Date;
   },
-): Promise<DailyPayoutCap[]> {
+): Promise<CrossedDailyCap[]> {
   const { controls, amountPaise, now } = input;
-  const crossed: DailyPayoutCap[] = [];
-  if (
-    controls.platformDailyCapPaise !== null &&
-    (await sentTodayPaise(db, now)) + amountPaise >
-      controls.platformDailyCapPaise
-  ) {
-    crossed.push("PLATFORM_DAILY_CAP");
-  }
-  if (
-    controls.expertDailyCapPaise !== null &&
-    (await sentTodayPaise(db, now, input.expertProfileId)) + amountPaise >
-      controls.expertDailyCapPaise
-  ) {
-    crossed.push("EXPERT_DAILY_CAP");
-  }
+  const crossed: CrossedDailyCap[] = [];
+  const check = async (
+    cap: DailyPayoutCap,
+    limitPaise: number | null,
+    expertProfileId?: string,
+  ) => {
+    if (limitPaise === null) return;
+    const sent = await sentTodayPaise(db, now, expertProfileId);
+    if (sent + amountPaise > limitPaise) {
+      crossed.push({ cap, limitPaise, sentTodayPaise: sent });
+    }
+  };
+  await check("PLATFORM_DAILY_CAP", controls.platformDailyCapPaise);
+  await check(
+    "EXPERT_DAILY_CAP",
+    controls.expertDailyCapPaise,
+    input.expertProfileId,
+  );
   return crossed;
 }
 

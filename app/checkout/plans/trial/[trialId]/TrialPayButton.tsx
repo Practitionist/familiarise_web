@@ -1,6 +1,5 @@
 "use client";
 
-import { CreditCard } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -15,8 +14,7 @@ export function TrialPayButton({ href }: { href: string }) {
   const router = useRouter();
   return (
     <Button
-      className="w-full"
-      size="lg"
+      className="min-h-12 w-full"
       onClick={() => {
         if (isExternalPayHref(href)) {
           window.open(href, "_blank", "noopener,noreferrer");
@@ -25,7 +23,6 @@ export function TrialPayButton({ href }: { href: string }) {
         router.push(href);
       }}
     >
-      <CreditCard className="mr-2 h-4 w-4" />
       Pay to confirm
     </Button>
   );

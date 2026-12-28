@@ -2,9 +2,9 @@
  * @vitest-environment jsdom
  */
 
-// Home's "requests to answer" count, its Requests card and the tab its links
-// open read one set: the rows the expert must act on. A pay link waiting on
-// its buyer is neither counted, listed on Home nor landed on.
+// Home's "requests to answer" count and the tab its link opens read one set:
+// the rows the expert must act on. A pay link waiting on its buyer is neither
+// counted nor landed on.
 
 // The reads reach payout setup, whose clawback notices load the email stack (unloadable in jsdom).
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -52,7 +52,7 @@ import {
   QueryClientProvider,
   type DehydratedState,
 } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import {
   isValidElement,
   type JSXElementConstructor,
@@ -78,7 +78,6 @@ import {
   RequestsInbox,
   type RequestsInboxProps,
 } from "@/components/dashboard/shared/requests/RequestsInbox";
-import { RequestsInboxPreview } from "@/components/dashboard/shared/requests/RequestsInboxPreview";
 import {
   CP,
   NOW,
@@ -151,15 +150,6 @@ const renderWithQueries = (ui: ReactElement) =>
     </QueryClientProvider>,
   );
 
-async function renderPreview() {
-  renderWithQueries(<RequestsInboxPreview expertProfileId={CP} />);
-  // Two reads in a row: the mentorship tab waits on the consultation counts.
-  await waitFor(
-    () => expect(screen.queryByText("Loading requests")).toBeNull(),
-    { timeout: 8000 },
-  );
-}
-
 /** The props of the first `type` element in a server component's tree. */
 function propsOf<P>(node: ReactNode, type: JSXElementConstructor<P>): P | null {
   if (Array.isArray(node)) {
@@ -188,24 +178,18 @@ async function openRequests(search: Record<string, string> = {}) {
   };
 }
 
-it("lists the paid plan the Home count includes", async () => {
+it("counts the paid plan waiting for times", async () => {
   expect(await countRequestsToAnswer({ expertProfileId: CP })).toBe(1);
-  await renderPreview();
-  expect(screen.queryByText("No requests to answer")).toBeNull();
-  expect(screen.getByText(/Weekly coaching/)).toBeTruthy();
-}, 10_000);
+});
 
 describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
   beforeEach(() =>
     serveRows([awaitingConsultation], [paidUnallocatedMentorship]),
   );
 
-  it("is counted once, and Home lists only the plan", async () => {
+  it("is counted once", async () => {
     expect(await countRequestsToAnswer({ expertProfileId: CP })).toBe(1);
-    await renderPreview();
-    expect(screen.getByText(/Weekly coaching/)).toBeTruthy();
-    expect(screen.queryByText(/Career chat/)).toBeNull();
-  }, 10_000);
+  });
 
   it("opens Mentorships, the tab holding the counted row", async () => {
     const { landingType, seededTabs } = await openRequests();
@@ -303,17 +287,6 @@ describe("an inbox body the renderers cannot draw", () => {
     expect(() => parseRequestsInboxPayload(body)).toThrow(
       "Requests could not be read.",
     );
-  });
-
-  it("shows Retry on Home's card", async () => {
-    serveRoute(await truncated());
-    renderWithQueries(<RequestsInboxPreview expertProfileId={CP} />);
-    expect(
-      await screen.findByText("Requests could not be read.", undefined, {
-        timeout: 5000,
-      }),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
   it("shows Retry on the Requests page", async () => {

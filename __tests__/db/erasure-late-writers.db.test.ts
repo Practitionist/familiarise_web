@@ -13,6 +13,7 @@ import { transferRecording } from "../../lib/stream/recording-transfer-service";
 import { handleRecordingReady } from "../../lib/stream/recording-handlers";
 import { streamRecordingReadySchema } from "../../schemas/webhooks/stream";
 import { seedConsultationRoom } from "./stream/harness-rooms";
+import { eraseRequest } from "../fixtures/erasure-door";
 import { seedUser } from "./seed";
 
 vi.mock(
@@ -127,7 +128,10 @@ vi.mock("../../lib/auth-helpers", async () => ({
     "../../lib/auth-helpers",
   )),
   requireBackofficeSurface: async () => ({
-    session: { user: { id: mockOperator.id } },
+    session: {
+      user: { id: mockOperator.id, role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
   }),
 }));
 
@@ -171,7 +175,9 @@ async function seedLearnerErasure() {
 type Erasure = Awaited<ReturnType<typeof seedLearnerErasure>>;
 
 const process = (erasure: Erasure) =>
-  POST({} as never, { params: Promise.resolve({ id: erasure.requestId }) });
+  POST(eraseRequest(erasure.requestId), {
+    params: Promise.resolve({ id: erasure.requestId }),
+  });
 
 const requestStatus = (erasure: Erasure) =>
   prisma.erasureRequest

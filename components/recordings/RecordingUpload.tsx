@@ -139,7 +139,7 @@ export function RecordingUploadControl({
           type="button"
           size="sm"
           variant="outline"
-          className="h-7"
+          className="h-10"
           onClick={() => setOpen(true)}
         >
           <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />

@@ -1,3 +1,4 @@
+import { openNewDateWindow } from "@/lib/booking/misses";
 import { moveState } from "@/lib/appointments/move-state";
 import type { ClassSessionRow } from "@/components/appointments/detail/ClassSessionControls";
 
@@ -5,7 +6,13 @@ type MovableSession = ClassSessionRow & { isTentative: boolean };
 
 /** A sold webinar or class its host organisation can move, or why it cannot. */
 export type OrgEventMove = { blockedBecause: string | null } & (
-  | { kind: "WEBINAR"; webinarId: string; sessionMinutes: number }
+  | {
+      kind: "WEBINAR";
+      webinarId: string;
+      sessionMinutes: number;
+      /** Set after a confirmed missed webinar: one new date, which is not a move. */
+      newDate?: { offerBy: Date; latestStart: Date };
+    }
   | {
       kind: "CLASS";
       classId: string;
@@ -28,9 +35,15 @@ interface EventBooking {
   occurrences: readonly MovableSession[];
 }
 
+const minutesOf = (s: MovableSession): number =>
+  s.endsAt
+    ? (new Date(s.endsAt).getTime() - new Date(s.startsAt).getTime()) / 60_000
+    : 60;
+
 /**
  * What "Move" does for the organisation that owns the plan. Null for a 1:1, an
- * event nobody has booked, one not on sale, or one with no session ahead.
+ * event nobody has booked, one not on sale, or one with no session ahead, unless its
+ * expert missed the webinar and may still set its one new date.
  */
 export function orgEventMove(
   { webinar, class: cls, participants, occurrences }: EventBooking,
@@ -44,19 +57,27 @@ export function orgEventMove(
     occurrences.map((o) => ({ ...o, startsAt: new Date(o.startsAt) })),
     now,
   );
-  if (!state) return null;
+  if (!state) {
+    const newDate = webinar && openNewDateWindow(occurrences, now);
+    const missed = newDate && occurrences.find((o) => !o.deletedAt);
+    return missed
+      ? {
+          kind: "WEBINAR",
+          webinarId: webinar.id,
+          sessionMinutes: minutesOf(missed),
+          blockedBecause: null,
+          newDate,
+        }
+      : null;
+  }
   if (webinar) {
     const next = occurrences.find(
       (o) => !o.isTentative && !o.deletedAt && new Date(o.startsAt) > now,
     );
-    const minutes = next?.endsAt
-      ? (new Date(next.endsAt).getTime() - new Date(next.startsAt).getTime()) /
-        60_000
-      : 60;
     return {
       kind: "WEBINAR",
       webinarId: webinar.id,
-      sessionMinutes: minutes,
+      sessionMinutes: next ? minutesOf(next) : 60,
       ...state,
     };
   }

@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { StreamCall, StreamTheme } from "@stream-io/video-react-sdk";
-import { ShieldAlert } from "lucide-react";
 
 import {
   leaveCallAndReleaseMedia,
@@ -12,6 +11,7 @@ import {
 import { MeetingRoomSkeleton } from "./MeetingRoomSkeleton";
 import { useGetCallById } from "./hooks/useGetCallById";
 import Alert from "./components/Alert";
+import { ConsentGate } from "./components/ConsentGate";
 import { JoinFailureCard } from "./components/JoinFailureCard";
 import { MeetingLobbyGateCard } from "./components/MeetingLobbyGateCard";
 import MeetingSetup from "./components/MeetingSetup";
@@ -102,13 +102,15 @@ const MeetingPage = () => {
   // The failure card stays mounted while a retry runs, so a retry never flashes the skeleton.
   if (failure && session?.user) {
     return (
-      <JoinFailureCard
-        kind={failure.kind}
-        detail={failure.message}
-        isRetrying={isCallLoading}
-        autoRetryCount={autoRetryCount}
-        onRetry={retryJoin}
-      />
+      <main>
+        <JoinFailureCard
+          kind={failure.kind}
+          detail={failure.message}
+          isRetrying={isCallLoading}
+          autoRetryCount={autoRetryCount}
+          onRetry={retryJoin}
+        />
+      </main>
     );
   }
 
@@ -119,76 +121,48 @@ const MeetingPage = () => {
 
   // Not logged in
   if (!session?.user) {
-    return <Alert title="You need to be logged in to join this meeting" />;
+    return (
+      <main>
+        <Alert title="You need to be logged in to join this meeting" />
+      </main>
+    );
   }
 
   // Inline 1-click DPDP consent prompt when STREAM_DATA_PROCESSING consent is missing
   if (access && !access.hasAccess && consentRequired) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-dvh bg-muted p-4">
-        <div
-          data-testid="stream-consent-prompt"
-          className="w-full max-w-md bg-card p-8 rounded-2xl shadow-xl border border-border text-center"
-        >
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-amber-100 flex items-center justify-center">
-            <ShieldAlert className="w-8 h-8 text-amber-600" />
-          </div>
-          <h2 className="text-xl font-bold text-foreground mb-2">
-            Enable Live Video &amp; Audio Processing
-          </h2>
-          <p className="text-muted-foreground mb-3">{access.message}</p>
-          <p className="text-sm text-muted-foreground/80 mb-6">
-            Under India&apos;s DPDP Act, we need your consent to process live
-            video, audio, and session metadata via our real-time media provider
-            so you can join this session.
-          </p>
-          {consentError && (
-            <p className="mb-4 text-sm text-red-600" role="alert">
-              {consentError}
-            </p>
-          )}
-          <div className="flex flex-col gap-3">
-            <button
-              type="button"
-              onClick={handleGrantConsentAndJoin}
-              disabled={isGrantingConsent}
-              data-testid="grant-stream-consent-button"
-              className="w-full px-6 py-2.5 bg-foreground text-background rounded-lg font-medium hover:bg-foreground/90 transition-colors disabled:opacity-50"
-            >
-              {isGrantingConsent
-                ? "Granting Consent…"
-                : "Grant Consent & Join Session"}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.history.back()}
-              className="w-full px-6 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-            >
-              Go Back
-            </button>
-          </div>
-        </div>
-      </div>
+      <main>
+        <ConsentGate
+          message={access.message}
+          error={consentError}
+          isGranting={isGrantingConsent}
+          onGrant={handleGrantConsentAndJoin}
+        />
+      </main>
     );
   }
 
   // Access refused (too early, session concluded, or unauthorized)
   if (access && !access.hasAccess) {
     return (
-      <MeetingLobbyGateCard
-        meetingId={id as string}
-        access={access}
-        onRetryJoin={retryJoin}
-      />
+      <main>
+        <MeetingLobbyGateCard
+          meetingId={id as string}
+          access={access}
+          onRetryJoin={retryJoin}
+        />
+      </main>
     );
   }
 
   if (!call) {
     return (
-      <Alert
-        title="Meeting Not Found"
-        description="The meeting you're trying to join doesn't exist or has ended."
-      />
+      <main>
+        <Alert
+          title="We couldn’t find this session."
+          description="The link doesn’t match a session, or the session has ended."
+        />
+      </main>
     );
   }
 

@@ -3,6 +3,13 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
+import {
+  AUTH_FIELD,
+  AUTH_FIELD_ERROR,
+  AUTH_HINT,
+  AUTH_LABEL,
+  AUTH_LINK,
+} from "@/components/auth/auth-styles";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/utils/tailwind";
@@ -35,7 +42,7 @@ export function ReferralCodeField({
         disabled={disabled}
         aria-expanded={false}
         aria-controls="referral-code"
-        className="mt-3 inline-flex items-center gap-1 text-sm text-zinc-400 underline-offset-4 hover:text-white hover:underline"
+        className={cn(AUTH_LINK, "gap-1 self-start")}
       >
         Have a referral code?
         <ChevronRight aria-hidden="true" className="h-4 w-4" />
@@ -44,8 +51,10 @@ export function ReferralCodeField({
   }
 
   return (
-    <div className="grid gap-2 mt-4">
-      <Label htmlFor="referral-code">Referral code (optional)</Label>
+    <div className="grid gap-1.5">
+      <Label htmlFor="referral-code" className={AUTH_LABEL}>
+        Referral code (optional)
+      </Label>
       <Input
         id="referral-code"
         placeholder="Enter referral code"
@@ -56,14 +65,12 @@ export function ReferralCodeField({
         autoFocus={value === ""}
         aria-invalid={invalid ? true : undefined}
         aria-describedby="referral-code-status"
+        className={AUTH_FIELD}
       />
       <output
         id="referral-code-status"
         htmlFor="referral-code"
-        className={cn(
-          "block text-sm",
-          invalid ? "text-destructive" : "text-zinc-400",
-        )}
+        className={cn("block", invalid ? AUTH_FIELD_ERROR : AUTH_HINT)}
       >
         {referralCheckText(check)}
       </output>

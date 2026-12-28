@@ -7,25 +7,31 @@ import type {
   PublicReviewSummary,
   PublicReviewsPage,
 } from "@/lib/data/expert-reviews";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
-import { ArrowLeft } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import {
   bookTimeHref,
   consultationCheckoutHref,
 } from "@/lib/booking/picked-time";
 import { authHref } from "@/lib/navigation/auth-return";
-import { AboutSection } from "./components/AboutSection";
+import { aboutContent, AboutSection } from "./components/AboutSection";
 import { ClassesAndWebinars } from "./components/ClassesAndWebinars";
-import { DigitalProductsSection } from "./components/DigitalProductsSection";
+import { ProfileProducts } from "./components/ProfileProducts";
 import type { PublicProductCard } from "@/lib/data/digital-products-public";
 import { ExperienceSection } from "./components/ExperienceSection";
 import { ExpertPricing } from "./components/ExpertPricing";
-import { PlanDetailsSnapshot } from "./components/PlanDetailsSnapshot";
+import {
+  BookingBottomBar,
+  BOOKING_CARD_ID,
+} from "./components/BookingBottomBar";
+import { bookingBlockFor } from "./components/booking-access";
+import { ChosenPlan } from "./components/ChosenPlan";
+import { AvailabilitySection } from "./components/AvailabilitySection";
+import { HowBookingWorks } from "./components/HowBookingWorks";
+import { weeklyHours } from "@/lib/explore/weekly-hours";
+import { zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import {
   planSelection,
   withPlanSelection,
@@ -34,10 +40,6 @@ import {
 } from "@/lib/explore/plan-selection";
 import { replaceUrl } from "@/lib/navigation/history";
 import { ProfileHeader } from "./components/ProfileHeader";
-import {
-  ProfileAnchorTabs,
-  PROFILE_SECTION_SCROLL_MARGIN,
-} from "./components/ProfileAnchorTabs";
 import { ReviewsSection } from "./components/ReviewsSection";
 import { ProfileReviewComposer } from "@/components/reviews/ProfileReviewComposer";
 import { useNowTick } from "@/hooks/use-now-tick";
@@ -45,7 +47,15 @@ import { calendarDayOf } from "@/lib/time/grid-zone";
 import { useDisplayZone } from "@/lib/time/use-display-zone";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { useNextAvailableLabel } from "./use-next-available";
-import { cn } from "@/utils/tailwind";
+import { Shell } from "@/components/marketing/Shell";
+import { PALETTES } from "@/components/marketing/palettes";
+import {
+  DetailsFrame,
+  DetailsPanel,
+} from "@/components/explore/details/DetailsFrame";
+import { menuOf } from "@/app/explore/programs/plans/components/PlanSections";
+import { hoursShort } from "@/lib/explore/plan-facts";
+import { planDurationText } from "@/lib/offerings/plan-length-copy";
 
 interface ExpertProfileClientProps {
   expertDetails: ExpertDetailData;
@@ -67,7 +77,6 @@ export function ExpertProfileClient({
   const { data: session, isPending: isSessionPending } = useSession();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const pricingRef = useRef<HTMLDivElement>(null);
   const [autoOpenTrial, setAutoOpenTrial] = useState(false);
 
   // The plan switcher and the pricing sidebar show the one selection the URL
@@ -165,7 +174,7 @@ export function ExpertProfileClient({
 
     // Small delay to let the page render before scrolling
     const timer = setTimeout(() => {
-      pricingRef.current?.scrollIntoView({
+      document.getElementById(BOOKING_CARD_ID)?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
@@ -267,95 +276,86 @@ export function ExpertProfileClient({
     [expertDetails, session?.user?.id, router, toast],
   );
 
-  return (
-    <main className="bg-muted">
-      {/* Back Navigation */}
-      <div className="bg-card border-b border-border">
-        <div className="w-full px-4 md:px-8 lg:px-12 py-4">
-          <Link
-            href="/explore/experts"
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Experts
-          </Link>
-        </div>
-      </div>
+  const hasPrograms =
+    expertDetails.classPlans.length > 0 ||
+    expertDetails.webinarPlans.length > 0;
+  const selectedConsultation =
+    selection.tab === "consultation"
+      ? expertDetails.consultationPlans.find(
+          (plan) => plan.id === selection.consultationPlanId,
+        )
+      : undefined;
+  const selectedMentorship =
+    selection.tab === "mentorship"
+      ? expertDetails.mentorshipPlans.find(
+          (plan) => plan.id === selection.mentorshipPlanId,
+        )
+      : undefined;
+  const selectedPlan = selectedConsultation ?? selectedMentorship;
+  const blocked = bookingBlockFor(session?.user, expertDetails.id);
+  const unavailable =
+    expertDetails.isAcceptingRequests === false ||
+    (Boolean(selectedMentorship) && expertDetails.planClientsFull === true);
 
-      <ProfileAnchorTabs
-        present={{
-          about: true,
-          plans: hasOneOnOnePlans,
-          sessions: hasOneOnOnePlans,
-          programs:
-            expertDetails.classPlans.length > 0 ||
-            expertDetails.webinarPlans.length > 0,
-          products: digitalProducts.length > 0,
-          reviews: expertDetails._count.reviews > 0,
-        }}
+  // Only a weekly schedule repeats, and a paused expert has no hours to offer.
+  const week =
+    hasOneOnOnePlans &&
+    expertDetails.isAcceptingRequests &&
+    expertDetails.scheduleType === "WEEKLY"
+      ? weeklyHours(expertDetails.availabilityWindowsWeekly, timezone, now)
+      : [];
+
+  const menu = menuOf([
+    {
+      id: "about",
+      label: "About",
+      present: aboutContent(expertDetails).present,
+    },
+    { id: "plans", label: "Plans", present: hasOneOnOnePlans },
+    { id: "availability", label: "Availability", present: week.length > 0 },
+    { id: "programs", label: "Programs", present: hasPrograms },
+    { id: "products", label: "Products", present: digitalProducts.length > 0 },
+    {
+      id: "reviews",
+      label: "Reviews",
+      present: expertDetails._count.reviews > 0,
+    },
+  ]);
+
+  return (
+    <Shell palette={PALETTES.wine}>
+      <ProfileHeader
+        userDetails={userDetails}
+        expertDetails={expertDetails}
+        reviewCount={expertDetails._count.reviews}
       />
 
-      {/* Main Content Area - Profile, About, Availability + Pricing */}
-      <div className="w-full px-4 md:px-8 lg:px-12 py-8 md:py-12">
-        <div className="flex flex-col xl:flex-row gap-8 xl:gap-12">
-          {/* Main Content */}
-          <motion.div
-            className="flex-1 min-w-0"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <div className="space-y-8">
-              <ProfileHeader
-                userDetails={userDetails}
-                expertDetails={expertDetails}
-                reviewCount={expertDetails._count.reviews}
-              />
-
-              <div id="about" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                <AboutSection
-                  userDetails={userDetails}
-                  expertDetails={expertDetails}
-                />
-              </div>
-
-              <ExperienceSection
-                workExperiences={userDetails.workExperiences || []}
-                education={userDetails.educations || []}
-                certifications={userDetails.certifications}
-              />
-
-              {hasOneOnOnePlans && (
-                <div id="plans" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                  <PlanDetailsSnapshot
-                    consultationPlans={expertDetails.consultationPlans}
-                    mentorshipPlans={expertDetails.mentorshipPlans}
-                    activeServiceTab={selection.tab}
-                    onServiceTabChange={changeServiceTab}
-                    selectedConsultationPlanId={selection.consultationPlanId}
-                    onSelectConsultationPlanId={selectConsultationPlan}
-                    selectedMentorshipPlanId={selection.mentorshipPlanId}
-                    onSelectMentorshipPlanId={selectMentorshipPlan}
-                  />
-                </div>
-              )}
-            </div>
-          </motion.div>
-
-          {/* Sidebar - Pricing */}
-          <motion.div
-            ref={pricingRef}
-            id="sessions"
-            className={cn(
-              PROFILE_SECTION_SCROLL_MARGIN,
-              "w-full xl:w-[450px] 2xl:w-[500px] flex-shrink-0",
-            )}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-          >
-            <ExpertPricing
+      <DetailsFrame
+        menu={menu}
+        menuLabel="Profile sections"
+        before={
+          <>
+            <AboutSection
               userDetails={userDetails}
+              expertDetails={expertDetails}
+            />
+            <ExperienceSection
+              workExperiences={userDetails.workExperiences || []}
+              education={userDetails.educations || []}
+              certifications={userDetails.certifications}
+              achievements={expertDetails.achievements}
+            />
+            <ChosenPlan
+              consultationPlans={expertDetails.consultationPlans}
+              mentorshipPlans={expertDetails.mentorshipPlans}
+              kind={selection.tab}
+              planId={selectedPlan?.id ?? ""}
+            />
+          </>
+        }
+        panel={
+          <DetailsPanel id={BOOKING_CARD_ID} label="Book a session">
+            <ExpertPricing
               expertDetails={expertDetails}
               handleConsultationBooking={handleConsultationBooking}
               handleMentorshipBooking={handleMentorshipBooking}
@@ -373,78 +373,61 @@ export function ExpertProfileClient({
               selectedMentorshipPlanId={selection.mentorshipPlanId}
               onSelectMentorshipPlanId={selectMentorshipPlan}
             />
-          </motion.div>
-        </div>
-      </div>
+          </DetailsPanel>
+        }
+      >
+        <AvailabilitySection
+          week={week}
+          zoneLabel={zoneDisplayLabel(now, timezone)}
+        />
+        {selectedPlan && expertDetails.isAcceptingRequests && (
+          <HowBookingWorks
+            kind={selection.tab}
+            mode={expertDetails.bookingMode}
+          />
+        )}
+        {hasPrograms && (
+          <ClassesAndWebinars
+            classPlans={expertDetails.classPlans}
+            webinarPlans={expertDetails.webinarPlans}
+            host={expertDetails}
+          />
+        )}
+        <ProfileProducts products={digitalProducts} />
+      </DetailsFrame>
 
-      {/* Classes & Webinars - Below main content only, not under pricing */}
-      <div className="w-full px-4 md:px-8 lg:px-12 pb-8">
-        <div className="flex flex-col xl:flex-row gap-8 xl:gap-12">
-          <motion.div
-            className="flex-1 min-w-0"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-          >
-            <div className="space-y-8">
-              {(expertDetails.classPlans.length > 0 ||
-                expertDetails.webinarPlans.length > 0) && (
-                <div id="programs" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                  <ClassesAndWebinars
-                    classPlans={expertDetails.classPlans}
-                    webinarPlans={expertDetails.webinarPlans}
-                    host={expertDetails}
-                  />
-                </div>
-              )}
-              {digitalProducts.length > 0 && (
-                <div id="products" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                  <DigitalProductsSection products={digitalProducts} />
-                </div>
-              )}
-            </div>
-          </motion.div>
-          {/* Spacer to match pricing sidebar width */}
-          <div className="hidden xl:block w-[450px] 2xl:w-[500px] flex-shrink-0" />
-        </div>
-      </div>
+      <ReviewsSection
+        source={{ expertId: expertDetails.id }}
+        firstPage={reviews}
+        summary={reviewSummary}
+        viewerSignedIn={Boolean(session?.user)}
+        reviewCount={expertDetails._count.reviews}
+        publishedRating={expertDetails.publishedRating}
+        ratedReviewerCount={expertDetails.ratedReviewerCount}
+        // A review is about the expert, so it is written on their profile. A
+        // client island: eligibility is per viewer and this page is cached.
+        composer={
+          <ProfileReviewComposer
+            expertProfileId={expertDetails.id}
+            expertName={expertDetails.user?.name ?? null}
+          />
+        }
+      />
 
-      {/* Reviews - Below main content only, not under pricing */}
-      <div className="w-full px-4 md:px-8 lg:px-12 pb-12">
-        <div className="flex flex-col xl:flex-row gap-8 xl:gap-12">
-          <motion.div
-            className="flex-1 min-w-0"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.3 }}
-          >
-            <ReviewsSection
-              source={{ expertId: expertDetails.id }}
-              firstPage={reviews}
-              summary={reviewSummary}
-              viewerSignedIn={Boolean(session?.user)}
-              reviewCount={expertDetails._count.reviews}
-              publishedRating={expertDetails.publishedRating}
-              ratedReviewerCount={expertDetails.ratedReviewerCount}
-              // a review is about the EXPERT, so it is written on
-              // their profile. It was only ever writable from the appointment
-              // detail page, which contradicted the model. A client island
-              // because eligibility is a per-user answer and this page is
-              // statically cached — rendering it server-side would either force
-              // the page dynamic or land one viewer's eligibility in a shared
-              // cache entry.
-              composer={
-                <ProfileReviewComposer
-                  expertProfileId={expertDetails.id}
-                  expertName={expertDetails.user?.name ?? null}
-                />
+      <BookingBottomBar
+        plan={
+          selectedPlan && !blocked
+            ? {
+                title: selectedPlan.title,
+                pricePaise: selectedPlan.pricePaise,
+                length: selectedConsultation
+                  ? hoursShort(selectedConsultation.durationInHours)
+                  : selectedMentorship && planDurationText(selectedMentorship),
               }
-            />
-          </motion.div>
-          {/* Spacer to match pricing sidebar width */}
-          <div className="hidden xl:block w-[450px] 2xl:w-[500px] flex-shrink-0" />
-        </div>
-      </div>
-    </main>
+            : null
+        }
+        action={unavailable ? "See options" : "See times"}
+      />
+    </Shell>
   );
 }

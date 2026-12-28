@@ -17,7 +17,6 @@ import {
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import { DigitalProductCategory, PlanLevel } from "@prisma/client";
-import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/digital-products/constants";
 import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
@@ -45,17 +44,6 @@ const sharedDefaults = {
   targetAudience: [] as string[],
   whatsIncluded: [] as string[],
   faqs: [] as { question: string; answer: string; order?: number }[],
-};
-
-/** A class start as an ISO string, rounded up to the half-hour grid every session is stored on. */
-const toGridIsoDate = (value: unknown): string | undefined => {
-  const ms =
-    value instanceof Date ? value.getTime() : Date.parse(String(value));
-  return Number.isNaN(ms)
-    ? undefined
-    : new Date(
-        Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
-      ).toISOString();
 };
 
 /** Which group-event instance a save addresses, and its current status. */
@@ -335,7 +323,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       if (!wrapper?.classPlan) return undefined;
       return toFormValues(wrapper.classPlan);
     },
-    save: ({ schedulingStartDate, ...values }, expertId, ctx) =>
+    save: (values, expertId, ctx) =>
       ClassService.saveClass(
         {
           id: ctx?.instanceId,
@@ -343,9 +331,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           classPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         expertId,
-        // The expert sets the times on Manage timings; an organisation has no
-        // such page, so its form names the first session.
-        ctx?.organizationId ? toGridIsoDate(schedulingStartDate) : undefined,
+        // No date: the times are set on the next page.
+        undefined,
         ctx?.organizationId,
       ),
   },

@@ -6,7 +6,7 @@
  * settings PUT, availability writes, and a verification decision.
  *
  * Weights are a product choice, pinned by a test so they only move on purpose.
- * See docs/onboarding/01-system-reference.md §11.
+ * See docs/onboarding/01-system-reference.md, section 8.
  */
 
 import type { Tx } from "@/lib/prisma";
@@ -72,7 +72,6 @@ export async function recomputeProfileCompletion(
       description: true,
       headline: true,
       experience: true,
-      scheduleType: true,
       verificationStatus: true,
       user: {
         select: {
@@ -104,11 +103,8 @@ export async function recomputeProfileCompletion(
     headline: profile.headline,
     experience: profile.experience,
     hasDomainDetail: c.subDomains + c.tags > 0,
-    // The other kind's rows stay stored after a switch and publish nothing.
     hasAvailability:
-      (profile.scheduleType === "WEEKLY"
-        ? c.availabilityWindowsWeekly
-        : c.availabilityWindowsCustom) > 0,
+      c.availabilityWindowsWeekly + c.availabilityWindowsCustom > 0,
     hasPlan:
       c.consultationPlans + c.mentorshipPlans + c.webinarPlans + c.classPlans >
       0,

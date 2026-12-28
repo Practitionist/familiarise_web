@@ -1,8 +1,11 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Hash, ChevronDown, ChevronUp } from "lucide-react";
-import { TopicWithCount } from "@/lib/explore/programs";
+
+import type { TopicWithCount } from "@/lib/explore/programs";
+import { cn } from "@/utils/tailwind";
+
+import { FOCUS, SHELF_HEADING, TEXT_LINK } from "./styles";
 
 interface CategoryGridProps {
   topics: TopicWithCount[];
@@ -10,17 +13,7 @@ interface CategoryGridProps {
   onTopicSelect: (topicId: string) => void;
 }
 
-const INITIAL_DISPLAY = 9;
-
-function SkeletonCard() {
-  return (
-    <div className="rounded-xl border border-border p-5 animate-pulse">
-      <div className="w-10 h-10 bg-muted rounded-lg mb-3" />
-      <div className="h-5 bg-muted rounded w-3/4 mb-2" />
-      <div className="h-4 bg-muted rounded w-1/2" />
-    </div>
-  );
-}
+const INITIAL_DISPLAY = 8;
 
 function CategoryGridImpl({
   topics,
@@ -28,64 +21,62 @@ function CategoryGridImpl({
   onTopicSelect,
 }: CategoryGridProps) {
   const [expanded, setExpanded] = useState(false);
-
-  if (isLoading) {
-    return (
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <SkeletonCard key={i} />
-        ))}
-      </div>
-    );
-  }
-
-  if (topics.length === 0) return null;
-
+  if (!isLoading && topics.length === 0) return null;
   const displayed = expanded ? topics : topics.slice(0, INITIAL_DISPLAY);
-  const hasMore = topics.length > INITIAL_DISPLAY;
 
   return (
-    <div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        {displayed.map((topic) => (
+    <section aria-labelledby="browse-topics">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <h2 id="browse-topics" className={SHELF_HEADING}>
+          Browse by topic
+        </h2>
+        {topics.length > INITIAL_DISPLAY && (
           <button
-            key={topic.id}
-            onClick={() => onTopicSelect(topic.id)}
-            className="group text-left rounded-xl border border-border bg-card p-5 hover:border-border hover:shadow-md transition-all duration-200"
-          >
-            <div className="w-10 h-10 rounded-lg bg-muted group-hover:bg-primary flex items-center justify-center mb-3 transition-colors">
-              <Hash className="w-5 h-5 text-muted-foreground group-hover:text-primary-foreground transition-colors" />
-            </div>
-            <h3 className="font-semibold text-foreground text-sm mb-1 line-clamp-1">
-              {topic.name}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {topic.programCount}{" "}
-              {topic.programCount === 1 ? "program" : "programs"}
-            </p>
-          </button>
-        ))}
-      </div>
-
-      {hasMore && (
-        <div className="flex justify-center mt-6">
-          <button
+            type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-muted-foreground bg-muted rounded-lg hover:bg-muted/80 transition-colors"
+            className={TEXT_LINK}
           >
-            {expanded ? (
-              <>
-                Show Less <ChevronUp className="w-4 h-4" />
-              </>
-            ) : (
-              <>
-                View All Categories <ChevronDown className="w-4 h-4" />
-              </>
-            )}
+            {expanded
+              ? "Show fewer topics"
+              : `View all ${topics.length} topics`}
           </button>
+        )}
+      </div>
+      {isLoading ? (
+        <div aria-hidden="true" className="grid gap-3 md:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className="h-24 rounded-[18px] bg-zinc-100 motion-safe:animate-pulse"
+            />
+          ))}
         </div>
+      ) : (
+        <ul className="flex flex-wrap gap-x-9 gap-y-1 md:grid md:grid-cols-4 md:gap-3">
+          {displayed.map((topic) => (
+            <li key={topic.id} className="min-w-0">
+              <button
+                type="button"
+                onClick={() => onTopicSelect(topic.id)}
+                className={cn(
+                  "min-h-14 text-left font-headline text-2xl font-extrabold tracking-[-0.03em] underline decoration-page-line underline-offset-8 md:flex md:h-full md:min-h-[clamp(6rem,7vw,9.5rem)] md:w-full md:items-end md:justify-between md:gap-3 md:rounded-[18px] md:bg-page-soft md:px-5 md:py-4 md:text-[clamp(1.5rem,2.1vw,2.5rem)] md:no-underline md:hover:bg-page-deep md:hover:text-white",
+                  FOCUS,
+                )}
+              >
+                {topic.name}
+                <sup className="ml-1 font-sans text-[0.8125rem] font-semibold tracking-normal md:static">
+                  {topic.programCount}
+                  <span className="sr-only">
+                    {topic.programCount === 1 ? " program" : " programs"}
+                  </span>
+                </sup>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </section>
   );
 }
 

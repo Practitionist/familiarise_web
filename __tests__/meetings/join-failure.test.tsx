@@ -96,8 +96,8 @@ describe("providerRetryDelayMs", () => {
 describe("JoinFailureCard", () => {
   it.each([
     ["provider_unavailable", "Your session is protected"],
-    ["room_full", "close that tab and try again"],
-    ["unknown", "Try again"],
+    ["room_full", "close it there and try again"],
+    ["unknown", "Try once more"],
   ] as const)("shows guidance and a working Retry for %s", (kind, copy) => {
     const onRetry = vi.fn();
     render(

@@ -4,6 +4,7 @@
  * parent's origin, so a second release waits, expiry and withdrawal restore
  * exactly what moved, and a restored request costs no reschedule.
  */
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -60,6 +61,7 @@ vi.mock("../../../lib/booking/reschedule-restore", async () => {
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as withdraw } from "../../../app/api/appointments/[appointmentId]/reschedule/withdraw/route";
 import { expireRescheduleProposals } from "../../../scripts/appointments/expire-reschedule-proposals";
+import { parkParentForUnrestoredEnding } from "../../../lib/booking/reschedule-restore";
 import { RELEASE_ONE_WEEK_MESSAGE } from "../../../lib/booking/release-weeks";
 
 const hoursAhead = (hours: number) =>
@@ -368,6 +370,38 @@ describe("1:1 reschedule lifecycle on the database", () => {
     );
     expect(untouched.status).toBe("APPROVED_PENDING_PAYMENT");
     expect(untouched.requests).toEqual([]);
+  });
+
+  it("a park the database refuses leaves the transaction able to commit the ending", async () => {
+    const { booking } = await paidConsultation();
+    await post(reschedule, "/reschedule", booking.appointmentId);
+    const request = await prisma.rescheduleRequest.findFirstOrThrow({
+      where: { appointmentId: booking.appointmentId },
+      include: {
+        appointment: { select: { consultationId: true, mentorshipId: true } },
+      },
+    });
+
+    const park = await prisma.$transaction(async (tx) => {
+      await tx.rescheduleRequest.update({
+        where: { id: request.id },
+        data: { status: "DECLINED", openForAppointmentId: null },
+      });
+      return parkParentForUnrestoredEnding(tx, request, {
+        // No such user, so the history row breaks its foreign key.
+        actorUserId: randomUUID(),
+        reason: "test",
+        op: "test-park",
+      });
+    });
+
+    expect(park.parkError).toBeDefined();
+    const after = await bookingState(
+      booking.appointmentId,
+      booking.consultationId!,
+    );
+    expect(after.requests[0]).toMatchObject({ status: "DECLINED" });
+    expect(after.status).toBe("PENDING");
   });
 
   it("one failing proposal is rotated behind the rest instead of blocking the run", async () => {

@@ -153,7 +153,7 @@ function renderPanel() {
 }
 
 function typeReason(text: string) {
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: text },
   });
 }
@@ -390,7 +390,7 @@ describe("CaseChatPanel intervention", () => {
     ).toBeDisabled();
     fireEvent.change(basis, { target: { value: "SAFETY" } });
     expect(screen.getByRole("note")).toHaveTextContent(
-      "your reason is kept in the audit log",
+      "your reason is kept in the activity log",
     );
     fireEvent.click(screen.getByLabelText("168 hours (7 days)"));
     fireEvent.click(
