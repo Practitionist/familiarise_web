@@ -28,7 +28,10 @@ vi.mock("../../lib/prisma", () => ({
       findUniqueOrThrow: vi.fn(),
       aggregate: vi.fn(),
     },
-    organizationEarnings: { updateMany: vi.fn().mockResolvedValue({}) },
+    organizationEarnings: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn().mockResolvedValue({}),
+    },
     orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
     tDSRecord: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },

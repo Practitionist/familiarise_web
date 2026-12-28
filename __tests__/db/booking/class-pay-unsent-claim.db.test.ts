@@ -9,7 +9,11 @@ import "./harness-payout-mock-setup";
 import prisma from "../../../lib/prisma";
 import { seedHost, seedLearner } from "./harness";
 import {
+  accrue,
+  classWithSeat,
+  DAY_MS,
   expertRows,
+  orgRow,
   rulesHeld,
   ruled,
   soloClassWithSeat,
@@ -25,6 +29,11 @@ import {
 } from "./harness-payout-failures";
 import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
 import { balancePaise } from "./harness-payouts";
+
+// The payout doubles keep the real flags beside live payouts; the organisation split reads this one.
+vi.hoisted(() => {
+  process.env.ENABLE_HOST_ORGS = "true";
+});
 
 /** Runs once, after a send's staging committed and before its start mark. */
 const hooks = vi.hoisted(() => ({
@@ -68,6 +77,10 @@ import {
   createPayoutBatch,
   processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
+import {
+  createOrgPayoutBatch,
+  processOrgPayout,
+} from "../../../lib/payments/payouts/org-payout-service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 openPayoutControlsForSuite();
@@ -170,6 +183,57 @@ describe("a payout claimed and not sent", () => {
       ).status,
     ).toBe("READY");
   });
+});
+
+it("an organisation's payout claimed and not sent is cancelled by the ruling too", async () => {
+  vi.stubEnv("ENABLE_LIVE_PAYOUTS", "true");
+  const w = await classWithSeat({ price: 600_000 });
+  await accrue(w.seat.paymentId);
+  for (const n of [1, 2, 3, 4]) await rulesHeld(w.cls, n);
+  await releaseEarningsFromHold();
+  const settledAt = new Date(Date.now() - 3 * DAY_MS);
+  const account = await prisma.organizationPayoutAccount.create({
+    data: {
+      organizationId: w.orgId,
+      accountHolderName: "Host org",
+      accountNumberLast4: "4321",
+      bankName: "Test Bank",
+      ifscCode: "TEST0000001",
+      razorpayFundAccountId: `fa_dbtier_${w.orgId}`,
+      status: "VERIFIED",
+      verifiedAt: settledAt,
+    },
+  });
+  await prisma.$executeRaw`UPDATE "OrganizationPayoutAccount" SET "updatedAt" = ${settledAt} WHERE id = ${account.id}`;
+  const minted = await createOrgPayoutBatch(
+    w.orgId,
+    new Date(Date.now() - 90 * DAY_MS),
+    new Date(Date.now() + DAY_MS),
+  );
+  await prisma.organizationPayout.updateMany({
+    where: { organizationId: w.orgId },
+    data: { status: "APPROVED", platformHeldAt: null },
+  });
+  hooks.beforeMark = () => ruled(w.cls, 4, "CUT_SHORT");
+
+  await processOrgPayout(minted.payoutId);
+
+  expect(razorpayX.createPayout).not.toHaveBeenCalled();
+  const payout = await prisma.organizationPayout.findUniqueOrThrow({
+    where: { id: minted.payoutId },
+  });
+  expect({
+    status: payout.status,
+    deducted: payout.tdsDeductedAt,
+    fund: payout.sentFundAccountId,
+  }).toEqual({ status: "CANCELLED", deducted: null, fund: null });
+  const share = await orgRow(w.seat.paymentId);
+  expect([share.status, share.orgPayoutId, share.holdUntilAt]).toEqual([
+    "PENDING",
+    null,
+    null,
+  ]);
+  vi.unstubAllEnvs();
 });
 
 it("two rulings on shares of one payout both finish", async () => {

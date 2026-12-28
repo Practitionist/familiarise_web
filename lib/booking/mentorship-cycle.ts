@@ -42,7 +42,7 @@ const CYCLE_NOTICE_KEPT_AFTER_PLAN_END_MS = 14 * 24 * 3_600_000;
 
 type SettleTx = Pick<
   Tx,
-  "appointment" | "expertEarnings" | "idempotencyRecord"
+  "appointment" | "expertEarnings" | "idempotencyRecord" | "ledgerTransaction"
 > &
   StageBellTx &
   StagingTx;
@@ -138,6 +138,14 @@ const PLAN_DELIVERY_SELECT = {
   },
 } satisfies Prisma.AppointmentSelect;
 
+/** Rows a session's verdict may date: unstamped ones, and sent ones, whose date says whether they still stand. */
+const DATABLE = {
+  OR: [
+    ...UNSTAMPED.OR,
+    { status: { in: ["BATCHED" as const, "PAID" as const] } },
+  ],
+};
+
 /**
  * Every tranche up to the highest matured one that is still unstamped is
  * dated a full hold from the plan's last verified session end, however late
@@ -145,7 +153,7 @@ const PLAN_DELIVERY_SELECT = {
  * matured.
  */
 async function stampMaturedTranches(
-  tx: Pick<Tx, "expertEarnings"> & {
+  tx: Pick<Tx, "expertEarnings" | "ledgerTransaction"> & {
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
   },
   plan: {
@@ -172,22 +180,23 @@ async function stampMaturedTranches(
     lastOccurrenceEndsAt: lastVerifiedEnd,
     holdHours: holdHoursFor("MENTORSHIP"),
   });
-  await stampExpertHolds(
-    tx,
-    {
-      paymentId: { in: plan.paymentIds },
-      cycleOrdinal: { lte: matured },
-      holdUntilAt: null,
-      ...UNSTAMPED,
-    },
-    holdUntilAt,
+  // A share the bank already has takes one of the matured places, so none is dated twice over.
+  const due = (await placeShares(tx, plan.paymentIds)).filter(
+    (s) => s.place !== null && s.place <= matured && s.holdUntilAt === null,
   );
+  if (due.length > 0) {
+    await stampExpertHolds(
+      tx,
+      { id: { in: due.map((s) => s.id) }, holdUntilAt: null, ...DATABLE },
+      holdUntilAt,
+    );
+  }
   if (matured >= tranches.count - 1) {
     await tx.organizationEarnings?.updateMany?.({
       where: {
         paymentId: { in: plan.paymentIds },
         holdUntilAt: null,
-        ...UNSTAMPED,
+        ...DATABLE,
       },
       data: { holdUntilAt },
     });
@@ -290,7 +299,7 @@ export async function redateTranchesAfterVoid(
     where: {
       ...onWeeks("none"),
       holdUntilAt: { not: null },
-      OR: [...UNSTAMPED.OR, { status: { in: ["BATCHED", "PAID"] } }],
+      ...DATABLE,
     },
     data: { holdUntilAt: null },
   });
@@ -303,7 +312,7 @@ export async function redateTranchesAfterVoid(
     );
   }
   await tx.organizationEarnings.updateMany({
-    where: stamped,
+    where: { ...stamped, ...(orgHoldUntilAt ? {} : DATABLE) },
     data: { holdUntilAt: orgHoldUntilAt },
   });
 }

@@ -39,7 +39,11 @@ export function realRefundsEachTest(): void {
 }
 
 /** A four-session class on an organisation's plan (platform 10%, organisation 30%) with one captured seat and no earnings yet. */
-export async function classWithSeat({ coInstructor = false } = {}) {
+export async function classWithSeat({
+  coInstructor = false,
+  price = SHAPE.price,
+} = {}) {
+  const shape = { ...SHAPE, price };
   const host = await seedHost();
   const { orgId } = await seedOrgWithExpert(host);
   await prisma.rateCard.create({
@@ -51,7 +55,7 @@ export async function classWithSeat({ coInstructor = false } = {}) {
       effectiveFrom: new Date(Date.now() - 365 * DAY_MS),
     },
   });
-  const cls = await seedClassUnderWay(host, SHAPE);
+  const cls = await seedClassUnderWay(host, shape);
   const { classPlanId } = await prisma.class.findUniqueOrThrow({
     where: { id: cls.classId },
     select: { classPlanId: true },
@@ -61,7 +65,7 @@ export async function classWithSeat({ coInstructor = false } = {}) {
     data: { organizationId: orgId },
   });
   if (coInstructor) await acceptedCoInstructor(cls.classId);
-  const seat = await seatClassBuyer(cls, SHAPE);
+  const seat = await seatClassBuyer(cls, shape);
   await prisma.payment.update({
     where: { id: seat.paymentId },
     data: { isMockPayment: false, capturedAt: new Date() },

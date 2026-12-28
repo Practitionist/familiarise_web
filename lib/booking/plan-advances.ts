@@ -95,7 +95,7 @@ export function planAdvancesPaise(
  * Order: payments by id, the unsettled payouts holding their shares, then the booking and its sessions.
  */
 export async function lockBookingPayments(
-  tx: Pick<Tx, "$queryRaw">,
+  tx: Parameters<typeof lockPayoutsOf>[0],
   appointmentId: string,
 ): Promise<void> {
   const payments = await tx.$queryRaw<

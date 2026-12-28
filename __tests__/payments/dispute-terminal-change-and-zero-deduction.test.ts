@@ -417,6 +417,8 @@ function makeTx(): Tx {
           ? bookingJournal(key.slice("booking:".length))
           : null;
       }),
+      // No refund left pay with its payee.
+      findMany: vi.fn(async () => []),
     },
     systemEvent: {
       create: vi.fn((a: { data: Row }) => mockCreateEvent("tx", a)),

@@ -46,7 +46,7 @@ export const RELEASED_UNSENT_ORG = [
  * is read next, or waits and finds the row as this transaction leaves it.
  */
 export async function lockShares(
-  tx: Pick<Tx, "$queryRaw">,
+  tx: Parameters<typeof lockPayoutsOf>[0],
   paymentIds: readonly string[],
 ): Promise<void> {
   if (paymentIds.length === 0) return;
@@ -109,6 +109,7 @@ export async function placeShares(
   paymentIds: readonly string[],
 ): Promise<PlacedShare[]> {
   const rows = await tx.expertEarnings.findMany({
+    relationLoadStrategy: "join",
     where: {
       paymentId: { in: [...paymentIds] },
       cycleOrdinal: { not: null },

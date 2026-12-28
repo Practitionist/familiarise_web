@@ -130,10 +130,10 @@ describe("every session was held and paid, then the last is ruled not held and n
     expect(await balancePaise("EXPERT_PAYABLE", w.host.expertProfileId)).toBe(
       0,
     );
-    const { findings } = await runReconcileLedgers({});
-    expect(
-      findings.filter((f) => f.paymentId === w.seat.paymentId),
-    ).toEqual([]);
+    const { findings } = await runReconcileLedgers({ scope: "full" });
+    expect(findings.filter((f) => f.paymentId === w.seat.paymentId)).toEqual(
+      [],
+    );
 
     // A later refund of the rest takes back only the other three shares.
     await refundBookingPayment({

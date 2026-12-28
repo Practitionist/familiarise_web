@@ -4,7 +4,7 @@ import { incidentSessionOf, ownSessionOf } from "@/lib/booking/class-series";
 import { isVerifiedDelivery, sessionsTotalOf } from "@/lib/booking/entitlement";
 import { expertAbsentSessionOf } from "@/lib/booking/expert-absent-refund";
 import { HOST_ATTRIBUTED_OUTCOMES } from "@/lib/booking/session-outcome";
-import { heldSessionsOf } from "@/lib/payments/payouts/class-seat-pay";
+import { heldSessionsOf } from "@/lib/payments/payouts/held-sessions";
 import type { PlatformMiss } from "@/lib/payments/payouts/kept-pay";
 import { owedKeyBase } from "./owed-refund-failure";
 

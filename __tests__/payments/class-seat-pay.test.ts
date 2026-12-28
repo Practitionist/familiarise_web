@@ -2,7 +2,7 @@
 /** A class seat's earning is paid per session held: which sessions count, how it divides, and who bears a refund. */
 import { describe, expect, it } from "vitest";
 
-import { heldSessionsOf } from "@/lib/payments/payouts/class-seat-pay";
+import { heldSessionsOf } from "@/lib/payments/payouts/held-sessions";
 import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
 import { amountsPerTranche } from "@/lib/payments/payouts/tranche-amounts";
 

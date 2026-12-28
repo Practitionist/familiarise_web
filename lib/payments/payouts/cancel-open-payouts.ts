@@ -98,20 +98,41 @@ const ORG_CLAIM_UNDONE = {
  * before any earning they hold: every door that moves a payout writes it first and its earnings after.
  */
 export async function lockPayoutsOf(
-  tx: Pick<Tx, "$queryRaw">,
+  tx: Pick<Tx, "$queryRaw" | "expertEarnings" | "organizationEarnings">,
   paymentIds: readonly string[],
 ): Promise<{ expert: string[]; org: string[] }> {
   if (paymentIds.length === 0) return { expert: [], org: [] };
-  const ids = [...new Set(paymentIds)];
-  const expert = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "ExpertPayout"
-    WHERE id IN (SELECT "payoutId" FROM "ExpertEarnings" WHERE "paymentId" = ANY(${ids}::uuid[]) AND "status" = 'BATCHED')
-    ORDER BY id FOR NO KEY UPDATE`;
-  const org = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "OrganizationPayout"
-    WHERE id IN (SELECT "orgPayoutId" FROM "OrganizationEarnings" WHERE "paymentId" = ANY(${ids}::uuid[]) AND "status" = 'BATCHED')
-    ORDER BY id FOR NO KEY UPDATE`;
-  return { expert: expert.map((p) => p.id), org: org.map((p) => p.id) };
+  const batched = {
+    paymentId: { in: [...new Set(paymentIds)] },
+    status: EarningStatus.BATCHED,
+  };
+  const expert = [
+    ...new Set(
+      (
+        await tx.expertEarnings.findMany({
+          where: batched,
+          select: { payoutId: true },
+        })
+      ).flatMap((r) => r.payoutId ?? []),
+    ),
+  ];
+  const org = [
+    ...new Set(
+      (
+        await tx.organizationEarnings.findMany({
+          where: batched,
+          select: { orgPayoutId: true },
+        })
+      ).flatMap((r) => r.orgPayoutId ?? []),
+    ),
+  ];
+  if (expert.length > 0) {
+    await tx.$queryRaw`SELECT id FROM "ExpertPayout" WHERE id = ANY(${expert}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  }
+  if (org.length > 0) {
+    await tx.$queryRaw`SELECT id FROM "OrganizationPayout" WHERE id = ANY(${org}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  }
+  return { expert, org };
 }
 
 /**
@@ -139,28 +160,13 @@ export async function cancelOpenPayoutsForPayments(
   failureReason: string,
   { claimedUnsent = false }: { claimedUnsent?: boolean } = {},
 ): Promise<{ expert: string[]; org: string[] }> {
-  if (paymentIds.length === 0) return { expert: [], org: [] };
-  await lockPayoutsOf(tx, paymentIds);
-  const ofPayments = { paymentId: { in: [...paymentIds] } };
-  const open = { status: { in: [...OPEN_PAYOUT_STATUSES] } };
-  const cancellable = claimedUnsent ? UNSENT : { ...open, ...NEVER_SENT };
-  const read = { OR: [open, cancellable] };
-  const expertPayoutIds = [
-    ...new Set(
-      (
-        await tx.expertEarnings.findMany({
-          where: {
-            ...ofPayments,
-            status: EarningStatus.BATCHED,
-            payout: read,
-          },
-          select: { payoutId: true },
-        })
-      )
-        .map((r) => r.payoutId)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  ];
+  const { expert: expertPayoutIds, org: orgPayoutIds } = await lockPayoutsOf(
+    tx,
+    paymentIds,
+  );
+  const cancellable = claimedUnsent
+    ? UNSENT
+    : { status: { in: [...OPEN_PAYOUT_STATUSES] }, ...NEVER_SENT };
   const expert: string[] = [];
   for (const id of expertPayoutIds) {
     const { count } = await tx.expertPayout.updateMany({
@@ -185,22 +191,6 @@ export async function cancelOpenPayoutsForPayments(
     for (const id of expert) await releaseClawbackRecovery(tx, id);
   }
 
-  const orgPayoutIds = [
-    ...new Set(
-      (
-        await tx.organizationEarnings.findMany({
-          where: {
-            ...ofPayments,
-            status: EarningStatus.BATCHED,
-            orgPayout: read,
-          },
-          select: { orgPayoutId: true },
-        })
-      )
-        .map((r) => r.orgPayoutId)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  ];
   const org: string[] = [];
   for (const id of orgPayoutIds) {
     const { count } = await tx.organizationPayout.updateMany({
