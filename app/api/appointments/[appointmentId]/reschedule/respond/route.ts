@@ -1,3 +1,5 @@
+import type { RescheduleInitiatorRole } from "@prisma/client";
+import type { Session } from "@/lib/auth";
 import { readJsonBody } from "@/lib/api/parse";
 import { NextRequest, NextResponse } from "next/server";
 import { requestDeadline } from "@/lib/api/request-budget";
@@ -58,6 +60,42 @@ const DECLINE_OUTCOME_COPY: Record<RescheduleRespondCode, string> = {
     "Proposal declined. That original time has since been booked, so the expert will place those sessions at new times.",
 };
 
+interface AnswerableRequest {
+  initiatedById: string;
+  initiatorRole: RescheduleInitiatorRole;
+  appointment: Parameters<typeof actsForRescheduleSide>[1];
+}
+
+const noOpenRequest = () =>
+  NextResponse.json(
+    { error: "No open reschedule request for this booking." },
+    { status: 404 },
+  );
+
+/**
+ * The answer to a caller who may not respond, or null when they may. "No open
+ * request", "not a participant" and "you are the initiator" share one 404, so
+ * the route cannot be walked to learn which bookings hold live reschedules.
+ */
+async function answerRefusal(
+  open: AnswerableRequest,
+  session: Session,
+): Promise<NextResponse | null> {
+  const isCounterparty =
+    open.initiatedById !== session.user.id &&
+    (await actsForRescheduleSide(
+      open.initiatorRole === "EXPERT" ? "LEARNER" : "EXPERT",
+      open.appointment,
+      session,
+    ));
+  if (!isCounterparty) return noOpenRequest();
+  // After the 404 gate: a suspended learner can't answer a proposal on an org-funded booking.
+  if (await isSuspendedLearnerOf(open.appointment, session.user.id)) {
+    return membershipSuspendedResponse();
+  }
+  return null;
+}
+
 /**
  * POST /api/appointments/[appointmentId]/reschedule/respond
  *
@@ -111,34 +149,24 @@ export async function POST(
       },
     });
 
-    // "No open request", "not a participant" and "you are the initiator" all
-    // answer 404, so this route cannot be walked to learn which bookings hold
-    // live reschedules.
-    const isCounterparty =
-      !!open &&
-      open.initiatedById !== session.user.id &&
-      (await actsForRescheduleSide(
-        open.initiatorRole === "EXPERT" ? "LEARNER" : "EXPERT",
-        open.appointment,
-        session,
-      ));
-    if (!open || !isCounterparty) {
-      return NextResponse.json(
-        { error: "No open reschedule request for this booking." },
-        { status: 404 },
-      );
-    }
-    // #1527 decision 6 — after the anti-oracle gate: a suspended learner
-    // can't answer a proposal on an org-funded booking.
-    if (await isSuspendedLearnerOf(open.appointment, session.user.id)) {
-      return membershipSuspendedResponse();
-    }
+    if (!open) return noOpenRequest();
+    const refused = await answerRefusal(open, session);
+    if (refused) return refused;
+
+    // Asked again under the lock: a role lost while this request waited writes nothing.
+    const lost: { response: NextResponse | null } = { response: null };
+    const mayStillAnswer = async () => {
+      lost.response = await answerRefusal(open, session);
+      return lost.response === null;
+    };
 
     if (parsed.data.action === "decline") {
       const result = await declineProposal({
         rescheduleRequestId: open.id,
         resolvedById: session.user.id,
+        mayStillAnswer,
       });
+      if (lost.response) return lost.response;
       if (!result.done) {
         return NextResponse.json(
           {
@@ -198,14 +226,18 @@ export async function POST(
 
     // A trial moves its one session in place; there is no allocation flow.
     if (open.appointment?.trial) {
-      const moved = await withAppointmentLock(appointmentId, (lock) =>
-        confirmTrialProposal({
-          rescheduleRequestId: open.id,
-          to: "ACCEPTED",
-          resolvedById: session.user.id,
-          heldAppointmentLock: lock,
-        }),
+      const moved = await withAppointmentLock(
+        appointmentId,
+        async (lock) =>
+          (await answerRefusal(open, session)) ??
+          confirmTrialProposal({
+            rescheduleRequestId: open.id,
+            to: "ACCEPTED",
+            resolvedById: session.user.id,
+            heldAppointmentLock: lock,
+          }),
       );
+      if (moved instanceof NextResponse) return moved;
       if (!moved.confirmed) {
         return NextResponse.json(
           {
@@ -240,16 +272,20 @@ export async function POST(
     // own expert/learner locks are keyed by person, not by appointment,
     // and never contend with a cancel at all. Lock order is unchanged: the
     // appointment atom is the coarsest and is taken before the allocator's.
-    const result = await withAppointmentLock(appointmentId, (lock) =>
-      acceptProposal({
-        rescheduleRequestId: open.id,
-        eventType,
-        eventId,
-        resolvedById: session.user.id,
-        heldAppointmentLock: lock,
-        deadline,
-      }),
+    const result = await withAppointmentLock(
+      appointmentId,
+      async (lock) =>
+        (await answerRefusal(open, session)) ??
+        acceptProposal({
+          rescheduleRequestId: open.id,
+          eventType,
+          eventId,
+          resolvedById: session.user.id,
+          heldAppointmentLock: lock,
+          deadline,
+        }),
     );
+    if (result instanceof NextResponse) return result;
     if (!result.done) {
       // Only "there is nothing here to accept" is a request-shape problem; every
       // other refusal is a state conflict.

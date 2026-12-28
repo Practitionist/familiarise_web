@@ -59,9 +59,13 @@ const mockHostActor = vi.hoisted(() =>
   ),
 );
 const mockWithdraw = vi.hoisted(() =>
-  vi.fn(async function () {
-    return { withdrawn: true };
-  }),
+  vi.fn(
+    async (_args?: {
+      refusalNow: () => Promise<string | null>;
+    }): Promise<{ withdrawn: boolean; refusal?: string | null }> => ({
+      withdrawn: true,
+    }),
+  ),
 );
 
 vi.mock("../../lib/prisma", () => ({
@@ -142,6 +146,19 @@ it("refuses an initiator who has since left the host org", async () => {
   expect(res.status).toBe(403);
   expect((await res.json()).code).toBe("NO_LONGER_A_PARTY");
   expect(mockWithdraw).not.toHaveBeenCalled();
+});
+
+it("refuses an initiator who leaves the host org while the withdrawal waits for the lock", async () => {
+  hostOrgOperators.add("u-ops");
+  // The real withdrawal asks again under its lock and writes only on a null.
+  mockWithdraw.mockImplementationOnce(async (args) => {
+    hostOrgOperators.clear();
+    const refusal = await args!.refusalNow();
+    return { withdrawn: refusal === null, refusal };
+  });
+  const res = await withdraw();
+  expect(res.status).toBe(403);
+  expect((await res.json()).code).toBe("NO_LONGER_A_PARTY");
 });
 
 it("lets the buyer who opened it withdraw", async () => {
@@ -226,11 +243,13 @@ describe("a move an organisation actor opened", () => {
     expect((await res.json()).message).toBe(
       "The request to move this booking has been withdrawn, so it keeps its original time.",
     );
-    expect(mockWithdraw).toHaveBeenCalledWith({
-      rescheduleRequestId: "rr-1",
-      withdrawnById: "u-buyer",
-      sameSideActor: true,
-    });
+    expect(mockWithdraw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rescheduleRequestId: "rr-1",
+        withdrawnById: "u-buyer",
+        sameSideActor: true,
+      }),
+    );
   });
 
   it("lets another admin of the sponsor withdraw it", async () => {
@@ -244,11 +263,13 @@ describe("a move an organisation actor opened", () => {
     hostOrgOperators.add("u-ops");
     caller.current = EXPERT;
     expect((await withdraw()).status).toBe(200);
-    expect(mockWithdraw).toHaveBeenCalledWith({
-      rescheduleRequestId: "rr-1",
-      withdrawnById: "u-expert",
-      sameSideActor: true,
-    });
+    expect(mockWithdraw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rescheduleRequestId: "rr-1",
+        withdrawnById: "u-expert",
+        sameSideActor: true,
+      }),
+    );
   });
 
   it("leaves a release our staff made to the expert's answer, never a withdraw", async () => {
