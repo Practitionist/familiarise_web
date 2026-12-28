@@ -31,6 +31,16 @@ const UNIT = 150_000;
 const SHARE = 120_000;
 type World = Awaited<ReturnType<typeof soloClassWithSeat>>;
 
+const removedForConduct = (w: World) =>
+  removeAttendeeForConduct({
+    appointmentId: w.cls.appointmentId,
+    targetUserId: w.seat.userId,
+    actorUserId: w.host.userId,
+    reason: "HARASSMENT",
+    authorizeTx: async () => true,
+    note: "Abusive messages in chat",
+  });
+
 /** The learner is gone after session 1, by each door. */
 const GOES: Record<string, (w: World) => Promise<unknown>> = {
   left: (w) =>
@@ -42,14 +52,7 @@ const GOES: Record<string, (w: World) => Promise<unknown>> = {
   "was banned": async (w) =>
     expect((await banLearner(w.seat.userId)).failures).toEqual([]),
   "was removed for conduct": async (w) => {
-    await removeAttendeeForConduct({
-      appointmentId: w.cls.appointmentId,
-      targetUserId: w.seat.userId,
-      actorUserId: w.host.userId,
-      reason: "HARASSMENT",
-      authorizeTx: async () => true,
-      note: "Abusive messages in chat",
-    });
+    await removedForConduct(w);
     expect(await removalLapses()).toEqual([]);
   },
 };
@@ -137,6 +140,35 @@ describe.each(Object.keys(GOES))("a learner who %s", (how) => {
     expect(await total(w)).toBe(4 * UNIT);
   });
 });
+
+it("an absence confirmed between a conduct removal and its lapse is refunded once: the lapse pays the other three", async () => {
+  const w = await classWithSessionOneHeld();
+  await judgedAbsent(w, true);
+  await removedForConduct(w);
+  await windowCloses(w);
+  expect(await total(w)).toBe(UNIT);
+  expect(await removalLapses()).toEqual([]);
+  expect(await total(w)).toBe(4 * UNIT);
+});
+
+it("a ban and the confirmation of an absence at the same moment refund all four sessions, however they interleave", async () => {
+  for (let round = 0; round < 6; round += 1) {
+    const w = await classWithSessionOneHeld();
+    await judgedAbsent(w, true);
+    await prisma.appointmentOccurrence.update({
+      where: { id: w.cls.occurrenceIds[0] },
+      data: { outcomeAt: new Date(Date.now() - 49 * HOUR_MS) },
+    });
+    await Promise.all([
+      GOES["was banned"](w),
+      confirmClosedOutcomes(new Date(), () => false),
+    ]);
+    await confirmClosedOutcomes(new Date(), () => false);
+    await sweepOwed(w.seat.paymentId);
+    await confirmClosedOutcomes(new Date(), () => false);
+    expect(await total(w)).toBe(4 * UNIT);
+  }
+}, 120_000);
 
 it("a ban over an absence later ruled held refunds nothing for it, and the expert is paid", async () => {
   const w = await classWithSessionOneHeld();
