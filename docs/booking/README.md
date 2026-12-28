@@ -43,6 +43,7 @@ How an expert's time is offered, held, sold, moved, cancelled and judged. New he
 | What is a session recorded as, and what does it cost?           | [Session outcomes](./26-session-outcomes.md)                            |
 | What if someone leaves, is removed, banned or disputes?         | [Leaving, removal and freezes](./27-leaving-removal-and-freezes.md)     |
 | How does a host add a free session?                             | [Extra sessions](./28-extra-sessions.md)                                |
+| What are all the rules, their numbers and who can change them?  | [Rules at a glance](./29-rules-at-a-glance.md)                          |
 
 ## Reading order
 
