@@ -173,6 +173,8 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     sellerProfileId?: string;
     /** The users holding a live seat on the booking being paid for. */
     roster?: string[];
+    /** The learner confirmed this booking over a class or webinar seat. */
+    seatClashConfirmed?: boolean;
   }) {
     const slotUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     const slotFindMany = vi.fn().mockResolvedValue([
@@ -207,6 +209,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           findMany: vi.fn().mockResolvedValue(
             (opts.roster ?? ["booker", "expert"]).map((userId) => ({
               userId,
+              role: userId === "booker" ? "LEARNER" : "EXPERT",
             })),
           ),
         },
@@ -243,7 +246,12 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
             .mockResolvedValue(opts.alreadyRecorded ? { id: "se-1" } : null),
         },
         // #1846 SM-B13 — the capture's consultation CAS now appends history.
-        bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
+        bookingStatusHistory: {
+          create: vi.fn().mockResolvedValue({}),
+          findFirst: vi
+            .fn()
+            .mockResolvedValue(opts.seatClashConfirmed ? { id: "h-1" } : null),
+        },
         consultation: {
           update: vi.fn().mockResolvedValue({}),
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -307,14 +315,22 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           isTentative: false,
-          appointment: expect.objectContaining({
-            participants: {
-              some: expect.objectContaining({
-                userId: { in: ["booker", "expert"] },
-                status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
-              }),
-            },
-          }),
+          appointment: {
+            AND: expect.arrayContaining([
+              {
+                OR: [
+                  {
+                    participants: {
+                      some: expect.objectContaining({
+                        userId: { in: ["booker", "expert"] },
+                        status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+                      }),
+                    },
+                  },
+                ],
+              },
+            ]),
+          },
         }),
       }),
     );
@@ -332,12 +348,8 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     const m = mockTx({ conflict: false });
     // Only the payer's own seat matches: their other booking at this time.
     m.conflictFindFirst.mockImplementation(
-      async (args: {
-        where: {
-          appointment: { participants: { some: { userId: { in: string[] } } } };
-        };
-      }) =>
-        args.where.appointment.participants.some.userId.in.includes("booker")
+      async (args: { where: { appointment: object } }) =>
+        JSON.stringify(args.where.appointment).includes('"booker"')
           ? { id: "slot-elsewhere", appointmentId: "appt-other-expert" }
           : null,
     );
@@ -389,7 +401,11 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     /** A consultation paid for at `startsAt`, its conflict read answered from `appointments` by its own where. */
     const capture = async (
       appointments: Row[],
-      opts: { sellerProfileId: string; roster: string[] },
+      opts: {
+        sellerProfileId: string;
+        roster: string[];
+        seatClashConfirmed?: boolean;
+      },
       startsAt = SESSION.startsAt,
     ) => {
       const m = mockTx({ conflict: false, ...opts });
@@ -447,6 +463,40 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
         expect(confirmed).toBe(true);
       },
     );
+
+    describe("a class the learner has a seat in", () => {
+      const seated = () => {
+        const event = eventAppointment({
+          status: "SCHEDULED",
+          cohostProfileIds: [COHOST.profileId],
+        });
+        (event.participants as Row[]).push({
+          userId: "booker",
+          role: "LEARNER",
+          status: "CONFIRMED",
+          payment: null,
+        });
+        return event;
+      };
+      const ELSEWHERE = {
+        sellerProfileId: "other-profile",
+        roster: ["booker", "other-expert"],
+      };
+
+      it.each([
+        ["confirms once they agreed to the overlap", ELSEWHERE, true, true],
+        ["refunds when they never agreed", ELSEWHERE, false, false],
+        ["refunds when the expert hosts that class", HOST_SELLS, true, false],
+        ["refunds when the expert co-hosts it", COHOST_SELLS, true, false],
+      ])("%s", async (_what, seller, seatClashConfirmed, confirms) => {
+        const { result, confirmed } = await capture([seated()], {
+          ...seller,
+          seatClashConfirmed,
+        });
+        expect(confirmed).toBe(confirms);
+        expect(result.doubleBookingBlocked).toBe(confirms ? undefined : true);
+      });
+    });
 
     it("confirms the host's booking on a time their draft does not hold", async () => {
       const { result, confirmed } = await capture(

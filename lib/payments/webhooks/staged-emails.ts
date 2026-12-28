@@ -441,7 +441,6 @@ export async function preparePaymentFailedEmail(
       currency: payment.currency,
       retryUrl,
       failureReason: sentence(failureReasonLabel(payment.failureReason)),
-      expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
     });
   } catch (error) {
     reportSentryError(error, { subsystem: "payments", level: "warning" });

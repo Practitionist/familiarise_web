@@ -172,9 +172,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 
 **Probe further:**
 
-- `PaymentLinkEmail` formats with `toLocaleDateString("en-US", …)` and no `timeZone`: the server's zone (UTC on Netlify), no label: "Thursday, November 19, 2026 at 08:45 AM" for 2:15 pm IST. **FALSE-INFO** (P1: wrong deadline).
-- The non-reminder warning says "This payment link expires 24 hours after approval": false when clamped to start − 15 min. **FALSE-INFO** (P1). Writer report bug 5 found the same "24 hours" in the settings copy.
-- "Great news! … has approved your consultation request." on a page whose deadline is wrong. **COPY** (P3).
+- The warning line names the same time as the "Expires:" row, never "24 hours after approval". The payment-failed email names no deadline.
 - The bell `(pay by …)` is in B1's zone. Compare and report the **INCONSISTENCY**.
 
 ## TZ-46 — "Add to calendar": UTC times, the viewer's zone, and a moved session

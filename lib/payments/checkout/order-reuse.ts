@@ -22,6 +22,7 @@ import {
   releasableHeldCreditsPaise,
   reverseCreditsForPayment,
 } from "@/lib/referrals/service";
+import { SEAT_CLASH_CONFIRMED_REASON } from "@/lib/booking/seat-clash";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
@@ -183,6 +184,51 @@ export async function findReusablePendingOrderPayment(
     return { reusable: entry.order, supersede }; // newest match wins
   }
   return { reusable: null, supersede };
+}
+
+/**
+ * Keeps the learner's confirmed overlap on the booking a reused order pays for, once: its opening
+ * history row may predate the seat, and payment capture reads the confirmation back.
+ */
+export async function keepSeatClashConfirmation(
+  tx: Pick<Tx, "payment" | "bookingStatusHistory">,
+  args: { paymentId: string; userId: string },
+): Promise<void> {
+  const payment = await tx.payment.findUnique({
+    where: { id: args.paymentId, deletedAt: null },
+    select: {
+      appointment: {
+        select: {
+          id: true,
+          organizationId: true,
+          consultation: { select: { id: true, status: true } },
+        },
+      },
+    },
+  });
+  const appointment = payment?.appointment;
+  if (!appointment?.consultation) return;
+  const kept = await tx.bookingStatusHistory.findFirst({
+    where: {
+      appointmentId: appointment.id,
+      reason: SEAT_CLASH_CONFIRMED_REASON,
+    },
+    select: { id: true },
+  });
+  if (kept) return;
+  const { id, status } = appointment.consultation;
+  await tx.bookingStatusHistory.create({
+    data: {
+      entity: "CONSULTATION",
+      entityId: id,
+      appointmentId: appointment.id,
+      organizationId: appointment.organizationId,
+      fromStatus: status,
+      toStatus: status,
+      actorUserId: args.userId,
+      reason: SEAT_CLASH_CONFIRMED_REASON,
+    },
+  });
 }
 
 /** The reuse target of a checkout request; null for a type checkout never resumes. */

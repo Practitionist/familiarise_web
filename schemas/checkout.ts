@@ -161,6 +161,8 @@ export const checkoutSchema = z
     // The class session numbers the checkout page showed the buyer; the seat
     // is sold exactly these or the checkout is refused. Required for a class.
     classSessionsShown: classSessionsShownSchema.optional(),
+    // The buyer confirmed this 1:1 over a class or webinar seat they hold at the same time.
+    acceptSeatClash: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -423,6 +425,7 @@ export const createCheckoutData = (params: {
   renewsMentorshipId?: string;
   shownTotalPaise?: number;
   classSessionsShown?: number[];
+  acceptSeatClash?: boolean;
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -443,5 +446,6 @@ export const createCheckoutData = (params: {
     renewsMentorshipId: params.renewsMentorshipId,
     shownTotalPaise: params.shownTotalPaise,
     classSessionsShown: params.classSessionsShown,
+    acceptSeatClash: params.acceptSeatClash,
   };
 };

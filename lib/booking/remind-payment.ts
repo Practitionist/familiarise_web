@@ -3,7 +3,9 @@ import prisma from "@/lib/prisma";
 import { PaymentStatus } from "@prisma/client";
 import { PaymentLinkEmail } from "@/emails/payments/PaymentLinkEmail";
 import { deliver, EMAIL_BUDGET_MS, emailPayUrl, SENDERS } from "@/lib/email";
+import { zoneOfAddress } from "@/lib/email/preferences";
 import { renderEmail } from "@/lib/email/render";
+import { whenText } from "@/lib/email/senders/shared";
 import { apiError, isRefusal, Refusal } from "@/lib/errors";
 import { reportSentryError } from "@/lib/observability/report";
 import { notifyPaymentLink } from "@/lib/novu";
@@ -178,7 +180,10 @@ export async function remindApprovedPayment(args: {
       currency: SETTLEMENT_CURRENCY,
       // #1775 P-1 — the stored link is an order id on Razorpay.
       paymentUrl,
-      expiresAt: payment.expiresAt.toISOString(),
+      expiresAtText: whenText(
+        payment.expiresAt,
+        await zoneOfAddress(learner.email),
+      ),
       reminder: true,
     }),
   );
