@@ -62,6 +62,7 @@ const ERASURE = {
   id: "er-1",
   status: "PENDING",
   requestedAt: "2026-12-01T08:40:00.000Z",
+  completedAt: null,
   reason: "I no longer use the service",
   owedSteps: [],
   selfService: false,
