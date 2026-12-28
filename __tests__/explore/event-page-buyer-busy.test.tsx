@@ -48,7 +48,12 @@ function busyAt(eventId: string, startsAt: Date) {
     json: async () => ({
       clashes:
         JSON.parse(String(init.body)).eventId === eventId
-          ? [{ ...range, own: { appointmentId: "mine", ...range } }]
+          ? [
+              {
+                ...range,
+                own: { appointmentId: "mine", isSeat: false, ...range },
+              },
+            ]
           : [],
     }),
   }));
