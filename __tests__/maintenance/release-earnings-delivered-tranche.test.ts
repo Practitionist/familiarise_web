@@ -206,3 +206,16 @@ it("the claim keeps a tranche whose stamp a void cleared after the read", async 
   expect(out.releasedCount).toBe(0);
   expect(statusOf("delivered")).toBe("PENDING");
 });
+
+it("the organisation's share of a learner who left a class waits for the class's other sessions, then is released", async () => {
+  const appointment: Row = { mentorshipId: null, payments: [] };
+  const last = session("SCHEDULED", { appointment });
+  appointment.occurrences = [session("COMPLETED", { appointment }), last];
+  seed(planPayment({ appointment }));
+  await releaseEarningsFromHold();
+  expect(organizationEarnings.rows[0].status).toBe("PENDING");
+
+  last.completionStatus = "COMPLETED";
+  await releaseEarningsFromHold();
+  expect(organizationEarnings.rows[0].status).toBe("READY");
+});

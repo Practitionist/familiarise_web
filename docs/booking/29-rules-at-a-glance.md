@@ -33,6 +33,8 @@ A **strike** is a private mark on an expert's record. A **miss** is a session th
 
 An expert who cancels a confirmed booking gets one strike. Their organisation and our staff never cause one.
 
+**Pay for a session later ruled not held.** On a class or a mentorship, pay already released (K11, M15) is taken back if it has not been sent to the bank. Money already sent stays with the expert, except for what a refund takes back. Example: ₹800 for session 3 is ready on Monday, staff void session 3 on Tuesday, and Friday's payout leaves it out. If the session is later ruled held, or made up, the pay is dated and released again.
+
 ## 2. One-to-one sessions
 
 | Id  | Rule                                                            | Number                                                | Who can change it          | Enforced by                                                                               | Why                                                     |

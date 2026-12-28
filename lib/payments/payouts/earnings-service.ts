@@ -181,6 +181,7 @@ export {
   assertEarningStatusTransitionLegal,
 } from "./earning-status";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
 import { resolveClassSeatTranches } from "./class-seat-pay";
 import { amountsPerTranche, type ShareAmounts } from "./tranche-amounts";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
@@ -2114,6 +2115,10 @@ async function executeEarningsCreationInTx(
     preplanned,
   } = params;
 
+  // Late class shares are dated in this transaction, so its class lock comes before every row lock and write.
+  if (isLate && planType === "class" && payment.appointmentId) {
+    await lockPlanTranches(tx, payment.appointmentId);
+  }
   if (await hasUnappliedReceipt(tx, payment.id)) {
     throw new ParkedCaptureEarningsError(payment.id);
   }

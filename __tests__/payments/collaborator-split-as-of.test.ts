@@ -208,6 +208,7 @@ function makeDb(
     systemEvent: memTable([]),
     contract: { findFirst: vi.fn(async () => null) },
     rateCard: { findFirst: vi.fn(async () => seed.rateCard ?? null) },
+    $executeRaw: vi.fn(async (_sql: TemplateStringsArray, _key?: string) => 1),
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
   return db;
@@ -463,6 +464,29 @@ describe("a capture decides its split inside its own transaction", () => {
 });
 
 describe("the earnings sweep settles what the first attempt would have", () => {
+  it("takes the class's lock before it reads or writes an earning; a capture takes none", async () => {
+    const swept = makeDb({ payments: [seatPayment()] });
+    useAsGlobalClient(swept);
+    await syncPaymentEarnings();
+
+    expect(swept.$executeRaw.mock.calls.map(([, key]) => key)).toEqual([
+      "plan-tranches:appt-seat",
+    ]);
+    // The run's own reads come before the transaction; its first statement on an earning is `findFirst`.
+    const { create, findFirst } = swept.expertEarnings;
+    const touched = [create, findFirst].flatMap(
+      (m) => m.mock.invocationCallOrder,
+    );
+    expect(swept.expertEarnings.rows).toHaveLength(1);
+    expect(swept.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      Math.min(...touched),
+    );
+
+    const captured = makeDb({ payments: [seatPayment()] });
+    await settleSeat(captured, CAPTURED);
+    expect(captured.$executeRaw).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["its capture time", { capturedAt: CAPTURED }],
     [

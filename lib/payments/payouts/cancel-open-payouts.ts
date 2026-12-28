@@ -4,7 +4,7 @@ import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import type { Tx } from "@/lib/prisma";
 import { releaseClawbackRecovery } from "./clawback-recovery";
 
-const OPEN_PAYOUT_STATUSES = ["PENDING", "APPROVED"] as const;
+export const OPEN_PAYOUT_STATUSES = ["PENDING", "APPROVED"] as const;
 
 /** An open payout nothing was ever sent for: never claimed, no gateway payout bound. */
 const NEVER_SENT = { retryCount: 0 } as const;

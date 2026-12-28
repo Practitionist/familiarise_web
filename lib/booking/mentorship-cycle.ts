@@ -14,6 +14,11 @@ import {
   holdHoursFor,
   stampExpertHolds,
 } from "@/lib/payments/payouts/earnings-hold";
+import {
+  lockUnsentEarnings,
+  takeBackExpertShares,
+  takeBackOrgShares,
+} from "@/lib/payments/payouts/take-back-released";
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 
@@ -224,34 +229,52 @@ function standingTrancheDates(
 
 /**
  * A live plan's tranche is dated only by sessions that still stand. Called in
- * the transaction that voided or un-verified a delivered session: every
- * unreleased tranche above the highest cycle still delivered in full returns
- * to unstamped for the next completion to stamp, and every unreleased one at
+ * the transaction that voided or un-verified a delivered session: a released
+ * tranche whose date goes, or moves ahead, is taken back unless the bank has
+ * it; then every unreleased tranche above the highest cycle still delivered in
+ * full returns to unstamped for the next completion to stamp, and every one at
  * or below it is dated again from the verified session that matures it. The
- * organisation rows follow the last tranche. A READY, BATCHED or PAID row is
- * left alone. The caller holds {@link lockPlanTranches}.
+ * organisation rows follow the last tranche. An ended plan's tranche keeps its
+ * date, since no completion would stamp it again; the release gates hold it.
+ * The caller holds {@link lockPlanTranches}.
  */
 export async function redateTranchesAfterVoid(
-  tx: Pick<Tx, "appointment" | "expertEarnings" | "organizationEarnings">,
+  tx: Tx,
   args: { appointmentId: string; now: Date },
 ): Promise<void> {
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: PLAN_DELIVERY_SELECT,
   });
-  if (
-    wrapper?.mentorship?.status !== "APPROVED" ||
-    wrapper.payments.length === 0
-  ) {
-    return;
-  }
+  if (!wrapper?.mentorship || wrapper.payments.length === 0) return;
   const { tranches, matured, dates } = standingTrancheDates(
     wrapper.mentorship,
     wrapper.occurrences,
     args.now,
   );
+  const paymentId = { in: wrapper.payments.map((p) => p.id) };
+  await lockUnsentEarnings(tx, paymentId.in);
+  await takeBackExpertShares(
+    tx,
+    { paymentId, cycleOrdinal: { gt: matured } },
+    null,
+    args.now,
+  );
+  // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
+  const lastEnd = [...dates].find(([, ordinals]) =>
+    ordinals.includes(tranches.count - 1),
+  )?.[0];
+  const holdFrom = (end: number) =>
+    computeHoldUntil({
+      capturedAt: new Date(end),
+      lastOccurrenceEndsAt: new Date(end),
+      holdHours: holdHoursFor("MENTORSHIP"),
+    });
+  const orgHoldUntilAt = lastEnd === undefined ? null : holdFrom(lastEnd);
+  await takeBackOrgShares(tx, { paymentId }, orgHoldUntilAt, args.now);
+  if (wrapper.mentorship.status !== "APPROVED") return;
   const stamped = {
-    paymentId: { in: wrapper.payments.map((p) => p.id) },
+    paymentId,
     holdUntilAt: { not: null },
     ...UNSTAMPED,
   };
@@ -259,26 +282,22 @@ export async function redateTranchesAfterVoid(
     where: { ...stamped, cycleOrdinal: { gt: matured } },
     data: { holdUntilAt: null },
   });
-  const holdFrom = (end: number) =>
-    computeHoldUntil({
-      capturedAt: new Date(end),
-      lastOccurrenceEndsAt: new Date(end),
-      holdHours: holdHoursFor("MENTORSHIP"),
-    });
   for (const [end, ordinals] of dates) {
+    await takeBackExpertShares(
+      tx,
+      { paymentId, cycleOrdinal: { in: ordinals } },
+      holdFrom(end),
+      args.now,
+    );
     await stampExpertHolds(
       tx,
       { ...stamped, cycleOrdinal: { in: ordinals } },
       holdFrom(end),
     );
   }
-  // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
-  const lastEnd = [...dates].find(([, ordinals]) =>
-    ordinals.includes(tranches.count - 1),
-  )?.[0];
   await tx.organizationEarnings.updateMany({
     where: stamped,
-    data: { holdUntilAt: lastEnd === undefined ? null : holdFrom(lastEnd) },
+    data: { holdUntilAt: orgHoldUntilAt },
   });
 }
 

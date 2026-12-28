@@ -163,7 +163,7 @@ A verdict for the platform moves the plan end by the time it was paused, only if
 
 **A class pays for each session held, 7 days after it** (plus 3 days for a new expert). A session that was not held pays nothing until its make-up is held.
 
-At capture each payee, a paid co-host included, gets one earning row per session the seat was sold, with no date (`resolveClassSeatTranches`). Each session confirmed held dates one more row of every seat that bought it (`dateClassSeatPay`, in the transaction of the verdict, the staff ruling or the incident). A ruling that it was not held takes the date away while the money is unreleased. Rows count held sessions, so row 3 is the seat's third held session, not session number 3.
+At capture each payee, a paid co-host included, gets one earning row per session the seat was sold, with no date (`resolveClassSeatTranches`). Each session confirmed held dates one more row of every seat that bought it (`dateClassSeatPay`, in the transaction of the verdict, the staff ruling or the incident). A ruling that it was not held takes the date away, and [released pay back](../finance/40-payouts/02-earnings-lifecycle.md#pending-and-the-hold-window) until the bank has it. Rows count held sessions, so row 3 is the seat's third held session, not session number 3.
 
 | Then                                            | The expert's rows                                                                            |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------- |

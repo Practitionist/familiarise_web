@@ -11,13 +11,20 @@ import {
 } from "@/lib/booking/entitlement";
 import { ownSessionOf } from "@/lib/booking/class-series";
 import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
-import { EARNINGS_HOLDING_MISS } from "@/lib/booking/misses";
+import { AWAITING_HUMAN, EARNINGS_HOLDING_MISS } from "@/lib/booking/misses";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type Tx } from "@/lib/prisma";
 
 import { PAYOUT_CONSTANTS } from "./constants";
 import { convertWholeSeats, type WholeSeat } from "./class-seat-pay-conversion";
 import { computeHoldUntil, stampExpertHolds } from "./earnings-hold";
+import {
+  lockUnsentEarnings,
+  RELEASED_UNSENT_EXPERT,
+  RELEASED_UNSENT_ORG,
+  takeBackExpertShares,
+  takeBackOrgShares,
+} from "./take-back-released";
 import { sessionTranches } from "./tranche-amounts";
 
 const DAY_MS = 24 * 3_600_000;
@@ -33,6 +40,11 @@ const UNRELEASED = {
 
 const LIVE_SEAT = ["CONFIRMED", "ATTENDED", "HELD"] as const;
 const ENDED_CLASS = ["COMPLETED", "CANCELLED"] as const;
+
+/** A session of the class still to be made up, refunded or decided by a person; until then no share is settled by the class's end. */
+const OPEN_SESSION = {
+  OR: [EARNINGS_HOLDING_MISS, AWAITING_HUMAN],
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** One tranche per session the seat was sold; null when it stores none, and its earning stays one row. */
 export async function resolveClassSeatTranches(
@@ -126,13 +138,15 @@ function toRedate<T extends DatedRow>(
 }
 
 /**
- * Dates the live seats' rows by the sessions held as they stand now, and clears a date a void took away.
+ * Dates the live seats' rows by the sessions held as they stand now, and clears a date a void took away; a
+ * released row that loses its date is taken back first, unless the bank has it.
  * On a `finished` class a row past the held sessions keeps the date the class's end gave it.
  */
 async function dateLiveSeats(
   tx: Tx,
   seats: ReadonlyMap<string, HeldSessions>,
   finished: boolean,
+  now: Date,
 ): Promise<void> {
   const paymentIds = [...seats.keys()];
   const most = Math.max(0, ...[...seats.values()].map((s) => s.ends.length));
@@ -141,7 +155,7 @@ async function dateLiveSeats(
       paymentId: { in: paymentIds },
       cycleOrdinal: { not: null },
       AND: [
-        UNRELEASED,
+        { OR: [...UNRELEASED.OR, ...RELEASED_UNSENT_EXPERT] },
         {
           OR: [{ holdUntilAt: { not: null } }, { cycleOrdinal: { lt: most } }],
         },
@@ -160,6 +174,12 @@ async function dateLiveSeats(
     return finished ? row.holdUntilAt : null;
   });
   for (const [at, ids] of expertDates) {
+    await takeBackExpertShares(
+      tx,
+      { id: { in: ids } },
+      at === null ? null : new Date(at),
+      now,
+    );
     const where = { id: { in: ids }, ...UNRELEASED };
     if (at === null) {
       await tx.expertEarnings.updateMany({
@@ -171,7 +191,10 @@ async function dateLiveSeats(
     }
   }
   const orgRows = await tx.organizationEarnings.findMany({
-    where: { paymentId: { in: paymentIds }, ...UNRELEASED },
+    where: {
+      paymentId: { in: paymentIds },
+      OR: [...UNRELEASED.OR, ...RELEASED_UNSENT_ORG],
+    },
     select: { id: true, paymentId: true, holdUntilAt: true },
   });
   const orgDates = toRedate(orgRows, (row) => {
@@ -181,11 +204,34 @@ async function dateLiveSeats(
     return finished ? row.holdUntilAt : null;
   });
   for (const [at, ids] of orgDates) {
+    const holdUntilAt = at === null ? null : new Date(at);
+    await takeBackOrgShares(tx, { id: { in: ids } }, holdUntilAt, now);
     await tx.organizationEarnings.updateMany({
       where: { id: { in: ids }, ...UNRELEASED },
-      data: { holdUntilAt: at === null ? null : new Date(at) },
+      data: { holdUntilAt },
     });
   }
+}
+
+/**
+ * Takes back the released share of a seat paid once for the whole class when a session it was sold is open
+ * again. It keeps its date: the release waits until that session is made up, refunded or ruled held.
+ */
+async function takeBackWholeSeats(
+  tx: Tx,
+  seats: readonly Pick<WholeSeat, "paymentId" | "sessionsSold">[],
+  openNumbers: readonly number[],
+  now: Date,
+): Promise<void> {
+  const ids = seats
+    .filter(({ sessionsSold }) =>
+      openNumbers.some((n) => !sessionsSold.length || sessionsSold.includes(n)),
+    )
+    .map((s) => s.paymentId);
+  if (ids.length === 0) return;
+  const paymentId = { in: ids };
+  await takeBackExpertShares(tx, { paymentId, cycleOrdinal: null }, null, now);
+  await takeBackOrgShares(tx, { paymentId }, null, now);
 }
 
 /**
@@ -259,13 +305,6 @@ export async function dateClassSeatPay(
   });
   if (!booking?.class) return;
   const classEnded = ENDED_CLASS.some((s) => s === booking.class?.status);
-  // An ended class owes nothing more once its last miss is made up or refunded.
-  const finished =
-    classEnded &&
-    !(await tx.appointmentOccurrence.findFirst({
-      where: { appointmentId: args.appointmentId, ...EARNINGS_HOLDING_MISS },
-      select: { id: true },
-    }));
   const live = new Map<string, HeldSessions>();
   const ended: string[] = [];
   const whole: WholeSeat[] = [];
@@ -283,9 +322,8 @@ export async function dateClassSeatPay(
       occurrences: booking.occurrences,
       refundKeys: payment.refunds.flatMap((r) => r.dedupeKey ?? []),
     });
-    if (bySession) {
-      live.set(payment.id, held);
-    } else if (!classEnded) {
+    if (bySession) live.set(payment.id, held);
+    else {
       whole.push({
         paymentId: payment.id,
         sessionsSold: seat.sessionsSold,
@@ -293,20 +331,39 @@ export async function dateClassSeatPay(
       });
     }
   }
+  await lockUnsentEarnings(tx, [
+    ...live.keys(),
+    ...whole.map((s) => s.paymentId),
+  ]);
+  const open =
+    live.size + whole.length > 0
+      ? await tx.appointmentOccurrence.findMany({
+          where: { appointmentId: args.appointmentId, ...OPEN_SESSION },
+          select: { ordinal: true },
+        })
+      : [];
+  // An ended class owes nothing more once its last miss is made up or refunded and no session waits for a person.
+  const finished = classEnded && open.length === 0;
   // A seat sold before pay per session joins the rule here, or keeps its one row and its own date.
   const converted = await convertWholeSeats(tx, {
     appointmentId: args.appointmentId,
-    seats: whole,
+    seats: classEnded ? [] : whole,
   });
   for (const seat of whole) {
     if (converted.has(seat.paymentId)) live.set(seat.paymentId, seat.held);
   }
-  if (live.size > 0) await dateLiveSeats(tx, live, finished);
+  await takeBackWholeSeats(
+    tx,
+    whole.filter((s) => !converted.has(s.paymentId)),
+    open.map((o) => o.ordinal),
+    args.now,
+  );
+  if (live.size > 0) await dateLiveSeats(tx, live, finished, args.now);
   if (finished) ended.push(...live.keys());
   if (ended.length > 0) await dateEndedSeats(tx, ended, args.now);
 }
 
-/** Class rows no later session will date: the seat is gone, or the class is over with no miss still open. */
+/** Class rows no later session will date: the seat is gone, or the class is over with no session still open. */
 const UNDATED_ENDED = {
   holdUntilAt: null,
   ...UNRELEASED,
@@ -324,7 +381,7 @@ const UNDATED_ENDED = {
       {
         appointment: {
           class: { status: { in: [...ENDED_CLASS] } },
-          occurrences: { none: EARNINGS_HOLDING_MISS },
+          occurrences: { none: OPEN_SESSION },
         },
       },
     ],

@@ -86,6 +86,7 @@ function makeTx(
   const updateMany = vi.fn().mockResolvedValue({ count: 1 });
   const tx = {
     $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn().mockResolvedValue([]),
     appointment: {
       findUnique: vi
         .fn()
@@ -93,7 +94,10 @@ function makeTx(
     },
     expertEarnings: {
       updateMany,
-      findMany: vi.fn().mockResolvedValue([{ expertProfileId: "cp-1" }]),
+      // The read of released shares (its `AND`) finds none here; take-back-released.test.ts covers those.
+      findMany: vi.fn(async ({ where }: { where: object }) =>
+        "AND" in where ? [] : [{ expertProfileId: "cp-1" }],
+      ),
       findFirst: vi.fn().mockResolvedValue({ createdAt: firstPaidAt }),
       aggregate: vi.fn().mockResolvedValue({
         _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
@@ -147,6 +151,7 @@ it.each([
   async (_label, write) => {
     const { tx } = makeTx(completed(4));
     const organizationEarnings = {
+      findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     };
     await write({ ...tx, organizationEarnings } as never, {
@@ -285,7 +290,13 @@ describe("a void on a plan", () => {
     });
     const orgUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     await redateTranchesAfterVoid(
-      { ...tx, organizationEarnings: { updateMany: orgUpdateMany } } as never,
+      {
+        ...tx,
+        organizationEarnings: {
+          findMany: async () => [],
+          updateMany: orgUpdateMany,
+        },
+      } as never,
       { appointmentId: "apt-1", now: NOW },
     );
     return { updateMany, orgUpdateMany };
@@ -296,7 +307,7 @@ describe("a void on a plan", () => {
       ...completed(7),
       "VOIDED",
     ]);
-    // READY, BATCHED and PAID are outside the status filter, so a released row keeps its date.
+    // BATCHED and PAID are outside the status filter, so a share the bank has keeps its date.
     expect(updateMany.mock.calls).toEqual([
       ...cleared({ ...unreleased, cycleOrdinal: { gt: 0 } }),
       redated([0], 3),

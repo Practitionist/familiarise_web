@@ -197,8 +197,10 @@ async function dateSharesOfEndedBooking(
   if (trial?.completedAt) {
     await stampTrialEarningsHold(tx, paymentId, trial.completedAt);
   }
-  // Sessions of the class may have been held before these shares were written.
+  // Sessions of the class may have been held before these shares were written. This transaction's snapshot can
+  // predate the class lock it waited for: a verdict committed since then aborts it here for a fresh read.
   if (payment.appointment?.classId) {
+    await tx.$queryRaw`SELECT id FROM "AppointmentOccurrence" WHERE "appointmentId" = ${payment.appointment.id}::uuid ORDER BY id FOR SHARE`;
     await dateClassSeatPay(tx, {
       appointmentId: payment.appointment.id,
       now: new Date(),

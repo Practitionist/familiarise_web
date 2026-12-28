@@ -28,8 +28,11 @@ vi.mock("../../lib/prisma", () => ({
       create: vi.fn(),
       findFirst: vi.fn(async () => null),
     },
-    expertEarnings: { updateMany: vi.fn() },
-    organizationEarnings: { updateMany: vi.fn() },
+    expertEarnings: { updateMany: vi.fn(), findMany: vi.fn(async () => []) },
+    organizationEarnings: {
+      updateMany: vi.fn(),
+      findMany: vi.fn(async () => []),
+    },
     incidentRemedy: {
       createMany: vi.fn(),
       updateMany: vi.fn(),

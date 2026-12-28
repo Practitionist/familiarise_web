@@ -94,8 +94,8 @@ export async function accrue(paymentId: string, late = false) {
   }
 }
 
-/** Staff rule that a parked session was held; answers when it ended. */
-export async function rulesHeld(cls: ClassWithSeat["cls"], number: number) {
+/** Leaves a past session waiting for a person; answers when it ended. */
+export async function parks(cls: ClassWithSeat["cls"], number: number) {
   const occurrenceId = cls.occurrenceIds[number - 1];
   // Session 1 is the oldest.
   await sessionHeldDaysAgo(occurrenceId, 60 - number);
@@ -104,6 +104,12 @@ export async function rulesHeld(cls: ClassWithSeat["cls"], number: number) {
     data: { completionStatus: "UNVERIFIED", outcome: "INCONCLUSIVE" },
     select: { endsAt: true },
   });
+  return endsAt;
+}
+
+/** Staff rule that a parked session was held; answers when it ended. */
+export async function rulesHeld(cls: ClassWithSeat["cls"], number: number) {
+  const endsAt = await parks(cls, number);
   await ruled(cls, number, "HELD");
   return endsAt;
 }
