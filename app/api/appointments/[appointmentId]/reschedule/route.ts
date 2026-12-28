@@ -1383,6 +1383,7 @@ async function requestReschedule(
             stageAppointmentRescheduledEmail(prisma, {
               appointmentId,
               userIds: uniqueUserIds,
+              attendeeUserIds: [requestedBy?.userId],
               outcome: variant.outcome,
               appointmentType,
               oldStartsAt: result.releasedAt,

@@ -375,6 +375,7 @@ export async function retimeWebinar(args: {
       stageAppointmentRescheduledEmail(prisma, {
         appointmentId,
         userIds: group.userIds,
+        attendeeUserIds: group.userIds,
         outcome: "MOVED",
         appointmentType: "webinar",
         oldStartsAt: session.startsAt,

@@ -327,6 +327,7 @@ export async function freezePlanForDispute(
           appointmentId: wrapper.id,
           userIds,
           attendeeUserIds: [learner?.id],
+          onCalendar: true,
           startsAt: released[0].startsAt,
           cancelledBy: "Familiarise",
           reason: FREEZE_EMAIL_REASON,
