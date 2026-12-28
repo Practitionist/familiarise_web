@@ -851,7 +851,7 @@ async function requestReschedule(
               : { appointmentId },
             to: "RESCHEDULED",
             data: { isTentative: true },
-            fromIn: releasableFrom,
+            fromIn: ["SCHEDULED"],
             allowZero: true,
           });
 

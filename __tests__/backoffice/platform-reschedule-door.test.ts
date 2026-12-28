@@ -330,8 +330,6 @@ describe("platform reschedule door — the shared reschedule path", () => {
         }),
       }),
     );
-    // An operator is neither party, so no proposal opens on anyone's behalf.
-    expect(tx.rescheduleRequest.create).not.toHaveBeenCalled();
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
       expect.arrayContaining(["expert-user", "learner-user"]),
       expect.anything(),
@@ -400,16 +398,32 @@ describe("platform reschedule door — the shared reschedule path", () => {
     expect((await res.json()).code).toBe("NO_RESCHEDULABLE_SLOTS");
   });
 
+  it("a second release of a whole plan waits for the first one's answer and releases nothing", async () => {
+    // The first run committed and stopped: slot-1 is released, slot-2 is a session placed since.
+    const plan = mentorshipAppointment();
+    plan.occurrences[0].completionStatus = "RESCHEDULED";
+    useAppointment(plan);
+    tx.rescheduleRequest.findFirst.mockResolvedValue({ id: "request-1" });
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
+    expect(tx.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(tx.rescheduleRequest.create).not.toHaveBeenCalled();
+    expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
+  });
+
   it("links both parties' email to the booking itself, an organisation's booking included", async () => {
     useAppointment({ ...consultationAppointment(), organizationId: "org-1" });
     expect((await post()).status).toBe(200);
     expect(stageRescheduleRequestEmail).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({
         dashboardUrl: expect.stringMatching(
           new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
         ),
       }),
+      expect.stringContaining("request-1"),
     );
   });
 

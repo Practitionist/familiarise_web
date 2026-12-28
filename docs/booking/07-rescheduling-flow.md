@@ -88,7 +88,7 @@ In one transaction, under the appointment lock:
 
 **Who is which side.** On an organisation's plan the named expert acts only while an active member, and an operator with `catalog.manage` acts as the expert side. An operator of the organisation that funds the booking acts as the learner side; its page releases without times, one plan week at a time, never inside 24 hours. A learner suspended in the funding organisation is refused. A trial takes only its two parties (403 `TRIAL_PARTY_ONLY`).
 
-**Platform operators** who are not a party are refused (403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`) and use `POST /api/staff/appointments/[appointmentId]/reschedule`, which needs step-up and a typed reason and writes one audit row. It opens a request with the role `OPERATOR` and no times. The expert places a new time or keeps the original one, and if nobody acts the expiry puts the original time back where it is still free. It counts against neither side's limit and releases only confirmed sessions. The parties read that support asked for a new time; the typed reason stays in the audit log and the staff timeline.
+**Platform operators** who are not a party are refused (403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`) and use `POST /api/staff/appointments/[appointmentId]/reschedule`, which needs step-up and a typed reason and writes one audit row. It opens an `OPERATOR` request with no times: the expert places a new one or keeps the original, and the expiry puts it back if nobody acts. It counts on neither side's limit, and only staff see the typed reason.
 
 A repeated `Idempotency-Key` replays the first answer. After a crash, a retry 44 seconds later finishes the first move (`committed-release.ts`). One user may make 10 booking changes a minute, and 5 moves of one booking in 10 minutes. Locks and time budgets are on [concurrency](./12-concurrency-and-locking.md#request-budgets).
 
@@ -282,8 +282,6 @@ A class that shifts from Tuesday to Wednesday once should not have to re-pattern
 - Webinars and classes moved through `reschedule`, or re-planned by Set times after a sale.
 - Every 1:1 move inside 24 hours refused.
 - The proposal closed in a second transaction, an unknown origin restored to `APPROVED`, an expired proposal left released, and a decline that reported success but did not save.
-- Reschedules detected by counting tentative rows.
 - An expert cap per booking, which let a long plan's expert move only two sessions ever.
-- Every open move listed as a request, and only the initiator able to withdraw.
 - A re-plan that deleted the booking row and gave it a new id.
 - Unlimited moves of a sold event, and the host's own hours blocking a one-session move.
