@@ -43,6 +43,7 @@ import {
 } from "@/lib/payments/funding-rail";
 import { RefundValidationError } from "@/lib/payments/operations/refund";
 import {
+  MANUAL_RECOVERY_PREFIX,
   autoRefundPendingDescription,
   notSettledElsewhereWhere,
   refusedConfirmationNote,
@@ -478,6 +479,7 @@ export interface OrphanedPaymentHealResult {
 
 const ORPHAN_PAYMENT_GRACE_MINUTES = 60;
 const ORPHAN_PAYMENT_WINDOW_DAYS = 7;
+const ORPHAN_ESCROW_MARKER = `${MANUAL_RECOVERY_PREFIX} paid ${ORPHAN_PAYMENT_WINDOW_DAYS} days ago or more and no booking was found for it.`;
 
 type OrphanPaymentRow = {
   id: string;
@@ -723,17 +725,20 @@ async function reconcileOrphanedPaymentsUnlocked(
   return result;
 }
 
-async function healOneOrphan(
-  payment: OrphanPaymentRow,
-  result: OrphanedPaymentHealResult,
-): Promise<void> {
-  // Wallet top-ups live in their own table; a matching order id means this
-  // row belongs to that reconciler, not this one.
+/** Wallet top-ups live in their own table; a matching order id belongs to that reconciler. */
+async function isWalletTopUp(payment: OrphanPaymentRow): Promise<boolean> {
   const topup = await prisma.walletTopUp.findUnique({
     where: { gatewayOrderId: payment.paymentIntent },
     select: { id: true },
   });
-  if (topup) {
+  return topup !== null;
+}
+
+async function healOneOrphan(
+  payment: OrphanPaymentRow,
+  result: OrphanedPaymentHealResult,
+): Promise<void> {
+  if (await isWalletTopUp(payment)) {
     result.topupSkipped += 1;
     return;
   }
@@ -839,8 +844,25 @@ async function healOneOrphan(
 }
 
 // Rows past the window are never dropped: one SystemEvent per payment guards
-// the once-only page, and the money waits for an operator.
+// the once-only page, and the marker lists the money on the Stuck tab.
 async function escrowOneOrphan(payment: OrphanPaymentRow): Promise<boolean> {
+  const recorded = await recordEscrow(payment);
+  if (!(await isWalletTopUp(payment))) {
+    await prisma.payment.updateMany({
+      where: {
+        id: payment.id,
+        paymentStatus: PaymentStatus.SUCCEEDED,
+        appointmentId: null,
+        AND: [notSettledElsewhereWhere],
+      },
+      data: { description: ORPHAN_ESCROW_MARKER },
+    });
+  }
+  return recorded;
+}
+
+/** False when an earlier run already recorded and reported this payment. */
+async function recordEscrow(payment: OrphanPaymentRow): Promise<boolean> {
   const correlationId = `orphan-escrow:${payment.id}`;
   const existing = await prisma.systemEvent.findFirst({
     where: { correlationId },

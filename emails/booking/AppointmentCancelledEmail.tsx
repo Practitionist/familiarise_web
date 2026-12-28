@@ -21,8 +21,48 @@ export interface AppointmentCancelledEmailProps {
   removedFrom?: { eventLabel: string; planTitle: string };
   /** The request was declined before it was ever confirmed. */
   declined?: boolean;
+  /** A whole mentorship or class ended; the sessions are those still to come. */
+  plan?: {
+    kind: "mentorship" | "class";
+    title: string;
+    sessionTexts: readonly string[];
+    moreSessions?: number;
+  };
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
+}
+
+function CancelledPlan({
+  plan,
+  cancelledBy,
+}: Readonly<{
+  plan: NonNullable<AppointmentCancelledEmailProps["plan"]>;
+  cancelledBy: string;
+}>) {
+  return (
+    <>
+      <Text style={paragraph}>
+        {cancelledBy} cancelled the {plan.kind} <strong>{plan.title}</strong>.
+      </Text>
+      {plan.sessionTexts.length > 0 && (
+        <Text style={paragraph}>
+          These sessions will not take place:
+          {plan.sessionTexts.map((when) => (
+            <React.Fragment key={when}>
+              <br />
+              {when}
+            </React.Fragment>
+          ))}
+          {plan.moreSessions ? (
+            <>
+              <br />
+              and {plan.moreSessions} more
+            </>
+          ) : null}
+        </Text>
+      )}
+    </>
+  );
 }
 
 export default function AppointmentCancelledEmail({
@@ -33,6 +73,7 @@ export default function AppointmentCancelledEmail({
   refundText,
   removedFrom,
   declined,
+  plan,
   dashboardUrl,
   unsubscribeUrl,
 }: AppointmentCancelledEmailProps) {
@@ -90,24 +131,30 @@ export default function AppointmentCancelledEmail({
       </EmailLayout>
     );
   }
-  const title = startsAtText
-    ? `Your session on ${startsAtText} was cancelled`
-    : "Your session was cancelled";
+  let title = "Your session was cancelled";
+  if (plan) title = `Your ${plan.kind} ${plan.title} was cancelled`;
+  else if (startsAtText) {
+    title = `Your session on ${startsAtText} was cancelled`;
+  }
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
       <Text style={paragraph}>Hi {recipientName},</Text>
-      <Text style={paragraph}>
-        {cancelledBy} cancelled
-        {startsAtText ? (
-          <>
-            {" "}
-            the session scheduled for <strong>{startsAtText}</strong>.
-          </>
-        ) : (
-          " this session."
-        )}
-      </Text>
+      {plan ? (
+        <CancelledPlan plan={plan} cancelledBy={cancelledBy} />
+      ) : (
+        <Text style={paragraph}>
+          {cancelledBy} cancelled
+          {startsAtText ? (
+            <>
+              {" "}
+              the session scheduled for <strong>{startsAtText}</strong>.
+            </>
+          ) : (
+            " this session."
+          )}
+        </Text>
+      )}
       {reason && (
         <Text style={paragraph}>
           Reason given: <em>{reason}</em>

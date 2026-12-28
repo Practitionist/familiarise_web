@@ -62,7 +62,6 @@ export const NOVU_WORKFLOWS = {
 
   // Mentorships
   MENTORSHIP_STARTED: "mentorship-started",
-  MENTORSHIP_CANCELLED: "mentorship-cancelled",
   MENTORSHIP_RENEWED: "mentorship-renewed",
   MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 

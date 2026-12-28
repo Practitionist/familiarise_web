@@ -221,6 +221,12 @@ interface CancelledEmailFields {
   requiredFor?: readonly string[];
   /** A host removed this one seat from a class or webinar; nothing was cancelled. */
   removedFrom?: { eventLabel: string; planTitle: string };
+  /** A whole mentorship or class was cancelled, with its sessions still to come. */
+  plan?: {
+    kind: "mentorship" | "class";
+    title: string;
+    sessions: readonly Date[];
+  };
   dashboardUrl: string;
 }
 
@@ -261,10 +267,26 @@ function cancelledSubject(
   if (args.declinedRequestId !== undefined) {
     return "Your booking request was declined";
   }
+  if (args.plan) {
+    return `Your ${args.plan.kind} ${args.plan.title} was cancelled`;
+  }
   if (args.startsAt) {
     return `Your session on ${whenText(args.startsAt, zone)} was cancelled`;
   }
   return "Your session was cancelled";
+}
+
+function cancelledPlanProps(
+  plan: NonNullable<CancelledEmailFields["plan"]>,
+  zone: string,
+) {
+  const { shown, more } = shownMoves(plan.sessions);
+  return {
+    kind: plan.kind,
+    title: plan.title,
+    sessionTexts: shown.map((at) => whenText(at, zone)),
+    moreSessions: more,
+  };
 }
 
 function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
@@ -293,6 +315,7 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
           refundText: showRefund(r) ? args.refundText : undefined,
           removedFrom: args.removedFrom,
           declined: args.declinedRequestId !== undefined,
+          plan: args.plan && cancelledPlanProps(args.plan, r.zone),
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
