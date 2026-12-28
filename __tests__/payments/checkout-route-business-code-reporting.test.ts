@@ -88,6 +88,7 @@ import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 
 import { POST } from "../../app/api/checkout/route";
+import { requireApiAuth } from "../../lib/auth-helpers";
 import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map";
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 import {
@@ -443,6 +444,43 @@ describe("a class checkout under a key it has used before", () => {
     const [attempt] = handleCheckout.mock.calls[0];
     expect(attempt.classSessionsShown).toEqual([3, 4]);
     expect(attempt.clientIdempotencyKey).not.toBe(KEY);
+  });
+});
+
+describe("a back-office account never buys", () => {
+  const buyAs = (role: string) => {
+    vi.mocked(requireApiAuth, {
+      partial: true,
+      deep: true,
+    }).mockResolvedValueOnce({ session: { user: { id: "user_1", role } } });
+    return POST(checkoutRequest());
+  };
+
+  it.each(["STAFF", "ADMIN"])(
+    "refuses a %s account before the key is looked up or anything is priced",
+    async (role) => {
+      const res = await buyAs(role);
+
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        code: "PERSONAL_ACCOUNT_REQUIRED",
+        yourCardWasNotCharged: true,
+      });
+      // The buyer reads what happened and what to do next.
+      expect(
+        getErrorToast(body.errorType, body.error, body.code).description,
+      ).toBe(
+        "Back-office accounts can't book. Sign in with a personal account to book. You have not been charged.",
+      );
+      expect(replayByIdempotencyKey).not.toHaveBeenCalled();
+      expect(handleCheckout).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets a personal account through", async () => {
+    handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
+    expect((await buyAs("USER")).status).toBe(200);
   });
 });
 

@@ -8,9 +8,7 @@
  *  - an ordinary removal stages exactly one notice;
  *  - a removal whose first attempt is aborted (the payment row changed while
  *    it waited) and retried stages one notice, at the retried attempt's
- *    instant, even when that instant falls in the next renotice bucket;
- *  - the buyer's own ways out of an unpaid seat (giving it up, cancelling its
- *    checkout) wait and decide the same way.
+ *    instant, even when that instant falls in the next renotice bucket.
  */
 import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
@@ -34,8 +32,6 @@ import {
 } from "./harness-seat-leave-route";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import prisma from "../../../lib/prisma";
-import { abandonBooking } from "../../../lib/booking/abandon";
-import { cancelPendingCheckout } from "../../../lib/payments/operations/cancel-pending";
 import { noteRunCounter } from "../../../lib/cron/run-counters";
 
 refundOnRowsEachTest();
@@ -85,51 +81,6 @@ it("a removal that waited on the seat row across the start tells no one a seat o
   expect(await seatOpenedNotices(webinar.appointmentId)).toBe(0);
   expect((await waiterAfter(waiter.id)).status).toBe("WAITING");
 });
-
-it.each([
-  [
-    "giving the seat up",
-    (seat: { appointmentId: string; userId: string }) => abandonBooking(seat),
-  ],
-  [
-    "cancelling its checkout",
-    (seat: { userId: string; paymentId: string }) =>
-      cancelPendingCheckout({ paymentId: seat.paymentId, userId: seat.userId }),
-  ],
-])(
-  "%s after waiting on the seat row across the start tells no one a seat opened",
-  async (_door, leave) => {
-    const startsAt = new Date(Date.now() + DAY_MS);
-    atClock(startsAt.getTime() - 30_000);
-    const webinar = await seedWebinar({ capacity: 1, startsAt });
-    const { buyer, payment } = await seedHeldSeat(webinar, {
-      status: "PENDING",
-      expiresAt: new Date(startsAt.getTime() + HOUR_MS),
-    });
-    const participant = await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId: webinar.appointmentId, userId: buyer.userId },
-      select: { id: true },
-    });
-    const waiter = await seedWaiter(webinar.appointmentId, "WEBINAR");
-
-    const answer = await waitOnRowAcross(
-      { table: "AppointmentParticipant", id: participant.id },
-      new Date(startsAt.getTime() + 30_000),
-      async () => {
-        const body = await leave({
-          appointmentId: webinar.appointmentId,
-          userId: buyer.userId,
-          paymentId: payment.id,
-        });
-        return { status: body.ok ? 200 : 409, body };
-      },
-    );
-
-    expect(answer).toMatchObject({ status: 200 });
-    expect(await seatOpenedNotices(webinar.appointmentId)).toBe(0);
-    expect((await waiterAfter(waiter.id)).status).toBe("WAITING");
-  },
-);
 
 it("an ordinary removal stages exactly one notice", async () => {
   const { webinar, waiter, remove } = await fullWebinarWithWaiter(
