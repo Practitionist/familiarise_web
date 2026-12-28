@@ -26,7 +26,7 @@ export async function assertAccountTakesBookingsInTx(
   if (account?.closing) {
     throw new BookingRuleError(
       "ACCOUNT_CLOSING",
-      "This account is being deleted, so it can't take new bookings. Contact support if you want to keep it. You have not been charged.",
+      "This account is being deleted, so it can't take new bookings. To keep it, open Settings, then Account, or contact support. You have not been charged.",
     );
   }
 }

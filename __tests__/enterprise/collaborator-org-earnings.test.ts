@@ -5,19 +5,9 @@
 /**
  * A3 (Q3): per-collaborator HOST-org settlement.
  *
- * After the primary expert's OrganizationEarnings row is created,
- * `createEarningsFromPayment` loops every ACCEPTED collaborator and
- * creates a SEPARATE OrganizationEarnings row for each one whose
- * expert profile has an active EXPERT membership at a HOST org.
- *
- * Independent collaborators (no HOST membership) get NO row — their
- * share is only on `ExpertEarnings`.
- *
- * Same-org collisions (collab at the SAME org as the primary expert,
- * or two collabs at the same org) hit the
- * @@unique([paymentId, organizationId]) DB constraint. v1 strategy:
- * skip the duplicate insert, log a warning, leave the collaborator's
- * personal share intact via ExpertEarnings.
+ * A collaborator's slice makes an OrganizationEarnings row only when the plan's
+ * own organisation has them as an ACTIVE expert. On any other plan the slice is
+ * theirs at the stamped platform fee, whatever organisation they belong to.
  *
  * Pure-mock unit test — we mock the Prisma client and the
  * `calculateRevenueSplit` helper, then assert the captured
@@ -180,6 +170,7 @@ const mockedTx = (
       orgMembership: { findFirst: Mock };
       expertEarnings: { findFirst: Mock; create: Mock };
       organization: { findUnique: Mock };
+      webinarPlan: { findUnique: Mock };
       organizationEarnings: { create: Mock };
     };
   }
@@ -213,9 +204,12 @@ function setMembershipMap(
   >,
 ) {
   mockedTx.orgMembership.findFirst.mockImplementation(
-    async (args: { where: { expertProfileId: string } }) => {
+    async (args: {
+      where: { expertProfileId: string; organizationId?: string };
+    }) => {
       const cfg = map[args.where.expertProfileId];
-      if (!cfg) return null;
+      const asked = args.where.organizationId;
+      if (!cfg || (asked && asked !== cfg.orgId)) return null;
       return {
         id: `mem-${args.where.expertProfileId}`,
         rateCardOverrideId: null,
@@ -248,6 +242,9 @@ beforeEach(() => {
   p2002Targets = new Set();
   mockedTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockedTx.organization.findUnique.mockResolvedValue({ status: "ACTIVE" });
+  mockedTx.webinarPlan.findUnique.mockResolvedValue({
+    organizationId: ORG_LEARNPRO,
+  });
   mockedTx.organizationEarnings.create.mockImplementation(
     async ({ data }: { data: CapturedCreate }) => {
       const key = `${data.paymentId}::${data.organizationId}`;
@@ -278,7 +275,7 @@ beforeEach(() => {
 });
 
 describe("per-collaborator HOST-org earnings", () => {
-  it("creates one OrgEarnings row per HOST-org collaborator (skips independents)", async () => {
+  it("pays a collaborator of another organisation themself, like an independent one", async () => {
     setMembershipMap({
       [PRIMARY_PROFILE]: { orgId: ORG_LEARNPRO },
       [COLLAB_HOST_PROFILE]: { orgId: ORG_ANOTHER },
@@ -307,35 +304,14 @@ describe("per-collaborator HOST-org earnings", () => {
       teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
-    // Expect 2 OrgEarnings rows: LearnPro (primary) + AnotherAgency (hosted collab).
-    // Independent collab gets no org row.
-    expect(capturedOrgEarnings).toHaveLength(2);
-
-    const learnpro = capturedOrgEarnings.find(
-      (r) => r.organizationId === ORG_LEARNPRO,
-    );
-    const anotherAgency = capturedOrgEarnings.find(
-      (r) => r.organizationId === ORG_ANOTHER,
-    );
-
-    expect(learnpro).toBeDefined();
-    expect(anotherAgency).toBeDefined();
-
-    // Primary org settles owner's pre-fee gross slice (50_000) once through its 10/5/85 rate card:
-    expect(learnpro).toMatchObject({
+    expect(capturedOrgEarnings).toHaveLength(1);
+    // The plan's organisation settles the owner's gross slice through its 10/5/85 card.
+    expect(capturedOrgEarnings[0]).toMatchObject({
+      organizationId: ORG_LEARNPRO,
       grossAmountPaise: 50_000,
       platformFeePaise: 5_000,
       orgSharePaise: 2_500,
       expertSharePaise: 42_500,
-    });
-
-    // Collab org settles collaborator's pre-fee gross slice (30_000) once through its 10/5/85 rate card:
-    expect(anotherAgency).toMatchObject({
-      grossAmountPaise: 30_000,
-      platformFeePaise: 3_000,
-      orgSharePaise: 1_500,
-      expertSharePaise: 25_500,
-      rateCardIdApplied: `rc-${ORG_ANOTHER}`,
     });
 
     // Verify ExpertEarnings rows also carry single-fee slice settlements:
@@ -351,8 +327,8 @@ describe("per-collaborator HOST-org earnings", () => {
         expertProfileId: COLLAB_HOST_PROFILE,
         role: "COLLABORATOR",
         grossAmountPaise: 30_000,
-        platformFeePaise: 3_000,
-        expertSharePaise: 25_500,
+        platformFeePaise: 6_000,
+        expertSharePaise: 24_000,
       }),
       expect.objectContaining({
         expertProfileId: COLLAB_INDEP_PROFILE,
@@ -362,11 +338,6 @@ describe("per-collaborator HOST-org earnings", () => {
         expertSharePaise: 16_000,
       }),
     ]);
-
-    const independentRows = capturedOrgEarnings.filter((r) =>
-      r.organizationId.includes("indep"),
-    );
-    expect(independentRows).toHaveLength(0);
   });
 
   it("creates separate OrganizationEarnings rows when collaborator shares the primary expert's org (keyed by expertProfileId + role)", async () => {
@@ -414,12 +385,14 @@ describe("per-collaborator HOST-org earnings", () => {
     });
   });
 
-  it("creates an OrgEarnings row when the primary expert is independent but a collaborator IS at a HOST org", async () => {
-    // Primary independent → no OWNER OrganizationEarnings, but the
-    // collaborator's HOST membership still drives a per-collab row.
+  it("makes no organisation row on an independent expert's plan, whatever organisation the collaborator is salaried by", async () => {
+    mockedTx.webinarPlan.findUnique.mockResolvedValue({ organizationId: null });
     setMembershipMap({
       [PRIMARY_PROFILE]: null, // independent owner
-      [COLLAB_HOST_PROFILE]: { orgId: ORG_ANOTHER },
+      [COLLAB_HOST_PROFILE]: {
+        orgId: ORG_ANOTHER,
+        payoutRecipient: "ORGANIZATION",
+      },
     });
 
     mockedCalculateSplit.mockResolvedValue([
@@ -437,12 +410,13 @@ describe("per-collaborator HOST-org earnings", () => {
       teamAt: new Date("2026-10-09T10:00:00Z"),
     });
 
-    expect(capturedOrgEarnings).toHaveLength(1);
-    expect(capturedOrgEarnings[0].organizationId).toBe(ORG_ANOTHER);
-    expect(capturedOrgEarnings[0].grossAmountPaise).toBe(30_000);
-    expect(capturedOrgEarnings[0].platformFeePaise).toBe(3_000);
-    expect(capturedOrgEarnings[0].orgSharePaise).toBe(1_500);
-    expect(capturedOrgEarnings[0].expertSharePaise).toBe(25_500);
+    expect(capturedOrgEarnings).toEqual([]);
+    expect(capturedExpertEarnings[1]).toMatchObject({
+      expertProfileId: COLLAB_HOST_PROFILE,
+      grossAmountPaise: 30_000,
+      platformFeePaise: 6_000,
+      expertSharePaise: 24_000,
+    });
   });
 
   it("skips zero-share collaborators (defensive — no 0-paise org rows)", async () => {
