@@ -111,7 +111,7 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 
 **Expect:** expert-side quote (100 %), no strike, history actor = ST.
 
-**The organisation cancels:** on a trial of a plan an organisation owns, as its Manager open Members, ask to remove the expert, and follow the trial's link. **Cancel booking** quotes 100 % and ends the trial; no strike, history actor = the Manager, and the learner and the expert are told once each. As that organisation's Support member, and as an Owner of any other organisation, the same address is a 404.
+**The organisation cancels:** on a trial of a plan an organisation owns, as its Manager open Members, ask to remove the expert, and follow the trial's link. **Cancel booking** quotes 100 % and ends the trial; no strike, history actor = the Manager, and the learner and the expert are told once each. The trial is also on that organisation's Appointments, Everyone tab, with who, when, the plan and the status, never its notes or price. Its Support member opens it without **Cancel booking**; an Owner of any other organisation gets a 404.
 
 ## TR-32 — The learner cancels a paid trial at each tier, with the quote bound
 

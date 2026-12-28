@@ -1104,6 +1104,15 @@ Nothing is renamed. One key is added.
 | ------------------------------------ | --- | ------ | --------------------------------------------------------------------------------------------------------------- |
 | `GET /api/scheduling/event-waitlist` | res | absent | `notForYou`: a sentence when a seat is free but not for this caller, else null. Show it instead of a buy button |
 
+### 6.40 Trials on an organisation's appointments (`feat/organisation-sees-trials-on-its-plans`)
+
+Nothing is renamed. One value and one key are added.
+
+| Route                                         | Dir | Old                               | New                                                                    |
+| --------------------------------------------- | --- | --------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/appointments` | req | `appointmentType=TRIAL` was a 400 | accepted; trials on the organisation's plans are also in the full list |
+| the same route, `GET /api/appointments`       | res | `trial` had no plan               | `trial.mentorshipPlan.title`                                           |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
