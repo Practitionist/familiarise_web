@@ -2,7 +2,8 @@
  * Every door that can make or bring back an organisation membership, against
  * the real erasure of that person on real Postgres. A request already past its
  * session check when the erasure starts waits for it and is refused, leaving no
- * live membership; one that commits first is marked ERASED by the erasure.
+ * live membership; one that commits first is marked ERASED by the erasure, or,
+ * when it made them an organisation's only owner, stops the erasure.
  */
 import { describe, expect, it, vi } from "vitest";
 import "../../fixtures/erasure-vendors-succeed";
@@ -39,7 +40,10 @@ vi.mock("../../../lib/api/after-safe", () => ({
 }));
 
 import prisma from "../../../lib/prisma";
-import { scrubUser } from "../../../lib/compliance/erasure/scrub-user";
+import {
+  ErasureBlockedBySoleOwnerError,
+  scrubUser,
+} from "../../../lib/compliance/erasure/scrub-user";
 import { provisionSsoMembership } from "../../../lib/sso/jit-membership";
 import { POST as acceptInvitation } from "../../../app/api/organizations/invitations/accept/route";
 import { POST as createOrganization } from "../../../app/api/organizations/route";
@@ -228,6 +232,8 @@ const DOORS: {
   seed: (person: Person) => Promise<Door>;
   refused: Answer;
   joined: number | string;
+  /** The door leaves the person the only owner of an organisation. */
+  ownsAlone?: true;
 }[] = [
   {
     name: "a first-time joiner accepting an invitation",
@@ -252,6 +258,7 @@ const DOORS: {
     seed: async () => createOrgDoor(),
     refused: NOT_AN_ORG_OWNER,
     joined: 201,
+    ownsAlone: true,
   },
   {
     name: "a first-time owner finishing setup with their organisation",
@@ -270,10 +277,11 @@ const DOORS: {
     },
     refused: NOT_AN_ORG_OWNER,
     joined: 201,
+    ownsAlone: true,
   },
 ];
 
-describe.each(DOORS)("$name", ({ seed, refused, joined }) => {
+describe.each(DOORS)("$name", ({ seed, refused, joined, ownsAlone }) => {
   it("is refused when it overlaps the erasure, and leaves no live membership", async () => {
     const person = await seedPerson();
     const door = await seed(person);
@@ -300,13 +308,21 @@ describe.each(DOORS)("$name", ({ seed, refused, joined }) => {
     });
   });
 
-  it("commits first and is then marked ERASED by the erasure", async () => {
+  it("commits first, and the erasure then ends the membership or refuses for a sole owner", async () => {
     const person = await seedPerson();
     const door = await seed(person);
 
     expect((await door.open()).status).toBe(joined);
-    await scrubUser(prisma, person.userId);
+    const erasure = scrubUser(prisma, person.userId);
 
+    if (ownsAlone) {
+      await expect(erasure).rejects.toBeInstanceOf(
+        ErasureBlockedBySoleOwnerError,
+      );
+      expect(await membershipStatuses(person.userId)).toEqual(["ACTIVE"]);
+      return;
+    }
+    await erasure;
     expect(await membershipStatuses(person.userId)).toEqual(["ERASED"]);
   });
 });
