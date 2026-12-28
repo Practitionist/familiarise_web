@@ -3,6 +3,7 @@ import type {
   AppointmentStatus,
   OrgRole,
   PaymentStatus,
+  Prisma,
   ScheduledEventStatus,
   TrialStatus,
 } from "@prisma/client";
@@ -14,6 +15,29 @@ import {
   TRIAL_ALLOWED_FROM,
 } from "@/lib/booking/transitions";
 import { isOrgFundedLegs } from "@/lib/payments/org-funded";
+
+/** The refusal once a booking's expert has left the organisation that paid for it. */
+export const EXPERT_LEFT_ORG_MESSAGE =
+  "This expert has left your organisation, so only they can set the times. You can still cancel the booking.";
+
+/** The memberships of an expert who once belonged to the organisation and has left it. */
+export function leftOrgMembershipWhere(organizationId: string) {
+  return {
+    organizationId,
+    status: { in: ["REMOVED", "ERASED"] },
+  } satisfies Prisma.OrgMembershipWhereInput;
+}
+
+/** Whether the expert once belonged to the organisation and has left it. */
+export async function expertHasLeftOrg(
+  organizationId: string,
+  expertProfileId: string,
+): Promise<boolean> {
+  const left = await prisma.orgMembership.count({
+    where: { ...leftOrgMembershipWhere(organizationId), expertProfileId },
+  });
+  return left > 0;
+}
 
 /** The history reason on a cancel an organisation's member made for it, so it is never shown as the expert's own. */
 export const CANCELLED_FOR_ORGANISATION = "CANCELLED_FOR_ORGANISATION";

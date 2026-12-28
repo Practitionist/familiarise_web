@@ -1,5 +1,6 @@
 import { TExpertProfile } from "@/types/expert";
 import { timeRangeParts } from "@/lib/time/time-range";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { hasWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
 import { z } from "zod";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
@@ -122,6 +123,45 @@ const refusedWindowSchema = z.object({
   index: z.number().int().min(0),
 });
 
+type SentWindows = ReturnType<typeof formatSlotsForApi>;
+
+/** The submitted window a refused save names, with the refusal; null when it names none. */
+function refusedWindow<T>(error: unknown, submitted: readonly T[] | undefined) {
+  if (!(error instanceof ApiResponseError)) return null;
+  const refusal = refusedWindowSchema.safeParse(error.body);
+  if (!refusal.success) return null;
+  const refused = submitted?.[refusal.data.index];
+  return refused
+    ? { refused, code: refusal.data.code, message: error.message }
+    : null;
+}
+
+/** The refusal's reason with the window's own name in place of its number. */
+function namedRefusal(named: string, code: string, message: string): string {
+  if (code === "PAST") {
+    return `${named} has already ended. Remove it or pick a later time.`;
+  }
+  if (code === "OVERLAP") {
+    return `${named} overlaps another time on your list.`;
+  }
+  return `${named}: ${message.replace(/^Window \d+:\s*/, "")}`;
+}
+
+/** As {@link customWindowRefusalMessage}, for weekly hours: the day and the local times. */
+export function weeklyWindowRefusalMessage(
+  error: unknown,
+  submitted: SentWindows | undefined,
+  zone: string,
+): string | null {
+  const hit = refusedWindow(error, submitted);
+  if (!hit || !("dayOfWeekforStartTimeInUTC" in hit.refused)) return null;
+  const { dayOfWeekforStartTimeInUTC: day, startsAt, endsAt } = hit.refused;
+  const clock = (at: string) =>
+    formatInViewerZone(new Date(at), zone, "h:mm a");
+  const named = `${day[0]}${day.slice(1).toLowerCase()}, ${clock(startsAt)} to ${clock(endsAt)}`;
+  return namedRefusal(named, hit.code, hit.message);
+}
+
 /**
  * The sentence for a save the server refused over one custom window, naming
  * the window by its date and time in `zone` instead of its place in the
@@ -132,12 +172,9 @@ export function customWindowRefusalMessage(
   submitted: readonly { startsAt: string; endsAt: string }[] | undefined,
   zone: string,
 ): string | null {
-  if (!(error instanceof ApiResponseError)) return null;
-  const refusal = refusedWindowSchema.safeParse(error.body);
-  if (!refusal.success) return null;
-  const refused = submitted?.[refusal.data.index];
-  if (!refused) return null;
-  const startsAt = new Date(refused.startsAt);
+  const hit = refusedWindow(error, submitted);
+  if (!hit) return null;
+  const startsAt = new Date(hit.refused.startsAt);
   const day = startsAt.toLocaleDateString("en-US", {
     timeZone: zone,
     weekday: "long",
@@ -146,18 +183,10 @@ export function customWindowRefusalMessage(
   });
   const { from, to } = timeRangeParts(
     startsAt,
-    new Date(refused.endsAt),
+    new Date(hit.refused.endsAt),
     zone,
-    { clock: "editor" },
   );
-  const named = `${day}, ${from} to ${to}`;
-  if (refusal.data.code === "PAST") {
-    return `${named} has already ended. Remove it or pick a later time.`;
-  }
-  if (refusal.data.code === "OVERLAP") {
-    return `${named} overlaps another time on your list.`;
-  }
-  return `${named}: ${error.message.replace(/^Window \d+:\s*/, "")}`;
+  return namedRefusal(`${day}, ${from} to ${to}`, hit.code, hit.message);
 }
 
 /** The query every settings section and the Requests page's paused banner share. */

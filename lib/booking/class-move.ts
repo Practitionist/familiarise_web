@@ -269,7 +269,6 @@ export async function commitClassMove<Outcome>(
           tx,
           profileId,
           windows.map(({ session }) => session),
-          windows,
           now,
         );
       }

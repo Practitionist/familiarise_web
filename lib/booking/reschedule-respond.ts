@@ -167,7 +167,6 @@ export async function acceptProposal(args: {
         tx,
         moved.expertProfileId,
         moved.freedWindows,
-        moved.placed,
       );
     },
   });

@@ -21,6 +21,11 @@ import {
   buildOccupiedAppointmentFilter,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  EXTENSION_READ,
+  heldUntil,
+  holdsTimeDuring,
+} from "@/utils/scheduling-engine/extendedTime";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
@@ -226,8 +231,7 @@ export async function validateSlotAvailability(
   const existingBooking = await tx.appointmentOccurrence.findFirst({
     where: {
       AND: [
-        { startsAt: { lt: slotEnd } },
-        { endsAt: { gt: slotStart } },
+        holdsTimeDuring({ startsAt: slotStart, endsAt: slotEnd }),
         OCCUPYING_OCCURRENCE_WHERE,
         // #1169 PR 2 — the `{ isTentative: false }` filter that used to sit
         // here hid LIVE tentative holds: an in-flight checkout's hold passed
@@ -429,10 +433,12 @@ export async function findLearnerClashes<W extends SessionWindow>(
     // expert's (buildExpertOccupancyWhere).
     ...OCCUPYING_OCCURRENCE_WHERE,
     // Each window on its own: a session in the gap between two never matches.
-    OR: windows.map((window) => ({
-      startsAt: { lt: new Date(window.endsAt) },
-      endsAt: { gt: new Date(window.startsAt) },
-    })),
+    OR: windows.map((window) =>
+      holdsTimeDuring({
+        startsAt: new Date(window.startsAt),
+        endsAt: new Date(window.endsAt),
+      }),
+    ),
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
   const conflicts = await tx.appointment.findMany({
     relationLoadStrategy: "join",
@@ -470,7 +476,12 @@ export async function findLearnerClashes<W extends SessionWindow>(
       occurrences: {
         where: overlapping,
         orderBy: { startsAt: "asc" },
-        select: { appointmentId: true, startsAt: true, endsAt: true },
+        select: {
+          appointmentId: true,
+          startsAt: true,
+          endsAt: true,
+          ...EXTENSION_READ,
+        },
       },
     },
   });
@@ -479,8 +490,12 @@ export async function findLearnerClashes<W extends SessionWindow>(
     const own = busy.find(
       (session) =>
         session.startsAt < new Date(window.endsAt) &&
-        session.endsAt > new Date(window.startsAt),
+        heldUntil(session) > new Date(window.startsAt),
     );
-    return own ? [{ window, own }] : [];
+    if (!own) return [];
+    const { appointmentId, startsAt } = own;
+    return [
+      { window, own: { appointmentId, startsAt, endsAt: heldUntil(own) } },
+    ];
   });
 }

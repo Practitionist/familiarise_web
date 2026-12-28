@@ -141,7 +141,7 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
         : "the session goes back to the learner's plan allowance";
     case "trial":
       return side === "learner" && input.outcome === "HOST_ABSENT"
-        ? "the session won't count as held, and a free trial can be booked again"
+        ? "the session won't count as held, anything you paid for it is refunded in full, and you can book a trial again"
         : "the session won't count as held";
     case "consultation":
     case "webinar":

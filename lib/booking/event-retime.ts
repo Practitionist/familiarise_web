@@ -310,7 +310,6 @@ export async function retimeWebinar(args: {
                   tx,
                   profileId,
                   [session],
-                  [{ startsAt, endsAt }],
                   now,
                 );
               }

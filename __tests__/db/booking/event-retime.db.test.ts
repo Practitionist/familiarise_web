@@ -119,6 +119,30 @@ describe("webinar re-time", () => {
     });
   });
 
+  it("tells only the learners whose whole window the move freed", async () => {
+    const webinar = await seedWebinar({
+      capacity: 20,
+      startsAt: futureAt(6, 9),
+    });
+    const host = webinar.host.expertProfileId;
+    const before = await prisma.appointmentOccurrence.findFirstOrThrow({
+      where: { appointmentId: webinar.appointmentId },
+    });
+    const newStart = new Date(before.startsAt.getTime() + HOUR_MS / 2);
+    const wholeHour = await seedWaiter(host, before);
+    const firstHalf = await seedWaiter(host, {
+      startsAt: before.startsAt,
+      endsAt: newStart,
+    });
+    await retimeWebinar({
+      appointmentId: webinar.appointmentId,
+      startsAt: newStart,
+      actorUserId: webinar.host.userId,
+    });
+    expect(await firstHalf()).toBe("NOTIFIED");
+    expect(await wholeHour()).toBe("WAITING");
+  });
+
   it("re-times a 200-seat webinar inside its transaction deadline", async () => {
     const webinar = await seedWebinar({
       capacity: 250,

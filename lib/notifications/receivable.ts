@@ -41,9 +41,14 @@ const ViewerRoleSchema = z.nativeEnum(PlatformRole).catch("USER");
 
 const ROLE_SWITCHES: Record<PlatformRole, readonly EmailCategoryColumn[]> = {
   USER: PERSONAL,
-  // An org operator files support cases and product feedback; the personal
-  // switches come from the personas the account holds.
-  ORG_OPERATOR: ["supportUpdates", "feedbackAlerts", ...ORGANISATION],
+  // An org operator hears of bookings their organisation pays for, files support
+  // cases and product feedback; the other personal switches come from personas.
+  ORG_OPERATOR: [
+    "appointmentReminders",
+    "supportUpdates",
+    "feedbackAlerts",
+    ...ORGANISATION,
+  ],
   STAFF: [...PERSONAL, ...ORGANISATION],
   ADMIN: [...PERSONAL, ...ORGANISATION],
 };
