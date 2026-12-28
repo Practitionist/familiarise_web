@@ -171,7 +171,7 @@ async function adoptReceiptStatus(
   });
   return {
     moved: outcome?.moved ?? false,
-    unadopted: outcome?.unadopted != null,
+    unadopted: Boolean(outcome?.unadopted),
   };
 }
 

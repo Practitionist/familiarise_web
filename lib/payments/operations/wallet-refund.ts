@@ -10,7 +10,7 @@
 
 import { Prisma, type RefundStatus } from "@prisma/client";
 
-import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
