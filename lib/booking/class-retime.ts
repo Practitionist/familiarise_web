@@ -150,7 +150,7 @@ export async function retimeClassSeries(
  * the count differs or the class changed meanwhile, EVENT_TIME_INVALID for an
  * off-grid or too-soon start, SCHEDULE_CONFLICT when the host's or a co-host's
  * calendar is taken, COHOST_OUTSIDE_HOURS when a co-host has not published a
- * new time.
+ * new time, HOST_OUTSIDE_HOURS when the organisation picks one the host has not.
  */
 async function moveSeriesOnce(
   args: ClassSeriesMove,

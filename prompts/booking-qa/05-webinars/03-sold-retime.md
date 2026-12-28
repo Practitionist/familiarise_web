@@ -19,7 +19,7 @@
 - Unsold: **Set times** and no **Move** (the host's own participant row is not a sale).
 - Step 2: **Move** is still there, greyed, with "Starts in less than 24 hours. Cancel it instead."
 
-**Probe further:** any other name for either job (Timings, Move to a new date, Re-time) is **COPY** (P2).
+**Probe further:** any other name for either job (Timings, Move to a new date, Re-time) is **COPY** (P2). As an owner of the organisation that owns a sold webinar, `POST /api/appointments/[aid]/retime` by hand with a time outside the expert's published hours: 409 `HOST_OUTSIDE_HOURS`, naming the expert and the time, and nothing moves. The expert may still pick that time.
 
 ## WE-30 — Manage timings on a sold webinar shows a stop panel
 
