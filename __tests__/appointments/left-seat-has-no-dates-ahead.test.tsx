@@ -63,6 +63,17 @@ const adapter: AppointmentActionAdapter = {
   overflowItems: () => [],
   renderDialogs: () => null,
 };
+/** A live row of the learner's, 4 sessions sold, with these on it. */
+const withSessions = (kind: "MENTORSHIP" | "CLASS", statuses: string[]) =>
+  row({
+    kind,
+    bucket: "upcoming",
+    group: { total: 4, completed: 0 },
+    occurrences: statuses.map((completionStatus, i) => ({
+      ...session(`s-${i}`, "2099-01-06T05:00:00Z"),
+      completionStatus,
+    })),
+  } as Partial<AppointmentVM>);
 const list = (vm: AppointmentVM) =>
   render(
     <AppointmentList
@@ -100,4 +111,26 @@ it("lists only the sessions from before the seat ended", () => {
     />,
   );
   expect(document.body.textContent).toContain("Jan 6");
+});
+
+it("says how many sold sessions of a plan have no time, a session with a problem being one", () => {
+  render(
+    <AppointmentSheet
+      vm={withSessions("MENTORSHIP", ["SCHEDULED", "VOIDED"])}
+      onOpenChange={vi.fn()}
+      adapter={adapter}
+    />,
+  );
+  expect(screen.getByText(/^3 of 4 sessions have no time yet\./)).toBeVisible();
+});
+
+it("says nothing of the kind on a class, whose cancelled session is already refunded", () => {
+  render(
+    <AppointmentSheet
+      vm={withSessions("CLASS", ["SCHEDULED", "CANCELLED", "SCHEDULED"])}
+      onOpenChange={vi.fn()}
+      adapter={adapter}
+    />,
+  );
+  expect(screen.queryByText(/no time yet/)).toBeNull();
 });

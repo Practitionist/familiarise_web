@@ -138,11 +138,17 @@ export function AppointmentSheet({
   const hasConcreteSessions = liveOccurrences.some((s) => !s.isTentative);
   const allTentative = liveOccurrences.length > 0 && !hasConcreteSessions;
   const sessionsTotal = vm.group?.total ?? 0;
-  // Sold sessions with no confirmed time; a finished booking owes none.
+  // A plan's sold sessions with no confirmed time, a voided one among them; a finished booking owes none.
+  // A class returns a session its host cancelled at once, so it never waits for a time.
   const withoutTime =
-    vm.bucket === "past" || vm.bucket === "cancelled"
+    vm.kind !== "MENTORSHIP" ||
+    vm.bucket === "past" ||
+    vm.bucket === "cancelled"
       ? 0
-      : sessionsTotal - liveOccurrences.filter((s) => !s.isTentative).length;
+      : sessionsTotal -
+        liveOccurrences.filter(
+          (s) => !s.isTentative && s.completionStatus !== "VOIDED",
+        ).length;
 
   return (
     <Sheet open onOpenChange={onOpenChange}>
