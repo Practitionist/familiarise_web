@@ -224,10 +224,38 @@ describe("checkSlotAvailability", () => {
     });
   });
 
+  it("counts a class the expert co-hosts as their own time, not the learner's", async () => {
+    const slots = futureSlots(1);
+    // The plan owner holds the row; the co-host is on no roster.
+    const cohosted = {
+      id: "cohosted-class",
+      occurrences: [
+        {
+          startsAt: slots[0],
+          endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
+          expertProfileId: "cp-owner",
+        },
+      ],
+      class: { status: "SCHEDULED" },
+      participants: [],
+    };
+    mockPrisma.appointment.findMany
+      .mockResolvedValueOnce([cohosted])
+      .mockResolvedValueOnce([{ id: "cohosted-class" }]);
+
+    const result = await service.checkSlotAvailability(
+      slots,
+      "user-1",
+      "cp-1",
+      "learner-1",
+    );
+    expect(result.conflicts?.[0]).toMatchObject({ onExpertCalendar: true });
+  });
+
   it("tells the expert their client is busy, without naming the client's other booking", async () => {
     const slots = futureSlots(1);
     // The learner's session with another expert (not on this expert's calendar).
-    mockPrisma.appointment.findMany.mockResolvedValue([
+    mockPrisma.appointment.findMany.mockResolvedValueOnce([
       {
         id: "other-expert-apt",
         occurrences: [
@@ -244,6 +272,8 @@ describe("checkSlotAvailability", () => {
         participants: [],
       },
     ]);
+    // Not one of the expert's co-hosted events either.
+    mockPrisma.appointment.findMany.mockResolvedValueOnce([]);
 
     const result = await service.checkSlotAvailability(
       slots,
