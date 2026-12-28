@@ -2141,8 +2141,8 @@ async function executeApprovedRefund(
     initiatedByUserId: actor.userId,
     dedupeKey,
     supportRecommendationId: recommendation.id,
-    // The credits rail returns the whole booking, so it ends the seat whatever an older approval recorded.
-    keepSeat: rail !== "CREDITS" && !recommendation.releasesSeat,
+    // Not taken away, the place stays while money is left; the credits rail always returns everything.
+    keepSeatIfPartial: rail !== "CREDITS" && !recommendation.releasesSeat,
     settlesOwedByHand: true,
     purpose: recommendation.purpose ?? undefined,
     replayOnly,

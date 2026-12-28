@@ -68,13 +68,13 @@ A capture no booking could take has no key: it is queued on the payment's `Auto-
 
 **Which refunds end the seat.** The seat is decided once, when the refund settles (`settleRefundSeatTx`), from the intent the first request stored. It counts only succeeded refunds and lost chargebacks, so a pending refund ends nothing and a replay changes nothing. When it leaves nothing paid on a 1:1 booking, [the booking ends too](../../booking/06-booking-lifecycle.md#a-full-refund-ends-a-11-booking). An older row without a stored intent is decided at its replay, and ends the seat only if the replay does not keep it and nothing is left.
 
-| Refund                                                                             | The seat                                              |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Any booking door not listed below (the default)                                    | Ends, even on a partial amount                        |
-| Issue refund, the admin single-payment refund, a parked row's share, an incident's | Ends only when nothing is left to refund              |
-| The make-up sweep, a skip or give-up, and an `occ:` marker                         | Stays                                                 |
-| A support remedy                                                                   | Ends only if it releases the seat; credit always does |
-| A dashboard refund, or a capture refund that calls `refundPayment` directly        | Left as it is                                         |
+| Refund                                                                             | The seat                                            |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Any booking door not listed below (the default)                                    | Ends, even on a partial amount                      |
+| Issue refund, the admin single-payment refund, a parked row's share, an incident's | Ends only when nothing is left to refund            |
+| The make-up sweep, a skip or give-up, and an `occ:` marker                         | Stays                                               |
+| A support remedy                                                                   | Ends when nothing is left, or if it takes the place |
+| A dashboard refund, or a capture refund that calls `refundPayment` directly        | Left as it is                                       |
 
 ### Why a refund key replays only its own request
 
