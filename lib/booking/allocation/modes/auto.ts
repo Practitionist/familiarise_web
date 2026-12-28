@@ -476,6 +476,10 @@ export async function autoAllocate(
         // top-up WITHOUT allowPartial keeps the typed SLOT_SHORTAGE so the
         // expert's dialog can still offer to place what fits.
         if (isTopUp && allowPartial && error instanceof SlotShortageError) {
+          // Only a request that itself asks for a top-up passes over a sold event.
+          if (!topUp) {
+            await assertGroupEventUnsoldInTx(prisma, eventType, eventId);
+          }
           return topUpNoChange();
         }
         // A shortage only after excluding held times is a race, not a full calendar.
