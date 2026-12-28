@@ -152,6 +152,7 @@ function MentorshipReviewStep({
   timezone,
   invalidMessage,
   room,
+  otherStart,
   checkoutDisabled,
   onBack,
   onCheckout,
@@ -162,6 +163,8 @@ function MentorshipReviewStep({
   invalidMessage?: string;
   /** What the expert's open hours can hold, when that is not the whole plan. */
   room: string | null;
+  /** A later start whose first week has open time, when the chosen one has none. */
+  otherStart: { day: string; onPick: () => void } | null;
   checkoutDisabled: boolean;
   onBack: () => void;
   onCheckout: () => void;
@@ -191,6 +194,15 @@ function MentorshipReviewStep({
         {room && (
           <output className="block rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
             {room}
+            {otherStart && (
+              <button
+                type="button"
+                onClick={otherStart.onPick}
+                className="mt-1.5 block font-semibold underline underline-offset-2"
+              >
+                Start on {otherStart.day} instead
+              </button>
+            )}
           </output>
         )}
         <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
@@ -371,6 +383,17 @@ export default function MentorshipPricingToggle({
           buyerPays: selectedOption.pricePaise > 0,
         })
       : null;
+
+  const nextStart = feasibility?.nextStartsAt;
+  const otherStart = nextStart
+    ? {
+        day: formatInViewerZone(nextStart, planZone, "d MMMM"),
+        onPick: () => {
+          setSchedulingStartDate(calendarDayOf(new Date(nextStart), planZone));
+          setStartMonth(null);
+        },
+      }
+    : null;
 
   // Today in the expert's zone; the past is never offered.
   const today = calendarDayOf(new Date(), planZone);
@@ -705,6 +728,7 @@ export default function MentorshipPricingToggle({
               timezone={planZone}
               invalidMessage={validation.message}
               room={roomWarning}
+              otherStart={otherStart}
               checkoutDisabled={!validation.valid || buyBlocked}
               onBack={() => setStep("start")}
               onCheckout={handleContinueToCheckout}

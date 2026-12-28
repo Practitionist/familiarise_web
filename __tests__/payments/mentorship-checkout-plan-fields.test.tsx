@@ -251,6 +251,21 @@ describe("a plan whose sessions don't all have an open time", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
+  it("offers a later start as a link to this checkout, and changes nothing by itself", async () => {
+    reads = () => ({ ...room(2), nextStartsAt: "2030-01-17T18:30:00.000Z" });
+    render(<Page />, { wrapper: Wrapper });
+    const link = await screen.findByRole("link", {
+      name: "Start on 18 January instead",
+    });
+    expect(
+      new URLSearchParams(link.getAttribute("href") ?? "").get(
+        "schedulingPeriodStartsAt",
+      ),
+    ).toBe("2030-01-17T18:30:00.000Z");
+    fireEvent.click(await tick());
+    expect(await press("Pay")).toEqual({ go: true, accepted: 2 });
+  });
+
   it("another start date takes the tick away, even with the same count", async () => {
     const { rerender } = render(<Page />, { wrapper: Wrapper });
     fireEvent.click(await tick());

@@ -72,11 +72,22 @@ it("starts the plan at the expert's midnight for a learner in another zone", () 
 });
 
 it("warns the learner before checkout how many sessions have no time, and lets them go on", () => {
-  room.value = { fits: 2, needed: 6, weeks: 2 };
+  room.value = {
+    fits: 2,
+    needed: 6,
+    weeks: 2,
+    nextStartsAt: "2027-01-17T18:30:00.000Z",
+  };
   const onBook = openReview();
   expect(screen.getByRole("status")).toHaveTextContent(
     /^Only 2 of your 6 sessions in the first 2 weeks can get a time right now\. You pay for all 6 today\./,
   );
+  // The later start is the learner's to pick; Kolkata's 18 January starts at 18:30 UTC.
+  fireEvent.click(
+    screen.getByRole("button", { name: "Start on 18 January instead" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Continue to Checkout" }));
-  expect(onBook).toHaveBeenCalledTimes(1);
+  expect(onBook.mock.calls[0][1].startDate.toISOString()).toBe(
+    "2027-01-17T18:30:00.000Z",
+  );
 });

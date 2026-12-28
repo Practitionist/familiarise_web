@@ -122,6 +122,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
     fits: 10,
     needed: 12,
     weeks: 4,
+    nextStartsAt: null,
     fullyBooked: false,
     alreadyHeld: null,
     zone: "Asia/Kolkata",
@@ -138,6 +139,25 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
       weeks: 4,
     }),
   );
+});
+
+it("offers the first later week with room only when the chosen one has none, never to a renewal", async () => {
+  const at = (day: number) => Date.UTC(2026, 10, day);
+  (assessExpertFeasibility as Mock).mockResolvedValue({
+    verdict: "tight",
+    weeks: [0, 0, 1, 3].map((placeable, i) => ({
+      ...week(placeable),
+      weekStartMs: at(1 + i * 7),
+    })),
+    longestWindowMinutes: 120,
+    bestWeekPublishedSessions: 3,
+    reasons: [],
+  });
+  const next = async (qs?: string) =>
+    (await (await read(qs)).json()).nextStartsAt;
+  expect(await next()).toBe(new Date(at(15)).toISOString());
+  db.mentorship.findUnique.mockResolvedValue(null);
+  expect(await next(`?renewsMentorshipId=${PLAN_ID}`)).toBeNull();
 });
 
 it("checks only the weeks a short plan runs", async () => {

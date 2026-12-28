@@ -12,6 +12,8 @@ export type PlanRoom = z.infer<typeof planRoomSchema>;
 
 /** The buyer-facing feasibility read (`GET /api/plans/mentorships/[id]/feasibility`). */
 export const planFeasibilitySchema = planRoomSchema.extend({
+  /** A later start whose first week has open time, when the chosen one has none; never for a renewal. */
+  nextStartsAt: z.string().datetime().nullish(),
   /** The expert's plan-client limit turns this buyer away; never the limit itself. */
   fullyBooked: z.boolean(),
   /** The refusal a buyer who already has this plan with sessions left gets at checkout; null when they may buy it. */

@@ -7,6 +7,7 @@ import { getSession } from "@/lib/auth-server";
 import prisma from "@/lib/prisma";
 import {
   assessExpertFeasibility,
+  nextOpenWeekStart,
   planRoom,
   purchaseFeasibilityWeeks,
 } from "@/lib/booking/feasibility";
@@ -172,6 +173,9 @@ export async function GET(
     return NextResponse.json(
       {
         ...planRoom(report, plan.sessionsPerWeek),
+        nextStartsAt: query.data.renewsMentorshipId
+          ? null
+          : (nextOpenWeekStart(report)?.toISOString() ?? null),
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
         fullyBooked: await planBuyBlockedFor(
           prisma,

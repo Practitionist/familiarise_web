@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -115,6 +116,7 @@ function RoomConfirm({
   onChange,
   ask,
   boxRef,
+  otherStart,
 }: Readonly<{
   warning: string;
   checked: boolean;
@@ -122,11 +124,23 @@ function RoomConfirm({
   /** Shown at the tick after a press of Pay that needed it. */
   ask: string | null;
   boxRef: RefObject<HTMLButtonElement>;
+  /** This checkout from a later start whose first week has open time. */
+  otherStart: { href: string; day: string } | null;
 }>) {
   const id = useId();
   return (
     <CheckoutNotice tone="warn" role="status">
       <p>{warning}</p>
+      {otherStart && (
+        <Link
+          href={otherStart.href}
+          replace
+          scroll={false}
+          className="w-fit font-semibold underline underline-offset-2"
+        >
+          Start on {otherStart.day} instead
+        </Link>
+      )}
       <div className="flex items-start gap-2">
         <Checkbox
           ref={boxRef}
@@ -225,6 +239,9 @@ export function useMentorshipCheckout(
     ? PLAN_CLIENTS_FULL_MESSAGE
     : feasibility?.alreadyHeld;
 
+  // The zone the server cuts the first cycle in: the expert's scheduling zone.
+  const cycleZone = feasibility?.zone ?? null;
+
   // Checkout's own count wins over the page's read, for the start it was asked about.
   const saleKey = JSON.stringify([
     effectiveSearchParams?.schedulingPeriodStartsAt,
@@ -241,6 +258,15 @@ export function useMentorshipCheckout(
         ? null
         : feasibility;
   const unplaced = room && !blockedMessage ? unplacedSessions(room) : 0;
+  const nextStartsAt = feasibility?.nextStartsAt;
+  const otherStart = useMemo(() => {
+    if (!nextStartsAt || !cycleZone) return null;
+    const { schedulingPeriodEndsAt: _ignored, ...rest } = searchParams;
+    return {
+      href: `?${searchParamsKey({ ...rest, schedulingPeriodStartsAt: nextStartsAt })}`,
+      day: formatInViewerZone(nextStartsAt, cycleZone, "d MMMM"),
+    };
+  }, [nextStartsAt, cycleZone, searchParams]);
   // A tick stands only for the start and the count it was given for.
   const tickKey = room
     ? JSON.stringify([saleKey, room.fits, room.needed])
@@ -274,9 +300,7 @@ export function useMentorshipCheckout(
     [saleKey],
   );
 
-  // The first cycle in the zone the server cuts it in (the expert's scheduling
-  // zone, from the feasibility read), so the buyer reads the dates it stores.
-  const cycleZone = feasibility?.zone ?? null;
+  // The first cycle in `cycleZone`, so the buyer reads the dates the server stores.
   const startIso = effectiveSearchParams?.schedulingPeriodStartsAt;
   // A renewal shows the start the server stores (the renewed plan's end), never the sent one.
   const shownStartIso = isRenewal
@@ -523,6 +547,7 @@ export function useMentorshipCheckout(
             }}
             ask={!roomAccepted && ask?.saleKey === saleKey ? ask.text : null}
             boxRef={tickRef}
+            otherStart={otherStart}
           />
         )
       );
