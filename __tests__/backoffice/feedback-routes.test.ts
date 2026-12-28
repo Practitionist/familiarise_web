@@ -24,12 +24,13 @@ vi.mock("../../lib/prisma", () => {
     updateMany: (...a: unknown[]) => mockUpdateMany(...a),
     findUniqueOrThrow: (...a: unknown[]) => mockFindUniqueOrThrow(...a),
   };
+  const opsActionLog = { create: async () => ({ id: "log-1" }) };
   return {
     __esModule: true,
     default: {
       platformFeedback,
       $transaction: (run: (tx: unknown) => unknown) =>
-        run({ platformFeedback }),
+        run({ platformFeedback, opsActionLog }),
     },
   };
 });

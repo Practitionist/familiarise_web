@@ -12,17 +12,20 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { transitionContract } from "@/lib/enterprise/transitions";
 import { getContractLockState } from "@/lib/enterprise/config-lock";
-import { computeCycleEnd } from "@/lib/enterprise/cycle-engine";
+import { licenceSetByUs } from "@/lib/enterprise/licence-period";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { closeContractSeats } from "@/lib/api/organizations/seat-count";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail as StagedEmail } from "@/lib/email/send-to-recipients";
+import { MONEY_EMAIL_TYPES } from "@/lib/email/senders/money";
 import {
   ONBOARDING_EMAIL_TYPES,
   stageOrgContractAndSeatEmail,
@@ -32,6 +35,16 @@ import { notifyOrgContractStatusChanged } from "@/lib/novu/org-workflows";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { getAppUrl } from "@/lib/url";
 import { CONTRACT_STATUS_LABEL } from "@/lib/labels/org-labels";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import {
+  licenceUsedUntil,
+  quoteUsedLicence,
+  reportHeldLicenceInvoice,
+  settleUsedLicence,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
+import { LicenceBillPaiseSchema } from "@/schemas/contracts";
 
 // Term fields that lock once the contract leaves DRAFT or starts billing
 // (#777 §B). `autoRenew` is a safe forward-looking toggle — editable always.
@@ -41,6 +54,31 @@ const TERM_FIELDS = [
   "paymentTermsDays",
   "terms",
 ] as const;
+
+const CONTRACT_INVOICES_SHOWN = 20;
+
+/** Places still running or to come on the contract's programs: they block ending it. */
+const countLivePlaces = (
+  db: Pick<Tx, "programAssignment">,
+  contractId: string,
+  now: Date,
+) =>
+  db.programAssignment.count({
+    where: {
+      program: { contractId },
+      status: { in: ["ACTIVE", "PAUSED"] },
+      periodEnd: { gte: now },
+    },
+  });
+
+/** Invoices billed under it and still owed: they block ending it too. */
+const countUnpaidInvoices = (
+  db: Pick<Tx, "organizationInvoice">,
+  contractId: string,
+) =>
+  db.organizationInvoice.count({
+    where: { contractId, status: { in: ["ISSUED", "OVERDUE"] } },
+  });
 
 const ContractStatusSchema = z.enum([
   "DRAFT",
@@ -59,6 +97,7 @@ const PatchBodySchema = z
     autoRenew: z.coerce.boolean().optional(),
     terms: z.unknown().optional(),
     purchaseOrderId: z.string().min(1).nullable().optional(),
+    licenceBillPaise: LicenceBillPaiseSchema,
   })
   .refine((v) => Object.keys(v).length > 0, {
     message: "PATCH body must contain at least one field",
@@ -103,7 +142,48 @@ export async function GET(
   // fields (effective dates, payment terms) without a second round-trip
   // (#777 §B). autoRenew stays editable regardless.
   const { locked } = await getContractLockState(contractId, contract.status);
+  // Money rows only for a role that reads billing; the same draft rule as the register.
+  const invoiceWhere = {
+    organizationId: orgId,
+    contractId,
+    ...visibleInvoiceWhere(access.member.role),
+  };
+  const billing = hasOrgPermission(access.member, "billing.read")
+    ? await Promise.all([
+        prisma.organizationInvoice.findMany({
+          where: invoiceWhere,
+          orderBy: { createdAt: "desc" },
+          take: CONTRACT_INVOICES_SHOWN,
+          select: {
+            id: true,
+            invoiceNumber: true,
+            totalPaise: true,
+            status: true,
+            dueDate: true,
+            issuedAt: true,
+          },
+        }),
+        prisma.organizationInvoice.count({ where: invoiceWhere }),
+      ])
+    : null;
+  // Only for whoever can replace or end it: what doing so today would invoice.
+  const licenceBill =
+    contract.status === "ACTIVE" &&
+    contract.subscription &&
+    hasOrgPermission(access.member, "contracts.manage")
+      ? await quoteUsedLicence(prisma, {
+          organizationId: orgId,
+          sub: contract.subscription,
+          until: licenceUsedUntil(new Date(), contract.effectiveTo),
+        })
+      : null;
   return NextResponse.json({
+    licenceBill,
+    ...(billing && { invoices: billing[0], invoiceCount: billing[1] }),
+    blockers: {
+      livePlaces: await countLivePlaces(prisma, contractId, new Date()),
+      unpaidInvoices: await countUnpaidInvoices(prisma, contractId),
+    },
     contract: {
       ...contract,
       billingAccount: withSettlementCurrency(contract.billingAccount),
@@ -148,9 +228,10 @@ export async function PATCH(
   try {
     let stagedBells: StagedTrigger[] = [];
     let stagedEmails: StagedEmail[] = [];
-    const updated = await prisma.$transaction(async (tx) => {
+    const apply = async (tx: Tx) => {
       stagedBells = [];
       stagedEmails = [];
+      let settled: SettledLicence | null = null;
       const current = await tx.contract.findFirst({
         where: { id: contractId, organizationId: orgId },
       });
@@ -188,6 +269,22 @@ export async function PATCH(
             ),
             { httpStatus: 409, code: "CONTRACT_TERMS_LOCKED" },
           );
+        }
+      }
+
+      // Starting a licence draft would put a fee in force that the platform
+      // never set.
+      if (body.status === "ACTIVE" && current.status === "DRAFT") {
+        const account = await tx.billingAccount.findUnique({
+          where: { id: current.billingAccountId },
+          select: { fundingSource: true },
+        });
+        const subscription = await tx.billingSubscription.findUnique({
+          where: { contractId },
+          select: { id: true },
+        });
+        if (account?.fundingSource === "LICENSE" || subscription) {
+          throw licenceSetByUs();
         }
       }
 
@@ -229,14 +326,11 @@ export async function PATCH(
       // cancel the assignments (or wait for the cycle to roll) before
       // they can terminate. EXPIRED is fine: the cycle naturally ended.
       if (body.status === "TERMINATED" && current.status === "ACTIVE") {
-        const now = new Date();
-        const liveAssignmentCount = await tx.programAssignment.count({
-          where: {
-            program: { contractId },
-            status: { in: ["ACTIVE", "PAUSED"] },
-            periodEnd: { gte: now },
-          },
-        });
+        const liveAssignmentCount = await countLivePlaces(
+          tx,
+          contractId,
+          new Date(),
+        );
         if (liveAssignmentCount > 0) {
           throw Object.assign(
             new Error(
@@ -246,15 +340,9 @@ export async function PATCH(
           );
         }
 
-        // #779 §A — terminating a contract while invoices billed under it are
-        // still owed (ISSUED/OVERDUE) would sever the money trail. DRAFT
-        // invoices haven't billed yet, so they don't block.
-        const outstandingInvoices = await tx.organizationInvoice.count({
-          where: {
-            contractId,
-            status: { in: ["ISSUED", "OVERDUE"] },
-          },
-        });
+        // Ending a contract with invoices still owed would sever the money
+        // trail. A draft invoice has not billed yet, so it does not block.
+        const outstandingInvoices = await countUnpaidInvoices(tx, contractId);
         if (outstandingInvoices > 0) {
           throw Object.assign(new Error("CONTRACT_HAS_OUTSTANDING_INVOICES"), {
             httpStatus: 409,
@@ -308,6 +396,25 @@ export async function PATCH(
               : body.status === "EXPIRED"
                 ? AUDIT_ACTIONS.CONTRACT.CONTRACT_EXPIRED
                 : AUDIT_ACTIONS.CONTRACT.CONTRACT_CREATED;
+        const closedAt = new Date();
+        const subscription =
+          current.status === "ACTIVE" && body.status !== "ACTIVE"
+            ? await tx.billingSubscription.findUnique({
+                where: { contractId },
+              })
+            : null;
+        if (subscription) {
+          settled = await settleUsedLicence(tx, {
+            organizationId: orgId,
+            actorOrgMembershipId: access.member.id,
+            sub: subscription,
+            paymentTermsDays: current.paymentTermsDays,
+            until: licenceUsedUntil(closedAt, current.effectiveTo),
+            nextStart: closedAt,
+            ends: true,
+            expectedTotalPaise: body.licenceBillPaise,
+          });
+        }
         await transitionContract(tx, {
           where: { id: contractId, organizationId: orgId },
           to: body.status,
@@ -326,7 +433,7 @@ export async function PATCH(
           },
         });
 
-        const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing`;
+        const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/contracts/${contractId}`;
         const operatorRows = tx.orgMembership?.findMany
           ? await tx.orgMembership.findMany({
               where: {
@@ -340,32 +447,12 @@ export async function PATCH(
         const operatorUserIds = operatorRows.map((r) => r.userId);
 
         if (body.status === "ACTIVE" && current.status !== "ACTIVE") {
-          const existingSub = await tx.billingSubscription.findUnique({
-            where: { contractId },
-          });
           const effectiveFromVal =
             body.effectiveFrom ?? current.effectiveFrom ?? new Date();
           const effectiveToVal =
             body.effectiveTo !== undefined
               ? body.effectiveTo
               : current.effectiveTo;
-          if (existingSub) {
-            const cycleEnd = computeCycleEnd(
-              effectiveFromVal,
-              existingSub.cycle,
-            );
-            await tx.billingSubscription.update({
-              where: { id: existingSub.id },
-              data: {
-                currentCycleStart: effectiveFromVal,
-                currentCycleEnd: cycleEnd,
-                nextInvoiceAt: cycleEnd,
-                startsAt: effectiveFromVal,
-                endsAt: effectiveToVal ?? null,
-              },
-            });
-          }
-
           await dispatchWebhookEvent({
             prisma: tx,
             organizationId: orgId,
@@ -416,7 +503,6 @@ export async function PATCH(
         // against in-period seats, so for it this only tidies seats whose
         // period already ended.
         if (body.status === "TERMINATED" || body.status === "EXPIRED") {
-          const closedAt = new Date();
           await closeContractSeats(tx, {
             contractId,
             organizationId: orgId,
@@ -458,25 +544,35 @@ export async function PATCH(
       }
 
       // updateMany returns no row — re-read in-tx for the response body.
-      return tx.contract.findUniqueOrThrow({ where: { id: contractId } });
-    });
+      const updated = await tx.contract.findUniqueOrThrow({
+        where: { id: contractId },
+      });
+      return { updated, settled };
+    };
+    // Retried on a deadlock with a job that locks the contract before its licence.
+    const { updated, settled } = await withSerializableRetry(() =>
+      prisma.$transaction(apply, { maxWait: 10_000, timeout: 15_000 }),
+    );
 
     await flushNotificationsAfter(
       {
-        bells: stagedBells,
-        emails:
-          stagedEmails.length > 0
-            ? [
-                {
-                  rows: stagedEmails,
-                  emailType: ONBOARDING_EMAIL_TYPES.ORG_CONTRACT_AND_SEAT,
-                  budgetMs: EMAIL_BUDGET_MS.REQUEST,
-                },
-              ]
-            : [],
+        bells: [...stagedBells, ...(settled?.bells ?? [])],
+        emails: [
+          {
+            rows: stagedEmails,
+            emailType: ONBOARDING_EMAIL_TYPES.ORG_CONTRACT_AND_SEAT,
+            budgetMs: EMAIL_BUDGET_MS.REQUEST,
+          },
+          {
+            rows: settled?.emails ?? [],
+            emailType: MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
+            budgetMs: EMAIL_BUDGET_MS.REQUEST,
+          },
+        ],
       },
       "org.contract.status-changed",
     );
+    await reportHeldLicenceInvoice(orgId, settled?.invoice ?? null);
 
     return NextResponse.json({ contract: updated });
   } catch (err) {
@@ -495,6 +591,7 @@ export async function PATCH(
           error: err.message,
           ...(code && { code }),
           ...(counts && { counts }),
+          ...(err instanceof OpsRefusal && err.detail),
         },
         { status },
       );

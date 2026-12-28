@@ -1,0 +1,59 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Program card mockups</title>
+<meta name="claude:search" content="Four mockups of a card for a class or webinar on an expert's profile: ticket, colour cover, compare rows and black card. Each is shown at desktop and phone width, with switches for classes or webinars, one or three items, and with or without a start date.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@800&family=Sora:wght@400;600;700&display=swap">
+<style>
+:root{--w:#6a1030;--p:#fde4e8;--l:#e9b7c1;--k:#0a0a0b;--m:#5b5660}
+*{box-sizing:border-box;min-width:0}body{margin:0;font:400 16px/1.5 Sora,system-ui,sans-serif;color:#17131a;background:#fff;overflow-x:clip}
+h1,h2,h3,p,ul,dl,dd{margin:0;padding:0}ul{list-style:none}button{font:inherit;color:inherit;cursor:pointer;background:none}
+.d,h1,h2,h3{font-family:"Hanken Grotesk",Sora,sans-serif;font-weight:800;letter-spacing:-.035em;line-height:1.08}
+.wrap{max-width:1500px;margin:auto;padding:0 clamp(16px,3vw,48px)}
+header{padding:36px 0 22px}h1{font-size:clamp(32px,4vw,52px)}header p{margin-top:10px;max-width:44em;color:var(--m)}
+.bar{position:sticky;top:0;z-index:5;background:#fff;border-block:1.5px solid var(--l)}.bar .wrap{display:flex;flex-wrap:wrap;gap:8px 26px;padding-block:10px}
+.bar div div{display:flex;gap:6px}.bar button{min-height:44px;padding:6px 14px;border-radius:99px;border:2px solid var(--w);font-weight:600;font-size:15px;color:var(--w)}.bar [aria-pressed=true]{background:var(--w);color:#fff}
+:focus-visible{outline:3px solid var(--w);outline-offset:3px}
+section{padding:54px 0 26px;scroll-margin-top:70px}h2{font-size:clamp(28px,3vw,42px)}.why{margin:8px 0 26px;max-width:46em;color:var(--m)}
+.views{display:grid;grid-template-columns:minmax(0,1fr) 358px;gap:44px;align-items:start}@media(max-width:1100px){.views{grid-template-columns:minmax(0,1fr)}.phone{max-width:358px}}
+.cap{font-size:14px;color:var(--m);margin-bottom:12px}.box{container-type:inline-size}
+.pr{white-space:nowrap}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:10px 18px;border-radius:12px;background:var(--w);color:#fff;font-weight:700;font-size:15px;white-space:nowrap}
+/* A */
+.A{display:grid;gap:16px}.A li{display:grid;grid-template-columns:138px 1fr auto;border:1.5px solid var(--l);border-radius:20px;overflow:hidden;background:#fff}
+.A .l{background:var(--w);color:#fff;padding:18px 14px;display:grid;align-content:center;justify-items:center;text-align:center;position:relative;border-right:3px dotted #fff}.A .l b{font-size:44px;letter-spacing:-.05em;line-height:1}.A .l span{font-size:14px;font-weight:600}
+.A .c{padding:20px 22px}.A h3{font-size:25px}.A .c p{margin-top:6px}.A .f{color:var(--m);font-size:15px}.A .r{padding:20px 20px 20px 0;display:grid;align-content:center;justify-items:end;gap:12px}.A .pr{font-size:27px}
+@container(max-width:560px){.A li{grid-template-columns:104px 1fr}.A .l{grid-row:1/3}.A .l b{font-size:34px}.A .c{padding:16px 16px 6px}.A h3{font-size:21px}.A .r{padding:6px 16px 16px;justify-items:start}.A .pr{font-size:23px}}
+/* B */
+.B{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.B li{border-radius:24px;overflow:hidden;display:flex;flex-direction:column;background:var(--p)}
+.B .top{min-height:186px;padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;gap:20px;background:var(--bg);color:var(--fg)}.B .top span{font-weight:600;font-size:15px}.B h3{font-size:clamp(30px,6cqi,44px)}
+.B .bot{padding:18px 20px 20px;display:flex;flex-direction:column;gap:12px;flex:1}.B .f{font-weight:600;font-size:15px}.B .go{margin-top:auto;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}.B .pr{font-size:27px}
+.B li:only-child{grid-column:1/-1;flex-direction:row}.B li:only-child>*{flex:1}
+@container(max-width:560px){.B{grid-template-columns:minmax(0,1fr)}.B .top{min-height:140px}.B h3{font-size:32px}.B li:only-child{flex-direction:column}}
+/* C */
+.C{border-bottom:2px solid var(--w)}.C li{display:grid;grid-template-columns:minmax(0,1.7fr) .85fr .9fr auto 28px;gap:16px;align-items:center;border-top:1.5px solid var(--l);padding:18px 0}.C li:first-child{border-top:2px solid var(--w)}.C li:hover{background:var(--p)}
+.C h3{font-size:23px}.C .s{font-size:15px;color:var(--m);margin-top:3px}.C .n b{display:block;font-size:20px}.C .n{font-size:14px;color:var(--m)}.C .n b{color:#17131a}.C .pr{font-size:24px;text-align:right}.C .go{font-size:24px;color:var(--w);font-weight:700}
+@container(max-width:560px){.C li{grid-template-columns:1fr 1fr;gap:10px 14px}.C li>div:first-child{grid-column:1/-1}.C .pr{text-align:left}.C .go{justify-self:end}}
+/* D */
+.D{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.D li{background:var(--k);color:#fff;border-radius:24px;border:1px solid #2e2e34;border-top:2px solid #c9c9d1;padding:24px;display:flex;flex-direction:column;gap:14px;background-image:radial-gradient(ellipse 80% 60% at 50% 0,#ffffff24,transparent 70%)}
+.D h3{font-size:clamp(26px,5cqi,36px);background:linear-gradient(100deg,#a3a3ad,#fff 45%,#b9b9c1);-webkit-background-clip:text;background-clip:text;color:transparent;padding-bottom:.08em}.D .k{font-size:14px;font-weight:600;color:#c4c4cc}.D .s{color:#c4c4cc}
+.D dl{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #33333b;padding-top:14px;gap:10px}.D dt{font-size:14px;color:#a9a9b2}.D dd{font-weight:700}.D .go{margin-top:auto;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}.D .pr{font-size:30px}.D .btn{background:#fff;color:#111}
+.D li:only-child{grid-column:1/-1}
+@container(max-width:560px){.D{grid-template-columns:minmax(0,1fr)}}
+footer{padding:30px 0 60px;color:var(--m);font-size:15px}
+</style></head><body>
+<header class="wrap"><h1>Four ways to show a class</h1><p>These are for “Programs by this expert”. The teacher’s name, headline and company logos are left out, because the whole page is already about them.</p></header>
+<nav class="bar" aria-label="What the cards show"><div class="wrap"><div data-g="kind"><button data-v="class">Classes</button><button data-v="webinar">Webinars</button></div><div data-g="count"><button data-v="3">Three</button><button data-v="1">Only one</button></div><div data-g="date"><button data-v="yes">With start dates</button><button data-v="no">No dates yet</button></div></div></nav>
+<main class="wrap" id="m"></main>
+<footer class="wrap">Names, lengths and prices come from the preview site. The start dates are samples.</footer>
+<script>{
+const DATA={class:[["Advanced Class","A structured path from where you are to your next role","72","sessions","6 months","Advanced","English","₹83,466.52","12","Jan","Tue, 7:00 pm"],["Intermediate Class","Get unstuck on the one thing holding your next promotion back","24","sessions","3 months","Intermediate","German","₹68,420.15","19","Jan","Tue, 6:30 pm"],["Beginner Class","Turn scattered effort into a plan you can follow","4","sessions","1 month","Beginner","English","₹27,720.98","3","Feb","Wed, 8:00 pm"]],
+webinar:[["Introduction Webinar","For engineers who can build but freeze in interviews","1","hour","One live session","Beginner","Chinese","₹2,861.73","9","Jan","Sat, 11:00 am"],["Advanced Topics Webinar","For engineers who can build but freeze in interviews","2","hours","One live session","Intermediate","French","₹3,017.89","16","Jan","Sat, 11:00 am"],["Expert Workshop Webinar","For engineers who can build but freeze in interviews","3","hours","One live session","Advanced","Chinese","₹4,177.32","23","Jan","Sat, 11:00 am"]]};
+const S={kind:"class",count:"3",date:"yes"},BG=[["#6a1030","#fff"],["#f2a5b5","#17131a"],["#0a0a0b","#fff"]];
+const K=()=>S.kind=="class"?"Class":"Webinar",has=()=>S.date=="yes";
+const len=r=>S.kind=="class"?`${r[2]} sessions over ${r[4]}`:`${r[2]} ${r[3]}, live`;
+const T={
+A:["Ticket","The start date leads, because it’s what people check first. With no date yet, the number of sessions takes its place. One per row, so nothing is left hanging.",r=>`<li><div class="l">${has()?`<span>Starts</span><b class="d">${r[8]}</b><span>${r[9]}</span>`:`<b class="d">${r[2]}</b><span>${r[3]}</span>`}</div><div class="c"><h3>${r[0]}</h3><p>${r[1]}</p><p class="f">${has()?r[10]+" · ":""}${len(r)}<br>${r[5]} · ${r[6]}</p></div><div class="r"><span class="d pr">${r[7]}</span><span class="btn">View details</span></div></li>`],
+B:["Colour cover","The class name is the picture, so it looks finished without a photo. Three colours from the page keep the cards apart.",(r,i)=>`<li style="--bg:${BG[i][0]};--fg:${BG[i][1]}"><div class="top"><span>${has()?`Starts ${r[8]} ${r[9]}`:r[5]}</span><h3>${r[0]}</h3></div><div class="bot"><p>${r[1]}</p><p class="f">${len(r)}<br>${r[5]} · ${r[6]}</p><div class="go"><span class="d pr">${r[7]}</span><span class="btn">View details</span></div></div></li>`],
+C:["Compare rows","The easiest to compare: length, level and price line up down the page. It takes the least space, and it’s the plainest.",r=>`<li><div><h3>${r[0]}</h3><p class="s">${r[1]}</p></div><p class="n"><b class="d">${r[2]} ${r[3]}</b>${r[4]}</p><p class="n"><b class="d">${has()?r[8]+" "+r[9]:r[5]}</b>${has()?r[10]:r[6]}</p><span class="d pr">${r[7]}</span><span class="go" aria-hidden="true">→</span></li>`],
+D:["Black card","Black and silver, like the homepage and the booking windows. The strongest contrast on this white page.",r=>`<li><span class="k">${K()}${has()?` · starts ${r[8]} ${r[9]}`:""}</span><h3>${r[0]}</h3><p class="s">${r[1]}</p><dl><div><dt>Length</dt><dd>${S.kind=="class"?r[4]:r[2]+" "+r[3]}</dd></div><div><dt>${S.kind=="class"?"Sessions":"Format"}</dt><dd>${S.kind=="class"?r[2]:"Live"}</dd></div><div><dt>Level</dt><dd>${r[5]}</dd></div><div><dt>Language</dt><dd>${r[6]}</dd></div></dl><div class="go"><span class="d pr">${r[7]}</span><span class="btn">View details</span></div></li>`]};
+const draw=()=>{const rows=DATA[S.kind].slice(0,+S.count);document.getElementById("m").innerHTML=Object.entries(T).map(([k,[n,w,f]])=>{const l=`<ul class="${k}">${rows.map(f).join("")}</ul>`;return `<section id="${k.toLowerCase()}"><h2>${k}. ${n}</h2><p class="why">${w}</p><div class="views"><div><p class="cap">On a computer</p><div class="box">${l}</div></div><div class="phone"><p class="cap">On a phone</p><div class="box">${l}</div></div></div></section>`}).join("");
+document.querySelectorAll("[data-g] button").forEach(b=>b.setAttribute("aria-pressed",S[b.parentNode.dataset.g]==b.dataset.v))};
+document.querySelector(".bar").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const y=scrollY;S[b.parentNode.dataset.g]=b.dataset.v;draw();scrollTo(0,y)});draw();
+}</script></body></html>

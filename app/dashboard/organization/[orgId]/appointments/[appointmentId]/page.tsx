@@ -27,6 +27,10 @@ import {
 } from "@/lib/appointments/occurrences";
 import { soldSessionMinutes } from "@/lib/booking/entitlement";
 import { voidedSessionLabel } from "@/lib/labels/session-labels";
+import {
+  countBookingContent,
+  readBookingProgram,
+} from "@/lib/data/org-booking-facts";
 import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 
 import DetailPageClient from "./DetailPageClient";
@@ -35,7 +39,7 @@ import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { SwitchableZoneProvider } from "@/lib/time/zoned-format";
 import { OrgActorDetail, type OrgActorDetailProps } from "./OrgActorDetail";
 import { orgActorStatusFacts } from "@/lib/appointments/org-actor-status";
-import { moveSide } from "@/lib/appointments/booking-status";
+import { moveSide } from "@/lib/appointments/move-side";
 
 type Appointment = TAppointmentDetail["appointment"];
 
@@ -252,9 +256,23 @@ export default async function OrgAppointmentDetailPage({
     (o) => !o.isTentative && !isDeadOccurrence(o),
   );
 
+  // Each fact behind its own grant: the program's name for `programs.read`,
+  // the counts of files and recordings for `operations.read`.
+  const [program, shared] = await Promise.all([
+    hasOrgPermission({ role }, "programs.read") && fundedByOrg
+      ? readBookingProgram(orgId, appointmentId)
+      : null,
+    hasOrgPermission({ role }, "operations.read") && ownedByOrg
+      ? countBookingContent(appointmentId)
+      : null,
+  ]);
+
   return (
     <OrgActorDetail
       orgId={orgId}
+      paidByOrg={fundedByOrg}
+      program={program}
+      shared={shared}
       orgName={access.org.name}
       appointmentId={appointmentId}
       meta={toMetadata(appointment)}

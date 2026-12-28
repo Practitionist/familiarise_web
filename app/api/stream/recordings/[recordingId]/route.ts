@@ -14,7 +14,11 @@ import { z } from "zod";
 import { RecordingService } from "@/lib/stream/recording-service";
 import { getBestRecordingUrl } from "@/lib/stream/recording-storage";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import {
+  recordOperatorChange,
+  writeAsOwnerOrOperator,
+} from "@/lib/backoffice/shared-route-log";
 import { streamLogger } from "@/lib/stream-logger";
 import {
   viewerPlaybackAccess,
@@ -292,12 +296,23 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       });
     }
 
-    const updated = await prisma.recording.update({
-      where: { id: recordingId },
-      data: {
-        ...(body.title !== undefined ? { title: body.title } : {}),
-      },
-    });
+    const rename = (db: Tx) =>
+      db.recording.update({
+        where: { id: recordingId },
+        data: {
+          ...(body.title !== undefined ? { title: body.title } : {}),
+        },
+      });
+    const updated =
+      access.via === "operator"
+        ? await writeAsOwnerOrOperator(auth.session.user, rename, () => ({
+            surface: "recordings.play",
+            action: "recording.rename",
+            targetKind: "Recording",
+            targetId: recordingId,
+            after: { fields: Object.keys(body) },
+          }))
+        : await rename(prisma);
 
     return NextResponse.json({
       recording: sanitizeRecordingMutationResponse(updated),
@@ -362,6 +377,16 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
         },
       });
       if (!expired) return null;
+      if (access.via === "operator") {
+        await recordOperatorChange(tx, auth.session.user, {
+          surface: "recordings.play",
+          action: "recording.delete",
+          targetKind: "Recording",
+          targetId: recordingId,
+          before: { status: recording.status },
+          after: { status: RecordingStatus.EXPIRED },
+        });
+      }
       return {
         expired,
         staged: notice ? await stageRecordingRemovedNotice(tx, notice) : null,

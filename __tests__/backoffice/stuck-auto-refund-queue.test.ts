@@ -84,8 +84,8 @@ it("lists a payment whose automatic refund gave up, with its attempts and the do
 
   const queue = queues.find((q) => q.key === "stuckAutoRefunds");
   expect(queue).toMatchObject({
-    label: "Automatic refunds that gave up",
-    todo: "Refund each payment by hand from Refunds.",
+    label: "Refunds that didn’t go by themselves",
+    todo: "Refund each payment yourself from Refunds.",
   });
   expect(queue?.items).toEqual({
     total: 1,

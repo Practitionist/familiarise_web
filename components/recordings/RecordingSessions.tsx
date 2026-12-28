@@ -156,7 +156,7 @@ export function RecordingSessions({
         type="button"
         size="sm"
         variant="ghost"
-        className="h-7"
+        className="h-10"
         aria-label={`Manage ${part.title}`}
         onClick={() => setManaging(part)}
       >
@@ -201,8 +201,12 @@ export function RecordingSessions({
       ) : (
         <RecordingTimelineCard
           title={data.title}
-          expertName={data.expertName}
+          who={host ? data.learnerName : data.expertName}
           kind={data.kind}
+          weekly={
+            (data.kind === "CLASS" || data.kind === "MENTORSHIP") &&
+            data.pageAppointmentId === data.appointmentId
+          }
           timeline={timeline}
           bookingHref={null}
           moreHref={backHref}

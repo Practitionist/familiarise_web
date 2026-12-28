@@ -352,7 +352,7 @@ function RefusedPage({
               description={`${plural(chosen.length, "file is", "files are")} deleted from recording storage for good; this cannot be undone. Each file is checked again first and skipped if a recording now names it, it is under 2 days old or it is no longer listed.`}
               confirmLabel="Delete permanently"
               tone="destructive"
-              requireReason={{ label: "Reason (kept in the audit log)" }}
+              requireReason={{ label: "Reason (kept in the activity log)" }}
               onConfirm={({ reason }) => remove(reason ?? "")}
             />
           ) : (

@@ -24,3 +24,6 @@ export const razorpayPaymentUrl = (paymentId: string | null | undefined) =>
 /** The dispute's page, from its `disp_…` id. */
 export const razorpayDisputeUrl = (disputeId: string | null | undefined) =>
   dashboardUrl("disputes", "disp_", disputeId);
+
+/** RazorpayX, where payouts are looked up by our payout id as their reference. */
+export const RAZORPAYX_URL = "https://x.razorpay.com/payouts";

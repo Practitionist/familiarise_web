@@ -10,6 +10,7 @@
 
 import type { BookingHistoryEntity } from "@prisma/client";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
@@ -67,16 +68,6 @@ export interface OpenRescheduleInput {
   originalStartsAt: Date | string | null;
   expiresAt: Date | string | null;
 }
-
-/** Who opened a move, from the request's stored role; the payer's organisation counts as the requester. */
-export function moveSide(initiatorRole: string): OpenRescheduleInput["by"] {
-  return initiatorRole === "EXPERT" || initiatorRole === "OPERATOR"
-    ? initiatorRole
-    : "REQUESTER";
-}
-
-/** How a person reads a move platform staff opened. */
-export const SUPPORT_NAME = "Familiarise support";
 
 export interface BookingStatusFacts {
   /** CONSULTATION, MENTORSHIP, WEBINAR, CLASS or TRIAL. */

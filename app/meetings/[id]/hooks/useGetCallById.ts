@@ -332,7 +332,11 @@ export const useGetCallById = (callId: string) => {
 
           // A failure, not a verdict: it gets a retry face instead of a dead-end
           // "access denied". The catch below clears `previousCall`.
-          throw new JoinHttpError(message, response.status);
+          throw new JoinHttpError(
+            message,
+            response.status,
+            body?.phase === "DEGRADED",
+          );
         }
 
         const data = (await response.json()) as {

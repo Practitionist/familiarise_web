@@ -37,9 +37,8 @@ vi.mock("@/lib/payments/billing/create-org-invoice", async () => ({
   createOrgInvoice: (...args: unknown[]) => mockCreate(...args),
 }));
 const mockTx = vi.hoisted(() => ({
-  organization: {
-    findUnique: async () => ({ status: "ACTIVE", canSponsor: true }),
-  },
+  billingSubscription: { updateMany: async () => ({ count: 0 }) },
+  $queryRaw: async () => [{ status: "ACTIVE", canSponsor: true }],
   opsActionLog: {
     create: vi.fn(async function () {
       return { id: "ops-1" };

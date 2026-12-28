@@ -12,7 +12,7 @@ The [platform operations audit](./09-platform-operations-audit-2026-11.md) looke
 
 > **Resolution status (8 December 2026).** Of the 18 launch blockers in section 3, five are resolved and one is moot on `dev`, and twelve are open. Resolved: CC-1 (#2636's revocation shipped), BK-3 (one shared deadline across the arms), MO-3.1 (#2973), MO-4.2 (the admin TDS route) and MO-5.1 (staff list reports and takedown resolves them); moot: BK-2 (its pull request was closed unmerged). Each row in section 3 says how it was checked. I-6 is a data fact about the shared database and BK-7 was not re-verified. The owner decisions in section 6 stand as recorded.
 >
-> **Status before launch.** The scheduled fleet is paused (`paused-prelaunch`), so every job finding below is latent until the fleet resumes. Several findings are not about jobs at all: they are read-time checks or back-office doors that are missing today.
+> **Status.** The scheduled fleet was paused when this was written and was running again on 24 December 2026, so every job finding below that is not fixed is live. Several findings are not about jobs at all: they are read-time checks or back-office doors that are missing today.
 
 ## 1. The answer in one paragraph
 

@@ -355,7 +355,7 @@ export async function handleOrgPaymentSuccess(
           },
         });
         if (orgRow) {
-          const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
+          const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing?tab=wallet`;
           const currency = SETTLEMENT_CURRENCY;
           const newBalancePaise =
             orgRow.billingAccount?.walletBalancePaise ?? 0;

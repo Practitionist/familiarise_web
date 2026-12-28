@@ -11,6 +11,7 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/support",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSelectedLayoutSegment: () => null,
   useSearchParams: () => {
     const search = useSyncExternalStore(
@@ -34,7 +35,10 @@ vi.mock("@/lib/navigation/history", () => ({
 vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
-    useBackofficeCapability: () => ({ basePath: "/dashboard/admin" }),
+    useBackofficeCapability: () => ({
+      basePath: "/dashboard/admin",
+      can: () => true,
+    }),
   }),
 );
 vi.mock("@/components/dashboard/backoffice/support/CaseList", () => ({
@@ -44,6 +48,12 @@ vi.mock(
   "@/components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({ StaffSupportComposeDialog: () => null }),
 );
+
+vi.mock("@/hooks/use-media-query", () => ({
+  useMediaQuery: () => false,
+  useIsDesktop: () => true,
+}));
+const ARTICLES = {} as Parameters<typeof SupportInboxShell>[0]["articles"];
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -64,7 +74,7 @@ it("Clear cancels an unsubmitted search and preserves the selected view", () => 
   });
   render(
     <QueryClientProvider client={client}>
-      <SupportInboxShell>Pick a case</SupportInboxShell>
+      <SupportInboxShell articles={ARTICLES} helpArticles={[]} />
     </QueryClientProvider>,
   );
 

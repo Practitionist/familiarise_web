@@ -10,7 +10,7 @@ vi.mock("@/lib/auth-client", () => ({
 
 import { BillingStateSelect } from "@/app/checkout/components/BillingStateSelect";
 import { BuyerPriceProvider } from "@/components/pricing/BuyerPriceProvider";
-import { pricingFaqs, pricingHowItWorks } from "@/app/(pages)/constants";
+import { pricingFaqs } from "@/app/(pages)/constants";
 
 const props = { value: null, onChange: vi.fn(), required: true, error: null };
 
@@ -43,8 +43,6 @@ describe("billing state hint", () => {
 
 describe("pricing page copy", () => {
   it("states 18% GST only when registered", () => {
-    expect(pricingHowItWorks(true).join(" ")).toContain("GST at 18%");
-    expect(pricingHowItWorks(false).join(" ")).not.toContain("18%");
     expect(JSON.stringify(pricingFaqs(false))).not.toContain("18%");
     expect(JSON.stringify(pricingFaqs(true))).toContain("18%");
   });

@@ -1,11 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import Link from "next/link";
+import { useState } from "react";
 
+import { Choice, TextArea, Tick } from "@/components/dashboard/form/fields";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 
 import {
   CHECKLIST,
@@ -18,109 +17,99 @@ import {
   type DocumentVerdicts,
 } from "./verification-decision";
 
-const DECISION_BUTTONS: readonly {
-  decision: Decision;
-  label: string;
-  variant: "default" | "outline" | "destructive";
-}[] = [
-  { decision: "APPROVED", label: "Approve", variant: "default" },
-  { decision: "NEEDS_INFO", label: "Ask for more", variant: "outline" },
-  { decision: "REJECTED", label: "Reject", variant: "destructive" },
-];
-
-function Checklist({
-  ticked,
-  disabled,
-  onToggle,
-}: Readonly<{
-  ticked: ReadonlySet<ChecklistId>;
-  disabled: boolean;
-  onToggle: (id: ChecklistId) => void;
-}>) {
-  return (
-    <fieldset className="space-y-2">
-      <legend className="mb-2 text-sm font-medium text-foreground">
-        Checks
-      </legend>
-      {CHECKLIST.map((item) => (
-        <Label
-          key={item.id}
-          className="flex items-start gap-2 font-normal text-foreground"
-        >
-          <Checkbox
-            className="mt-0.5"
-            checked={ticked.has(item.id)}
-            disabled={disabled}
-            onCheckedChange={() => onToggle(item.id)}
-          />
-          {item.label}
-        </Label>
-      ))}
-    </fieldset>
-  );
-}
+const COPY: Record<
+  Decision,
+  { title: string; detail: string; submit: string }
+> = {
+  APPROVED: {
+    title: "Approve",
+    detail: "They can publish and take bookings.",
+    submit: "Approve",
+  },
+  NEEDS_INFO: {
+    title: "Ask for more",
+    detail: "They can send new documents. They stay unverified.",
+    submit: "Ask for more",
+  },
+  REJECTED: {
+    title: "Turn down",
+    detail: "They can apply again later.",
+    submit: "Turn down",
+  },
+};
 
 /**
- * The decision on one application: the checks, one message and three
- * decisions. The message is what the applicant reads when asked for more or
- * rejected, and the audit log's reason every time.
+ * The decision on one application: pick one, then its checks or its message.
+ * The message is what the applicant reads when asked for more or turned down,
+ * and the activity log's reason every time.
  */
 export function VerificationDecisionForm({
   decisions,
+  applicantName,
   documentCount,
   verdicts,
   pending,
   afterDecision,
+  skipHref,
   onDecide,
 }: Readonly<{
   /** The decisions the application can still take. */
   decisions: readonly Decision[];
+  applicantName: string;
   documentCount: number;
   verdicts: DocumentVerdicts;
   pending: boolean;
   /** One line on where the reviewer lands after deciding. */
   afterDecision: string;
+  /** The next application, left undecided. */
+  skipHref: string;
   onDecide: (decision: Decision, draft: DecisionDraft) => void;
 }>) {
-  const messageId = useId();
+  const [chosen, setChosen] = useState<Decision | "">("");
   const [message, setMessage] = useState("");
   const [ticked, setTicked] = useState<ReadonlySet<ChecklistId>>(
     () => new Set(),
   );
   const draft: DecisionDraft = { message, ticked, verdicts, documentCount };
   const markedOther = Object.values(verdicts).includes("OTHER");
+  const blocker = chosen ? decisionBlocker(chosen, draft) : null;
+  const first = applicantName.split(" ")[0];
 
-  const toggle = (id: ChecklistId) =>
+  const toggle = (id: ChecklistId, on: boolean) =>
     setTicked((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (on) next.add(id);
+      else next.delete(id);
       return next;
     });
 
-  return (
-    <div className="space-y-4">
-      <Checklist ticked={ticked} disabled={pending} onToggle={toggle} />
-
-      <div className="space-y-1.5">
-        <Label htmlFor={messageId}>Message to the applicant</Label>
-        <Textarea
-          id={messageId}
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          disabled={pending}
-          rows={4}
-          maxLength={MESSAGE_MAX}
-          aria-describedby={`${messageId}-hint`}
-        />
+  const messageField = (decision: Decision) => (
+    <>
+      <TextArea
+        label={
+          decision === "APPROVED"
+            ? "Note for the activity log"
+            : `What ${first} will read`
+        }
+        optional={decision === "APPROVED"}
+        hint={
+          decision === "APPROVED"
+            ? "Needed unless every check is ticked. The applicant does not see it."
+            : "Also kept in the activity log."
+        }
+        value={message}
+        onChange={setMessage}
+        disabled={pending}
+        maxLength={MESSAGE_MAX}
+      />
+      {decision !== "APPROVED" && (
         <div className="flex flex-wrap gap-1.5">
           {MESSAGE_PRESETS.map((preset) => (
             <Button
               key={preset.label}
               type="button"
-              size="sm"
               variant="outline"
-              className="h-auto whitespace-normal py-1 text-left text-xs"
+              className="h-auto min-h-10 whitespace-normal py-1 text-left text-xs"
               onClick={() => setMessage(preset.message)}
               disabled={pending}
             >
@@ -128,39 +117,73 @@ export function VerificationDecisionForm({
             </Button>
           ))}
         </div>
-        <p id={`${messageId}-hint`} className="text-xs text-muted-foreground">
-          The applicant reads this when you ask for more or reject, so both need
-          it. On approval it is kept in the audit log only, and you can leave it
-          empty once every check is ticked.
+      )}
+      {markedOther && (
+        <p role="note" className="text-[13px]">
+          A document is marked Other: name it here and say what is wrong with
+          it.
         </p>
-        {markedOther && (
-          <p role="note" className="text-xs text-foreground">
-            A document is marked Other: name it in the message and say what is
-            wrong with it.
-          </p>
-        )}
-      </div>
+      )}
+    </>
+  );
 
-      <div className="flex flex-wrap gap-2">
-        {DECISION_BUTTONS.filter((button) =>
-          decisions.includes(button.decision),
-        ).map((button) => {
-          const blocker = decisionBlocker(button.decision, draft);
-          return (
-            <Button
-              key={button.decision}
-              type="button"
-              variant={button.variant}
-              disabled={pending || blocker !== null}
-              title={blocker ?? undefined}
-              onClick={() => onDecide(button.decision, draft)}
-            >
-              {button.label}
-            </Button>
-          );
-        })}
+  return (
+    <form
+      className="space-y-4 p-4 sm:p-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (chosen && !blocker && !pending) onDecide(chosen, draft);
+      }}
+    >
+      <Choice
+        legend="Your decision"
+        hideLegend
+        value={chosen}
+        onChange={setChosen}
+        options={decisions.map((decision) => ({
+          value: decision,
+          title: COPY[decision].title,
+          detail: COPY[decision].detail,
+          extra: (
+            <>
+              {decision === "APPROVED" && (
+                <div>
+                  {CHECKLIST.map((item) => (
+                    <Tick
+                      key={item.id}
+                      label={item.label}
+                      checked={ticked.has(item.id)}
+                      disabled={pending}
+                      onChange={(on) => toggle(item.id, on)}
+                    />
+                  ))}
+                </div>
+              )}
+              {messageField(decision)}
+            </>
+          ),
+        }))}
+      />
+      {blocker && (
+        <p aria-live="polite" className="text-[13px] text-muted-foreground">
+          {blocker}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <p className="min-w-0 flex-1 basis-48 text-[13px] text-muted-foreground">
+          {afterDecision}
+        </p>
+        <Button asChild variant="outline" className="min-h-10">
+          <Link href={skipHref}>Skip for now</Link>
+        </Button>
+        <Button
+          type="submit"
+          className="min-h-10"
+          disabled={!chosen || Boolean(blocker) || pending}
+        >
+          {chosen ? COPY[chosen].submit : "Choose a decision"}
+        </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{afterDecision}</p>
-    </div>
+    </form>
   );
 }

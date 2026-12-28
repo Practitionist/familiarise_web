@@ -1,0 +1,8 @@
+{
+  "name": "docs-diagram-parser",
+  "private": true,
+  "description": "The Mermaid parser the docs check uses. Kept out of the application and locked here.",
+  "dependencies": {
+    "mermaid": "11.17.2"
+  }
+}

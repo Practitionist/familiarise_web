@@ -178,7 +178,7 @@ it("refunding a missed session says what it does, posts the session, and words t
   expect(within(dialog).getByRole("note")).toHaveTextContent(
     "If the 14 days have passed with no make-up, every seat that held this session is refunded one session's price. A session that was made up refunds nobody. A refund cannot be undone.",
   );
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: "No make-up was ever offered" },
   });
   const refundSeats = within(dialog).getByRole("button", {
@@ -216,7 +216,7 @@ it("cancelling the whole series shows its paid seats and their refund, says it c
   expect(within(dialog).getByRole("note")).toHaveTextContent(
     "A cancel cannot be undone.",
   );
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: "The host left the platform" },
   });
   await waitFor(() =>
@@ -268,7 +268,7 @@ it("asks for a fresh sign-in when the series cancel answers REAUTH_REQUIRED, the
   renderPage();
   fireEvent.click(screen.getByRole("button", { name: "Cancel whole series" }));
   const dialog = await screen.findByRole("dialog");
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: "The host left the platform" },
   });
   fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
@@ -288,13 +288,21 @@ it("asks for a fresh sign-in when the series cancel answers REAUTH_REQUIRED, the
 });
 
 it("cancelling one session for the host asks for CANCEL, says it cannot be undone, and sends the word", async () => {
+  fetchMock.mockImplementation(async (input: string) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      input.includes("/refund?")
+        ? { refundPaise: 200_000, refusal: null }
+        : series,
+  }));
   renderPage();
   fireEvent.click(screen.getByRole("button", { name: "Cancel for host" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByRole("note")).toHaveTextContent(
     "A cancel cannot be undone.",
   );
-  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+  fireEvent.change(screen.getByLabelText("Reason (kept in the activity log)"), {
     target: { value: "The host is unwell" },
   });
   const confirm = within(dialog).getByRole("button", {
@@ -304,6 +312,7 @@ it("cancelling one session for the host asks for CANCEL, says it cannot be undon
   fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
     target: { value: "CANCEL" },
   });
+  await waitFor(() => expect(confirm).toBeEnabled());
   fireEvent.click(confirm);
   await waitFor(() =>
     expect(fetchMock.mock.calls.some(([, init]) => init?.method)).toBe(true),

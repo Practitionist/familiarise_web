@@ -1,6 +1,6 @@
 /**
- * The per-row doors on the Team page. Every one takes an audited reason, so
- * the page drives them all through one dialog.
+ * What an admin can do about one colleague. Every one takes a reason, so the
+ * page drives them all through one dialog.
  */
 
 import { z } from "zod";
@@ -27,7 +27,13 @@ export const teamRosterSchema = z.object({
 });
 export type MemberRow = z.infer<typeof teamRosterSchema>["members"][number];
 
-export type RowAction = "setup-link" | "suspend" | "reactivate" | "reset-2fa";
+export type RowAction =
+  | "setup-link"
+  | "make-admin"
+  | "make-staff"
+  | "suspend"
+  | "reactivate"
+  | "reset-2fa";
 
 interface RowActionSpec {
   label: string;
@@ -38,21 +44,43 @@ interface RowActionSpec {
   method: "POST" | "PATCH" | "DELETE";
   body?: Record<string, string>;
   destructive?: boolean;
+  /** The role the step gives, for a dialog that shows it beside the one they have. */
+  toRole?: MemberRow["role"];
 }
 
 export const ROW_ACTIONS: Record<RowAction, RowActionSpec> = {
   "setup-link": {
-    label: "Resend setup link",
+    label: "Send the setup link again",
     description:
-      "They get a link to set their password. It expires in 30 minutes.",
+      "They get an email to choose a password. The link works for 30 minutes.",
     done: "Setup link sent",
     path: "/setup-link",
     method: "POST",
   },
+  "make-admin": {
+    label: "Make them an admin",
+    description:
+      "They can then do everything: refunds of any size, payouts, accounts, settings and this team.",
+    done: "They are an admin now",
+    path: "",
+    method: "PATCH",
+    body: { action: "change-role", role: "ADMIN" },
+    toRole: "ADMIN",
+  },
+  "make-staff": {
+    label: "Make them staff",
+    description:
+      "They keep answering people, seeing the money and refunding small amounts. Payouts, larger refunds, accounts and settings are closed to them from now on. Something already under way may still finish.",
+    done: "They are staff now",
+    path: "",
+    method: "PATCH",
+    body: { action: "change-role", role: "STAFF" },
+    toRole: "STAFF",
+  },
   suspend: {
     label: "Suspend",
     description:
-      "They are signed out everywhere and cannot sign in until you reactivate them or the suspension ends.",
+      "They are signed out everywhere, and can’t sign in until the time is over or you let them back.",
     done: "Suspended",
     path: "",
     method: "PATCH",
@@ -60,19 +88,19 @@ export const ROW_ACTIONS: Record<RowAction, RowActionSpec> = {
     destructive: true,
   },
   reactivate: {
-    label: "Reactivate",
+    label: "Let them back",
     description:
-      "They can sign in again with their password and authenticator.",
-    done: "Reactivated",
+      "They can sign in again with their password and their code app.",
+    done: "They can sign in again",
     path: "",
     method: "PATCH",
     body: { action: "reactivate" },
   },
   "reset-2fa": {
-    label: "Reset 2FA",
+    label: "Reset two-step sign-in",
     description:
-      "Their authenticator, backup codes and password stop working and they are signed out everywhere. They get an email to set a new password and enrol a new authenticator, so confirm who you are talking to before you do this.",
-    done: "Two-factor reset",
+      "Their code app, backup codes and password stop working, and they are signed out everywhere. They get an email to start again. Make sure it is really them who asked.",
+    done: "Two-step sign-in is reset",
     path: "/two-factor",
     method: "DELETE",
     destructive: true,
@@ -81,13 +109,18 @@ export const ROW_ACTIONS: Record<RowAction, RowActionSpec> = {
 
 /**
  * The doors that apply to a row. A setup link only until 2FA is enrolled
- * (after that it is just a password reset). Nobody is offered their own
- * suspension or 2FA reset: the API refuses both.
+ * (after that it is just a password reset). Nobody is offered another role, a
+ * suspension or a 2FA reset for themselves: the API refuses each.
  */
 export function actionsFor(row: MemberRow, viewerId: string): RowAction[] {
   const actions: RowAction[] = [];
   if (!row.twoFactorEnabled && !row.banned) actions.push("setup-link");
-  if (row.id !== viewerId) actions.push(row.banned ? "reactivate" : "suspend");
+  if (row.id !== viewerId) {
+    actions.push(
+      row.role === "ADMIN" ? "make-staff" : "make-admin",
+      row.banned ? "reactivate" : "suspend",
+    );
+  }
   if (row.twoFactorEnabled && row.id !== viewerId) actions.push("reset-2fa");
   return actions;
 }

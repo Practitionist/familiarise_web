@@ -58,7 +58,18 @@ const historySelect = {
   updatedAt: true,
 } satisfies Prisma.MaintenanceWindowSelect;
 
+/** The window (null for none) and phase the operator decided on; without it the change acts on whatever is current. */
+const expectedField = {
+  expected: z
+    .object({
+      windowId: z.string().max(200).nullable(),
+      phase: z.nativeEnum(MaintenancePhase),
+    })
+    .optional(),
+};
+
 const postSchema = z.object({
+  ...expectedField,
   phase: z.enum(["DEGRADED", "OFFLINE"]),
   reason: z.string().trim().min(5).max(1000),
   estimatedEnd: z.string().datetime({ offset: true }).optional(),
@@ -67,12 +78,67 @@ const postSchema = z.object({
 });
 
 const patchSchema = z.object({
+  ...expectedField,
   phase: z.enum(["DEGRADED", "OFFLINE"]).optional(),
   reason: z.string().trim().min(5).max(1000),
   estimatedEnd: z.string().datetime({ offset: true }).optional(),
+  bypassDisputeCheck: z.boolean().optional(),
   confirm: z.string().max(40).optional(),
 });
-const endSchema = z.object({ reason: z.string().trim().min(5).max(1000) });
+const endSchema = z.object({
+  ...expectedField,
+  reason: z.string().trim().min(5).max(1000),
+});
+
+/** Refuses a change decided on another window, or on another phase of this one. Run under the control lock. */
+async function siteChanged(
+  currentPhase: MaintenancePhase,
+  expected: z.infer<typeof endSchema>["expected"],
+): Promise<NextResponse | null> {
+  if (!expected) return null;
+  const active = await prisma.maintenanceWindow.findFirst({
+    where: { organizationId: null, phase: { not: MaintenancePhase.OFF } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  if (
+    expected.phase === currentPhase &&
+    expected.windowId === (active?.id ?? null)
+  )
+    return null;
+  return NextResponse.json(
+    {
+      error:
+        "The site changed while you had this open, so nothing was done. Look at what it says now and start again.",
+      code: "MAINTENANCE_CHANGED",
+    },
+    { status: 409 },
+  );
+}
+
+/** Refuses while an open dispute must be answered before the site is back, or within 48 hours of it. No end time, nothing to compare. */
+async function urgentDisputesRefusal(
+  estimatedEnd: Date | null,
+): Promise<NextResponse | null> {
+  if (!estimatedEnd) return null;
+  const bufferEnd = new Date(estimatedEnd.getTime() + 48 * 60 * 60 * 1000);
+  const disputes = await prisma.dispute.findMany({
+    where: {
+      status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },
+      dueAt: { gte: new Date(), lte: bufferEnd },
+    },
+    select: { id: true, dueAt: true, amountPaise: true },
+    orderBy: { dueAt: "asc" },
+  });
+  if (disputes.length === 0) return null;
+  return NextResponse.json(
+    {
+      error: `${disputes.length} ${disputes.length === 1 ? "dispute needs" : "disputes need"} an answer before the site is back, or within two days of it. Answer ${disputes.length === 1 ? "it" : "them"} first.`,
+      disputes: disputes.map(withSettlementCurrency),
+    },
+    { status: 409 },
+  );
+}
 
 /** Taking the site offline from another phase carries the typed OFFLINE; a retry while offline does not. */
 function offlineUnconfirmed(
@@ -263,32 +329,14 @@ async function startMaintenance(request: NextRequest) {
   const { phase, reason, estimatedEnd, bypassDisputeCheck } = parsed.data;
   const estimatedEndDate = estimatedEnd ? new Date(estimatedEnd) : null;
 
-  // Block if open disputes have response deadlines within the maintenance window (+48h buffer)
-  if (estimatedEndDate && !bypassDisputeCheck) {
-    const bufferEnd = new Date(
-      estimatedEndDate.getTime() + 48 * 60 * 60 * 1000,
-    );
-    const urgentDisputes = await prisma.dispute.findMany({
-      where: {
-        status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },
-        dueAt: { gte: new Date(), lte: bufferEnd },
-      },
-      select: { id: true, dueAt: true, amountPaise: true },
-      orderBy: { dueAt: "asc" },
-    });
-    if (urgentDisputes.length > 0) {
-      return NextResponse.json(
-        {
-          error: `${urgentDisputes.length} dispute(s) have response deadlines within the maintenance window. Resolve them first or pass bypassDisputeCheck: true to override.`,
-          disputes: urgentDisputes.map(withSettlementCurrency),
-        },
-        { status: 409 },
-      );
-    }
-  }
-
   const targetPhase = phase;
   const currentState = await getMaintenanceState();
+  const changed = await siteChanged(currentState.phase, parsed.data.expected);
+  if (changed) return changed;
+  const urgent = bypassDisputeCheck
+    ? null
+    : await urgentDisputesRefusal(estimatedEndDate);
+  if (urgent) return urgent;
   const unconfirmed = offlineUnconfirmed(
     currentState.phase,
     targetPhase,
@@ -386,9 +434,11 @@ async function updateMaintenance(request: NextRequest) {
       { status: 400 },
     );
   }
-  const { phase, reason, estimatedEnd } = parsed.data;
+  const { phase, reason, estimatedEnd, bypassDisputeCheck } = parsed.data;
 
   const currentState = await getMaintenanceState();
+  const changed = await siteChanged(currentState.phase, parsed.data.expected);
+  if (changed) return changed;
   if (currentState.phase === "OFF") {
     return NextResponse.json(
       {
@@ -417,6 +467,12 @@ async function updateMaintenance(request: NextRequest) {
   const leavesOffline =
     currentPhase === MaintenancePhase.OFFLINE &&
     targetPhase !== MaintenancePhase.OFFLINE;
+  if (entersOffline && !bypassDisputeCheck) {
+    const urgent = await urgentDisputesRefusal(
+      nextEstimatedEnd ? new Date(nextEstimatedEnd) : null,
+    );
+    if (urgent) return urgent;
+  }
   if (leavesOffline) {
     const incomplete = await recoverOfflineMaintenance(currentState);
     if (incomplete) return incomplete;
@@ -467,6 +523,8 @@ async function endMaintenance(request: NextRequest) {
       { status: 400 },
     );
   const currentState = await getMaintenanceState();
+  const changed = await siteChanged(currentState.phase, parsed.data.expected);
+  if (changed) return changed;
   if (currentState.phase === "OFF") {
     await setMaintenanceState(MaintenancePhase.OFF, {
       actor: auth.actor,

@@ -18,6 +18,9 @@
  *   3. The org dashboard renders an "Expired" banner so operators
  *      renew the contract.
  *
+ * The licence days not yet invoiced are invoiced in the same transaction, while
+ * the people on the licence are still counted.
+ *
  * Idempotent: only flips rows still in `ACTIVE`. Re-running on the same
  * day is a no-op.
  */
@@ -26,6 +29,13 @@ import prisma from "@/lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import {
+  announceSettledLicence,
+  settleEndedTerm,
+  type SettledLicence,
+} from "@/lib/payments/billing/used-licence";
+import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { createRunReport } from "@/lib/email/send-report";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatAuditDate } from "@/lib/labels/org-labels";
 import { closeContractSeats } from "@/lib/api/organizations/seat-count";
@@ -62,7 +72,7 @@ async function stageExpiredContractNotifications(
   stagedEmails: StagedEmail[];
 }> {
   const orgName = contract.organization?.name ?? "Organization";
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${contract.organizationId}/billing`;
+  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${contract.organizationId}/contracts/${contract.id}`;
   const operatorRows = tx.orgMembership?.findMany
     ? await tx.orgMembership.findMany({
         where: {
@@ -93,6 +103,31 @@ async function stageExpiredContractNotifications(
     dashboardUrl,
   });
   return { stagedBells, stagedEmails };
+}
+
+/** Invoices the last days of the expiring contract's licence, if any are open. */
+async function settleExpiredLicence(
+  tx: TxClient,
+  contract: {
+    id: string;
+    organizationId: string;
+    effectiveTo: Date | null;
+    paymentTermsDays: number;
+  },
+): Promise<SettledLicence | null> {
+  const { effectiveTo } = contract;
+  if (!effectiveTo) return null;
+  const sub = await tx.billingSubscription.findUnique({
+    where: { contractId: contract.id },
+  });
+  if (!sub || sub.currentCycleStart >= effectiveTo) return null;
+  return settleEndedTerm(tx, {
+    organizationId: contract.organizationId,
+    sub,
+    paymentTermsDays: contract.paymentTermsDays,
+    end: effectiveTo,
+    ends: true,
+  });
 }
 
 async function notifyExpiredContract(
@@ -189,10 +224,13 @@ async function expireContracts(opts: {
       id: true,
       organizationId: true,
       effectiveTo: true,
+      paymentTermsDays: true,
       organization: { select: { name: true } },
     },
   });
   stats.scanned = due.length;
+  const failures = createRunFailureReporter("jobs");
+  const notices = createRunReport();
 
   for (const c of due) {
     if (opts.signal.aborted) break;
@@ -207,65 +245,74 @@ async function expireContracts(opts: {
     // withSerializableRetry retries ONLY P2034, so business rejections still
     // propagate. `claimed` is returned rather than mutating stats inside the
     // callback — a retried callback would otherwise double-count.
-    const claimed = await withSerializableRetry(() =>
-      prisma.$transaction(
-        async (tx) => {
-          // Conditional update — claim the row only if still ACTIVE so two
-          // cron replicas don't double-process. Doubles as the distributed
-          // lock; loser sees `claim.count === 0` and skips.
-          const claim = await tx.contract.updateMany({
-            where: { id: c.id, ...cohort },
-            data: { status: "EXPIRED" },
-          });
-          if (claim.count === 0) {
-            return {
-              expired: false,
-              assignmentsClosed: 0,
-              stagedBells: [] as StagedTrigger[],
-              stagedEmails: [] as StagedEmail[],
-            };
-          }
-          // #1846 SM-C14 — the same seat close the manual TERMINATED/EXPIRED
-          // PATCH runs: programs → EXPIRED, ACTIVE and PAUSED seats → CLOSED
-          // through the assignment CAS, in-period seats end now, billed seats
-          // released, one audit row per seat. History (engagementsUsed,
-          // UsageLedgerEntry) stays queryable because nothing is deleted.
-          const assignmentsClosed = await closeContractSeats(tx, {
-            contractId: c.id,
-            organizationId: c.organizationId,
-            actorOrgMembershipId: null,
-            contractStatus: "EXPIRED",
-            now,
-          });
-
-          await tx.orgAuditLog.create({
-            data: {
+    let claimed;
+    try {
+      claimed = await withSerializableRetry(() =>
+        prisma.$transaction(
+          async (tx) => {
+            // Conditional update — claim the row only if still ACTIVE so two
+            // cron replicas don't double-process. Doubles as the distributed
+            // lock; loser sees `claim.count === 0` and skips.
+            const claim = await tx.contract.updateMany({
+              where: { id: c.id, ...cohort },
+              data: { status: "EXPIRED" },
+            });
+            if (claim.count === 0) {
+              return {
+                expired: false,
+                licence: null,
+                assignmentsClosed: 0,
+                stagedBells: [] as StagedTrigger[],
+                stagedEmails: [] as StagedEmail[],
+              };
+            }
+            // Before the seats close: a per-person fee counts them.
+            const licence = await settleExpiredLicence(tx, c);
+            // The same seat close a manual end runs: programs and seats close,
+            // billed seats are released, and nothing is deleted.
+            const assignmentsClosed = await closeContractSeats(tx, {
+              contractId: c.id,
               organizationId: c.organizationId,
               actorOrgMembershipId: null,
-              targetOrgMembershipId: null,
-              category: "CONTRACT",
-              action: AUDIT_ACTIONS.CONTRACT.CONTRACT_EXPIRED,
-              description: `Contract auto-expired${c.effectiveTo ? ` (ended ${formatAuditDate(c.effectiveTo)})` : ""}`,
-              details: {
-                contractId: c.id,
-                effectiveTo: c.effectiveTo?.toISOString() ?? null,
+              contractStatus: "EXPIRED",
+              now,
+            });
+
+            await tx.orgAuditLog.create({
+              data: {
+                organizationId: c.organizationId,
+                actorOrgMembershipId: null,
+                targetOrgMembershipId: null,
+                category: "CONTRACT",
+                action: AUDIT_ACTIONS.CONTRACT.CONTRACT_EXPIRED,
+                description: `Contract auto-expired${c.effectiveTo ? ` (ended ${formatAuditDate(c.effectiveTo)})` : ""}`,
+                details: {
+                  contractId: c.id,
+                  effectiveTo: c.effectiveTo?.toISOString() ?? null,
+                },
               },
-            },
-          });
+            });
 
-          const { stagedBells, stagedEmails } =
-            await stageExpiredContractNotifications(tx, c);
+            const { stagedBells, stagedEmails } =
+              await stageExpiredContractNotifications(tx, c);
 
-          return {
-            expired: true,
-            assignmentsClosed,
-            stagedBells,
-            stagedEmails,
-          };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
-    );
+            return {
+              expired: true,
+              licence,
+              assignmentsClosed,
+              stagedBells,
+              stagedEmails,
+            };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        ),
+      );
+    } catch (err) {
+      // Left ACTIVE for the next run; its term has ended for bookings already.
+      failures.add("expire-contracts", err, { contractId: c.id });
+      console.error(`[expire-contracts] Failed for contract ${c.id}:`, err);
+      continue;
+    }
 
     if (claimed.expired) {
       stats.expired += 1;
@@ -274,9 +321,12 @@ async function expireContracts(opts: {
         claimed.stagedBells,
         claimed.stagedEmails,
       );
+      await announceSettledLicence(c.organizationId, claimed.licence, notices);
     }
     stats.assignmentsClosed += claimed.assignmentsClosed;
   }
 
+  failures.flush();
+  notices.flush();
   return stats;
 }

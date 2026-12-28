@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { DELETE, PATCH } from "../../../app/api/organizations/[orgId]/route";
+import { GET as SETTINGS } from "../../../app/api/organizations/[orgId]/settings/route";
 import { AUDIT_ACTIONS } from "../../../lib/enterprise/audit-actions";
 import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
@@ -44,6 +45,92 @@ const orgRow = async (id: string) =>
   );
 
 describe("PATCH an organisation", () => {
+  it("takes a website only as an http or https link", async () => {
+    const org = await seedSponsorOrg();
+
+    const res = await patch(org, { website: "ftp://acme.test" });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("shows the saved public profile in settings, so saving the form keeps it", async () => {
+    const org = await seedSponsorOrg();
+    const profile = {
+      description: "Practice interviews with people who hire.",
+      industry: "Education",
+      website: "https://acme.test",
+      directoryType: "CONSULTING_AGENCY",
+    };
+
+    expect((await patch(org, profile)).status).toBe(200);
+    const res = await SETTINGS(jsonRequest("GET"), route(org.orgId));
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).profile).toMatchObject(profile);
+  });
+
+  it("refuses a type of place it does not know", async () => {
+    const org = await seedSponsorOrg();
+
+    const res = await patch(org, { directoryType: "CLUB" });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("switches hosting off once only refunded earnings are left", async () => {
+    const org = await seedSponsorOrg();
+    await prisma.organization.update({
+      where: { id: org.orgId },
+      data: { canHost: true },
+    });
+    const seedEarning = async (status: "REFUNDED" | "READY") => {
+      const payment = await prisma.payment.create({
+        data: {
+          amountPaise: BigInt(100_000),
+          originalAmountPaise: BigInt(100_000),
+          paymentMethod: "CARD",
+          paymentIntent: `order_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+          paymentStatus: "SUCCEEDED",
+          userId: org.owner.userId,
+          hostOrganizationId: org.orgId,
+          isMockPayment: true,
+          legs: { create: [{ source: "CARD", amountPaise: BigInt(100_000) }] },
+        },
+        select: { id: true },
+      });
+      return prisma.organizationEarnings.create({
+        data: {
+          organizationId: org.orgId,
+          paymentId: payment.id,
+          grossAmountPaise: BigInt(100_000),
+          platformFeePaise: BigInt(10_000),
+          orgSharePaise: BigInt(90_000),
+          expertSharePaise: BigInt(0),
+          status,
+        },
+        select: { id: true },
+      });
+    };
+    await seedEarning("REFUNDED");
+    const owed = await seedEarning("READY");
+
+    const expectedVersion = (await orgRow(org.orgId))?.version;
+    const blocked = await patch(org, { canHost: false, expectedVersion });
+    expect(await blocked.json()).toMatchObject({
+      code: "CANHOST_WINDDOWN_REQUIRED",
+      counts: { unsettledEarnings: 1 },
+    });
+
+    await prisma.organizationEarnings.update({
+      where: { id: owed.id },
+      data: { status: "REFUNDED" },
+    });
+    const res = await patch(org, { canHost: false, expectedVersion });
+    expect(res.status).toBe(200);
+    expect(await orgRow(org.orgId)).toMatchObject({ canHost: false });
+  });
+
   it("stores the GSTIN with its state code and names the change in the audit log", async () => {
     const org = await seedSponsorOrg();
 

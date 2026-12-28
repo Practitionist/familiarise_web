@@ -6,7 +6,7 @@ import { openProposalTarget } from "./learner-affordances";
 import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
-import { moveSide } from "@/lib/appointments/booking-status";
+import { moveSide } from "@/lib/appointments/move-side";
 
 /**
  * Whether a hold's pay window is open at `now`: false only on evidence (a

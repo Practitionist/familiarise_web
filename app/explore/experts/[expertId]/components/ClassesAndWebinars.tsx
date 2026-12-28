@@ -1,17 +1,20 @@
 "use client";
 
 import { ClassPlan, WebinarPlan } from "@prisma/client";
-import { GraduationCap, BookOpen, Video } from "lucide-react";
 import React, { useId, useMemo, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 
-import ProgramRow from "@/app/explore/programs/components/ProgramRow";
+import { DetailsSection } from "@/components/explore/details/DetailsSection";
+import { FOCUS } from "@/components/explore/details/styles";
 import {
   generateProgramImageUrl,
   type ClassInstance,
   type ClassPlanProgram,
+  type Program,
   type WebinarPlanProgram,
 } from "@/lib/explore/programs";
+import { cn } from "@/utils/tailwind";
+
+import { ProgramTicket } from "./ProgramTicket";
 
 // pricePaise is number at runtime via the extended client
 type ClassPlanRow = Omit<ClassPlan, "pricePaise"> & {
@@ -48,9 +51,8 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
   const tabId = (key: "classes" | "webinars") => `${idBase}-tab-${key}`;
   const panelId = (key: "classes" | "webinars") => `${idBase}-panel-${key}`;
 
-  // Adapt the profile page's plan rows to the `Program` shape ProgramCard
-  // consumes, so the card, its badges, price formatting and deep links stay
-  // identical to /explore/programs instead of being re-implemented here.
+  // The profile's plan rows in the `Program` shape, so facts, scores and links
+  // come from the same readers as /explore/programs.
   const classPrograms = useMemo<ClassPlanProgram[]>(
     () =>
       classPlans.map((plan) => ({
@@ -89,18 +91,8 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
   }
 
   const tabs = [
-    {
-      key: "classes" as const,
-      label: "Classes",
-      icon: BookOpen,
-      count: classPlans.length,
-    },
-    {
-      key: "webinars" as const,
-      label: "Webinars",
-      icon: Video,
-      count: webinarPlans.length,
-    },
+    { key: "classes" as const, label: "Classes", count: classPlans.length },
+    { key: "webinars" as const, label: "Webinars", count: webinarPlans.length },
   ];
 
   // Arrow keys, Home and End move between tabs and select as they go, the
@@ -126,140 +118,67 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
     : { count: webinarPlans.length, one: "webinar", many: "webinars" };
   const subtitle = `${single.count} ${single.count === 1 ? single.one : single.many}`;
 
+  const shown: Program[] =
+    activeTab === "classes" ? classPrograms : webinarPrograms;
+
   return (
-    <div>
-      <div className="bg-card rounded-2xl border border-border overflow-hidden">
-        {/* Header with Tabs */}
-        <div className="border-b border-border px-6 md:px-8 py-5">
-          <div className="flex items-center justify-between flex-wrap gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center">
-                <GraduationCap className="w-5 h-5 text-muted-foreground" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-foreground">
-                  Programs by this Expert
-                </h2>
-                {/* The tabs already carry both counts; the subtitle only earns
-                    its place when there are no tabs to read them from. */}
-                {!hasTabs && (
-                  <p className="text-sm text-muted-foreground">{subtitle}</p>
-                )}
-              </div>
-            </div>
-
-            {hasTabs && (
-              // Switches between two panels on this page, so it is a tablist.
-              // Only the selected tab is in the tab order; arrows move within.
-              // The key handler sits on the focusable tabs, not on the list.
-              <div
-                role="tablist"
-                aria-label="Program type"
-                className="flex bg-muted rounded-xl p-1"
-              >
-                {tabs.map(({ key, label, icon: Icon, count }) => (
-                  <button
-                    key={key}
-                    id={tabId(key)}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === key}
-                    aria-controls={panelId(key)}
-                    tabIndex={activeTab === key ? 0 : -1}
-                    onKeyDown={onTabKeyDown}
-                    onClick={() => setActiveTab(key)}
-                    className={`relative px-3 py-2 text-sm font-medium rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4 ${
-                      activeTab === key
-                        ? "text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {activeTab === key && (
-                      <motion.div
-                        layoutId="activeTab"
-                        className="absolute inset-0 bg-card rounded-lg shadow-sm"
-                        transition={{
-                          type: "spring",
-                          bounce: 0.2,
-                          duration: 0.4,
-                        }}
-                      />
-                    )}
-                    <span className="relative flex items-center gap-2">
-                      <Icon className="w-4 h-4" />
-                      {label} ({count})
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+    <DetailsSection
+      id="programs"
+      title="Programs by this expert"
+      // The tabs already carry both counts; the line only earns its place
+      // when there are no tabs to read them from.
+      intro={hasTabs ? undefined : subtitle}
+    >
+      {hasTabs && (
+        // Switches between two panels on this page, so it is a tablist.
+        // Only the selected tab is in the tab order; arrows move within.
+        // The key handler sits on the focusable tabs, not on the list.
+        <div
+          role="tablist"
+          aria-label="Program type"
+          className="mb-5 flex flex-wrap gap-2"
+        >
+          {tabs.map(({ key, label, count }) => (
+            <button
+              key={key}
+              id={tabId(key)}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === key}
+              aria-controls={panelId(key)}
+              tabIndex={activeTab === key ? 0 : -1}
+              onKeyDown={onTabKeyDown}
+              onClick={() => setActiveTab(key)}
+              className={cn(
+                "min-h-[2.875rem] rounded-full border-2 border-page-deep px-4 font-semibold",
+                FOCUS,
+                activeTab === key
+                  ? "bg-page-deep text-white"
+                  : "text-page-deep hover:bg-page-soft",
+              )}
+            >
+              {label} ({count})
+            </button>
+          ))}
         </div>
-
-        {/* Content */}
-        <div className="p-6 md:p-8">
-          <AnimatePresence mode="wait">
-            {activeTab === "classes" && hasClasses && (
-              <motion.div
-                key="classes"
-                {...(hasTabs && {
-                  role: "tabpanel",
-                  id: panelId("classes"),
-                  "aria-labelledby": tabId("classes"),
-                })}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 20 }}
-                transition={{ duration: 0.3 }}
-              >
-                {/* One horizontal row at any count: the section keeps a fixed
-                    height however many programs there are. */}
-                <ProgramRow programs={classPrograms} />
-              </motion.div>
-            )}
-
-            {activeTab === "webinars" && hasWebinars && (
-              <motion.div
-                key="webinars"
-                {...(hasTabs && {
-                  role: "tabpanel",
-                  id: panelId("webinars"),
-                  "aria-labelledby": tabId("webinars"),
-                })}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 20 }}
-                transition={{ duration: 0.3 }}
-              >
-                <ProgramRow programs={webinarPrograms} />
-              </motion.div>
-            )}
-
-            {/* Empty State */}
-            {((activeTab === "classes" && !hasClasses) ||
-              (activeTab === "webinars" && !hasWebinars)) && (
-              <motion.div
-                key="empty"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="text-center py-12"
-              >
-                <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
-                  {activeTab === "classes" ? (
-                    <BookOpen className="w-8 h-8 text-muted-foreground/70" />
-                  ) : (
-                    <Video className="w-8 h-8 text-muted-foreground/70" />
-                  )}
-                </div>
-                <p className="text-muted-foreground">
-                  No {activeTab === "classes" ? "classes" : "webinars"}{" "}
-                  available yet
-                </p>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+      )}
+      <div
+        key={activeTab}
+        {...(hasTabs && {
+          role: "tabpanel",
+          id: panelId(activeTab),
+          "aria-labelledby": tabId(activeTab),
+        })}
+        className="duration-300 animate-in fade-in slide-in-from-right-4 motion-reduce:animate-none"
+      >
+        <ul className="grid gap-4">
+          {shown.map((program) => (
+            <li key={program.id} className="min-w-0">
+              <ProgramTicket program={program} />
+            </li>
+          ))}
+        </ul>
       </div>
-    </div>
+    </DetailsSection>
   );
 };

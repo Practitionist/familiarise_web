@@ -18,7 +18,7 @@ import {
 } from "@/lib/booking/misses";
 import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
 import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
-import { SUPPORT_NAME } from "@/lib/appointments/booking-status";
+import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 
 /**
  * The expert Home's "Needs you" strip: only what is blocked

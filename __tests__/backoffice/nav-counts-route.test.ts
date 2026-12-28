@@ -400,8 +400,6 @@ describe("the Home call (detail=1)", () => {
           "expertVerification",
           "blogSubmissions",
           "sessions",
-          "disputes",
-          "payouts",
         ].includes(key),
       ).sort(),
     );
@@ -410,6 +408,9 @@ describe("the Home call (detail=1)", () => {
       "referral",
       "erasureRequest",
       "dataBreach",
+      // Staff can't answer a dispute or approve a payout, so neither is counted.
+      "dispute",
+      "expertPayout",
       // The system backlog is admin's.
       "emailOutbox",
       "webhookEvent",

@@ -25,7 +25,7 @@ it("opens the tab inside the click, before the link arrives", async () => {
     () => new Promise<Answer>((resolve) => (answer = resolve)),
   ) as unknown as typeof fetch;
   render(<ReportConcernButton endpoint="/api/meetings/call-1/support" />);
-  fireEvent.click(screen.getByRole("button", { name: /Report a concern/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Report a problem/ }));
   expect(open).toHaveBeenCalledTimes(1);
   answer({ ok: true, json: async () => ({ href: "/dashboard/x" }) });
   await waitFor(() => expect(tab.location.href).toBe("/dashboard/x"));

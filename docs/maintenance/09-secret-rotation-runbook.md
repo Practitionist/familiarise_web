@@ -105,15 +105,15 @@ The names below come from `netlify env:list --context production` on 2026-11-05 
 
 ### 3.1 Must rotate before launch (exposed)
 
-| Order | Credential                                                | Why                                                                                                                            | Procedure |
-| ----- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------- |
-| 1     | `SEED_OPERATOR_PASSWORD` and the seeded operator accounts | The password of the seeded operator accounts (three admin, four staff) in `familiarise-dev`, which public previews sign in to. | 6         |
-| 2     | Supabase `postgres` password                              | Exposed in chat or logs. Total blast radius.                                                                                   | 4         |
-| 3     | Supabase signing keys and the service-role key            | Exposed. Lets someone mint database REST tokens.                                                                               | 4.2       |
-| 4     | Supabase access token                                     | Exposed. Management API access.                                                                                                | 4.3       |
-| 5     | The two Restate keys                                      | Exposed, but production does not use them. Revoke and delete, do not rotate.                                                   | 5         |
+| Order | Credential                                                | Why                                                                          | Procedure |
+| ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------- | --------- |
+| 1     | `SEED_OPERATOR_PASSWORD` and the seeded operator accounts | The seeded operator accounts of the development database.                    | 6         |
+| 2     | Supabase `postgres` password                              | Exposed in chat or logs. Total blast radius.                                 | 4         |
+| 3     | Supabase signing keys and the service-role key            | Exposed. Lets someone mint database REST tokens.                             | 4.2       |
+| 4     | Supabase access token                                     | Exposed. Management API access.                                              | 4.3       |
+| 5     | The two Restate keys                                      | Exposed, but production does not use them. Revoke and delete, do not rotate. | 5         |
 
-Do the operator accounts (order 1) first, because they are the one exposed credential that needs no vendor, and public previews let that password sign in as an administrator of `familiarise-dev`. Rotating production's database password (order 2) needs a maintenance window; `familiarise-dev`'s does not. Orders 3 to 5 are independent of each other.
+Do the operator accounts (order 1) first, because they need no vendor. Rotating production's database password (order 2) needs a maintenance window; `familiarise-dev`'s does not. Orders 3 to 5 are independent of each other.
 
 ### 3.2 Optional now
 
@@ -263,7 +263,7 @@ The token is a personal access token created at <https://supabase.com/dashboard/
 
 ## 5. Restate: revoke, do not rotate
 
-Restate was used only in a deleted lab experiment ([job-runtime experiments](../decisions/2026-10-31-job-runtime-experiments.md)). Evidence that production does not depend on it: no variable with `RESTATE` in its name exists in the Netlify production, deploy-preview or branch-deploy contexts on 2026-11-05; the GitHub secrets list has none; a repository search for `RESTATE`, the Restate SDK package and `restate.dev` or `restate.cloud` outside `docs/jobs/experiments/` finds nothing in `app/`, `lib/`, `netlify/`, `scripts/`, `package.json` or `.env.sample`.
+Restate was used only in a deleted lab experiment ([why the ticker at launch](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options)). Evidence that production does not depend on it: no variable with `RESTATE` in its name exists in the Netlify production, deploy-preview or branch-deploy contexts on 2026-11-05; the GitHub secrets list has none; a repository search for `RESTATE`, the Restate SDK package and `restate.dev` or `restate.cloud` outside `docs/jobs/experiments/` finds nothing in `app/`, `lib/`, `netlify/`, `scripts/`, `package.json` or `.env.sample`.
 
 1. In Restate Cloud, open the **Developers** tab ([Restate Cloud getting started](https://docs.restate.dev/cloud/getting-started) says API keys are created there), delete both API keys, and delete the lab environment. The pages read describe creating a key but not deleting or revoking one **(vendor docs silent)**; use the Developers tab's own controls and confirm the keys no longer list.
 2. Remove the two values from every local `.env` and from the password manager.
@@ -277,9 +277,9 @@ Restate was used only in a deleted lab experiment ([job-runtime experiments](../
 
 **What the variable is.** The password the seed script gives to every seeded `ADMIN` and `STAFF` account. It is read only by `prisma/seedFiles/config.ts` (`requireSeedOperatorPassword`) and `prisma/seedFiles/1a-create-users.ts`. The running app never reads it, and it is not in Netlify or GitHub. Changing the variable therefore changes nothing in the database. What the database holds is the hash of that password on each account row, so the only way to change what signs in is to change the account.
 
-**Why it matters.** Deploy previews are public URLs that run branch code against `familiarise-dev`. `isQaOperatorExemptFrom2fa` (`lib/auth/qa-accounts.ts`) skips TOTP for four seeded accounts (`qa-admin-2`, `qa-staff-1`, `qa-staff-3`, `qa-staff-4`) whenever the build-inlined `NEXT_PUBLIC_SENTRY_ENVIRONMENT` is `preview` or `development`, so on a preview the password alone signs in as an `ADMIN` or `STAFF`. The other three need an authenticator code. The seeded non-operator users share a password committed in `prisma/seedFiles/config.ts` (`DEFAULT_SEED_PASSWORD`), so they are known credentials by design.
+**Why it matters.** Deploy previews are public and use `familiarise-dev`, so an operator password that others know must stop working. Which accounts need an authenticator code is decided in `lib/auth/qa-accounts.ts`. The seeded non-operator users share a password committed in `prisma/seedFiles/config.ts` (`DEFAULT_SEED_PASSWORD`), so they are known credentials by design.
 
-**First check whether the exposed password was used.** Read-only on `familiarise-dev`: `qa-admin-2` still has `twoFactorEnabled = false`, and no `OpsActionLog` row shows a Team action that nobody on the team took. If either fails, treat it as an incident.
+**First check whether the exposed password was used.** Read-only on `familiarise-dev`: no seeded operator account has an authenticator that the team did not enrol, and no `OpsActionLog` row shows a Team action that nobody on the team took. If either fails, treat it as an incident.
 
 **Then choose one path (owner decision; neither was run end to end).**
 
@@ -288,9 +288,9 @@ Restate was used only in a deleted lab experiment ([job-runtime experiments](../
 1. Generate a new value in the password manager and replace it in every local `.env`. On its own this changes nothing in the database.
 2. The owner rebuilds `familiarise-dev` and seeds it with the new value. Seeding over the existing rows does not change a password, because `createUsers` only creates accounts and an address that already exists fails to create. Seed with the `BETTER_AUTH_SECRET` that previews hold, or the seeded authenticator codes will not decrypt there ([database environment facts](../deployment/database-environment-facts.md)).
 
-**Path B: shut the accounts at once.** Work on a preview or on `dev.familiarisenow.com`, signed in as an enrolled QA admin (`qa-admin-1` or `qa-admin-3`; `npm run qa:totp -- <email>` prints the code and needs the preview's `BETTER_AUTH_SECRET`), never as `qa-admin-2`, which anyone holding the password can use.
+**Path B: shut the accounts at once.** Work on a preview or on `dev.familiarisenow.com`, signed in as an enrolled QA admin ( `npm run qa:totp -- <email>` prints the code and needs the preview's `BETTER_AUTH_SECRET`).
 
-1. **Suspend** `qa-admin-2` from the Team page, then add an eighth administrator whose mailbox you control; the address must be one that the pre-launch email guard delivers to (`lib/email/delivery-guard.ts`). That person receives a set-password email, enrols 2FA and signs in.
+1. **Suspend** the seeded administrator without an authenticator from the Team page, then add an eighth administrator whose mailbox you control; the address must be one that the pre-launch email guard delivers to (`lib/email/delivery-guard.ts`). That person receives a set-password email, enrols 2FA and signs in.
 2. As the new administrator, **Suspend** the other six QA operators (`PATCH /api/admin/team/members/{userId}` with action `suspend`; the dialog asks for CANCEL, because a suspension cancels the account's upcoming bookings that it made or hosts). The Team page does not let anyone suspend or reset themselves. A suspension needs a length of 1 to 365 days and lifts itself at the next sign-in after it ends, so suspension alone is temporary; step 3 is what makes the old password useless.
 3. Run **Reset 2FA** (`DELETE /api/admin/team/members/{userId}/two-factor`, `app/api/admin/team/members/[userId]/two-factor/route.ts`) on all seven QA operators. In one transaction it removes the authenticator and passkeys, clears `twoFactorEnabled`, replaces the password with an unusable value (`!disabled:` followed by random bytes) and ends every session. The setup link it sends goes to the undeliverable `.invalid` domain, which is the intended outcome. The Team page shows the button only for enrolled operators, but the route accepts any `STAFF` or `ADMIN` account, so for the four unenrolled ones call the same route from the signed-in Team page's browser session with a JSON body `{"reason": "..."}` of at least five characters, within 15 minutes of a fresh sign-in (it is a step-up action).
 

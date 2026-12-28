@@ -220,6 +220,7 @@ export function buildWorld(
         status: "SCHEDULED",
         schedulingTimezone: "Asia/Kolkata",
       }),
+      findUniqueOrThrow: async () => ({ retimeDeadlineAt: OPEN }),
     },
     appointment: {
       findUnique: async () => ({
@@ -240,6 +241,7 @@ export function buildWorld(
     appointmentOccurrence: occurrences,
     user: { findMany: async () => [] },
     appointmentParticipant: memTable(seats.map(({ seat }) => seat)),
+    windowBackupInterest: memTable([]),
     payment: memTable(seats.map(({ payment }) => payment)),
     bookingStatusHistory: memTable([]),
     // The payment row lock a credit seat's item takes.

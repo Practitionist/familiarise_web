@@ -11,6 +11,7 @@ export const TYPED_CONFIRM_WORDS = {
   pay: "PAY",
   cancel: "CANCEL",
   offline: "OFFLINE",
+  erase: "ERASE",
 } as const;
 export type TypedConfirmWord =
   (typeof TYPED_CONFIRM_WORDS)[keyof typeof TYPED_CONFIRM_WORDS];

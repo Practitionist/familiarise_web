@@ -318,6 +318,7 @@ async function settleMentorshipAllocationOverage(params: {
       usageLedgerEntryId: utilResult.usageLedgerEntryId,
     },
     bookingPricePaise: overageBookingPricePaise,
+    priceExcludesGst: true,
     paymentId: orgPayment.id,
     userId: learnerUserId,
     organizationId: orgPayment.organizationId,

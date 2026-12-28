@@ -30,6 +30,7 @@ export const APPOINTMENT_TABS = [
   "cancelled",
   "all",
   "awaiting-payment",
+  "recordings",
 ] as const;
 export type AppointmentTab = (typeof APPOINTMENT_TABS)[number];
 export const DEFAULT_APPOINTMENT_TAB: AppointmentTab = "upcoming";

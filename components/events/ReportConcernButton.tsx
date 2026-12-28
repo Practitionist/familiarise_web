@@ -66,7 +66,7 @@ export function ReportConcernButton({
       ) : (
         <Flag className="h-4 w-4" aria-hidden />
       )}
-      Report a concern
+      Report a problem
     </button>
   );
 }

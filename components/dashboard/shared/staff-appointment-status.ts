@@ -1,4 +1,5 @@
-import { bookingStatus, moveSide } from "@/lib/appointments/booking-status";
+import { bookingStatus } from "@/lib/appointments/booking-status";
+import { moveSide } from "@/lib/appointments/move-side";
 import type {
   StaffAppointment,
   StaffAppointmentType,

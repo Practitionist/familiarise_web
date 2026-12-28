@@ -87,7 +87,7 @@ atom before it opens its transaction. That includes the reschedule withdraw
 (#1583) and, as of #1846, the abandon door, the reschedule expiry sweep (which
 expires and restores in one transaction under it), trial DELETE (which moves
 the status and tombstones the session in one transaction on its own client),
-and moderation's bulk cancel, which takes the lock per engagement. Auto-complete takes it around each booking's completing transaction, waiting at most about 0.9 s (`SWEEP_LOCK_RETRY_CONFIG`) and leaving a busy booking for the next run, so a park through the ops outcome door is seen by its CAS (`docs/decisions/2026-11-24-parked-sessions-hold-the-booking-status.md`). A request or trial with no appointment yet has no atom, so its CAS
+and moderation's bulk cancel, which takes the lock per engagement. Auto-complete takes it around each booking's completing transaction, waiting at most about 0.9 s (`SWEEP_LOCK_RETRY_CONFIG`) and leaving a busy booking for the next run, so a park through the ops outcome door is seen by its CAS (`docs/booking/18-state-machines.md`). A request or trial with no appointment yet has no atom, so its CAS
 alone decides. Offering DELETE takes the `event-checkout:` key checkout takes
 for the same webinar, class or mentorship plan, with an explicit 75-second
 TTL and one retry so the lock outlives every attempt; a consultation plan has
@@ -536,11 +536,13 @@ runs) and the handler runs again. For any other door the lease is the key's
 Declare `rerunSafe` only when a second run after the first one committed
 refuses or replays through the door's own state check. Today: the plan-session
 return and drop doors (the session is no longer SCHEDULED), the incident
-rebook (the remedy is claimed by compare-and-set), the class series move (the
-sessions are already at those times), the move of chosen class sessions and a
-new extra session (both answer as the first run did), and the reschedule: the
-handler's `operationId` is the same for a takeover, so the release stores it as
-`RescheduleRequest.id` and a second run finishes from that request. A new caller must be
+rebook (the remedy is claimed by compare-and-set), the move of chosen class
+sessions and a new extra session (both answer as the first run did), and the
+doors that store the handler's `operationId`, which a takeover keeps: the class
+series move and an extra session's move write it as the id of one
+`BookingStatusHistory` row (`readCommittedMove`), so a second run answers from
+it and never undoes a later move; the reschedule stores it as
+`RescheduleRequest.id` and finishes from that request. A new caller must be
 added to the door list in `__tests__/payments/idempotency-wrapper.test.ts`,
 which fails on an unlisted one.
 

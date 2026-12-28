@@ -55,6 +55,7 @@ export async function readCommittedRelease(
 } | null> {
   const request = await prisma.rescheduleRequest.findUnique({
     where: { id: requestId },
+    relationLoadStrategy: "join",
     select: {
       status: true,
       expiresAt: true,

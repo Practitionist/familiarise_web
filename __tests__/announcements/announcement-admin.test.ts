@@ -14,17 +14,23 @@ const mockFindMany = vi.hoisted(() => vi.fn());
 const mockUpdate = vi.hoisted(() => vi.fn());
 const mockGetSession = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    announcement: {
-      findUnique: (...args: unknown[]) => mockFindUnique(...args),
-      findMany: (...args: unknown[]) => mockFindMany(...args),
-      count: async () => 1,
-      update: (...args: unknown[]) => mockUpdate(...args),
+vi.mock("@/lib/prisma", () => {
+  const announcement = {
+    findUnique: (...args: unknown[]) => mockFindUnique(...args),
+    findMany: (...args: unknown[]) => mockFindMany(...args),
+    count: async () => 1,
+    update: (...args: unknown[]) => mockUpdate(...args),
+  };
+  const opsActionLog = { create: async () => ({ id: "log-1" }) };
+  return {
+    __esModule: true,
+    default: {
+      announcement,
+      $transaction: (run: (tx: unknown) => unknown) =>
+        run({ announcement, opsActionLog }),
     },
-  },
-}));
+  };
+});
 const mockManageRole = vi.hoisted(() => ({ current: "ADMIN" }));
 vi.mock("@/lib/auth-helpers", async () => {
   const { NextResponse } =

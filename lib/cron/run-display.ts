@@ -75,6 +75,12 @@ export function summaryFields(result: unknown, max: number): string[] {
   return scalarFields(summary ?? result, max);
 }
 
+const rounded = (value: number): string =>
+  value.toLocaleString("en-IN", { maximumFractionDigits: 1 });
+
 export function formatDuration(ms: number): string {
-  return ms < 1_000 ? `${ms} ms` : `${(ms / 1_000).toFixed(1)} s`;
+  if (ms < 1_000) return "under a second";
+  return ms < 60_000
+    ? `${rounded(ms / 1_000)} seconds`
+    : `${rounded(ms / 60_000)} minutes`;
 }

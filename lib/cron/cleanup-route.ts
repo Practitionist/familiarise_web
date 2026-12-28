@@ -84,7 +84,7 @@ export class InvalidLimitError extends Error {
 
 /**
  * Optional `?limit=` cap shared by the routes the Netlify ticker drives every
- * five minutes (#1356, ADR 27 — docs/enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md).
+ * five minutes (docs/jobs/05-outboxes-and-owed-work.md).
  * A five-minute tick has to fit inside the ticker's per-target timeout, unlike
  * the nightly GitHub Actions run, which can afford an unbounded batch — so the
  * ticker sends `?limit=50` and every other caller (Actions, manual `curl`)

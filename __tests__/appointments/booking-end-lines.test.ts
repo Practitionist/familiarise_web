@@ -6,7 +6,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { bookingStatus, moveSide } from "@/lib/appointments/booking-status";
+import { bookingStatus } from "@/lib/appointments/booking-status";
+import { moveSide } from "@/lib/appointments/move-side";
 import {
   deriveBookingPresentation,
   type BookingPresentationInput,

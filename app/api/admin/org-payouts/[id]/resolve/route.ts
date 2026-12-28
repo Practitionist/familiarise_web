@@ -7,7 +7,7 @@ import {
   PayoutNotParkedError,
   resolveParkedOrgPayout,
 } from "@/lib/payments/payouts";
-import { gatewayPayoutIdSchema } from "@/schemas/payouts";
+import { gatewayPayoutIdSchema } from "@/schemas/backoffice/payout-accounts";
 
 /**
  * Settles an organisation payout parked for reconciliation, including one held

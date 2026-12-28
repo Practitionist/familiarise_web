@@ -1,138 +1,129 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-
-import { useScrollToHashOnReady } from "@/hooks/useScrollToHashOnReady";
-
-import { Section } from "@/components/dashboard/Section";
-import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { ErrorState } from "@/components/dashboard/ErrorState";
-import { Button } from "@/components/ui/button";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
-import { fetchWithReauth } from "@/lib/auth/reauth-client";
-
-type Recipient = "SELF" | "ORGANIZATION";
-
-interface ExpertRouting {
-  orgMembershipId: string;
-  name: string | null;
-  payoutRecipient: Recipient;
-}
-
-const RECIPIENT_LABEL: Record<Recipient, string> = {
-  SELF: "Paid to the expert",
-  ORGANIZATION: "Paid to this organization",
-};
-
-const other = (r: Recipient): Recipient =>
-  r === "SELF" ? "ORGANIZATION" : "SELF";
-
 /**
- * Payouts › Experts' payout routing (#1846): whether each expert's share of a
- * session is paid to the expert or to this organization. A Billing admin can
- * reach it without the member list, and the server returns only each
- * expert's name and recipient. Changes are OWNER + BILLING_ADMIN on the
- * server (`members.payoutRecipient.change` here, #1851).
+ * Payouts › Shares: whether each expert's share is paid to them or to the
+ * organisation. Finance changes it here without reading the member list.
  */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { z } from "zod";
+
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/hooks/use-toast";
+import { getJson, orgApi } from "@/lib/dashboard/org-commerce/request";
+import { getInitials } from "@/utils/formatting";
+import { payoutsKey, refreshPayouts, sendPayoutChange } from "./payout-api";
+
+const routing = z.object({
+  data: z.array(
+    z.object({
+      orgMembershipId: z.string(),
+      name: z.string().nullable(),
+      payoutRecipient: z.enum(["SELF", "ORGANIZATION"]),
+    }),
+  ),
+});
+type Expert = z.output<typeof routing>["data"][number];
+
 export function ExpertPayoutRoutingPanel({
   orgId,
+  orgName,
   canManage,
-  anchorId,
-}: Readonly<{ orgId: string; canManage: boolean; anchorId?: string }>) {
+}: Readonly<{ orgId: string; orgName: string; canManage: boolean }>) {
   const queryClient = useQueryClient();
-  const queryKey = ["org-expert-payout-routing", orgId];
-  const { data, isPending, isError, refetch } = useQuery({
-    queryKey,
-    queryFn: async (): Promise<ExpertRouting[]> => {
-      const res = await fetch(
-        `/api/organizations/${orgId}/expert-payout-routing`,
-      );
-      if (!res.ok) throw new Error("Failed to load experts' payout routing");
-      return ((await res.json()) as { data: ExpertRouting[] }).data;
-    },
+  const [changing, setChanging] = useState<Expert | null>(null);
+  const read = useQuery({
+    queryKey: [...payoutsKey(orgId), "routing"],
+    queryFn: () => getJson(orgApi(orgId, "expert-payout-routing"), routing),
   });
 
-  useScrollToHashOnReady(anchorId, !isPending);
-
-  const change = async (row: ExpertRouting) => {
-    const res = await fetchWithReauth(
-      `/api/organizations/${orgId}/expert-payout-routing`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orgMembershipId: row.orgMembershipId,
-          payoutRecipient: other(row.payoutRecipient),
-        }),
-      },
-    );
-    const json: unknown = await res.json().catch(() => null);
-    if (!res.ok) {
-      throw new Error(errorMessageFromBody(json, "Couldn't change routing."));
-    }
-    await queryClient.invalidateQueries({ queryKey });
-  };
-
-  const columns: ResponsiveColumn<ExpertRouting>[] = [
-    {
-      key: "name",
-      header: "Expert",
-      primary: true,
-      cell: (r) => r.name ?? "Unnamed expert",
-    },
-    {
-      key: "recipient",
-      header: "Paid to",
-      cell: (r) => RECIPIENT_LABEL[r.payoutRecipient],
-    },
-  ];
-
-  const renderActions = (row: ExpertRouting) =>
-    canManage ? (
-      <ConfirmDialog
-        title="Change where this expert is paid?"
-        description={`Earnings recorded from now on pay ${
-          row.name ?? "this expert"
-        }'s share ${
-          other(row.payoutRecipient) === "SELF"
-            ? "to the expert directly"
-            : "to this organization"
-        }. Earnings already recorded keep their routing.`}
-        confirmLabel="Change routing"
-        onConfirm={() => change(row)}
-        trigger={
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={`Change payout routing for ${row.name ?? "expert"}`}
-          >
-            Change
-          </Button>
-        }
+  if (read.isError && !read.data) {
+    return (
+      <ErrorState
+        title="We couldn’t load where each expert is paid"
+        description="Nothing has changed. Check your connection and try again."
+        onRetry={() => void read.refetch()}
       />
-    ) : null;
+    );
+  }
+  if (!read.data) return <PanelRowsSkeleton rows={2} />;
 
+  const nameOf = (e: Expert | null) => e?.name ?? "this expert";
+  const toOrg = changing?.payoutRecipient === "SELF";
   return (
-    <Section description="Whether each expert's share of a session is paid to the expert or to this organization.">
-      {isError ? (
-        <ErrorState
-          title="Couldn't load experts' payout routing"
-          onRetry={() => void refetch()}
-        />
-      ) : (
-        <ResponsiveTable<ExpertRouting>
-          columns={columns}
-          rows={data ?? []}
-          getRowId={(r) => r.orgMembershipId}
-          rowActions={renderActions}
-          isLoading={isPending}
-          empty="No experts in this organization yet."
-        />
-      )}
-    </Section>
+    <>
+      <Panel title="Where each expert’s share goes">
+        {read.data.data.length === 0 ? (
+          <EmptyState
+            className="px-5"
+            title="No experts yet"
+            description="Once an expert joins, choose here who their share is paid to."
+          />
+        ) : (
+          <PanelRows>
+            {read.data.data.map((e) => (
+              <PanelRow
+                key={e.orgMembershipId}
+                leading={
+                  <Avatar className="h-8 w-8">
+                    <AvatarFallback className="text-xs">
+                      {getInitials(e.name ?? "Expert")}
+                    </AvatarFallback>
+                  </Avatar>
+                }
+                title={e.name ?? "An expert"}
+                detail={
+                  e.payoutRecipient === "SELF"
+                    ? "To the expert’s own bank account"
+                    : `To ${orgName}, which pays the expert`
+                }
+                actions={
+                  canManage && (
+                    <Button
+                      variant="outline"
+                      className="min-h-10"
+                      aria-label={`Change where ${nameOf(e)}’s share goes`}
+                      onClick={() => setChanging(e)}
+                    >
+                      Change
+                    </Button>
+                  )
+                }
+              />
+            ))}
+          </PanelRows>
+        )}
+      </Panel>
+      <ConfirmDialog
+        open={changing !== null}
+        onOpenChange={(open) => !open && setChanging(null)}
+        title={
+          toOrg
+            ? `Pay ${nameOf(changing)}’s share to ${orgName}?`
+            : `Pay ${nameOf(changing)} directly?`
+        }
+        description={
+          toOrg
+            ? "Earnings recorded from now on come to you, and you pay them yourself. What’s already recorded for them still goes to them."
+            : "Earnings recorded from now on go to their own bank account. What’s already recorded for you still comes to you."
+        }
+        confirmLabel="Change it"
+        onConfirm={async () => {
+          if (!changing) return;
+          await sendPayoutChange(orgId, "expert-payout-routing", "PATCH", {
+            orgMembershipId: changing.orgMembershipId,
+            payoutRecipient: toOrg ? "ORGANIZATION" : "SELF",
+          });
+          toast({ title: "Changed for earnings recorded from now on" });
+          await refreshPayouts(queryClient, orgId);
+        }}
+      />
+    </>
   );
 }

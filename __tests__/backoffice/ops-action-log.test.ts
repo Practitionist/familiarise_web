@@ -38,10 +38,8 @@ vi.mock("../../lib/api/after-safe", () => ({
 
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import {
-  NO_REASON_GIVEN,
-  withOpsAction,
-} from "../../lib/backoffice/ops-action-log";
+import { withOpsAction } from "../../lib/backoffice/ops-action-log";
+import { NO_REASON_GIVEN } from "../../lib/backoffice/ops-reason";
 
 const door = withOpsAction(
   "appointments.manage",
@@ -281,4 +279,33 @@ describe("afterCommit", () => {
     expect((await postWithEffect()).status).toBe(500);
     expect(scheduled).not.toHaveBeenCalled();
   });
+});
+
+it("a tx door's rollback cleanup runs when its audit row cannot be written, and never after a commit", async () => {
+  const cleanup = vi.fn(async () => undefined);
+  const holding = withOpsAction(
+    "appointments.manage",
+    "class.note",
+    {},
+    {
+      mode: "tx",
+      run: async (_tx, _ctx, onRollback) => {
+        onRollback(cleanup);
+        return { target: { kind: "Class", id: "cls_1" }, response: {} };
+      },
+    },
+  );
+  const send = () =>
+    holding(
+      new NextRequest("https://x.test/api", {
+        method: "POST",
+        body: JSON.stringify({ reason: "learner asked twice" }),
+      }),
+      { params: Promise.resolve({} as never) },
+    );
+  expect((await send()).status).toBe(200);
+  expect(cleanup).not.toHaveBeenCalled();
+  create.mockRejectedValueOnce(new Error("audit insert failed"));
+  expect((await send()).status).toBe(500);
+  expect(cleanup).toHaveBeenCalledTimes(1);
 });

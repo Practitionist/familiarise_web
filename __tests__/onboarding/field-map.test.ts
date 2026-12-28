@@ -23,7 +23,7 @@ describe("field-map", () => {
     expect(describeIssuePath(["weeklySlots", 2, "endTime"])).toBe(
       "Weekly hours (row 3)",
     );
-    expect(describeIssuePath(["description"])).toBe("About your expertise");
+    expect(describeIssuePath(["description"])).toBe("About your work");
     expect(describeIssuePath(["unknownKey"])).toBe("A field");
   });
 

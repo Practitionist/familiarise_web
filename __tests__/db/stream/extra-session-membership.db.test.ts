@@ -3,6 +3,7 @@
  * doors: who leaves an extra's open room, who stays in it, and what the extension of an extra checks.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import "./harness-room-routes";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
@@ -18,33 +19,13 @@ import {
   seedClassUnderWay,
 } from "../booking/harness-class-series";
 import {
+  caller,
   duringGrant,
   inRoom,
   openExtra,
   openRooms,
 } from "./harness-open-rooms";
 
-vi.mock("../../../lib/stream-client", async () =>
-  (
-    await vi.importActual<typeof import("./harness-open-rooms")>(
-      "./harness-open-rooms",
-    )
-  ).openRoomsClient(),
-);
-vi.mock("../../../lib/novu", async () =>
-  (
-    await vi.importActual<typeof import("../../fixtures/noop-module")>(
-      "../../fixtures/noop-module",
-    )
-  ).noopModule(),
-);
-vi.mock("../../../lib/novu/stage-then-attempt", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).noFlushMock(),
-);
 vi.mock("../../../lib/backoffice/maintenance-gate", async () => ({
   ...(await vi.importActual<
     typeof import("../../../lib/backoffice/maintenance-gate")
@@ -53,29 +34,6 @@ vi.mock("../../../lib/backoffice/maintenance-gate", async () => ({
 }));
 vi.mock("../../../lib/maintenance-money-gate", () => ({
   moneyEffectRefusal: async () => null,
-}));
-vi.mock("../../../lib/rate-limit", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).rateLimitMock(),
-);
-vi.mock("../../../lib/compliance/dpdp", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/compliance/dpdp")>(
-    "../../../lib/compliance/dpdp",
-  )),
-  checkConsent: async () => true,
-}));
-vi.mock("../../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
-}));
-const mockCaller = vi.hoisted(() => ({ id: "" }));
-vi.mock("../../../lib/auth-helpers", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
-    "../../../lib/auth-helpers",
-  )),
-  requireApiAuth: async () => ({ session: { user: { id: mockCaller.id } } }),
 }));
 const mockHostSession: { user: object | null } = vi.hoisted(() => ({
   user: null,
@@ -151,7 +109,7 @@ const seatStatus = async (appointmentId: string, userId: string) =>
   ).status;
 
 async function joinAs(userId: string, callId: string) {
-  mockCaller.id = userId;
+  caller.id = userId;
   const res = await join(
     new NextRequest(`http://localhost/api/meetings/${callId}/join`, {
       method: "POST",
@@ -441,7 +399,7 @@ describe("fifteen more minutes for an extra", () => {
     });
   }
   async function extendAs(host: SeededHost, callId: string) {
-    mockCaller.id = host.userId;
+    caller.id = host.userId;
     const res = await extend(
       new NextRequest(`http://localhost/api/meetings/${callId}/extend`, {
         method: "POST",

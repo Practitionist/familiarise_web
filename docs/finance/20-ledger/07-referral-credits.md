@@ -13,7 +13,7 @@ A referral credit is a promotional balance in rupees. It is not cash, cannot be 
 ## 1. Where credits come from
 
 - **The referral programme** creates one `REFERRAL_BONUS` credit for the referrer, `PENDING`, when the referee's first paid marketplace booking is captured. The referee's reward is a discount, booked on the sale's `DISCOUNT` line, and a referred expert's sale earns fee waivers instead.
-- **An administrator** issues `COMPENSATION` or `MANUAL` credit through `POST /api/admin/referrals/credits`. It is spendable and in the liability at once.
+- **An administrator** issues `COMPENSATION` or `MANUAL` credit through `POST /api/admin/referrals/credits`, at most ₹10,000 in one credit (`REFERRAL_CREDIT_MAX_PAISE` in `lib/referrals/credit-limit.ts`) and within 15 minutes of a sign-in or of confirming the open session again. It is spendable and in the liability at once.
 
 ## 2. Lifecycle
 

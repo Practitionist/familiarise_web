@@ -10,6 +10,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const mockQuery = vi.hoisted(() => ({ value: "" }));
+// The tab counts read the queues for the viewer's tree.
+vi.mock(
+  "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({
+      tree: "admin",
+      basePath: "/dashboard/admin",
+      can: () => true,
+    }),
+  }),
+);
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/compliance",
   useSearchParams: () => new URLSearchParams(mockQuery.value),
