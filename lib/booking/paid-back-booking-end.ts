@@ -13,6 +13,10 @@ import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
+  coverWithGoodwill,
+  undeliveredDuePaise,
+} from "@/lib/payments/operations/goodwill-cost";
+import {
   disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
 } from "@/lib/payments/refundable-balance";
@@ -25,6 +29,7 @@ import {
 import { stageNoticesForFreedWindows } from "./backup-interest";
 import { sessionsTotalOf } from "./entitlement";
 import { stampTranchesOnCancel } from "./mentorship-cycle";
+import { goodwillRoomPaise } from "./plan-advances";
 import { declineOpenReschedules } from "./reschedule-decline";
 import {
   SLOT_RESCHEDULABLE_FROM,
@@ -69,10 +74,16 @@ const PAID_BACK_SELECT = {
       id: true,
       amountPaise: true,
       paymentIntent: true,
+      goodwillCoveredPaise: true,
       disputes: REFUNDABLE_BALANCE_SELECT.disputes,
       refunds: {
         where: { status: "SUCCEEDED" },
-        select: { amountPaise: true, metadata: true },
+        select: {
+          amountPaise: true,
+          metadata: true,
+          status: true,
+          purpose: true,
+        },
       },
     },
   },
@@ -125,7 +136,8 @@ const PAID_BACK_REASON = "The payment went back to the learner in full";
 
 /**
  * Cancels a live 1:1 booking, mentorship or trial in the transaction that settled its last refund: its sessions still
- * to come are released, the learners waiting for those times are told, and so is the expert, who gets no strike. False
+ * to come are released, the learners waiting for those times are told, and so is the expert, who gets no strike and,
+ * after goodwill, keeps the share of the sessions held. False
  * for an event, a booking another door ended, one with nothing left to hold, or while another payment for it stands.
  */
 export async function endPaidBackBooking(
@@ -142,9 +154,13 @@ export async function endPaidBackBooking(
   const { consultation, mentorship, organizationId } = booking;
   const ahead = booking.occurrences.filter(stillToCome(at));
   const placed = ahead.filter((s) => s.completionStatus === "SCHEDULED");
-  const used = booking.occurrences.length - ahead.length;
-  const unused = mentorship ? sessionsTotalOf(mentorship) > used : false;
-  if (ahead.length === 0 && !unused) return false;
+  // A voided session goes back into the plan; one that has started counts as held.
+  const held = booking.occurrences.filter(
+    (s) => s.completionStatus !== "VOIDED" && !ahead.includes(s),
+  ).length;
+  const total = mentorship ? sessionsTotalOf(mentorship) : 1;
+  const unheld = mentorship ? Math.max(0, total - held) : 1;
+  if (ahead.length === 0 && !(mentorship && unheld > 0)) return false;
 
   const audit = {
     actorUserId,
@@ -203,7 +219,17 @@ export async function endPaidBackBooking(
   });
   const host = placed[0]?.expertProfileId;
   if (host) await stageNoticesForFreedWindows(tx, host, placed);
-  for (const { id: paymentId } of booking.payments) {
+  for (const payment of booking.payments) {
+    const paymentId = payment.id;
+    // Goodwill took nothing from the shares; this close takes back those of the sessions never held.
+    await coverWithGoodwill(tx, {
+      paymentId,
+      owedPaise: undeliveredDuePaise(payment, unheld, total),
+      sendsPaise: 0,
+      goodwillPaise: goodwillRoomPaise(payment),
+      key: `paid-back:${appointmentId}`,
+      reason: PAID_BACK_REASON,
+    });
     if (mentorship) await stampTranchesOnCancel(tx, { paymentId, now: at });
     if (trial) await stampTrialEarningsOnCancel(tx, { paymentId, now: at });
   }

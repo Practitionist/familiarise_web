@@ -559,7 +559,8 @@ payments by id, the plan, its sessions and earnings), and a hand refund's
 insert waits on that lock and restarts; neither holds one across a gateway call. Goodwill is
 the platform's cost, so a door that caps what a plan owes at its balance also calls
 `coverWithGoodwill` with the uncapped figure, in the same transaction, or the expert
-keeps the share of sessions never held. Match a refund to
+keeps the share of sessions never held; goodwill of the whole price is such a close
+itself (`endPaidBackBooking`). Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
 refund keeps an `ops:` key and names the session in its record. A class
 seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every

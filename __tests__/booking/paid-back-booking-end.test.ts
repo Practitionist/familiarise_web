@@ -15,6 +15,16 @@ vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: mockEmail,
 }));
 
+const mockCover = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("../../lib/payments/operations/goodwill-cost", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/operations/goodwill-cost")
+  >("../../lib/payments/operations/goodwill-cost")),
+  coverWithGoodwill: mockCover,
+}));
+
 import { refundNote } from "../../lib/payments/operations/refund-cause";
 import { endPaidBackBooking } from "../../lib/booking/paid-back-booking-end";
 
@@ -235,6 +245,40 @@ describe("a booking whose whole price went back", () => {
     await w.end();
     expect(w.request.status).toBe("CANCELLED");
     expect(w.proposals[0].status).toBe("DECLINED");
+  });
+
+  it("after goodwill takes back the shares of the sessions never held, a voided one among them", async () => {
+    const goodwill = paid({
+      goodwillCoveredPaise: 0,
+      refunds: [
+        {
+          amountPaise: 50_000,
+          metadata: null,
+          status: "SUCCEEDED",
+          purpose: "GOODWILL",
+        },
+      ],
+    });
+    const w = world({
+      kind: "mentorship",
+      sessions: [
+        session("held", -48, "COMPLETED"),
+        session("void", -24, "VOIDED"),
+        session("next", 24),
+      ],
+      payments: [goodwill],
+    });
+    await expect(w.end()).resolves.toBe(true);
+    // Four sessions sold, one held: three quarters of the price.
+    expect(mockCover).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({
+        paymentId: "pay-1",
+        owedPaise: 37_500,
+        sendsPaise: 0,
+        goodwillPaise: 50_000,
+      }),
+    );
   });
 
   it("counts what the bank took through a dispute as money that went back", async () => {

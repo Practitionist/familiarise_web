@@ -2,7 +2,8 @@
  * A refund that returned everything paid ends the 1:1 booking, mentorship or trial in the transaction that settles it:
  *  - a consultation is cancelled, its time freed, the learner waiting for that time and the expert told, with no strike;
  *  - a pending refund changes nothing until the bank confirms it, and neither does a partial one;
- *  - a mentorship keeps its past session, and stays on while a second payment for it stands;
+ *  - a mentorship keeps its past session;
+ *  - goodwill of the whole price ends it too, and leaves the expert nothing for a session never held;
  *  - a paid trial is cancelled, which frees the learner to book that expert's trial again;
  *  - returning the credit that paid for a booking ends it too, through the real credit door.
  */
@@ -67,9 +68,11 @@ const refundOf = (
   paymentId: string,
   amountPaise: number,
   status: RefundStatus = "SUCCEEDED",
+  purpose?: "GOODWILL",
 ) =>
   prisma.refund.create({
     data: {
+      purpose,
       paymentId,
       amountPaise: BigInt(amountPaise),
       status,
@@ -97,6 +100,15 @@ const session = (id: string) =>
     where: { id },
     select: { completionStatus: true, deletedAt: true },
   });
+
+/** What the expert still earns of a payment, in paise. */
+async function keptOf(paymentId: string) {
+  const { _sum } = await prisma.expertEarnings.aggregate({
+    where: { paymentId },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
+  });
+  return Number(_sum.expertSharePaise) - Number(_sum.refundedSharePaise);
+}
 
 const ENDED = { completionStatus: "CANCELLED", deletedAt: expect.any(Date) };
 const LIVE = { completionStatus: "SCHEDULED", deletedAt: null };
@@ -207,6 +219,42 @@ describe("a consultation refunded in full", () => {
     expect(await consultationStatus(booking.consultationId)).toBe("CANCELLED");
     expect(await session(booking.occurrenceId)).toEqual(ENDED);
   });
+
+  it("by goodwill of the whole price: it ends, and the expert keeps nothing of a session never held", async () => {
+    const booking = await paidConsultation();
+    await prisma.expertEarnings.create({
+      data: {
+        expertProfileId: booking.host.expertProfileId,
+        paymentId: booking.payment.id,
+        grossAmountPaise: BigInt(PRICE),
+        platformFeePaise: BigInt(20_000),
+        expertSharePaise: BigInt(80_000),
+        status: "PENDING",
+      },
+    });
+    const half = await refundOf(
+      booking.payment.id,
+      PRICE / 2,
+      "SUCCEEDED",
+      "GOODWILL",
+    );
+    await settle(half.id);
+    expect(await consultationStatus(booking.consultationId)).toBe("APPROVED");
+    expect(await keptOf(booking.payment.id)).toBe(80_000);
+
+    const rest = await refundOf(
+      booking.payment.id,
+      PRICE / 2,
+      "SUCCEEDED",
+      "GOODWILL",
+    );
+    await settle(rest.id);
+    await settle(rest.id);
+
+    expect(await consultationStatus(booking.consultationId)).toBe("CANCELLED");
+    expect(await session(booking.occurrenceId)).toEqual(ENDED);
+    expect(await keptOf(booking.payment.id)).toBe(0);
+  });
 });
 
 describe("a mentorship refunded in full", () => {
@@ -222,41 +270,48 @@ describe("a mentorship refunded in full", () => {
   });
 });
 
-it("a paid trial refunded in full is cancelled and its session released", async () => {
-  const host = await seedHost();
-  await publishEveryHour(host);
-  const plan = await prisma.mentorshipPlan.create({
-    data: {
-      title: "Refunded trial plan",
-      pricePaise: BigInt(400_000),
-      expertProfileId: host.expertProfileId,
-      trialEnabled: true,
-      trialDurationMinutes: 30,
-      trialPricePaise: BigInt(20_000),
-    },
-  });
-  const { trial, payment, buyer } = await seedPaidTrialHold(
-    host,
-    plan.id,
-    new Date(Date.now() + HOUR_MS),
-  );
-  expect(
-    await handlePaymentSuccess(
-      payment.paymentIntent,
-      { appointmentType: "TRIAL", userId: buyer.userId },
-      20_000,
-    ),
-  ).toBe("confirmed");
+it.each([undefined, "GOODWILL" as const])(
+  "a paid trial refunded in full is cancelled and its session released (purpose: %s)",
+  async (purpose) => {
+    const host = await seedHost();
+    await publishEveryHour(host);
+    const plan = await prisma.mentorshipPlan.create({
+      data: {
+        title: "Refunded trial plan",
+        pricePaise: BigInt(400_000),
+        expertProfileId: host.expertProfileId,
+        trialEnabled: true,
+        trialDurationMinutes: 30,
+        trialPricePaise: BigInt(20_000),
+      },
+    });
+    const { trial, payment, buyer } = await seedPaidTrialHold(
+      host,
+      plan.id,
+      new Date(Date.now() + HOUR_MS),
+    );
+    expect(
+      await handlePaymentSuccess(
+        payment.paymentIntent,
+        { appointmentType: "TRIAL", userId: buyer.userId },
+        20_000,
+      ),
+    ).toBe("confirmed");
 
-  const decision = await settle((await refundOf(payment.id, 20_000)).id);
+    const decision = await settle(
+      (await refundOf(payment.id, 20_000, "SUCCEEDED", purpose)).id,
+    );
 
-  expect(decision).toMatchObject({ endsSeat: true, bookingOver: true });
-  expect(
-    (await prisma.trial.findUniqueOrThrow({ where: { id: trial.id } })).status,
-  ).toBe("CANCELLED");
-  expect(
-    await prisma.appointmentOccurrence.count({
-      where: { appointmentId: trial.appointmentId, deletedAt: null },
-    }),
-  ).toBe(0);
-});
+    expect(decision).toMatchObject({ endsSeat: true, bookingOver: true });
+    expect(
+      (await prisma.trial.findUniqueOrThrow({ where: { id: trial.id } }))
+        .status,
+    ).toBe("CANCELLED");
+    expect(
+      await prisma.appointmentOccurrence.count({
+        where: { appointmentId: trial.appointmentId, deletedAt: null },
+      }),
+    ).toBe(0);
+    if (purpose) expect(await keptOf(payment.id)).toBe(0);
+  },
+);

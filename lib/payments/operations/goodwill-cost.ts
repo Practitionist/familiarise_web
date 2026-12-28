@@ -3,8 +3,11 @@
  * stop at what was paid, so goodwill can use up money a later refund owes. That part of it then counts as the money
  * owed (`Payment.goodwillCoveredPaise`), and the shares come to what the same refund takes without the goodwill.
  */
-import { goodwillRoomPaise } from "@/lib/booking/plan-advances";
-import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
+import { goodwillPaise, goodwillRoomPaise } from "@/lib/booking/plan-advances";
+import {
+  owedBalancePaise,
+  REFUNDABLE_BALANCE_SELECT,
+} from "@/lib/payments/refundable-balance";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
@@ -116,6 +119,34 @@ export const owedWithoutGoodwillPaise = (
     ...quote,
     refundablePaise: quote.refundablePaise + plan.goodwillPaise,
   }).refundPaise + plan.removedShortPaise;
+
+/**
+ * The pro-rata share of the undelivered sessions of a plan that closes, less whatever this payment
+ * already returned towards them; a refund marked as goodwill was on top, unless
+ * it covered money owed. A dispute with no figure yet is left out: its figure
+ * nets the marker later.
+ */
+export function undeliveredDuePaise(
+  payment: {
+    amountPaise: number;
+    goodwillCoveredPaise: number;
+    refunds: { amountPaise: number; status: string; purpose: string | null }[];
+    disputes: Parameters<typeof owedBalancePaise>[1]["disputes"];
+  },
+  unused: number,
+  total: number,
+): number {
+  if (unused <= 0 || total <= 0) return 0;
+  const returned =
+    payment.amountPaise -
+    owedBalancePaise(payment.amountPaise, payment) -
+    goodwillPaise(payment.refunds) +
+    payment.goodwillCoveredPaise;
+  const share = Math.floor(
+    (payment.amountPaise * Math.min(unused, total)) / total,
+  );
+  return Math.max(0, share - returned);
+}
 
 const COVER_INCLUDE = {
   ...PAYMENT_SHARES_INCLUDE,
