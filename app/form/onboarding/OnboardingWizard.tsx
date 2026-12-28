@@ -61,8 +61,6 @@ import { OnboardingShell } from "@/components/onboarding/OnboardingShell";
 import { OnboardingStepper } from "@/components/onboarding/onboarding-stepper";
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
 import { useToast } from "@/hooks/use-toast";
-import { failureToast } from "@/components/ui/failure-toast";
-import { describeClientFailure } from "@/lib/errors/classification/client-failure";
 import { useSession } from "@/lib/auth-client";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
 import {
@@ -1163,23 +1161,11 @@ export function OnboardingWizard({
         ),
         { tags: { surface: "onboarding", stage: "submit" } },
       );
-      const failure = describeClientFailure(error, {
+      toast({
         title: "Something Went Wrong",
+        description: "An unexpected error occurred. Please try again.",
+        variant: "destructive",
       });
-      toast(
-        failure.offerReload
-          ? failureToast({
-              ...failure,
-              // Drafts save through a server action too, so the last edits may not be stored.
-              description:
-                "Refresh the page to finish. You may need to re-enter your latest answers.",
-            })
-          : {
-              title: failure.title,
-              description: "An unexpected error occurred. Please try again.",
-              variant: "destructive",
-            },
-      );
     }
   };
 

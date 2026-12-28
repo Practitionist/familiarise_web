@@ -14,7 +14,6 @@ import {
 import { CompanyLogo } from "@/components/ui/company-logo";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PLAN_EMAIL_SUPPORT_TEXT } from "@/lib/labels/plan-labels";
-import { planDurationText } from "@/lib/offerings/plan-length-copy";
 import { reviewerCountLabel } from "@/lib/reviews-display";
 import type { IExpertCardData } from "@/types/expert";
 import { cn } from "@/utils/tailwind";
@@ -32,7 +31,6 @@ interface ExpertCardProps {
 interface MentorshipPlanData {
   pricePaise: number;
   durationInMonths: number;
-  durationInWeeks?: number | null;
   sessionsPerWeek: number | null;
   emailSupport: PlanEmailSupport | null;
   totalSessions: number | null;
@@ -48,12 +46,10 @@ const isMeaningfulText = (
   return !/^(none|n\/?a|na|null|nil|tbd|-+|\.+)$/i.test(trimmed);
 };
 
-const durationText = (
-  plan: Pick<MentorshipPlanData, "durationInMonths" | "durationInWeeks">,
-) =>
-  plan.durationInMonths === 12 && !plan.durationInWeeks
-    ? "1 year"
-    : planDurationText(plan);
+const durationText = (months: number) => {
+  if (months === 12) return "1 year";
+  return months === 1 ? "1 month" : `${months} months`;
+};
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -87,12 +83,14 @@ function MentorshipTabs({
 }>) {
   // Plans of the same length are numbered apart.
   const labels = plans.map((plan, index) => {
-    const base = durationText(plan);
-    const same = plans.filter((other) => durationText(other) === base);
+    const same = plans.filter(
+      (other) => other.durationInMonths === plan.durationInMonths,
+    );
+    const base = durationText(plan.durationInMonths);
     if (same.length === 1) return base;
     const nth = plans
       .slice(0, index + 1)
-      .filter((other) => durationText(other) === base);
+      .filter((other) => other.durationInMonths === plan.durationInMonths);
     return `${base} (${nth.length})`;
   });
 

@@ -15,10 +15,6 @@ import {
 import { ClassInstanceUpdateSchema } from "@/schemas/event-instance";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
-  afterCollaborationEnded,
-  endCollaborationsForDeletedEvent,
-} from "@/lib/collaborators/ending";
-import {
   deleteUntouchedOffering,
   offeringDeleteRefusal,
   OfferingInUseError,
@@ -250,7 +246,7 @@ export async function DELETE(
     // transaction under the event's checkout lock
     // (lib/booking/offering-delete.ts). An unsold upcoming instance is
     // deletable now; anything ever booked is archived instead.
-    const deletion = await deleteUntouchedOffering(
+    const classData = await deleteUntouchedOffering(
       "CLASS",
       classId,
       async (tx) => {
@@ -268,12 +264,6 @@ export async function DELETE(
           },
         });
         if (!row) return null;
-        const ended = await endCollaborationsForDeletedEvent(
-          tx,
-          { planType: "class", planId: row.classPlanId },
-          classId,
-          session.user.id,
-        );
         const { count } = await tx.class.deleteMany({
           where: { ...owned, ...UNTOUCHED_EVENT },
         });
@@ -285,15 +275,13 @@ export async function DELETE(
           targetId: classId,
           before: { planId: row.classPlanId, status: row.status },
         });
-        return { row, ended };
+        return row;
       },
     );
-    if (!deletion) {
+    if (!classData) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 });
     }
 
-    const { row: classData, ended } = deletion;
-    await afterCollaborationEnded(ended, "class-delete");
     await purgePlanSurfaces(classData.classPlan);
     return NextResponse.json(
       { data: withPlanCurrency(classData) },

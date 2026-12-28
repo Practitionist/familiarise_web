@@ -9,7 +9,7 @@ import {
   stageCollaboratorNotifications,
   type CollaboratorNotices,
 } from "./notifications";
-import { lockPlanRow, planWhere, type PlanRef } from "./team";
+import type { PlanRef } from "./team";
 import {
   markChatDirty,
   planChatMark,
@@ -201,44 +201,6 @@ export async function takeBackRoomAccess(
   for (const { ref, userId, revocationGeneration } of owed) {
     await revokeCollaboratorAccess(ref, userId, revocationGeneration);
   }
-}
-
-/**
- * Ends every invitation and team place on a plan whose last webinar or class
- * is being deleted, as REMOVED by the person who deletes it. A plan that still
- * has another event keeps its team. Call it before the delete, in its transaction.
- */
-export async function endCollaborationsForDeletedEvent(
-  tx: Tx,
-  ref: PlanRef,
-  eventId: string,
-  endedByUserId: string,
-): Promise<EndedCollaboration[]> {
-  await lockPlanRow(tx, ref);
-  const others =
-    ref.planType === "webinar"
-      ? await tx.webinar.count({
-          where: { webinarPlanId: ref.planId, id: { not: eventId } },
-        })
-      : await tx.class.count({
-          where: { classPlanId: ref.planId, id: { not: eventId } },
-        });
-  if (others > 0) return [];
-  const rows = await tx.collaborator.findMany({
-    where: { ...planWhere(ref), status: { in: ["PENDING", "ACCEPTED"] } },
-    select: { id: true },
-    orderBy: { id: "asc" },
-  });
-  const ended: EndedCollaboration[] = [];
-  for (const { id } of rows) {
-    const one = await endCollaboration(tx, {
-      collaboratorId: id,
-      to: "REMOVED",
-      endedByUserId,
-    });
-    if (one) ended.push(one);
-  }
-  return ended;
 }
 
 /**

@@ -83,20 +83,6 @@ export function isChunkLoadError(error: unknown): boolean {
   return false;
 }
 
-/** A server action this tab knows but the deployed build no longer has. */
-function isStaleActionError(error: unknown): boolean {
-  for (const link of errorChain(error)) {
-    if (!(link instanceof Error)) continue;
-    if (
-      link.name === "UnrecognizedActionError" ||
-      /server action .* was not found on the server/i.test(link.message)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export type ClientFailureKind = "stale-deploy" | "refusal" | "unknown";
 
 export interface ClientFailure {
@@ -118,7 +104,7 @@ export function describeClientFailure(
   error: unknown,
   { title }: DescribeClientFailureOpts,
 ): ClientFailure {
-  if (isChunkLoadError(error) || isStaleActionError(error)) {
+  if (isChunkLoadError(error)) {
     return {
       kind: "stale-deploy",
       title: "The app was updated",

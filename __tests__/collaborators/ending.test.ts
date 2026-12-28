@@ -131,8 +131,6 @@ function matches(r: Row, where: Where): boolean {
 }
 
 const mockTx = vi.hoisted(() => ({
-  $executeRaw: vi.fn(),
-  webinar: { count: vi.fn() },
   chatChannelDirtyMark: { createMany: vi.fn() },
   collaborator: {
     findMany: vi.fn(async ({ where, take }: Read) =>
@@ -185,7 +183,6 @@ import { expireStaleCollaboratorInvites } from "@/lib/collaborators/cleanup";
 import {
   afterCollaborationEnded,
   endCollaboration,
-  endCollaborationsForDeletedEvent,
   endCollaborationsForUser,
   type CollaborationEnding,
   type EndedCollaboration,
@@ -320,39 +317,6 @@ describe("endCollaboration", () => {
     expect(mockStageNotices).toHaveBeenCalledWith(tx, "WITHDRAWN", rows[0], {
       collaboratorName: "A collaborator",
     });
-  });
-});
-
-describe("endCollaborationsForDeletedEvent", () => {
-  it("ends the plan's invitations and team places when its last event is deleted", async () => {
-    rows = [
-      onTeam(),
-      row({ id: "c-2", expertProfileId: "cp-other" }),
-      onTeam({ id: "c-3", webinarPlanId: "plan-2" }),
-    ];
-    mockTx.webinar.count.mockResolvedValue(0);
-    const ended = await endCollaborationsForDeletedEvent(
-      tx,
-      ref,
-      "webinar-1",
-      "u-host",
-    );
-    expect(ended).toHaveLength(2);
-    expect(rows.map((r) => r.status)).toEqual([
-      "REMOVED",
-      "REMOVED",
-      "ACCEPTED",
-    ]);
-    expect(rows[0].endedByUserId).toBe("u-host");
-  });
-
-  it("keeps the team while the plan still has another event", async () => {
-    rows = [onTeam()];
-    mockTx.webinar.count.mockResolvedValue(1);
-    await expect(
-      endCollaborationsForDeletedEvent(tx, ref, "webinar-1", "u-host"),
-    ).resolves.toEqual([]);
-    expect(rows[0].status).toBe("ACCEPTED");
   });
 });
 
