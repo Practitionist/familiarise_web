@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { ReactElement } from "react";
 import { WelcomeEmail } from "@/emails/auth/WelcomeEmail";
 import { PasswordResetEmail } from "@/emails/auth/PasswordResetEmail";
+import { PasswordResetCodeEmail } from "@/emails/auth/PasswordResetCodeEmail";
 import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
@@ -197,6 +198,23 @@ export const sendPasswordResetEmail = defineDirectEmailSender<{
     subject: invite
       ? "Set your Familiarise staff password"
       : "Reset your Familiarise password",
+  },
+  defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
+}));
+
+/** The app's reset: a code instead of a link, on the reset link's own daily cap. */
+export const sendPasswordResetCodeEmail = defineDirectEmailSender<{
+  email: string;
+  otp: string;
+  expiresInMinutes: number;
+  userId: string;
+}>(({ email, otp, expiresInMinutes, userId }) => ({
+  emailType: "PASSWORD_RESET",
+  element: PasswordResetCodeEmail({ code: otp, expiresInMinutes }),
+  envelope: {
+    from: SENDERS.security,
+    to: email,
+    subject: "Your Familiarise password reset code",
   },
   defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
 }));

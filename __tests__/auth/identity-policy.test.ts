@@ -19,10 +19,8 @@ vi.mock("better-auth/api", async () => ({
   getOAuthState: () => mockState(),
 }));
 
-import {
-  providerOwnsMailbox,
-  socialIdentityPolicy,
-} from "@/lib/auth/identity-policy";
+import { socialIdentityPolicy } from "@/lib/auth/identity-policy";
+import { providerOwnsMailbox } from "@/lib/auth/provider-mailbox";
 
 type Input = Parameters<typeof socialIdentityPolicy>[0];
 type Ctx = Parameters<typeof socialIdentityPolicy>[1];

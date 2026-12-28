@@ -5,9 +5,9 @@ import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
 import {
   classifyMissingSession,
   cookieFromHeader,
-  SESSION_TOKEN_COOKIES,
   verifiedSessionToken,
 } from "@/lib/auth/session-cookie";
+import { SESSION_TOKEN_COOKIES } from "@/lib/auth/session-cookie-names";
 import {
   isNextControlFlowError,
   SessionLookupFailedError,

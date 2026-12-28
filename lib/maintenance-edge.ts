@@ -26,7 +26,13 @@ const EXEMPT_PREFIXES = [
 ];
 
 // Exact paths only: the audited fleet control must stay reachable in OFFLINE; its route checks ADMIN and production.
-const EXEMPT_PATHS = new Set(["/api/admin/system-jobs/fleet-switch"]);
+// The app learns from the three mobile doors that it is still signed in, or signs out, in any phase.
+const EXEMPT_PATHS = new Set([
+  "/api/admin/system-jobs/fleet-switch",
+  "/api/mobile/v1/config",
+  "/api/mobile/v1/auth/session",
+  "/api/mobile/v1/auth/sign-out",
+]);
 
 export interface MaintenanceState {
   phase: "OFF" | "DEGRADED" | "OFFLINE";

@@ -9,6 +9,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, reauthLimiter } from "@/lib/rate-limit";
 import { AUTH_ERROR_COPY } from "@/lib/labels/auth-errors";
+import { recordReauthentication } from "@/lib/auth/record-reauthentication";
 import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
@@ -146,11 +147,7 @@ export async function POST(req: NextRequest) {
     await resetTwoFactorFailures(prisma, user.id);
   }
 
-  const stamped = await prisma.session.updateMany({
-    where: { id: session.id, userId: user.id },
-    data: { reauthenticatedAt: new Date() },
-  });
-  if (stamped.count !== 1) {
+  if (!(await recordReauthentication(session.id, user.id))) {
     return refuse(401, "SESSION_EXPIRED", "Your session ended. Sign in again.");
   }
   return NextResponse.json({ ok: true });
