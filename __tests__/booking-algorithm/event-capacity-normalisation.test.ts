@@ -65,6 +65,7 @@ vi.mock("../../lib/booking/event-waitlist", async () => ({
 import prisma from "@/lib/prisma";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { PATCH } from "@/app/api/bookings/webinars/crud-with-plan/route";
+import { freezeDateAt } from "../fixtures/frozen-date";
 
 const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
@@ -141,15 +142,22 @@ it("a save without a capacity changes none and stages nothing, whatever the edit
   expect(stageSeatOpenedNotices).not.toHaveBeenCalled();
 });
 
-it("a raise above the enrolled seats writes the override and stages notices", async () => {
+it("a raise above the enrolled seats writes the override and stages notices as of its write", async () => {
   given(null);
+  const writtenAt = new Date("2030-01-01T10:00:30.000Z");
+  freezeDateAt("2030-01-01T09:59:30.000Z");
+  mockTx.webinar.update.mockImplementation(async () => {
+    vi.setSystemTime(writtenAt);
+    return webinar(null);
+  });
   expect((await patch(12)).status).toBe(200);
   expect(writtenCapacity()).toEqual([12]);
   expect(stageSeatOpenedNotices).toHaveBeenCalledWith(
     mockTx,
     "appt-1",
-    expect.any(Date),
+    writtenAt,
   );
+  vi.useRealTimers();
 });
 
 it("a value equal to the plan's default clears the override", async () => {

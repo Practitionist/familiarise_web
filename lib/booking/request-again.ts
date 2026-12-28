@@ -284,7 +284,7 @@ async function endBooking(
       });
       if (released === 0) throw new LostToCapture();
       return {
-        seatOpened: await stageSeatOpenedNotices(tx, appointmentId, now),
+        seatOpened: await stageSeatOpenedNotices(tx, appointmentId, new Date()),
       };
     }
   }
