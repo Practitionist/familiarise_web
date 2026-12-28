@@ -1086,6 +1086,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           mentorshipNudgesSent: r.mentorshipNudgesSent,
           requestExpiryAlertsSent: r.requestExpiryAlertsSent,
           paymentPendingExpired: r.paymentPendingExpired,
+          backupInterestExpired: r.backupInterestExpired,
+          eventWaitlistExpired: r.eventWaitlistExpired,
           unallocatedHasMore: r.unallocatedHasMore,
           unallocatedRefundsDeferred: r.unallocatedRefundsDeferred,
         }),
@@ -1094,7 +1096,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.consultationsExpired +
             r.parkedConsultationsCancelled +
             r.mentorshipsExpired +
-            r.paymentPendingExpired,
+            r.paymentPendingExpired +
+            r.backupInterestExpired +
+            r.eventWaitlistExpired,
         }),
         failureMessage: "Failed to expire stale requests",
       }),

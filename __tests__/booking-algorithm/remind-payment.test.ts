@@ -21,6 +21,7 @@ vi.mock("../../lib/prisma", () => ({
     mentorship: { findUnique: (...a: unknown[]) => findUnique(...a) },
     emailOutbox: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
     orgMembership: { count: (...a: unknown[]) => activeExpertCount(...a) },
+    user: { findUnique: async () => ({ timezone: "Asia/Kolkata" }) },
   },
 }));
 
