@@ -301,7 +301,8 @@ export async function GET(
       includeAppointmentDetailsRequested ||
       requestedLearnerUserId ||
       requestedMentorshipId ||
-      freesOwnSessions
+      webinarId ||
+      classId
         ? await getSession()
         : null;
     // Ownership is a fact about the database, not about the session.
@@ -327,6 +328,19 @@ export async function GET(
       if (!session?.user?.id) return Promise.resolve(false);
       orgAdminCheck ??= isOrgAdminOfExpert(session.user.id, expertId);
       return orgAdminCheck;
+    };
+
+    // Co-hosts' time is for whoever plans the event; anyone else naming it gets
+    // the expert's plain grid.
+    const plansEvent =
+      Boolean(webinarId || classId) &&
+      !!session?.user?.id &&
+      (isOwningExpert ||
+        isPrivileged(session.user.role) ||
+        (await isOrgAdmin()));
+    const plannedEvent = {
+      webinarId: plansEvent ? webinarId : null,
+      classId: plansEvent ? classId : null,
     };
 
     let includeAppointmentDetails = false;
@@ -675,7 +689,7 @@ export async function GET(
       expertId,
       learnerUserId,
       { startsAt: startDate, endsAt: endDate },
-      { webinarId, classId },
+      plannedEvent,
     );
     // A soft-deleted expert is refused before the 304, so no poller keeps
     // a stale green grid for them.
@@ -690,8 +704,7 @@ export async function GET(
           includeAppointmentDetails,
           learnerUserId,
           overOwnSeats,
-          webinarId,
-          classId,
+          ...plannedEvent,
           leadBucket: leadTimeBucket(now.getTime(), leadMs),
           leadMs,
           // Only a window that reaches past the horizon has cells it can open.
@@ -766,7 +779,7 @@ export async function GET(
       }[];
     };
     const coHostProfiles: CoHostScheduleProfile[] = [];
-    if (webinarId || classId) {
+    if (plansEvent) {
       const rawCollabs = (await loadEvent())?.collaborators;
       if (Array.isArray(rawCollabs)) {
         for (const row of rawCollabs) {
