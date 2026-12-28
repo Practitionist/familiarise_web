@@ -86,8 +86,9 @@ WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HA
 4. Try a refund larger than the remaining balance.
 5. Send the POST without an `Idempotency-Key` header.
 6. As ST open the same page; record whether **Issue refund** is offered and what happens.
+7. Put a learner on H1's waiting list for this session's time, then refund **Everything left** while the session is still ahead.
 
-**Expect:** step 1: one `Refund` ₹100 with key `admin-refund:<AD userId>:<paymentId>:<key>`; step 2: no second row (same refund returned or a typed answer; record); step 3: a second row, total ₹200; step 4: refused with human copy, nothing written; step 5: `400` `IDEMPOTENCY_KEY_REQUIRED` "An Idempotency-Key header (10–255 characters) is required, one per refund dialog."; step 6: ST can't issue it directly (the door is ADMIN with step-up); record what ST sees (a proposal/approval path, or no button).
+**Expect:** step 1: one `Refund` ₹100 with key `admin-refund:<AD userId>:<paymentId>:<key>`; step 2: no second row (same refund returned or a typed answer; record); step 3: a second row, total ₹200; step 4: refused with human copy, nothing written; step 5: `400` `IDEMPOTENCY_KEY_REQUIRED` "An Idempotency-Key header (10–255 characters) is required, one per refund dialog."; step 6: ST can't issue it directly (the door is ADMIN with step-up); record what ST sees (a proposal/approval path, or no button); step 7: once the refund is `SUCCEEDED` the booking is `CANCELLED` for both sides, its time is free on H1's calendar, the waiting learner is told, H1 gets one bell and one email and no reliability strike. After steps 1 and 3 the booking was still on.
 
 **Cross-check:** B3's Payments shows two partial refunds and the remaining paid amount; H1's earnings reverse by 2/`amount` of the share; an ops log/audit row exists (Money → Audit log).
 

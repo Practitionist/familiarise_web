@@ -39,6 +39,7 @@ import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
+import { endPaidBackBooking } from "@/lib/booking/paid-back-booking-end";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
@@ -616,10 +617,12 @@ async function refundFreeCreditPayment(
         );
         if (payment.appointmentId) {
           await syncExtraSeats(tx, payment.appointmentId);
-          await endExtrasOfPaidBackPlan(tx, payment.appointmentId, {
+          const ending = {
             at: new Date(),
             actorUserId: input.initiatedByUserId,
-          });
+          };
+          await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
+          await endPaidBackBooking(tx, payment.appointmentId, ending);
         }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
@@ -848,10 +851,12 @@ export async function restoreSessionCredits(input: {
               refundedSeat(input.initiatedByUserId),
             );
             await syncExtraSeats(tx, appointmentId);
-            await endExtrasOfPaidBackPlan(tx, appointmentId, {
+            const ending = {
               at: new Date(),
               actorUserId: input.initiatedByUserId,
-            });
+            };
+            await endExtrasOfPaidBackPlan(tx, appointmentId, ending);
+            await endPaidBackBooking(tx, appointmentId, ending);
             revocationGeneration = await persistRefundRevocationInTx(tx, {
               refundId: refundRow.id,
               payerUserId: payment.userId,

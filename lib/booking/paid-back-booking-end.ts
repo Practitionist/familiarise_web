@@ -1,0 +1,229 @@
+/** The end of a 1:1 booking or a mentorship once all the money paid for it went back. */
+import {
+  CancellationReason,
+  type AppointmentStatus,
+  type Prisma,
+} from "@prisma/client";
+
+import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
+import { IllegalTransitionError } from "@/lib/enterprise/transitions";
+import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
+import { notifyAppointmentCancelled } from "@/lib/novu/service";
+import { notificationScope } from "@/lib/novu/workflows";
+import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  disputeReturnedPaise,
+  REFUNDABLE_BALANCE_SELECT,
+} from "@/lib/payments/refundable-balance";
+import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
+import type { Tx } from "@/lib/prisma";
+import { stageNoticesForFreedWindows } from "./backup-interest";
+import { sessionsTotalOf } from "./entitlement";
+import { stampTranchesOnCancel } from "./mentorship-cycle";
+import { declineOpenReschedules } from "./reschedule-decline";
+import {
+  SLOT_RESCHEDULABLE_FROM,
+  transitionConsultationRequest,
+  transitionMentorshipRequest,
+  transitionOccurrenceCompletion,
+} from "./transitions";
+
+const PLAN = {
+  title: true,
+  expertProfile: { select: { user: { select: { id: true, name: true } } } },
+} as const;
+const REQUEST = {
+  id: true,
+  status: true,
+  requestedBy: { select: { user: { select: { name: true } } } },
+} as const;
+
+const PAID_BACK_SELECT = {
+  organizationId: true,
+  consultation: {
+    select: { ...REQUEST, consultationPlan: { select: PLAN } },
+  },
+  mentorship: {
+    select: {
+      ...REQUEST,
+      sessionsTotal: true,
+      mentorshipPlan: { select: { ...PLAN, totalSessions: true } },
+    },
+  },
+  payments: {
+    where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+    select: {
+      id: true,
+      amountPaise: true,
+      paymentIntent: true,
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+      refunds: {
+        where: { status: "SUCCEEDED" },
+        select: { amountPaise: true, metadata: true },
+      },
+    },
+  },
+  occurrences: {
+    where: { deletedAt: null, completionStatus: { not: "CANCELLED" } },
+    orderBy: { startsAt: "asc" },
+    select: {
+      id: true,
+      startsAt: true,
+      endsAt: true,
+      completionStatus: true,
+      expertProfileId: true,
+    },
+  },
+  rescheduleRequests: {
+    where: { openForAppointmentId: { not: null } },
+    select: { id: true },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+type PaidBackBooking = Prisma.AppointmentGetPayload<{
+  select: typeof PAID_BACK_SELECT;
+}>;
+
+/** Whether some of a payment is still with us, counting only refunds the bank confirmed. */
+function stillPaid(payment: PaidBackBooking["payments"][number]): boolean {
+  if (payment.amountPaise > 0) {
+    const returned =
+      payment.refunds.reduce((sum, r) => sum + r.amountPaise, 0) +
+      payment.disputes.reduce((sum, d) => sum + disputeReturnedPaise(d), 0);
+    return returned < payment.amountPaise;
+  }
+  return (
+    isFreeCreditIntent(payment.paymentIntent) &&
+    !payment.refunds.some((r) => !isPartialCreditReturn(r.metadata))
+  );
+}
+
+/** The sessions still to come: placed ahead, or released by a move and not placed again. */
+const stillToCome =
+  (at: Date) => (session: PaidBackBooking["occurrences"][number]) =>
+    session.completionStatus === "RESCHEDULED" ||
+    (session.completionStatus === "SCHEDULED" && session.startsAt > at);
+
+const PAID_BACK_REASON = "The payment went back to the learner in full";
+
+/**
+ * Cancels a live 1:1 booking or mentorship in the transaction that settled its last refund: its sessions still to come
+ * are released, the learners waiting for those times are told, and so is the expert, who gets no strike. Does nothing
+ * for an event, a booking another door ended, one with nothing left to hold, or while another payment for it stands.
+ */
+export async function endPaidBackBooking(
+  tx: Tx,
+  appointmentId: string,
+  { at, actorUserId = null }: { at: Date; actorUserId?: string | null },
+): Promise<void> {
+  const booking = await tx.appointment.findUnique({
+    where: { id: appointmentId },
+    relationLoadStrategy: "join",
+    select: PAID_BACK_SELECT,
+  });
+  const request = booking?.consultation ?? booking?.mentorship;
+  if (!booking || !request || booking.payments.some(stillPaid)) return;
+
+  const { consultation, mentorship, organizationId } = booking;
+  const ahead = booking.occurrences.filter(stillToCome(at));
+  const placed = ahead.filter((s) => s.completionStatus === "SCHEDULED");
+  const used = booking.occurrences.length - ahead.length;
+  const unused = mentorship ? sessionsTotalOf(mentorship) > used : false;
+  if (ahead.length === 0 && !unused) return;
+
+  const audit = {
+    actorUserId,
+    appointmentId,
+    organizationId,
+    reason: "paid-back-in-full",
+  };
+  // A move of the whole booking keeps a paid one PENDING while its proposal is open.
+  const fromIn: AppointmentStatus[] =
+    booking.rescheduleRequests.length > 0
+      ? ["APPROVED", "PENDING"]
+      : ["APPROVED"];
+  const cancel = {
+    ...audit,
+    where: { id: request.id },
+    to: "CANCELLED" as const,
+    fromIn,
+    data: {
+      cancelledAt: at,
+      cancelledById: null,
+      cancellationReason: CancellationReason.OTHER,
+      cancellationNotes: PAID_BACK_REASON,
+    },
+  };
+  try {
+    if (consultation) await transitionConsultationRequest(tx, cancel);
+    else await transitionMentorshipRequest(tx, cancel);
+  } catch (error) {
+    // Another door ended it first, with its own notices.
+    if (error instanceof IllegalTransitionError) return;
+    throw error;
+  }
+  await declineOpenReschedules(tx, appointmentId, audit);
+  await transitionOccurrenceCompletion(tx, {
+    ...audit,
+    where: { id: { in: ahead.map((session) => session.id) }, deletedAt: null },
+    to: "CANCELLED",
+    fromIn: SLOT_RESCHEDULABLE_FROM,
+    data: { deletedAt: at },
+    allowZero: true,
+  });
+  const host = placed[0]?.expertProfileId;
+  if (host) await stageNoticesForFreedWindows(tx, host, placed);
+  if (mentorship) {
+    for (const { id } of booking.payments)
+      await stampTranchesOnCancel(tx, { paymentId: id, now: at });
+  }
+  await tellExpert(tx, appointmentId, booking, ahead[0]?.startsAt ?? null);
+}
+
+/** The expert's bell and email, staged with the cancel; the outbox relay delivers them. */
+async function tellExpert(
+  tx: Tx,
+  appointmentId: string,
+  booking: PaidBackBooking,
+  startsAt: Date | null,
+): Promise<void> {
+  const plan =
+    booking.consultation?.consultationPlan ??
+    booking.mentorship?.mentorshipPlan;
+  const expert = plan?.expertProfile?.user;
+  if (!expert) return;
+  const appointmentType = booking.consultation ? "CONSULTATION" : "MENTORSHIP";
+  const learner = (booking.consultation ?? booking.mentorship)?.requestedBy;
+  const dashboardUrl = appointmentItemHref(appointmentId);
+  await notifyAppointmentCancelled(
+    [expert.id],
+    {
+      ...notificationScope(booking.organizationId),
+      appointmentId,
+      appointmentType,
+      expertName: expert.name ?? "Expert",
+      learnerName: learner?.user.name ?? "Learner",
+      planTitle: planTitleOrSessionLabel(plan.title, appointmentType),
+      ...(startsAt ? { dateTime: startsAt.toISOString() } : {}),
+      reason: PAID_BACK_REASON,
+      cancelledBy: "system",
+      dashboardUrl,
+    },
+    {
+      tx,
+      deferAttempt: true,
+      entityRef: `appointment:${appointmentId}`,
+      dedupeKey: `paid-back:${appointmentId}`,
+    },
+  );
+  await stageAppointmentCancelledEmail(tx, {
+    appointmentId,
+    userIds: [expert.id],
+    attendeeUserIds: [],
+    startsAt,
+    cancelledBy: "Familiarise",
+    reason: PAID_BACK_REASON,
+    dashboardUrl,
+  });
+}

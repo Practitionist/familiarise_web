@@ -13,6 +13,7 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
+import { endPaidBackBooking } from "@/lib/booking/paid-back-booking-end";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import {
   disputeReturnedPaise,
@@ -74,7 +75,8 @@ const KEEP_SEAT: SeatDecision = { endsSeat: false, revocationGeneration: null };
 
 /**
  * Decides a SUCCEEDED refund's seat once, in the Serializable transaction that settled it, counting only SUCCEEDED
- * refunds and what the bank took through disputes; ending it stamps the seat REFUNDED and writes the payer's revocation intent there too.
+ * refunds and what the bank took through disputes; ending it stamps the seat REFUNDED, cancels a 1:1 or plan whose
+ * whole price went back, and writes the payer's revocation intent there too.
  */
 export async function settleRefundSeatTx(
   tx: Tx,
@@ -130,10 +132,9 @@ export async function settleRefundSeatTx(
   );
   if (payment.appointmentId) {
     await syncExtraSeats(tx, payment.appointmentId);
-    await endExtrasOfPaidBackPlan(tx, payment.appointmentId, {
-      at: new Date(),
-      actorUserId: opts.actorUserId,
-    });
+    const ending = { at: new Date(), actorUserId: opts.actorUserId };
+    await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
+    await endPaidBackBooking(tx, payment.appointmentId, ending);
   }
   const revocationGeneration = await persistRefundRevocationInTx(tx, {
     refundId: refundRowId,
