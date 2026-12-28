@@ -20,6 +20,7 @@ import {
   type SingleTimeValue,
 } from "@/components/scheduling/SingleTimePicker";
 import { useToast } from "@/hooks/use-toast";
+import { createSubmissionKeys } from "@/lib/api/submission-key";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 import { formatDateTimeLabel } from "@/lib/time/display";
@@ -64,6 +65,7 @@ export function AllocateOrgBookingDialog({
   const [overrideReason, setOverrideReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keyFor, setKeyFor] = useState(createSubmissionKeys);
 
   const reset = () => {
     setMode("auto");
@@ -97,18 +99,22 @@ export function AllocateOrgBookingDialog({
         .sort(byCodeUnit);
     }
 
+    const payload = {
+      isAuto: mode === "auto",
+      slots: isoSlots,
+      overrideReason: trimmedReason,
+    };
     setSubmitting(true);
     try {
       const res = await fetch(
         `/api/organizations/${orgId}/appointments/${appointmentId}/allocate`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            isAuto: mode === "auto",
-            slots: isoSlots,
-            overrideReason: trimmedReason,
-          }),
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": keyFor(payload),
+          },
+          body: JSON.stringify(payload),
         },
       );
       const body = await res.json().catch(() => null);
@@ -125,6 +131,7 @@ export function AllocateOrgBookingDialog({
         title: "Time set",
         description: `${planTitle} is scheduled.`,
       });
+      setKeyFor(createSubmissionKeys);
       reset();
       setOpen(false);
       onAllocated?.();

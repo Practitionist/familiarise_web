@@ -413,7 +413,7 @@ allocates only inside the expert's published availability: the route ANDs
 
 A sponsor organisation reaches the same service through `POST
 /api/organizations/[orgId]/appointments/[appointmentId]/allocate`. It must hold
-`appointments.allocate.calendarRead`, the booking must be funded by that org's own
+`appointments.allocate`, the booking must be funded by that org's own
 rail (`isOrgFundedByOrg`, else 403 `NOT_ORG_FUNDED`), and the request must already
 be APPROVED (else 409 `EXPERT_APPROVAL_REQUIRED`). The service call passes
 `approvableFrom: [APPROVED]`, so even a stale read cannot approve a PENDING request
@@ -437,7 +437,7 @@ sessions answers 409 `USE_RETIME`: `assertGroupEventUnsoldInTx`
 `guardAllocationInTx` takes the event's advisory lock, so a seat checkout that
 commits first is always seen. Only a request that itself carries `topUp` skips the
 check and appends sessions; the add the allocator derives for a partly scheduled
-class is refused like a re-plan.
+class is refused like a re-plan, also when auto-schedule finds no room for it.
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move" button) or, for a class,
 the series move (`retimeClassSeries`, "Move"), which carry the

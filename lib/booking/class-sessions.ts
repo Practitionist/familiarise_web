@@ -892,21 +892,32 @@ export async function verifyCohostsFreeForMove(
   }
 }
 
-/** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS: for a move with no override. */
+/** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS, naming the host to anyone else. */
 export async function verifyWithinHostHours(
   tx: Tx,
-  expertProfileId: string,
-  windows: readonly { startsAt: Date; endsAt: Date }[],
-  viewer?: ViewerZone,
+  args: {
+    expertProfileId: string;
+    windows: readonly { startsAt: Date; endsAt: Date }[];
+    actorUserId: string;
+    viewer?: ViewerZone;
+  },
 ): Promise<void> {
+  const { expertProfileId, windows, actorUserId, viewer } = args;
   const closed = await findWindowOutsideHours(tx, expertProfileId, windows);
-  if (closed) {
-    throw new BookingRuleError(
-      "HOST_OUTSIDE_HOURS",
-      publishedHoursSentence("Your", closed.startsAt, viewer ?? UTC_VIEWER),
-      409,
-    );
-  }
+  if (!closed) return;
+  const host = await tx.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { userId: true, user: { select: { name: true } } },
+  });
+  const whose =
+    host?.userId === actorUserId
+      ? "Your"
+      : `${host?.user.name ?? "The expert"}'s`;
+  throw new BookingRuleError(
+    "HOST_OUTSIDE_HOURS",
+    publishedHoursSentence(whose, closed.startsAt, viewer ?? UTC_VIEWER),
+    409,
+  );
 }
 
 /**
