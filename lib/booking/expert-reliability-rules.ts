@@ -28,6 +28,12 @@ export const EXPERT_STRIKE_CAUSES = [
 ] as const;
 export type ExpertStrikeCause = (typeof EXPERT_STRIKE_CAUSES)[number];
 
+/** The causes about dropping a session before it starts. */
+export const DROP_STRIKE_CAUSES = [
+  "EXPERT_SHORT_NOTICE_DROP",
+  "EXPERT_REPEAT_DROP",
+] as const satisfies readonly ExpertStrikeCause[];
+
 /** The expert's own record, read only by its owner: the window's count and its latest strikes. */
 export const ownStrikesSchema = z.object({
   windowDays: z.number().int(),

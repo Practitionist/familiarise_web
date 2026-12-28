@@ -44,7 +44,12 @@ import {
   readPlanSession,
   releaseToPlan,
 } from "../../../lib/booking/session-return";
+import {
+  countExpertStrikes,
+  recordExpertStrike,
+} from "../../../lib/booking/expert-reliability";
 import { HOUR_MS, seedLearner, seedOneToOne } from "./harness";
+import { incidentOver } from "./harness-incident";
 import { sessionUser } from "./harness-session";
 import {
   planAfter,
@@ -354,4 +359,28 @@ describe("a drop whose first clock read is just outside 24 hours and whose relea
       strikes: ["EXPERT_SHORT_NOTICE_DROP"],
     });
   });
+});
+
+it("an outage at a dropped session's old time keeps the drop's strike and removes only the one for not coming", async () => {
+  const at = new Date(Date.now() - 400 * 24 * HOUR_MS);
+  const plan = await seedLivePlan([at]);
+  for (const cause of [
+    "EXPERT_REPEAT_DROP",
+    "EXPERT_SHORT_NOTICE_DROP",
+    "EXPERT_NO_SHOW",
+  ] as const) {
+    await recordExpertStrike(prisma, {
+      expertProfileId: plan.host.expertProfileId,
+      cause,
+      appointmentId: plan.appointmentId,
+      occurrenceIds: [plan.occurrenceIds[0]],
+    });
+  }
+  const since = new Date(at.getTime() - HOUR_MS);
+  expect(await countExpertStrikes(plan.host.expertProfileId, since)).toBe(3);
+
+  const { id } = await incidentOver(at, plan.host.userId);
+
+  expect(await countExpertStrikes(plan.host.expertProfileId, since)).toBe(2);
+  await prisma.platformIncident.delete({ where: { id } });
 });

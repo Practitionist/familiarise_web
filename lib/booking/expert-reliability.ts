@@ -11,6 +11,7 @@ import { z } from "zod";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
+  DROP_STRIKE_CAUSES,
   EXPERT_STRIKE_CAUSES,
   EXPERT_STRIKE_WINDOW_DAYS,
   type ExpertStrikeCause,
@@ -66,6 +67,7 @@ type StrikeReader = Pick<
 const STRIKE_READ_CAP = 2_000;
 const INCIDENT_LOOKBACK_MS = 7 * 86_400_000;
 const strikeContextSchema = z.object({
+  strike: z.string().optional(),
   appointmentId: z.string(),
   occurrenceIds: z.array(z.string()).optional(),
 });
@@ -76,15 +78,20 @@ const strikeContextOf = (context: Prisma.JsonValue): StrikeContext | null => {
   return parsed.success ? parsed.data : null;
 };
 
+/** A strike for dropping a session is about the act, days or hours before the start: what happened at that time does not undo it. */
+const isForDrop = (c: StrikeContext) =>
+  DROP_STRIKE_CAUSES.some((cause) => cause === c.strike);
+
 /**
  * The sessions inside a declared incident, among those the strikes name; a
- * strike recorded without its sessions is judged by its whole booking.
+ * strike recorded without its sessions is judged by its whole booking, and one for a drop never.
  */
 async function incidentCovered(
   db: StrikeReader,
-  contexts: StrikeContext[],
+  strikes: StrikeContext[],
   since: Date,
 ): Promise<(context: StrikeContext) => boolean> {
+  const contexts = strikes.filter((c) => !isForDrop(c));
   const occurrenceIds = [
     ...new Set(contexts.flatMap((c) => c.occurrenceIds ?? [])),
   ];
@@ -128,9 +135,10 @@ async function incidentCovered(
   const sessions = new Set(rows.map((r) => r.id));
   const bookings = new Set(rows.map((r) => r.appointmentId));
   return (context) =>
-    context.occurrenceIds?.length
+    !isForDrop(context) &&
+    (context.occurrenceIds?.length
       ? context.occurrenceIds.some((id) => sessions.has(id))
-      : bookings.has(context.appointmentId);
+      : bookings.has(context.appointmentId));
 }
 
 /** The strikes in the window, less those on a session a declared incident voided. */
