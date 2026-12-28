@@ -1,6 +1,6 @@
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
-import { checkoutSchema } from "@/schemas/checkout";
+import { checkoutSchema, type CheckoutRequest } from "@/schemas/checkout";
 import { handleCheckout } from "@/lib/payments/checkout";
 import {
   classifyError,
@@ -102,7 +102,23 @@ export async function POST(req: NextRequest) {
     const read = await readJsonBody(req);
     if (read.error) return read.error;
     const body = read.body;
-    const validatedData = checkoutSchema.parse(body);
+    const input = checkoutSchema.parse(body);
+    if (!input.clientIdempotencyKey) {
+      return NextResponse.json(
+        {
+          error:
+            "This page is out of date. Refresh it and try again. You have not been charged.",
+          errorType: "IDEMPOTENCY_KEY_REQUIRED",
+          yourCardWasNotCharged: true,
+          timestamp: new Date().toISOString(),
+        },
+        { status: 400 },
+      );
+    }
+    const validatedData: CheckoutRequest = {
+      ...input,
+      clientIdempotencyKey: input.clientIdempotencyKey,
+    };
 
     // Only allow mock payments in development — prevent client-side bypass in production
     const isMockPayment =
@@ -111,13 +127,6 @@ export async function POST(req: NextRequest) {
     // #828 — fast-path replay: a double-click / network retry / second tab
     // with the same key gets the original attempt's response, never a second
     // Payment + tentative slots + gateway order.
-    // #1093 §3 — a nullable unique deduplicates nothing: every keyless
-    // checkout previously had NO double-charge protection while the code read
-    // as though the index covered it. Mint server-side when absent so the
-    // column is never null in practice; the NOT NULL flip is staged for the
-    // pre-MVP reset.
-    // Random v4, not newId(): an idempotency key.
-    validatedData.clientIdempotencyKey ??= globalThis.crypto.randomUUID();
     replayFingerprint = checkoutRequestFingerprint(validatedData);
     // The key may name a paid checkout, so a failed lookup is a fault, never a not-charged answer.
     const replay = await replayByIdempotencyKey(

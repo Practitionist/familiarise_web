@@ -35,7 +35,7 @@ const mockTransaction = vi.hoisted(() => vi.fn());
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
   markEventWaitlistBooked: vi.fn(async function () {

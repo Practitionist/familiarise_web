@@ -7,7 +7,7 @@ import {
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
 import prisma, { type Tx } from "@/lib/prisma";
-import type { CheckoutInput } from "@/schemas/checkout";
+import type { CheckoutInput, CheckoutRequest } from "@/schemas/checkout";
 import {
   getInvoiceCreditLimitPaise,
   assertVerifiedDomainOrThrow,
@@ -200,11 +200,11 @@ export interface OrgFundingGate {
   callerMembershipId: string | null;
   creditEffectiveLimit: number | null;
   referralCreditsDropped: boolean;
-  validatedData: CheckoutInput;
+  validatedData: CheckoutRequest;
 }
 
 export async function resolveOrgFunding(
-  validatedData: CheckoutInput,
+  validatedData: CheckoutRequest,
   userId: string,
   appointmentType: Exclude<CheckoutInput["appointmentType"], "TRIAL">,
 ): Promise<OrgFundingGate> {

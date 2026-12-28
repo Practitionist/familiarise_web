@@ -356,10 +356,17 @@ describe("the price hint names the lowest price the server takes", () => {
   });
 
   it("a webinar and a class may be free", () => {
+    expect(priceOf(WEBINAR_MANIFEST)?.description).toBe(FREE);
+    expect(priceOf(CLASS_MANIFEST)?.description).toContain(FREE);
     for (const manifest of [WEBINAR_MANIFEST, CLASS_MANIFEST]) {
-      expect(priceOf(manifest)?.description).toBe(FREE);
       expect(priceOf(manifest)?.leadFor).toBeUndefined();
     }
+  });
+
+  it("the class price says the expert is paid once, after the last session", () => {
+    expect(priceOf(CLASS_MANIFEST)?.description).toBe(
+      `${FREE} You're paid once for the whole class, after its last session and a 24-hour hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.`,
+    );
   });
 });
 
