@@ -40,7 +40,7 @@ const withSerializableRetry = vi.hoisted(() =>
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
   markEventWaitlistBooked: vi.fn(async function () {
@@ -285,6 +285,10 @@ vi.mock("../../schemas/webhooks/metadata", () => ({
   validateWebhookMetadata: vi.fn(),
 }));
 
+import {
+  finishSeatOpenedNotices,
+  stageSeatOpenedNotices,
+} from "@/lib/booking/event-waitlist";
 import {
   confirmExistingAppointment,
   handlePaymentFailure,
@@ -1215,6 +1219,39 @@ describe("a failed attempt while the hold is still open", () => {
   });
 });
 
+// The seat of a payment that failed for good is free again, so the waitlist hears.
+describe("a failed attempt on a lapsed seat hold", () => {
+  it("releases only the payer's held seat and tells the waitlist in the same transaction", async () => {
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({
+        expiresAt: new Date(Date.now() - 60_000),
+        appointment: {
+          id: APPOINTMENT,
+          appointmentType: "WEBINAR",
+          consultation: null,
+          mentorship: null,
+        },
+      }),
+    );
+    paymentUpdateMany.mockResolvedValue({ count: 1 });
+    participantUpdateMany.mockResolvedValue({ count: 1 });
+    appointmentFindUnique.mockResolvedValue(null);
+
+    await handlePaymentFailure("order-1", "card declined", "pay_failed_1");
+
+    const [cas] = participantUpdateMany.mock.calls[0];
+    expect(JSON.stringify(cas.where)).toContain(APPOINTMENT);
+    expect(JSON.stringify(cas.where)).toContain('"HELD"');
+    expect(cas.data).toMatchObject({ status: "CANCELLED" });
+    expect(stageSeatOpenedNotices).toHaveBeenCalledExactlyOnceWith(
+      txStub,
+      APPOINTMENT,
+      expect.any(Date),
+    );
+    expect(finishSeatOpenedNotices).toHaveBeenCalledTimes(1);
+  });
+});
+
 // A lapsed hold whose row a new checkout re-minted since the read is left alone.
 describe("a failed attempt on a lapsed hold that loses its compare-and-set", () => {
   it("gives nothing back and leaves the booking as it was", async () => {
@@ -1353,7 +1390,8 @@ describe("a legacy capture for an event with no room left", () => {
     });
     appointmentFindUnique.mockResolvedValue({
       ...liveWebinarAppointment(),
-      occurrences: [{ id: "occ-1" }],
+      // No session to name, so no booked notice is staged here.
+      occurrences: [],
     });
 
     const outcome = await handlePaymentSuccess(

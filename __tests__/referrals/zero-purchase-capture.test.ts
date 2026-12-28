@@ -18,7 +18,10 @@ vi.mock("@/lib/referrals/program-config", () => ({
 import type { Tx } from "@/lib/prisma";
 import { recordReferralCapture } from "@/lib/referrals/capture";
 
-function fakeTx(cardLegsPaise: number[]) {
+function fakeTx(cardLegsPaise: number[], sessionsSold: number[] = []) {
+  const seat = vi.fn(async function () {
+    return { sessionsSold };
+  });
   const tx = {
     payment: {
       findUnique: vi.fn(async function () {
@@ -39,8 +42,9 @@ function fakeTx(cardLegsPaise: number[]) {
         return { userId: "expert" };
       }),
     },
+    appointmentParticipant: { findFirst: seat },
     appointmentOccurrence: {
-      findFirst: vi.fn(async function () {
+      findFirst: vi.fn(async function (_args: { where: object }) {
         return { id: "occ_1" };
       }),
     },
@@ -94,4 +98,15 @@ it("a paid referred purchase still qualifies the referral", async () => {
   });
   expect(tx.referralCredit.createMany).toHaveBeenCalledTimes(1);
   expect(tx.expertCustomerRelationship.createMany).toHaveBeenCalledTimes(1);
+});
+
+it("a late class buyer's referral waits for the first session their seat bought", async () => {
+  const tx = fakeTx([50_000], [4, 5, 6]);
+  await recordReferralCapture(asTx(tx), {
+    paymentId: "pay_1",
+    expertProfileId: "cp_1",
+  });
+  expect(
+    tx.appointmentOccurrence.findFirst.mock.calls[0][0].where,
+  ).toMatchObject({ appointmentId: "appt_1", ordinal: { in: [4, 5, 6] } });
 });

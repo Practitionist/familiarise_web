@@ -14,10 +14,12 @@ const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), "utf8");
 
 describe("idempotency keys are always minted (#1093 §3)", () => {
-  it("checkout mints clientIdempotencyKey when the client omits it", () => {
-    const src = read("app/api/checkout/route.ts");
-    expect(src).toContain(
-      "validatedData.clientIdempotencyKey ??= globalThis.crypto.randomUUID()",
+  it("checkout takes the client's key and mints none for a body without one", () => {
+    expect(read("app/api/checkout/route.ts")).not.toContain(
+      "clientIdempotencyKey ??=",
+    );
+    expect(read("lib/payments/checkout/commit/payment-row.ts")).not.toContain(
+      "randomUUID",
     );
   });
 

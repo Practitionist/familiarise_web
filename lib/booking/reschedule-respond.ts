@@ -243,6 +243,7 @@ export async function acceptProposal(args: {
         {
           appointmentId: appt.id,
           userIds: [recipient, ...userIds],
+          attendeeUserIds: [learnerUser.id],
           outcome: "MOVED",
           appointmentType: appt.appointmentType,
           oldStartsAt: released.startsAt,
@@ -559,6 +560,7 @@ export async function declineProposal(args: {
         {
           appointmentId: appt.id,
           userIds: declinedUserIds,
+          attendeeUserIds: [learnerUser.id],
           requiredFor: proposerIds,
           outcome,
           appointmentType: appt.appointmentType,
