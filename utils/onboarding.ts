@@ -187,6 +187,8 @@ const VerificationDocumentsSchema = z
 
 // #endregion
 
+export const BIO_MAX = 160;
+
 export const OnboardingBaseSchema = z.object({
   name: DisplayNameSchema,
   email: z.string().email("Invalid email address").max(320),
@@ -200,7 +202,7 @@ export const OnboardingBaseSchema = z.object({
   city: z.string().optional(),
   country: z.string().optional(),
   linkedinUrl: linkedinProfileUrlFormSchema,
-  bio: z.string().max(160).optional(),
+  bio: z.string().max(BIO_MAX).optional(),
   verificationLinkedinUrl: linkedinProfileUrlFormSchema,
   verificationNotes: z.string().max(VERIFICATION_NOTES_MAX).optional(),
   verificationDocuments: VerificationDocumentsSchema,
@@ -263,7 +265,7 @@ export const PersonalInfoAndRoleFormSchema = z.object({
   city: z.string().optional(),
   country: z.string().optional(),
   linkedinUrl: linkedinProfileUrlFormSchema,
-  bio: z.string().max(160).optional(),
+  bio: z.string().max(BIO_MAX).optional(),
 });
 
 // Expert form: scalar fields from source + frontend relational fields + stricter description
@@ -508,6 +510,25 @@ export function transformOnboardingFormToServerData(
     default:
       throw new Error(`Invalid onboarding path: ${formData.path}`);
   }
+}
+
+/**
+ * Validated answers as the body `processOnboardingData` and `addExpertIdentity`
+ * read, from the wizard and from the app alike.
+ */
+export function onboardingSubmitBody(
+  answers: z.output<typeof OnboardingFormDataSchema>,
+) {
+  // One branch of the union is fully populated at runtime; TS cannot prove that it
+  // satisfies the flat intersection type.
+  const formData = answers as OnboardingFormData;
+  return {
+    ...transformOnboardingFormToServerData(formData),
+    workExperiences: formData.workExperiences,
+    educationHistory: formData.educationHistory,
+    certificationsList: formData.certificationsList,
+    achievements: formData.achievements,
+  };
 }
 
 /**

@@ -172,7 +172,7 @@ sequenceDiagram
 | A field or window is refused                          | The wizard opens the step that owns it, with the server's sentence |
 | Anything unexpected                                   | A generic message; one Sentry event                                |
 
-A typed refusal (`OnboardingRefusedError`) carries a `code`, a `field` and sometimes a row `index`; `app/form/onboarding/field-map.ts` maps the field to its step and label. The wizard also validates the whole payload before sending, because the review step cannot fix anything itself.
+A typed refusal (`OnboardingRefusedError`) carries a `code`, a `field` and sometimes a row `index`; `lib/onboarding/field-map.ts` maps the field to its step and label. The wizard also validates the whole payload before sending, because the review step cannot fix anything itself.
 
 **Skills and specialties** must belong to the chosen field of expertise, else the submit is refused `INVALID_SELECTION`. A LinkedIn address entered without documents is still saved.
 
@@ -315,7 +315,7 @@ The expert Home checklist (`deriveExpertChecklist`) stores nothing and has five 
 ## Where in code
 
 - Claim, consent, gate eligibility: `utils/onboarding-completion.ts`; predicates and refusals: `utils/onboarding-shared.ts`
-- Schemas and transforms: `utils/onboarding.ts`; server pipeline: `utils/onboarding-server.ts`; actions: `actions/forms/onboarding.action.ts`, `actions/onboarding-gate.action.ts`, `actions/onboarding-draft.action.ts`
+- Schemas and transforms: `utils/onboarding.ts`; server pipeline: `utils/onboarding-server.ts`; actions: `actions/forms/onboarding.action.ts`, `lib/onboarding/`, `actions/onboarding-gate.action.ts`, `actions/onboarding-draft.action.ts`
 - Screens: `app/form/onboarding/`, `app/onboarding/gate/`, `components/onboarding/`; guards: `lib/auth-guard.ts`; organisation create: `app/api/organizations/route.ts`
 - Draft contract: `utils/onboarding-draft.ts`; expiry: `scripts/cleanup/expire-onboarding-drafts.ts`
 - Files: `lib/profiles/certificate-file.ts`, `lib/profiles/intro-video.ts`, `lib/storage/image-upload.ts`

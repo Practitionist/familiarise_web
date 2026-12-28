@@ -8,6 +8,12 @@
 export type OnboardingStepKey =
   "personal" | "professional" | "availability" | "agreement" | "review" | "org";
 
+/** The steps of the two paths the app offers too, in order. The wizard renders the same ones. */
+export const STEP_ORDER = {
+  LEARNER: ["personal", "agreement"],
+  EXPERT: ["personal", "professional", "availability", "agreement", "review"],
+} as const satisfies Record<string, readonly OnboardingStepKey[]>;
+
 /** [owning step, on-screen label] per top-level payload field. */
 const FIELDS: Record<string, [OnboardingStepKey, string]> = {
   // Step 0 — the account and the onboarding path.
