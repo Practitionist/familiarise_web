@@ -11,6 +11,7 @@ import {
   type ReminderWindowLabel,
 } from "@/lib/notifications/reminder-key";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
+import ClassDatesLowEmail from "@/emails/booking/ClassDatesLowEmail";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
 import { Button, Section, Text } from "react-email";
@@ -834,6 +835,43 @@ export const sendUnplacedWeekNudgeEmail =
         }),
     },
   }));
+
+// ── Class dates low ─────────────────────────────────────────────────────────
+
+export interface ClassDatesLowEmailArgs {
+  expertUserId: string;
+  localDay: string;
+  classes: { title: string; line: string; url: string }[];
+}
+
+/** Stages the host's reminder that sold classes are running out of dates. */
+export function stageClassDatesLowEmail(
+  tx: Tx,
+  args: ClassDatesLowEmailArgs,
+): Promise<StagedRecipientEmail[]> {
+  return stageBuiltSpec(
+    tx,
+    ({ expertUserId, localDay, classes }: ClassDatesLowEmailArgs) => ({
+      userIds: [expertUserId],
+      spec: {
+        emailType: "CLASS_DATES_LOW",
+        category: "APPOINTMENTS",
+        entityRef: `expert:${expertUserId}:class-dates:${localDay}`,
+        subject: () =>
+          classes.length === 1
+            ? `${classes[0].title} needs more dates`
+            : `${classes.length} of your classes need more dates`,
+        render: (r) =>
+          React.createElement(ClassDatesLowEmail, {
+            expertName: greet(r),
+            classes: classes.map((c) => ({ ...c, url: absolute(c.url) })),
+            unsubscribeUrl: r.unsubscribeUrl,
+          }),
+      },
+    }),
+    args,
+  );
+}
 
 // ── Trial scheduled ─────────────────────────────────────────────────────────
 

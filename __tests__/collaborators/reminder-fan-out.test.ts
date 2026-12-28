@@ -56,6 +56,7 @@ vi.mock("../../lib/prisma", () => ({
     emailOutbox: { findMany: vi.fn(async () => []) },
     // No seat was sold, so no host is due a summary.
     bookingStatusHistory: { findMany: vi.fn(async () => []) },
+    class: { findMany: vi.fn(async () => []) },
     $disconnect: vi.fn(),
   },
 }));

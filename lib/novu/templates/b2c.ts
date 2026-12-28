@@ -42,6 +42,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.CLASS_DATES_LOW,
+    name: "Class dates low",
+    description:
+      "The host of a sold class with sessions that have no date: once below 14 days of dates, once below 7 and once with none ahead. One bell a day, one line per class.",
+    category: "APPOINTMENTS",
+    inApp: {
+      subject: "Your class needs more dates",
+      body: "{{payload.summary}}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.APPOINTMENT_PARTIALLY_SCHEDULED,
     name: "Appointment partly scheduled",
     description:
