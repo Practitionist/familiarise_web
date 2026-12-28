@@ -1114,6 +1114,15 @@ Nothing is renamed. `POST /api/checkout` used to make a key for a body that had 
 
 Send one key per attempt and the same key on every retry of it. The other checkout reads (`own-open-order`, `buyer-clashes`, the discount check) still take a body without it.
 
+### 6.40 Trials on an organisation's appointments (`feat/organisation-sees-trials-on-its-plans`)
+
+Nothing is renamed. One value and one key are added.
+
+| Route                                         | Dir | Old                               | New                                                                    |
+| --------------------------------------------- | --- | --------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/appointments` | req | `appointmentType=TRIAL` was a 400 | accepted; trials on the organisation's plans are also in the full list |
+| the same route, `GET /api/appointments`       | res | `trial` had no plan               | `trial.mentorshipPlan.title`                                           |
+
 ### 6.41 A limit on free trials (`feat/three-free-trials-a-month`)
 
 Nothing is renamed. One refusal is added.

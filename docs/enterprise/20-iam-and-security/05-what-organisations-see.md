@@ -73,9 +73,11 @@ A tag is not ownership. Checkout also tags a booking the member paid for by card
 
 So a personally paid, tagged booking on somebody else's plan is not the organisation's. Lists, the No time yet queue, the Library and the session page all use this one rule.
 
+A trial on a mentorship plan the organisation owns shows on the Everyone list and the session page only (`orgPlanTrialWhere`): who, when, which plan and the status. Its files, recordings, notes and price stay with the learner and the expert.
+
 ## The operator's session page
 
-`/dashboard/organization/[orgId]/appointments/[appointmentId]` shows the attendee their own detail, else the expert theirs, else an operator the metadata the lists show: title, type, status, expert, attendee and session times. From it the funding organisation may cancel or ask to reschedule a one-to-one it paid for, the plan's organisation may cancel any booking on its plan, and `catalog.manage` holders may end a trial on its plan. Everyone else gets "not found", which does not confirm the booking exists.
+`/dashboard/organization/[orgId]/appointments/[appointmentId]` shows the attendee their own detail, else the expert theirs, else an operator the metadata the lists show: title, type, status, expert, attendee and session times. From it the funding organisation may cancel or ask to reschedule a one-to-one it paid for, and the plan's organisation may cancel any booking on its plan, a trial included. Everyone else gets "not found", which does not confirm the booking exists.
 
 ## A group seat belongs to whoever paid for it
 
