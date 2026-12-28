@@ -18,22 +18,9 @@ vi.mock("../../hooks/use-now-tick", () => ({
   useNowTick: () => mockTick,
 }));
 const mockRows: unknown[] = vi.hoisted(() => []);
-vi.mock("../../lib/dashboard-queries", () => ({
-  createExpertQueries: () => ({
-    appointments: {
-      queryKey: ["list"],
-      queryFn: async () => mockRows,
-      staleTime: Infinity,
-      initialData: mockRows,
-    },
-    appointmentsOlder: {
-      queryKey: ["older"],
-      queryFn: async () => ({ rows: [] }),
-      initialPageParam: null,
-      getNextPageParam: () => null,
-    },
-  }),
-}));
+vi.mock("../../lib/dashboard-queries", async () =>
+  (await import("../fixtures/expert-list-queries")).expertListQueries(mockRows),
+);
 // The list's own markup is not under test: print what each row was mapped to.
 vi.mock("../../components/appointments/AppointmentsShell", () => ({
   AppointmentsShell: (props: {

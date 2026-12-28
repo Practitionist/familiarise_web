@@ -413,9 +413,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Appointment reminders",
       description:
-        "Send the 24-hour, 1-hour and 15-minute session reminders, and each host's daily seats-sold summary",
+        "Send the 24-hour, 1-hour and 15-minute session reminders, each host's daily seats-sold summary and the reminder that a class's dates run low",
       operatorDescription:
-        "Sends session reminders 24 hours, 1 hour and 15 minutes before a session, and tells each host once a day how many people joined",
+        "Sends session reminders, each host's daily count of people who joined, and a reminder when a class is running out of dates",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -426,7 +426,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         if (await hasAppointmentReminderWork(db, now, outOfTime)) return true;
         const { hasSeatsSoldSummaryWork } =
           await import("@/lib/booking/seats-sold-summary");
-        return hasSeatsSoldSummaryWork(db, now, outOfTime);
+        if (await hasSeatsSoldSummaryWork(db, now, outOfTime)) return true;
+        const { hasClassDatesLowWork } =
+          await import("@/lib/booking/class-dates-low");
+        return hasClassDatesLowWork(db, now, outOfTime);
       },
     },
     build: () =>
@@ -445,13 +448,15 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reminders1h: r.reminders1h,
           reminders15m: r.reminders15m,
           seatsSoldSummaries: r.seatsSoldSummaries,
+          classDatesReminders: r.classDatesReminders,
         }),
         items: (r) => ({
           processed:
             r.reminders24h +
             r.reminders1h +
             r.reminders15m +
-            r.seatsSoldSummaries,
+            r.seatsSoldSummaries +
+            r.classDatesReminders,
         }),
         failureMessage: "Failed to send appointment reminders",
       }),

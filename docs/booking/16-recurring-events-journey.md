@@ -146,7 +146,9 @@ A class completes when every sold session is placed, counted by session number s
 
 **Example.** Hannah's 12-session class runs to 28 February 2027 with sessions 1 to 4 placed. Priya paid ₹1,200.00. Session 4 ends on 3 December 2026 and the class stays open. If the other 8 are never placed, it completes on the first run after 28 February and Priya gets ₹800.00.
 
-**(planned)** A host will be able to publish a first batch and add more from the grid as the class runs, with a reminder before the last placed session and checkout for a partly scheduled class. A session added to a sold class will need 24 hours' notice. Today a class cannot be sold until every session is placed.
+**Adding dates to a sold class.** `POST …/add-sessions` (`addClassSessions`, `lib/booking/class-session-add.ts`) dates sessions the learners bought that have no date, all or none. The host, or an operator of the organisation that owns the plan while its expert is active there, may add. Each date is at least 7 days ahead and ends by the class's stored end; the host and co-hosts must be free, and organisation staff stay inside the expert's open hours. A new session takes the lowest sold number no session holds, so there are never more than were sold. Every learner gets one required bell and email naming the dates and their own clashes. One who already had a booking then may give each such session back for 48 hours. Example: a class sold as 8 sessions with 6 dated gets two dates; Priya is busy on the eighth, takes back that share and keeps her place. The clashes are stored with the notice (`session-add-record.ts`), so a booking made afterwards opens nothing.
+
+**(planned)** Selling a class once its first 4 weeks are dated, and the screens for the above. Today a class cannot be sold until every session is placed. The reminder is built (`remindClassDatesLow`, `lib/booking/class-dates-low.ts`): while a sold class has sessions with no date, its host gets a bell and an email once fewer than 14 days of dates are ahead, again below 7 and again with none, one message a day for all their classes.
 
 ## 3. Decisions
 

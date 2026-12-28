@@ -239,7 +239,7 @@ Notification system: Resend (transactional email) + Novu (multi-channel orchestr
 
 - [README.md](./notifications/README.md) - System overview, source code map, navigation hub
 - [01-architecture.md](./notifications/01-architecture.md) - Dual-layer architecture, subscriber management, preferences, fire-and-forget pattern
-- [02-workflows-and-api.md](./notifications/02-workflows-and-api.md) - 16 Novu workflow families carrying 111 events, payloads, API endpoints
+- [02-workflows-and-api.md](./notifications/02-workflows-and-api.md) - 16 Novu workflow families carrying 112 events, payloads, API endpoints
 
 ---
 

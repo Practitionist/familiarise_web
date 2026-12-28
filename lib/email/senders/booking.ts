@@ -11,6 +11,8 @@ import {
   type ReminderWindowLabel,
 } from "@/lib/notifications/reminder-key";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
+import ClassDatesAddedEmail from "@/emails/booking/ClassDatesAddedEmail";
+import ClassDatesLowEmail from "@/emails/booking/ClassDatesLowEmail";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
 import { Button, Section, Text } from "react-email";
@@ -830,6 +832,85 @@ export const sendUnplacedWeekNudgeEmail =
         React.createElement(UnplacedWeeksEmail, {
           expertName: greet(r),
           weeks: args.weeks.map((w) => ({ ...w, url: absolute(w.url) })),
+          unsubscribeUrl: r.unsubscribeUrl,
+        }),
+    },
+  }));
+
+// ── Class dates low ─────────────────────────────────────────────────────────
+
+export interface ClassDatesLowEmailArgs {
+  expertUserId: string;
+  localDay: string;
+  classes: { title: string; line: string; url: string }[];
+}
+
+/** Stages the host's reminder that sold classes are running out of dates. */
+export function stageClassDatesLowEmail(
+  tx: Tx,
+  args: ClassDatesLowEmailArgs,
+): Promise<StagedRecipientEmail[]> {
+  return stageBuiltSpec(
+    tx,
+    ({ expertUserId, localDay, classes }: ClassDatesLowEmailArgs) => ({
+      userIds: [expertUserId],
+      spec: {
+        emailType: "CLASS_DATES_LOW",
+        category: "APPOINTMENTS",
+        entityRef: `expert:${expertUserId}:class-dates:${localDay}`,
+        subject: () =>
+          classes.length === 1
+            ? `${classes[0].title} needs more dates`
+            : `${classes.length} of your classes need more dates`,
+        render: (r) =>
+          React.createElement(ClassDatesLowEmail, {
+            expertName: greet(r),
+            classes: classes.map((c) => ({ ...c, url: absolute(c.url) })),
+            unsubscribeUrl: r.unsubscribeUrl,
+          }),
+      },
+    }),
+    args,
+  );
+}
+
+// ── Class dates added ───────────────────────────────────────────────────────
+
+export interface ClassDatesAddedEmailArgs {
+  appointmentId: string;
+  userIds: string[];
+  planTitle: string;
+  dates: readonly Date[];
+  /** The new dates these learners already have another booking on. */
+  clashes: readonly Date[];
+  /** Until when a clashing session may be given back; absent when there is no money to return. */
+  giveBackBy?: Date;
+  dashboardUrl: string;
+}
+
+/** Staged with the new dates; a learner's render failure rolls them back. */
+export const stageClassDatesAddedEmails =
+  defineRequiredLifecycleStager<ClassDatesAddedEmailArgs>((args) => ({
+    userIds: args.userIds,
+    spec: {
+      emailType: "CLASS_DATES_ADDED",
+      category: "APPOINTMENTS",
+      ...serviceSpec(args.userIds),
+      entityRef: `appointment:${args.appointmentId}`,
+      subject: () => `New dates for ${args.planTitle}`,
+      render: (r) =>
+        React.createElement(ClassDatesAddedEmail, {
+          recipientName: greet(r),
+          planTitle: args.planTitle,
+          dates: args.dates.map((date) => ({
+            text: whenText(date, r.zone),
+            clash: args.clashes.some((c) => c.getTime() === date.getTime()),
+          })),
+          giveBackByText: args.giveBackBy
+            ? whenText(args.giveBackBy, r.zone)
+            : undefined,
+          calendarUrl: calendarFileUrl(args.appointmentId, r.userId),
+          dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
     },

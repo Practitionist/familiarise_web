@@ -211,6 +211,33 @@ describe("GET /api/bookings/inbox (A-2)", () => {
   const call = (query: string) =>
     getInbox(new NextRequest(`http://localhost/api/bookings/inbox?${query}`));
 
+  it("names the account the page belongs to, so an account switch is refused", async () => {
+    (requireApiAuth as Mock).mockResolvedValue(session(CP));
+    await call(`expertProfileId=${CP}&type=trial`);
+    expect(requireApiAuth).toHaveBeenLastCalledWith({ expectUser: true });
+  });
+
+  it("reads no deleted payment for any kind of row", async () => {
+    (requireApiAuth as Mock).mockResolvedValue(session(CP));
+    const m = prisma as unknown as Record<string, Record<string, Mock>>;
+    for (const [type, model] of [
+      ["consultation", "consultation"],
+      ["mentorship", "mentorship"],
+      ["trial", "trial"],
+    ]) {
+      m[model].findMany.mockClear();
+      await call(`expertProfileId=${CP}&type=${type}`);
+      // A mentorship also has a read of its session counts, which selects no payment.
+      const paymentReads = m[model].findMany.mock.calls
+        .map(([args]) => args.select.appointment?.select.payments)
+        .filter(Boolean);
+      expect(paymentReads.length).toBeGreaterThan(0);
+      for (const read of paymentReads) {
+        expect(read.where).toEqual({ deletedAt: null });
+      }
+    }
+  });
+
   it("answers 400 for a sort it does not know", async () => {
     (requireApiAuth as Mock).mockResolvedValue(session(CP));
     const res = await call(`expertProfileId=${CP}&sort=xyz`);
