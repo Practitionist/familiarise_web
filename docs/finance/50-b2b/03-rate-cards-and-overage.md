@@ -178,7 +178,7 @@ The two jobs cannot both take a row, because a failed event is no longer `PENDIN
 The base can come off the booking again only while refunds and lost chargebacks fit in what is left. Once they exceed the carved amount:
 
 - a retry is refused (409) before a charge is made: "You don’t need to pay this. Most of this booking was already refunded.";
-- a payment that arrives anyway is parked and goes back to the member in full, once, through the automatic refund. The member's event closes `REVERSED`, so nothing is asked again;
+- a payment that arrives anyway is parked and goes back to the member in full, once, through the automatic refund. The member's event closes `REVERSED`, so nothing is asked again. The refund is sent after that commit; one that fails stays owed on the payment and `retry-auto-refunds` sends it again;
 - the booking, its legs, the wallet or receivable, the journals and the earnings stay as they were, on a wallet, an accrual, a draft or an issued invoice.
 
 | Step                                                         | Booking payment | Refunded  |

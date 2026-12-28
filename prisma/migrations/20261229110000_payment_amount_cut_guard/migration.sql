@@ -39,6 +39,35 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 
+-- As before (20261213090000), an outcome the gateway already decided is recorded and never refused; but one that
+-- newly counts now writes the payment row too, so a cut that started before it retries and counts it.
+CREATE OR REPLACE FUNCTION assert_payment_refunds_on_write() RETURNS trigger AS $$
+DECLARE
+  is_outcome BOOLEAN := FALSE;
+  newly_counts BOOLEAN := NEW."status" = 'SUCCEEDED';
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    is_outcome := NEW."amountPaise" = OLD."amountPaise"
+      AND NEW."paymentId" = OLD."paymentId"
+      AND NEW."status" IN ('SUCCEEDED', 'FAILED', 'CANCELLED');
+    newly_counts := newly_counts AND OLD."status" NOT IN ('PENDING', 'SUCCEEDED');
+  ELSE
+    is_outcome := NEW."status" = 'SUCCEEDED' AND NEW."refundId" LIKE 'rfnd\_%';
+  END IF;
+  IF is_outcome THEN
+    IF newly_counts THEN
+      UPDATE "Payment" SET "updatedAt" = "updatedAt" + INTERVAL '0' WHERE "id" = NEW."paymentId";
+    END IF;
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW."paymentId" IS DISTINCT FROM OLD."paymentId" THEN
+    PERFORM assert_payment_refunds_within_amount(OLD."paymentId");
+  END IF;
+  PERFORM assert_payment_refunds_within_amount(NEW."paymentId");
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+
 CREATE OR REPLACE FUNCTION assert_payment_refunds_on_amount_cut() RETURNS trigger AS $$
 BEGIN
   PERFORM assert_payment_refunds_within_amount(NEW."id");

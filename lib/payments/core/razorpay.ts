@@ -730,10 +730,11 @@ function capturedMoney(payment: {
     : null;
 }
 
-/** The INR capture among an order's captures, null when there are none; throws when none of them is usable INR money. */
+/** The INR capture among an order's captures (the preferred one, else the first), null when there are none; throws when none of them is usable INR money. */
 function inrCaptureOf<P extends Parameters<typeof capturedMoney>[0]>(
   orderId: string,
   captures: P[],
+  preferredId?: string,
 ): { captured: P; amountPaise: number; foreign: ForeignCapture[] } | null {
   if (captures.length === 0) return null;
   const foreign: ForeignCapture[] = [];
@@ -742,7 +743,9 @@ function inrCaptureOf<P extends Parameters<typeof capturedMoney>[0]>(
     const money = capturedMoney(captured);
     if (!money) continue;
     if (money.currency !== SETTLEMENT_CURRENCY) foreign.push(money);
-    else inr ??= { captured, amountPaise: money.amount };
+    else if (!inr || captured.id === preferredId) {
+      inr = { captured, amountPaise: money.amount };
+    }
   }
   if (inr) return { ...inr, foreign };
   if (foreign.length > 0) throw new ForeignCaptureError(orderId, foreign);
@@ -756,11 +759,13 @@ function inrCaptureOf<P extends Parameters<typeof capturedMoney>[0]>(
  * Reads the order's payments; an order Razorpay does not know holds nothing.
  * Throws without a client or when the gateway cannot answer, so a caller never
  * mistakes "unproven" for "empty". An INR capture wins over one in another
- * currency; with only the latter it throws {@link ForeignCaptureError}.
+ * currency; with only the latter it throws {@link ForeignCaptureError}. Of two
+ * INR captures it answers `preferredId`'s when the order holds it, else the first.
  */
 export async function readRazorpayOrderHolding(
   orderId: string,
   timeoutMs: number = SDK_CALL_TIMEOUT_MS,
+  preferredId?: string,
 ): Promise<RazorpayOrderHolding> {
   const razorpayClient = getRazorpayClient();
   if (!razorpayClient) throw new Error("RAZORPAY_NOT_INITIALIZED");
@@ -778,6 +783,7 @@ export async function readRazorpayOrderHolding(
   const inr = inrCaptureOf(
     orderId,
     payments.items.filter((p) => p.status === "captured"),
+    preferredId,
   );
   if (inr) {
     const { captured, amountPaise, foreign } = inr;

@@ -10,7 +10,7 @@ import prisma from "../../../lib/prisma";
 /** Report rows by IST day (`YYYY-M-D`), and settlement entity amounts by id. */
 const report = vi.hoisted(() => new Map<string, unknown[]>());
 const settlements = vi.hoisted(() => new Map<string, number>());
-const run = vi.hoisted(() => ({ fails: false }));
+const run = vi.hoisted(() => ({ fails: false, saved: "" }));
 vi.mock("../../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => ({
     settlements: {
@@ -29,12 +29,19 @@ vi.mock("../../../lib/payments/core/razorpay", () => ({
 // The run reports inside its lease, once its lines are stored: a report that throws fails it there.
 vi.mock("../../../lib/observability/standing-finding", () => ({
   reportStandingFinding: async () => {
-    if (run.fails) throw new Error("the run died");
+    if (run.fails) {
+      run.saved = await savedByTheRunningJob();
+      throw new Error("the run died");
+    }
   },
 }));
 
 import { runReconcileGatewaySettlements } from "../../../jobs/reconcile/reconcile-gateway-settlements";
-import { readJobCheckpoint } from "../../../lib/cron/with-cron-lock";
+import {
+  CronLeaseLostError,
+  readJobCheckpoint,
+  withCronLock,
+} from "../../../lib/cron/with-cron-lock";
 
 const JOB = "reconcile-gateway-settlements";
 const DAY = "2026-10-05";
@@ -52,6 +59,15 @@ const line = (settlementId: string, amount: number, currency?: string) => ({
   settled_at: settledAt,
   ...(currency ? { currency } : {}),
 });
+
+/** What the job's RUNNING row holds, before any finish is written. */
+async function savedByTheRunningJob(): Promise<string> {
+  const row = await prisma.systemJobExecution.findFirstOrThrow({
+    where: { jobName: JOB, status: "RUNNING" },
+    select: { result: true },
+  });
+  return JSON.stringify(row.result);
+}
 
 const isPosted = async (settlementId: string) =>
   (await prisma.ledgerTransaction.count({
@@ -97,10 +113,12 @@ it("a run killed before it could finish leaves the hold to the run that takes it
   const id = mixedSettlement();
   run.fails = true;
   await byHand().catch(() => undefined);
-  // The process is gone: its row stays RUNNING with the lease run out, as it was before any finish.
+  expect(run.saved).toContain(id);
+  // The process is gone: its row stays RUNNING with the lease run out, holding only what it held before any finish.
   await prisma.$executeRaw`
     UPDATE "SystemJobExecution"
-    SET "status" = 'RUNNING', "endedAt" = NULL, "outcome" = NULL, "startedAt" = now() - interval '1 hour'
+    SET "status" = 'RUNNING', "endedAt" = NULL, "outcome" = NULL, "startedAt" = now() - interval '1 hour',
+        "result" = ${run.saved}::jsonb
     WHERE "jobName" = ${JOB}`;
 
   run.fails = false;
@@ -122,4 +140,20 @@ it("keeps the walk's own position when a manual run saves only a hold", async ()
     ...before,
     settle: { ...before.settle, foreign: [id] },
   });
+});
+
+it("a run whose lease has run out saves nothing, so a run taking over never copies an older checkpoint", async () => {
+  const late = withCronLock(JOB, { failMode: "closed" }, async (lease) => {
+    await lease.saveCheckpoint("first");
+    await prisma.$executeRaw`
+      UPDATE "SystemJobExecution" SET "startedAt" = now() - interval '1 hour'
+      WHERE "jobName" = ${JOB} AND "status" = 'RUNNING'`;
+    await lease.saveCheckpoint("too late");
+  });
+  await expect(late).rejects.toBeInstanceOf(CronLeaseLostError);
+  const row = await prisma.systemJobExecution.findFirstOrThrow({
+    where: { jobName: JOB },
+    select: { result: true },
+  });
+  expect(JSON.stringify(row.result)).not.toContain("too late");
 });

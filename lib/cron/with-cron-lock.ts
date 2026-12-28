@@ -331,8 +331,13 @@ export async function withCronLock<T>(
 
   const saved: { current: { checkpoint: string } | null } = { current: null };
   const saveCheckpoint = async (checkpoint: string): Promise<void> => {
+    // Never on a lease that has run out: a run taking over may already have copied the last checkpoint.
     const kept = await delegate.updateMany({
-      where: { id: executionId, status: "RUNNING" },
+      where: {
+        id: executionId,
+        status: "RUNNING",
+        startedAt: { gt: new Date(Date.now() - ttlMs) },
+      },
       data: { result: { checkpoint } },
     });
     if (kept.count === 0) throw await leaseLost();

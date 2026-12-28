@@ -261,6 +261,23 @@ describe("an order that holds a parked foreign capture beside the booking's own"
   });
 });
 
+it("reads the capture asked for when the order holds it, and the first one otherwise", async () => {
+  const inr = { status: "captured", currency: "INR", amount: 5_000 };
+  ordersFetchPayments.mockResolvedValue({
+    count: 2,
+    items: [
+      { ...inr, id: "pay_a" },
+      { ...inr, id: "pay_b" },
+    ],
+  });
+  await expect(
+    readRazorpayOrderHolding("order_1", undefined, "pay_b"),
+  ).resolves.toMatchObject({ kind: "captured", paymentId: "pay_b" });
+  await expect(
+    readRazorpayOrderHolding("order_1", undefined, "pay_elsewhere"),
+  ).resolves.toMatchObject({ kind: "captured", paymentId: "pay_a" });
+});
+
 describe("PM-12 — listRazorpayRefunds resolves the captured payment id", () => {
   it("lists refunds for items[1] (captured), not items[0] (failed)", async () => {
     ordersFetchPayments.mockResolvedValue({

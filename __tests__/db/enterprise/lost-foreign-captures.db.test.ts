@@ -187,6 +187,7 @@ async function seedInvoice() {
   checkpoint.after = newId();
   const { id: invoiceId } = await prisma.organizationInvoice.create({
     data: {
+      id: newId(),
       billingAccountId,
       organizationId: orgId,
       invoiceNumber: `INV-${randomUUID().slice(0, 8)}`,

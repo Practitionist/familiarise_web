@@ -328,9 +328,15 @@ describe("a payment's amount is never lowered below what was returned", () => {
     expect(isCheckViolation(await cutTo(id, rupees(40)))).toBe(true);
   });
 
-  it.each(["RepeatableRead", "Serializable"] as const)(
-    "makes a %s cut retry when a refund committed after its snapshot",
-    async (isolationLevel) => {
+  it.each([
+    ["RepeatableRead", "internal"],
+    ["Serializable", "internal"],
+    // Recorded, never checked: the gateway has already paid it.
+    ["RepeatableRead", "rfnd_dbtier"],
+    ["Serializable", "rfnd_dbtier"],
+  ] as const)(
+    "makes a %s cut retry when an %s refund committed after its snapshot",
+    async (isolationLevel, rail) => {
       const id = await seedPayment();
       const seen = gate();
       const cut = prisma
@@ -347,7 +353,7 @@ describe("a payment's amount is never lowered below what was returned", () => {
           (error: unknown) => error,
         );
       await seen.arrived;
-      await refundOf(id, rupees(80));
+      await refundOf(id, rupees(80), `${rail}_${randomUUID()}`);
       seen.open();
 
       expect(isTransientTransactionAbort(await cut)).toBe(true);
