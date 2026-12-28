@@ -862,8 +862,6 @@ export async function PATCH(request: NextRequest) {
         ? [ownerForBatch, ...(await acceptedCohostProfileIds("WEBINAR", id))]
         : [];
 
-    // Outside the retry, so a retried transaction re-stages the same notice keys.
-    const seatOpenedAt = new Date();
     // Update webinar plan and related data in a transaction
     const result = await withEventCheckoutLock(
       webinarToUpdate
@@ -1355,7 +1353,7 @@ export async function PATCH(request: NextRequest) {
                       seatOpened = await stageSeatOpenedNotices(
                         tx,
                         updatedWebinar.appointment.id,
-                        seatOpenedAt,
+                        new Date(),
                       );
                     }
 
