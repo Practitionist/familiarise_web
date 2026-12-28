@@ -9,6 +9,7 @@ import {
   REFUNDABLE_BALANCE_SELECT,
 } from "@/lib/payments/refundable-balance";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
+import { KEPT_PAY_KEY_PREFIX } from "@/lib/payments/payouts/kept-pay";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
@@ -96,7 +97,11 @@ export async function goodwillCostPaise(
   if (givenPaise > 0) {
     const booked = await tx.ledgerEntry.aggregate({
       where: {
-        transaction: { paymentId: payment.id },
+        transaction: {
+          paymentId: payment.id,
+          // Pay the platform left with its payee is its own cost, not goodwill given to the learner.
+          NOT: { idempotencyKey: { startsWith: KEPT_PAY_KEY_PREFIX } },
+        },
         account: { kind: "PLATFORM_GOODWILL" },
         direction: "DEBIT",
       },

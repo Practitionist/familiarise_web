@@ -1,4 +1,4 @@
-import { EarningStatus } from "@prisma/client";
+import { EarningStatus, type Prisma } from "@prisma/client";
 
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import type { Tx } from "@/lib/prisma";
@@ -8,6 +8,111 @@ export const OPEN_PAYOUT_STATUSES = ["PENDING", "APPROVED"] as const;
 
 /** An open payout nothing was ever sent for: never claimed, no gateway payout bound. */
 const NEVER_SENT = { retryCount: 0 } as const;
+
+/** Nothing was sent for it: open and never claimed, or claimed with its first gateway request not started. The send-start mark writes the same row, so one of the two wins. */
+const UNSENT = {
+  OR: [
+    { status: { in: [...OPEN_PAYOUT_STATUSES] }, ...NEVER_SENT },
+    {
+      status: "PROCESSING",
+      sendStartedAt: null,
+      needsReconciliationAt: null,
+      ...NEVER_SENT,
+    },
+  ],
+} satisfies Prisma.ExpertPayoutWhereInput & Prisma.OrganizationPayoutWhereInput;
+
+export const UNSENT_EXPERT_PAYOUT = {
+  ...UNSENT,
+  providerPayoutId: null,
+} satisfies Prisma.ExpertPayoutWhereInput;
+export const UNSENT_ORG_PAYOUT = {
+  ...UNSENT,
+  gatewayPayoutId: null,
+} satisfies Prisma.OrganizationPayoutWhereInput;
+
+/** The columns {@link isUnsentPayout} reads, on the expert rail and on the organisation rail. */
+export const EXPERT_SEND_SELECT = {
+  status: true,
+  retryCount: true,
+  sendStartedAt: true,
+  needsReconciliationAt: true,
+  providerPayoutId: true,
+  processedAt: true,
+  createdAt: true,
+} satisfies Prisma.ExpertPayoutSelect;
+export const ORG_SEND_SELECT = {
+  status: true,
+  retryCount: true,
+  sendStartedAt: true,
+  needsReconciliationAt: true,
+  gatewayPayoutId: true,
+  processedAt: true,
+  createdAt: true,
+} satisfies Prisma.OrganizationPayoutSelect;
+
+/** The in-memory twin of the two WHEREs above; change them together. */
+export const isUnsentPayout = (p: {
+  status: string;
+  retryCount?: number;
+  sendStartedAt?: Date | null;
+  needsReconciliationAt?: Date | null;
+  providerPayoutId?: string | null;
+  gatewayPayoutId?: string | null;
+}): boolean =>
+  !p.retryCount &&
+  !p.providerPayoutId &&
+  !p.gatewayPayoutId &&
+  ((OPEN_PAYOUT_STATUSES as readonly string[]).includes(p.status) ||
+    (p.status === "PROCESSING" &&
+      !p.sendStartedAt &&
+      !p.needsReconciliationAt));
+
+/** A payout cancelled, or returned before it completed, withheld nothing. A FAILED one keeps its staged amounts, because the gateway may still confirm it. */
+export const NOTHING_WITHHELD = {
+  tdsAmountPaise: 0,
+  netAmountPaise: null,
+  tdsRateAppliedBps: null,
+  tdsFinancialYear: null,
+  tdsCatchUpFy: null,
+  tdsCarryPaise: 0,
+  tdsCreditPaise: 0,
+} satisfies Prisma.ExpertPayoutUpdateManyMutationInput;
+
+/** Clears what a claim and its staging wrote on a payout that is never sent. */
+const EXPERT_CLAIM_UNDONE = {
+  dailyCapAdmittedAt: null,
+  tdsDeductedAt: null,
+  debitAccountHash: null,
+  sentFundAccountId: null,
+  ...NOTHING_WITHHELD,
+} satisfies Prisma.ExpertPayoutUpdateManyMutationInput;
+const ORG_CLAIM_UNDONE = {
+  tdsDeductedAt: null,
+  debitAccountHash: null,
+  sentFundAccountId: null,
+} satisfies Prisma.OrganizationPayoutUpdateManyMutationInput;
+
+/**
+ * Locks the unsettled payouts that hold these payments' shares, in id order, and answers them. Payouts are locked
+ * before any earning they hold: every door that moves a payout writes it first and its earnings after.
+ */
+export async function lockPayoutsOf(
+  tx: Pick<Tx, "$queryRaw">,
+  paymentIds: readonly string[],
+): Promise<{ expert: string[]; org: string[] }> {
+  if (paymentIds.length === 0) return { expert: [], org: [] };
+  const ids = [...new Set(paymentIds)];
+  const expert = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "ExpertPayout"
+    WHERE id IN (SELECT "payoutId" FROM "ExpertEarnings" WHERE "paymentId" = ANY(${ids}::uuid[]) AND "status" = 'BATCHED')
+    ORDER BY id FOR NO KEY UPDATE`;
+  const org = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "OrganizationPayout"
+    WHERE id IN (SELECT "orgPayoutId" FROM "OrganizationEarnings" WHERE "paymentId" = ANY(${ids}::uuid[]) AND "status" = 'BATCHED')
+    ORDER BY id FOR NO KEY UPDATE`;
+  return { expert: expert.map((p) => p.id), org: org.map((p) => p.id) };
+}
 
 /**
  * Cancels every PENDING or APPROVED payout that batched one of the payment's
@@ -24,14 +129,22 @@ export async function cancelOpenPayoutsForPayment(
   return cancelOpenPayoutsForPayments(tx, [paymentId], failureReason);
 }
 
-/** The same cancel over many payments in one pass, for a door that gates a whole roster. */
+/**
+ * The same cancel over many payments in one pass, for a door that gates a whole roster. With `claimedUnsent` it
+ * also cancels a claimed payout whose send has not started, and undoes what the claim wrote on it.
+ */
 export async function cancelOpenPayoutsForPayments(
   tx: Tx,
   paymentIds: readonly string[],
   failureReason: string,
+  { claimedUnsent = false }: { claimedUnsent?: boolean } = {},
 ): Promise<{ expert: string[]; org: string[] }> {
   if (paymentIds.length === 0) return { expert: [], org: [] };
+  await lockPayoutsOf(tx, paymentIds);
   const ofPayments = { paymentId: { in: [...paymentIds] } };
+  const open = { status: { in: [...OPEN_PAYOUT_STATUSES] } };
+  const cancellable = claimedUnsent ? UNSENT : { ...open, ...NEVER_SENT };
+  const read = { OR: [open, cancellable] };
   const expertPayoutIds = [
     ...new Set(
       (
@@ -39,7 +152,7 @@ export async function cancelOpenPayoutsForPayments(
           where: {
             ...ofPayments,
             status: EarningStatus.BATCHED,
-            payout: { status: { in: [...OPEN_PAYOUT_STATUSES] } },
+            payout: read,
           },
           select: { payoutId: true },
         })
@@ -53,11 +166,14 @@ export async function cancelOpenPayoutsForPayments(
     const { count } = await tx.expertPayout.updateMany({
       where: {
         id,
-        status: { in: [...OPEN_PAYOUT_STATUSES] },
-        ...NEVER_SENT,
+        ...cancellable,
         providerPayoutId: null,
       },
-      data: { status: "CANCELLED", failureReason },
+      data: {
+        status: "CANCELLED",
+        failureReason,
+        ...(claimedUnsent ? EXPERT_CLAIM_UNDONE : {}),
+      },
     });
     if (count === 1) expert.push(id);
   }
@@ -76,7 +192,7 @@ export async function cancelOpenPayoutsForPayments(
           where: {
             ...ofPayments,
             status: EarningStatus.BATCHED,
-            orgPayout: { status: { in: [...OPEN_PAYOUT_STATUSES] } },
+            orgPayout: read,
           },
           select: { orgPayoutId: true },
         })
@@ -90,11 +206,14 @@ export async function cancelOpenPayoutsForPayments(
     const { count } = await tx.organizationPayout.updateMany({
       where: {
         id,
-        status: { in: [...OPEN_PAYOUT_STATUSES] },
-        ...NEVER_SENT,
+        ...cancellable,
         gatewayPayoutId: null,
       },
-      data: { status: "CANCELLED", failureReason },
+      data: {
+        status: "CANCELLED",
+        failureReason,
+        ...(claimedUnsent ? ORG_CLAIM_UNDONE : {}),
+      },
     });
     if (count === 1) org.push(id);
   }

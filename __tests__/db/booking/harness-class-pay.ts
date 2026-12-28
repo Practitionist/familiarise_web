@@ -68,6 +68,21 @@ export async function classWithSeat({ coInstructor = false } = {}) {
   });
   return { host, orgId, cls, seat };
 }
+/** The expert's own four-session class, no organisation, with one captured seat that paid `price`; the expert earns 80% of it. */
+export async function soloClassWithSeat(
+  host: Awaited<ReturnType<typeof seedHost>>,
+  price = 600_000,
+) {
+  const shape = { price, sessions: 4, delivered: 0 };
+  const cls = await seedClassUnderWay(host, shape);
+  const seat = await seatClassBuyer(cls, shape);
+  await prisma.payment.update({
+    where: { id: seat.paymentId },
+    data: { isMockPayment: false, capturedAt: new Date() },
+  });
+  await accrue(seat.paymentId);
+  return { host, cls, seat };
+}
 export type ClassWithSeat = Awaited<ReturnType<typeof classWithSeat>>;
 
 /** The capture's earnings write, in its transaction; `late` writes them on their own afterwards. */
@@ -117,7 +132,7 @@ export async function rulesHeld(cls: ClassWithSeat["cls"], number: number) {
 export const ruled = async (
   cls: ClassWithSeat["cls"],
   number: number,
-  outcome: "HELD" | "CUT_SHORT",
+  outcome: "HELD" | "CUT_SHORT" | "PLATFORM_OUTAGE",
 ) =>
   overturnSessionOutcome({
     occurrenceId: cls.occurrenceIds[number - 1],

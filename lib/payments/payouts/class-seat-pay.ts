@@ -11,7 +11,13 @@ import {
 } from "@/lib/booking/entitlement";
 import { ownSessionOf } from "@/lib/booking/class-series";
 import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
-import { AWAITING_HUMAN, EARNINGS_HOLDING_MISS } from "@/lib/booking/misses";
+import {
+  AWAITING_HUMAN,
+  EARNINGS_HOLDING_MISS,
+  isSettleableVoidVerdict,
+} from "@/lib/booking/misses";
+import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
+import { seatReleasedAt } from "@/lib/booking/seat-history";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type Tx } from "@/lib/prisma";
 
@@ -19,8 +25,9 @@ import { PAYOUT_CONSTANTS } from "./constants";
 import { convertWholeSeats, type WholeSeat } from "./class-seat-pay-conversion";
 import { computeHoldUntil, stampExpertHolds } from "./earnings-hold";
 import {
-  lockUnsentEarnings,
-  RELEASED_UNSENT_EXPERT,
+  lockShares,
+  placeShares,
+  sharesOfOpenVoids,
   RELEASED_UNSENT_ORG,
   takeBackExpertShares,
   takeBackOrgShares,
@@ -37,6 +44,23 @@ const UNRELEASED = {
   ],
 } satisfies Prisma.ExpertEarningsWhereInput &
   Prisma.OrganizationEarningsWhereInput;
+
+const SESSION_SELECT = {
+  id: true,
+  ordinal: true,
+  startsAt: true,
+  endsAt: true,
+  completionStatus: true,
+  isTentative: true,
+  deletedAt: true,
+  voidedAt: true,
+  outcome: true,
+  outcomeConfirmedAt: true,
+  seatsSettledAt: true,
+} satisfies Prisma.AppointmentOccurrenceSelect;
+type ClassSession = Prisma.AppointmentOccurrenceGetPayload<{
+  select: typeof SESSION_SELECT;
+}>;
 
 const LIVE_SEAT = ["CONFIRMED", "ATTENDED", "HELD"] as const;
 const ENDED_CLASS = ["COMPLETED", "CANCELLED"] as const;
@@ -137,9 +161,16 @@ function toRedate<T extends DatedRow>(
   return byDate;
 }
 
+/** Rows whose date a verdict may write: unreleased ones, and sent ones, whose date says whether they still stand. */
+const DATABLE = {
+  OR: [...UNRELEASED.OR, { status: { in: ["BATCHED", "PAID"] } }],
+} satisfies Prisma.ExpertEarningsWhereInput &
+  Prisma.OrganizationEarningsWhereInput;
+
 /**
  * Dates the live seats' rows by the sessions held as they stand now, and clears a date a void took away; a
- * released row that loses its date is taken back first, unless the bank has it.
+ * released row that loses its date is taken back first, unless the bank has it. A sent row past the standing
+ * sessions loses its date too, so the bank handing it back does not pay it again.
  * On a `finished` class a row past the held sessions keeps the date the class's end gave it.
  */
 async function dateLiveSeats(
@@ -149,28 +180,11 @@ async function dateLiveSeats(
   now: Date,
 ): Promise<void> {
   const paymentIds = [...seats.keys()];
-  const most = Math.max(0, ...[...seats.values()].map((s) => s.ends.length));
-  const rows = await tx.expertEarnings.findMany({
-    where: {
-      paymentId: { in: paymentIds },
-      cycleOrdinal: { not: null },
-      AND: [
-        { OR: [...UNRELEASED.OR, ...RELEASED_UNSENT_EXPERT] },
-        {
-          OR: [{ holdUntilAt: { not: null } }, { cycleOrdinal: { lt: most } }],
-        },
-      ],
-    },
-    select: {
-      id: true,
-      paymentId: true,
-      cycleOrdinal: true,
-      holdUntilAt: true,
-    },
-  });
-  const expertDates = toRedate(rows, (row) => {
-    const end = seats.get(row.paymentId)?.ends[row.cycleOrdinal ?? 0];
-    if (end) return holdFrom(end);
+  const expertDates = toRedate(await placeShares(tx, paymentIds), (row) => {
+    if (row.place === null) return row.holdUntilAt;
+    const end = seats.get(row.paymentId)?.ends[row.place];
+    if (end)
+      return row.sent && row.holdUntilAt ? row.holdUntilAt : holdFrom(end);
     return finished ? row.holdUntilAt : null;
   });
   for (const [at, ids] of expertDates) {
@@ -180,7 +194,7 @@ async function dateLiveSeats(
       at === null ? null : new Date(at),
       now,
     );
-    const where = { id: { in: ids }, ...UNRELEASED };
+    const where = { id: { in: ids }, ...DATABLE };
     if (at === null) {
       await tx.expertEarnings.updateMany({
         where,
@@ -193,21 +207,25 @@ async function dateLiveSeats(
   const orgRows = await tx.organizationEarnings.findMany({
     where: {
       paymentId: { in: paymentIds },
-      OR: [...UNRELEASED.OR, ...RELEASED_UNSENT_ORG],
+      OR: [...DATABLE.OR, ...RELEASED_UNSENT_ORG],
     },
-    select: { id: true, paymentId: true, holdUntilAt: true },
+    select: { id: true, paymentId: true, holdUntilAt: true, status: true },
   });
   const orgDates = toRedate(orgRows, (row) => {
     const held = seats.get(row.paymentId);
     const last = held?.allHeld ? held.ends.at(-1) : undefined;
-    if (last) return holdFrom(last);
+    if (last) {
+      return row.status === "PAID" && row.holdUntilAt
+        ? row.holdUntilAt
+        : holdFrom(last);
+    }
     return finished ? row.holdUntilAt : null;
   });
   for (const [at, ids] of orgDates) {
     const holdUntilAt = at === null ? null : new Date(at);
     await takeBackOrgShares(tx, { id: { in: ids } }, holdUntilAt, now);
     await tx.organizationEarnings.updateMany({
-      where: { id: { in: ids }, ...UNRELEASED },
+      where: { id: { in: ids }, ...DATABLE },
       data: { holdUntilAt },
     });
   }
@@ -235,28 +253,107 @@ async function takeBackWholeSeats(
 }
 
 /**
- * Dates what an ended seat still has undated: no later session will. A refund
- * still owed holds every row through the release gate, and takes the last rows first.
+ * Dates what an ended seat still has undated: no later session will. A refund still owed holds every row through
+ * the release gate, and takes the last rows first. A session the seat had and that waits for its own refund
+ * (`openVoids`) keeps its share back: a released one is taken back while no bank has it.
  */
 async function dateEndedSeats(
   tx: Tx,
   paymentIds: string[],
+  openVoids: ReadonlyMap<string, number>,
   now: Date,
 ): Promise<void> {
-  const undated = {
-    paymentId: { in: paymentIds },
-    holdUntilAt: null,
-    ...UNRELEASED,
-  };
+  const waiting = [...openVoids.keys()];
+  const placed = waiting.length > 0 ? await placeShares(tx, waiting) : [];
+  const withheld = waiting.flatMap((paymentId) =>
+    sharesOfOpenVoids(
+      placed.filter((s) => s.paymentId === paymentId),
+      openVoids.get(paymentId) ?? 0,
+    ),
+  );
+  if (waiting.length > 0) {
+    const experts = { id: { in: withheld } };
+    await takeBackExpertShares(tx, experts, null, now);
+    await tx.expertEarnings.updateMany({
+      where: { ...experts, ...DATABLE },
+      data: { holdUntilAt: null },
+    });
+    const orgs = { paymentId: { in: waiting } };
+    await takeBackOrgShares(tx, orgs, null, now);
+    await tx.organizationEarnings.updateMany({
+      where: { ...orgs, ...DATABLE },
+      data: { holdUntilAt: null },
+    });
+  }
   await stampExpertHolds(
     tx,
-    { ...undated, cycleOrdinal: { not: null } },
+    {
+      paymentId: { in: paymentIds },
+      cycleOrdinal: { not: null },
+      holdUntilAt: null,
+      ...(withheld.length > 0 ? { id: { notIn: withheld } } : {}),
+      ...UNRELEASED,
+    },
     holdFrom(now),
   );
   await tx.organizationEarnings.updateMany({
-    where: undated,
+    where: {
+      paymentId: { in: paymentIds.filter((id) => !openVoids.has(id)) },
+      holdUntilAt: null,
+      ...UNRELEASED,
+    },
     data: { holdUntilAt: holdFrom(now) },
   });
+}
+
+/**
+ * How many sessions each seat that left had, and paid for, that were ruled not held afterwards and wait for their
+ * refund. On a cancelled class only an unconfirmed verdict waits here: a confirmed one is a person's to decide.
+ */
+async function openVoidsOfReleased(
+  tx: Tx,
+  released: readonly {
+    paymentId: string;
+    seatId: string;
+    sessionsSold: readonly number[];
+    refundKeys: readonly string[];
+  }[],
+  occurrences: readonly ClassSession[],
+  cancelled: boolean,
+): Promise<Map<string, number>> {
+  const voids = occurrences.filter(
+    (o) =>
+      !o.deletedAt &&
+      o.completionStatus === "VOIDED" &&
+      o.voidedAt &&
+      !o.seatsSettledAt &&
+      !(cancelled && isSettleableVoidVerdict(o)),
+  );
+  const counts = new Map<string, number>();
+  if (voids.length === 0 || released.length === 0) return counts;
+  const releasedAt = await seatReleasedAt(
+    tx,
+    released.map((s) => s.seatId),
+  );
+  for (const seat of released) {
+    const at = releasedAt.get(seat.seatId);
+    if (!at) continue;
+    const had = voids.filter(
+      (o) =>
+        seat.sessionsSold.includes(o.ordinal) &&
+        o.startsAt <= at &&
+        o.voidedAt &&
+        o.voidedAt > at &&
+        !seat.refundKeys.some((key) => refundNamesSession(key, o.id)) &&
+        !occurrences.some(
+          (m) =>
+            m.ordinal === o.ordinal && m.endsAt <= at && isVerifiedDelivery(m),
+        ),
+    );
+    const count = new Set(had.map((o) => o.ordinal)).size;
+    if (count > 0) counts.set(seat.paymentId, count);
+  }
+  return counts;
 }
 
 /**
@@ -273,19 +370,10 @@ export async function dateClassSeatPay(
     relationLoadStrategy: "join",
     select: {
       class: { select: { status: true } },
-      occurrences: {
-        select: {
-          id: true,
-          ordinal: true,
-          endsAt: true,
-          completionStatus: true,
-          isTentative: true,
-          deletedAt: true,
-        },
-      },
+      occurrences: { select: SESSION_SELECT },
       participants: {
-        where: { role: "LEARNER", status: { in: [...LIVE_SEAT] } },
-        select: { paymentId: true, sessionsSold: true },
+        where: { role: "LEARNER" },
+        select: { id: true, status: true, paymentId: true, sessionsSold: true },
       },
       payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
@@ -294,7 +382,7 @@ export async function dateClassSeatPay(
           earnings: { select: { cycleOrdinal: true }, take: 1 },
           refunds: {
             where: {
-              dedupeKey: { startsWith: "occ:" },
+              dedupeKey: { not: null },
               status: { in: ["PENDING", "SUCCEEDED"] },
             },
             select: { dedupeKey: true },
@@ -307,20 +395,32 @@ export async function dateClassSeatPay(
   const classEnded = ENDED_CLASS.some((s) => s === booking.class?.status);
   const live = new Map<string, HeldSessions>();
   const ended: string[] = [];
+  const released: Parameters<typeof openVoidsOfReleased>[1][number][] = [];
   const whole: WholeSeat[] = [];
   for (const payment of booking.payments) {
     const [earning] = payment.earnings;
     if (!earning) continue;
     const seat = booking.participants.find((p) => p.paymentId === payment.id);
     const bySession = earning.cycleOrdinal !== null;
-    if (!seat) {
-      if (bySession) ended.push(payment.id);
+    const refundKeys = payment.refunds.flatMap((r) => r.dedupeKey ?? []);
+    if (!seat || !LIVE_SEAT.some((s) => s === seat.status)) {
+      if (!bySession) continue;
+      ended.push(payment.id);
+      if (seat) {
+        const { id: seatId, sessionsSold } = seat;
+        released.push({
+          paymentId: payment.id,
+          seatId,
+          sessionsSold,
+          refundKeys,
+        });
+      }
       continue;
     }
     const held = heldSessionsOf({
       sessionsSold: seat.sessionsSold,
       occurrences: booking.occurrences,
-      refundKeys: payment.refunds.flatMap((r) => r.dedupeKey ?? []),
+      refundKeys,
     });
     if (bySession) live.set(payment.id, held);
     else {
@@ -331,9 +431,16 @@ export async function dateClassSeatPay(
       });
     }
   }
-  await lockUnsentEarnings(tx, [
+  const openVoids = await openVoidsOfReleased(
+    tx,
+    released,
+    booking.occurrences,
+    booking.class.status === "CANCELLED",
+  );
+  await lockShares(tx, [
     ...live.keys(),
     ...whole.map((s) => s.paymentId),
+    ...openVoids.keys(),
   ]);
   const open =
     live.size + whole.length > 0
@@ -360,7 +467,7 @@ export async function dateClassSeatPay(
   );
   if (live.size > 0) await dateLiveSeats(tx, live, finished, args.now);
   if (finished) ended.push(...live.keys());
-  if (ended.length > 0) await dateEndedSeats(tx, ended, args.now);
+  if (ended.length > 0) await dateEndedSeats(tx, ended, openVoids, args.now);
 }
 
 /** Class rows no later session will date: the seat is gone, or the class is over with no session still open. */

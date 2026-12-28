@@ -1,17 +1,23 @@
 /**
  * A share released for a session that no longer stands returns to PENDING while it is not at the bank: READY,
- * frozen from READY, or in a payout never sent, which is cancelled. A share already sent stays with its payee.
- * Every writer here acts on rows its caller locked with {@link lockUnsentEarnings}.
+ * frozen from READY, or in a payout whose send has not started, which is cancelled. A share already sent stays with its payee.
+ * Every writer here acts on rows its caller locked with {@link lockShares}.
  */
 import type { Prisma } from "@prisma/client";
 
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
 
 import {
   cancelOpenPayoutsForPayments,
-  OPEN_PAYOUT_STATUSES,
+  EXPERT_SEND_SELECT,
+  isUnsentPayout,
+  lockPayoutsOf,
+  UNSENT_EXPERT_PAYOUT,
+  UNSENT_ORG_PAYOUT,
 } from "./cancel-open-payouts";
 import { withNewExpertHold } from "./earnings-hold";
+import { readKeptPay } from "./kept-pay";
 
 const PAYOUT_CANCEL_REASON =
   "Cancelled: a session it paid for no longer counts as held";
@@ -22,32 +28,158 @@ const RELEASED = [
 ] satisfies (Prisma.ExpertEarningsWhereInput &
   Prisma.OrganizationEarningsWhereInput)[];
 
-const IN_OPEN_PAYOUT = { status: { in: [...OPEN_PAYOUT_STATUSES] } };
-
 /** Released expert shares that no bank has yet. */
 export const RELEASED_UNSENT_EXPERT = [
   ...RELEASED,
-  { status: "BATCHED", payout: IN_OPEN_PAYOUT },
+  { status: "BATCHED", payout: UNSENT_EXPERT_PAYOUT },
 ] satisfies Prisma.ExpertEarningsWhereInput[];
 
 /** The same for the organisation's shares. */
 export const RELEASED_UNSENT_ORG = [
   ...RELEASED,
-  { status: "BATCHED", orgPayout: IN_OPEN_PAYOUT },
+  { status: "BATCHED", orgPayout: UNSENT_ORG_PAYOUT },
 ] satisfies Prisma.OrganizationEarningsWhereInput[];
 
 /**
- * Locks the payments' unsent shares in id order. A batch's claim, a release or a hold of one either committed
- * before this and is read next, or waits and finds the share as this transaction leaves it.
+ * Locks the unsettled payouts holding the payments' shares, then every standing share of the payments and of those
+ * payouts, each in id order. A batch's claim, a release, a hold or a send's start either committed before this and
+ * is read next, or waits and finds the row as this transaction leaves it.
  */
-export async function lockUnsentEarnings(
+export async function lockShares(
   tx: Pick<Tx, "$queryRaw">,
   paymentIds: readonly string[],
 ): Promise<void> {
   if (paymentIds.length === 0) return;
   const ids = [...new Set(paymentIds)];
-  await tx.$queryRaw`SELECT id FROM "ExpertEarnings" WHERE "paymentId" = ANY(${ids}::uuid[]) AND "status" NOT IN ('PAID', 'REFUNDED') ORDER BY id FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM "OrganizationEarnings" WHERE "paymentId" = ANY(${ids}::uuid[]) AND "status" NOT IN ('PAID', 'REFUNDED') ORDER BY id FOR UPDATE`;
+  const payouts = await lockPayoutsOf(tx, ids);
+  const experts = await tx.$queryRaw<{ payoutId: string | null }[]>`
+    SELECT CASE WHEN "status" = 'BATCHED' THEN "payoutId" END AS "payoutId" FROM "ExpertEarnings"
+    WHERE ("paymentId" = ANY(${ids}::uuid[]) OR "payoutId" = ANY(${payouts.expert}::uuid[])) AND "status" <> 'REFUNDED'
+    ORDER BY id FOR UPDATE`;
+  const orgs = await tx.$queryRaw<{ payoutId: string | null }[]>`
+    SELECT CASE WHEN "status" = 'BATCHED' THEN "orgPayoutId" END AS "payoutId" FROM "OrganizationEarnings"
+    WHERE ("paymentId" = ANY(${ids}::uuid[]) OR "orgPayoutId" = ANY(${payouts.org}::uuid[])) AND "status" <> 'REFUNDED'
+    ORDER BY id FOR UPDATE`;
+  // A batch that claimed a share in between made a payout this has not locked: taken only while nobody else has it.
+  const late = (rows: typeof experts, locked: readonly string[]) =>
+    [...new Set(rows.flatMap((r) => r.payoutId ?? []))].filter(
+      (id) => !locked.includes(id),
+    );
+  const [lateExpert, lateOrg] = [
+    late(experts, payouts.expert),
+    late(orgs, payouts.org),
+  ];
+  if (lateExpert.length + lateOrg.length === 0) return;
+  const taken = [
+    ...(await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM "ExpertPayout" WHERE id = ANY(${lateExpert}::uuid[]) FOR NO KEY UPDATE SKIP LOCKED`),
+    ...(await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM "OrganizationPayout" WHERE id = ANY(${lateOrg}::uuid[]) FOR NO KEY UPDATE SKIP LOCKED`),
+  ];
+  if (taken.length < lateExpert.length + lateOrg.length) {
+    throw new BookingRuleError(
+      "PAYMENT_BUSY",
+      "Another update is in progress on this payment — try again.",
+    );
+  }
+}
+
+export interface PlacedShare {
+  id: string;
+  paymentId: string;
+  holdUntilAt: Date | null;
+  /** The bank has it, or its request has started. */
+  sent: boolean;
+  /** A refund took part of it, as after a late cancellation. */
+  partlyRefunded: boolean;
+  payee: string;
+  /** Which of the payee's standing sessions it pays, from 0; null for one the platform left with its payee. */
+  place: number | null;
+}
+
+/**
+ * Every per-session or per-week share of these payments, placed per payee: the shares already sent take the first
+ * places whatever their number, and the unsent ones follow in order. So a share paid out of turn counts, and only
+ * as many unsent ones stay due as sessions stand beyond it.
+ */
+export async function placeShares(
+  tx: Pick<Tx, "expertEarnings" | "ledgerTransaction">,
+  paymentIds: readonly string[],
+): Promise<PlacedShare[]> {
+  const rows = await tx.expertEarnings.findMany({
+    where: {
+      paymentId: { in: [...paymentIds] },
+      cycleOrdinal: { not: null },
+      status: { not: "REFUNDED" },
+    },
+    select: {
+      id: true,
+      paymentId: true,
+      expertProfileId: true,
+      cycleOrdinal: true,
+      holdUntilAt: true,
+      refundedSharePaise: true,
+      status: true,
+      payout: { select: EXPERT_SEND_SELECT },
+    },
+  });
+  const isSent = (r: (typeof rows)[number]) =>
+    r.status === "PAID" ||
+    (r.status === "BATCHED" && !(r.payout && isUnsentPayout(r.payout)));
+  const kept = rows.some(isSent)
+    ? new Set((await readKeptPay(tx, paymentIds)).map((k) => k.shareId))
+    : new Set<string>();
+  const placed: PlacedShare[] = [];
+  const next = new Map<string, number>();
+  const inOrder = [...rows].sort(
+    (a, b) =>
+      Number(isSent(b)) - Number(isSent(a)) ||
+      (a.cycleOrdinal ?? 0) - (b.cycleOrdinal ?? 0),
+  );
+  for (const row of inOrder) {
+    const payee = `${row.paymentId}:${row.expertProfileId}`;
+    const share = {
+      id: row.id,
+      paymentId: row.paymentId,
+      holdUntilAt: row.holdUntilAt,
+      sent: isSent(row),
+      partlyRefunded: row.refundedSharePaise > 0,
+      payee,
+    };
+    if (share.sent && kept.has(row.id)) {
+      placed.push({ ...share, place: null });
+      continue;
+    }
+    const place = next.get(payee) ?? 0;
+    next.set(payee, place + 1);
+    placed.push({ ...share, place });
+  }
+  return placed;
+}
+
+/**
+ * The shares a seat that left does not keep while `count` of the sessions it had wait for their refund. The sent ones
+ * count first, and what a late cancellation left the class is kept before a whole share. Pure.
+ */
+export function sharesOfOpenVoids(
+  placed: readonly PlacedShare[],
+  count: number,
+): string[] {
+  const payees = new Set(placed.map((s) => s.payee));
+  return [...payees].flatMap((payee) => {
+    const own = placed.filter((s) => s.payee === payee && s.place !== null);
+    return own
+      .sort(
+        (a, b) =>
+          Number(b.sent) - Number(a.sent) ||
+          Number(b.partlyRefunded) - Number(a.partlyRefunded) ||
+          (a.place ?? 0) - (b.place ?? 0),
+      )
+      .slice(Math.max(0, own.length - count))
+      .map((s) => s.id);
+  });
 }
 
 interface ReleasedRow {
@@ -65,6 +197,7 @@ async function leaveOpenPayouts(
     tx,
     [...new Set(batched.map((r) => r.paymentId))],
     PAYOUT_CANCEL_REASON,
+    { claimedUnsent: true },
   );
 }
 

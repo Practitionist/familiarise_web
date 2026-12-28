@@ -15,7 +15,8 @@ import {
   stampExpertHolds,
 } from "@/lib/payments/payouts/earnings-hold";
 import {
-  lockUnsentEarnings,
+  lockShares,
+  placeShares,
   takeBackExpertShares,
   takeBackOrgShares,
 } from "@/lib/payments/payouts/take-back-released";
@@ -253,13 +254,20 @@ export async function redateTranchesAfterVoid(
     args.now,
   );
   const paymentId = { in: wrapper.payments.map((p) => p.id) };
-  await lockUnsentEarnings(tx, paymentId.in);
-  await takeBackExpertShares(
-    tx,
-    { paymentId, cycleOrdinal: { gt: matured } },
-    null,
-    args.now,
-  );
+  await lockShares(tx, paymentId.in);
+  const placed = await placeShares(tx, paymentId.in);
+  /** The shares placed on these weeks, or on none that still stands. */
+  const onWeeks = (weeks: readonly number[] | "none") => ({
+    id: {
+      in: placed.flatMap((s) =>
+        s.place !== null &&
+        (weeks === "none" ? s.place > matured : weeks.includes(s.place))
+          ? [s.id]
+          : [],
+      ),
+    },
+  });
+  await takeBackExpertShares(tx, onWeeks("none"), null, args.now);
   // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
   const lastEnd = [...dates].find(([, ordinals]) =>
     ordinals.includes(tranches.count - 1),
@@ -279,19 +287,18 @@ export async function redateTranchesAfterVoid(
     ...UNSTAMPED,
   };
   await tx.expertEarnings.updateMany({
-    where: { ...stamped, cycleOrdinal: { gt: matured } },
+    where: {
+      ...onWeeks("none"),
+      holdUntilAt: { not: null },
+      OR: [...UNSTAMPED.OR, { status: { in: ["BATCHED", "PAID"] } }],
+    },
     data: { holdUntilAt: null },
   });
   for (const [end, ordinals] of dates) {
-    await takeBackExpertShares(
-      tx,
-      { paymentId, cycleOrdinal: { in: ordinals } },
-      holdFrom(end),
-      args.now,
-    );
+    await takeBackExpertShares(tx, onWeeks(ordinals), holdFrom(end), args.now);
     await stampExpertHolds(
       tx,
-      { ...stamped, cycleOrdinal: { in: ordinals } },
+      { ...stamped, ...onWeeks(ordinals) },
       holdFrom(end),
     );
   }
