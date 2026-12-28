@@ -56,6 +56,7 @@ export async function GET(
   const [disputes, total, allCount, openCount, lostAmounts] = await Promise.all(
     [
       prisma.dispute.findMany({
+        relationLoadStrategy: "join",
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: q.limit,

@@ -23,6 +23,8 @@ vi.mock("../../lib/prisma", () => ({
     paymentLeg: { aggregate: vi.fn() },
     payment: { aggregate: vi.fn(), findFirst: vi.fn(async () => null) },
     refund: { aggregate: vi.fn() },
+    // No dispute holds or has taken back the organisation's money.
+    dispute: { aggregate: vi.fn(async () => ({ _sum: {} })) },
     organizationInvoice: {
       findMany: vi.fn(async () => []),
       aggregate: vi.fn(async function () {

@@ -156,6 +156,8 @@ const summary: BillingSummary = {
   creditUsedPaise: null,
   pendingCharges: null,
   walletLeftPaise: 0,
+  walletHeldPaise: 0,
+  disputedOwed: null,
   memberPaid: false,
   invoiceAddressProblem: null,
   licenseContract: null,

@@ -9,6 +9,7 @@
  * duplicates, out-of-order arrival and delayed arrival never act twice.
  */
 
+import "./harness-booking-disputes-only";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import {

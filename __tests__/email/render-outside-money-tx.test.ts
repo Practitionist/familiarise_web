@@ -22,6 +22,8 @@ const mockDb = await vi.hoisted(async () => ({
   },
   emailSuppression: { findUnique: vi.fn(async () => null) },
   organizationInvoice: { findMany: vi.fn(), updateMany: vi.fn() },
+  // The bank took no payment back.
+  organizationInvoiceReceipt: { count: vi.fn(async () => 0) },
   orgAuditLog: {
     create: vi.fn(async function () {
       return {};

@@ -119,6 +119,7 @@ function queryEvents(args: EventQuery): Event[] {
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    ledgerEntry: { findMany: async () => [] },
     systemEvent: {
       findMany: async (args: EventQuery) => {
         if (args.where.createdAt) mockEventRead(args);

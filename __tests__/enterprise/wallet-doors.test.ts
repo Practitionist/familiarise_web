@@ -39,7 +39,15 @@ vi.mock("../../lib/prisma", () => {
       findUniqueOrThrow: vi.fn(),
       updateMany: vi.fn(),
     },
-    walletTopUp: { findMany: vi.fn() },
+    walletTopUp: {
+      findMany: vi.fn(),
+      // Nothing of the top-up went back before.
+      findUniqueOrThrow: vi.fn(async () => ({ id: "t1", returnedPaise: 0 })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
+    ledgerTransaction: { findFirst: vi.fn(async () => null) },
+    // No open dispute holds anything in the wallet.
+    dispute: { aggregate: vi.fn(async () => ({ _sum: {} })) },
     ledgerEntry: { findFirst: vi.fn(), groupBy: vi.fn(async () => []) },
     user: { count: vi.fn() },
     opsActionLog: {

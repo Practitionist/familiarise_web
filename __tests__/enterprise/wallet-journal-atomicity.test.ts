@@ -15,6 +15,8 @@ vi.mock("../../lib/prisma", () => {
     walletTopUp: { findMany: vi.fn(), updateMany: vi.fn() },
     billingAccount: { findUniqueOrThrow: vi.fn() },
     ledgerEntry: { groupBy: vi.fn(async () => []) },
+    // No open dispute holds anything in the wallet.
+    dispute: { aggregate: vi.fn(async () => ({ _sum: {} })) },
   };
   return {
     __esModule: true,

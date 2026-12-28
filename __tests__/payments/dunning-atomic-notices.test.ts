@@ -14,6 +14,8 @@ let mockOutbox: Row[] = vi.hoisted(() => []);
 let mockPending: Row[] = vi.hoisted(() => []);
 const mockTx = vi.hoisted(() => ({
   organizationInvoice: { updateMany: vi.fn() },
+  // The bank took no payment back.
+  organizationInvoiceReceipt: { count: vi.fn(async () => 0) },
   orgAuditLog: {
     create: vi.fn(async function () {
       return {};

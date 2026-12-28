@@ -330,6 +330,7 @@ vi.mock("../../lib/prisma", () => ({
     organizationInvoice: {
       findMany: vi.fn(async (a: PayIdWhere) => mockByPayId(mockInvoices, a)),
     },
+    organizationInvoiceReceipt: { findMany: vi.fn(async () => []) },
     refund: {
       findMany: vi.fn(
         async ({ where }: { where: { refundId: { in: string[] } } }) =>

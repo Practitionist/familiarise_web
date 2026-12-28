@@ -16,7 +16,11 @@ vi.mock("@/lib/prisma", () => ({
     },
     billingAccount: { findUnique: vi.fn() },
     programAssignment: { findFirst: vi.fn() },
-    organization: { findUnique: vi.fn() },
+    organization: {
+      findUnique: vi.fn(),
+      // It owes nothing its bank took back.
+      findFirst: vi.fn(async () => null),
+    },
     orgMembership: { findUnique: vi.fn() },
   },
 }));
@@ -52,6 +56,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import { GET } from "@/app/api/organizations/[orgId]/checkout/overage-preview/route";
+import { DISPUTE_OWED_REFUSAL } from "@/lib/payments/wallet-dispute";
 import { resolveOrgFunding } from "@/lib/payments/checkout/org-funding";
 import { CheckoutPreviewResponseSchema } from "@/schemas/organizations";
 import type { CheckoutRequest } from "@/schemas/checkout";
@@ -112,6 +117,38 @@ describe("checkout preview fundingRefusal", () => {
     expect(fundingRefusal?.message).toBe(
       "No active program assignment covers this booking. Ask your organisation admin to assign you to a Program that covers webinar bookings.",
     );
+  });
+
+  it("refuses, before anything else, an organisation that owes money its bank took back", async () => {
+    db.organization.findUnique.mockResolvedValue({
+      id: "org_1",
+      status: "ACTIVE",
+      canSponsor: true,
+      billingAccount: {
+        id: "ba_1",
+        fundingSource: "WALLET",
+        creditLimitPaise: null,
+        walletBalancePaise: 100_000,
+      },
+    } as never);
+    db.orgMembership.findUnique.mockResolvedValue({
+      id: "m_1",
+      persona: "LEARNER",
+      status: "ACTIVE",
+    } as never);
+    db.organization.findFirst.mockResolvedValueOnce({ id: "org_1" } as never);
+
+    await expect(
+      resolveOrgFunding(
+        { organizationId: "org_1" } as CheckoutRequest,
+        "u_1",
+        "WEBINAR",
+      ),
+    ).rejects.toMatchObject({
+      code: "ORG_NOT_OPERATIONAL",
+      httpStatus: 403,
+      message: DISPUTE_OWED_REFUSAL,
+    });
   });
 
   it("names the GST refusal when the programme covers the plan but org billing is unavailable", async () => {

@@ -39,6 +39,11 @@ const detail = (over: object = {}) => ({
   paymentId: "pay-row-1",
   dueAt: new Date(Date.now() + 1.6 * DAY).toISOString(),
   isChargeRefundable: false,
+  deductedAmountPaise: null,
+  walletHeldPaise: 0,
+  walletOwedPaise: 0,
+  receipt: null,
+  fees: [],
   evidence: null,
   evidenceSubmittedAt: null,
   assignedToUserId: null,
@@ -90,6 +95,50 @@ describe("what it says", () => {
     const text = document.body.textContent ?? "";
     for (const stored of ["CARD", "RAZORPAY", "CONSULTATION", "NEEDS_RESPONSE"])
       expect(text).not.toContain(stored);
+  });
+
+  it("says what an organisation's own disputed money was, what losing costs it, and who pays each fee", async () => {
+    serve({
+      [PATH]: detail({
+        paymentId: null,
+        payment: null,
+        amountPaise: 5_000_000,
+        walletHeldPaise: 1_500_000,
+        receipt: {
+          kind: "WALLET_TOP_UP",
+          organization: { id: "org-1", name: "IIT Madras" },
+          invoiceNumber: null,
+          gatewayPaymentId: "pay_Abc123",
+        },
+        fees: [
+          {
+            phase: "PRE_ARBITRATION",
+            amountPaise: 354_000,
+            reversedAt: null,
+            paidBy: null,
+          },
+          {
+            phase: "ARBITRATION",
+            amountPaise: 354_000,
+            reversedAt: null,
+            paidBy: "Rohan Kapoor",
+          },
+        ],
+      }),
+    });
+    renderConsole(<DisputeDetailPage disputeId="d1" />);
+    await screen.findByRole("heading", { name: "IIT Madras, ₹50,000" });
+    expect(screen.getByText("Money added to a wallet")).toBeInTheDocument();
+    expect(screen.getByText("₹15,000")).toBeInTheDocument();
+    expect(
+      screen.getByText(/they owe us the rest\. Their new bookings wait/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("We pay it")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Rohan Kapoor pays it, because they missed or cut short a session",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("says a failed read failed, and reads it again", async () => {

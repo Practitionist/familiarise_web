@@ -774,10 +774,13 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     settledPaise: number,
   ) {
     await openDispute(plan);
-    const row = await prisma.dispute.findUniqueOrThrow({
-      where: { disputeId: plan.disputeId },
-      select: { id: true, paymentId: true, amountPaise: true },
-    });
+    const row = {
+      ...(await prisma.dispute.findUniqueOrThrow({
+        where: { disputeId: plan.disputeId },
+        select: { id: true, amountPaise: true },
+      })),
+      paymentId: plan.paymentId,
+    };
     await prisma.$transaction(async (tx) => {
       await tx.dispute.updateMany({
         where: { id: row.id, status: "NEEDS_RESPONSE" },

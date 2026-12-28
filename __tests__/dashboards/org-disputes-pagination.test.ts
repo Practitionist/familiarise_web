@@ -51,13 +51,18 @@ it("paginates the list and computes totals over all buyer and host disputes", as
   );
   expect(count.mock.calls[1][0]).toEqual({
     where: {
-      payment: {
-        OR: [
-          { organizationId: "org-1" },
-          { hostOrganizationId: "org-1" },
-          { organizationEarnings: { some: { organizationId: "org-1" } } },
-        ],
-      },
+      OR: [
+        { organizationId: "org-1" },
+        {
+          payment: {
+            OR: [
+              { organizationId: "org-1" },
+              { hostOrganizationId: "org-1" },
+              { organizationEarnings: { some: { organizationId: "org-1" } } },
+            ],
+          },
+        },
+      ],
     },
   });
   expect(body.stats).toEqual({
@@ -103,6 +108,7 @@ it("redacts buyer payment and reason for the host and never returns billing acco
       currency: "INR",
       reason: null,
       payment: null,
+      invoiceNumber: null,
       relationship: "HOST",
     },
     {
@@ -110,6 +116,7 @@ it("redacts buyer payment and reason for the host and never returns billing acco
       currency: "INR",
       reason: "buyer reason",
       payment: { id: "own-payment" },
+      invoiceNumber: null,
       relationship: "BUYER",
     },
   ]);

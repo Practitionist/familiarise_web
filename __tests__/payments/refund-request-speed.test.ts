@@ -30,6 +30,8 @@ const db = vi.hoisted(() => ({
   walletTopUp: { findMany: vi.fn() },
   billingAccount: { findUniqueOrThrow: vi.fn() },
   ledgerEntry: { groupBy: vi.fn() },
+  // No open dispute holds anything in the wallet.
+  dispute: { aggregate: vi.fn(async () => ({ _sum: {} })) },
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({

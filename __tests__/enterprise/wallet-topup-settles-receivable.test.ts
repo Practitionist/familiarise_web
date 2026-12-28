@@ -104,6 +104,8 @@ async function makeWorld(topUpPaise: number) {
       findUniqueOrThrow: vi.fn(async () => account),
     },
     systemEvent: { findFirst: vi.fn(async () => null) },
+    // Nothing is owed for a lost dispute.
+    dispute: { findMany: vi.fn(async () => []) },
     organization: {
       findUnique: vi.fn(async function () {
         return { status: "ACTIVE", deletedAt: null };
