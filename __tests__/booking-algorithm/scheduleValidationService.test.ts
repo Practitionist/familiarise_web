@@ -14,6 +14,7 @@
  * - slotDurationMinutes fix verification
  */
 
+import { holdsTimeDuring } from "@/utils/scheduling-engine/extendedTime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeConflict } from "@/lib/booking/validate-conflict-view";
 import "./setup";
@@ -274,13 +275,13 @@ describe("checkSlotAvailability", () => {
     const slotFilter = where.AND.find(
       (clause: { occurrences?: unknown }) => clause.occurrences,
     ).occurrences.some.AND;
-    const ltClause = slotFilter.find((c: { startsAt?: unknown }) => c.startsAt)
-      .startsAt.lt;
-    const gtClause = slotFilter.find((c: { endsAt?: unknown }) => c.endsAt)
-      .endsAt.gt;
     // A single 10:00 slot must produce a [10:00, 10:30) envelope.
-    expect(ltClause.toISOString()).toBe("2025-06-01T10:30:00.000Z");
-    expect(gtClause.toISOString()).toBe("2025-06-01T10:00:00.000Z");
+    expect(slotFilter).toContainEqual(
+      holdsTimeDuring({
+        startsAt: new Date("2025-06-01T10:00:00.000Z"),
+        endsAt: new Date("2025-06-01T10:30:00.000Z"),
+      }),
+    );
   });
 
   // Defense-in-depth: the conflict scan never trusts a tombstoned slot as a
