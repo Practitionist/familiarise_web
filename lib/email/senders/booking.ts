@@ -62,6 +62,7 @@ import {
   type SendToRecipientsResult,
   type StagedRecipientEmail,
 } from "../send-to-recipients";
+import { reportSentryError } from "@/lib/observability/report";
 import {
   absolute,
   defineBudgetedEmailSender,
@@ -431,6 +432,30 @@ export const sendAppointmentRescheduledEmail =
 
 export const stageAppointmentRescheduledEmail =
   defineLifecycleStager<AppointmentRescheduledEmailArgs>(buildRescheduledEmail);
+
+/** Outlives the 24 hours a crashed reschedule's key can be sent again. */
+const RESCHEDULE_REQUEST_EMAIL_CLAIM_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The same email for a reschedule request, once per person under `noticeKey`; a failure is reported, never thrown. */
+export async function stageRescheduleRequestEmail(
+  args: AppointmentRescheduledEmailArgs,
+  noticeKey: string,
+): Promise<StagedRecipientEmail[]> {
+  const { userIds, spec } = buildRescheduledEmail(args);
+  try {
+    return await stageSpecOncePerRecipient(spec, userIds, {
+      scope: "APPOINTMENT_RESCHEDULED",
+      key: (userId) => `${noticeKey}:${userId}`,
+      ttlMs: RESCHEDULE_REQUEST_EMAIL_CLAIM_MS,
+    });
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "bookings",
+      op: "reschedule-request-email",
+    });
+    return [];
+  }
+}
 
 // ── Reminder ────────────────────────────────────────────────────────────────
 

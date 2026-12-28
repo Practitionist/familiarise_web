@@ -38,3 +38,15 @@ export async function readSessionMoves(
   }
   return moves;
 }
+
+/** The move an earlier run of this operation committed: one history row carries the operation's id. Null when none did. */
+export async function readCommittedMove(
+  db: Pick<Tx, "bookingStatusHistory">,
+  operationId: string | null | undefined,
+): Promise<{ createdAt: Date } | null> {
+  if (!operationId) return null;
+  return db.bookingStatusHistory.findUnique({
+    where: { id: operationId },
+    select: { createdAt: true },
+  });
+}

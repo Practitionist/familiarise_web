@@ -45,3 +45,30 @@ Recognise these leftovers and delete them; never reintroduce them.
 - A class make-up placed without the per-day cap (three sessions of a class on one day through make-ups): `scheduleClassMakeUp` runs the series move's `assertClassDailyCap`, and the picker hides a full day.
 - The make-up picker bounding the session's end by the deadline (`allowedEnd`) with its own copy of the window arithmetic, while the door judged the start: both read `makeUpStartDeadline`, and the picker bounds the start (`latestStart`).
 - A skipped make-up on a free seat answered as a credit seat (a ₹0 "CREDITS" answer and a payment error on every click): refused with "nothing to refund" and not offered; told apart by `isPriceFreePayment`.
+
+## Concurrency
+
+- **Per-atom sequential slot locks.** `lockSlotInterval` used to take atoms one
+  by one and unwind on a held atom, which eroded the earliest atoms' TTL and let
+  two writers each hold half a window. It is now a thin wrapper over the atomic
+  batch; write new code against `tryLockSlotBatch` or `lockSlotBatch`.
+- **An allocator with no slot atoms, and day-sharded `auto-allocate:` keys.**
+  Allocation once relied on the expert key and the exclusion constraint
+  alone, so it could place over a live checkout hold. The day shards are
+  collapsed into one key per expert.
+- **The event key held across the gateway call.** Seat checkout once held
+  `event-checkout:` through the order mint with TTLs up to 600 s for classes, so
+  a slow gateway queued every other buyer.
+- **The `trial-slot-booking:` namespace.** Nothing else read it, so a trial and
+  a checkout for the same expert-minute never contended. Trials take the
+  shared `slot-booking:` atoms; the namespace must not come back.
+- **Fixed lifecycle timeouts.** The reschedule transaction ran up to 60 s, the
+  cancel 10 s plus 30 s and the allocation 8 s plus 30 s, under a 150 s
+  `auto-allocate:` key and a 53 s slot batch; the request budget replaced them.
+- **A 24-hour in-flight lock on every idempotency key.** A crashed handler
+  blocked its key for a day on every door; `rerunSafe` doors now free it after
+  the 44 s lease.
+- **A 1:1 or mentorship plan's expert judged by the plan alone.**
+  `authorizeEventAccess` and `resolveEventHostActor` once took the expert named
+  on an organisation's consultation or mentorship plan without reading their
+  membership. Every plan kind now asks `isNamedExpertOfPlan`.

@@ -60,6 +60,8 @@ vi.mock("../../lib/prisma", () => ({
     dispute: { findFirst: vi.fn().mockResolvedValue(null) },
     // A repeated cancel reads back what the first click committed.
     consultation: { findUnique: vi.fn().mockResolvedValue(null) },
+    // No earlier run of the same request left one behind.
+    rescheduleRequest: { findUnique: vi.fn().mockResolvedValue(null) },
     // The Idempotency-Key store, in memory: the unique index answers P2002.
     idempotencyRecord: (() => {
       const rows = new Map<string, Record<string, unknown>>();
