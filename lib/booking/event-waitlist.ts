@@ -559,10 +559,7 @@ export interface EventWaitlistAlertRow {
  * reason is null for someone who already holds the seat or is paying for it.
  */
 async function seatRefusals(
-  db: Pick<
-    Tx,
-    "orgMembership" | "organization" | "payment" | "bookingStatusHistory"
-  >,
+  db: Tx,
   view: EventView,
   appointmentId: string,
   userIds: readonly string[],
