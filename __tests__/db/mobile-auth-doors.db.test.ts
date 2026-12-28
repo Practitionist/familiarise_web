@@ -75,6 +75,7 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
 }));
 vi.mock("../../lib/sso/enforce-session", () => ({
   assertSsoSessionAllowed: (...a: unknown[]) => world.sso(...a),
+  assertSignUpAllowed: async () => undefined,
 }));
 vi.mock("../../lib/auth/sending-stop-policy", async () => ({
   ...(await vi.importActual<
