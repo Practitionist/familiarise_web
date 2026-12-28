@@ -9,22 +9,9 @@ import { THIS_WEEK_1, mentorshipRow } from "../fixtures/mentorship-plan-row";
 import { EXPERT_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 
 const mockRows: unknown[] = vi.hoisted(() => []);
-vi.mock("../../lib/dashboard-queries", () => ({
-  createExpertQueries: () => ({
-    appointments: {
-      queryKey: ["list"],
-      queryFn: async () => mockRows,
-      staleTime: Infinity,
-      initialData: mockRows,
-    },
-    appointmentsOlder: {
-      queryKey: ["older"],
-      queryFn: async () => ({ rows: [] }),
-      initialPageParam: null,
-      getNextPageParam: () => null,
-    },
-  }),
-}));
+vi.mock("../../lib/dashboard-queries", async () =>
+  (await import("../fixtures/expert-list-queries")).expertListQueries(mockRows),
+);
 // Prints what the row's and the detail page's main button would be.
 vi.mock("../../components/appointments/AppointmentsShell", () => ({
   AppointmentsShell: ({

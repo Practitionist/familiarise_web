@@ -18,7 +18,6 @@ import {
 import { AppointmentsType } from "@prisma/client";
 import { Inbox, Loader2, RefreshCw } from "lucide-react";
 
-import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
   AlertDialog,
   AlertDialogAction,
