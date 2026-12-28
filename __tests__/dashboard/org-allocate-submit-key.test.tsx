@@ -1,5 +1,5 @@
 /**
- * The organisation's "Set times" dialog sends one Idempotency-Key per answer it
+ * The organisation's "Set a time" dialog sends one Idempotency-Key per answer it
  * asks for: a retry replays, a new allocation after a success never does.
  */
 import { expect, it, vi } from "vitest";
@@ -38,16 +38,14 @@ it("reuses the key on a retry and mints a new one after a success", async () => 
     />,
   );
   const open = () => {
-    fireEvent.click(screen.getByRole("button", { name: "Set times" }));
-    fireEvent.change(screen.getByLabelText(/Audit justification/), {
+    fireEvent.click(screen.getByRole("button", { name: "Set a time" }));
+    fireEvent.change(screen.getByLabelText(/Why are you setting it/), {
       target: { value: "Asked by the learner" },
     });
   };
   const submit = async (sent: number) => {
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: "Confirm Allocation" }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Set this time" }));
     });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(sent));
   };
