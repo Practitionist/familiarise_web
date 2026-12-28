@@ -12,8 +12,8 @@
  *
  * The org catalog changes that. Once Org B can publish a plan delivered by an
  * expert who ALSO belongs to Org A, the oldest-membership rule pays Org A for
- * something Org B sold. ADR 18 already records oldest-membership-wins as
- * "known-crude"; this is where it becomes wrong rather than merely crude.
+ * something Org B sold. The rule was known to be crude; this is where it
+ * becomes wrong.
  *
  * These tests pin the resulting rule:
  *   - org-owned plan  -> the OWNING org settles, whatever the join order

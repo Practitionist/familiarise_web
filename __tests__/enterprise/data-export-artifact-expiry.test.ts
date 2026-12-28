@@ -10,13 +10,21 @@ const mockArtifactCreate = vi.hoisted(() => vi.fn());
 const mockAuditCreate = vi.hoisted(() => vi.fn());
 const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
 const mockInfo = vi.hoisted(() => vi.fn());
-const mockRemoveObjects = vi.hoisted(() => vi.fn());
+const mockStorageRemove = vi.hoisted(() => vi.fn());
 const mockRecordSystemError = vi.hoisted(() => vi.fn());
 const mockStageReadyEmail = vi.hoisted(() => vi.fn());
 const mockAttemptStaged = vi.hoisted(() => vi.fn());
 const mockStageReadyNotification = vi.hoisted(() => vi.fn());
 const mockAttemptNotification = vi.hoisted(() => vi.fn());
 const mockStorageUpload = vi.hoisted(() => vi.fn());
+const mockGetBucket = vi.hoisted(() => vi.fn());
+const mockCreateBucket = vi.hoisted(() => vi.fn());
+const mockUpdateBucket = vi.hoisted(() => vi.fn());
+
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://storage.test";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-test";
+});
 
 vi.mock("../../lib/prisma", () => {
   const db = {
@@ -56,13 +64,6 @@ vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
-vi.mock("../../lib/supabase-storage-core", () => ({
-  adminStorage: () => ({
-    from: () => ({ info: (...args: unknown[]) => mockInfo(...args) }),
-  }),
-  removeObjects: (...args: unknown[]) => mockRemoveObjects(...args),
-}));
-
 vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemError: (...args: unknown[]) => mockRecordSystemError(...args),
 }));
@@ -92,7 +93,12 @@ vi.mock("../../lib/novu/outbox", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
-      from: () => ({
+      getBucket: (...args: unknown[]) => mockGetBucket(...args),
+      createBucket: (...args: unknown[]) => mockCreateBucket(...args),
+      updateBucket: (...args: unknown[]) => mockUpdateBucket(...args),
+      from: (bucket: string) => ({
+        remove: (paths: string[]) => mockStorageRemove(bucket, paths),
+        info: (...args: unknown[]) => mockInfo(...args),
         upload: (...args: unknown[]) => mockStorageUpload(...args),
       }),
     },
@@ -112,6 +118,13 @@ const artifact = {
   lastDeleteAttemptedAt: null,
 };
 
+const privateBucket = {
+  public: false,
+  file_size_limit: 50 * 1024 * 1024,
+  allowed_mime_types: ["application/json"],
+};
+const missingBucket = { data: null, error: { message: "Bucket not found" } };
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockArtifactFindMany.mockResolvedValue([artifact]);
@@ -127,7 +140,13 @@ beforeEach(() => {
   mockStageReadyNotification.mockResolvedValue([]);
   mockAttemptNotification.mockResolvedValue({ success: true });
   mockStorageUpload.mockResolvedValue({ error: null });
-  mockRemoveObjects.mockResolvedValue(true);
+  mockGetBucket.mockResolvedValue({ data: privateBucket, error: null });
+  mockCreateBucket.mockResolvedValue({ error: null });
+  mockUpdateBucket.mockResolvedValue({ error: null });
+  mockStorageRemove.mockResolvedValue({
+    data: [{ name: artifact.storagePath }],
+    error: null,
+  });
   mockInfo.mockResolvedValue({ data: null, error: { code: "NoSuchKey" } });
 });
 
@@ -140,7 +159,7 @@ describe("export artifact expiry", () => {
 
     const result = await processDataExports();
 
-    expect(mockRemoveObjects).toHaveBeenCalledWith(artifact.bucket, [
+    expect(mockStorageRemove).toHaveBeenCalledWith(artifact.bucket, [
       artifact.storagePath,
     ]);
     expect(mockInfo).toHaveBeenCalledWith(artifact.storagePath);
@@ -197,7 +216,7 @@ describe("export artifact expiry", () => {
     expect(result).toMatchObject({ picked: 0, superseded: 1 });
     expect(mockArtifactUpdateMany).not.toHaveBeenCalled();
     expect(mockArtifactCreate).not.toHaveBeenCalled();
-    expect(mockRemoveObjects).not.toHaveBeenCalled();
+    expect(mockStorageRemove).not.toHaveBeenCalled();
     expect(mockStorageUpload).not.toHaveBeenCalled();
   });
 
@@ -352,4 +371,78 @@ describe("export artifact expiry", () => {
     expect(mockStageReadyNotification).not.toHaveBeenCalled();
     expect(mockRecordSystemError).not.toHaveBeenCalled();
   });
+});
+
+describe("export bucket provisioning", () => {
+  // A fresh module graph per case: a bucket once seen is remembered per process.
+  async function runExport() {
+    vi.resetModules();
+    mockArtifactFindMany.mockResolvedValue([]);
+    mockJobFindFirst.mockResolvedValue({
+      id: "export-3",
+      status: "PENDING",
+      startedAt: null,
+      organizationId: "org-1",
+      requestedByOrgMembershipId: "membership-1",
+      kind: "PEOPLE",
+    });
+    mockJobUpdateMany.mockResolvedValue({ count: 1 });
+    mockArtifactUpdateMany.mockResolvedValue({ count: 1 });
+    mockMembershipFindUnique.mockResolvedValue({
+      status: "ACTIVE",
+      role: "OWNER",
+      userId: "user-1",
+    });
+    const job = await import("../../scripts/cleanup/process-data-exports");
+    return job.processDataExports();
+  }
+
+  it("creates a missing bucket as private before the upload", async () => {
+    mockGetBucket.mockResolvedValue(missingBucket);
+
+    const result = await runExport();
+
+    expect(mockCreateBucket).toHaveBeenCalledWith("org-exports", {
+      public: false,
+      fileSizeLimit: 50 * 1024 * 1024,
+      allowedMimeTypes: ["application/json"],
+    });
+    expect(mockCreateBucket.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStorageUpload.mock.invocationCallOrder[0],
+    );
+    expect(result).toMatchObject({ succeeded: 1, success: true });
+  });
+
+  it.each([
+    [
+      "cannot be created",
+      () => {
+        mockGetBucket.mockResolvedValue(missingBucket);
+        mockCreateBucket.mockResolvedValue({ error: { message: "denied" } });
+      },
+    ],
+    [
+      "is public and cannot be made private",
+      () => {
+        mockGetBucket.mockResolvedValue({
+          data: { ...privateBucket, public: true },
+          error: null,
+        });
+        mockUpdateBucket.mockResolvedValue({ error: { message: "denied" } });
+      },
+    ],
+  ])(
+    "uploads nothing and fails the job when the bucket %s",
+    async (_, arrange) => {
+      arrange();
+
+      const result = await runExport();
+
+      expect(mockStorageUpload).not.toHaveBeenCalled();
+      expect(mockJobUpdateMany.mock.calls.at(-1)?.[0].data.status).toBe(
+        "FAILED",
+      );
+      expect(result).toMatchObject({ failed: 1, success: false });
+    },
+  );
 });

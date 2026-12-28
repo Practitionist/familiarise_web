@@ -396,15 +396,8 @@ export async function readExpertAppointmentsPage(
     whereClause.AND = [...existingAnd, { OR: statusFilters }];
   }
 
-  const listUserSelect = {
-    id: true,
-    name: true,
-    email: true,
-    image: true,
-  } as const;
-
-  // Host and co-host rows render name and image only, so no email is selected.
-  const hostUserSelect = { id: true, name: true, image: true } as const;
+  // List rows render name and image only, so no email is selected for anyone.
+  const listUserSelect = { id: true, name: true, image: true } as const;
 
   // A co-host as a list row shows them: who and in what role. The share and
   // the invitation stay between the experts.
@@ -414,7 +407,7 @@ export async function readExpertAppointmentsPage(
       ...planCollaboratorScalars,
       expertProfileId: true,
       expertProfile: {
-        select: { id: true, userId: true, user: { select: hostUserSelect } },
+        select: { id: true, userId: true, user: { select: listUserSelect } },
       },
     },
   };
@@ -495,7 +488,7 @@ export async function readExpertAppointmentsPage(
               select: {
                 id: true,
                 userId: true,
-                user: { select: hostUserSelect },
+                user: { select: listUserSelect },
               },
             },
           },
@@ -516,7 +509,7 @@ export async function readExpertAppointmentsPage(
               select: {
                 id: true,
                 userId: true,
-                user: { select: hostUserSelect },
+                user: { select: listUserSelect },
               },
             },
           },
@@ -546,7 +539,7 @@ export async function readExpertAppointmentsPage(
               select: {
                 id: true,
                 userId: true,
-                user: { select: hostUserSelect },
+                user: { select: listUserSelect },
               },
             },
             collaborators,
@@ -562,7 +555,7 @@ export async function readExpertAppointmentsPage(
               select: {
                 id: true,
                 userId: true,
-                user: { select: hostUserSelect },
+                user: { select: listUserSelect },
               },
             },
             collaborators,

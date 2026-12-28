@@ -1,9 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
-import { ProductTopicChips } from "@/components/explore/ProductTopicChips";
-import { ProductsFilters } from "@/components/explore/ProductsFilters";
-import { ProductsGrid } from "@/components/explore/ProductsGrid";
+import { ProductsLibrary } from "@/components/explore/ProductsLibrary";
 import { getExpertsMetadata } from "@/lib/data/explore-experts";
 import { findDomainBySlug, productTopicPath } from "@/lib/explore/domain-slug";
 import { parseProductsQuery } from "@/lib/explore/products-query";
@@ -22,7 +19,7 @@ export async function generateMetadata({
   const domain = await loadDomain((await params).domain).catch(() => null);
   if (!domain) return { robots: { index: false } };
   const title = `${domain.name} digital products | Familiarise`;
-  const description = `E-books, templates and packs from verified ${domain.name.toLowerCase()} experts. Pay once and keep it.`;
+  const description = `E-books, templates and packs from ${domain.name.toLowerCase()} experts. Pay once and keep it.`;
   return {
     title,
     description,
@@ -41,27 +38,12 @@ export default async function ProductsByFieldPage({
   const basePath = productTopicPath(domain.name);
 
   return (
-    <div className="container mx-auto px-4 py-10 space-y-8">
-      <header className="space-y-2 text-center">
-        <h1 className="text-3xl font-bold tracking-tight">
-          {domain.name} digital products
-        </h1>
-        <p className="text-muted-foreground max-w-2xl mx-auto">
-          Files from {domain.name.toLowerCase()} experts. Pay once and keep it.
-        </p>
-      </header>
-      <ProductTopicChips activeId={domain.id} />
-      <ProductsFilters query={query} basePath={basePath} />
-      <Suspense
-        key={JSON.stringify(query)}
-        fallback={
-          <div className="py-24 text-center text-muted-foreground">
-            Loading…
-          </div>
-        }
-      >
-        <ProductsGrid query={query} basePath={basePath} domainId={domain.id} />
-      </Suspense>
-    </div>
+    <ProductsLibrary
+      query={query}
+      title={`${domain.name} digital products`}
+      intro={`Guides, templates and packs made by ${domain.name.toLowerCase()} experts.`}
+      basePath={basePath}
+      domainId={domain.id}
+    />
   );
 }

@@ -1874,7 +1874,7 @@ export function mentorshipNudgeDedupeKey(
 
 /**
  * Nudge the expert of a paid mentorship that still has no session
- * times. State-as-outbox (ADR 27): the NotificationOutbox row the bell
+ * times. State in Postgres is the queue: the NotificationOutbox row the bell
  * stages is the claim, keyed on the stage, so a re-run finds it and skips;
  * the email follows the bell and rides its own outbox. Nothing here writes
  * the mentorship, so `updatedAt` stays the stable "since payment" clock.

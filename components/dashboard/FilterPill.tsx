@@ -38,7 +38,7 @@ export function FilterPill({
   return (
     <div
       className={cn(
-        "inline-flex h-9 items-stretch rounded-md border bg-card text-sm font-medium text-foreground transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+        "inline-flex min-h-9 items-stretch rounded-md border bg-card text-sm font-medium text-foreground transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
         active
           ? "border-foreground"
           : "border-border hover:border-foreground/30",

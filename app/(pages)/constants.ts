@@ -70,11 +70,6 @@ export const SUPPORT_LINKS = [
 
 // Page Meta Information
 export const PAGE_META = {
-  about: {
-    title: "About Familiarise",
-    description:
-      "Familiarise is an online learning platform for live classes, webinars, tutoring and private sessions with vetted experts who do the work every day.",
-  },
   contact: {
     title: "Contact Us",
     description:
@@ -106,95 +101,8 @@ export const PAGE_META = {
   },
 } as const;
 
-// About Page Data
-export const ABOUT_DATA = {
-  mission:
-    "To make quality education easier to reach by connecting learners with vetted experts and educators through live, interactive sessions. We aim to keep learning personal, affordable and effective.",
-  vision:
-    "A trusted place for live learning, where experts teach and learners grow through classes, webinars, tutoring and one-on-one sessions.",
-  offerings: [
-    {
-      title: "Live Classes",
-      description:
-        "Group classes taught live by an instructor, with scheduled sessions and real-time interaction",
-    },
-    {
-      title: "Webinars",
-      description:
-        "Live educational events and workshops on a single topic, with Q&A",
-    },
-    {
-      title: "Tutoring & 1-on-1 Sessions",
-      description:
-        "Personal sessions with an expert on a subject or skill, tailored to your goals",
-    },
-    {
-      title: "Mentorships",
-      description:
-        "Recurring programs with regular live sessions over a set period",
-    },
-  ],
-  howItWorks: [
-    {
-      step: 1,
-      title: "Discover Experts",
-      description:
-        "Browse experts and educators by subject, and compare their classes, webinars and session plans",
-    },
-    {
-      step: 2,
-      title: "Book & Pay Securely",
-      description:
-        "Choose a class, webinar or session, pick a time, and pay in INR through Razorpay. The full amount is shown at checkout before you pay",
-    },
-    {
-      step: 3,
-      title: "Learn & Grow",
-      description:
-        "Join live over built-in video, with in-session chat and course materials in one place",
-    },
-  ],
-  benefits: [
-    {
-      title: "Vetted Experts",
-      description:
-        "Every expert is vetted before taking bookings, their employer is confirmed, and reviews come only from people who booked a session that took place",
-    },
-    {
-      title: "Secure Payments",
-      description:
-        "Payments are processed by Razorpay; card details are not stored on our servers",
-    },
-    {
-      title: "Flexible Scheduling",
-      description:
-        "Book sessions at your convenience with real-time availability",
-    },
-    {
-      title: "Integrated Platform",
-      description:
-        "Video sessions, in-session chat and course materials in one place",
-    },
-    {
-      title: "Transparent Pricing",
-      description: "Prices in INR, with the full amount shown before you pay",
-    },
-    {
-      title: "Responsive Support",
-      description: `Every inquiry is acknowledged ${ACK_PROMISE_COPY}`,
-    },
-  ],
-} as const;
-
 // Pricing Page Data
 export const PRICING_DATA = {
-  commissionBenefits: [
-    "Run secure payment processing",
-    "Provide built-in video sessions, in-session chat and course materials",
-    "Keep the platform secure and protect personal data",
-    "Handle customer support, refunds and dispute resolution",
-    "Keep improving the learning experience",
-  ],
   paymentMethods: [
     "Credit Cards",
     "Debit Cards",
@@ -203,21 +111,6 @@ export const PRICING_DATA = {
     "Wallets",
   ],
 } as const;
-
-const GST_LINE_REGISTERED =
-  "GST at 18% is added at checkout for buyers in India, and the full total is shown before you pay.";
-const GST_LINE_UNREGISTERED =
-  "No GST is added at the moment: the price you see is the price you pay.";
-
-/** The pricing page's "how it works" lines; the GST line follows the platform's registration. */
-export function pricingHowItWorks(gstRegistered: boolean): string[] {
-  return [
-    "Experts set their own prices in Indian rupees (INR) for each class, webinar, session and plan.",
-    "You see the exact list price on the expert's profile and on the booking page before you book.",
-    gstRegistered ? GST_LINE_REGISTERED : GST_LINE_UNREGISTERED,
-    "Familiarise's platform fee is taken from the expert's earnings; it is never added on top of what you pay.",
-  ];
-}
 
 /** The pricing page's FAQ; the two GST answers follow the platform's registration. */
 export function pricingFaqs(
@@ -251,7 +144,7 @@ export function pricingFaqs(
     {
       question: "Do you offer discounts or promotional pricing?",
       answer:
-        "We occasionally run platform-wide promotions, and a discount code can be entered at checkout. Subscribe to our newsletter to hear about them.",
+        "A discount code can be entered at checkout. Subscribe to our newsletter to hear about promotions when we run them.",
     },
     {
       question: "How are experts paid?",

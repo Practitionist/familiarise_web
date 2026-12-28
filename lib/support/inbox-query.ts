@@ -32,13 +32,13 @@ export const INBOX_VIEWS = [
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
 export const INBOX_VIEW_LABEL: Record<InboxView, string> = {
-  "needs-reply": "Needs reply",
+  "needs-reply": "Needs a reply",
   "sla-at-risk": "Deadline near or past",
   "evidence-overdue": "Evidence overdue",
   "financial-pending": "Refund waiting or in flight",
   appeals: "Appeals",
-  mine: "Mine",
-  unassigned: "Unassigned",
+  mine: "Yours",
+  unassigned: "Nobody has it",
   "self-serve": "Self-serve only",
   all: "All",
 };

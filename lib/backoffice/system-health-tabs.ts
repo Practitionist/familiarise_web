@@ -14,8 +14,8 @@ export type SystemHealthTab = (typeof SYSTEM_HEALTH_TABS)[number];
 
 export const SYSTEM_HEALTH_TAB_LABEL: Record<SystemHealthTab, string> = {
   problems: "Problems",
-  backlog: "Backlog",
-  incidents: "Incidents",
+  backlog: "Stuck",
+  incidents: "Outages",
   jobs: "All jobs",
 };
 

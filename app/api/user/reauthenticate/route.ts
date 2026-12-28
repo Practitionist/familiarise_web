@@ -133,6 +133,11 @@ export async function POST(req: NextRequest) {
             `${title}. ${description}`,
           );
         }
+        // Nothing to check the code against, so nothing to count either.
+        if (err.body?.code === "TOTP_NOT_ENABLED") {
+          const { title, description } = AUTH_ERROR_COPY.TOTP_NOT_ENABLED;
+          return refuse(409, "TOTP_NOT_ENABLED", `${title}. ${description}`);
+        }
         await countWrongCode(user.id);
         return refuse(400, "INVALID_CODE", "That code is not correct.");
       }

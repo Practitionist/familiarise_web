@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel } from "@/components/dashboard/Panel";
 import {
   EXPERT_STRIKE_THRESHOLD,
   OWN_STRIKE_CAUSE_LABEL,
@@ -36,11 +36,8 @@ export function ReliabilityCard({ expertId }: Readonly<{ expertId: string }>) {
   const data = record.data;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-lg">Your reliability</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
+    <Panel title="Your reliability" padded>
+      <div className="space-y-3 text-sm">
         <p className="text-muted-foreground">
           Cancelling a confirmed booking, paid or free, or missing a session you
           host is recorded here. Only you and our team see it; it never appears
@@ -86,7 +83,7 @@ export function ReliabilityCard({ expertId }: Readonly<{ expertId: string }>) {
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   );
 }

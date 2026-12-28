@@ -7,19 +7,24 @@ import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
-import { TargetCell } from "@/components/dashboard/backoffice/money/TargetCell";
-import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { AllCaughtUp } from "@/components/dashboard/EmptyState";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+  Facts,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import { TextField } from "@/components/dashboard/form/fields";
+import {
+  ListPanel,
+  ListRow,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { recordDeductionBody } from "@/lib/backoffice/dispute-deduction";
+import { formatPerson } from "@/lib/backoffice/person";
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
+import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -33,58 +38,6 @@ import {
   type RefundDialogRequest,
   type RefundNeed,
 } from "./refund-needs";
-
-function needColumns(basePath: string): ResponsiveColumn<RefundNeed>[] {
-  return [
-    {
-      key: "payer",
-      header: "Payer",
-      primary: true,
-      className: "max-w-[14rem]",
-      cell: (item) =>
-        item.paymentId && item.target ? (
-          <TargetCell
-            kind="Payment"
-            id={item.paymentId}
-            target={item.target}
-            basePath={basePath}
-          />
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
-    },
-    {
-      key: "needs",
-      header: "What it needs",
-      className: "max-w-xl",
-      cell: (item) => (
-        <div className="space-y-1">
-          <p className="[overflow-wrap:anywhere]">{item.message}</p>
-          {item.details && (
-            <details className="text-xs text-muted-foreground">
-              <summary>Details</summary>
-              {item.details}
-            </details>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "waiting",
-      header: "Waiting",
-      className: "whitespace-nowrap",
-      cell: (item) => (
-        <>
-          {formatDistanceToNow(new Date(item.createdAt))}
-          <OperatorTime
-            value={item.createdAt}
-            className="block text-xs text-muted-foreground"
-          />
-        </>
-      ),
-    },
-  ];
-}
 
 interface NeedActions {
   basePath: string;
@@ -104,17 +57,16 @@ function NeedRowActions({
   const refundLabel = refundActionLabel(item);
   const { disputeRowId, holdRef, paymentId } = item;
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <>
       {item.kind === "support-recommendation" && item.caseId && (
-        <Button size="sm" variant="outline" asChild>
+        <Button variant="outline" asChild>
           <Link href={`${actions.basePath}/support/c_${item.caseId}`}>
-            Open case
+            Open the case
           </Link>
         </Button>
       )}
       {refundLabel && (
         <Button
-          size="sm"
           variant="outline"
           onClick={() => actions.onRefund(refundDialogFor(item))}
         >
@@ -123,76 +75,73 @@ function NeedRowActions({
       )}
       {disputeRowId && (
         <Button
-          size="sm"
           variant="outline"
           onClick={() => actions.onRecordDeduction(disputeRowId)}
         >
-          Record the amount taken
+          Say how much it took
         </Button>
       )}
       {item.releasable && holdRef && (
         <Button
-          size="sm"
           variant="outline"
           onClick={() => actions.onReleaseHold(holdRef)}
         >
-          Release hold
+          Lift the hold
         </Button>
       )}
       {answersUnrecordedShare(item) && (
         <>
           {(item.share?.capPaise ?? 0) > 0 && (
             <Button
-              size="sm"
               variant="outline"
               onClick={() => actions.onRefundShare(item)}
             >
-              Refund the share
+              Refund what is owed
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => actions.onNothingOwed(item)}
-          >
-            Nothing owed
+          <Button variant="outline" onClick={() => actions.onNothingOwed(item)}>
+            Nothing is owed
           </Button>
         </>
       )}
       {item.creditPlan && paymentId && (
         <Button
-          size="sm"
           variant="outline"
           onClick={() => actions.onNoCreditOwed(paymentId)}
         >
-          No credit owed
+          No credit is owed
         </Button>
       )}
       {paymentId && (
-        <Button size="sm" variant="ghost" asChild>
+        <Button variant="ghost" asChild>
           <Link href={`${actions.basePath}/payments/${paymentId}`}>
-            Open payment
+            See the payment
           </Link>
         </Button>
       )}
-    </div>
+    </>
   );
 }
 
-/** What the share refund dialog tells the operator before they size it, from the payment as it stands. */
-export function shareRefundCopy({ sharePaise, share }: RefundNeed): string {
-  const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
+/** What to send for a share nobody could work out: its figure, what already went back, and the most that may go. */
+export function shareRefundLines({ sharePaise, share }: RefundNeed): Line[] {
   const since = share?.refundedSincePaise ?? 0;
-  const sinceLine =
-    since > 0
-      ? ` ${inr(since)} of it went out after this row was written.`
-      : "";
-  return `Refunded on the payment so far: ${inr(share?.refundedPaise ?? 0)}.${sinceLine} Left on the payment: ${inr(share?.balancePaise ?? 0)}. Enter the row's figure of ${inr(sharePaise ?? 0)} less each refund, made before or after the row, that already paid for this share, and never more than the limit of ${inr(share?.capPaise ?? 0)}. A second click sends nothing more.`;
+  return [
+    ["Their share", rupees(sharePaise ?? 0)],
+    [
+      "Refunded on this payment so far",
+      rupees(share?.refundedPaise ?? 0),
+      since > 0 && `${rupees(since)} of it after this was noted`,
+    ],
+    ["Left on the payment", rupees(share?.balancePaise ?? 0)],
+    ["The most you can send", rupees(share?.capPaise ?? 0)],
+  ];
 }
 
-/** The table's renderer for an item's actions. */
-function needRowActions(actions: NeedActions) {
-  return (item: RefundNeed) => <NeedRowActions item={item} actions={actions} />;
+/** Who it is about: the payer, else what the row is. */
+function needTitle(item: RefundNeed): string {
+  const person = item.target?.person;
+  return person ? formatPerson(person).primary : "Payment not named";
 }
 
 /** The refunds the automatic paths left for a person: the set the Refunds badge counts. */
@@ -245,33 +194,76 @@ export function RefundsNeedsAction({
     onNothingOwed: setNothingOwed,
   };
   const sharePaise = rupeesToPaise(shareRupees);
+  const items = needs.data?.items ?? [];
 
   return (
     <>
-      <ResponsiveTable<RefundNeed>
-        columns={needColumns(basePath)}
-        rows={needs.data?.items ?? []}
-        getRowId={(item) => item.id}
-        rowActions={needRowActions(actions)}
-        isLoading={needs.isPending && !needs.data}
-        error={needs.isError && !needs.data}
+      <ListPanel
+        title={
+          <>
+            Needs you{" "}
+            {items.length > 0 && (
+              <span className="ml-2 font-normal tabular-nums text-muted-foreground">
+                {items.length}
+              </span>
+            )}
+          </>
+        }
+        loading={needs.isPending}
+        failed={needs.isError && !needs.data}
         onRetry={() => void needs.refetch()}
-        empty={<AllCaughtUp />}
-      />
+        errorTitle="The refunds left for you could not be loaded"
+        isEmpty={items.length === 0}
+        empty={
+          <EmptyState
+            title="Nothing is stuck"
+            description="Refunds are going out by themselves."
+          />
+        }
+      >
+        {items.map((item) => (
+          <ListRow
+            roomy
+            key={item.id}
+            title={needTitle(item)}
+            detail={
+              <>
+                {item.target?.booking && (
+                  <span className="block">
+                    {SESSION_TYPE_LABEL[item.target.booking.type]}:{" "}
+                    {item.target.booking.title}
+                  </span>
+                )}
+                <span className="block text-foreground">{item.message}</span>
+                {item.details && (
+                  <span className="block font-mono text-xs">
+                    {item.details}
+                  </span>
+                )}
+                <span className="block">
+                  Waited {formatDistanceToNow(new Date(item.createdAt))}, since{" "}
+                  <OperatorTime value={item.createdAt} />
+                </span>
+              </>
+            }
+            actions={<NeedRowActions item={item} actions={actions} />}
+          />
+        ))}
+      </ListPanel>
       {releasing !== null && (
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setReleasing(null)}
-          title="Release the top-up's hold"
-          description="The top-up is paid. This releases only its own hold; the earnings stay held while anything else holds them."
-          confirmLabel="Release hold"
+          title="Lift the hold on this pay?"
+          description="The extra refund is paid, so its own hold can end. The pay stays held while anything else holds it. No money moves now."
+          confirmLabel="Lift the hold"
           requireReason={{}}
           onConfirm={async ({ reason }) => {
             await callOpsDoor("/api/admin/earnings/top-up-hold", {
               correlationId: releasing,
               reason,
             });
-            toast({ title: "Hold released" });
+            toast({ title: "Hold lifted" });
             refresh();
             setReleasing(null);
           }}
@@ -281,9 +273,10 @@ export function RefundsNeedsAction({
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setRecording(null)}
-          title="Record the amount the bank took"
-          description="Copy the amount deducted from the gateway's dispute page. The dispute is then settled on it once, and the refund owed goes out less that amount."
-          confirmLabel="Record amount"
+          title="How much did the bank take?"
+          description="Copy the amount deducted from the dispute’s page in Razorpay. The dispute is settled on it once, and the refund still owed goes out less that amount."
+          confirmLabel="Save the amount"
+          warning="The refund starts by itself once you save this. Neither can be changed after."
           requireReason={{}}
           onConfirm={async ({ reason }) => {
             const body = recordDeductionBody({
@@ -302,24 +295,20 @@ export function RefundsNeedsAction({
           }}
         >
           <div className="space-y-3">
-            <div className="space-y-1">
-              <Label htmlFor="taken-rupees">Amount taken (₹)</Label>
-              <Input
-                id="taken-rupees"
-                inputMode="decimal"
-                value={takenRupees}
-                onChange={(e) => setTakenRupees(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="taken-evidence">Where you read it</Label>
-              <Input
-                id="taken-evidence"
-                value={takenEvidence}
-                onChange={(e) => setTakenEvidence(e.target.value)}
-                placeholder="Razorpay dashboard, dispute page, amount deducted"
-              />
-            </div>
+            <TextField
+              id="taken-rupees"
+              label="Amount taken (₹)"
+              inputMode="decimal"
+              value={takenRupees}
+              onChange={setTakenRupees}
+            />
+            <TextField
+              id="taken-evidence"
+              label="Where you read it"
+              value={takenEvidence}
+              onChange={setTakenEvidence}
+              placeholder="Razorpay, dispute page, amount deducted"
+            />
           </div>
         </ConfirmDialog>
       )}
@@ -327,9 +316,15 @@ export function RefundsNeedsAction({
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setSharing(null)}
-          title="Refund the share left to you"
-          description={shareRefundCopy(sharing)}
-          confirmLabel="Refund"
+          wide
+          title={`Refund ${needTitle(sharing)} what is still owed?`}
+          description="Send their share, less anything already refunded for it, whether before or after this was noted. Pressing twice sends it once."
+          confirmLabel={
+            sharePaise
+              ? `Refund ${formatCurrencyAmount(sharePaise, "INR")}`
+              : "Refund"
+          }
+          tone="destructive"
           requireReason={{}}
           requireTyped={
             sharePaise !== null && needsTypedConfirm(sharePaise)
@@ -337,7 +332,7 @@ export function RefundsNeedsAction({
               : undefined
           }
           confirmFor={`${sharing.id}:${sharePaise}`}
-          warning="The money goes back to the payer. This cannot be undone."
+          warning="The money goes back to the person who paid. This can’t be undone."
           onConfirm={async ({ reason, typed }) => {
             if (sharePaise === null || sharePaise <= 0) {
               throw new Error(
@@ -352,27 +347,26 @@ export function RefundsNeedsAction({
               reason,
               confirm: typed,
             }).finally(refresh);
-            toast({ title: "Refund sent" });
+            toast({ title: "The refund is on its way" });
             setSharing(null);
           }}
         >
-          <div className="space-y-1">
-            <Label htmlFor="share-rupees">Amount still owed (₹)</Label>
-            <Input
-              id="share-rupees"
-              inputMode="decimal"
-              value={shareRupees}
-              onChange={(e) => setShareRupees(e.target.value)}
-            />
-          </div>
+          <Facts items={shareRefundLines(sharing)} />
+          <TextField
+            id="share-rupees"
+            label="Amount still owed (₹)"
+            inputMode="decimal"
+            value={shareRupees}
+            onChange={setShareRupees}
+          />
         </ConfirmDialog>
       )}
       {nothingOwed !== null && (
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setNothingOwed(null)}
-          title="Nothing more is owed"
-          description="No money moves. The row closes with your reason, which stays on the payment's trace. Use this only when the refunds already on the payment cover what this row asks."
+          title="Is nothing more owed?"
+          description="No money moves. This closes with your reason, which stays with the payment. Only use it when the refunds already on the payment cover what this asks for."
           confirmLabel="Close, nothing owed"
           requireReason={{}}
           onConfirm={async ({ reason }) => {
@@ -391,8 +385,8 @@ export function RefundsNeedsAction({
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setClosing(null)}
-          title="No credit owed"
-          description="This closes every open credit return on the payment, not only this row. Nothing goes back to the payer. The expert's earnings held for this return are released on the usual hold."
+          title="Is no credit owed?"
+          description="This closes every credit return still open on the payment, not only this one. Nothing goes back to the person who paid, and the expert’s pay held for it becomes payable after its usual wait."
           confirmLabel="Close without credit"
           requireReason={{}}
           onConfirm={async ({ reason }) => {

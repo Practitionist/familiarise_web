@@ -132,6 +132,7 @@ export function systemJobRows(now = new Date()): SystemJobRow[] {
     return {
       id,
       jobName,
+      category: meta.category,
       title: meta.title,
       operatorDescription: meta.operatorDescription ?? null,
       schedule: scheduleLabel(scheduleFor(id)),

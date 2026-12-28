@@ -14,6 +14,7 @@ import {
   ResponsiveModalTrigger,
 } from "@/components/ui/responsive-modal";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/utils/tailwind";
 import { DestructiveNotice, TypedConfirmField } from "./TypedConfirm";
 
 export interface ConfirmDialogProps {
@@ -27,6 +28,10 @@ export interface ConfirmDialogProps {
   children?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
+  /** Room for a dialog that also shows facts or asks for more than a reason. */
+  wide?: boolean;
+  /** False keeps confirm off until what `children` asks for is complete. */
+  canConfirm?: boolean;
   tone?: "default" | "destructive";
   /** Ask for a written reason; confirm stays disabled below `minLength`. */
   requireReason?: { label?: string; minLength?: number; placeholder?: string };
@@ -65,6 +70,8 @@ export function ConfirmDialog({
   children,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
+  wide = false,
+  canConfirm = true,
   tone = "default",
   requireReason,
   requireTyped,
@@ -141,15 +148,20 @@ export function ConfirmDialog({
       {trigger && (
         <ResponsiveModalTrigger asChild>{trigger}</ResponsiveModalTrigger>
       )}
-      <ResponsiveModalContent className="sm:max-w-md">
+      <ResponsiveModalContent
+        className={cn(
+          "max-h-[calc(100dvh-1.5rem)] overflow-y-auto",
+          wide ? "sm:max-w-2xl" : "sm:max-w-md",
+        )}
+      >
         <form
-          className="space-y-4"
+          className="min-w-0 space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (reasonOk && typedOk && !pending) void confirm();
+            if (canConfirm && reasonOk && typedOk && !pending) void confirm();
           }}
         >
-          <ResponsiveModalHeader>
+          <ResponsiveModalHeader className="text-left">
             <ResponsiveModalTitle>{title}</ResponsiveModalTitle>
             {description && (
               <ResponsiveModalDescription>
@@ -180,7 +192,8 @@ export function ConfirmDialog({
                 id={`${reasonId}-hint`}
                 className="text-xs text-muted-foreground"
               >
-                At least {minLength} characters. This is kept in the audit log.
+                At least {minLength} characters. This is kept in the activity
+                log.
               </p>
             </div>
           )}
@@ -204,6 +217,7 @@ export function ConfirmDialog({
             <Button
               type="button"
               variant="outline"
+              className="min-h-10"
               onClick={() => setOpen(false)}
               disabled={pending}
             >
@@ -211,8 +225,9 @@ export function ConfirmDialog({
             </Button>
             <Button
               type="submit"
+              className="min-h-10"
               variant={tone === "destructive" ? "destructive" : "default"}
-              disabled={pending || !reasonOk || !typedOk}
+              disabled={pending || !canConfirm || !reasonOk || !typedOk}
               aria-describedby={error ? errorId : undefined}
             >
               {pending && (

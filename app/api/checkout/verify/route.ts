@@ -151,8 +151,8 @@ async function deriveBookingState(
   };
 }
 
-/** The buyer's add-to-calendar links for the next confirmed session, only while their own seat is paid. */
-async function buyerCalendarLinks(
+/** The next confirmed session and its add-to-calendar links, only while the buyer's own seat is paid. */
+async function buyerNextSession(
   payment: VerifyPayment,
   derived: { bookingState: BookingState; moneyState: MoneyState } | null,
   userId: string,
@@ -178,13 +178,17 @@ async function buyerCalendarLinks(
       appointment.class?.classPlan?.title,
     appointment.appointmentType,
   );
-  return calendarLinks({
-    appointmentId: appointment.id,
-    userId,
+  return {
     title,
     startsAt: next.startsAt,
-    endsAt: next.endsAt,
-  });
+    calendar: calendarLinks({
+      appointmentId: appointment.id,
+      userId,
+      title,
+      startsAt: next.startsAt,
+      endsAt: next.endsAt,
+    }),
+  };
 }
 
 export async function GET(req: NextRequest) {
@@ -390,7 +394,7 @@ export async function GET(req: NextRequest) {
       payment,
       describeViewerZone({ userTimezone: session.user.timezone }).zone,
     );
-    const calendar = await buyerCalendarLinks(
+    const nextSession = await buyerNextSession(
       payment,
       derived,
       session.user.id,
@@ -431,7 +435,13 @@ export async function GET(req: NextRequest) {
       status: "SUCCEEDED",
       ...(derived ?? {}),
       ...(refundAnswer ?? {}),
-      ...(calendar ? { calendar } : {}),
+      ...(nextSession
+        ? {
+            title: nextSession.title,
+            startsAt: nextSession.startsAt.toISOString(),
+            calendar: nextSession.calendar,
+          }
+        : {}),
       message: "Payment verified successfully",
       appointment: appointment
         ? {

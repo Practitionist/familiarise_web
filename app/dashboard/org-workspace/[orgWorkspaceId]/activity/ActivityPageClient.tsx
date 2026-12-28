@@ -20,19 +20,20 @@
 import { useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { Activity as ActivityIcon, Building2 } from "lucide-react";
 
-import {
-  DashboardHeader,
-  DashboardContent,
-} from "@/components/dashboard/PageScaffold";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Note } from "@/components/dashboard/form/parts";
+import {
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState } from "@/components/dashboard/DataCard";
-import { timeAgo } from "@/lib/time/time-ago";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import type { OrgAuditCategory } from "@prisma/client";
 import { ORG_AUDIT_CATEGORY_LABEL } from "@/lib/labels/org-labels";
 
@@ -88,11 +89,32 @@ async function fetchActivity(
   return res.json();
 }
 
+/** Rows in order, under the reader's own day. */
+function byDay(rows: ActivityRow[], zone: string) {
+  const day = (at: string | Date) =>
+    formatInViewerZone(at, zone, "d MMMM yyyy");
+  const now = new Date();
+  const today = day(now);
+  const yesterday = day(new Date(now.getTime() - 86_400_000));
+  const days: { label: string; rows: ActivityRow[] }[] = [];
+  for (const row of rows) {
+    const date = day(row.createdAt);
+    let label = date;
+    if (date === today) label = "Today";
+    else if (date === yesterday) label = "Yesterday";
+    const last = days.at(-1);
+    if (last?.label === label) last.rows.push(row);
+    else days.push({ label, rows: [row] });
+  }
+  return days;
+}
+
 export function ActivityPageClient({
   orgWorkspaceId,
 }: Readonly<{
   orgWorkspaceId: string;
 }>) {
+  const { zone } = useViewerZone();
   const [orgFilter, setOrgFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
@@ -131,14 +153,14 @@ export function ActivityPageClient({
       }
     }
     return [
-      { value: "all", label: "All organizations" },
+      { value: "all", label: "All organisations" },
       ...Array.from(seen.entries()).map(([value, label]) => ({ value, label })),
     ];
   }, [query.data, rows]);
 
   const categoryOptions = useMemo(
     () => [
-      { value: "all", label: "All categories" },
+      { value: "all", label: "Everything" },
       ...Object.entries(ORG_AUDIT_CATEGORY_LABEL).map(([value, label]) => ({
         value,
         label,
@@ -160,169 +182,126 @@ export function ActivityPageClient({
   const hasActiveFilters = orgFilter !== "all" || categoryFilter !== "all";
   const refused = query.error instanceof ActivityRefusedError;
 
-  const renderFeedBody = () => {
-    if (query.isLoading) {
-      return (
-        <Card>
-          <CardContent className="p-0">
-            <ul className="divide-y">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <li key={i} className="p-4">
-                  <Skeleton className="h-4 w-40" />
-                  <Skeleton className="mt-2 h-4 w-3/4" />
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      );
-    }
+  const clear = () => {
+    setOrgFilter("all");
+    setCategoryFilter("all");
+  };
 
+  const feed = () => {
     if (query.isError && (!query.data || refused)) {
       return (
-        <Card>
-          <CardContent className="py-10">
-            <EmptyState
-              icon={ActivityIcon}
-              title="Couldn't load activity"
-              description="We hit an error fetching your cross-org activity feed."
-              action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => query.refetch()}
-                >
-                  Retry
-                </Button>
+        <ErrorState
+          title="We couldn’t load activity"
+          description="This doesn’t mean nothing happened. Check your connection and try again."
+          onRetry={() => void query.refetch()}
+        />
+      );
+    }
+    if (query.isLoading) return <PanelSkeleton />;
+    if (filteredRows.length === 0) {
+      return hasActiveFilters ? (
+        <NoResults onClear={clear} />
+      ) : (
+        <EmptyState
+          className="px-5"
+          title="Nothing yet"
+          description="Changes in the organisations you own show here."
+        />
+      );
+    }
+    return byDay(filteredRows, zone).map((day) => (
+      <section key={day.label} aria-label={day.label}>
+        <h2 className="border-b border-border bg-muted/50 px-4 py-2 text-[13px] font-medium text-muted-foreground sm:px-5">
+          {day.label}
+        </h2>
+        <PanelRows className="border-b border-border last:border-b-0">
+          {day.rows.map((r) => (
+            <PanelRow
+              key={r.id}
+              title={<span className="font-normal">{r.description}</span>}
+              detail={
+                <>
+                  <Link
+                    href={`/dashboard/organization/${r.organizationId}/audit`}
+                    className="underline-offset-4 hover:underline"
+                  >
+                    {r.organizationName ?? "Organisation"}
+                  </Link>
+                  {` · ${formatInViewerZone(r.createdAt, zone, "h:mm a")}`}
+                  {r.actorName && ` · by ${r.actorName}`}
+                </>
               }
             />
-          </CardContent>
-        </Card>
-      );
-    }
-
-    if (filteredRows.length === 0) {
-      return (
-        <Card>
-          <CardContent className="py-10 text-center">
-            <ActivityIcon className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              {hasActiveFilters
-                ? "No activity matches the selected filters."
-                : "No activity yet. As your members invite, book, and bill, events will appear here."}
-            </p>
-          </CardContent>
-        </Card>
-      );
-    }
-
-    return (
-      <Card>
-        <CardContent className="p-0">
-          <ul className="divide-y">
-            {filteredRows.map((r) => (
-              <li key={r.id} className="p-4 hover:bg-muted/30">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Badge variant="outline" className="font-mono">
-                        {ORG_AUDIT_CATEGORY_LABEL[r.category]}
-                      </Badge>
-                      {r.organizationName && (
-                        <Link
-                          href={`/dashboard/organization/${r.organizationId}/audit`}
-                          className="inline-flex items-center gap-1 hover:underline"
-                        >
-                          <Building2 className="w-3 h-3" />
-                          {r.organizationName}
-                        </Link>
-                      )}
-                      <span>· {timeAgo(r.createdAt)}</span>
-                    </div>
-                    <p className="text-sm mt-1">{r.description}</p>
-                    {r.actorName && (
-                      <p className="text-xs text-muted-foreground mt-1">
-                        by {r.actorName}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-    );
+          ))}
+        </PanelRows>
+      </section>
+    ));
   };
 
   return (
     <>
       <DashboardHeader
         title="Activity"
-        subtitle="Recent changes across all the organisations you operate"
+        description="What changed in the organisations you own."
       />
       <DashboardContent>
-        <FilterBar
-          selects={[
-            {
-              key: "organization",
-              label: "Organization",
-              value: orgFilter,
-              options: orgOptions,
-              onChange: setOrgFilter,
-            },
-            {
-              key: "category",
-              label: "Category",
-              value: categoryFilter,
-              options: categoryOptions,
-              onChange: setCategoryFilter,
-            },
-          ]}
-          canClear={hasActiveFilters}
-          onClear={() => {
-            setOrgFilter("all");
-            setCategoryFilter("all");
-          }}
-        />
         {query.isRefetchError && !refused && (
-          <p
-            role="alert"
-            className="mb-3 flex flex-wrap items-center gap-2 text-sm text-amber-700"
+          <Note
+            action={
+              <Button
+                variant="outline"
+                className="min-h-10 bg-background"
+                disabled={query.isFetching}
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </Button>
+            }
           >
-            Couldn&apos;t refresh activity; showing the last loaded feed.
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              Retry
-            </Button>
-          </p>
+            We couldn’t refresh this. You’re seeing what loaded last.
+          </Note>
         )}
-        {renderFeedBody()}
-
-        {query.hasNextPage && !refused && (
-          <div className="mt-4 flex flex-col items-center gap-2">
-            {query.isFetchNextPageError && (
-              <p role="alert" className="text-sm text-amber-700">
-                Couldn&apos;t load more activity.
-              </p>
-            )}
-            <Button
-              variant="outline"
-              onClick={() => void query.fetchNextPage()}
-              disabled={query.isFetchingNextPage}
-            >
-              {query.isFetchingNextPage
-                ? "Loading…"
-                : query.isFetchNextPageError
-                  ? "Retry"
-                  : "Load more"}
-            </Button>
-          </div>
-        )}
+        <Panel>
+          <FilterBar
+            className="border-b border-border px-4 py-3 sm:px-5 [&_button]:min-h-10"
+            selects={[
+              {
+                key: "organization",
+                label: "Organisation",
+                value: orgFilter,
+                options: orgOptions,
+                onChange: setOrgFilter,
+              },
+              {
+                key: "category",
+                label: "About",
+                value: categoryFilter,
+                options: categoryOptions,
+                onChange: setCategoryFilter,
+              },
+            ]}
+            canClear={hasActiveFilters}
+            onClear={clear}
+          />
+          {feed()}
+          {query.hasNextPage && !refused && (
+            <div className="flex flex-col items-center gap-2 border-t border-border p-3">
+              {query.isFetchNextPageError && (
+                <p role="alert" className="text-sm text-destructive">
+                  We couldn’t load more.
+                </p>
+              )}
+              <Button
+                variant="outline"
+                className="min-h-10"
+                disabled={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+              >
+                {query.isFetchingNextPage ? "Loading…" : "Show more"}
+              </Button>
+            </div>
+          )}
+        </Panel>
       </DashboardContent>
     </>
   );

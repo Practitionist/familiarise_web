@@ -2,14 +2,8 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Plus,
-  Pencil,
-  Trash2,
-  Award,
-  Calendar,
-  ExternalLink,
-} from "lucide-react";
+import { EntryActions, entryClass, entryListClass } from "./EntryRow";
+import { Plus, Award, Calendar, ExternalLink } from "lucide-react";
 import { AddCertificationModal } from "./AddCertificationModal";
 import {
   formatCalendarMonthYear,
@@ -39,11 +33,14 @@ interface CertificationsSectionProps {
   onUpdate: (certifications: Certification[]) => void;
   /** Given where certifications are already saved; onboarding attaches no files. */
   certificateFiles?: CertificateFiles;
+  /** Ruled rows for a panel that already draws the border. */
+  rows?: boolean;
 }
 
 export function CertificationsSection({
   certifications,
   onUpdate,
+  rows = false,
   certificateFiles,
 }: CertificationsSectionProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -90,7 +87,7 @@ export function CertificationsSection({
     expiryDate ? isPastCalendarDay(expiryDate) : false;
 
   return (
-    <div className="space-y-4">
+    <div className={rows ? undefined : "space-y-4"}>
       {certifications.length === 0 ? (
         <div className="text-center py-8 text-muted-foreground">
           <Award className="w-10 h-10 mx-auto mb-3 opacity-50" />
@@ -100,18 +97,15 @@ export function CertificationsSection({
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={entryListClass(rows)}>
           {certifications.map((cert) => (
-            <div
-              key={cert.id}
-              className="group flex items-start gap-4 p-4 rounded-lg border bg-card hover:shadow-sm transition-shadow"
-            >
+            <div key={cert.id} className={entryClass(rows)}>
               <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
                 <Award className="w-5 h-5 text-primary" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h4 className="font-medium text-foreground">{cert.name}</h4>
+                  <h3 className="font-medium text-foreground">{cert.name}</h3>
                   {isExpired(cert.expiryDate) && (
                     <span className="text-xs px-2 py-0.5 rounded-full bg-destructive/10 text-destructive">
                       Expired
@@ -121,7 +115,7 @@ export function CertificationsSection({
                 <p className="text-sm text-muted-foreground">
                   {cert.issuingOrganization}
                 </p>
-                <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <Calendar className="w-3 h-3" />
                     Issued {formatCalendarMonthYear(cert.issueDate)}
@@ -161,28 +155,11 @@ export function CertificationsSection({
                     </p>
                   ))}
               </div>
-              <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => openEditModal(cert)}
-                  aria-label={`Edit ${cert.name}`}
-                >
-                  <Pencil className="w-4 h-4" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-destructive hover:text-destructive"
-                  onClick={() => handleDelete(cert.id)}
-                  aria-label={`Delete ${cert.name}`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
+              <EntryActions
+                name={cert.name}
+                onEdit={() => openEditModal(cert)}
+                onDelete={() => handleDelete(cert.id)}
+              />
             </div>
           ))}
         </div>
@@ -191,7 +168,11 @@ export function CertificationsSection({
       <Button
         type="button"
         variant="outline"
-        className="w-full"
+        className={
+          rows
+            ? "h-11 w-full rounded-none rounded-b-xl border-0 border-t"
+            : "w-full"
+        }
         onClick={() => setIsModalOpen(true)}
       >
         <Plus className="w-4 h-4 mr-2" />

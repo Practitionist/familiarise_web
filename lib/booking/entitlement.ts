@@ -92,7 +92,7 @@ function isLiveOccurrence(o: EntitlementOccurrence): boolean {
 }
 
 /** Released for reschedule (tentative RESCHEDULED occurrence awaiting replacement). */
-function isReschedulingOccurrence(o: EntitlementOccurrence): boolean {
+export function isReschedulingOccurrence(o: EntitlementOccurrence): boolean {
   if (o.deletedAt) return false;
   return Boolean(o.isTentative) && o.completionStatus === "RESCHEDULED";
 }
@@ -115,6 +115,11 @@ const isCompleted = isCompletedOccurrence;
 
 function isScheduled(o: EntitlementOccurrence): boolean {
   return (o.completionStatus ?? "SCHEDULED") === "SCHEDULED" && !o.isTentative;
+}
+
+/** Takes up one of its plan week's sessions: live, and scheduled or done. */
+export function holdsPlanWeek(o: EntitlementOccurrence): boolean {
+  return isLiveOccurrence(o) && (isCompleted(o) || isScheduled(o));
 }
 
 const toDate = (d: Date | string): Date =>
@@ -546,10 +551,8 @@ export function mentorshipEntitlement(
     ? Math.max(1, indexOf(new Date(planEndMs - 1)) + 1)
     : Math.max(1, Math.ceil(total / capacity));
   const heldIn = (k: number) =>
-    live.filter(
-      (o) =>
-        (isCompleted(o) || isScheduled(o)) && indexOf(toDate(o.startsAt)) === k,
-    ).length;
+    live.filter((o) => holdsPlanWeek(o) && indexOf(toDate(o.startsAt)) === k)
+      .length;
 
   // The current plan week, and the next one once it is full: an expert
   // may schedule a week ahead, never further, and never pack two weeks into one.

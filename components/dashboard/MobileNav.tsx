@@ -134,7 +134,7 @@ export function MobileNav({
                   )}
                 />
                 {badge && (
-                  <span className="absolute -right-2.5 -top-1.5 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[9px] font-semibold leading-4 text-white">
+                  <span className="absolute -right-2.5 -top-1.5 min-w-[16px] rounded-full bg-red-700 px-1 text-center text-[9px] font-semibold leading-4 text-white">
                     {badge}
                     <span className="sr-only">
                       {item.badgeKey === "requests" ? " to answer" : " new"}

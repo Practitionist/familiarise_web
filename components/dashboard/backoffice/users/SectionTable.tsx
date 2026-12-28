@@ -25,7 +25,7 @@ export function SeeAll({ link }: Readonly<{ link: SeeAllLink | null }>) {
   );
 }
 
-/** A User 360 tab's rows with their loading, failed and empty states, and the "See all" link. */
+/** A record tab's rows with their loading, failed and empty states, and the "See all" link. */
 export function SectionTable<T>({
   columns,
   rows,

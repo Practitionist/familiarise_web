@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { ListRow } from "@/components/dashboard/backoffice/record-parts";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -95,27 +97,27 @@ export function BookingDocumentsOps({
   if (threads.data.length === 0) return null;
 
   return (
-    <div className="space-y-1 text-sm">
-      <p className="font-medium">Session documents</p>
-      <ul className="divide-y divide-border rounded-md border">
+    <Panel title="Files">
+      <PanelRows>
         {threads.data.map((t) => (
-          <li
+          <ListRow
             key={t.rootId}
-            className="flex flex-wrap items-center justify-between gap-2 p-2"
-          >
-            <span className="min-w-0 flex-1">
-              {t.title} · from the {t.uploadedBy} · {t.versions}{" "}
-              {t.versions === 1 ? "version" : "versions"}
-              {t.removalRequestedAt
-                ? ` · removal requested ${formatOperatorInstant(t.removalRequestedAt)}`
-                : ""}
-            </span>
-            <span className="flex flex-wrap gap-1.5">
-              {t.removalRequestedAt ? (
+            title={t.title}
+            detail={[
+              `From the ${t.uploadedBy}`,
+              `${t.versions} ${t.versions === 1 ? "version" : "versions"}`,
+              t.removalRequestedAt
+                ? `removal requested ${formatOperatorInstant(t.removalRequestedAt)}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            actions={
+              t.removalRequestedAt ? (
                 <>
                   <Button
-                    size="sm"
                     variant="outline"
+                    className="min-h-10"
                     disabled={act.isPending}
                     onClick={() =>
                       act.mutate({
@@ -127,8 +129,8 @@ export function BookingDocumentsOps({
                     Remove document
                   </Button>
                   <Button
-                    size="sm"
                     variant="ghost"
+                    className="min-h-10"
                     disabled={act.isPending}
                     onClick={() =>
                       act.mutate({
@@ -142,8 +144,8 @@ export function BookingDocumentsOps({
                 </>
               ) : (
                 <Button
-                  size="sm"
-                  variant="ghost"
+                  variant="outline"
+                  className="min-h-10"
                   disabled={act.isPending}
                   onClick={() =>
                     act.mutate({
@@ -154,11 +156,11 @@ export function BookingDocumentsOps({
                 >
                   Remove as support
                 </Button>
-              )}
-            </span>
-          </li>
+              )
+            }
+          />
         ))}
-      </ul>
-    </div>
+      </PanelRows>
+    </Panel>
   );
 }

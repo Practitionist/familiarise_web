@@ -52,7 +52,7 @@ export default function LargeActionDigestEmail({
       <Text style={heading}>{title}</Text>
       <Text style={paragraph}>Hi {recipientName},</Text>
       <Text style={paragraph}>
-        {scope}, recorded in the audit log on {dayKey} (India time).
+        {scope}, recorded in the activity log on {dayKey} (India time).
       </Text>
       {lines.map((line) => (
         <Section key={line.id}>
@@ -73,13 +73,13 @@ export default function LargeActionDigestEmail({
       ))}
       {truncated && (
         <Text style={paragraph}>
-          The day has more audit rows than one digest reads; the audit log has
-          the rest.
+          The day has more audit rows than one digest reads; the activity log
+          has the rest.
         </Text>
       )}
       <Section style={buttonContainer}>
         <Button style={button} href={auditUrl}>
-          Open the audit log for {dayKey}
+          Open the activity log for {dayKey}
         </Button>
       </Section>
     </EmailLayout>

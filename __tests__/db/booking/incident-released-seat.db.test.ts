@@ -41,14 +41,9 @@ const placeSession = (occurrenceId: string, startsAt: Date, endsAt: Date) =>
     data: { startsAt, endsAt },
   });
 
-/** A session a random early-hours window `daysAgo` back, so no other suite's incident or session overlaps it. */
+/** A session half a day off `daysAgo` back: other suites sit on whole days from now, so no clock hour makes them overlap. */
 async function isolatedPast(occurrenceId: string, daysAgo: number) {
-  const startsAt = new Date(Date.now() - daysAgo * 86_400_000);
-  startsAt.setUTCHours(
-    3,
-    Math.floor(Math.random() * 55),
-    Math.floor(Math.random() * 60),
-  );
+  const startsAt = new Date(Date.now() - (daysAgo + 0.5) * 86_400_000);
   await placeSession(
     occurrenceId,
     startsAt,
@@ -180,7 +175,7 @@ describe("an incident on a cancelled class pays a released seat only for a sessi
     const cls = await seedClassUnderWay(host, CLASS);
     const seat = await seatClassBuyer(cls, CLASS);
     const s3 = cls.occurrenceIds[CLASS.delivered];
-    const startsAt = await isolatedPast(s3, 1);
+    const startsAt = await isolatedPast(s3, 250);
     await completes(s3);
 
     expect((await banLearner(seat.userId)).failures).toEqual([]);
@@ -209,7 +204,7 @@ describe("an incident on a cancelled class pays a released seat only for a sessi
     const cls = await seedClassUnderWay(host, CLASS);
     const seat = await seatClassBuyer(cls, CLASS);
     const s3 = cls.occurrenceIds[CLASS.delivered];
-    const startsAt = await isolatedPast(s3, 1);
+    const startsAt = await isolatedPast(s3, 251);
     await completes(s3);
     // Released by a door that wrote no SEAT row.
     await prisma.appointmentParticipant.updateMany({

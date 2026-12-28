@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-08). Items marked **(planned)** are built by the pull requests named beside them; each pull request flips its own lines when it merges.
 - **Date**: 2026-11-08
 - **Author**: Platform engineering
-- **Related**: [A notify-me list for sold-out webinars and classes](2026-11-07-event-seat-waitlist.md), [Notification preferences have one owner](2026-11-06-notification-single-preference-owner.md), [Booking v2 direction](2026-11-03-booking-v2-direction.md), `docs/referrals/03-reward-economics-and-decisions.md`, `docs/email/README.md`, `docs/prisma/02-schema-freeze-and-migration-cutover.md`
+- **Related**: [A notify-me list for sold-out webinars and classes](2026-11-07-event-seat-waitlist.md), [Notification preferences have one owner](2026-11-06-notification-single-preference-owner.md), [plans and classes](../booking/16-recurring-events-journey.md), `docs/referrals/03-reward-economics-and-decisions.md`, `docs/email/README.md`, `docs/prisma/02-schema-freeze-and-migration-cutover.md`
 
 ## Context
 

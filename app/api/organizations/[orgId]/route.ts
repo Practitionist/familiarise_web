@@ -14,7 +14,13 @@
 import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma, MeetingEndReason, type OrgRole } from "@prisma/client";
+import {
+  Prisma,
+  MeetingEndReason,
+  OrgDirectoryType,
+  type EarningStatus,
+  type OrgRole,
+} from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -22,6 +28,8 @@ import {
   suspendedOrgDetails,
 } from "@/lib/data/org-details-include";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { readUnbilledLicence } from "@/lib/enterprise/licence-closing";
+import { CLOSING_BLOCKER_KEYS } from "@/lib/enterprise/closing-blockers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { transitionOrganization } from "@/lib/enterprise/transitions";
@@ -36,6 +44,7 @@ import { isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
+import { webUrlSchema } from "@/schemas/url";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
   REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
@@ -70,8 +79,9 @@ const PatchBodySchema = z
       .optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
-    website: z.string().url().nullable().optional(),
+    website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
+    directoryType: z.nativeEnum(OrgDirectoryType).nullable().optional(),
     primaryColor: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
@@ -198,6 +208,7 @@ const MAINTAINER_FIELDS = new Set([
   "industry",
   "website",
   "sizeBucket",
+  "directoryType",
   "primaryColor",
   "secondaryColor",
   "supportContactEmail",
@@ -269,7 +280,7 @@ async function verifyCanDisableSponsor(
   if (walletBalancePaise > 0) {
     throw Object.assign(
       new Error(
-        "Cannot disable canSponsor while wallet has a non-zero balance",
+        "There’s still money in the wallet. Use it, or ask us to return it, before you turn this off.",
       ),
       { httpStatus: 409 },
     );
@@ -299,6 +310,15 @@ async function verifyCanDisableSponsor(
   }
 }
 
+/** Earnings still owed to the organisation: BATCHED has not left the bank; PAID and REFUNDED are settled. */
+const UNSETTLED_EARNING_STATUSES: EarningStatus[] = [
+  "PENDING_TRUST",
+  "PENDING",
+  "HELD",
+  "READY",
+  "BATCHED",
+];
+
 async function verifyCanDisableHost(
   tx: TxClient,
   orgId: string,
@@ -322,7 +342,7 @@ async function verifyCanDisableHost(
     tx.organizationEarnings.count({
       where: {
         organizationId: orgId,
-        OR: [{ orgPayoutId: null }, { status: { not: "PAID" } }],
+        status: { in: UNSETTLED_EARNING_STATUSES },
       },
     }),
   ]);
@@ -365,7 +385,8 @@ function buildBrandingProfileUpsert(
     body.description !== undefined ||
     body.industry !== undefined ||
     body.website !== undefined ||
-    body.sizeBucket !== undefined;
+    body.sizeBucket !== undefined ||
+    body.directoryType !== undefined;
   if (!hasBrandingField) return undefined;
 
   const fields = {
@@ -377,6 +398,9 @@ function buildBrandingProfileUpsert(
     ...(body.industry !== undefined && { industry: body.industry }),
     ...(body.website !== undefined && { website: body.website }),
     ...(body.sizeBucket !== undefined && { sizeBucket: body.sizeBucket }),
+    ...(body.directoryType !== undefined && {
+      directoryType: body.directoryType,
+    }),
   };
   return { upsert: { create: fields, update: fields } };
 }
@@ -664,7 +688,7 @@ export async function PATCH(
           if (!nextCanSponsor && !nextCanHost) {
             throw Object.assign(
               new Error(
-                "Cannot disable both capabilities — at least one of canSponsor/canHost must remain true.",
+                "An organisation has to pay for members’ sessions, host experts, or both, so this one stays on.",
               ),
               { httpStatus: 409 },
             );
@@ -754,15 +778,11 @@ async function assertNoLiveOrgObligations(
             where: { status: { in: ["ISSUED", "OVERDUE"] } },
           },
           purchaseOrders: {
-            where: { remainingAmountPaise: { gt: 0 } },
+            // A cancelled or closed one approves nothing more, and its amount can't be edited.
+            where: { status: "ACTIVE", remainingAmountPaise: { gt: 0 } },
           },
           earnings: {
-            where: {
-              // #837 — BATCHED is unsettled (payout in flight, cash not moved yet).
-              status: {
-                in: ["PENDING_TRUST", "PENDING", "HELD", "READY", "BATCHED"],
-              },
-            },
+            where: { status: { in: UNSETTLED_EARNING_STATUSES } },
           },
           payouts: {
             where: {
@@ -805,29 +825,46 @@ async function assertNoLiveOrgObligations(
     }),
   ]);
 
-  const live = [
-    current._count.contracts > 0 &&
-      `${current._count.contracts} draft/active contract(s)`,
-    current._count.invoices > 0 &&
-      `${current._count.invoices} unpaid invoice(s)`,
-    current._count.purchaseOrders > 0 &&
-      `${current._count.purchaseOrders} open purchase order(s)`,
-    current._count.earnings > 0 &&
-      `${current._count.earnings} unsettled earning(s)`,
-    current._count.payouts > 0 &&
-      `${current._count.payouts} in-flight payout(s)`,
-    (current.billingAccount?.walletBalancePaise ?? 0) !== 0 &&
-      "a non-zero wallet balance",
-    unbilledAccruals > 0 && `${unbilledAccruals} unbilled invoice accrual(s)`,
-    openOverages > 0 && `${openOverages} unsettled overage charge(s)`,
-  ].filter((item): item is string => Boolean(item));
+  const licence = await readUnbilledLicence(tx, orgId, new Date());
+
+  const open = {
+    contracts: current._count.contracts,
+    invoices: current._count.invoices,
+    purchaseOrders: current._count.purchaseOrders,
+    earnings: current._count.earnings,
+    payouts: current._count.payouts,
+    walletBalance:
+      (current.billingAccount?.walletBalancePaise ?? 0) === 0 ? 0 : 1,
+    unbilledAccruals,
+    openOverages,
+    licenceDays: licence.days.length > 0 ? 1 : 0,
+    licenceDrafts: licence.drafts,
+  };
+  const words: Record<keyof typeof open, string> = {
+    contracts: `${open.contracts} draft/active contract(s)`,
+    invoices: `${open.invoices} unpaid invoice(s)`,
+    purchaseOrders: `${open.purchaseOrders} open purchase order(s)`,
+    earnings: `${open.earnings} unsettled earning(s)`,
+    payouts: `${open.payouts} in-flight payout(s)`,
+    walletBalance: "a non-zero wallet balance",
+    unbilledAccruals: `${open.unbilledAccruals} unbilled invoice accrual(s)`,
+    openOverages: `${open.openOverages} unsettled overage charge(s)`,
+    licenceDays: "licence days that aren't billed",
+    licenceDrafts: `${open.licenceDrafts} licence invoice draft(s) not sent`,
+  };
+  const live = CLOSING_BLOCKER_KEYS.filter((key) => open[key] > 0);
 
   if (live.length > 0) {
     throw Object.assign(
       new Error(
-        `Wind-down required before deletion: this organization still has ${live.join(", ")}.`,
+        `Wind-down required before deletion: this organization still has ${live.map((key) => words[key]).join(", ")}.`,
       ),
-      { httpStatus: 409 },
+      {
+        httpStatus: 409,
+        code: "ORG_WIND_DOWN_REQUIRED",
+        // The page lists each with a link to where it is finished.
+        counts: Object.fromEntries(live.map((key) => [key, open[key]])),
+      },
     );
   }
 }
@@ -998,7 +1035,14 @@ export async function DELETE(
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;
-      return NextResponse.json({ error: err.message }, { status });
+      return NextResponse.json(
+        {
+          error: err.message,
+          ...("code" in err && { code: err.code }),
+          ...("counts" in err && { counts: err.counts }),
+        },
+        { status },
+      );
     }
     // CR #1234 — exhausted Serializable retries surface as a raw P2034
     // throw; the PATCH handler maps the same case to a retryable 503.

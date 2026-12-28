@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
+
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { PersonLink } from "@/components/dashboard/backoffice/PersonLink";
 import { SectionTable } from "@/components/dashboard/backoffice/users/SectionTable";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
 import type { ResponsiveColumn } from "@/components/ui/responsive-table";
 import type {
   OrgInvoiceRow,
@@ -19,6 +22,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 import { orgInvoicesListHref, orgPayoutsListHref } from "./org-detail-links";
+import { OrgInvoiceDialog } from "./OrgInvoiceDialog";
 import { useOrgSection } from "./useOrgSection";
 
 const INVOICE_COLUMNS: ResponsiveColumn<OrgInvoiceRow>[] = [
@@ -60,6 +64,19 @@ const INVOICE_COLUMNS: ResponsiveColumn<OrgInvoiceRow>[] = [
   },
 ];
 
+function invoiceRowAction(onOpen: (id: string) => void) {
+  return (invoice: OrgInvoiceRow) => (
+    <Button
+      variant="outline"
+      className="min-h-10"
+      aria-label={`Open invoice ${invoice.invoiceNumber}`}
+      onClick={() => onOpen(invoice.id)}
+    >
+      Open
+    </Button>
+  );
+}
+
 /** The ten invoices raised most recently, with a link to all of them in Invoices & tax. */
 export function OrgInvoicesTab({
   orgId,
@@ -67,24 +84,38 @@ export function OrgInvoicesTab({
 }: Readonly<{ orgId: string; orgName: string }>) {
   const { basePath, can } = useBackofficeCapability();
   const invoices = useOrgSection(orgId, "invoices");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = invoices.data?.rows.find((row) => row.id === openId);
   return (
-    <SectionTable<OrgInvoiceRow>
-      columns={INVOICE_COLUMNS}
-      rows={invoices.data?.rows ?? []}
-      getRowId={(invoice) => invoice.id}
-      isLoading={invoices.isPending}
-      isError={invoices.isError}
-      onRetry={() => void invoices.refetch()}
-      emptyTitle="No invoices"
-      seeAll={
-        can("invoices.read")
-          ? {
-              label: "See all in Invoices & tax",
-              href: orgInvoicesListHref(basePath, orgName),
-            }
-          : null
-      }
-    />
+    <>
+      <SectionTable<OrgInvoiceRow>
+        columns={INVOICE_COLUMNS}
+        rows={invoices.data?.rows ?? []}
+        getRowId={(invoice) => invoice.id}
+        rowActions={invoiceRowAction(setOpenId)}
+        isLoading={invoices.isPending}
+        isError={invoices.isError}
+        onRetry={() => void invoices.refetch()}
+        emptyTitle="No invoices"
+        seeAll={
+          can("invoices.read")
+            ? {
+                label: "See all in Invoices & tax",
+                href: orgInvoicesListHref(basePath, orgName),
+              }
+            : null
+        }
+      />
+      {open && (
+        <OrgInvoiceDialog
+          orgId={orgId}
+          orgName={orgName}
+          invoice={open}
+          onClose={() => setOpenId(null)}
+          onDone={() => void invoices.refetch()}
+        />
+      )}
+    </>
   );
 }
 

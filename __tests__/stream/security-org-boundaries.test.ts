@@ -81,7 +81,6 @@ vi.mock("../../lib/prisma", () => ({
 vi.mock("../../lib/compliance/dpdp", () => ({
   checkConsent: (...args: unknown[]) => mockCheckConsent(...args),
   requireConsent: vi.fn().mockResolvedValue(undefined),
-  ConsentRequiredError: class ConsentRequiredError extends Error {},
 }));
 
 const mockOrgStreamConfigured = vi.hoisted(() => vi.fn(() => true));
@@ -354,6 +353,20 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       expect(res.channelsRemoved).toBe(1);
       expect(mockChannelRemoveMembers).toHaveBeenCalledWith(["u1"]);
       expect(mockRevokeUserToken).toHaveBeenCalledWith("u1", expect.any(Date));
+    });
+
+    it("owes nothing for a member Stream deleted, and still removes their channels", async () => {
+      mockRevokeUserToken.mockRejectedValueOnce(
+        new Error("StreamChat error code 16: user u1 was deleted"),
+      );
+      const { revokeMemberStreamAccess } =
+        await import("../../lib/stream/org-access-revocation");
+      const res = await revokeMemberStreamAccess({
+        orgId: "org123456789",
+        userId: "u1",
+      });
+      expect(res.failures).toEqual([]);
+      expect(res.complete).toBe(true);
     });
 
     it("starts no further Stream request once the signal aborts during the token revoke", async () => {

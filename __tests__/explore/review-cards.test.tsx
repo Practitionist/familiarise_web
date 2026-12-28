@@ -215,20 +215,26 @@ describe("the reviews section", () => {
       withheld: 1,
       source: { classPlanId: "0190a000-0000-7000-8000-0000000000c1" },
     });
-    expect(screen.getByText("Reviews (2)")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Reviews (2)" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "1 anonymous review is not listed until 5 reviewers have rated this.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText("No reviews yet")).toBeNull();
+    expect(
+      screen.queryByText("Been to a session? Say how it went."),
+    ).toBeNull();
   });
 
   it("on a plan page with no review yet says how attendees review it", () => {
     section([], {
       source: { classPlanId: "0190a000-0000-7000-8000-0000000000c1" },
     });
-    expect(screen.getByText("No reviews yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("Been to a session? Say how it went."),
+    ).toBeInTheDocument();
     expect(
       screen.getByText("Attendees can review it from their booking."),
     ).toBeInTheDocument();

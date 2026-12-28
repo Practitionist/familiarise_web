@@ -548,6 +548,7 @@ describe("a 1:1 plan write clears the expert page and the review strips", () => 
 
       expect(mockPurge.revalidatePath.mock.calls).toEqual([
         ["/explore/experts/cp-1"],
+        ["/explore/enterprise/organisations"],
         ["/explore/enterprise/organisations/acme"],
       ]);
     },

@@ -24,6 +24,7 @@ import {
 } from "@/lib/backoffice/money-list-filters";
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
 import type { DisputeListItem } from "@/lib/backoffice/money-list-schemas";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
@@ -43,6 +44,8 @@ const disputeListSelect = (withEmail: boolean) =>
     paymentGateway: true,
     dueAt: true,
     createdAt: true,
+    evidenceSubmittedAt: true,
+    assignedTo: { select: { id: true, name: true } },
     payment: {
       select: {
         id: true,
@@ -141,6 +144,8 @@ function toDisputeListItem({ payment, ...d }: DisputeRow): DisputeListItem {
     paymentGateway: d.paymentGateway,
     dueAt: d.dueAt?.toISOString() ?? null,
     createdAt: d.createdAt.toISOString(),
+    evidenceSubmittedAt: d.evidenceSubmittedAt?.toISOString() ?? null,
+    assignedTo: d.assignedTo,
     payment: payment && {
       id: payment.id,
       paymentIntent: payment.paymentIntent,
@@ -213,6 +218,8 @@ export async function GET(req: NextRequest) {
     // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
     // It counts every waiting dispute, so none is left out of the file: the fragment-search cap is a page's only.
     if (query.data.format === "csv") {
+      const refused = refuseListExport(auth.session);
+      if (refused) return refused;
       const rows = await readDisputes({
         where,
         order,
