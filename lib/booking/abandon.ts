@@ -248,11 +248,7 @@ async function abandonTrial(
  * HELD is the CAS — the capture webhook flips it to CONFIRMED in its own
  * Serializable transaction, so a seat that got paid matches nothing here.
  */
-async function abandonSeat(
-  tx: Tx,
-  target: AbandonTarget,
-  now: Date,
-): Promise<TxOutcome> {
+async function abandonSeat(tx: Tx, target: AbandonTarget): Promise<TxOutcome> {
   const released = await releaseParticipant(tx, {
     appointmentId: target.appointmentId,
     userId: target.userId,
@@ -274,7 +270,11 @@ async function abandonSeat(
     paymentsExpired: expired,
     slotsReleased: released,
     gatewayCancels,
-    seatOpened: await stageSeatOpenedNotices(tx, target.appointmentId, now),
+    seatOpened: await stageSeatOpenedNotices(
+      tx,
+      target.appointmentId,
+      new Date(),
+    ),
   };
 }
 
@@ -363,7 +363,6 @@ export async function abandonBooking(args: {
   // renewal the approval path takes via `renewApprovalLock`. A grant that
   // lapsed to another writer aborts with LOCK_LOST (409) rather than run
   // unserialised; every CAS below still carries its state and money predicates.
-  const now = new Date();
   const outcome = await withAppointmentLock(
     target.appointmentId,
     async (lock) =>
@@ -373,7 +372,7 @@ export async function abandonBooking(args: {
           (tx): Promise<TxOutcome> => {
             const { requestId } = target;
             if (target.kind === "webinar" || target.kind === "class") {
-              return abandonSeat(tx, target, now);
+              return abandonSeat(tx, target);
             }
             if (!requestId) {
               return Promise.resolve({ ok: false, code: "NOT_ABANDONABLE" });

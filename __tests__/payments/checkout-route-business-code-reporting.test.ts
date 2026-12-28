@@ -42,6 +42,13 @@ vi.mock("../../lib/payments/checkout", () => ({
   handleCheckout: (...args: unknown[]) => handleCheckout(...args),
 }));
 
+const releaseSupersededHolds = vi.hoisted(() =>
+  vi.fn(async () => ({ released: 1 })),
+);
+vi.mock("../../lib/payments/checkout/order-reuse", () => ({
+  releaseSupersededHolds: (...args: []) => releaseSupersededHolds(...args),
+}));
+
 vi.mock("../../lib/payments/operations/checkout-replay", () => ({
   replayByIdempotencyKey: vi.fn(async () => null),
   checkoutRequestFingerprint: () => "fp",
@@ -82,6 +89,7 @@ import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 
 import { POST } from "../../app/api/checkout/route";
+import { requireApiAuth } from "../../lib/auth-helpers";
 import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map";
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 import {
@@ -172,7 +180,7 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
 
   it("answers a code that no longer gives the quoted total with the new total in the body", async () => {
     handleCheckout.mockRejectedValue(
-      new DiscountPriceChangedError(200_000, "INR", true, false),
+      new DiscountPriceChangedError(200_000, "INR", true, false, 180_000),
     );
 
     const res = await POST(checkoutRequest());
@@ -183,6 +191,7 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
       errorType: "DISCOUNT_PRICE_CHANGED_ERROR",
       code: "DISCOUNT_PRICE_CHANGED",
       newTotalPaise: 200_000,
+      previousTotalPaise: 180_000,
       currency: "INR",
       discountRemoved: true,
       totalUnchanged: false,
@@ -374,18 +383,18 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
       .mockResolvedValueOnce(NextResponse.json(winnerBody)); // B's catch
 
     const [winner, loser] = await Promise.all([
-      POST(checkoutRequest({ clientIdempotencyKey: KEY })),
-      POST(checkoutRequest({ clientIdempotencyKey: KEY })),
+      POST(checkoutRequest({ clientIdempotencyKey: KEY, shownTotalPaise: 7 })),
+      POST(checkoutRequest({ clientIdempotencyKey: KEY, shownTotalPaise: 7 })),
     ]);
 
     expect(winner.status).toBe(200);
     expect(loser.status).toBe(200);
     expect(await loser.json()).toEqual(winnerBody);
     // Every replay lookup — both fast paths and the loser's catch — is keyed
-    // by the one key both tabs sent, never a server-minted one.
+    // by the one key both tabs sent, never a server-minted one, and is held to the total both showed.
     expect(replayByIdempotencyKey).toHaveBeenCalledTimes(3);
     for (const call of (replayByIdempotencyKey as Mock).mock.calls) {
-      expect(call).toEqual(["user_1", KEY, "fp"]);
+      expect(call).toEqual(["user_1", KEY, "fp", 7]);
     }
   });
 });
@@ -422,9 +431,12 @@ describe("a class checkout under a key it has used before", () => {
   });
 
   it("is checked out afresh under a new key when it shows other sessions, never replayed", async () => {
-    (replayByIdempotencyKey as Mock).mockResolvedValueOnce(
-      "fingerprint-mismatch",
-    );
+    (replayByIdempotencyKey as Mock).mockResolvedValueOnce({
+      newAttempt: "inputs_changed",
+      lastTotalPaise: 50_000,
+      paymentId: "pay_1",
+      paymentIntent: "order_1",
+    });
     handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
 
     const res = await retry([3, 4]);
@@ -434,6 +446,110 @@ describe("a class checkout under a key it has used before", () => {
     const [attempt] = handleCheckout.mock.calls[0];
     expect(attempt.classSessionsShown).toEqual([3, 4]);
     expect(attempt.clientIdempotencyKey).not.toBe(KEY);
+  });
+});
+
+describe("a back-office account never buys", () => {
+  const buyAs = (role: string) => {
+    vi.mocked(requireApiAuth, {
+      partial: true,
+      deep: true,
+    }).mockResolvedValueOnce({ session: { user: { id: "user_1", role } } });
+    return POST(checkoutRequest());
+  };
+
+  it.each(["STAFF", "ADMIN"])(
+    "refuses a %s account before the key is looked up or anything is priced",
+    async (role) => {
+      const res = await buyAs(role);
+
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        code: "PERSONAL_ACCOUNT_REQUIRED",
+        yourCardWasNotCharged: true,
+      });
+      // The buyer reads what happened and what to do next.
+      expect(
+        getErrorToast(body.errorType, body.error, body.code).description,
+      ).toBe(
+        "Back-office accounts can't book. Sign in with a personal account to book. You have not been charged.",
+      );
+      expect(replayByIdempotencyKey).not.toHaveBeenCalled();
+      expect(handleCheckout).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets a personal account through", async () => {
+    handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
+    expect((await buyAs("USER")).status).toBe(200);
+  });
+});
+
+describe("a key sent again for a new attempt", () => {
+  const reused = (body: Record<string, unknown> = {}) => {
+    (replayByIdempotencyKey as Mock).mockResolvedValueOnce({
+      newAttempt: "inputs_changed",
+      lastTotalPaise: 180_000,
+      paymentId: "pay_1",
+      paymentIntent: "order_1",
+    });
+    handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
+    return POST(checkoutRequest(body));
+  };
+
+  it.each([
+    ["the total its page shows now", { shownTotalPaise: 200_000 }, 200_000],
+    ["the last total this key was charged at, when it names none", {}, 180_000],
+  ])("is held to %s", async (_what, body, ceiling) => {
+    await reused(body);
+    const [attempt] = handleCheckout.mock.calls.at(-1) ?? [];
+    expect(attempt.shownTotalPaise).toBe(ceiling);
+  });
+
+  it("first releases the seat an attempt that died before its order still holds, so a full event sells it back", async () => {
+    (replayByIdempotencyKey as Mock).mockResolvedValueOnce({
+      newAttempt: "order_never_created",
+      lastTotalPaise: 180_000,
+      paymentId: "pay_dead",
+      paymentIntent: "premint_dead",
+    });
+    handleCheckout.mockImplementationOnce(async (attempt) => {
+      // The seat's row is written again in place, so the page's key keeps naming it.
+      expect(attempt.clientIdempotencyKey).toBe("key-1");
+      expect(releaseSupersededHolds).toHaveBeenCalledWith(
+        expect.objectContaining({
+          paymentIds: ["pay_dead"],
+          paymentIntents: ["premint_dead"],
+          userId: "user_1",
+        }),
+      );
+      return { success: true, orderId: "new" };
+    });
+
+    expect((await POST(checkoutRequest())).status).toBe(200);
+    expect(releaseSupersededHolds).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases nothing when only the inputs changed", async () => {
+    await reused();
+    expect(releaseSupersededHolds).not.toHaveBeenCalled();
+  });
+
+  it("leaves one log line and no Sentry event", async () => {
+    vi.mocked(console.warn).mockClear();
+    await reused();
+    const lines = vi
+      .mocked(console.warn)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(lines).toEqual([
+      {
+        event: "checkout_key_reused_for_new_attempt",
+        reason: "inputs_changed",
+        timestamp: expect.any(String),
+      },
+    ]);
+    expect(captureException).not.toHaveBeenCalled();
   });
 });
 

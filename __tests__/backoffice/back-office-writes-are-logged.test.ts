@@ -99,6 +99,8 @@ const UNLOGGED: Record<string, string> = {
   "POST /api/appointments/[appointmentId]/support": OWN_CASE,
   "POST /api/support/appeals": OWN_CASE,
   "POST /api/support/cases/[caseId]/csat": OWN_CASE,
+  "POST /api/checkout":
+    "Back-office accounts are refused: only a personal account buys.",
   "POST /api/expert/blog-submissions": EXPERT_ONLY,
   "POST /api/expert/blog-submissions/[submissionId]/resubmit": EXPERT_ONLY,
   "POST /api/expert/blog-submissions/files/commit": EXPERT_ONLY,

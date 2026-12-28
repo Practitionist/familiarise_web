@@ -14,6 +14,11 @@ import {
   writeLimits,
   type RequestDeadline,
 } from "@/lib/api/request-budget";
+import {
+  GATEWAY_ORDER_MAX_MS,
+  SEAT_CHECKOUT_HOLD_MS,
+} from "@/lib/payments/constants";
+import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import type { LockRetryConfig } from "@/utils/appointmentlock";
 
 /** The whole request: the budget every request-path write shares. */
@@ -23,7 +28,7 @@ export const CHECKOUT_REQUEST_DEADLINE_MS = REQUEST_DEADLINE_MS;
 export const CHECKOUT_CHECKS_DEADLINE_MS = 12_000;
 
 /** The gateway order's longest wait, its stale-customer second attempt included. */
-export const CHECKOUT_GATEWAY_ORDER_MAX_MS = 6_000;
+export const CHECKOUT_GATEWAY_ORDER_MAX_MS = GATEWAY_ORDER_MAX_MS;
 
 /** What a gateway order must leave for the write that follows it: the booking commit, or a seat's fill. */
 export const CHECKOUT_COMMIT_FLOOR_MS = WRITE_RUN_RESERVE_MS;
@@ -191,6 +196,20 @@ export function seatCommitDeadline(
     endingEarlier(deadline, CHECKOUT_STAGE_FLOOR_MS + CHECKOUT_COMMIT_FLOOR_MS),
     { checksUntil: deadline.checksUntil },
   );
+}
+
+/**
+ * True when a committed seat still waits for its gateway order after its own checkout ran out of
+ * time, so no order will be filled in. Read from the hold, which starts inside that request: a
+ * re-bought seat keeps the row, and the `createdAt`, of its earlier attempt.
+ */
+export function seatOrderAbandoned(
+  seat: { paymentIntent: string; expiresAt: Date | null },
+  now: number = Date.now(),
+): boolean {
+  if (!isPreMintIntent(seat.paymentIntent) || !seat.expiresAt) return false;
+  const heldAt = seat.expiresAt.getTime() - SEAT_CHECKOUT_HOLD_MS;
+  return now >= heldAt + CHECKOUT_REQUEST_DEADLINE_MS;
 }
 
 /** Inside the commit, before its first statement: a connection that arrived past the deadline writes nothing. */

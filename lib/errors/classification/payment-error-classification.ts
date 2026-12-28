@@ -665,6 +665,12 @@ const BUSINESS_ERROR_ENTRIES = [
     errorType: ErrorTypes.BOOKING_RULE,
     httpStatus: 422,
   },
+  // The buyer's account is erased or waits for its erasure.
+  {
+    code: "ACCOUNT_CLOSING",
+    errorType: ErrorTypes.BOOKING_RULE,
+    httpStatus: 409,
+  },
   // The buyer already holds a live seat on this webinar or class.
   {
     code: "ALREADY_REGISTERED",

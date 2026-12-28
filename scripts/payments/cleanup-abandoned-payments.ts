@@ -652,7 +652,6 @@ async function releaseGroupSeats(
   tx: Tx,
   appointment: AbandonedAppointment,
   expired: AbandonedPayment[],
-  now: Date,
 ): Promise<StagedSeatOpened | null> {
   const kind = appointment.webinar ? "webinar" : "class";
   let total = 0;
@@ -669,7 +668,9 @@ async function releaseGroupSeats(
     );
   }
   // Once per appointment, however many holds this unit lapsed.
-  return total > 0 ? stageSeatOpenedNotices(tx, appointment.id, now) : null;
+  return total > 0
+    ? stageSeatOpenedNotices(tx, appointment.id, new Date())
+    : null;
 }
 
 /**
@@ -826,7 +827,6 @@ async function cleanupAbandonedAppointment(
     return { outcome: "skipped", notice: null };
   }
 
-  const now = new Date();
   try {
     const releaseInTx = async (tx: Tx) => {
       if (await anyPaymentSucceeded(tx, appointment)) {
@@ -856,7 +856,7 @@ async function cleanupAbandonedAppointment(
           outcome: "cleaned" as const,
           notice: null,
           holdNotices: null,
-          seatOpened: await releaseGroupSeats(tx, appointment, expired, now),
+          seatOpened: await releaseGroupSeats(tx, appointment, expired),
         };
       }
       let notice: RequestExpiredNotice | null = null;
