@@ -2,6 +2,7 @@ import { MeetingEndReason } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "../../lib/prisma";
+import { endClosedOrganisationTeams } from "../../lib/collaborators/closed-organisation";
 import type { RunFailureReporter } from "../../lib/observability/run-failures";
 import {
   reportSentryError,
@@ -23,6 +24,8 @@ const DEFAULT_RETENTION_DAYS = 90;
 const MAX_ORGS_PER_RUN = 2;
 const MAX_REMOVED_MEMBERS_PER_RUN = 10;
 const MAX_RECORDINGS_PER_ORG = 10;
+/** The share of a run that ends plan teams a deactivation door left, before the Stream work. */
+const TEAM_ENDING_BUDGET_MS = 60_000;
 const progressSchema = z.object({
   organization: z.string().nullable(),
   membership: z.string().nullable(),
@@ -32,6 +35,7 @@ const STREAM_ORG_WOUND_DOWN_ACTION = "STREAM_ORG_WOUND_DOWN";
 const STREAM_ORG_RETENTION_COMPLETE_ACTION = "STREAM_ORG_RETENTION_COMPLETE";
 
 export interface WindDownDeactivatedOrgsResult {
+  collaborationsEnded: number;
   orgsScanned: number;
   callsEnded: number;
   tokensRevoked: number;
@@ -218,6 +222,7 @@ async function windDownDeactivatedOrgsUnlocked(
     ? progressSchema.parse(JSON.parse(saved))
     : { organization: null, membership: null };
   const result: WindDownDeactivatedOrgsResult = {
+    collaborationsEnded: 0,
     orgsScanned: 0,
     callsEnded: 0,
     tokensRevoked: 0,
@@ -227,6 +232,8 @@ async function windDownDeactivatedOrgsUnlocked(
     success: true,
     checkpoint: saved,
   };
+
+  await endTeamsLeftOver(result, failures);
 
   if (!isStreamConfigured()) {
     result.errors.push("Stream is not configured — nothing to do");
@@ -266,6 +273,26 @@ async function windDownDeactivatedOrgsUnlocked(
 
   result.checkpoint = JSON.stringify(progress);
   return result;
+}
+
+/** The deactivated organisations' plan teams a door did not finish; no organisation marker hides a row from it. */
+async function endTeamsLeftOver(
+  result: WindDownDeactivatedOrgsResult,
+  failures: WindDownFailureReporter,
+): Promise<void> {
+  const until = Date.now() + TEAM_ENDING_BUDGET_MS;
+  try {
+    const teams = await endClosedOrganisationTeams({
+      outOfTime: () => failures.signal.aborted || Date.now() >= until,
+      failures,
+    });
+    result.collaborationsEnded = teams.ended;
+    if (teams.failed > 0 || teams.hasMore)
+      result.errors.push("Plan teams of deactivated organisations left over");
+  } catch (error) {
+    result.errors.push(error instanceof Error ? error.message : String(error));
+    failures.add("wind-down-plan-teams", error);
+  }
 }
 
 function resolveDeactivatedAnchor(org: DeactivatedOrgRow): Date {

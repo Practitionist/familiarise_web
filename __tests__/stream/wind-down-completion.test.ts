@@ -33,6 +33,10 @@ vi.mock("../../lib/prisma", () => ({
     },
   },
 }));
+const mockEndTeams = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/collaborators/closed-organisation", () => ({
+  endClosedOrganisationTeams: (...args: unknown[]) => mockEndTeams(...args),
+}));
 vi.mock("../../lib/redis", () => ({
   createCircuitBreaker: () => ({ run: (run: () => Promise<unknown>) => run() }),
 }));
@@ -117,6 +121,7 @@ beforeEach(() => {
   vi.mocked(readJobCheckpoint).mockResolvedValue(null);
   mockOrganizations.mockResolvedValue([]);
   mockMemberships.mockResolvedValue([]);
+  mockEndTeams.mockResolvedValue({ ended: 0, failed: 0, hasMore: false });
   vi.mocked(prisma.meeting.findMany).mockResolvedValue([]);
   vi.mocked(endActiveStreamVideoCalls).mockResolvedValue({
     callsEnded: 0,
@@ -161,6 +166,13 @@ it("withholds the wound-down marker until every organisation chat reads read-onl
   expect(mockAudit).toHaveBeenCalledWith({
     data: expect.objectContaining({ action: "STREAM_ORG_WOUND_DOWN" }),
   });
+});
+
+it("ends the plan teams a deactivation left, for every closed organisation, and stays unfinished while any remain", async () => {
+  mockEndTeams.mockResolvedValueOnce({ ended: 3, failed: 0, hasMore: true });
+  const result = await windDownDeactivatedOrgs();
+  expect(result).toMatchObject({ collaborationsEnded: 3, success: false });
+  expect(mockEndTeams.mock.calls[0][0]).not.toHaveProperty("organizationId");
 });
 
 it("retains normal completion markers after a complete empty scan", async () => {

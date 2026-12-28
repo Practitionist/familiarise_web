@@ -3388,9 +3388,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Wind down organisations",
       description:
-        "Queue Stream access and recording cleanup for deactivated organisations",
+        "End leftover plan teams and queue Stream access and recording cleanup for deactivated organisations",
       operatorDescription:
-        "Removes chat and video access and cleans up recordings for deactivated organisations",
+        "Ends plan teams, removes chat and video access and cleans up recordings for deactivated organisations",
       category: "Cleanup",
       manualRun: "inline",
     },

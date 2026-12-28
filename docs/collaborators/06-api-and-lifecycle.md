@@ -181,7 +181,7 @@ Together with the accept's second schedule read, this closes the pair of races b
 
 ## Endings
 
-Removal, leaving, declining, expiry and loss of standing all call `endCollaboration` (`lib/collaborators/ending.ts`) inside their transaction and `afterCollaborationEnded` after it. The sequence, including the Stream revocation, is in [04 — Stream chat](04-stream-chat-integration.md#revocation). The function returns null when the row was not in a status the ending applies to, so a second removal, or a removal racing a departure, changes nothing and the caller answers `NOT_FOUND` or `NOT_PENDING`.
+Removal, leaving, declining, expiry, loss of standing and the [closing of an organisation](02-permissions-and-roles.md#when-the-organisation-closes) all call `endCollaboration` (`lib/collaborators/ending.ts`) inside their transaction and `afterCollaborationEnded` after it. The sequence, including the Stream revocation, is in [04 — Stream chat](04-stream-chat-integration.md#revocation). The function returns null when the row was not in a status the ending applies to, so a second removal, or a removal racing a departure, changes nothing and the caller answers `NOT_FOUND` or `NOT_PENDING`.
 
 ## Concurrency and failure
 
