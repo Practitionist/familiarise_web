@@ -98,7 +98,12 @@ it("the same key with a different window is a new attempt; the same inputs repla
       key,
       checkoutRequestFingerprint(moved),
     ),
-  ).toBe("fingerprint-mismatch");
+  ).toEqual({
+    newAttempt: "inputs_changed",
+    lastTotalPaise: Number(stored.amountPaise),
+    paymentId: stored.id,
+    paymentIntent: stored.paymentIntent,
+  });
 
   const replay = await replayByIdempotencyKey(
     buyer.userId,
@@ -106,7 +111,7 @@ it("the same key with a different window is a new attempt; the same inputs repla
     checkoutRequestFingerprint(first),
   );
   expect(replay).not.toBeNull();
-  expect(replay).not.toBe("fingerprint-mismatch");
+  expect(replay).toBeInstanceOf(Response);
   const body = await (replay as Response).json();
   expect(body).toMatchObject({
     reused: true,

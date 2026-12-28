@@ -57,6 +57,7 @@ import {
   holdOrgPlanHostInTx,
 } from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
+import { assertAccountTakesBookingsInTx } from "@/lib/booking/account-closing";
 import {
   capacityRefusal,
   lockRequestCapInTx,
@@ -643,6 +644,7 @@ export async function POST(request: NextRequest) {
                 organizationId: resolvedOrgId,
                 plan: { kind: "MENTORSHIP", id: mentorshipPlanId },
               });
+              await assertAccountTakesBookingsInTx(tx, learnerUserId);
               await holdOrgPlanHostInTx(tx, mentorshipPlan, "This trial");
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
