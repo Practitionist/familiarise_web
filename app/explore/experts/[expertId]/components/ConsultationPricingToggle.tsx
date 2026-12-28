@@ -795,6 +795,8 @@ export default function ConsultationPricingToggle({
                             purpose={requestMode ? "request" : "book"}
                             settled={Number(option.pricePaise ?? 0) <= 0}
                             learnerUserId={learnerUserId}
+                            // Approving a request still refuses this overlap.
+                            overOwnSeats={!requestMode}
                             heldStarts={heldStarts}
                             notifyPlan={{
                               planKind: "CONSULTATION",

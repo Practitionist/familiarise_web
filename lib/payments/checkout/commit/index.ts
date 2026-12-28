@@ -165,33 +165,41 @@ export async function commitCheckout(input: CheckoutCommitInput) {
 
         // A direct-slot 1:1 (consultation or mentorship) re-checks the
         // buyer's calendar inside the commit that writes the hold.
-        const assertBuyerSlotFree = async () => {
+        const assertBuyerSlotFree = async (seatClash?: {
+          accepted: boolean;
+        }) => {
           if (!validatedData.startsAt || !validatedData.endsAt) return;
-          await assertLearnerHasNoOverlappingSession(tx, {
-            userId,
-            windows: [
-              {
-                startsAt: validatedData.startsAt,
-                endsAt: validatedData.endsAt,
-              },
-            ],
-            selfHoldAppointmentIds: await findSelfHoldAppointmentIds(tx, {
-              buyerUserId: userId,
-              appointmentType: validatedData.appointmentType,
-              planId: validatedData.planId,
-              paymentGateway: validatedData.paymentGateway,
-              organizationId,
-              slotStart: new Date(validatedData.startsAt),
-              slotEnd: new Date(validatedData.endsAt),
-              now: new Date(),
-            }),
-          });
+          await assertLearnerHasNoOverlappingSession(
+            tx,
+            {
+              userId,
+              windows: [
+                {
+                  startsAt: validatedData.startsAt,
+                  endsAt: validatedData.endsAt,
+                },
+              ],
+              selfHoldAppointmentIds: await findSelfHoldAppointmentIds(tx, {
+                buyerUserId: userId,
+                appointmentType: validatedData.appointmentType,
+                planId: validatedData.planId,
+                paymentGateway: validatedData.paymentGateway,
+                organizationId,
+                slotStart: new Date(validatedData.startsAt),
+                slotEnd: new Date(validatedData.endsAt),
+                now: new Date(),
+              }),
+            },
+            seatClash,
+          );
         };
 
         // Create appointment based on type (with isTentative flag)
         switch (validatedData.appointmentType) {
           case "CONSULTATION": {
-            await assertBuyerSlotFree();
+            await assertBuyerSlotFree({
+              accepted: validatedData.acceptSeatClash === true,
+            });
             const consultationResult = await handleConsultationCheckout(
               tx,
               validatedData,

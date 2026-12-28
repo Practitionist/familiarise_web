@@ -430,6 +430,9 @@ export interface ExpireStaleRequestsResult {
   /** Experts alerted about a request lapsing within six hours. */
   requestExpiryAlertsSent: number;
   paymentPendingExpired: number;
+  /** People waiting for a time, or for a seat, whose wait can no longer be met. */
+  backupInterestExpired: number;
+  eventWaitlistExpired: number;
   /** Tentative slots freed by the consultation expiry (B1). */
   consultationSlotsReleased: number;
   /**
@@ -2679,6 +2682,8 @@ async function expireStaleRequestsUnlocked(
     mentorshipNudgesSent: nudges.nudged,
     requestExpiryAlertsSent: expiryAlerts.alerted,
     paymentPendingExpired: totalPaymentPending,
+    backupInterestExpired: backupInterest.expired,
+    eventWaitlistExpired: eventWaitlist.expired,
     consultationSlotsReleased: consultationResult.slotsReleased,
     refundsIssued:
       consultationResult.issued +

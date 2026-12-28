@@ -65,6 +65,7 @@ import {
 import {
   releaseSupersededHolds,
   findReusablePendingOrderPayment,
+  keepSeatClashConfirmation,
   openOrderTargetOf,
 } from "@/lib/payments/checkout/order-reuse";
 import { buildPaymentMetadata } from "@/lib/payments/checkout/schema";
@@ -500,6 +501,13 @@ export async function handleCheckout(
       );
     }
     if (reusableOrder) {
+      // The buyer's lock is held, so two tabs cannot both write it.
+      if (validatedData.acceptSeatClash) {
+        await keepSeatClashConfirmation(prisma, {
+          paymentId: reusableOrder.id,
+          userId,
+        });
+      }
       console.log(
         JSON.stringify({
           event: "checkout_open_order_reused",
