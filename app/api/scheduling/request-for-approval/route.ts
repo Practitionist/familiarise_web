@@ -71,7 +71,7 @@ import {
   TRIAL_WINDOW_REFUSAL_STATUS,
 } from "@/lib/trials/slot-check";
 
-import { getSession } from "@/lib/auth-server";
+import { requireApiAuth } from "@/lib/auth-helpers";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import {
   assertExpertStandsInTx,
@@ -229,14 +229,9 @@ async function sponsorRefusal(
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
+    const auth = await requireApiAuth({ onboarded: true });
+    if (auth.error) return auth.error;
+    const { session } = auth;
 
     // Rate limit: 10 approval requests per hour per user
     const rl = await applyRateLimit(requestApprovalLimiter, session.user.id);

@@ -5,6 +5,10 @@ import {
   PAYER_SIGNAL_RETENTION_YEARS,
   REFERRAL_SIGNAL_RETENTION_DAYS,
 } from "@/lib/compliance/signal-retention";
+import {
+  UNVERIFIED_ACCOUNT_TTL_DAYS,
+  UNFINISHED_ACCOUNT_TTL_DAYS,
+} from "@/lib/auth/unfinished-account";
 import { RECORDING_RETENTION_SCHEDULE } from "@/lib/stream/recording-retention-schedule";
 import { CompanyDetails } from "../CompanyDetails";
 import { COMPANY_INFO } from "@/lib/company";
@@ -179,7 +183,14 @@ export default function PrivacyPolicyPage() {
               </td>
               <td>
                 <strong>Required</strong> — Kept while your account is open;
-                erased when you delete your account.
+                erased when you delete your account. An account whose email
+                address is never confirmed is deleted{" "}
+                {UNVERIFIED_ACCOUNT_TTL_DAYS} days after it was created, and one
+                that is confirmed but never finished setting up,{" "}
+                {UNFINISHED_ACCOUNT_TTL_DAYS} days after it was created. We keep
+                it longer only while something else is linked to it, such as a
+                referral, an organisation, an open invitation, a report or a
+                support case.
               </td>
             </tr>
             <tr>
@@ -226,7 +237,9 @@ export default function PrivacyPolicyPage() {
                 <strong>Kept by law</strong> — Retained for 7–8 years under the
                 Income-tax Act, 1961 and the CGST Act, 2017, with your identity
                 replaced by a one-way scrambled code after you delete your
-                account.
+                account. Tax invoices already issued to you are the exception:
+                they keep your name, email address and billing address for that
+                period.
               </td>
             </tr>
             <tr>
@@ -438,8 +451,8 @@ export default function PrivacyPolicyPage() {
 
       <h3 id="data-processors">4.2 With Service Providers (Data Processors)</h3>
       <p>
-        We share limited data with trusted third-party Data Processors under
-        contractual data-processing and confidentiality obligations:
+        We share limited data with the third-party Data Processors below, so
+        that each can provide its part of the service:
       </p>
       <ul>
         <li>

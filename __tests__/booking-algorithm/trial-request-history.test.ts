@@ -172,6 +172,7 @@ beforeEach(() => {
       id: "user-1",
       role: "LEARNER",
       learnerProfileId: LEARNER,
+      onboardingCompleted: true,
     },
   });
   (prisma.mentorshipPlan.findUnique as Mock).mockResolvedValue({

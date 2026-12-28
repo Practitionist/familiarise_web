@@ -34,7 +34,7 @@ export async function POST(
   _req: NextRequest,
   { params }: { params: Promise<{ overageEventId: string }> },
 ) {
-  const authResult = await requireApiAuth();
+  const authResult = await requireApiAuth({ onboarded: true });
   if (authResult.error) return authResult.error;
   const userId = authResult.session.user.id;
   const { overageEventId } = await params;

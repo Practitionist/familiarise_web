@@ -40,6 +40,8 @@ stateDiagram-v2
 
 **Consent.** `recordOnboardingConsent()` writes one `ConsentArtifact` for each sign-up purpose not yet recorded, at `TERMS_VERSION`, plus `MARKETING_COMMS` when ticked, which also subscribes the address to the newsletter. The browser sends only `termsAccepted: true` and `privacyAccepted: true`; it cannot send a timestamp.
 
+Nothing before this writes a sign-up purpose: verifying an address or signing in with Google records none.
+
 **Fully onboarded** is one predicate, `isFullyOnboarded()` (`utils/onboarding-shared.ts`): the flag, and for a `STAFF` account its staff profile as well. Learner and workspace profiles can be created on first use, so they are not part of it.
 
 ### Why the predicate reads the flag and not a persona
@@ -81,6 +83,20 @@ flowchart TD
 **The gate** (`app/onboarding/gate/page.tsx`, `completeOnboardingGateAction`) is open to a person with an `ACTIVE` membership (single sign-on creates one at sign-in), or with a pending, unexpired invitation to their verified address (`canUseOnboardingGate()`). It asks for an 18+ date of birth and consent, with no separate "I am 18" box, then returns the person to `callbackUrl`. It writes no role and no profile. Anyone else who opens it is sent to the wizard.
 
 Accepting an invitation never onboards. A person who is not onboarded gets `403 ONBOARDING_REQUIRED` with a `gateHref`, and the invitation page sends them there and back.
+
+### What waits for onboarding
+
+An API route that creates or pays for a booking or purchase asks `requireApiAuth({ onboarded: true })` (`lib/auth-helpers.ts`), which answers `403 ONBOARDING_REQUIRED` until the flag is set: checkout, a request for approval, a trial, request again, an incident rebook, a product purchase or free claim, and an overage payment. Organisation-funded bookings use the same doors. Back-office accounts pass, as they do in `requireOnboarded`. A new route of this kind passes the option too.
+
+`fetchWithIdentity` answers the refusal by opening the wizard with the current page as `callbackUrl`. The request and trial dialogs put the picked time in that address first, so the person comes back to it. The wizard's guard sends members and invitees on to the gate.
+
+**Why at the API and not only on the pages.** The date of birth is the 18+ check, and the consent record is what lets a session be booked. A page guard covers neither a stale tab nor a direct call.
+
+A member whom single sign-on joined before the gate shows in the organisation's member list with the name, email and photo its own identity provider sent. An administrator may assign that person a programme place; they cannot spend it until the gate is done.
+
+### Leaving without finishing
+
+The wizard and the gate both offer **Delete my account**, the same dialog and `DELETE /api/user/[id]` as Settings. An unfinished account with nothing attached is deleted 30 days after it was created ([the rule](../authentication/sign-in-flows.md#an-account-that-never-verifies-or-never-finishes)), and the wizard says so.
 
 ## 3. The wizard's paths
 
@@ -322,6 +338,7 @@ The expert Home checklist (`deriveExpertChecklist`) stores nothing and has five 
 
 ## Deprecated & Superseded Approaches
 
+- Consent recorded when the address was verified, before the person had seen the purposes. Only the wizard, the gate, organisation creation, invitation accept and the operator gate write it.
 - Provisional organisation-owner actions that saved the role first and the flag after launch.
 - `STAFF` and `ADMIN` branches in the wizard, and `PATCH /api/form/onboarding/[id]`. Operators are created by `createBackofficeUser()`.
 - Invitation accept setting `onboardingCompleted`; the gate replaced it.

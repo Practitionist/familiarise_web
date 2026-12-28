@@ -69,35 +69,49 @@ sequenceDiagram
 
 ### Consent and welcome
 
-They happen at the **first proven address**, never before (`lib/auth/account-lifecycle.ts`).
+The welcome goes out at the **first proven address**, never before (`lib/auth/account-lifecycle.ts`). No sign-in or verification step records consent: the person is shown the purposes during onboarding, and only the answer given there is written.
 
-| Account          | DPDP consent record                       | Welcome mail |
-| ---------------- | ----------------------------------------- | ------------ |
-| Email sign-up    | At the code                               | Yes          |
-| Google, GitHub   | At creation                               | Yes          |
-| Organisation SSO | Not here; the onboarding gate collects it | Yes          |
-| Operator         | Given in the back office                  | No           |
+| Account          | Where consent is asked and recorded                                    | Welcome mail |
+| ---------------- | ---------------------------------------------------------------------- | ------------ |
+| Email sign-up    | The onboarding wizard, or the gate for someone an organisation invited | Yes          |
+| Google, GitHub   | The same                                                               | Yes          |
+| Organisation SSO | The onboarding gate                                                    | Yes          |
+| Operator         | The back office, on first visit                                        | No           |
 
-When the first proof of the address is a completed password reset, no consent is stamped and only the welcome mail goes out, because the reset page shows no consent notice. A failed consent write does not block the sign-in; the user can grant it later and every consent gate stays closed until then.
+Between the proven address and onboarding every `checkConsent` answers no, so such an account has no chat or video access. It cannot book or buy either ([what waits for onboarding](../onboarding/01-system-reference.md#what-waits-for-onboarding)).
 
 A "new sign-in method linked" mail goes out only when a provider is added to an account that already had another way in.
 
-### An account that never verifies
+### An account that never verifies, or never finishes
 
 ```mermaid
 stateDiagram-v2
-  accTitle: An account until it is verified or purged
-  accDescr: A new email account stays unverified while codes are resent. A correct code or a completed reset verifies it. After seven days with nothing attached it is deleted.
+  accTitle: An account until it is onboarded or purged
+  accDescr: A new email account stays unverified while codes are resent. A correct code or a completed reset verifies it, and onboarding finishes it. With nothing attached, an unverified account is deleted after seven days and a verified one that never finished onboarding thirty days after it was created.
   [*] --> Unverified: sign-up
+  [*] --> Verified: Google, GitHub or SSO
   Unverified --> Unverified: resend or sign-in mails a code
   Unverified --> Verified: correct code
   Unverified --> Verified: completed password reset
   Unverified --> Deleted: 7 days, nothing attached
-  Verified --> [*]
+  Verified --> Onboarded: wizard or gate
+  Verified --> Deleted: 30 days, nothing attached
+  Onboarded --> [*]
   Deleted --> [*]
 ```
 
-The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 accounts (`lib/auth/purge-unverified-users.ts`). It deletes only a `USER` account with a password and no other sign-in method that has no profile, booking, payment, invoice, referral or credit, membership, erasure request, grievance, support case, report or product purchase. The delete repeats these conditions, so a user who verifies mid-run survives.
+The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 accounts, oldest first, starting no new one after 16 seconds (`lib/auth/purge-unverified-users.ts`). Both windows count from the account's creation.
+
+| Account                                     | Window  | Sign-in methods                |
+| ------------------------------------------- | ------- | ------------------------------ |
+| Address never verified                      | 7 days  | A password and no other method |
+| Verified, `onboardingCompleted` still false | 30 days | Any                            |
+
+It deletes only a `USER` account that has no profile, booking, payment, invoice, referral or credit, membership, erasure request, grievance, support case, report or product purchase. A verified account is also spared while an invitation to its address is pending. The delete repeats these conditions, so a user who verifies, finishes or books mid-run survives. A date of birth refused as under 18 is never stored, so those accounts are ordinary unfinished ones and leave by the same rule.
+
+What outlives a verified account: its consent records, withdrawn and carrying a pseudonym in place of the user, and its session access log without the user link. Sign-in methods, sessions, preferences and the onboarding draft go with the row, and its uploaded files are deleted straight after.
+
+**Example.** Rohan signs up with Google on 1 March and closes the wizard. On 31 March his account is deleted. Had he used a referral code, the referral row would have kept it.
 
 ### Why no session before the address is proven
 

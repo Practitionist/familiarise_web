@@ -1611,8 +1611,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "purge-unverified-users": {
     meta: {
       title: "Purge unverified users",
-      description: "Delete accounts that never verified their email",
-      operatorDescription: "Deletes accounts that never verified their email",
+      description:
+        "Delete accounts that never verified their email or never finished onboarding",
+      operatorDescription:
+        "Deletes accounts that never verified their email (after 7 days) or never finished setting up (after 30 days)",
       category: "Cleanup",
       manualRun: "inline",
     },

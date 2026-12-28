@@ -271,7 +271,7 @@ Retention windows are in [retention and alerting jobs](housekeeping-bounds.md), 
 | `expire-stale-collaborator-invites` | Invitations unanswered for 14 days, reminder 3 days before | Unreached rows wait a day                                                                    |
 | `catch-up-review-scores`            | Experts whose score is due, by id from a checkpoint        | A failed expert is retried next pass                                                         |
 | `sweep-verification`                | Stale verification requests and unused files               | Reminds at 7 days, closes at 14                                                              |
-| `purge-unverified-users`            | Accounts unverified for 7 days                             | A failed purge is retried the next day                                                       |
+| `purge-unverified-users`            | Accounts unverified for 7 days, or not onboarded for 30    | A failed purge is retried the next day                                                       |
 | `auth-tokens`                       | Expired tokens, sessions and access-log rows               | Stops at its budget; the next run continues                                                  |
 | `expire-onboarding-drafts`          | Drafts idle for 90 days                                    | A draft saved after selection survives                                                       |
 | `archive-webhook-events`            | Old webhook events and deliveries, in batches              | An unfinished run reports `hasMore`                                                          |

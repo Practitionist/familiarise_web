@@ -40,7 +40,7 @@ type RouteParams = { params: Promise<{ productId: string }> };
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const auth = await requireApiAuth();
+    const auth = await requireApiAuth({ onboarded: true });
     if (auth.error) return auth.error;
     const buyerId = auth.session.user.id;
     const limited = await applyRateLimit(checkoutLimiter, buyerId);

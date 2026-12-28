@@ -2,11 +2,21 @@
  * @vitest-environment node
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mockFindMany = vi.hoisted(() => vi.fn());
 const mockDeleteMany = vi.hoisted(() => vi.fn());
 const mockReport = vi.hoisted(() => vi.fn());
 const mockRemoveSubscriber = vi.hoisted(() => vi.fn());
+const mockPurgeFiles = vi.hoisted(() =>
+  vi.fn(async (_db: unknown, _id: string): Promise<string[]> => []),
+);
+const mockTx = vi.hoisted(() => ({
+  $queryRaw: vi.fn(),
+  user: { findFirst: vi.fn(), deleteMany: vi.fn() },
+  invitation: { findFirst: vi.fn() },
+  consentArtifact: { findFirst: vi.fn(), updateMany: vi.fn() },
+}));
+const mockStamp = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -15,6 +25,7 @@ vi.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockFindMany(...args),
       deleteMany: (...args: unknown[]) => mockDeleteMany(...args),
     },
+    $transaction: (run: (tx: unknown) => unknown) => run(mockTx),
   },
 }));
 vi.mock("../../lib/cron/with-cron-lock", () => ({
@@ -24,12 +35,30 @@ vi.mock("../../lib/cron/with-cron-lock", () => ({
 vi.mock("../../lib/novu/subscriber", () => ({
   removeSubscriber: (...args: unknown[]) => mockRemoveSubscriber(...args),
 }));
+vi.mock("../../lib/auth/session-access-log", () => ({
+  detachSessionAccessLogs: vi.fn(),
+  endSessions: async () => ({ count: 1, ended: { sessions: ["s1"] } }),
+  stampSessionEnds: (...args: unknown[]) => mockStamp(...args),
+}));
+vi.mock("../../lib/compliance/dpdp", () => ({
+  withdrawConsent: async () => ({ withdrawnCount: 0 }),
+}));
+vi.mock("../../lib/newsletter/consent-link", () => ({
+  unsubscribeForWithdrawnConsent: vi.fn(),
+}));
+vi.mock("../../lib/compliance/erasure/profile-files", () => ({
+  purgeProfileFiles: (db: unknown, id: string) => mockPurgeFiles(db, id),
+}));
+vi.mock("../../lib/compliance/erasure/scrub-user", () => ({
+  derivePseudonym: (id: string) => `pseudonym:${id}`,
+}));
 vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...args: unknown[]) => mockReport(...args),
 }));
 
 import {
   purgeUnverifiedUsers,
+  unfinishedUserPurgeWhere,
   unverifiedUserPurgeWhere,
 } from "../../lib/auth/purge-unverified-users";
 
@@ -68,6 +97,92 @@ describe("unverifiedUserPurgeWhere", () => {
       supportCasesSubmitted: { none: {} },
       reportsSubmitted: { none: {} },
       reportsReceived: { none: {} },
+    });
+  });
+});
+
+describe("unfinishedUserPurgeWhere", () => {
+  const { emailVerified, onboardingCompleted, createdAt, ...rest } =
+    unfinishedUserPurgeWhere(NOW);
+
+  it("selects verified accounts that did not finish onboarding in 30 days", () => {
+    expect({ emailVerified, onboardingCompleted, createdAt }).toEqual({
+      emailVerified: true,
+      onboardingCompleted: false,
+      createdAt: { lt: new Date("2026-09-09T03:00:00Z") },
+    });
+  });
+
+  it("takes any sign-in method and spares the same activity as an unverified one", () => {
+    const {
+      accounts,
+      emailVerified: _verified,
+      createdAt: _created,
+      ...sparedUnverified
+    } = unverifiedUserPurgeWhere(NOW);
+    expect(accounts).toBeDefined();
+    expect(rest).toEqual(sparedUnverified);
+  });
+});
+
+describe("a verified account that never finished onboarding", () => {
+  const run = () => purgeUnverifiedUsers({ now: NOW });
+
+  beforeEach(() => {
+    mockFindMany.mockResolvedValue([{ id: "u1", emailVerified: true }]);
+    mockRemoveSubscriber.mockResolvedValue(undefined);
+    mockPurgeFiles.mockResolvedValue([]);
+    mockTx.user.findFirst.mockResolvedValue({ email: "asha@example.com" });
+    mockTx.invitation.findFirst.mockResolvedValue(null);
+    mockTx.consentArtifact.findFirst.mockResolvedValue({ id: "c1" });
+    mockTx.user.deleteMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("is deleted under the predicate, with its files, and its consent record outlives it", async () => {
+    await expect(run()).resolves.toMatchObject({ success: true, purged: 1 });
+
+    expect(mockTx.user.deleteMany.mock.calls[0][0].where).toEqual({
+      ...unfinishedUserPurgeWhere(NOW),
+      id: "u1",
+    });
+    expect(mockTx.consentArtifact.updateMany).toHaveBeenCalledWith({
+      where: { userId: "u1", subjectPseudonymousId: null },
+      data: { subjectPseudonymousId: "pseudonym:u1" },
+    });
+    expect(mockStamp).toHaveBeenCalledWith([{ sessions: ["s1"] }], {
+      forgetUser: true,
+    });
+    expect(mockPurgeFiles).toHaveBeenCalledWith(expect.anything(), "u1");
+  });
+
+  it("is spared while an invitation waits for its address", async () => {
+    mockTx.invitation.findFirst.mockResolvedValue({ id: "i1" });
+
+    await expect(run()).resolves.toMatchObject({ success: true, purged: 0 });
+
+    expect(mockTx.user.deleteMany).not.toHaveBeenCalled();
+    expect(mockRemoveSubscriber).not.toHaveBeenCalled();
+  });
+
+  it("is spared when it finished onboarding or booked mid-run", async () => {
+    mockTx.user.findFirst.mockResolvedValue(null);
+
+    await expect(run()).resolves.toMatchObject({ success: true, purged: 0 });
+
+    expect(mockTx.user.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("stops the run when its files cannot be deleted, so no other account loses the rows naming them", async () => {
+    mockFindMany.mockResolvedValue([
+      { id: "u1", emailVerified: true },
+      { id: "u2", emailVerified: true },
+    ]);
+    mockPurgeFiles.mockResolvedValue(["profile-images: not confirmed"]);
+
+    await expect(run()).resolves.toMatchObject({ scanned: 2, purged: 1 });
+
+    expect(mockReport.mock.calls[0][1].extra).toMatchObject({
+      fileUserIds: ["u1"],
     });
   });
 });
