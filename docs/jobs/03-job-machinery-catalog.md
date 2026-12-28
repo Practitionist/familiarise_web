@@ -217,7 +217,7 @@ None of these limits cancels work already in progress.
 | Referral jobs        | 12 s (`lib/referrals/vesting.ts`)                 | The same                                                     |
 | Background function  | 15 minutes                                        | The Stream lifecycle jobs and `transfer-recordings` run here |
 
-A job with several passes can give each pass a share of the budget, so that one slow pass does not starve the next. `reconcile-payment-status` and `reconcile-refunds` are not handed the request's start time, so their deadline counts from the job's own start and leaves out a cold boot. A job without a start deadline is bounded by its slice and the abort.
+A job with several passes can give each pass a share of the budget, so that one slow pass does not starve the next: `expire-stale-requests` (`ARM_STOPS_AT`), `cleanup-abandoned-payments` and the document sweep do. `reconcile-payment-status` and `reconcile-refunds` are not handed the request's start time, so their deadline counts from the job's own start and leaves out a cold boot. A job without a start deadline is bounded by its slice and the abort.
 
 ## 6. What a run reports
 

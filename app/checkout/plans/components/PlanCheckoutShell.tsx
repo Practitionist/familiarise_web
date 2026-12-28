@@ -610,6 +610,7 @@ export function PlanCheckoutShell({
             handleApiError,
             createHandleCheckoutSuccess(toast, flow.type),
             true,
+            attemptKey(checkoutData),
           );
           return;
         }
