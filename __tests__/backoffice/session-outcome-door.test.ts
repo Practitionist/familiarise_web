@@ -86,8 +86,8 @@ const voidedTx = (refund: typeof SESSION_REFUND | null) =>
     },
     // The booking's payment lock.
     $queryRaw: async () => [],
-  // The class's tranche lock.
-  $executeRaw: async () => 0,
+    // The class's tranche lock.
+    $executeRaw: async () => 0,
     refund: { findMany: async () => (refund ? [refund] : []) },
     payment: { findMany: async () => [] },
   }) as unknown as Tx;
