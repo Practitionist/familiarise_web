@@ -172,9 +172,10 @@ Pricing refuses these before any order, and the in-lock re-read repeats the expe
 | `PLAN_NOT_PUBLISHED`        | The plan is withdrawn from sale                                 |
 | `WINDOW_DURATION_MISMATCH`  | The chosen time does not match the plan's length                |
 | `ORG_CREDIT_LIMIT_REACHED`  | Invoice exposure plus this booking exceeds the credit limit     |
+| `ACCOUNT_CLOSING`           | The buyer's account is erased or its erasure is open            |
 | learner overlap             | The buyer already has a session then, for a seat on any session |
 
-A plan visible only to an organisation sells only to that organisation's sponsored buyers. An approved request is paid through a [pay link](05-approval-payments.md), which does not go through this route.
+`ACCOUNT_CLOSING` is decided in the commit, under a lock on the buyer's account ([why](../../compliance/02-dpdp-and-privacy.md)). A plan visible only to an organisation sells only to that organisation's sponsored buyers. An approved request is paid through a [pay link](05-approval-payments.md), which does not go through this route.
 
 ## 6. Seats and late joiners
 

@@ -62,6 +62,8 @@ Then, as ST and again as AD, send `POST /api/checkout` with a valid S-08 body an
 
 **Probe further:** an inspecting staff view must not let ST pay, cancel or reschedule as the buyer; try the buttons and record.
 
+**Also — a learner whose erasure is open (owner-approved, a throwaway account):** as a new learner, file `POST /api/users/me/erasure-requests` `{}`, then try a free trial, a request for approval and a webinar seat. Each answers `409` `ACCOUNT_CLOSING` ("This account is being deleted, so it can't take new bookings…") and R-03 shows no booking. As AD reject the request in the back office; the same three then book.
+
 ## CC-59 — Org owners see only their own org
 
 **Why it matters:** org dashboards hold other companies' spend and people.
