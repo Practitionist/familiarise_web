@@ -15,6 +15,7 @@ import {
   buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import { holdsTimeDuring } from "@/utils/scheduling-engine/extendedTime";
 
 /** Why a trial time was refused; null means it may be written. */
 export type TrialWindowRefusal = "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN";
@@ -53,8 +54,7 @@ export async function validateSlotAvailability(
         seller.userId,
         new Date(),
       ),
-      startsAt: { lt: endTime },
-      endsAt: { gt: startTime },
+      ...holdsTimeDuring({ startsAt: startTime, endsAt: endTime }),
     },
     select: { id: true },
   });
