@@ -95,7 +95,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
 
     expect(delegate.findFirst).toHaveBeenCalledWith({
       where: { jobName: "dunning", status: "RUNNING" },
-      select: { id: true, startedAt: true, createdAt: true },
+      select: { id: true, startedAt: true, createdAt: true, result: true },
     });
     expect(delegate.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
