@@ -227,6 +227,17 @@ describe("the notice", () => {
   });
 });
 
+it("tells a late joiner only of the sessions they bought", async () => {
+  const w = world(6, {}, ["learner", "late"]);
+  const late = w.tx.appointmentParticipant.rows.find(
+    (row) => row.userId === "late",
+  );
+  Object.assign(late!, { sessionsSold: [6] });
+  await add([FIFTH, SIXTH]);
+  const bell = bellPayloads().find((b) => b.recipients.includes("late"));
+  expect(bell?.payload.dates).toMatch(/^(?!.*20 Jan).*27 Jan 2027/);
+});
+
 describe("giving a session back", () => {
   const offers = async () =>
     readSeatAddedSessions(

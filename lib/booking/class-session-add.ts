@@ -9,6 +9,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { stageClassDatesAddedEmails } from "@/lib/email/senders/booking";
+import { followClassSessions } from "@/lib/booking/allocation/event-data";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
@@ -180,7 +181,7 @@ async function commitAdd(tx: Tx, args: AddArgs, windows: Window[]) {
 
   const seats = await tx.appointmentParticipant.findMany({
     where: { appointmentId, ...seatHoldingParticipant(now) },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, sessionsSold: true },
   });
   const learners = seats.filter((seat) => seat.userId !== actorUserId);
   const added: (Window & {
@@ -220,6 +221,8 @@ async function commitAdd(tx: Tx, args: AddArgs, windows: Window[]) {
         .map((seat) => seat.id),
     })),
   });
+  // A date before the first session moves the class's start; none passes its end.
+  await followClassSessions(tx, hosted.cls.id);
   await recomputeEarningsHold(tx, appointmentId);
   return {
     answer: {
@@ -232,7 +235,7 @@ async function commitAdd(tx: Tx, args: AddArgs, windows: Window[]) {
     },
     notices: await stageNotices(tx, args, {
       added,
-      learnerIds: learners.map((seat) => seat.userId),
+      learners,
       giveBackBy: new Date(now.getTime() + GIVE_BACK_MS),
     }),
   };
@@ -332,19 +335,24 @@ async function stageNotices(
   tx: Tx,
   { hosted, actorUserId }: AddArgs,
   notice: {
-    added: readonly { id: string; startsAt: Date; clashing: Set<string> }[];
-    learnerIds: readonly string[];
+    added: readonly {
+      id: string;
+      ordinal: number;
+      startsAt: Date;
+      clashing: Set<string>;
+    }[];
+    learners: readonly { userId: string; sessionsSold: number[] }[];
     giveBackBy: Date;
   },
 ): Promise<{ bells: StagedTrigger[]; emails: StagedEmailBundleEntry[] }> {
-  const { added, learnerIds, giveBackBy } = notice;
+  const { added, learners, giveBackBy } = notice;
   const appointmentId = hosted.appointment.id;
   const plan = hosted.cls.classPlan;
-  const withShare = await seatsWithShareIn(
-    tx,
-    appointmentId,
-    added.map((session) => session.id),
-  );
+  const withShare = new Map<string, Set<string>>();
+  for (const { id, clashing } of added) {
+    if (clashing.size > 0)
+      withShare.set(id, await seatsWithShareIn(tx, appointmentId, [id]));
+  }
   const listed = (dates: readonly Date[]) => (zone: string) =>
     dates.map((date) => zoned(date, zone)).join("; ");
   const dates = added.map((session) => session.startsAt);
@@ -352,17 +360,28 @@ async function stageNotices(
 
   const groups = new Map<
     string,
-    { userIds: string[]; clashes: Date[]; giveBackBy?: Date }
+    { userIds: string[]; dates: Date[]; clashes: Date[]; giveBackBy?: Date }
   >();
-  for (const userId of learnerIds) {
-    const clashes = added
-      .filter((session) => session.clashing.has(userId))
-      .map((session) => session.startsAt);
-    const mayGiveBack = clashes.length > 0 && withShare.has(userId);
-    const key = `${mayGiveBack}:${clashes.map(Number).join()}`;
+  for (const { userId, sessionsSold } of learners) {
+    // A late joiner hears only of the sessions they bought.
+    const bought = added.filter(
+      ({ ordinal }) =>
+        sessionsSold.length === 0 || sessionsSold.includes(ordinal),
+    );
+    if (bought.length === 0) continue;
+    const clashing = bought.filter((session) => session.clashing.has(userId));
+    const mayGiveBack = clashing.some((session) =>
+      withShare.get(session.id)?.has(userId),
+    );
+    const key = [mayGiveBack, bought, clashing]
+      .map((part) =>
+        Array.isArray(part) ? part.map((session) => session.id).join() : part,
+      )
+      .join(":");
     const group = groups.get(key) ?? {
       userIds: [],
-      clashes,
+      dates: bought.map((session) => session.startsAt),
+      clashes: clashing.map((session) => session.startsAt),
       ...(mayGiveBack ? { giveBackBy } : {}),
     };
     group.userIds.push(userId);
@@ -380,7 +399,7 @@ async function stageNotices(
         group.userIds,
         (zone) => ({
           planTitle: plan.title,
-          dates: listed(dates)(zone),
+          dates: listed(group.dates)(zone),
           clashes: listed(group.clashes)(zone),
           giveBackBy: group.giveBackBy ? zoned(group.giveBackBy, zone) : "",
           dashboardUrl: bookingUrl,
@@ -394,7 +413,6 @@ async function stageNotices(
         appointmentId,
         ...group,
         planTitle: plan.title,
-        dates,
         dashboardUrl: bookingUrl,
       }),
       emailType: "CLASS_DATES_ADDED",
@@ -406,7 +424,9 @@ async function stageNotices(
     ...(await collaboratorUserIds("class", plan.id, tx)),
   ].filter(
     (id): id is string =>
-      !!id && id !== actorUserId && !learnerIds.includes(id),
+      !!id &&
+      id !== actorUserId &&
+      !learners.some((seat) => seat.userId === id),
   );
   if (team.length > 0) {
     bells.push(
