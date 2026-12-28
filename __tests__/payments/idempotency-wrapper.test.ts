@@ -410,6 +410,30 @@ describe("an unsettled claim is in flight only for its lease", async () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it("a takeover runs under the first run's operation id; a freed or expired key gets a new one", async () => {
+    const ids: (string | null)[] = [];
+    const run =
+      (answer: () => Promise<NextResponse>) =>
+      (_body: unknown, operationId: string | null) => {
+        ids.push(operationId);
+        return answer();
+      };
+    const sendAs = (answer: () => Promise<NextResponse>) =>
+      withIdempotency(req({ a: 1 }, KEY), RERUN_SAFE, run(answer));
+
+    await claimed(sendAs(crashed));
+    vi.setSystemTime(T0 + IN_FLIGHT_LEASE_MS);
+    // The retry takes over, is refused, and so frees the key.
+    await sendAs(async () => NextResponse.json({}, { status: 409 }));
+    await sendAs(answers("fresh"));
+    vi.setSystemTime(T0 + 3 * 24 * 60 * 60 * 1000);
+    await sendAs(answers("after expiry"));
+
+    expect(ids[0]).toEqual(expect.any(String));
+    expect(ids[1]).toBe(ids[0]);
+    expect(new Set(ids).size).toBe(3);
+  });
+
   it("two retries that read one lapsed claim: exactly one takes it over and runs", async () => {
     await claimed(send(crashed));
     vi.setSystemTime(T0 + IN_FLIGHT_LEASE_MS + 1_000);
@@ -522,19 +546,19 @@ describe("each door behind the wrapper declares whether a second run is safe", (
     ["lib/booking/plan-session-door.ts", true],
     // A second run finds the remedy already claimed and refuses.
     ["app/api/incidents/remedies/[remedyId]/rebook/route.ts", true],
-    // Once the first release's request is closed, a second run releases the booking again.
-    ["app/api/appointments/[appointmentId]/reschedule/route.ts", false],
+    // A second run finds the request the first one opened and finishes from it.
+    ["app/api/appointments/[appointmentId]/reschedule/route.ts", true],
     // A second run finds each session already moved and answers the first move.
     ["app/api/appointments/[appointmentId]/move-sessions/route.ts", true],
     // A second run answers with the extra already at that time.
     ["app/api/appointments/[appointmentId]/extra-sessions/route.ts", true],
-    // A second run finds the extra already at that time.
+    // The same record, on the extra's one session.
     [
       "app/api/appointments/[appointmentId]/extra-sessions/[extraId]/move/route.ts",
       true,
     ],
-    // A second run moves the sessions onto the times they hold and renews the free-leave window.
-    ["app/api/appointments/[appointmentId]/retime-series/route.ts", false],
+    // The move's history row carries the operation's id, so a second run answers as the first did.
+    ["app/api/appointments/[appointmentId]/retime-series/route.ts", true],
   ];
 
   function sourceFiles(dir: string): string[] {
@@ -549,7 +573,10 @@ describe("each door behind the wrapper declares whether a second run is safe", (
 
   it.each(DOORS)("%s: rerunSafe %s", (file, rerunSafe) => {
     const source = readFileSync(join(ROOT, file), "utf8");
-    expect(/rerunSafe: true/.test(source)).toBe(rerunSafe);
+    // A platform operator's release writes no request, so that one claim is never taken over.
+    expect(
+      /rerunSafe: (?:true|!isPrivileged\(session\.user\.role\))/.test(source),
+    ).toBe(rerunSafe);
   });
 
   it("no door uses the wrapper without being listed here", () => {

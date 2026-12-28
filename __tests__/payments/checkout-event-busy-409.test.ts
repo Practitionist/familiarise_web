@@ -48,6 +48,7 @@ it("answers event-lock contention 409 EVENT_CHECKOUT_BUSY with retryAfter", asyn
         eventId: "web-1",
         planId: "plan-1",
         paymentGateway: "RAZORPAY",
+        clientIdempotencyKey: "key-1",
       }),
     }),
   );
@@ -87,4 +88,24 @@ it("answers a same-key double submit with the first attempt's replay, not busy",
 
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ success: true, reused: true });
+});
+
+it("refuses a checkout without a key and mints none for it", async () => {
+  const res = await POST(
+    new NextRequest("https://x.test/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        appointmentType: "WEBINAR",
+        eventId: "web-1",
+        planId: "plan-1",
+        paymentGateway: "RAZORPAY",
+      }),
+    }),
+  );
+  expect(res.status).toBe(400);
+  expect(await res.json()).toMatchObject({
+    errorType: "IDEMPOTENCY_KEY_REQUIRED",
+    yourCardWasNotCharged: true,
+  });
 });

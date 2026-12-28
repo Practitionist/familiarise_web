@@ -278,6 +278,17 @@ export function useConsultationCheckout(
   );
 
   const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
+  // Over a class or webinar seat of theirs the buyer may still book, once they say so.
+  const onlySeats =
+    clashes.length > 0 && clashes.every(({ own }) => own.isSeat);
+  const [seatClashAccepted, setSeatClashAccepted] = useState(false);
+  const fieldsToSend = useMemo(
+    () =>
+      checkoutPlanFields && onlySeats && seatClashAccepted
+        ? { ...checkoutPlanFields, acceptSeatClash: true }
+        : checkoutPlanFields,
+    [checkoutPlanFields, onlySeats, seatClashAccepted],
+  );
   const chooseAnotherTime = useChooseAnotherTime(
     expertProfileId,
     planId,
@@ -400,9 +411,18 @@ export function useConsultationCheckout(
   }, [validatedSearchParams]);
 
   const beforePay = useCallback(() => {
+    if (onlySeats && !seatClashAccepted) {
+      toast({
+        title: "Confirm the overlap first",
+        description:
+          "You have a seat in a class or webinar at this time. Tick the box beside the time to book this session as well.",
+        variant: "destructive",
+      });
+      return false;
+    }
     writeHoldMarker(holdMarkerKey);
     return true;
-  }, [holdMarkerKey]);
+  }, [holdMarkerKey, onlySeats, seatClashAccepted, toast]);
 
   const slotGoneMessage =
     slotPassedError ?? (slotTooSoon ? SLOT_TOO_SOON_ON_LOAD : null);
@@ -478,6 +498,11 @@ export function useConsultationCheckout(
         <BuyerBusyNotice
           clashes={clashes}
           zone={viewer.zone}
+          confirm={
+            onlySeats
+              ? { checked: seatClashAccepted, onChange: setSeatClashAccepted }
+              : null
+          }
           another={
             expertProfileId
               ? {
@@ -536,7 +561,7 @@ export function useConsultationCheckout(
         />
       </>
     ),
-    checkoutPlanFields,
+    checkoutPlanFields: fieldsToSend,
     soldOut: false,
     beforePay,
     onCheckoutRefusal,

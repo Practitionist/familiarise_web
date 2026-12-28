@@ -1104,6 +1104,34 @@ Nothing is renamed. One key is added.
 | ------------------------------------ | --- | ------ | --------------------------------------------------------------------------------------------------------------- |
 | `GET /api/scheduling/event-waitlist` | res | absent | `notForYou`: a sentence when a seat is free but not for this caller, else null. Show it instead of a buy button |
 
+### 6.39 A checkout must name its attempt (`fix/seat-opened-email-and-checkout-words`)
+
+Nothing is renamed. `POST /api/checkout` used to make a key for a body that had none, which protected nothing against a retry.
+
+| Route                | Dir | Old                                                   | New                                                                                                                             |
+| -------------------- | --- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/checkout` | req | `clientIdempotencyKey` optional (8 to 128 characters) | required; without it 400 with `errorType: "IDEMPOTENCY_KEY_REQUIRED"` and `yourCardWasNotCharged: true`, and nothing is written |
+
+Send one key per attempt and the same key on every retry of it. The other checkout reads (`own-open-order`, `buyer-clashes`, the discount check) still take a body without it.
+
+### 6.40 Trials on an organisation's appointments (`feat/organisation-sees-trials-on-its-plans`)
+
+Nothing is renamed. One value and one key are added.
+
+| Route                                         | Dir | Old                               | New                                                                    |
+| --------------------------------------------- | --- | --------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/appointments` | req | `appointmentType=TRIAL` was a 400 | accepted; trials on the organisation's plans are also in the full list |
+| the same route, `GET /api/appointments`       | res | `trial` had no plan               | `trial.mentorshipPlan.title`                                           |
+
+### 6.41 A limit on free trials (`feat/three-free-trials-a-month`)
+
+Nothing is renamed. One refusal is added.
+
+| Route                               | Dir | Old                    | New                                                                                     |
+| ----------------------------------- | --- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `POST /api/trials`                  | res | absent                 | 409 `FREE_TRIAL_LIMIT` with `error` (say it as it is) and `retryAt`                     |
+| `GET /api/trials/check-eligibility` | res | did not know the limit | `isEligible: false` and the same sentence in `reason`, for a free trial of a named plan |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

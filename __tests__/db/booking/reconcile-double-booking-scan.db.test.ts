@@ -150,3 +150,54 @@ describe("reconcile double-booking scan × freed host time", () => {
     );
   });
 });
+
+it("confirms a paid session left unconfirmed only when neither person has another booking then", async () => {
+  const seedPaid = async (
+    days: number,
+    clash: "none" | "expert" | "learner",
+  ) => {
+    const host = await seedHost();
+    const learner = await seedLearner();
+    const window = hourFrom(futureAt(days, 10));
+    if (clash !== "none") {
+      // A live unpaid hold, which no database constraint compares.
+      await seedOneToOne(
+        "consultation",
+        clash === "expert" ? host : await seedHost(),
+        clash === "learner" ? learner : await seedLearner(),
+        window,
+        {
+          status: "APPROVED_PENDING_PAYMENT",
+          bookingSource: "REQUEST_SUBMITTED",
+          isTentative: true,
+          payment: {
+            status: "PENDING",
+            expiresAt: new Date(Date.now() + HOUR_MS),
+          },
+        },
+      );
+    }
+    return seedOneToOne("consultation", host, learner, window, {
+      status: "APPROVED",
+      isTentative: true,
+      participantStatus: "CONFIRMED",
+      payment: { status: "SUCCEEDED", expiresAt: null },
+    });
+  };
+  const free = await seedPaid(15, "none");
+  const expertBusy = await seedPaid(16, "expert");
+  const learnerBusy = await seedPaid(17, "learner");
+
+  await reconcileOccurrenceAvailability();
+
+  const tentative = async (id: string) =>
+    (
+      await prisma.appointmentOccurrence.findUniqueOrThrow({
+        where: { id },
+        select: { isTentative: true },
+      })
+    ).isTentative;
+  expect(await tentative(free.occurrenceId)).toBe(false);
+  expect(await tentative(expertBusy.occurrenceId)).toBe(true);
+  expect(await tentative(learnerBusy.occurrenceId)).toBe(true);
+});

@@ -380,6 +380,8 @@ export interface AvailabilityGridEtagKey {
   /** Resolved, not requested — this is what actually shapes the payload. */
   includeAppointmentDetails: boolean;
   learnerUserId: string | null;
+  /** The caller's own class and webinar seats are left out of the busy time. */
+  overOwnSeats?: boolean;
   webinarId?: string | null;
   classId?: string | null;
   /** {@link leadTimeBucket} at request time: moves when a cell enters the lead time. */
@@ -460,6 +462,7 @@ export function availabilityGridEtag(
     key.timezone,
     key.includeAppointmentDetails ? "d1" : "d0",
     key.learnerUserId ?? "",
+    key.overOwnSeats ? "s1" : "s0",
     key.webinarId ?? "",
     key.classId ?? "",
     String(key.leadBucket),

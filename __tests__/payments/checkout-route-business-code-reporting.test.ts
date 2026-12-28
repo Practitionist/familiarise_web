@@ -94,7 +94,12 @@ function checkoutRequest(body: Record<string, unknown> = {}) {
   return new NextRequest("https://x.test/api/checkout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ appointmentId: "appt_1", amount: 100, ...body }),
+    body: JSON.stringify({
+      appointmentId: "appt_1",
+      amount: 100,
+      clientIdempotencyKey: "key-1",
+      ...body,
+    }),
   });
 }
 

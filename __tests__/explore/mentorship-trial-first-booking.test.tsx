@@ -10,6 +10,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CreateTrialSchema } from "@/schemas/trials";
 
 const mockToast = vi.hoisted(() => vi.fn());
+/** What the step's early eligibility read answers; nothing for a learner with no profile. */
+const mockEligibility = vi.hoisted(() => ({
+  data: undefined as { isEligible: boolean; reason: string } | undefined,
+}));
 
 vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("@/lib/auth-client", () => ({
@@ -21,6 +25,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
+  useQuery: () => ({ data: mockEligibility.data }),
 }));
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
@@ -57,6 +62,8 @@ import { MentorshipTrialStep } from "@/app/explore/experts/[expertId]/components
 
 type Call = { url: string; method: string; body: unknown };
 const calls: Call[] = [];
+/** What POST /api/trials answers, in order; booked once they run out. */
+const trialAnswers: { status: number; body: unknown }[] = [];
 
 // jsdom has no Response: the fields requireJsonResponse reads.
 const json = (status: number, body: unknown) => ({
@@ -71,6 +78,7 @@ const json = (status: number, body: unknown) => ({
 
 beforeEach(() => {
   calls.length = 0;
+  mockEligibility.data = undefined;
   mockToast.mockClear();
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
@@ -84,14 +92,15 @@ beforeEach(() => {
       return json(404, { error: "Learner profile not found" });
     }
     if (url === "/api/trials" && method === "POST") {
-      return json(201, { success: true });
+      const next = trialAnswers.shift();
+      return next ? json(next.status, next.body) : json(201, { success: true });
     }
     return json(500, { error: "unexpected call" });
   });
   Object.assign(global, { fetch: fetchMock });
 });
 
-it("posts the first trial without a learner profile, and the route's schema accepts it", async () => {
+const openStep = () =>
   render(
     <MentorshipTrialStep
       expertProfileId="cp-other"
@@ -105,6 +114,38 @@ it("posts the first trial without a learner profile, and the route's schema acce
       onDone={vi.fn()}
     />,
   );
+
+it("over a class or webinar seat, books only after the learner ticks the box", async () => {
+  trialAnswers.push({
+    status: 409,
+    body: { error: "Confirm it.", code: "SEAT_CLASH_UNCONFIRMED" },
+  });
+  openStep();
+  fireEvent.click(screen.getByText("Pick a time"));
+  fireEvent.click(screen.getByText("Book trial"));
+
+  const box = await screen.findByRole("checkbox", {
+    name: /Book this session as well/,
+  });
+  const book = screen.getByText("Book trial");
+  await waitFor(() => expect(book).toBeDisabled());
+  expect(mockToast).not.toHaveBeenCalled();
+
+  fireEvent.click(box);
+  fireEvent.click(screen.getByText("Book trial"));
+  await waitFor(() =>
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Trial booked" }),
+    ),
+  );
+  const posted = calls
+    .filter((c) => c.url === "/api/trials")
+    .map((c) => CreateTrialSchema.parse(c.body).acceptSeatClash);
+  expect(posted).toEqual([undefined, true]);
+});
+
+it("posts the first trial without a learner profile, and the route's schema accepts it", async () => {
+  openStep();
   fireEvent.click(screen.getByText("Pick a time"));
   fireEvent.click(screen.getByText("Book trial"));
 
@@ -120,4 +161,25 @@ it("posts the first trial without a learner profile, and the route's schema acce
   expect(parsed.data?.learnerProfileId).toBeUndefined();
   // No profile, so no earlier trial to check: the route's own guards decide.
   expect(calls.some((c) => c.url.includes("check-eligibility"))).toBe(false);
+});
+
+it("says why a learner can't have a free trial in place of the times", () => {
+  const reason = "You've booked 3 free trials in the last 30 days.";
+  mockEligibility.data = { isEligible: false, reason };
+  render(
+    <MentorshipTrialStep
+      expertProfileId="cp-other"
+      expertName="Other Expert"
+      mentorshipPlanId="plan-1"
+      planTitle="Mentorship"
+      trialDurationMinutes={30}
+      trialPricePaise={0}
+      zone="Asia/Kolkata"
+      onBack={vi.fn()}
+      onDone={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(reason);
+  expect(screen.queryByText("Pick a time")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Book trial" })).toBeNull();
 });

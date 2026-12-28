@@ -80,6 +80,8 @@ export interface SingleTimePickerProps {
   staying?: readonly { startMs: number; endMs: number }[];
   /** The viewer as a learner, so their own busy times read taken. */
   learnerUserId?: string;
+  /** Offer times the buyer holds only a class or webinar seat at: the door asks them before it books. */
+  overOwnSeats?: boolean;
   /** The event being placed or moved: a move frees its own sessions. */
   event?: AvailabilityEvent;
   /**
@@ -229,6 +231,7 @@ export function SingleTimePicker({
   ownHoursOnly,
   staying,
   learnerUserId,
+  overOwnSeats,
   event,
   heldStarts,
   notifyPlan,
@@ -335,6 +338,7 @@ export function SingleTimePicker({
     monthStart: month,
     timezone: mounted ? zone : null,
     learnerUserId,
+    overOwnSeats,
     event,
     lead,
     bypassRef,
@@ -474,6 +478,7 @@ export function SingleTimePicker({
     monthStart: nextMonthStart,
     timezone: mounted && needNextMonth && canGoForward ? zone : null,
     learnerUserId,
+    overOwnSeats,
     event,
     lead,
   });

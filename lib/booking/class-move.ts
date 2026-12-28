@@ -127,6 +127,8 @@ export interface ClassMove<Outcome> {
   assertMovable: (tx: Tx, now: Date) => Promise<{ schedulingTimezone: string }>;
   /** The history reason of one moved session. */
   reasonOf: (session: MovableSession) => string;
+  /** The id the first moved session's history row takes, so a retry of this operation finds the move. */
+  operationId?: string | null;
   /** Whether the rows carry `movedAt`, which prices a later whole-class leave. */
   stampMovedAt: boolean;
   /** Only the listed sessions moved, so the notice says the others stay. */
@@ -150,7 +152,10 @@ export interface ClassMove<Outcome> {
 async function confirmMovedSessions(
   tx: Tx,
   appointmentId: string,
-  move: Pick<ClassMove<unknown>, "windows" | "reasonOf" | "stampMovedAt">,
+  move: Pick<
+    ClassMove<unknown>,
+    "windows" | "reasonOf" | "stampMovedAt" | "operationId"
+  >,
   now: Date,
   actor: { actorUserId: string; organizationId: string | null },
 ): Promise<void> {
@@ -169,10 +174,11 @@ async function confirmMovedSessions(
   if (lifted.count !== windows.length)
     throw moveRefusal(CLASS_CHANGED_MEANWHILE);
   try {
-    for (const { session, startsAt, endsAt } of windows) {
+    for (const [index, { session, startsAt, endsAt }] of windows.entries()) {
       const confirmed = await transitionOccurrenceCompletion(tx, {
         ...actor,
         reason: move.reasonOf(session),
+        historyId: (index === 0 && move.operationId) || undefined,
         appointmentId,
         at: now,
         where: {
@@ -355,6 +361,7 @@ export async function commitClassMove<Outcome>(
       stageAppointmentRescheduledEmail(prisma, {
         appointmentId,
         userIds,
+        attendeeUserIds: userIds,
         outcome: "MOVED",
         appointmentType: "class",
         oldStartsAt: moves[0].from,
@@ -439,4 +446,22 @@ export async function clashingAttendees(
     }
   }
   return clashing;
+}
+
+/** How many of the class's seat holders now hold another booking at these times; what a repeated move answers. */
+export async function countSeatClashes(
+  appointmentId: string,
+  windows: readonly { startsAt: Date; endsAt: Date }[],
+): Promise<number> {
+  const seats = await prisma.appointmentParticipant.findMany({
+    where: { appointmentId, ...seatHoldingParticipant(new Date()) },
+    select: { userId: true },
+  });
+  const clashing = await clashingAttendees(
+    prisma,
+    appointmentId,
+    seats.map((s) => s.userId),
+    windows,
+  );
+  return clashing.size;
 }

@@ -394,9 +394,23 @@ describe("orphan auto-heal", () => {
       expect.objectContaining({ correlationId: "orphan-escrow:pay_stale_1" }),
     );
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+    // The marker lists it on the Stuck tab, under "Paid, but the booking didn’t finish".
+    expect(mockPaymentUpdateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "pay_stale_1",
+        paymentStatus: "SUCCEEDED",
+        appointmentId: null,
+      }),
+      data: {
+        description: expect.stringMatching(/^REQUIRES_MANUAL_RECOVERY:/),
+      },
+    });
 
+    // A run that crashed after its event still marks the row.
+    mockPaymentUpdateMany.mockClear();
     mockSystemEventFindFirst.mockResolvedValue({ id: "ev_1" });
     const second = await reconcileOrphanedPayments({ limit: 10 });
     expect(second.escrowed).toBe(0);
+    expect(mockPaymentUpdateMany).toHaveBeenCalledTimes(1);
   });
 });

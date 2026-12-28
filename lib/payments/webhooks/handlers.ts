@@ -17,8 +17,16 @@ import {
   RELEASED_PARTICIPANT_STATUSES,
 } from "@/lib/booking/participants";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
-import { markAppointmentWindowsBooked } from "@/lib/booking/backup-interest";
-import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
+import {
+  flushBackupInterestNotices,
+  markAppointmentWindowsBooked,
+  stageNoticesForAppointmentHolds,
+} from "@/lib/booking/backup-interest";
+import {
+  finishSeatOpenedNotices,
+  markEventWaitlistBooked,
+  stageSeatOpenedNotices,
+} from "@/lib/booking/event-waitlist";
 import prisma, { type Tx } from "@/lib/prisma";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import { orderNotesPaymentIdSchema } from "@/schemas/webhooks/razorpay";
@@ -86,6 +94,10 @@ import {
 } from "@/lib/booking/class-enrolment";
 import { isLiveSession, missedAt } from "@/lib/booking/misses";
 import { findLearnerOverlaps } from "@/lib/payments/checkout/occupancy-validate";
+import {
+  ownSeatWhere,
+  SEAT_CLASH_CONFIRMED_REASON,
+} from "@/lib/booking/seat-clash";
 import {
   recordSystemError,
   recordSystemErrorSafe,
@@ -1795,11 +1807,19 @@ export async function handlePaymentSuccess(
         }
       }
 
-      const firstSlot = await prisma.appointmentOccurrence.findFirst({
-        where: { appointmentId },
-        orderBy: { startsAt: "asc" },
-        select: { startsAt: true },
-      });
+      // The next session, else the first: a late joiner is not given a past date.
+      const earliestLive = (from?: Date) =>
+        prisma.appointmentOccurrence.findFirst({
+          where: {
+            appointmentId,
+            ...liveOccurrenceWhere,
+            ...(from ? { startsAt: { gt: from } } : {}),
+          },
+          orderBy: { startsAt: "asc" },
+          select: { startsAt: true },
+        });
+      const firstSlot =
+        (await earliestLive(new Date())) ?? (await earliestLive());
       if (!firstSlot?.startsAt) {
         console.log(
           JSON.stringify({
@@ -1897,7 +1917,7 @@ export async function handlePaymentFailure(
     preRenderedFailedEmail = undefined;
   }
 
-  const staged = await prisma.$transaction(async (tx) => {
+  const failInTx = async (tx: Tx) => {
     const expertUserSelect = {
       select: {
         expertProfile: {
@@ -2023,9 +2043,9 @@ export async function handlePaymentFailure(
       reason: "Payment failed",
     });
 
-    if (payment.appointment) {
-      await cleanupFailedPaymentAppointment(tx, payment.appointment.id);
-    }
+    const freed = payment.appointment
+      ? await releaseFailedPaymentHold(tx, payment.appointment, payment.userId)
+      : null;
 
     const failedEmail = await stagePaymentFailedEmail(
       tx,
@@ -2062,7 +2082,12 @@ export async function handlePaymentFailure(
     console.log(
       `📧 Payment failure notification staged for payment ${paymentIntentId}`,
     );
-    return { failedEmail, bell: bell?.staged ?? null };
+    return { failedEmail, bell: bell?.staged ?? null, freed };
+  };
+  // A freed seat renders one email per waiter inside, too long for the default 5 s.
+  const staged = await prisma.$transaction(failInTx, {
+    maxWait: 10_000,
+    timeout: 15_000,
   });
 
   if (staged?.failedEmail) {
@@ -2074,6 +2099,8 @@ export async function handlePaymentFailure(
     );
   }
   if (staged?.bell) await attemptTrigger(staged.bell);
+  await finishSeatOpenedNotices(staged?.freed?.seatOpened);
+  await flushBackupInterestNotices(staged?.freed?.holds);
 }
 
 /** CAS liveness re-stamp on a class or webinar so a capture after event cancellation is detected. */
@@ -2661,12 +2688,30 @@ export async function confirmExistingAppointment(
     // One clock for every seat-liveness read of this confirmation.
     const now = opts?.now ?? new Date();
     // The payer is included: their own other live booking at this time is a double-book, refunded below.
-    const participantIds = (
-      await tx.appointmentParticipant.findMany({
-        where: { appointmentId, ...timeHoldingParticipant(now) },
-        select: { userId: true },
-      })
-    ).map((p) => p.userId);
+    const participants = await tx.appointmentParticipant.findMany({
+      where: { appointmentId, ...timeHoldingParticipant(now) },
+      select: { userId: true, role: true },
+    });
+    const participantIds = participants.map((p) => p.userId);
+    // The learner confirmed this booking over a class or webinar seat, so that seat is no conflict of theirs.
+    const learnerId = participants.find((p) => p.role === "LEARNER")?.userId;
+    const seatClashConfirmed =
+      learnerId !== undefined &&
+      (await tx.bookingStatusHistory.findFirst({
+        where: { appointmentId, reason: SEAT_CLASH_CONFIRMED_REASON },
+        select: { id: true },
+      })) !== null;
+    const seatsOf = (userIds: string[]) => ({
+      participants: {
+        some: { userId: { in: userIds }, ...timeHoldingParticipant(now) },
+      },
+    });
+    const heldByParty: Prisma.AppointmentWhereInput[] = seatClashConfirmed
+      ? [
+          seatsOf(participantIds.filter((id) => id !== learnerId)),
+          { AND: [seatsOf([learnerId]), { NOT: ownSeatWhere(learnerId) }] },
+        ]
+      : [seatsOf(participantIds)];
     const expertProfileId =
       appointment.consultation?.consultationPlan?.expertProfileId ??
       appointment.mentorship?.mentorshipPlan?.expertProfileId ??
@@ -2732,39 +2777,12 @@ export async function confirmExistingAppointment(
           id: { not: slot.id },
           ...holdsTimeDuring(slot),
           ...conflictStates,
-          appointment:
-            cohostCommitments.length > 0
-              ? {
-                  AND: [
-                    { OR: buildOccupiedAppointmentFilter() },
-                    {
-                      OR: [
-                        ...(participantIds.length > 0
-                          ? [
-                              {
-                                participants: {
-                                  some: {
-                                    userId: { in: participantIds },
-                                    ...timeHoldingParticipant(now),
-                                  },
-                                },
-                              },
-                            ]
-                          : []),
-                        ...cohostCommitments,
-                      ],
-                    },
-                  ],
-                }
-              : {
-                  OR: buildOccupiedAppointmentFilter(),
-                  participants: {
-                    some: {
-                      userId: { in: participantIds },
-                      ...timeHoldingParticipant(now),
-                    },
-                  },
-                },
+          appointment: {
+            AND: [
+              { OR: buildOccupiedAppointmentFilter() },
+              { OR: [...heldByParty, ...cohostCommitments] },
+            ],
+          },
         },
         select: { id: true, appointmentId: true },
       });
@@ -3061,6 +3079,39 @@ export async function expireGatewayRefundedOrder(
       },
     ),
   );
+}
+
+/**
+ * Frees what a payment that failed for good was holding, and tells the learners
+ * waiting for it in the same transaction: the payer's own held seat on a shared
+ * event (never another buyer's), or a one-to-one booking's tentative times.
+ */
+async function releaseFailedPaymentHold(
+  tx: Tx,
+  appointment: { id: string; appointmentType: AppointmentsType },
+  payerUserId: string,
+) {
+  const isEvent =
+    appointment.appointmentType === "WEBINAR" ||
+    appointment.appointmentType === "CLASS";
+  const released = isEvent
+    ? await transitionParticipant(
+        tx,
+        { appointmentId: appointment.id, userId: payerUserId },
+        "CANCELLED",
+        { fromIn: ["HELD"] },
+      )
+    : 0;
+  const seatOpened =
+    released > 0
+      ? await stageSeatOpenedNotices(tx, appointment.id, new Date())
+      : null;
+  // Read before the cleanup below stops these times counting as held.
+  const holds = isEvent
+    ? null
+    : await stageNoticesForAppointmentHolds(tx, appointment.id);
+  await cleanupFailedPaymentAppointment(tx, appointment.id);
+  return { seatOpened, holds };
 }
 
 export async function cleanupFailedPaymentAppointment(

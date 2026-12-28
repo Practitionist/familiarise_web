@@ -25,7 +25,6 @@ interface PaymentFailedEmailProps {
   currency: string;
   retryUrl: string;
   failureReason?: string;
-  expiresAt?: string; // ISO date string
 }
 
 export const PaymentFailedEmail = ({
@@ -38,19 +37,8 @@ export const PaymentFailedEmail = ({
   // fallback (callers always pass the checkout pay page explicitly).
   retryUrl = `${getAppUrl()}/dashboard/go/client/payments`,
   failureReason = "Payment could not be processed",
-  expiresAt,
 }: PaymentFailedEmailProps) => {
   const previewText = `Payment failed for your ${appointmentType} with ${expertName}`;
-  const expiryDate = expiresAt
-    ? new Date(expiresAt).toLocaleDateString("en-US", {
-        weekday: "long",
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : null;
 
   return (
     <Html>
@@ -77,7 +65,7 @@ export const PaymentFailedEmail = ({
             </Section>
 
             <Section style={paymentDetails}>
-              <table style={detailsTable}>
+              <table role="presentation" style={detailsTable}>
                 <tbody>
                   <tr>
                     <td style={detailLabel}>Amount:</td>
@@ -92,12 +80,6 @@ export const PaymentFailedEmail = ({
                         appointmentType.slice(1)}
                     </td>
                   </tr>
-                  {expiryDate && (
-                    <tr>
-                      <td style={detailLabel}>Payment Link Expires:</td>
-                      <td style={detailValue}>{expiryDate}</td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </Section>
@@ -120,14 +102,6 @@ export const PaymentFailedEmail = ({
                 Retry Payment
               </Button>
             </Section>
-
-            {expiresAt && (
-              <Text style={warningText}>
-                ⏰ <strong>Time Sensitive:</strong> This payment link will
-                expire in 48 hours. If you don't complete the payment before
-                then, your request will be reverted to pending status.
-              </Text>
-            )}
 
             <Hr style={divider} />
 
@@ -276,17 +250,6 @@ const button = {
   textAlign: "center" as const,
   display: "block",
   padding: "14px 24px",
-};
-
-const warningText = {
-  fontSize: "14px",
-  lineHeight: "1.5",
-  color: "#d97706",
-  backgroundColor: "#fef3c7",
-  padding: "12px",
-  borderRadius: "5px",
-  margin: "20px 0",
-  border: "1px solid #fde68a",
 };
 
 const divider = {

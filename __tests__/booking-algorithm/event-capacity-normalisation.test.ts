@@ -57,7 +57,7 @@ vi.mock("../../lib/booking/event-waitlist", async () => ({
     "../../lib/booking/event-waitlist",
   )),
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
 }));

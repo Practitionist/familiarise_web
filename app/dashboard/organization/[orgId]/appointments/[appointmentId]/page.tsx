@@ -40,6 +40,7 @@ import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { SwitchableZoneProvider } from "@/lib/time/zoned-format";
 import { OrgActorDetail, type OrgActorDetailProps } from "./OrgActorDetail";
 import { orgActorStatusFacts } from "@/lib/appointments/org-actor-status";
+import { moveSide } from "@/lib/appointments/move-side";
 
 type Appointment = TAppointmentDetail["appointment"];
 
@@ -81,7 +82,7 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     // The live proposal, so the badge reads "Being moved" here as on every page.
     reschedule: open
       ? {
-          by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
+          by: moveSide(open.initiatorRole),
           proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: null,
           expiresAt: open.expiresAt,
@@ -121,8 +122,8 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
  *   3. Operators — `operations.read` sees the ADR 20 metadata the Everyone list
  *      shows; the funding org's payer-side actors may also cancel or ask to
  *      reschedule a 1:1 booking from it (`canActForOrg`), and the organisation
- *      that owns the plan cancels any booking on it (`catalog.manage`). A trial
- *      on its plan opens for those catalog managers only.
+ *      that owns the plan cancels any booking on it (`catalog.manage`),
+ *      a trial included.
  *
  * Both ids come from the URL and neither constrains the other, so the page
  * first proves membership, then that the appointment is THIS org's, and only
@@ -172,7 +173,7 @@ export default async function OrgAppointmentDetailPage({
     (await prisma.appointment.count({
       where: { id: appointmentId, ...orgOwnedAppointmentWhere(orgId) },
     })) > 0;
-  // A trial is on no organisation list, but the organisation that owns its plan may end it.
+  // The organisation that owns a trial's plan sees it as the list shows it, and may end it.
   const onOrgTrial = appointment.trial?.mentorshipPlan.organizationId === orgId;
   if (appointment.organizationId !== orgId && !ownedByOrg && !onOrgTrial) {
     notFound();
@@ -215,9 +216,7 @@ export default async function OrgAppointmentDetailPage({
 
   // 3. Operators read metadata; the funding org's payer-side actors may act —
   // MANAGER reschedules, cancel (it refunds) stays OWNER/MAINTAINER (#1527).
-  const managesTrial =
-    onOrgTrial && hasOrgPermission(access.member, "catalog.manage");
-  if (suspended || !(ownedByOrg || managesTrial)) notFound();
+  if (suspended || !(ownedByOrg || onOrgTrial)) notFound();
   const role = access.member.role;
   const mayCancel = canActForOrg(role, "cancel");
   const mayReschedule = canActForOrg(role, "reschedule");

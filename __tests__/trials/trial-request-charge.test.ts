@@ -82,6 +82,11 @@ class MockTrialDailyLimitError extends Error {
     super("You've reached today's trial request limit.");
   }
 }
+class MockFreeTrialLimitError extends Error {
+  constructor(readonly againAt: Date) {
+    super("limit");
+  }
+}
 vi.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockPick(...(a as [])),
   lockTrialPickInTx: vi.fn(async () => undefined),
@@ -91,6 +96,9 @@ vi.mock("../../lib/trials/book-trial", () => ({
   TrialPairHeldError: class extends Error {},
   get TrialDailyLimitError() {
     return MockTrialDailyLimitError;
+  },
+  get FreeTrialLimitError() {
+    return MockFreeTrialLimitError;
   },
 }));
 
@@ -243,6 +251,19 @@ it("a window that is not the trial's length answers 400 WINDOW_DURATION_MISMATCH
   expect(res.status).toBe(400);
   expect((await res.json()).code).toBe("WINDOW_DURATION_MISMATCH");
   expect(bookTrial).not.toHaveBeenCalled();
+});
+
+it("a learner past the month's free trials is told when they can book again and that buying resets it: 409", async () => {
+  const againAt = new Date("2027-01-07T20:00:00Z");
+  bookTrial.mockRejectedValueOnce(new MockFreeTrialLimitError(againAt));
+  const res = await post();
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "FREE_TRIAL_LIMIT",
+    error: expect.stringMatching(/after 8 Jan 2027, or as soon as you've paid/),
+    retryAt: againAt.toISOString(),
+  });
+  expect(release).toHaveBeenCalledTimes(1);
 });
 
 it("a learner past today's trial limit is told so, and when to try again: 429, nothing minted", async () => {

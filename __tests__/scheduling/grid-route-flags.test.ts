@@ -23,6 +23,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
+import { ownSeatWhere } from "@/lib/booking/seat-clash";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
@@ -1548,6 +1549,19 @@ describe("host-only cell flags", () => {
       for (const key of HOST_ONLY_KEYS) {
         expect(JSON.stringify(body)).not.toContain(key);
       }
+    });
+
+    it("leaves out the learner's own seats only when they ask about themselves", async () => {
+      const learnerRead = async (session: typeof LEARNER | typeof STAFF) => {
+        mockedSession.mockResolvedValue(session);
+        mockedAppointments.mockClear();
+        await read(`${DAY_QUERY}&learnerUserId=user-learner&overOwnSeats=1`);
+        return JSON.stringify(mockedAppointments.mock.calls);
+      };
+      const seats = JSON.stringify({ NOT: ownSeatWhere("user-learner") });
+
+      expect(await learnerRead(LEARNER)).toContain(seats);
+      expect(await learnerRead(STAFF)).not.toContain(seats);
     });
 
     it("an organisation operator allocating for the expert gets the public body, without details", async () => {

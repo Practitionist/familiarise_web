@@ -15,10 +15,6 @@ import { getAppUrl } from "@/lib/url";
 import { EmailFooter } from "@/emails/components/EmailFooter";
 import { EmailLogo } from "@/emails/components/EmailLogo";
 import { supportEmail } from "@/lib/email/config";
-import {
-  APPROVAL_PAYMENT_EXPIRATION_HOURS,
-  APPROVAL_PAYMENT_EXPIRATION_MS,
-} from "@/lib/payments/constants";
 
 interface PaymentLinkEmailProps {
   name: string;
@@ -28,7 +24,8 @@ interface PaymentLinkEmailProps {
   amount: number;
   currency: string;
   paymentUrl: string;
-  expiresAt: string; // ISO date string
+  /** The real deadline, written in the learner's own time zone. */
+  expiresAtText: string;
   /** #1703 D2 — the half-window nudge; same link, different heading. */
   reminder?: boolean;
 }
@@ -40,22 +37,12 @@ export const PaymentLinkEmail = ({
   amount = 100,
   currency = "USD",
   paymentUrl = `${getAppUrl()}/payment`,
-  expiresAt = new Date(
-    Date.now() + APPROVAL_PAYMENT_EXPIRATION_MS,
-  ).toISOString(),
+  expiresAtText = "Thu, 1 Jan 2026 at 5:30 PM",
   reminder = false,
 }: PaymentLinkEmailProps) => {
   const previewText = reminder
     ? `Reminder: payment due for your ${appointmentType} with ${expertName}`
     : `Payment required for your ${appointmentType} with ${expertName}`;
-  const expiryDate = new Date(expiresAt).toLocaleDateString("en-US", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
   return (
     <Html>
@@ -103,7 +90,7 @@ export const PaymentLinkEmail = ({
                   </tr>
                   <tr>
                     <td style={detailLabel}>Expires:</td>
-                    <td style={detailValue}>{expiryDate}</td>
+                    <td style={detailValue}>{expiresAtText}</td>
                   </tr>
                 </tbody>
               </table>
@@ -118,12 +105,9 @@ export const PaymentLinkEmail = ({
             <Hr style={divider} />
 
             <Text style={warningText}>
-              ⏰ <strong>Important:</strong> This payment link expires{" "}
-              {reminder
-                ? `on ${expiryDate}`
-                : `${APPROVAL_PAYMENT_EXPIRATION_HOURS} hours after approval`}
-              . If you don&apos;t complete the payment, the request expires and
-              you&apos;ll need to ask for the time again.
+              ⏰ <strong>Important:</strong> This payment link expires on{" "}
+              {expiresAtText}. If you don&apos;t complete the payment, the
+              request expires and you&apos;ll need to ask for the time again.
             </Text>
 
             <Text style={paragraph}>

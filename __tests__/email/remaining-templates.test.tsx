@@ -141,7 +141,6 @@ describe("organization email templates", () => {
         orgName="Acme Academy"
         role="ADMIN"
         inviteUrl={inviteUrl}
-        expiresAt="2026-10-15T12:00:00.000Z"
       />,
     );
     expect(out).toContain("Acme Academy");
@@ -226,7 +225,7 @@ describe("payment email templates", () => {
       amount: 150000,
       currency: "INR",
       paymentUrl,
-      expiresAt: "2026-10-15T12:00:00.000Z",
+      expiresAtText: "Thu, 15 Oct 2026 at 5:30 PM",
     };
     const initial = html(<PaymentLinkEmail {...base} />);
     expect(initial).toContain("Payment Required");

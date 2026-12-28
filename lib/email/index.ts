@@ -31,7 +31,8 @@ import { REDACTED_CREDENTIAL_BODY } from "./classify";
 import { renderEmail } from "./render";
 import { attemptEach } from "./send-to-recipients";
 import { listUnsubscribeHeaders } from "./unsubscribe";
-import { absolute } from "./senders/shared";
+import { zoneOfAddress } from "./preferences";
+import { absolute, whenText } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
 export {
@@ -130,16 +131,21 @@ export async function attemptStagedEmail(
   await attemptStagedEmails(staged ? [staged] : [], budgetMs);
 }
 
+interface DirectEmail {
+  emailType: string;
+  element: ReactElement;
+  envelope: Omit<RenderedEmail, "html" | "text">;
+  defaults: DeliverOptions;
+}
+
 function defineDirectEmailSender<TArgs>(
-  build: (args: TArgs) => {
-    emailType: string;
-    element: ReactElement;
-    envelope: Omit<RenderedEmail, "html" | "text">;
-    defaults: DeliverOptions;
-  },
+  build: (args: TArgs) => DirectEmail | Promise<DirectEmail>,
 ) {
-  return (args: TArgs, opts: SendOptions = {}): Promise<DeliverResult> => {
-    const spec = build(args);
+  return async (
+    args: TArgs,
+    opts: SendOptions = {},
+  ): Promise<DeliverResult> => {
+    const spec = await build(args);
     return send(spec.emailType, spec.element, spec.envelope, {
       ...spec.defaults,
       ...opts,
@@ -316,7 +322,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
   paymentId?: string;
   reminder?: boolean;
 }>(
-  ({
+  async ({
     email,
     name,
     expertName,
@@ -336,7 +342,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
       amount,
       currency,
       paymentUrl: emailPayUrl(paymentId, paymentUrl),
-      expiresAt: expiresAt.toISOString(),
+      expiresAtText: whenText(expiresAt, await zoneOfAddress(email)),
       reminder,
     }),
     envelope: {
@@ -405,7 +411,6 @@ export interface PaymentFailedEmailArgs {
   currency: string;
   retryUrl: string;
   failureReason?: string;
-  expiresAt?: Date;
   paymentId?: string;
 }
 
@@ -418,7 +423,6 @@ export async function renderPaymentFailedEmail({
   currency,
   retryUrl,
   failureReason = "Payment could not be processed",
-  expiresAt,
 }: PaymentFailedEmailArgs): Promise<RenderedEmail> {
   const rendered = await renderEmail(
     PaymentFailedEmail({
@@ -429,7 +433,6 @@ export async function renderPaymentFailedEmail({
       currency,
       retryUrl: absolute(retryUrl),
       failureReason,
-      expiresAt: expiresAt?.toISOString(),
     }),
   );
   return {

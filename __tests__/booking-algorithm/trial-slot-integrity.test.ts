@@ -152,7 +152,7 @@ describe("trial time writer source contract", () => {
 
   it("checks both calendars with checkout's own predicates", () => {
     expect(checkSource).toContain("buildExpertOccupancyWhere(");
-    expect(checkSource).toContain("learnerHasOverlappingSession(");
+    expect(checkSource).toContain("learnerClashRefusal(");
   });
 
   it("takes the learner lock before the slot lock (checkout's global order)", () => {

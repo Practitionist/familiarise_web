@@ -142,7 +142,7 @@ If nobody had paid, the rows would have turned `EXPIRED` after the session ended
 
 ## Failure modes
 
-- **A notice email fails after the commit.** The bell is already in the Postgres outbox and the relay retries it. The email is best-effort and keyed per waiter and bucket, so a retry cannot send twice.
+- **The process dies after the commit.** The bell and the email were stored in their outboxes by the same transaction that marked the waiter told, so the relays send both. At most 200 emails are rendered inside that transaction. An email that fails to render is reported and dropped; its bell still goes.
 - **Two releases race.** The compare-and-set matches rows only once, so one of them notifies and the other finds nothing.
 - **The stale-requests job is down.** Open rows on ended events stay open and settled rows stay past 30 days. The open rows still count toward the learner's cap of five (`EVENT_WAITLIST_USER_CAP` counts every open row, ended or not), so a learner can be refused a new join with `EVENT_WAITLIST_CAP` until they leave an ended entry in "My alerts" or the job runs again. Restoring the job expires and then purges those rows.
 
