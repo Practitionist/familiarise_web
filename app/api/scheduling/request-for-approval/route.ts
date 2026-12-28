@@ -549,6 +549,7 @@ export async function POST(req: NextRequest) {
         );
         const preparedNotices = await prepareNewRequestNotices({
           expertUserId: consultationPlan.expertProfile.user.id,
+          learnerUserId: session.user.id,
           expertName: consultationPlan.expertProfile.user.name || "Expert",
           learnerName: learnerProfile.user.name || "A learner",
           planTitle: consultationPlan.title,

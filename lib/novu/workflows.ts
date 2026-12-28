@@ -566,6 +566,8 @@ export type BookingRequestPayload = NotificationScope & {
   expiresAtIso?: string;
   /** The daily plan-week reminder: one sentence covering every plan due. */
   weekSummary?: string;
+  /** A copy for the operators of the organisation that pays, who can't auto-schedule. */
+  forOperators?: true;
 };
 
 export type BookingRequestInput = Omit<
