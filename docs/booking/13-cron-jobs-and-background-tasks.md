@@ -104,7 +104,7 @@ A declared platform incident's remedy depends on the product: a 1:1 or paid tria
 
 ### k. Check calendars
 
-`reconcile-occurrence-availability` confirms a paid 1:1 session left tentative when nobody else holds that time on the expert's or the learner's calendar. When someone does, it changes nothing and reports the session. It also reports overlaps in the next 60 days and appointments with no live participant. It reports double bookings and never resolves them. It places nothing ([why](./00-architecture-decisions.md#why-nothing-is-placed-on-a-calendar-unless-a-person-clicks)). A run that finds one answers 207, so whoever is on call resolves it by hand and checks that the next run answers 200.
+`reconcile-occurrence-availability` confirms a paid 1:1 session left tentative when nobody else holds that time on the expert's or the learner's calendar. When someone does, or the session has no expert or learner on record to check, it changes nothing and reports the session. It also reports overlaps in the next 60 days and appointments with no live participant. It reports double bookings and never resolves them. It places nothing ([why](./00-architecture-decisions.md#why-nothing-is-placed-on-a-calendar-unless-a-person-clicks)). A run that finds one answers 207, so whoever is on call resolves it by hand and checks that the next run answers 200.
 
 ## The tentative hold and its expiry sweep
 

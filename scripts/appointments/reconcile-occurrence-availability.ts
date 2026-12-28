@@ -156,10 +156,12 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       // already reads as busy, so nobody new takes the time in between.
       let cleared = 0;
       const heldByOthers: string[] = [];
+      const unchecked: string[] = [];
       for (const slot of slotsToFix) {
         try {
-          if (await isTimeHeldByOthers(slot)) {
-            heldByOthers.push(slot.id);
+          const time = await timeOnBothCalendars(slot);
+          if (time !== "free") {
+            (time === "held" ? heldByOthers : unchecked).push(slot.id);
             continue;
           }
           const result = await prisma.appointmentOccurrence.updateMany({
@@ -174,9 +176,18 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       }
 
       console.log(`✅ Cleared tentative flag on ${cleared} slots`);
-      const overlapping = heldByOthers.length;
-      if (overlapping > 0) await reportHeldByOthers(heldByOthers);
-      if (cleared + overlapping < slotsToFix.length) {
+      await reportLeftUnconfirmed(
+        "paid-time-held",
+        "Paid sessions stay unconfirmed: another booking holds their time",
+        heldByOthers,
+      );
+      await reportLeftUnconfirmed(
+        "paid-time-unchecked",
+        "Paid sessions stay unconfirmed: their time could not be checked, because no expert or learner is on record",
+        unchecked,
+      );
+      const left = heldByOthers.length + unchecked.length;
+      if (cleared + left < slotsToFix.length) {
         // Not an error: the skipped rows were rescheduled, cancelled or
         // soft-deleted mid-run and will be picked up by the cohort that owns
         // them. Logged so a persistent gap is visible rather than silent.
@@ -185,7 +196,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
             event: "reconcile_tentative_clear_raced",
             read: slotsToFix.length,
             cleared,
-            skipped: slotsToFix.length - cleared - overlapping,
+            skipped: slotsToFix.length - cleared - left,
             note: "slots left the cohort between the read and the write",
             timestamp: new Date().toISOString(),
           }),
@@ -203,43 +214,59 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
   }
 }
 
-/** Whether another live booking of the expert or the learner overlaps this session, read by the rule every booking door uses. */
-async function isTimeHeldByOthers(slot: {
+/**
+ * Whether another live booking of the expert or the learner overlaps this
+ * session, read by the rule every booking door uses. A session with a party
+ * missing cannot be checked, so it is never called free.
+ */
+async function timeOnBothCalendars(slot: {
   startsAt: Date;
   endsAt: Date;
   appointmentId: string;
   expertProfileId: string | null;
   appointment: { participants: { userId: string; role: string }[] };
-}): Promise<boolean> {
+}): Promise<"free" | "held" | "unknown"> {
   const seated = (role: string) =>
     slot.appointment.participants.find((p) => p.role === role)?.userId;
-  const expertUserId = seated("EXPERT");
-  if (!expertUserId) return false;
+  const learnerUserId = seated("LEARNER");
+  const expertUserId =
+    seated("EXPERT") ?? (await expertUserIdOf(slot.expertProfileId));
+  if (!expertUserId || !learnerUserId) return "unknown";
   const check = await new ScheduleValidationService(prisma).revalidateConflicts(
     intervalStartsOf(slot),
     expertUserId,
     [slot.appointmentId],
-    seated("LEARNER"),
+    learnerUserId,
     undefined,
     slot.expertProfileId ?? undefined,
   );
-  return !check.isValid;
+  return check.isValid ? "free" : "held";
 }
 
-/** Paid sessions left unconfirmed because someone else holds their time: one report per run, quiet while the same ones stand. */
-async function reportHeldByOthers(ids: string[]): Promise<void> {
-  const message =
-    "Paid sessions stay unconfirmed: another booking holds their time";
+async function expertUserIdOf(
+  expertProfileId: string | null,
+): Promise<string | undefined> {
+  if (!expertProfileId) return undefined;
+  const profile = await prisma.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { userId: true },
+  });
+  return profile?.userId;
+}
+
+/** Paid sessions this run left alone: one report per reason, quiet while the same ones stand. */
+async function reportLeftUnconfirmed(
+  reason: "paid-time-held" | "paid-time-unchecked",
+  message: string,
+  ids: string[],
+): Promise<void> {
+  if (ids.length === 0) return;
   await reportStandingFinding(
-    {
-      key: "reconcile-occurrence-availability:paid-time-held",
-      ids,
-      message,
-    },
+    { key: `reconcile-occurrence-availability:${reason}`, ids, message },
     () =>
       reportSentryMessage(message, {
         subsystem: "bookings",
-        op: "reconcile-occurrence-availability.paid-time-held",
+        op: `reconcile-occurrence-availability.${reason}`,
         level: "warning",
         extra: {
           count: ids.length,
