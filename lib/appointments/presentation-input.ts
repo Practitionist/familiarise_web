@@ -24,6 +24,7 @@ import {
   type PaymentInput,
 } from "@/lib/dashboard/money-state";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { moveSide } from "@/lib/appointments/move-side";
 
 type Detail = TAppointmentDetail["appointment"];
 type PaymentRow = Detail["payments"][number];
@@ -295,7 +296,7 @@ function openReschedule(
     (o) => !o.deletedAt && isReleasedForReschedule(o),
   );
   return {
-    by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
+    by: moveSide(open.initiatorRole),
     // Unknown until the session loads; the page's own side decides meanwhile.
     mine: viewerId ? open.initiatedById === viewerId : undefined,
     proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,

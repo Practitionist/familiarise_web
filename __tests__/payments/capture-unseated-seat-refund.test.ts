@@ -40,7 +40,7 @@ const withSerializableRetry = vi.hoisted(() =>
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
   markEventWaitlistBooked: vi.fn(async function () {
@@ -288,6 +288,10 @@ vi.mock("../../schemas/webhooks/metadata", () => ({
   validateWebhookMetadata: vi.fn(),
 }));
 
+import {
+  finishSeatOpenedNotices,
+  stageSeatOpenedNotices,
+} from "@/lib/booking/event-waitlist";
 import {
   confirmExistingAppointment,
   handlePaymentFailure,
@@ -1215,6 +1219,39 @@ describe("a failed attempt while the hold is still open", () => {
     await handlePaymentFailure("order-1", "card declined", "pay_failed_1");
 
     expect(paymentUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
+// The seat of a payment that failed for good is free again, so the waitlist hears.
+describe("a failed attempt on a lapsed seat hold", () => {
+  it("releases only the payer's held seat and tells the waitlist in the same transaction", async () => {
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({
+        expiresAt: new Date(Date.now() - 60_000),
+        appointment: {
+          id: APPOINTMENT,
+          appointmentType: "WEBINAR",
+          consultation: null,
+          mentorship: null,
+        },
+      }),
+    );
+    paymentUpdateMany.mockResolvedValue({ count: 1 });
+    participantUpdateMany.mockResolvedValue({ count: 1 });
+    appointmentFindUnique.mockResolvedValue(null);
+
+    await handlePaymentFailure("order-1", "card declined", "pay_failed_1");
+
+    const [cas] = participantUpdateMany.mock.calls[0];
+    expect(JSON.stringify(cas.where)).toContain(APPOINTMENT);
+    expect(JSON.stringify(cas.where)).toContain('"HELD"');
+    expect(cas.data).toMatchObject({ status: "CANCELLED" });
+    expect(stageSeatOpenedNotices).toHaveBeenCalledExactlyOnceWith(
+      txStub,
+      APPOINTMENT,
+      expect.any(Date),
+    );
+    expect(finishSeatOpenedNotices).toHaveBeenCalledTimes(1);
   });
 });
 

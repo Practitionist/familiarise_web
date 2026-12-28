@@ -2,7 +2,10 @@
 
 import { vi } from "vitest";
 import "../../../../fixtures/host-time-locks-free";
-import type { CheckoutInput } from "../../../../../schemas/checkout";
+import type {
+  CheckoutInput,
+  CheckoutRequest,
+} from "../../../../../schemas/checkout";
 
 const mockCreatePaymentIntent = vi.hoisted(() => vi.fn());
 export { mockCreatePaymentIntent };
@@ -65,8 +68,9 @@ export function buyerRow(id = "buyer") {
 /** A checkout body with the route's defaults; each test names only what it varies. */
 export function buildCheckoutInput(
   overrides: Pick<CheckoutInput, "appointmentType"> & Partial<CheckoutInput>,
-): CheckoutInput {
+): CheckoutRequest {
   return {
+    clientIdempotencyKey: "key-1",
     planId: "plan-1",
     paymentGateway: "RAZORPAY",
     consumerStateCode: "29",
