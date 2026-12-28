@@ -117,9 +117,9 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Trigger:** CO-51 (learner releases without times).
 
-**Expect:** `outcome RELEASED` to both: "The consultation for <plan> on <old> was released. You will be told once a new time is set." Email "Your consultation time was released".
+**Expect:** `outcome RELEASED` to both: "The consultation for <plan> on <old> was released. The expert sets the new time next." Email "Your consultation time was released".
 
-**Probe further:** H1 is the one who must set the time, yet H1's copy says "You will be told once a new time is set." For RELEASED the payload's `newDateTime` fallback is "a new time your expert will confirm", sent to the expert as well. Report **COPY** (P2): the expert is told to wait for themselves. Does H1 get a Home item to place the session?
+**Probe further:** does H1 get a Home item to place the session?
 
 ## DB-41 — Decline, withdraw and expiry of a proposal
 
@@ -184,7 +184,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Trigger:** SU-52 (the next plan week opens with nothing placed). Job: the week nudge (`lib/booking/week-nudge.ts`).
 
-**Expect:** to H1: `NEW_BOOKING_REQUEST` with `weekSummary`: subject "Sessions to schedule this week", body "<summary> Open it to auto-schedule in one tap." Email "<B1>'s week <N> needs session times" or "<N> plans need session times this week". Quiet hours defer it (`notBefore`, TZ-40).
+**Expect:** to H1: `NEW_BOOKING_REQUEST` with `weekSummary`: subject "Sessions to schedule this week", body "<summary> Open it to auto-schedule in one tap." Email "<B1>'s week <N> needs session times" or "<N> plans need session times this week". Quiet hours defer it (`notBefore`, TZ-40). On a plan an organisation paid for, the third reminder day also sends each owner, maintainer and manager of it one bell without the auto-schedule sentence, opening the booking in the organisation's dashboard. A new request the organisation will pay for sends the same people one bell that opens "No time yet". Someone who is also the expert or the learner gets only their own copy, and a member's own card means no operator bell.
 
 **Probe further:** "auto-schedule in one tap": is it one tap from where the link lands? Record the taps.
 
@@ -194,7 +194,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Expect:**
 
-- Cancel: `MENTORSHIP_CANCELLED` to both: "The mentorship to <plan> has been cancelled." plus refund bells.
+- Cancel: `APPOINTMENT_CANCELLED` to both, naming who cancelled and the plan, with no single date, plus refund bells. The email reads "Your mentorship <plan> was cancelled" and lists the sessions that will not take place (ten, then "and N more"). A class reads the same.
 - Unscheduled refund: `MENTORSHIP_UNALLOCATED_REFUNDED` to both: "<plan> was not scheduled within 48 h of payment, so <B1> is refunded in full."
 
-**Probe further:** the cancel bell doesn't say who cancelled or how much comes back. **MISSED-OPPORTUNITY** (P3). The unallocated copy names B1 in the third person in B1's own bell.
+**Probe further:** the unallocated copy names B1 in the third person in B1's own bell.

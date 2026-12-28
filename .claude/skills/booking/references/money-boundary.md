@@ -370,14 +370,16 @@ gate a concurrent writer walked through:
 - Slot conflicts, via `validateSlotAvailability`, checkout's own in-transaction
   re-check. It subtracts `buildDeadHoldFilter(new Date())` from the occupancy
   query so a lapsed hold no longer blocks, and the learner-side conflict reads
-  beside it use the same subtraction for parity. (`revalidateConflicts` on
-  `ScheduleValidationService` is the allocator's equivalent, not checkout's — do not
-  cite it here.)
+  beside it use the same subtraction for parity.
 - The buyer's own calendar for a webinar or class seat, under the lock and again
   in the commit (the one that closes the race). `seatSessionsToClear`
   (`lib/payments/checkout/seat-sessions.ts`) names the sessions: those the seat
   is sold. The capture reads the seat's stored
   `sessionsSold` and asks about the same ones.
+- A consultation or trial over the buyer's own seat (`lib/booking/seat-clash.ts`)
+  answers 409 `SEAT_CLASH_UNCONFIRMED` until the body carries `acceptSeatClash`;
+  capture reads that yes from the opening history row. See
+  `docs/finance/10-money-in/01-checkout-and-pricing.md`.
   `findLearnerOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
   (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.
@@ -390,10 +392,8 @@ gate a concurrent writer walked through:
   payment refunded in full. Rules: `docs/booking/24-late-joiners.md`.
 - The lock grant, renewed at the top of every Serializable attempt; lost
   ownership aborts the attempt.
-- As of wave 5 (#1319, B2B gap 3) the **org funding context** — the org's
-  `status` and `canSponsor` and the caller's membership status, re-read by id
-  under the lock, because an org suspended or a membership revoked between the
-  gate and the write previously still got a sponsored booking. The credit limit
+- The **org funding context**: the org's `status` and `canSponsor` and the
+  caller's membership status, re-read by id under the lock. The credit limit
   is re-checked inside the Serializable booking transaction.
 
 ## 9. The pay-link mint is its own atom
@@ -629,12 +629,14 @@ keys take.
 **A door that leaves a refund to a person holds the earnings with the row.** No
 marker is stamped, so `holdForPersonsAnswer` (`lib/payments/payouts/payment-hold.ts`)
 places an `OPERATOR` hold keyed on the row in the same commit, and only the
-row's answer ends it. A new kind of row a person sizes needs both: the hold when
-it is written, and its release in every way it closes. A held top-up counts in a
+row's answer ends it. A new kind of row needs all three: that hold, its release in
+every way it closes, and a place in the send gate's read (`awaitsPersonsAnswer`),
+which holds a payout claimed earlier. A held top-up counts in a
 released seat's figure as if it had been sent: `settleTopUpsIntoSeatSharesTx`
 settles that part and leaves the rest owed.
 
-**An operator's refund settles the owed refund by hand.** Every operator door
+**An operator's refund settles the owed refund by hand**, unless its key
+[names another obligation](../../../../docs/finance/30-refunds-disputes/05-one-refund-per-obligation.md). Every operator door
 passes `settlesOwedByHand` to `refundBookingPayment`: the issue and ladder
 override door (`app/api/admin/refunds/issue/route.ts`), the admin single-payment
 refund (`app/api/admin/refunds/route.ts`) and the approved support remedy
@@ -649,8 +651,8 @@ only the remainder. The outcome is written to the Refund row's
 `metadata.settledOwed` (`key`, `reason`, `owedPaise`, `settledPaise`,
 `stillOwedPaise`, `note`), returned as `settledOwed`, and the refund dialog shows
 its note: "The owed ₹Y is fully settled." or "Settled ₹X of the owed ₹Y; ₹Z
-still owed and retrying." A marker whose own refund is PENDING refuses the hand refund
-with 409 `OWED_REFUND_IN_FLIGHT`. Every marker drive, the door's
+still owed and retrying." A marker whose own refund is PENDING refuses it (409
+`OWED_REFUND_IN_FLIGHT`). Every marker drive, the door's
 own first drive included, carries the marker as `owedMarker`, and each rail's
 transaction checks the marker still holds the payment at that amount
 (`assertOwedMarkerHeld`). A drive whose marker was cleared ends `settled`, and
@@ -985,6 +987,11 @@ highest number carries the seat's rounding remainder, less the parts a person
 returned (`metadata.paysSession`, under a key of their own). For a credit seat
 all three write one item per session number through `queueCreditSessionTx`
 (`lib/booking/credit-session-item.ts`).
+
+**A session returned in full closes its room to that seat**
+([the rule](../../../../docs/stream/20-video/02-joining-and-access.md#the-seat)). A new
+door that admits a class seat to one session's room asks
+`readSessionsReturnedToSeats` too.
 
 ## Deprecated & Superseded Approaches
 

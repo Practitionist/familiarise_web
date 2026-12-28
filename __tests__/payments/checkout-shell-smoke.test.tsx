@@ -22,6 +22,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { Suspense } from "react";
@@ -199,12 +200,23 @@ const resolved = <T,>(value: T) =>
 const params = resolved({ planId: "plan1" });
 const search = (query: Record<string, string>) => resolved(query);
 
+/** The pay button once the total is known, whatever the figure. */
+const PAY = /^Pay ₹/;
+
 // 999.50 + 18% GST = 1,179.41: not a whole rupee, so the paise must show.
 async function findPricedCheckout(title: string) {
-  const heading = await screen.findByText(title, {}, { timeout: 4000 });
-  const total = await screen.findByText("₹1,179.41");
-  return { heading, total };
+  const summary = await screen.findByRole(
+    "region",
+    { name: title },
+    { timeout: 4000 },
+  );
+  const total = await within(summary).findByText("₹1,179.41");
+  return { heading: summary, total };
 }
+
+/** The price card's own figure; a phone's pay bar repeats the total beside the button. */
+const inSummary = () =>
+  within(screen.getByRole("region", { name: /pricing$/ }));
 
 describe("shared plan checkout", () => {
   it("renders the webinar checkout", async () => {
@@ -214,10 +226,10 @@ describe("shared plan checkout", () => {
         searchParams={search({ eventId: "w1" })}
       />,
     );
-    const { heading, total } = await findPricedCheckout("Webinar Pricing");
+    const { heading, total } = await findPricedCheckout("Webinar pricing");
     expect(heading).toBeTruthy();
     expect(total).toBeTruthy();
-    expect(screen.getByText("Pay with Razorpay")).toBeTruthy();
+    expect(screen.getByText("Pay ₹1,179.41")).toBeTruthy();
     // A viewer outside their own zone reads the label once per time.
     expect(document.body.textContent).toMatch(/\d:\d\d [AP]M UTC/);
     expect(document.body.textContent).not.toMatch(/UTC UTC/);
@@ -230,10 +242,10 @@ describe("shared plan checkout", () => {
         searchParams={search({ eventId: "c1" })}
       />,
     );
-    const { heading, total } = await findPricedCheckout("Class Pricing");
+    const { heading, total } = await findPricedCheckout("Class pricing");
     expect(heading).toBeTruthy();
     expect(total).toBeTruthy();
-    expect(screen.getByText("Pay with Razorpay")).toBeTruthy();
+    expect(screen.getByText("Pay ₹1,179.41")).toBeTruthy();
   });
 
   it("renders the consultation checkout", async () => {
@@ -247,10 +259,10 @@ describe("shared plan checkout", () => {
         })}
       />,
     );
-    const { heading, total } = await findPricedCheckout("Consultation Pricing");
+    const { heading, total } = await findPricedCheckout("Consultation pricing");
     expect(heading).toBeTruthy();
     expect(total).toBeTruthy();
-    expect(screen.getByText("Pay with Razorpay")).toBeTruthy();
+    expect(screen.getByText("Pay ₹1,179.41")).toBeTruthy();
   });
 
   it("a free consultation offers one confirm button and no payer, method or refund copy", async () => {
@@ -272,7 +284,7 @@ describe("shared plan checkout", () => {
       { name: "Confirm booking" },
       { timeout: 4000 },
     );
-    expect(screen.queryByText("Pay with Razorpay")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pay/ })).toBeNull();
     expect(screen.queryByText(/Billing state/)).toBeNull();
     expect(screen.queryByText("Includes")).toBeNull();
     expect(screen.queryByText(/If you cancel/)).toBeNull();
@@ -303,12 +315,12 @@ describe("shared plan checkout", () => {
       "The price changed to ₹1,179.41.",
     );
     expect(
-      await screen.findByRole("button", { name: "Pay with Razorpay" }),
+      await screen.findByRole("button", { name: "Pay ₹1,179.41" }),
     ).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Confirm booking" }),
     ).toBeNull();
-    expect(await screen.findByText("₹1,179.41")).toBeTruthy();
+    expect(await inSummary().findByText("₹1,179.41")).toBeTruthy();
   });
 
   it("a fully booked mentorship checkout says so on its disabled pay button", async () => {
@@ -342,7 +354,7 @@ describe("shared plan checkout", () => {
       { timeout: 4000 },
     );
     expect(button).toHaveProperty("disabled", true);
-    expect(screen.queryByText("Pay with Razorpay")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pay/ })).toBeNull();
     expect(screen.queryByText("Sold out")).toBeNull();
   });
 
@@ -350,10 +362,10 @@ describe("shared plan checkout", () => {
     renderPage(
       <MentorshipCheckoutPage params={params} searchParams={search({})} />,
     );
-    const { heading, total } = await findPricedCheckout("Mentorship Pricing");
+    const { heading, total } = await findPricedCheckout("Mentorship pricing");
     expect(heading).toBeTruthy();
     expect(total).toBeTruthy();
-    expect(screen.getByText("Pay with Razorpay")).toBeTruthy();
+    expect(screen.getByText("Pay ₹1,179.41")).toBeTruthy();
     expect(await screen.findByText(/You pay/)).toBeTruthy();
   });
 
@@ -582,7 +594,7 @@ describe("shared plan checkout", () => {
       renderPage(page());
       const pay = await screen.findByRole(
         "button",
-        { name: "Pay with Razorpay" },
+        { name: "Pay ₹1,179.41" },
         { timeout: 4000 },
       );
       mockPay.refusals.push({
@@ -590,15 +602,13 @@ describe("shared plan checkout", () => {
         description: OUTCOME_UNKNOWN_MESSAGE,
       });
       fireEvent.click(pay);
-      expect(mockToast).toHaveBeenCalledTimes(1);
-      const [notice] = mockToast.mock.calls[0];
-      expect(notice).toEqual({
-        title: "Still confirming your payment",
-        description: OUTCOME_UNKNOWN_MESSAGE,
-      });
-      expect(JSON.stringify(notice)).not.toMatch(
+      const notice = screen.getByRole("alert");
+      expect(notice).toHaveTextContent("Still confirming your payment");
+      expect(notice).toHaveTextContent(OUTCOME_UNKNOWN_MESSAGE);
+      expect(notice).not.toHaveTextContent(
         /failed|try again|contact your bank/i,
       );
+      expect(mockToast).not.toHaveBeenCalled();
     },
   );
 });
@@ -636,7 +646,8 @@ describe("a discount code that changed before the order was created", () => {
       totalUnchanged,
     },
   });
-  const button = (name: string) => screen.getByRole("button", { name });
+  const button = (name: string | RegExp) =>
+    screen.getByRole("button", { name });
 
   /** The consultation checkout with no code applied: ₹1,179.41 to pay. */
   async function renderWithoutCode() {
@@ -650,7 +661,7 @@ describe("a discount code that changed before the order was created", () => {
         })}
       />,
     );
-    await findPricedCheckout("Consultation Pricing");
+    await findPricedCheckout("Consultation pricing");
   }
 
   /** The consultation checkout with SAVE10 applied: ₹99.95 off, ₹1,061.47 to pay. */
@@ -666,12 +677,12 @@ describe("a discount code that changed before the order was created", () => {
         })}
       />,
     );
-    await findPricedCheckout("Consultation Pricing");
+    await findPricedCheckout("Consultation pricing");
     fireEvent.change(screen.getByPlaceholderText("Enter discount code"), {
       target: { value: "save10" },
     });
     fireEvent.click(button("Apply"));
-    expect(await screen.findByText("₹1,061.47")).toBeTruthy();
+    expect(await inSummary().findByText("₹1,061.47")).toBeTruthy();
   }
 
   afterEach(() => {
@@ -682,7 +693,7 @@ describe("a discount code that changed before the order was created", () => {
     await renderWithCodeApplied();
     mockPay.refusals.push(priceChanged(117_941, true));
 
-    fireEvent.click(button("Pay with Razorpay"));
+    fireEvent.click(button(PAY));
 
     expect(
       await screen.findByText("The price changed. New total ₹1,179.41."),
@@ -695,7 +706,7 @@ describe("a discount code that changed before the order was created", () => {
     ]);
     // The dead code is gone from the page and the ordinary pay button waits for the confirm.
     expect(screen.queryByText("SAVE10")).toBeNull();
-    expect(button("Pay with Razorpay")).toBeDisabled();
+    expect(button(PAY)).toBeDisabled();
 
     fireEvent.click(button("Confirm and pay"));
 
@@ -710,12 +721,12 @@ describe("a discount code that changed before the order was created", () => {
     codeWorth(4_998);
     mockPay.refusals.push(priceChanged(112_043, false));
 
-    fireEvent.click(button("Pay with Razorpay"));
+    fireEvent.click(button(PAY));
 
     expect(
       await screen.findByText("The price changed. New total ₹1,120.43."),
     ).toBeTruthy();
-    expect(await screen.findByText("₹1,120.43")).toBeTruthy();
+    expect(await inSummary().findByText("₹1,120.43")).toBeTruthy();
     expect(validations()).toBe(2);
     expect(screen.getByText("SAVE10")).toBeTruthy();
     expect(
@@ -741,7 +752,7 @@ describe("a discount code that changed before the order was created", () => {
       priceChanged(117_941, true),
     );
 
-    fireEvent.click(button("Pay with Razorpay"));
+    fireEvent.click(button(PAY));
     await screen.findByText("The price changed. New total ₹1,120.43.");
     await waitFor(() => expect(button("Confirm and pay")).toBeEnabled());
     fireEvent.click(button("Confirm and pay"));
@@ -757,7 +768,7 @@ describe("a discount code that changed before the order was created", () => {
     await renderWithCodeApplied();
     codeWorth(4_998);
     mockPay.refusals.push(priceChanged(112_043, false));
-    fireEvent.click(button("Pay with Razorpay"));
+    fireEvent.click(button(PAY));
     await screen.findByText("The price changed. New total ₹1,120.43.");
     await waitFor(() => expect(button("Remove")).toBeEnabled());
 
@@ -771,18 +782,18 @@ describe("a discount code that changed before the order was created", () => {
     fireEvent.click(button("Apply"));
 
     expect(await screen.findByText("SAVE10")).toBeTruthy();
-    expect(await screen.findByText("₹1,120.43")).toBeTruthy();
+    expect(await inSummary().findByText("₹1,120.43")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Confirm and pay" }),
     ).toBeNull();
-    expect(button("Pay with Razorpay")).toBeEnabled();
+    expect(button(PAY)).toBeEnabled();
   });
 
   it("says the total is still the same when only the split between discount and credit moved", async () => {
     await renderWithCodeApplied();
     mockPay.refusals.push(priceChanged(167_080, false, true));
 
-    fireEvent.click(button("Pay with Razorpay"));
+    fireEvent.click(button(PAY));
 
     expect(
       await screen.findByText(
@@ -790,7 +801,7 @@ describe("a discount code that changed before the order was created", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/The price changed/)).toBeNull();
-    expect(button("Pay with Razorpay")).toBeDisabled();
+    expect(button(PAY)).toBeDisabled();
     await waitFor(() => expect(button("Confirm and pay")).toBeEnabled());
     fireEvent.click(button("Confirm and pay"));
     expect(mockPay.presses).toHaveLength(2);
@@ -803,7 +814,7 @@ describe("a discount code that changed before the order was created", () => {
     await renderWithoutCode();
     mockPay.refusals.push(priceChanged(130_000, false));
 
-    fireEvent.click(button("Pay with Razorpay"));
+    fireEvent.click(button(PAY));
 
     expect(
       await screen.findByText("The price changed. New total ₹1,300.00."),

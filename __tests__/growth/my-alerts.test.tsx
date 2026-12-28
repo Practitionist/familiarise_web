@@ -106,6 +106,19 @@ it("lists both kinds and shows Book now only for notified rows", async () => {
   expect(screen.getAllByText("Book now")).toHaveLength(1);
 });
 
+it("says why an open seat is not theirs, and that they keep their place", async () => {
+  const notForYou = "This seat is only for members of Acme.";
+  mockApi([waitlistRow({ status: "NOTIFIED", notForYou })], []);
+  renderAlerts();
+  expect(
+    await screen.findByText(
+      /A seat is open, but not for you\. This seat is only for members of Acme\. You keep your place\./,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Seat open — book now")).toBeNull();
+  expect(screen.getByText("Leave")).toBeTruthy();
+});
+
 it("does not offer a seat link when the event is off sale", async () => {
   mockApi([waitlistRow({ status: "NOTIFIED", seatAvailable: false })], []);
   renderAlerts();

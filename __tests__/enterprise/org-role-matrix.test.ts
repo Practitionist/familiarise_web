@@ -400,7 +400,7 @@ describe("API guard ↔ page/tab gate parity (#1527)", () => {
     [
       `${API}/programs/[programId]/assignments/route.ts`,
       "programs.assign",
-      `${DASH}/programs/page.tsx`,
+      `${DASH}/programs/[programId]/page.tsx`,
     ],
     [`${API}/programs/route.ts`, "programs.read", `${DASH}/programs/page.tsx`],
     [
@@ -428,7 +428,11 @@ describe("API guard ↔ page/tab gate parity (#1527)", () => {
       "dataExports.people",
       `${DASH}/audit/page.tsx`,
     ],
-    [`${API}/consent/route.ts`, "consent.read", `${DASH}/consent/page.tsx`],
+    [
+      `${API}/consent/route.ts`,
+      "consent.read",
+      `${DASH}/audit/consent/page.tsx`,
+    ],
     [
       `${API}/members/directory/route.ts`,
       "members.directory",

@@ -69,7 +69,7 @@ const ALLOWED: { file: RegExp; line: RegExp; why: string }[] = [
     why: "a name in the frozen SQL, before the migration that renames it",
   },
   {
-    file: /^\.claude\/skills\/(notifications\/SKILL|schema\/references\/live-data-playbook)\.md$/,
+    file: /^\.claude\/skills\/(notifications\/(SKILL|references\/learner-role-sync)|schema\/references\/live-data-playbook)\.md$/,
     line: /consult(ant|ee)/i,
     why: "guides that explain the stored old value",
   },
@@ -77,6 +77,11 @@ const ALLOWED: { file: RegExp; line: RegExp; why: string }[] = [
     file: /^\.claude\/skills\/finance\/references\/razorpay\/references\/not-used-here\//,
     line: /SubscriptionPlan/,
     why: "Razorpay's own subscriptions",
+  },
+  {
+    file: /^scripts\/ci\/docs-baseline\.json$/,
+    line: /^\s*"docs\/[^"]+ \| (missing-path|broken-link) \| /,
+    why: "a file that is gone, which an old page still names",
   },
 ];
 

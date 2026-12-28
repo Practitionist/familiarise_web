@@ -94,6 +94,16 @@ describe("a class attempt is identified by the sessions its page showed", () => 
   });
 });
 
+it("a confirmed overlap with the learner's own seat is a new attempt", () => {
+  const asked = checkoutRequestFingerprint(base);
+  expect(checkoutRequestFingerprint({ ...base, acceptSeatClash: false })).toBe(
+    asked,
+  );
+  expect(
+    checkoutRequestFingerprint({ ...base, acceptSeatClash: true }),
+  ).not.toBe(asked);
+});
+
 describe("replayByIdempotencyKey × fingerprint", () => {
   const stored = {
     paymentIntent: "order_1",

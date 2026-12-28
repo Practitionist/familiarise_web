@@ -52,6 +52,11 @@ vi.mock("../../lib/prisma", () => ({
           delete: orgDelete,
         },
         payment: { count: paymentCount },
+        billingSubscription: {
+          updateMany: async () => ({ count: 0 }),
+          findFirst: async () => null,
+        },
+        organizationInvoice: { count: async () => 0 },
         overageEvent: { count: overageCount },
       }),
   },

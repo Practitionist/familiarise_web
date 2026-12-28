@@ -47,6 +47,7 @@ vi.mock("../../lib/prisma", () => {
         return { id: "log" };
       }),
     },
+    $executeRaw: vi.fn(async () => 1),
     $transaction: vi.fn((fn: (tx: unknown) => unknown): unknown => fn(db)),
   };
   return { __esModule: true, default: db };

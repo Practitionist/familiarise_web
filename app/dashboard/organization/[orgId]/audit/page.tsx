@@ -1,349 +1,305 @@
 "use client";
 
-import { use, useMemo, useState } from "react";
+/**
+ * Activity log: every change this reader's role may see, newest first. The
+ * server scopes the rows, the filter values and the download the same way.
+ */
+import { use, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
 import type { OrgAuditCategory } from "@prisma/client";
-import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
-import {
-  DashboardHeader,
-  DashboardContent,
-} from "@/components/dashboard/PageScaffold";
-import { FilterBar } from "@/components/dashboard/FilterBar";
+
 import {
   DateRangeMenu,
   dateRangeBounds,
   type DateRange,
 } from "@/components/dashboard/DateRangeMenu";
-import { Button } from "@/components/ui/button";
-import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { Badge } from "@/components/ui/badge";
-import { humanizeEnum } from "@/lib/ui/tone";
-import { ORG_AUDIT_CATEGORY_LABEL } from "@/lib/labels/org-labels";
-import { visibleAuditCategories } from "@/lib/enterprise/audit-visibility";
-import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { Refreshing } from "@/components/dashboard/form/parts";
 import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { Button } from "@/components/ui/button";
+import { visibleAuditCategories } from "@/lib/enterprise/audit-visibility";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
-/**
- * /dashboard/organization/[orgId]/audit — org audit-log browser.
- *
- * `audit.read`-gated (matches the API endpoint), rows scoped per category
- * grant server-side (#1527: money rows for money readers only). Renders a
- * paginated table of `OrgAuditLog` rows with filters for category +
- * freetext search + date range. The "Download CSV" button hits the
- * export endpoint which streams the full filtered result + emits
- * its own AUDIT_LOG_EXPORTED row.
- *
- * Filters are deliberately kept simple (category + search + date).
- * Actor dropdown + action multi-select are P1 follow-ups when we have
- * customer feedback on which filters actually get used.
- */
+import { ActivityLogTabs } from "../PageTabs";
+import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
+import { ABOUT, aboutLabel, actionLabel } from "./log-words";
 
-type PageProps = {
-  params: Promise<{ orgId: string }>;
-};
-
-const CATEGORIES: OrgAuditCategory[] = [
-  "MEMBER",
-  "CONTRACT",
-  "PROGRAM",
-  "WALLET",
-  "INVOICE",
-  "PAYOUT",
-  "SETTINGS",
-  "CONSENT",
-  "CATALOG",
-  "SYSTEM",
-  // PR #655 — outbound-webhook lifecycle rows.
-  "WEBHOOK",
-];
+const ANY = "ALL";
 
 type AuditRow = {
   id: string;
   category: OrgAuditCategory;
-  action: string;
   description: string;
-  details: unknown;
   createdAt: string;
-  actor: { role: string; user: { name: string; email: string } } | null;
+  actor: { user: { name: string | null; email: string } } | null;
   actorKind?: "member" | "platform_admin" | "former_member" | "system";
-  target: { role: string; user: { name: string; email: string } } | null;
 };
 
-const ACTOR_KIND_LABEL: Record<NonNullable<AuditRow["actorKind"]>, string> = {
-  member: "Member",
-  platform_admin: "Platform admin",
-  former_member: "Former member",
-  system: "System",
+type AuditResponse = { rows: AuditRow[]; nextCursor: string | null };
+
+type FilterOptions = {
+  people?: { id: string; name: string }[];
+  actions?: { category: OrgAuditCategory; action: string }[];
 };
 
-type AuditResponse = {
-  rows: AuditRow[];
-  nextCursor: string | null;
-};
+async function read<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+  return (await res.json()) as T;
+}
 
-export default function AuditLogPage({ params }: Readonly<PageProps>) {
+function who(row: AuditRow): string {
+  if (row.actor) return row.actor.user.name ?? row.actor.user.email;
+  if (row.actorKind === "platform_admin") return "Familiarise";
+  if (row.actorKind === "former_member") return "A former member";
+  return "Done automatically";
+}
+
+export default function AuditLogPage({
+  params,
+}: Readonly<{ params: Promise<{ orgId: string }> }>) {
   const { orgId } = use(params);
   const { zone } = useViewerZone();
-  // audit.read — same matrix entry the sidebar and the audit GET API check;
-  // an EXPERT/LEARNER direct URL bounces to /home.
-  const { allowed, isLoading: isGateLoading } = useRequireOrgAccess(orgId, {
-    permission: "audit.read",
-  });
-  // The CSV is part of the people export (dataExports.people, #1527), so
-  // SUPPORT, MANAGER and BILLING_ADMIN read but can't export.
+  const { allowed } = useRequireOrgAccess(orgId, { permission: "audit.read" });
   const { can, role } = useOrgRole(orgId);
-  const canExport = can("dataExports.people");
-  // Only offer categories whose rows this role can read (#1527 audit split).
-  const categories = visibleAuditCategories(role, CATEGORIES);
 
-  const [category, setCategory] = useState<OrgAuditCategory | "ALL">("ALL");
   const [search, setSearch] = useState("");
+  const [about, setAbout] = useState(ANY);
+  const [action, setAction] = useState(ANY);
+  const [person, setPerson] = useState(ANY);
   const [range, setRange] = useState<DateRange>({ from: "", to: "" });
-  const [cursorStack, setCursorStack] = useState<string[]>([]); // back-navigation
+  // The cursors of the pages passed on the way to this one.
+  const [cursors, setCursors] = useState<string[]>([]);
 
-  const queryString = useMemo(() => {
-    const p = new URLSearchParams();
-    if (category !== "ALL") p.set("categories", category);
-    if (search.trim()) p.set("q", search.trim());
-    // Viewer-zone day bounds: the first day from its start, the last through its final millisecond.
-    const { fromMs, toMs } = dateRangeBounds(range, zone);
-    if (fromMs !== null) p.set("from", new Date(fromMs).toISOString());
-    if (toMs !== null) p.set("to", new Date(toMs).toISOString());
-    const current = cursorStack[cursorStack.length - 1];
-    if (current) p.set("cursor", current);
-    return p.toString();
-  }, [category, search, range, cursorStack, zone]);
+  const visible = visibleAuditCategories(
+    role,
+    ABOUT.flatMap((a) => a.categories),
+  );
+  const groups = ABOUT.filter((a) =>
+    a.categories.some((c) => visible.includes(c)),
+  );
+  const picked = groups.find((a) => a.value === about)?.categories ?? null;
 
-  const { data, isLoading, isFetching } = useQuery<AuditResponse>({
-    queryKey: ["org-audit-log", orgId, queryString],
-    queryFn: async () => {
-      const r = await fetch(`/api/organizations/${orgId}/audit?${queryString}`);
-      if (!r.ok) throw new Error("Failed to fetch audit log");
-      return (await r.json()) as AuditResponse;
-    },
+  const filters = new URLSearchParams();
+  if (picked) filters.set("categories", picked.join(","));
+  if (action !== ANY) filters.set("actions", action);
+  if (person !== ANY) filters.set("actorOrgMembershipId", person);
+  if (search.trim()) filters.set("q", search.trim());
+  // Viewer-zone day bounds: the first day from its start, the last through its final millisecond.
+  const { fromMs, toMs } = dateRangeBounds(range, zone);
+  if (fromMs !== null) filters.set("from", new Date(fromMs).toISOString());
+  if (toMs !== null) filters.set("to", new Date(toMs).toISOString());
+  const isFiltered = filters.size > 0;
+  const page = new URLSearchParams(filters);
+  const cursor = cursors.at(-1);
+  if (cursor) page.set("cursor", cursor);
+  const query = page.toString();
+
+  const log = useQuery({
+    queryKey: ["org-audit-log", orgId, query],
+    queryFn: () =>
+      read<AuditResponse>(`/api/organizations/${orgId}/audit?${query}`),
     enabled: allowed,
     placeholderData: keepPreviousData,
   });
+  const options = useQuery({
+    queryKey: ["org-audit-options", orgId],
+    queryFn: () =>
+      read<FilterOptions>(`/api/organizations/${orgId}/audit?options=1`),
+    enabled: allowed,
+    staleTime: 60_000,
+  });
 
-  if (isGateLoading) {
-    return (
-      <DashboardContent>
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      </DashboardContent>
-    );
-  }
+  if (!allowed) return null;
 
-  if (!allowed) {
-    // The effect above dispatches a router.replace to /home on gate
-    // failure; this branch is a defensive fallback that renders briefly
-    // during the redirect.
-    return (
-      <DashboardContent>
-        <Card>
-          <CardContent className="p-6">
-            <p className="text-sm text-foreground">
-              The audit log is available to owners, maintainers, managers,
-              billing admins and support staff.
-            </p>
-          </CardContent>
-        </Card>
-      </DashboardContent>
-    );
-  }
-
-  const onDownloadCsv = () => {
-    // Browser handles the stream; reuse current filters.
-    const p = new URLSearchParams(queryString);
-    // Never carry the cursor into the export — we want the full result
-    // set, not the current page.
-    p.delete("cursor");
-    const url = `/api/organizations/${orgId}/audit/export?${p.toString()}`;
-    window.location.href = url;
-  };
-
-  const resetFilters = () => {
-    setCategory("ALL");
+  /** A changed filter starts again from the newest page. */
+  const change =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setCursors([]);
+    };
+  const clear = () => {
     setSearch("");
+    setAbout(ANY);
+    setAction(ANY);
+    setPerson(ANY);
     setRange({ from: "", to: "" });
-    setCursorStack([]);
+    setCursors([]);
   };
-  const isFiltered =
-    category !== "ALL" ||
-    search.trim() !== "" ||
-    range.from !== "" ||
-    range.to !== "";
+  const actions = (options.data?.actions ?? [])
+    .filter((a) => !picked || picked.includes(a.category))
+    .map((a) => ({ value: a.action, label: actionLabel(a.action) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
+  const data = log.data;
   const rows = data?.rows ?? [];
-  const canGoPrev = cursorStack.length > 0;
-  const canGoNext = !!data?.nextCursor;
 
-  const columns: ResponsiveColumn<AuditRow>[] = [
-    {
-      key: "time",
-      header: "Time",
-      primary: true,
-      className: "font-mono text-xs whitespace-nowrap",
-      cell: (row) => new Date(row.createdAt).toLocaleString(),
-    },
-    {
-      key: "category",
-      header: "Category",
-      // A neutral taxonomy, not a status: plain chips (#1762-4).
-      cell: (row) => (
-        <Badge variant="secondary">
-          {ORG_AUDIT_CATEGORY_LABEL[row.category]}
-        </Badge>
-      ),
-    },
-    {
-      key: "action",
-      header: "Action",
-      className: "text-xs",
-      cell: (row) => humanizeEnum(row.action),
-    },
-    {
-      key: "actor",
-      header: "Actor",
-      className: "text-xs",
-      cell: (row) =>
-        row.actor ? (
-          <>
-            <div className="font-medium">{row.actor.user.name}</div>
-            <div className="text-muted-foreground">{row.actor.user.email}</div>
-          </>
-        ) : (
-          <span className="text-muted-foreground">
-            {ACTOR_KIND_LABEL[row.actorKind ?? "system"]}
-          </span>
-        ),
-    },
-    {
-      key: "description",
-      header: "Description",
-      className: "text-sm",
-      cell: (row) => row.description,
-    },
-  ];
+  const list = () => {
+    if (log.isError && !data) {
+      return (
+        <ErrorState
+          title="We couldn’t load the log"
+          description="This doesn’t mean nothing happened. Check your connection and try again."
+          onRetry={() => void log.refetch()}
+        />
+      );
+    }
+    if (!data) return <PanelSkeleton />;
+    if (rows.length === 0) {
+      return isFiltered ? (
+        <NoResults onClear={clear} />
+      ) : (
+        <EmptyState
+          className="px-5"
+          title="Nothing has changed yet"
+          description="Invitations, programs, bills and settings show here as people change them."
+        />
+      );
+    }
+    return (
+      <Refreshing when={log.isPlaceholderData}>
+        <PanelRows>
+          {rows.map((row) => (
+            <PanelRow
+              key={row.id}
+              title={<span className="font-normal">{row.description}</span>}
+              detail={[
+                aboutLabel(row.category),
+                formatInViewerZone(row.createdAt, zone, "d MMM yyyy, h:mm a"),
+                who(row),
+              ].join(" · ")}
+            />
+          ))}
+        </PanelRows>
+      </Refreshing>
+    );
+  };
 
   return (
     <>
       <DashboardHeader
-        title="Audit"
-        description="Every change in your organization, with who made it and when."
-      />
-      <DashboardContent>
-        <FilterBar
-          className="mb-4"
-          search={{
-            label: "Search description",
-            placeholder: "Search description…",
-            value: search,
-            onChange: (v) => {
-              setSearch(v);
-              setCursorStack([]);
-            },
-          }}
-          selects={[
-            {
-              key: "category",
-              label: "Category",
-              value: category,
-              options: [
-                { value: "ALL", label: "All categories" },
-                ...categories.map((c) => ({
-                  value: c,
-                  label: ORG_AUDIT_CATEGORY_LABEL[c],
-                })),
-              ],
-              onChange: (v) => {
-                setCategory(categories.find((c) => c === v) ?? "ALL");
-                setCursorStack([]);
-              },
-            },
-          ]}
-          onClear={resetFilters}
-          canClear={isFiltered}
-        >
-          <DateRangeMenu
-            value={range}
-            onChange={(next) => {
-              setRange(next);
-              setCursorStack([]);
-            }}
-            zone={zone}
-            direction="past"
-          />
-          {canExport && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9"
-              onClick={onDownloadCsv}
-              disabled={isFetching}
-            >
-              <Download className="h-4 w-4 mr-1" />
-              CSV
-            </Button>
-          )}
-        </FilterBar>
-
-        <Card>
-          <CardContent className="p-0 sm:p-4">
-            {isLoading ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                Loading…
-              </p>
-            ) : (
-              <div
-                aria-busy={isFetching}
-                className={`transition-opacity ${isFetching ? "opacity-60" : ""}`}
+        title="Activity log"
+        description="Every change, who made it and when."
+        actions={
+          // The download is part of the people export; other roles only read.
+          can("dataExports.people") && (
+            <Button asChild variant="outline" className="min-h-10">
+              <a
+                href={`/api/organizations/${orgId}/audit/export?${filters.toString()}`}
               >
-                <ResponsiveTable<AuditRow>
-                  columns={columns}
-                  rows={rows}
-                  getRowId={(row) => row.id}
-                  empty={
-                    <p className="py-8 text-center text-sm text-muted-foreground">
-                      No audit rows match the current filters.
-                    </p>
-                  }
-                />
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="flex justify-between items-center mt-3 text-sm text-muted-foreground">
-          <span>
-            {rows.length} row{rows.length === 1 ? "" : "s"}
-            {isFetching && " · refreshing…"}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!canGoPrev}
-              onClick={() => setCursorStack((s) => s.slice(0, -1))}
-            >
-              Previous
+                Download CSV
+              </a>
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!canGoNext}
-              onClick={() =>
-                data?.nextCursor &&
-                setCursorStack((s) => [...s, data.nextCursor!])
-              }
+          )
+        }
+      />
+      <ActivityLogTabs orgId={orgId} current="log" />
+      <DashboardContent>
+        <Panel>
+          <FilterBar
+            className="border-b border-border px-4 py-3 sm:px-5 [&_button]:min-h-10 [&_input]:min-h-10"
+            search={{
+              label: "Search the log",
+              value: search,
+              onChange: change(setSearch),
+            }}
+            selects={[
+              {
+                key: "about",
+                label: "About",
+                value: about,
+                options: [{ value: ANY, label: "Everything" }, ...groups],
+                onChange: (v) => {
+                  change(setAbout)(v);
+                  setAction(ANY);
+                },
+              },
+              {
+                key: "action",
+                label: "Action",
+                value: action,
+                options: [{ value: ANY, label: "Any action" }, ...actions],
+                onChange: change(setAction),
+              },
+              {
+                key: "person",
+                label: "Who",
+                value: person,
+                options: [
+                  { value: ANY, label: "Anyone" },
+                  ...(options.data?.people ?? []).map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                  })),
+                ],
+                onChange: change(setPerson),
+              },
+            ]}
+            onClear={clear}
+            canClear={isFiltered}
+          >
+            <DateRangeMenu
+              value={range}
+              onChange={change(setRange)}
+              zone={zone}
+              direction="past"
+            />
+          </FilterBar>
+          {options.isError && !options.data && data && (
+            <p
+              role="alert"
+              className="border-b border-border px-4 py-2 text-sm text-muted-foreground sm:px-5"
             >
-              Next
-            </Button>
-          </div>
-        </div>
+              We couldn’t load the people and actions to filter by.{" "}
+              <button
+                type="button"
+                className="min-h-10 font-medium text-foreground underline underline-offset-4"
+                onClick={() => void options.refetch()}
+              >
+                Try again
+              </button>
+            </p>
+          )}
+          {list()}
+          {(cursors.length > 0 || data?.nextCursor) && (
+            <nav
+              aria-label="Pages"
+              className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 sm:px-5"
+            >
+              <Button
+                variant="outline"
+                className="min-h-10"
+                disabled={cursors.length === 0}
+                onClick={() => setCursors((c) => c.slice(0, -1))}
+              >
+                Newer
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                Page {cursors.length + 1}
+              </span>
+              <Button
+                variant="outline"
+                className="min-h-10"
+                disabled={!data?.nextCursor}
+                onClick={() => {
+                  const next = data?.nextCursor;
+                  if (next) setCursors((c) => [...c, next]);
+                }}
+              >
+                Older
+              </Button>
+            </nav>
+          )}
+        </Panel>
       </DashboardContent>
     </>
   );

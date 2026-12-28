@@ -1,6 +1,5 @@
 "use client";
 
-import { formatDistanceToNow } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -8,21 +7,20 @@ import {
   ShortcutsSheet,
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
-import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
+import {
+  ListPanel,
+  ListRow,
+  Waited,
+} from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import type { ModerationReport } from "@/lib/backoffice/moderation-schemas";
 import { moderationReportStatus } from "@/lib/labels/backoffice-labels";
 import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
-import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 
 import {
@@ -74,94 +72,63 @@ function lastActionLine(report: ModerationReport): string | null {
   return `${humaniseActionType(latest.actionType)} by ${actorName(latest.takenBy)}`;
 }
 
-const COLUMNS: ResponsiveColumn<ModerationReport>[] = [
-  {
-    key: "what",
-    header: "Reported",
-    primary: true,
-    cell: (report) => {
-      const title = reportTitle(report);
-      const state = describeEnforcementState(report.targetUser);
-      return (
-        <span className="block min-w-0 space-y-0.5">
-          <span className="flex flex-wrap items-center gap-2">
-            <StatusBadge label={humanizeEnum(report.type)} tone="neutral" />
-            <span className="font-medium">{title.primary}</span>
-          </span>
+/** One report as a row: what was reported, why, against whom and by whom. */
+function ReportRow({
+  report,
+  href,
+  current,
+}: Readonly<{ report: ModerationReport; href: string; current: boolean }>) {
+  const title = reportTitle(report);
+  const state = describeEnforcementState(report.targetUser);
+  const line = lastActionLine(report);
+  return (
+    <ListRow
+      href={href}
+      current={current}
+      title={title.primary}
+      detail={
+        <>
           {title.secondary && (
-            <span className="line-clamp-1 block text-xs font-normal text-muted-foreground">
-              {title.secondary}
+            <span className="line-clamp-2 text-foreground">
+              “{title.secondary}”
             </span>
           )}
-          <span className="block text-xs font-normal text-muted-foreground">
+          <span className="block">
+            {humanizeEnum(report.type)} · {reportReasonLabel(report.reason)} ·{" "}
+            {report.reportCount}{" "}
+            {report.reportCount === 1 ? "report" : "reports"}
+          </span>
+          <span className="block">
             Against {report.targetUser.name || report.targetUser.email} (
             {userRoleLabel(report.targetUser.role)}){state ? `, ${state}` : ""}
+            {" · "}reported by{" "}
+            {report.reportedBy.name || report.reportedBy.email} (
+            {userRoleLabel(report.reportedBy.role)})
           </span>
-        </span>
-      );
-    },
-  },
-  {
-    key: "reportedBy",
-    header: "Reported by",
-    cell: (report) => (
-      <>
-        {report.reportedBy.name || report.reportedBy.email}
-        <span className="block text-xs text-muted-foreground">
-          {userRoleLabel(report.reportedBy.role)}
-        </span>
-      </>
-    ),
-  },
-  {
-    key: "reason",
-    header: "Reason",
-    cell: (report) => reportReasonLabel(report.reason),
-  },
-  {
-    key: "reports",
-    header: "Reports",
-    className: "tabular-nums",
-    cell: (report) => report.reportCount,
-  },
-  {
-    key: "age",
-    header: "Age",
-    className: "whitespace-nowrap",
-    cell: (report) => (
-      <>
-        {formatDistanceToNow(new Date(report.createdAt))}
-        <OperatorTime
-          value={report.createdAt}
-          className="block text-xs text-muted-foreground"
-        />
-      </>
-    ),
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (report) => {
-      const line = lastActionLine(report);
-      return (
-        <>
-          <StatusBadge {...moderationReportStatus(report.status)} />
           {line && (
             <span
-              className={`mt-1 block text-xs ${
+              className={
                 enforcementIncomplete(report.latestAction?.sideEffects)
-                  ? "text-destructive"
-                  : "text-muted-foreground"
-              }`}
+                  ? "block text-destructive"
+                  : "block"
+              }
             >
               {line}
             </span>
           )}
         </>
-      );
-    },
-  },
-];
+      }
+      meta={
+        <>
+          {report.status !== DEFAULT_REPORT_STATUS && (
+            <StatusBadge {...moderationReportStatus(report.status)} />
+          )}
+          <Waited since={report.createdAt} />
+        </>
+      }
+    />
+  );
+}
 
 /** The reports queue: longest waiting first, each row opening the report's own page. */
 export function ReportsTab() {
@@ -194,12 +161,12 @@ export function ReportsTab() {
     setCursor(-1);
     list.clear();
   };
-  const cursorRow = index >= 0 ? rows[index] : undefined;
 
+  const narrowed = filtered || status !== DEFAULT_REPORT_STATUS;
   return (
-    <div className="space-y-4">
-      <ResponsiveTable<ModerationReport>
-        toolbar={
+    <>
+      <ListPanel
+        filters={
           <FilterBar
             search={{
               label: "Search reports",
@@ -228,40 +195,49 @@ export function ReportsTab() {
                   ),
               },
             ]}
-            canClear={filtered || status !== DEFAULT_REPORT_STATUS}
+            canClear={narrowed}
             onClear={clear}
           />
         }
-        columns={COLUMNS}
-        rows={rows}
-        getRowId={(report) => report.id}
-        getRowHref={(report) => reportHref(report.id)}
-        currentRowId={cursorRow?.id ?? null}
-        isLoading={isPending && !data}
-        error={isError && !data}
+        loading={isPending && !data}
+        failed={isError && !data}
         onRetry={() => void refetch()}
+        errorTitle="Reports could not load"
+        stale={isPlaceholderData}
+        isEmpty={rows.length === 0}
         empty={
-          filtered || status !== DEFAULT_REPORT_STATUS ? (
+          narrowed ? (
             <NoResults onClear={clear} />
           ) : (
-            <AllCaughtUp />
+            <EmptyState
+              title="Nothing is reported"
+              description="When someone reports a review, message or profile, it shows here."
+            />
           )
         }
-      />
-      {/* Kept mounted on an empty page, so the queue can always page back. */}
-      {data && data.pagination.total > 0 && (
-        <TablePagination
-          page={data.pagination.page}
-          pageSize={data.pagination.limit}
-          total={data.pagination.total}
-          onPageChange={list.setPage}
-        />
-      )}
+        pagination={
+          data && {
+            page: data.pagination.page,
+            pageSize: data.pagination.limit,
+            total: data.pagination.total,
+            onPageChange: list.setPage,
+          }
+        }
+      >
+        {rows.map((report, at) => (
+          <ReportRow
+            key={report.id}
+            report={report}
+            href={reportHref(report.id)}
+            current={at === index}
+          />
+        ))}
+      </ListPanel>
       <ShortcutsSheet
         open={helpOpen}
         onOpenChange={setHelpOpen}
         shortcuts={SHORTCUTS}
       />
-    </div>
+    </>
   );
 }

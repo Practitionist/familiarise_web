@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { COMPANY_INFO } from "@/lib/company";
+import { POLICY_BOX } from "./_policy/styles";
 import { getMailtoLink, getTelLink } from "./constants";
 
 const LINK_CLASS =
@@ -10,7 +11,7 @@ export function CompanyDetails({
   children,
 }: Readonly<{ children?: ReactNode }>) {
   return (
-    <div className="bg-muted p-4 rounded-lg mt-4">
+    <div className={POLICY_BOX}>
       <p>
         <strong>Company Name:</strong> {COMPANY_INFO.name}
       </p>

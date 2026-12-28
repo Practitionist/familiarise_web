@@ -142,7 +142,13 @@ describe("the page", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const show = (data: Partial<ExpertBlogSubmissionsResponse>) => {
+  const openForm = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "New article" }));
+
+  const show = (
+    data: Partial<ExpertBlogSubmissionsResponse>,
+    props: { startOpen?: boolean } = {},
+  ) => {
     vi.stubGlobal("fetch", async () =>
       Response.json({
         submissions: [],
@@ -154,13 +160,43 @@ describe("the page", () => {
     );
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <BlogWorkspace />
+        <BlogWorkspace {...props} />
       </QueryClientProvider>,
     );
   };
 
+  it("lists past articles first; the form opens from New article and Close returns to it", async () => {
+    show({ submissions: [submission] });
+    const opener = await screen.findByRole("button", { name: "New article" });
+    expect(screen.queryByRole("button", { name: "Submit article" })).toBeNull();
+    opener.focus();
+    fireEvent.click(opener);
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: "New article" }),
+    );
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Half written" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(opener);
+    expect(screen.queryByRole("button", { name: "Submit article" })).toBeNull();
+    fireEvent.click(opener);
+    expect(screen.getByLabelText("Title")).toHaveProperty(
+      "value",
+      "Half written",
+    );
+  });
+
+  it("opens with the form when a link asks for a new article", async () => {
+    show({}, { startOpen: true });
+    expect(
+      await screen.findByRole("button", { name: "Submit article" }),
+    ).toBeTruthy();
+  });
+
   it("shows the form with both confirmations unticked", async () => {
     show({});
+    await openForm();
     const boxes = await screen.findAllByRole("checkbox");
     expect(boxes.map((box) => box.getAttribute("aria-checked"))).toEqual([
       "false",
@@ -186,6 +222,7 @@ describe("the page", () => {
       expect(
         screen.queryByRole("button", { name: "Submit article" }),
       ).toBeNull();
+      expect(screen.queryByRole("button", { name: "New article" })).toBeNull();
     },
   );
 
@@ -199,6 +236,7 @@ describe("the page", () => {
 
   it("moves focus to the first problem of a refused form", async () => {
     show({});
+    await openForm();
     fireEvent.click(
       await screen.findByRole("button", { name: "Submit article" }),
     );
@@ -212,9 +250,11 @@ describe("the page", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Send a new version" }),
     );
-    const page = screen.getByRole("region", { name: "Write for the blog" });
-    expect(document.activeElement).toBe(page);
-    expect(page.scrollIntoView).toHaveBeenCalled();
+    const form = screen.getByRole("region", {
+      name: 'New version of "A title"',
+    });
+    expect(document.activeElement).toBe(form);
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "A title");
   });
 
   it("keeps focus on the page after a withdrawal", async () => {

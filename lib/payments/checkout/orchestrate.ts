@@ -8,6 +8,7 @@ import prisma from "@/lib/prisma";
 import {
   consumerBuyerStateSchema,
   type CheckoutInput,
+  type CheckoutRequest,
 } from "@/schemas/checkout";
 import { PaymentGateway } from "@prisma/client";
 import {
@@ -64,6 +65,7 @@ import {
 import {
   releaseSupersededHolds,
   findReusablePendingOrderPayment,
+  keepSeatClashConfirmation,
   openOrderTargetOf,
 } from "@/lib/payments/checkout/order-reuse";
 import { buildPaymentMetadata } from "@/lib/payments/checkout/schema";
@@ -82,6 +84,7 @@ import { assertShownTotalStillHolds } from "@/lib/payments/checkout/shown-total"
 import { revalidateInsideLock } from "@/lib/payments/checkout/revalidate";
 import {
   assertWithinInvoiceCreditLimit,
+  fundingSourceChangedError,
   readInvoiceExposurePaise,
   resolveOrgFunding,
 } from "@/lib/payments/checkout/org-funding";
@@ -147,6 +150,7 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "WELCOME_DISCOUNT_IN_USE",
     "DISCOUNT_NOT_APPLICABLE",
     "DISCOUNT_PRICE_CHANGED",
+    "CLASS_PRICE_CHANGED",
     "PAYMENT_ALREADY_EXISTS",
     "SEAT_REBUY_UNSUPPORTED",
     "ALREADY_REGISTERED",
@@ -162,7 +166,7 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
  * 5. Appointment will be created via webhook after payment success
  */
 export async function handleCheckout(
-  validatedData: CheckoutInput,
+  validatedData: CheckoutRequest,
   userId: string,
   isMockPayment: boolean = false,
   /** The `fam_via` own-link cookie, read by the route. */
@@ -392,12 +396,7 @@ export async function handleCheckout(
     // once, here, instead of being re-asked at each use.
     if (freshOrgFunding) {
       if (freshOrgFunding.fundingSource !== fundingSource) {
-        throw Object.assign(
-          new Error(
-            "This organization's funding source changed while this booking was in progress. Please refresh and try again.",
-          ),
-          { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
-        );
+        throw fundingSourceChangedError();
       }
       fundingSource = freshOrgFunding.fundingSource;
       billingAccountId = freshOrgFunding.billingAccountId;
@@ -502,6 +501,13 @@ export async function handleCheckout(
       );
     }
     if (reusableOrder) {
+      // The buyer's lock is held, so two tabs cannot both write it.
+      if (validatedData.acceptSeatClash) {
+        await keepSeatClashConfirmation(prisma, {
+          paymentId: reusableOrder.id,
+          userId,
+        });
+      }
       console.log(
         JSON.stringify({
           event: "checkout_open_order_reused",

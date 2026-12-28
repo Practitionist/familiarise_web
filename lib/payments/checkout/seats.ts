@@ -259,9 +259,18 @@ export function refusesBeforeReuse(prior: PriorSeatPayment | null): boolean {
   );
 }
 
-/** The buyer may start a seat checkout on this appointment. */
-export function canBuySeat(prior: PriorSeatPayment | null): boolean {
-  return prior === null || seatRebuyRefusal(prior) === null;
+/** Why a prior seat keeps its holder from buying another; null while they hold it or are paying for it. */
+export function seatRefusalReason(refusal: SeatRebuyRefusal): string | null {
+  switch (refusal) {
+    case "REMOVED":
+      return REMOVED_SEAT_MESSAGE;
+    case "REFUNDED":
+      return "Your earlier seat here was refunded, and a refunded seat can't be bought again yet. Contact support if you'd like to rejoin.";
+    case "LEFT":
+      return "You left this event earlier, and a seat you've left can't be bought again yet. Contact support if you'd like to rejoin.";
+    default:
+      return null;
+  }
 }
 
 /** An EXPIRED or FAILED seat payment is re-minted and a left free seat rejoins; every other prior row refuses. */
@@ -277,21 +286,8 @@ export function assertSeatRemintable(
       SEAT_CHECKOUT_OPEN_MESSAGE,
     );
   }
-  if (refusal === "REMOVED") {
-    throw new BookingRuleError("SEAT_REBUY_UNSUPPORTED", REMOVED_SEAT_MESSAGE);
-  }
-  if (refusal === "REFUNDED") {
-    throw new BookingRuleError(
-      "SEAT_REBUY_UNSUPPORTED",
-      "Your earlier seat here was refunded, and a refunded seat can't be bought again yet. Contact support if you'd like to rejoin.",
-    );
-  }
-  if (refusal === "LEFT") {
-    throw new BookingRuleError(
-      "SEAT_REBUY_UNSUPPORTED",
-      "You left this event earlier, and a seat you've left can't be bought again yet. Contact support if you'd like to rejoin.",
-    );
-  }
+  const reason = seatRefusalReason(refusal);
+  if (reason) throw new BookingRuleError("SEAT_REBUY_UNSUPPORTED", reason);
   throw alreadyHeldSeatError(kind);
 }
 

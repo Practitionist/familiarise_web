@@ -67,6 +67,8 @@ export async function purgePlanSurfaces(
     ...new Set(list.map((p) => p.organizationId).filter(Boolean)),
   ] as string[];
   if (orgIds.length === 0) return;
+  // The directory says what each organisation offers and what a call costs.
+  revalidatePath(ORGANISATIONS_DIRECTORY);
   // Loaded lazily so the client bundle that imports this module never pulls the database client.
   const orgs = await import("@/lib/prisma")
     .then(({ default: prisma }) =>
@@ -90,8 +92,7 @@ export async function purgePlanSurfaces(
  * out its own window.
  */
 export function purgeExpertSurfaces(expertProfileId?: string | null): void {
-  // Landing page reads getHomeExperts (tags: experts, home); the directory reads
-  // getExpertsMetadata + getCuratedExperts (tag: experts).
+  // The landing page and the directory both read getCuratedExperts (tag: experts).
   revalidateTag("experts");
   // Product cards carry the creator's name and avatar.
   revalidateTag(PUBLIC_PRODUCTS_TAG);

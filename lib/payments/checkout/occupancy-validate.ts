@@ -21,9 +21,15 @@ import {
   buildOccupiedAppointmentFilter,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  EXTENSION_READ,
+  heldUntil,
+  holdsTimeDuring,
+} from "@/utils/scheduling-engine/extendedTime";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
+import { isOwnSeat, seatClashUnconfirmedError } from "@/lib/booking/seat-clash";
 import {
   buildLiveHoldPaymentFilter,
   findSelfHoldAppointmentIds,
@@ -226,8 +232,7 @@ export async function validateSlotAvailability(
   const existingBooking = await tx.appointmentOccurrence.findFirst({
     where: {
       AND: [
-        { startsAt: { lt: slotEnd } },
-        { endsAt: { gt: slotStart } },
+        holdsTimeDuring({ startsAt: slotStart, endsAt: slotEnd }),
         OCCUPYING_OCCURRENCE_WHERE,
         // #1169 PR 2 — the `{ isTentative: false }` filter that used to sit
         // here hid LIVE tentative holds: an in-flight checkout's hold passed
@@ -364,14 +369,35 @@ export async function validateSlotAvailability(
  *
  * Occupancy is defined by buildOccupiedAppointmentFilter so the answer matches
  * validateNoConflicts exactly — TENTATIVE and CONFIRMED both block.
+ *
+ * `seatClash` is passed by the 1:1 doors only: over the learner's own class or
+ * webinar seat they ask for a confirmation instead of refusing.
  */
 export async function assertLearnerHasNoOverlappingSession(
   tx: Tx,
   args: LearnerWindows<SessionWindow>,
+  seatClash?: SeatClashAnswer,
 ): Promise<void> {
-  if ((await findLearnerOverlaps(tx, args)).length > 0) {
-    throw learnerOverlapError();
-  }
+  const refusal = await learnerClashRefusal(tx, args, seatClash);
+  if (refusal === "SEAT_CLASH_UNCONFIRMED") throw seatClashUnconfirmedError();
+  if (refusal) throw learnerOverlapError();
+}
+
+/** Whether the learner confirmed booking over a seat they hold. */
+interface SeatClashAnswer {
+  accepted: boolean;
+}
+
+/** Why the learner's own calendar stops the booking, or null when it does not. */
+export async function learnerClashRefusal(
+  tx: Tx,
+  args: LearnerWindows<SessionWindow>,
+  seatClash?: SeatClashAnswer,
+): Promise<"BUSY" | "SEAT_CLASH_UNCONFIRMED" | null> {
+  const clashes = await findLearnerClashes(tx, args);
+  if (clashes.length === 0) return null;
+  if (!seatClash || clashes.some(({ own }) => !own.isSeat)) return "BUSY";
+  return seatClash.accepted ? null : "SEAT_CLASH_UNCONFIRMED";
 }
 
 /** The buyer's own calendar is taken at this time: the checkout's existing refusal. */
@@ -388,24 +414,28 @@ type LearnerWindows<W extends SessionWindow> = {
   selfHoldAppointmentIds: string[];
 };
 
-/** Whether the buyer already holds a live session overlapping the window (the predicate above). */
-export async function learnerHasOverlappingSession(
-  tx: Tx,
-  {
-    startsAt,
-    endsAt,
-    ...buyer
-  }: SessionWindow & Omit<LearnerWindows<SessionWindow>, "windows">,
-): Promise<boolean> {
-  const windows = [{ startsAt, endsAt }];
-  return (await findLearnerOverlaps(tx, { ...buyer, windows })).length > 0;
-}
-
 /** The windows that overlap a live session the buyer already holds, in two reads however many are asked. */
 export async function findLearnerOverlaps<W extends SessionWindow>(
   tx: Tx,
-  { userId, windows, selfHoldAppointmentIds }: LearnerWindows<W>,
+  args: LearnerWindows<W>,
 ): Promise<W[]> {
+  return (await findLearnerClashes(tx, args)).map(({ window }) => window);
+}
+
+/** A booking of the buyer's own that overlaps a window. */
+export interface OwnClash {
+  appointmentId: string;
+  startsAt: Date;
+  endsAt: Date;
+  /** A class or webinar they only attend, which a 1:1 may be booked over once confirmed. */
+  isSeat: boolean;
+}
+
+/** The same overlaps, each with the first of the buyer's own sessions it meets; one that is not a seat comes first. */
+export async function findLearnerClashes<W extends SessionWindow>(
+  tx: Tx,
+  { userId, windows, selfHoldAppointmentIds }: LearnerWindows<W>,
+): Promise<{ window: W; own: OwnClash }[]> {
   if (windows.length === 0) return [];
   // An expert buying from another expert is busy on their own calendar too:
   // their hosted sessions and ACCEPTED co-host seats, not only their seats.
@@ -419,10 +449,12 @@ export async function findLearnerOverlaps<W extends SessionWindow>(
     // expert's (buildExpertOccupancyWhere).
     ...OCCUPYING_OCCURRENCE_WHERE,
     // Each window on its own: a session in the gap between two never matches.
-    OR: windows.map((window) => ({
-      startsAt: { lt: new Date(window.endsAt) },
-      endsAt: { gt: new Date(window.startsAt) },
-    })),
+    OR: windows.map((window) =>
+      holdsTimeDuring({
+        startsAt: new Date(window.startsAt),
+        endsAt: new Date(window.endsAt),
+      }),
+    ),
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
   const conflicts = await tx.appointment.findMany({
     relationLoadStrategy: "join",
@@ -457,18 +489,40 @@ export async function findLearnerOverlaps<W extends SessionWindow>(
       ],
     },
     select: {
+      webinarId: true,
+      classId: true,
+      participants: {
+        where: { userId },
+        select: { userId: true, role: true, status: true },
+      },
       occurrences: {
         where: overlapping,
-        select: { startsAt: true, endsAt: true },
+        orderBy: { startsAt: "asc" },
+        select: {
+          appointmentId: true,
+          startsAt: true,
+          endsAt: true,
+          ...EXTENSION_READ,
+        },
       },
     },
   });
-  const busy = conflicts.flatMap((appointment) => appointment.occurrences);
-  return windows.filter((window) =>
-    busy.some(
+  const busy = conflicts.flatMap((appointment) => {
+    const isSeat = isOwnSeat(appointment, userId);
+    return appointment.occurrences.map((session) => ({
+      appointmentId: session.appointmentId,
+      startsAt: session.startsAt,
+      endsAt: heldUntil(session),
+      isSeat,
+    }));
+  });
+  return windows.flatMap((window) => {
+    const met = busy.filter(
       (session) =>
         session.startsAt < new Date(window.endsAt) &&
         session.endsAt > new Date(window.startsAt),
-    ),
-  );
+    );
+    const own = met.find((session) => !session.isSeat) ?? met[0];
+    return own ? [{ window, own }] : [];
+  });
 }

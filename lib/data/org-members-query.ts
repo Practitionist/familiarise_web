@@ -57,6 +57,25 @@ export function buildOrgMembersQuery(orgId: string, query: MembersListQuery) {
   };
 }
 
+/** The departments in use among the listed memberships, one row each. */
+export const departmentsQuery = (orgId: string) =>
+  ({
+    where: {
+      organizationId: orgId,
+      status: { in: [...MEMBER_LIST_STATUSES] },
+      departmentLabel: { not: null },
+    },
+    distinct: ["departmentLabel"],
+    relationLoadStrategy: "join",
+    orderBy: { departmentLabel: "asc" },
+    select: { departmentLabel: true },
+  }) satisfies Prisma.OrgMembershipFindManyArgs;
+
+export const departmentNames = (
+  rows: { departmentLabel: string | null }[] | undefined,
+) =>
+  (rows ?? []).flatMap((r) => (r.departmentLabel ? [r.departmentLabel] : []));
+
 /** What an EXPERT row shows under the name (headline, published score and its reviewers, verified), in the page's one read. */
 export const MEMBER_EXPERT_SELECT = {
   id: true,

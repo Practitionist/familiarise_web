@@ -2,16 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+
+import { plural } from "@/components/dashboard/backoffice/money/money-parts";
+import { TextField } from "@/components/dashboard/form/fields";
+import { ListRow } from "@/components/dashboard/backoffice/record-parts";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
 import { OperatorTime } from "@/lib/time/operator-time";
 import {
   fromOperatorWallTime,
   operatorEndKind,
 } from "@/lib/time/operator-zone";
+import { humanizeEnum } from "@/lib/ui/tone";
 
 const previewSchema = z.object({
   token: z.string(),
@@ -58,7 +62,7 @@ export function previewBody(
 ) {
   const from = fromOperatorWallTime(startsAt);
   const until = fromOperatorWallTime(endsAt);
-  if (!from || !until) throw new Error("Enter both times in full (IST).");
+  if (!from || !until) throw new Error("Enter both times in full.");
   return {
     windowId,
     startsAt: from.toISOString(),
@@ -66,6 +70,25 @@ export function previewBody(
   };
 }
 
+const REMEDIATION_API = "/api/admin/maintenance/booking-remediation";
+const FAILED = "That didn’t go through. Try again.";
+
+/** Sends a preview or a confirmed cancellation; a refusal throws with the route's own words. */
+async function postRemediation(
+  body: Record<string, unknown>,
+): Promise<unknown> {
+  const response = await fetch(REMEDIATION_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data: unknown = await response.json().catch(() => null);
+  if (response.ok) return data;
+  const refusal = z.object({ error: z.string() }).safeParse(data);
+  throw new Error(refusal.success ? refusal.data.error : FAILED);
+}
+
+/** Cancels the bookings a closed site got in the way of, after showing them. */
 export function MaintenanceBookingRemediation({
   windowId,
 }: Readonly<{
@@ -73,212 +96,213 @@ export function MaintenanceBookingRemediation({
 }>) {
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
-  const [reason, setReason] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [found, setFound] = useState<{
+    asked: string;
+    preview: Preview;
+  } | null>(null);
+  const asked = `${startsAt}|${endsAt}`;
+  // A list answers only for the times it was asked with.
+  const preview = found?.asked === asked ? found.preview : null;
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [requests, setRequests] = useState<RemediationRequest[]>([]);
   const [statusError, setStatusError] = useState("");
   const loadRequests = useCallback(async () => {
     try {
       const response = await fetch(
-        `/api/admin/maintenance/booking-remediation?windowId=${encodeURIComponent(windowId)}`,
+        `${REMEDIATION_API}?windowId=${encodeURIComponent(windowId)}`,
       );
-      if (!response.ok)
-        throw new Error("Unable to load cancellation progress.");
+      if (!response.ok) throw new Error("Not loaded");
       const data: unknown = await response.json();
       setRequests(requestsSchema.parse(data).requests);
       setStatusError("");
     } catch {
-      setStatusError("Unable to load cancellation progress. Retry refresh.");
+      setStatusError("We couldn’t load this. Try again.");
     }
   }, [windowId]);
   useEffect(() => {
     void loadRequests();
   }, [loadRequests]);
-  async function submit(confirm: boolean) {
+  /** The bookings in that time, which the cancel step below then names by its token. */
+  const look = async () => {
     setBusy(true);
+    setMessage("");
     try {
-      const body =
-        confirm && preview
-          ? { token: preview.token, confirmation: preview.confirmation, reason }
-          : previewBody(windowId, startsAt, endsAt);
-      const response = await fetch(
-        "/api/admin/maintenance/booking-remediation",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
-      const data: unknown = await response.json();
-      const error = z.object({ error: z.string() }).safeParse(data);
-      if (!response.ok)
-        throw new Error(error.success ? error.data.error : "Request failed");
-      if (confirm) {
-        setPreview(null);
-        setMessage(
-          "Confirmed cancellations queued. They run after maintenance ends; retries use the same durable request.",
-        );
-        await loadRequests();
-      } else {
-        setPreview(previewSchema.parse(data));
-        setMessage("");
-      }
+      setFound({
+        asked,
+        preview: previewSchema.parse(
+          await postRemediation(previewBody(windowId, startsAt, endsAt)),
+        ),
+      });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Request failed";
-      setMessage(message);
-      if (confirm) throw new Error(message);
+      setMessage(error instanceof Error ? error.message : FAILED);
     } finally {
       setBusy(false);
     }
-  }
+  };
+  const cancelThem = async (reason: string, confirmation?: string) => {
+    if (!preview) return;
+    await postRemediation({ token: preview.token, confirmation, reason });
+    setFound(null);
+    setMessage("Noted. They are cancelled once the site is open again.");
+    await loadRequests();
+  };
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Booking remediation</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Panel title="Bookings people couldn’t have">
+      <div className="space-y-4 p-4 sm:p-5">
         <p className="text-sm text-muted-foreground">
-          Going offline does not cancel bookings. Preview up to 20 overlapping
-          bookings, then explicitly confirm cancellation. This cancels each
-          whole booking and uses the existing full refund policy; recurring
-          bookings can include sessions outside this interval.
+          Closing the site cancels nothing. If people couldn’t have their
+          session, you can cancel those bookings here, up to 20 at a time. The
+          whole booking goes, with sessions on other days too, and people get a
+          full refund.
         </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Label>
-            From (IST)
-            <Input
-              type="datetime-local"
-              value={startsAt}
-              onChange={(e) => {
-                setStartsAt(e.target.value);
-                setPreview(null);
-              }}
-            />
-          </Label>
-          <Label>
-            Until (IST)
-            <Input
-              type="datetime-local"
-              value={endsAt}
-              onChange={(e) => {
-                setEndsAt(e.target.value);
-                setPreview(null);
-              }}
-            />
-          </Label>
-        </div>
-        <Label>
-          Audit reason
-          <Input
-            maxLength={1000}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            id="remediation-from"
+            label="From (India time)"
+            type="datetime-local"
+            value={startsAt}
+            onChange={setStartsAt}
           />
-        </Label>
+          <TextField
+            id="remediation-until"
+            label="Until"
+            type="datetime-local"
+            value={endsAt}
+            onChange={setEndsAt}
+          />
+        </div>
         <Button
           variant="outline"
-          disabled={busy || !startsAt || !endsAt || reason.trim().length < 5}
-          onClick={() => submit(false)}
+          className="min-h-10"
+          disabled={busy || !startsAt || !endsAt}
+          onClick={() => void look()}
         >
-          Preview cancellations
+          Show the bookings
         </Button>
-        {preview && (
-          <div className="space-y-3">
-            <p>
-              {preview.appointmentIds.length} bookings selected. Preview expires
-              in 5 minutes.
-            </p>
-            <ul className="space-y-2 text-sm">
-              {preview.bookings.map((booking) => (
-                <li key={booking.id} className="rounded border p-3">
-                  <p className="font-medium">
-                    {booking.type} · {booking.sessions} session(s)
-                  </p>
-                  <p>
-                    <OperatorTime value={booking.startsAt} /> –{" "}
+        {message && (
+          <output className="block text-sm font-medium">{message}</output>
+        )}
+      </div>
+      {preview && (
+        <div className="border-t border-border">
+          <PanelRows>
+            {preview.bookings.map((booking) => (
+              <ListRow
+                roomy
+                key={booking.id}
+                title={
+                  booking.participants.join(", ") || "Nobody is booked on it"
+                }
+                detail={
+                  <>
+                    <OperatorTime value={booking.startsAt} /> to{" "}
                     <OperatorTime
                       value={booking.endsAt}
                       kind={operatorEndKind(booking.startsAt, booking.endsAt)}
-                    />
-                  </p>
-                  <p>
-                    {booking.participants.join(", ") ||
-                      "No active participants"}
-                    {booking.participantCount > booking.participants.length
-                      ? ` and ${booking.participantCount - booking.participants.length} more`
-                      : ""}
-                  </p>
-                  <p className="font-mono text-xs text-muted-foreground">
-                    {booking.id}
-                  </p>
-                </li>
-              ))}
-            </ul>
-            <ConfirmDialog
-              trigger={
-                <Button
-                  variant="destructive"
-                  disabled={busy || reason.trim().length < 5}
-                >
-                  Confirm booking cancellations
-                </Button>
-              }
-              title="Cancel these bookings?"
-              description="Cancellation and full refund obligations are durable. This action cannot be undone by ending maintenance."
-              requireTyped={preview.confirmation}
-              confirmLabel="Queue cancellations"
-              tone="destructive"
-              onConfirm={() => submit(true)}
-            />
-          </div>
-        )}
-        <div className="space-y-3 border-t pt-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-medium">Recent cancellation requests</p>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void loadRequests()}
-            >
-              Refresh progress
-            </Button>
-          </div>
-          {statusError && (
-            <p role="alert" className="text-sm">
-              {statusError}
-            </p>
-          )}
-          {requests.map((request) => (
-            <div key={request.id} className="rounded border p-3 text-sm">
-              <p className="font-medium">
-                {request.completedAt ? "Complete" : "Queued"} ·{" "}
-                {request.items.filter((item) => item.completedAt).length}/
-                {request.items.length} bookings processed
-              </p>
-              <p>{request.reason}</p>
-              <p className="text-muted-foreground">
-                Requested <OperatorTime value={request.createdAt} />
-              </p>
-              {request.items
-                .filter((item) => item.lastError)
-                .map((item) => (
-                  <p role="alert" key={item.appointmentId}>
-                    {item.appointmentId}: {item.lastError} ({item.attempts}{" "}
-                    attempt(s); retry pending)
-                  </p>
-                ))}
-            </div>
-          ))}
-          {!requests.length && !statusError && (
+                    />{" "}
+                    · {humanizeEnum(booking.type)} ·{" "}
+                    {plural(booking.sessions, "session")}
+                    {booking.participantCount > booking.participants.length &&
+                      ` · ${booking.participantCount - booking.participants.length} more people`}
+                  </>
+                }
+              />
+            ))}
+          </PanelRows>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4 sm:p-5">
             <p className="text-sm text-muted-foreground">
-              No cancellation requests for this window.
+              {preview.bookings.length > 0
+                ? "This list is good for 5 minutes. After that, show it again."
+                : "No booking falls in this time."}
             </p>
-          )}
+            {preview.appointmentIds.length > 0 && (
+              <Button
+                variant="destructive"
+                className="min-h-10"
+                disabled={busy}
+                onClick={() => setAsking(true)}
+              >
+                Cancel {plural(preview.appointmentIds.length, "booking")}
+              </Button>
+            )}
+          </div>
         </div>
-        {message && <output className="block text-sm">{message}</output>}
-      </CardContent>
-    </Card>
+      )}
+      <div className="border-t border-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-5">
+          <h3 className="text-sm font-medium">Cancelled for this time</h3>
+          <Button
+            variant="ghost"
+            className="min-h-10"
+            onClick={() => void loadRequests()}
+          >
+            Load again
+          </Button>
+        </div>
+        {statusError && (
+          <p role="alert" className="px-4 pb-4 text-sm text-rose-700 sm:px-5">
+            {statusError}
+          </p>
+        )}
+        {requests.length > 0 ? (
+          <PanelRows className="border-t border-border">
+            {requests.map((request) => (
+              <ListRow
+                roomy
+                key={request.id}
+                title={request.reason}
+                detail={
+                  <>
+                    <span className="block">
+                      Asked <OperatorTime value={request.createdAt} /> ·{" "}
+                      {request.items.filter((item) => item.completedAt).length}{" "}
+                      of {plural(request.items.length, "booking")} cancelled
+                    </span>
+                    {request.items
+                      .filter((item) => item.lastError)
+                      .map((item) => (
+                        <span key={item.appointmentId} className="block">
+                          {item.appointmentId}: {item.lastError} (tried{" "}
+                          {plural(item.attempts, "time")}, we try again)
+                        </span>
+                      ))}
+                  </>
+                }
+                meta={
+                  <StatusBadge
+                    label={request.completedAt ? "Done" : "Waiting"}
+                    tone={request.completedAt ? "success" : "info"}
+                  />
+                }
+              />
+            ))}
+          </PanelRows>
+        ) : (
+          !statusError && (
+            <p className="px-4 pb-4 text-sm text-muted-foreground sm:px-5">
+              None.
+            </p>
+          )
+        )}
+      </div>
+      {asking && preview && (
+        <ConfirmDialog
+          open
+          wide
+          tone="destructive"
+          onOpenChange={setAsking}
+          title={`Cancel ${plural(preview.appointmentIds.length, "booking")}?`}
+          description="It starts once the site is open again, and everyone gets a notice."
+          requireReason={{}}
+          requireTyped={preview.confirmation}
+          confirmFor={preview.token}
+          confirmLabel="Cancel and refund"
+          warning="The whole booking goes, and everyone on it gets a full refund. Opening the site doesn’t undo it."
+          onConfirm={({ reason, typed }) => cancelThem(reason ?? "", typed)}
+        />
+      )}
+    </Panel>
   );
 }

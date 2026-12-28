@@ -129,6 +129,8 @@ Done on 2026-11-08 for Production, in the window of the production release promo
 - [ ] Confirm lifecycle email footer link (`GET /api/notifications/unsubscribe`) renders confirmation UI without mutating DB, and one-click `POST` disables email while preserving in-app notifications
 - [ ] Confirm newsletter footer link (`GET /api/newsletter/unsubscribe`) renders confirmation form without mutating DB, and `POST` unsubscribes immediately and withdraws the `MARKETING_COMMS` consent artifact
 - [ ] Trigger a test booking event and verify `flushNotificationsAfter` delivers both the Novu bell and Resend email
+- [ ] As an organisation owner, turn **Billing & payouts** off under Settings › Notifications and issue an invoice: neither email nor bell arrives. Turn it back on and repeat: both arrive
+- [ ] Turn **In-app notifications** off (a workspace operator uses Workspace settings › Notifications) and issue another: the email arrives and the bell stays silent
 
 ### Step 7: Outbox Cutover Recount (no backfill)
 

@@ -3,7 +3,11 @@ import type { RescheduleInitiatorRole } from "@prisma/client";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
-import { withAppointmentLock } from "@/utils/appointmentlock";
+import {
+  AppointmentBusyError,
+  BookingLockUnavailableError,
+  withAppointmentLock,
+} from "@/utils/appointmentlock";
 import {
   RESCHEDULE_OPEN_STATUSES,
   transitionRescheduleRequest,
@@ -76,12 +80,12 @@ export type WithdrawableRequest = {
   };
 };
 
+export type WithdrawRefusal =
+  "NOT_FOUND" | "NO_LONGER_A_PARTY" | "MEMBERSHIP_SUSPENDED";
+
 export type WithdrawAuthority =
   | { allowed: true; sameSideActor: boolean }
-  | {
-      allowed: false;
-      refusal: "NOT_FOUND" | "NO_LONGER_A_PARTY" | "MEMBERSHIP_SUSPENDED";
-    };
+  | { allowed: false; refusal: WithdrawRefusal };
 
 /**
  * Whether this caller may withdraw an open reschedule. Its initiator may,
@@ -96,6 +100,10 @@ export async function rescheduleWithdrawAuthority(
   open: WithdrawableRequest,
   session: Session,
 ): Promise<WithdrawAuthority> {
+  // Platform staff act for neither side: the expert answers their release.
+  if (open.initiatorRole === "OPERATOR") {
+    return { allowed: false, refusal: "NOT_FOUND" };
+  }
   const isInitiator = open.initiatedById === session.user.id;
   const actsForSide = await actsForRescheduleSide(
     open.initiatorRole,
@@ -135,7 +143,13 @@ export async function withdrawRescheduleRequest(args: {
   sameSideActor?: boolean;
   /** False when the counterparty never heard of the request, so no notice goes out. */
   notify?: boolean;
-}): Promise<{ withdrawn: boolean; reason?: string }> {
+  /** Asked once the lock is held: a role lost while the request waited writes nothing. */
+  refusalNow?: () => Promise<WithdrawRefusal | null>;
+}): Promise<{
+  withdrawn: boolean;
+  reason?: string;
+  refusal?: WithdrawRefusal;
+}> {
   const {
     rescheduleRequestId,
     withdrawnById,
@@ -176,11 +190,14 @@ export async function withdrawRescheduleRequest(args: {
   }
 
   let restored = 0;
+  let refusal: WithdrawRefusal | null = null;
   try {
     // #1583 A-P0-04 — the withdraw is a lifecycle mutation like accept and
     // cancel; it serialises on the appointment atom, and the tx opens inside.
-    await withAppointmentLock(request.appointmentId, () =>
-      prisma.$transaction(async (tx) => {
+    refusal = await withAppointmentLock(request.appointmentId, async () => {
+      const refused = (await args.refusalNow?.()) ?? null;
+      if (refused) return refused;
+      await prisma.$transaction(async (tx) => {
         // The CAS is the guard: if the other party answered while we were
         // deciding, this matches zero rows and throws rather than un-releasing
         // slots that a concurrent accept has already re-confirmed.
@@ -197,8 +214,9 @@ export async function withdrawRescheduleRequest(args: {
           reason: "reschedule withdrawn",
           op: "reschedule-withdraw",
         });
-      }),
-    );
+      });
+      return null;
+    });
   } catch (err) {
     // A lost CAS is a MODELLED outcome, not a fault: the other party accepted
     // or declined while this withdrawal was in flight. Reporting it as an error
@@ -214,6 +232,13 @@ export async function withdrawRescheduleRequest(args: {
     if (isExclusionViolation(err)) {
       return { withdrawn: false, reason: "ORIGINAL_TIME_TAKEN" };
     }
+    // A held lock and an unreachable lock service are the route's answers (423 / 503).
+    if (
+      err instanceof AppointmentBusyError ||
+      err instanceof BookingLockUnavailableError
+    ) {
+      throw err;
+    }
     reportSentryError(err, {
       subsystem: "bookings",
       op: "reschedule-withdraw",
@@ -224,6 +249,8 @@ export async function withdrawRescheduleRequest(args: {
     });
     throw err;
   }
+
+  if (refusal) return { withdrawn: false, reason: refusal, refusal };
 
   reportPartialRestore(request, restored, "reschedule-withdraw");
 

@@ -172,9 +172,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 
 **Probe further:**
 
-- `PaymentLinkEmail` formats with `toLocaleDateString("en-US", …)` and no `timeZone`: the server's zone (UTC on Netlify), no label: "Thursday, November 19, 2026 at 08:45 AM" for 2:15 pm IST. **FALSE-INFO** (P1: wrong deadline).
-- The non-reminder warning says "This payment link expires 24 hours after approval": false when clamped to start − 15 min. **FALSE-INFO** (P1). Writer report bug 5 found the same "24 hours" in the settings copy.
-- "Great news! … has approved your consultation request." on a page whose deadline is wrong. **COPY** (P3).
+- The warning line names the same time as the "Expires:" row, never "24 hours after approval". The payment-failed email names no deadline.
 - The bell `(pay by …)` is in B1's zone. Compare and report the **INCONSISTENCY**.
 
 ## TZ-46 — "Add to calendar": UTC times, the viewer's zone, and a moved session
@@ -184,17 +182,19 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 1. As B2, open TZ-02's appointment detail → **Add to calendar**. Save the `.ics`. Read `DTSTART`, `DTEND`, `X-WR-TIMEZONE`, `UID`, any `SEQUENCE`.
 2. As H1, look for the same action on the expert detail.
 3. Move the booking (CO-46 path). Download again. Compare `UID` and `DTSTART`.
-4. Open the signed link from B2's booked email (`/api/calendar/[appointmentId]?…`) signed out.
+4. Open the signed link from B2's booked email (`/api/calendar/[appointmentId]?…`) signed out, and import it into a calendar app.
+5. Import the file from B2's "has moved" email. Then cancel the booking and import the file from the "was cancelled" email.
 
 **Expect:**
 
 - `DTSTART:20261118T113000Z` style UTC; `X-WR-TIMEZONE:Europe/London`; one `VEVENT` per upcoming booked session.
 - After the move, the new file has the new `DTSTART`.
 - The signed link works signed out and answers 404 for a tampered signature.
+- The three emailed files share one `UID`, and `SEQUENCE` rises each time. The calendar holds one entry throughout: moved to the new time, then gone or struck out. The cancel file reads `METHOD:CANCEL`. H1's copies carry no calendar link.
 
 **Probe further:**
 
-- The file has `METHOD:PUBLISH` and no `SEQUENCE`; the `UID` is the occurrence id, which a move keeps. Re-importing may not update the old event in Google or Outlook. Record what a calendar app does if you can test one; otherwise note the risk as **MISSED-OPPORTUNITY**.
+- The site's own **Add to calendar** file names the current occurrence row and has `SEQUENCE:0`. After a 1:1 move, which writes a new row, it adds a second entry beside the emailed one. Record what each calendar app does with the emailed files.
 - The expert has no Add to calendar (only the learner detail builds one; booked emails attach links only for the learner). **MISSED-OPPORTUNITY**.
 
 ## TZ-47 — One booking, five date formats

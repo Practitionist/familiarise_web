@@ -9,9 +9,47 @@ import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { AvailabilitySection } from "@/app/dashboard/expert/[expertId]/(features)/settings/sections/AvailabilitySection";
-import { customWindowRefusalMessage } from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
+import {
+  customWindowRefusalMessage,
+  weeklyWindowRefusalMessage,
+} from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
+import { formatSlotsForApi } from "@/utils/schedule/formatting";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 import type { SlotsType } from "@/utils/schedule/types";
+
+it.each([
+  [
+    { error: "Windows 1 and 2 overlap", code: "OVERLAP", index: 1 },
+    "Monday, 9:00 PM to 1:00 AM overlaps another time on your list.",
+  ],
+  [
+    {
+      error: "Window 1: duration must be between 30 minutes and 24 hours",
+      code: "DURATION",
+      index: 0,
+    },
+    "Monday, 10:00 AM to 12:30 PM: duration must be between 30 minutes and 24 hours",
+  ],
+])("names a refused weekly window by its day and local times", (body, said) => {
+  const slot = (startTime: string, endTime: string) => ({
+    startTime,
+    endTime,
+    isValid: true,
+  });
+  const sent = formatSlotsForApi(
+    { MONDAY: [slot("10:00", "12:30"), slot("21:00", "01:00")] } as SlotsType,
+    true,
+    "Asia/Kolkata",
+  );
+  const refusal = new ApiResponseError(body.error, {
+    status: 400,
+    code: body.code,
+    fromServerBody: true,
+    body,
+  });
+
+  expect(weeklyWindowRefusalMessage(refusal, sent, "Asia/Kolkata")).toBe(said);
+});
 
 describe("customWindowRefusalMessage", () => {
   // 10:00 to 12:00 and 18:00 to 19:00 on Tuesday 6 January 2026 in Kolkata.
@@ -44,7 +82,7 @@ describe("customWindowRefusalMessage", () => {
       "Asia/Kolkata",
     );
     expect(message).toBe(
-      "Tuesday, January 6, 18:00 to 19:00 has already ended. Remove it or pick a later time.",
+      "Tuesday, January 6, 6:00 PM to 7:00 PM has already ended. Remove it or pick a later time.",
     );
   });
 
@@ -55,7 +93,7 @@ describe("customWindowRefusalMessage", () => {
       "America/Los_Angeles",
     );
     expect(message).toBe(
-      "Monday, January 5, 20:30 to 22:30 has already ended. Remove it or pick a later time.",
+      "Monday, January 5, 8:30 PM to 10:30 PM has already ended. Remove it or pick a later time.",
     );
   });
 
@@ -70,7 +108,7 @@ describe("customWindowRefusalMessage", () => {
       "Asia/Kolkata",
     );
     expect(message).toBe(
-      "Tuesday, January 6, 10:00 to 12:00: start must be before end",
+      "Tuesday, January 6, 10:00 AM to 12:00 PM: start must be before end",
     );
   });
 
@@ -81,7 +119,7 @@ describe("customWindowRefusalMessage", () => {
       "Asia/Kolkata",
     );
     expect(message).toBe(
-      "Tuesday, January 6, 18:00 to 19:00 overlaps another time on your list.",
+      "Tuesday, January 6, 6:00 PM to 7:00 PM overlaps another time on your list.",
     );
   });
 
@@ -139,6 +177,7 @@ describe("the custom-date calendar", () => {
         onUpdateSlot={noop}
         onDeleteSlot={noop}
         onCopyDay={noop}
+        onSetDayOpen={noop}
         timezone="Asia/Kolkata"
         profileTimezone="Asia/Kolkata"
         browserTimezone="Asia/Kolkata"

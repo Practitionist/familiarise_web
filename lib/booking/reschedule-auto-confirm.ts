@@ -142,7 +142,6 @@ export async function tryAutoConfirmProposal(
             tx,
             moved.expertProfileId,
             moved.freedWindows,
-            moved.placed,
           );
         },
       });

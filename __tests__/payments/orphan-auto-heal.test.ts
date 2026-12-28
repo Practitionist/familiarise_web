@@ -65,8 +65,24 @@ vi.mock("../../lib/prisma", () => ({
     },
     $transaction: vi.fn((fn: (tx: unknown) => unknown) =>
       fn({
+        $executeRaw: async () => 0,
         trial: { findUnique: (...a: unknown[]) => mockTrialFindUnique(...a) },
+        appointment: {
+          findUniqueOrThrow: async () => ({
+            webinarId: null,
+            classId: null,
+            occurrences: [],
+          }),
+        },
         payment: {
+          findFirst: async () => ({
+            amountPaise: 20_000,
+            paymentIntent: "order_gateway_1",
+            gatewayPaymentId: null,
+            createdAt: new Date(),
+            capturedAt: null,
+            expiresAt: null,
+          }),
           updateMany: (...a: unknown[]) => mockTxPaymentUpdateMany(...a),
           findUniqueOrThrow: (...a: unknown[]) => mockTxPaymentFind(...a),
         },
@@ -81,6 +97,9 @@ vi.mock("../../lib/payments/webhooks/handlers", () => ({
   confirmExistingAppointment: (...a: unknown[]) =>
     mockConfirmExistingAppointment(...a),
   scheduleTrialAtCapture: (...a: unknown[]) => mockScheduleTrial(...a),
+}));
+vi.mock("../../lib/payments/webhooks/late-class-sessions", () => ({
+  oweStartedSessions: vi.fn(),
 }));
 vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
@@ -197,7 +216,7 @@ describe("orphan auto-heal", () => {
     const r = await reconcileOrphanedPayments({ limit: 10 });
 
     // A refusal is not a heal.
-    expect(r).toMatchObject({ linked: 0, trialsRefused: 1 });
+    expect(r).toMatchObject({ linked: 0, refused: 1 });
     expect(mockTxPaymentUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "pay_orphan_1" }),
@@ -242,7 +261,7 @@ describe("orphan auto-heal", () => {
       trialClosed: { notice: null },
     });
     const r = await reconcileOrphanedPayments({ limit: 10 });
-    expect(r.trialsRefused).toBe(1);
+    expect(r.refused).toBe(1);
     expect(mockPark).not.toHaveBeenCalled();
   });
 
@@ -375,9 +394,23 @@ describe("orphan auto-heal", () => {
       expect.objectContaining({ correlationId: "orphan-escrow:pay_stale_1" }),
     );
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+    // The marker lists it on the Stuck tab, under "Paid, but the booking didn’t finish".
+    expect(mockPaymentUpdateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: "pay_stale_1",
+        paymentStatus: "SUCCEEDED",
+        appointmentId: null,
+      }),
+      data: {
+        description: expect.stringMatching(/^REQUIRES_MANUAL_RECOVERY:/),
+      },
+    });
 
+    // A run that crashed after its event still marks the row.
+    mockPaymentUpdateMany.mockClear();
     mockSystemEventFindFirst.mockResolvedValue({ id: "ev_1" });
     const second = await reconcileOrphanedPayments({ limit: 10 });
     expect(second.escrowed).toBe(0);
+    expect(mockPaymentUpdateMany).toHaveBeenCalledTimes(1);
   });
 });

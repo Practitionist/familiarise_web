@@ -12,6 +12,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { followClassSessions } from "@/lib/booking/allocation/event-data";
+import { stageNoticesForFreedWindows } from "@/lib/booking/backup-interest";
 import prisma, { type Tx } from "@/lib/prisma";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
@@ -124,10 +125,10 @@ export interface ClassMove<Outcome> {
   now?: Date;
   /** Refuses unless the class and the sessions read before the locks may still move. */
   assertMovable: (tx: Tx, now: Date) => Promise<{ schedulingTimezone: string }>;
-  /** The host's own published hours bind this move too. */
-  withinHostHours?: true;
   /** The history reason of one moved session. */
   reasonOf: (session: MovableSession) => string;
+  /** The id the first moved session's history row takes, so a retry of this operation finds the move. */
+  operationId?: string | null;
   /** Whether the rows carry `movedAt`, which prices a later whole-class leave. */
   stampMovedAt: boolean;
   /** Only the listed sessions moved, so the notice says the others stay. */
@@ -151,7 +152,10 @@ export interface ClassMove<Outcome> {
 async function confirmMovedSessions(
   tx: Tx,
   appointmentId: string,
-  move: Pick<ClassMove<unknown>, "windows" | "reasonOf" | "stampMovedAt">,
+  move: Pick<
+    ClassMove<unknown>,
+    "windows" | "reasonOf" | "stampMovedAt" | "operationId"
+  >,
   now: Date,
   actor: { actorUserId: string; organizationId: string | null },
 ): Promise<void> {
@@ -170,10 +174,11 @@ async function confirmMovedSessions(
   if (lifted.count !== windows.length)
     throw moveRefusal(CLASS_CHANGED_MEANWHILE);
   try {
-    for (const { session, startsAt, endsAt } of windows) {
+    for (const [index, { session, startsAt, endsAt }] of windows.entries()) {
       const confirmed = await transitionOccurrenceCompletion(tx, {
         ...actor,
         reason: move.reasonOf(session),
+        historyId: (index === 0 && move.operationId) || undefined,
         appointmentId,
         at: now,
         where: {
@@ -259,6 +264,14 @@ export async function commitClassMove<Outcome>(
         organizationId: hosted.appointment.organizationId,
       });
       await followClassSessions(tx, hosted.cls.id);
+      for (const profileId of profiles) {
+        await stageNoticesForFreedWindows(
+          tx,
+          profileId,
+          windows.map(({ session }) => session),
+          now,
+        );
+      }
 
       const seats = await tx.appointmentParticipant.findMany({
         where: { appointmentId, ...seatHoldingParticipant(now) },
@@ -348,6 +361,7 @@ export async function commitClassMove<Outcome>(
       stageAppointmentRescheduledEmail(prisma, {
         appointmentId,
         userIds,
+        attendeeUserIds: userIds,
         outcome: "MOVED",
         appointmentType: "class",
         oldStartsAt: moves[0].from,
@@ -376,10 +390,10 @@ export async function commitClassMove<Outcome>(
   };
 }
 
-/** Co-hosts free and open, the host open when the move asks it, and the host free, at every new time. */
+/** Co-hosts free and open, the host open to anyone else who moves it, and the host free, at every new time. */
 async function assertTimesOpen(
   tx: Tx,
-  move: Pick<ClassMove<unknown>, "hosted" | "viewer" | "withinHostHours"> & {
+  move: Pick<ClassMove<unknown>, "hosted" | "viewer" | "actorUserId"> & {
     windows: readonly { startsAt: Date; endsAt: Date }[];
   },
   hostProfileId: string | null,
@@ -395,8 +409,14 @@ async function assertTimesOpen(
     viewer: move.viewer,
   });
   if (!hostProfileId) return;
-  if (move.withinHostHours) {
-    await verifyWithinHostHours(tx, hostProfileId, windows, move.viewer);
+  // Only the plan's expert may move a session outside published hours.
+  if (move.actorUserId !== plan.expertProfile?.user.id) {
+    await verifyWithinHostHours(tx, {
+      expertProfileId: hostProfileId,
+      windows,
+      actorUserId: move.actorUserId,
+      viewer: move.viewer,
+    });
   }
   for (const { startsAt, endsAt } of windows) {
     await verifyHostFreeForMove(tx, {
@@ -426,4 +446,22 @@ export async function clashingAttendees(
     }
   }
   return clashing;
+}
+
+/** How many of the class's seat holders now hold another booking at these times; what a repeated move answers. */
+export async function countSeatClashes(
+  appointmentId: string,
+  windows: readonly { startsAt: Date; endsAt: Date }[],
+): Promise<number> {
+  const seats = await prisma.appointmentParticipant.findMany({
+    where: { appointmentId, ...seatHoldingParticipant(new Date()) },
+    select: { userId: true },
+  });
+  const clashing = await clashingAttendees(
+    prisma,
+    appointmentId,
+    seats.map((s) => s.userId),
+    windows,
+  );
+  return clashing.size;
 }

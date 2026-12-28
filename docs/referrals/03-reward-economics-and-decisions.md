@@ -29,6 +29,8 @@ An own-link order has only a 10 % take. Because promotion is capped at the take,
 
 A founding-expert waiver is the one fee waiver that needs no referral. An ADMIN grants it with a reason through `POST /api/admin/referrals/founding-waivers`, and `GET` on the same route lists the grants and the seats left. The grant takes its session count, its validity in days and the cap on founding experts from `foundingWaiverSessions`, `foundingWaiverDays` and `foundingExpertCap` on `ReferralProgramConfig`; the approved values are kept in Notion (Familiarise / Finance and Pricing / Finance Lever Register), and the schema defaults match them. The route refuses an expert whose `verificationStatus` is not `VERIFIED`, refuses once the number of founding waivers ever granted reaches the cap (a revoked one still counts), and refuses a second grant to the same expert. At capture the waiver is spent exactly like a referral waiver: the live waiver that expires first is used, and never on an order that carries promotion or on a host-organisation sale.
 
+In the back office this is the **Founding experts** panel above **Free sessions** in Prices and referrals (`FoundingPlaces`, `components/dashboard/backoffice/referrals/FoundingPlaces.tsx`). Staff and admins read the places given and left and what one gives; an admin gives a place to an approved expert. Ending one is **Take away** in the list below it: the sessions left go to zero, the place stays counted in the cap, and the expert cannot be given another.
+
 ## 3. Guards
 
 Each guard below is a rule the code enforces. The right column says where, so that nobody re-implements it elsewhere.
@@ -122,7 +124,6 @@ The following parts of the design are not in the code.
 - Comparing card payments for a shared payer. Razorpay exposes no card fingerprint that stays the same across customers.
 - Ops console reports for referrals by state, void rate by reason, budget burn, liability and breakage.
 - Notices for a voided referral and for credit that is about to expire. The welcome, reward-earned and credits-applied notices exist.
-- A back-office dialog for the founding-expert grant. The referrals console lists founding waivers, but they are granted only through the API.
 - Limiting a founding waiver to sessions priced at or above the format minimum. It waits on the per-format price floors, which are not in the code yet.
 
 Several smaller gaps between the design and the code are worth knowing.

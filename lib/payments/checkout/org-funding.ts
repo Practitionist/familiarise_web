@@ -7,7 +7,7 @@ import {
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
 import prisma, { type Tx } from "@/lib/prisma";
-import type { CheckoutInput } from "@/schemas/checkout";
+import type { CheckoutInput, CheckoutRequest } from "@/schemas/checkout";
 import {
   getInvoiceCreditLimitPaise,
   assertVerifiedDomainOrThrow,
@@ -44,6 +44,15 @@ export function assertWithinInvoiceCreditLimit(
     { httpStatus: 402, code: "ORG_CREDIT_LIMIT_REACHED" },
   );
 }
+
+/** The organisation changed how it pays between pricing and the booking's commit. */
+export const fundingSourceChangedError = () =>
+  Object.assign(
+    new Error(
+      "This organization's funding source changed while this booking was in progress. Please refresh and try again.",
+    ),
+    { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
+  );
 
 /**
  * An org's unbilled invoice accruals NET of their refund reversal legs
@@ -191,11 +200,11 @@ export interface OrgFundingGate {
   callerMembershipId: string | null;
   creditEffectiveLimit: number | null;
   referralCreditsDropped: boolean;
-  validatedData: CheckoutInput;
+  validatedData: CheckoutRequest;
 }
 
 export async function resolveOrgFunding(
-  validatedData: CheckoutInput,
+  validatedData: CheckoutRequest,
   userId: string,
   appointmentType: Exclude<CheckoutInput["appointmentType"], "TRIAL">,
 ): Promise<OrgFundingGate> {

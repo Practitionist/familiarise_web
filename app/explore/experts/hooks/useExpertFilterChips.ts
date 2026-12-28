@@ -78,17 +78,17 @@ function decodeChipKey(encoded: string): ChipKey | null {
 }
 
 const SORT_LABELS: Record<string, string> = {
-  nameAsc: "Name (A-Z)",
-  nameDesc: "Name (Z-A)",
-  reviewCount: "Most Reviews",
-  rating: "Highest Rating",
+  nameAsc: "Name (A to Z)",
+  nameDesc: "Name (Z to A)",
+  reviewCount: "Most reviews",
+  rating: "Highest rating",
   trending: "Recently reviewed",
   newest: "Newest",
 };
 
 const AFFILIATION_LABELS = {
   independent: "Independent",
-  agency: "Agency / Org",
+  agency: "Agency or organisation",
 } as const;
 
 interface UseExpertFilterChipsResult {
@@ -111,7 +111,7 @@ export function useExpertFilterChips(
       if (domain) {
         out.push({
           key: encodeChipKey({ kind: "domain" }),
-          label: "Domain",
+          label: "Field",
           value: domain.name,
         });
       }
@@ -122,7 +122,7 @@ export function useExpertFilterChips(
       if (sub) {
         out.push({
           key: encodeChipKey({ kind: "subdomain" }),
-          label: "Subdomain",
+          label: "Specialty",
           value: sub.name,
         });
       }
@@ -131,7 +131,7 @@ export function useExpertFilterChips(
     for (const tag of filters.tags) {
       out.push({
         key: encodeChipKey({ kind: "tag", value: tag }),
-        label: "Tag",
+        label: "Skill",
         value: tag,
       });
     }

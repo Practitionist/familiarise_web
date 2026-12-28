@@ -2,7 +2,7 @@
 
 - **Status**: Proposed, waiting for the owner's review; the owner approved decisions 7 and 8 on 2026-12-11. Built on the cutover baseline after the outbox work of #3332.
 - **Date**: 2026-12-11
-- **Related**: issue #3364 "Self-service account deletion never retries failed vendor cleanup"; [one `OutboxStatus` for every outbox](2026-12-08-outbox-status-unification.md); [the deletion policy](../enterprise/40-compliance-and-data/02-deletion-policy.md).
+- **Related**: issue #3364 "Self-service account deletion never retries failed vendor cleanup"; [one `OutboxStatus` for every outbox](../jobs/05-outboxes-and-owed-work.md#why-one-outboxstatus); [the deletion policy](../enterprise/40-compliance-and-data/02-deletion-policy.md).
 
 ## Context
 

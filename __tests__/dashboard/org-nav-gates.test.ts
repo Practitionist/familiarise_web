@@ -1,8 +1,6 @@
 /**
  * The org nav's visible item set and phone tabs for every input the builder
- * accepts. Regrouping must leave this snapshot untouched; the only documented
- * difference, Host › Collaborations (operators' view of the merged route), is
- * asserted on its own.
+ * accepts. Regrouping must leave this snapshot untouched.
  */
 import { expect, it } from "vitest";
 import type { OrgRole, Persona } from "@prisma/client";
@@ -49,33 +47,18 @@ const key = (c: (typeof combos)[number]) =>
     c.expertProfileId ? "delivers" : "-",
   ].join(" · ");
 
-/** Operators reach the merged Collaborations route behind Catalog's gate. */
-const ADDED_SINCE_SNAPSHOT = "collaborations";
-
 it("every role × capability × suspension × profile keeps its item set", () => {
   const visible: Record<string, { paths: string[]; mobileTabs: string[] }> = {};
-  let added = 0;
   for (const c of combos) {
     const { label: _label, ...input } = c;
     const nav = buildOrganizationNav({ orgId: "org-1", ...input });
     const paths = flattenNav(nav).map((i) => i.path);
-    const operator = paths.includes("catalog");
-    // Operators get it with Catalog; experts already had it from My work.
-    expect(!operator || paths.includes(ADDED_SINCE_SNAPSHOT)).toBe(true);
-    if (operator) added += 1;
-    expect(paths.filter((p) => p === ADDED_SINCE_SNAPSHOT).length).toBeLessThan(
-      2,
+    // Offerings holds co-hosts as a tab, so its viewers have no second entry.
+    expect(paths.includes("catalog") && paths.includes("collaborations")).toBe(
+      false,
     );
-    visible[key(c)] = {
-      paths: paths
-        .filter((p) => !(operator && p === ADDED_SINCE_SNAPSHOT))
-        .sort(),
-      mobileTabs: nav.mobileTabs,
-    };
+    visible[key(c)] = { paths: [...paths].sort(), mobileTabs: nav.mobileTabs };
   }
   expect(Object.keys(visible)).toHaveLength(112);
-  // Active OWNER, MAINTAINER and MANAGER on a hosting org, with or without
-  // sponsoring or an expert profile.
-  expect(added).toBe(12);
   expect(visible).toMatchSnapshot();
 });

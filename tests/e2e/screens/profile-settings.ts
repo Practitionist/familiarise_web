@@ -5,8 +5,8 @@ import { openSettingsSection, profileSavedNotice } from "./settings";
 /** Settings, Profile in the expert's dashboard: the words of their public page. */
 export function profileSettingsScreen(page: Page) {
   const form = page.getByRole("form", { name: "Profile form" });
-  const headline = form.getByLabel("Professional Headline", { exact: true });
-  const summary = form.getByLabel("Professional Summary", { exact: true });
+  const headline = form.getByLabel("Professional headline", { exact: true });
+  const summary = form.getByLabel("Professional summary", { exact: true });
   return {
     /** From any page of the signed-in expert's dashboard. */
     async open() {

@@ -185,7 +185,7 @@ const reads: Case[] = [
     "calendar file",
     learner,
     "appointment",
-    "findFirst",
+    "findUnique",
     () => calendar(new NextRequest(icsUrl()), params("appointmentId")),
     () => (rows["appointmentParticipant.findFirst"] = { payment: null }),
   ],

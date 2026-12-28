@@ -43,7 +43,7 @@ Run the notification cases (11-c, 11-d) **alongside** the journey folders: right
 
 - Inbox approvals map `VALIDATION_ERROR` to "That request could not be read. Refresh and try again.", but the allocator uses `VALIDATION_ERROR` for every plain-copy rule refusal (outside hours, plan week full, too soon). See UX-48.
 - "(link valid 24 h)" fallback on the money line (DB-04).
-- One payload reaches both parties for reschedule outcomes: the proposer is told "Please review it." (DB-38); the expert is told "You will be told once a new time is set." after a release (DB-40).
+- One payload reaches both parties for reschedule outcomes: the proposer is told "Please review it." (DB-38).
 - The paid-trial hold email says "free trial" (DB-56).
 - Sponsored bookings may link a non-member host to the sponsor org's dashboard (DB-25).
 - Only checkout reads the maintenance guard; other booking writes fail late with a 503 that has no `code` (DB-28).

@@ -48,6 +48,8 @@ export const SEAT_RELEASE_KEY_PREFIXES = [
   SEAT_SHARE_REFUND_KEY_PREFIX,
 ] as const;
 
+const SUPPORT_REMEDY_KEY_PREFIX = "case-recommendation:";
+
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
 export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   // One session of this payment, or a platform incident's remedy.
@@ -61,7 +63,7 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "rejection:",
   "goodwill-owed:",
   // A support remedy: separate money by rule.
-  "case-recommendation:",
+  SUPPORT_REMEDY_KEY_PREFIX,
   // The capture, expiry and no-show doors, each priced by its own rule.
   "capture-unseated:",
   "late-capture:",
@@ -104,6 +106,11 @@ export function namesKnownObligation(dedupeKey: string | null): boolean {
   const key = dedupeKey.split(":restored:")[0];
   return KNOWN_OBLIGATION_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
+
+/** Whether a refund under this key pays that obligation alone; a support remedy settles what the payment owes first. */
+export const paysOnlyItsKey = (dedupeKey: string): boolean =>
+  namesKnownObligation(dedupeKey) &&
+  !dedupeKey.startsWith(SUPPORT_REMEDY_KEY_PREFIX);
 
 export type PaymentRefund = {
   dedupeKey: string | null;

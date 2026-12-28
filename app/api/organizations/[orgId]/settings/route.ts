@@ -18,17 +18,15 @@ export async function GET(
 ) {
   const { orgId } = await params;
   try {
-    // #1527 P0-3 — the full org row, credit limit and tax identity. Read by
-    // the General (settings.manage) and Billing contacts (billing.manage)
-    // tabs only, so the same two grants gate it; it used to floor at LEARNER.
+    // The full record, credit limit and tax identity: only the two grants whose
+    // settings pages read it.
     const access = await requireOrgAccess(orgId, {
       readOnly: true,
       permission: ["settings.manage", "billing.manage"],
     });
     if (access.error) return access.error;
 
-    // `profile` mirrors the Organization row — callers need the
-    // capability booleans + paymentTermsDays + description/website/etc.
+    // `profile` is the Organization row plus the public profile fields.
     // BillingAccount is included so the settings page can show the
     // funding source without a second round-trip. taxInfo (#777 §B)
     // hydrates the Tax & compliance section — non-secret fields only;
@@ -41,7 +39,16 @@ export async function GET(
             id: true,
             name: true,
             slug: true,
-            brandingProfile: { select: { logo: true } },
+            brandingProfile: {
+              select: {
+                logo: true,
+                description: true,
+                industry: true,
+                website: true,
+                directoryType: true,
+                sizeBucket: true,
+              },
+            },
           },
         }),
         prisma.billingAccount.findFirst({
@@ -89,6 +96,12 @@ export async function GET(
         : null,
       profile: {
         ...access.org,
+        // The form saves back what it shows, so a field left out here is erased.
+        description: organization?.brandingProfile?.description ?? null,
+        industry: organization?.brandingProfile?.industry ?? null,
+        website: organization?.brandingProfile?.website ?? null,
+        directoryType: organization?.brandingProfile?.directoryType ?? null,
+        sizeBucket: organization?.brandingProfile?.sizeBucket ?? null,
         billingAccount:
           billingAccount && withSettlementCurrency(billingAccount),
         taxInfo,

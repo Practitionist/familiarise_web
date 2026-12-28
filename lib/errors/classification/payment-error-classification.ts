@@ -608,6 +608,8 @@ const BUSINESS_ERROR_ENTRIES = [
       "ALREADY_RENEWED",
       // A refunded seat cannot be bought again yet; a paused or unverified expert takes no new booking.
       "SEAT_REBUY_UNSUPPORTED",
+      // A 1:1 over a class or webinar seat the buyer holds, not confirmed yet.
+      "SEAT_CLASH_UNCONFIRMED",
       "NOT_ACCEPTING_BOOKINGS",
       "EXPERT_NOT_VERIFIED",
       // A mentorship session going back to the plan.

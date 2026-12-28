@@ -7,16 +7,13 @@ import {
   DEAD_LETTER_EMAIL_WHERE,
 } from "@/lib/backoffice/queue-predicates";
 import {
-  readCompletionEvidence,
+  readFreshnessReport,
   readStandingConfigSkips,
   type StandingConfigSkip,
 } from "@/lib/cron/completion-evidence";
 import { isExpectedConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { readIdleCompletions } from "@/lib/cron/idle-skips";
-import {
-  assessOperationalCompletions,
-  OPERATIONAL_COMPLETION_REQUIREMENTS,
-} from "@/lib/cron/operational-health";
+import { OPERATIONAL_COMPLETION_REQUIREMENTS } from "@/lib/cron/operational-health";
 import {
   PENDING_AGE_LIMITS_MS,
   readPendingAges,
@@ -107,15 +104,7 @@ async function jobsSection(
   environment: string,
   now: Date,
 ): Promise<SectionBody> {
-  const watched = OPERATIONAL_COMPLETION_REQUIREMENTS.filter(
-    (job) => job.tier === "watched",
-  );
-  const evidence = await readCompletionEvidence(db, environment, watched, now);
-  const report = assessOperationalCompletions({
-    ...evidence,
-    now,
-    tier: "watched",
-  });
+  const report = await readFreshnessReport(db, environment, "watched", now);
   const items: DigestItem[] = report.jobs
     .filter((job) => job.overdue)
     .map((job) => {

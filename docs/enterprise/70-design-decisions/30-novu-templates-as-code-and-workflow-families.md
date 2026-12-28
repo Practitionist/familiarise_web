@@ -26,7 +26,7 @@ Third, and the constraint that shaped the answer: the Novu plan in use caps an e
 
 3. **Bodies reference fields only through `payload.` and `subscriber.`,** and a unit test refuses a bare variable. One payload often reaches both parties, so a body names the plan and the time and names a person only where every reader is the other party.
 
-4. **Families carry no step conditions and no subscriber-editable preferences.** Postgres is the only owner of notification preferences: bell policy (`lib/novu/policy.ts`) filters recipients when a bell is staged and at its first attempt, so Novu receives only allowed recipients. The manifest therefore writes every in-app step with no `skip` rule and every family's preferences as always-on and read-only (`FAMILY_PREFERENCES`); `npm run novu:check` reports a leftover condition or editable preference as drift. See `docs/enterprise/50-operations/10-novu-console-conditions.md`.
+4. **Families carry no step conditions and no subscriber-editable preferences.** Postgres is the only owner of notification preferences: bell policy (`lib/novu/policy.ts`) filters recipients when a bell is staged and at its first attempt, so Novu receives only allowed recipients. The manifest therefore writes every in-app step with no `skip` rule and every family's preferences as always-on and read-only (`FAMILY_PREFERENCES`); `npm run novu:check` reports a leftover condition or editable preference as drift. See `docs/notifications/05-pre-production-checklist.md`.
 
 5. **Staff activity is its own event** (`support-ticket-activity`, in the `support-ticket` family) with the customer's name and a verb (`replied`, `reopened`), so ops can later digest or throttle it without touching the owner's bell. Ticket events carry `reference` (`FAM-2026-000007`) as a field of its own and `status` as a sentence fragment (`in progress`), with `statusCode` keeping the enum.
 
@@ -50,4 +50,4 @@ A family is the unit of opt-out, not of delivery: several families may share one
 
 ## Relations
 
-Supersedes the hand-maintained sections of `docs/notifications/03-novu-template-specs.md` and the manual steps of `docs/enterprise/50-operations/10-novu-console-conditions.md`. Closes the console halves of #1604, #1511, #1085 and #1055. Builds on ADR 23 (notification scope) and ADR 27 (state-as-outbox).
+Supersedes the hand-maintained sections of `docs/notifications/03-novu-template-specs.md` and the manual steps of `docs/notifications/05-pre-production-checklist.md`. Closes the console halves of #1604, #1511, #1085 and #1055. Builds on ADR 23 (notification scope) and ADR 27 (state-as-outbox).

@@ -3,24 +3,26 @@
 import Link from "next/link";
 
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
+import { plural } from "@/components/dashboard/backoffice/money/money-parts";
 import { ParkedCaptureRefundButton } from "@/components/dashboard/backoffice/ParkedCaptureRefundButton";
+import { ListRow } from "@/components/dashboard/backoffice/record-parts";
 import { Button } from "@/components/ui/button";
-import type { ResponsiveColumn } from "@/components/ui/responsive-table";
 import type { BacklogItem } from "@/schemas/backoffice/system-backlog";
 
 const MINUTE_MS = 60_000;
 
 function age(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / MINUTE_MS));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return plural(minutes, "minute");
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h ${minutes % 60} min`;
-  return `${Math.floor(hours / 24)} d ${hours % 24} h`;
+  return hours < 48
+    ? plural(hours, "hour")
+    : plural(Math.floor(hours / 24), "day");
 }
 
 function due(ms: number, deadline: boolean): string {
-  if (!deadline) return age(ms);
-  return ms < 0 ? `due in ${age(-ms)}` : `overdue by ${age(ms)}`;
+  if (!deadline) return `${age(ms)} ago`;
+  return ms < 0 ? `${age(-ms)} left` : `${age(ms)} late`;
 }
 
 /** A row action that asks for a reason and posts to an audited route. */
@@ -34,19 +36,19 @@ export interface PendingAction {
 }
 
 const requeueAction = (webhookEventId: string): PendingAction => ({
-  title: "Requeue this event",
-  description: "Puts the event back in line for the next retry run.",
-  confirmLabel: "Requeue",
-  success: "Event requeued",
+  title: "Try this message again?",
+  description: "It goes back in line, and the next run reads it again.",
+  confirmLabel: "Try again",
+  success: "It is back in line",
   url: `/api/admin/webhook-events/${encodeURIComponent(webhookEventId)}/requeue`,
   body: {},
 });
 
 const emailRetryAction = (emailId: string): PendingAction => ({
-  title: "Send this email again",
-  description: "The email is sent again exactly as it was written.",
-  confirmLabel: "Retry",
-  success: "Email queued to send again",
+  title: "Send this email again?",
+  description: "It goes again exactly as it was written.",
+  confirmLabel: "Send it",
+  success: "The email is in line to go again",
   url: "/api/admin/failed-emails",
   body: { ids: [emailId] },
 });
@@ -75,102 +77,69 @@ export function BacklogRowAction({
   if (action.kind === "webhookRequeue") {
     return (
       <Button
-        size="sm"
         variant="outline"
         onClick={() => onAct(requeueAction(action.webhookEventId))}
       >
-        Requeue
+        Try again
       </Button>
     );
   }
   return canRetryEmail ? (
     <Button
-      size="sm"
       variant="outline"
       onClick={() => onAct(emailRetryAction(action.emailId))}
     >
-      Retry
+      Send again
     </Button>
   ) : null;
 }
 
-/** A queue's columns; `deadline` queues count to a deadline, the rest from when the row fell due. */
-export function backlogColumns(
-  deadline: boolean,
-  basePath: string,
-): ResponsiveColumn<BacklogItem>[] {
-  return [
-    {
-      key: "what",
-      header: "What",
-      primary: true,
-      cell: (item) => (
-        <div className="space-y-1">
-          <p>{item.state}</p>
-          {item.note && (
-            <p className="max-w-md text-xs font-normal text-muted-foreground">
-              {item.note}
-            </p>
-          )}
-          <CopyId value={item.id} />
-        </div>
-      ),
-    },
-    {
-      key: "due",
-      header: deadline ? "Deadline" : "Past due",
-      className: "whitespace-nowrap tabular-nums",
-      cell: (item) => due(item.ageMs, deadline),
-    },
-    {
-      key: "attempts",
-      header: "Attempts",
-      className: "tabular-nums",
-      cell: (item) => item.attempts ?? "—",
-    },
-    {
-      key: "error",
-      header: "Last error",
-      cell: (item) =>
-        item.lastError ? (
-          <span
-            title={item.lastError}
-            className="line-clamp-2 max-w-xs text-xs text-muted-foreground"
-          >
-            {item.lastError}
+/** One stuck thing: what it is, how long, what went wrong, where to look, and its one action. */
+export function BacklogRow({
+  item,
+  deadline,
+  basePath,
+  ...act
+}: Readonly<
+  {
+    item: BacklogItem;
+    /** The queue counts to a deadline; the rest count from when the row fell due. */
+    deadline: boolean;
+    basePath: string;
+  } & Omit<Parameters<typeof BacklogRowAction>[0], "item">
+>) {
+  const facts = [
+    due(item.ageMs, deadline),
+    item.attempts !== null &&
+      item.attempts > 0 &&
+      `tried ${plural(item.attempts, "time")}`,
+  ].filter(Boolean);
+  return (
+    <ListRow
+      roomy
+      title={item.state}
+      detail={
+        <>
+          <span className="block">
+            {facts.join(" · ")}
+            {item.links.map((link) => (
+              <span key={link.path}>
+                {" · "}
+                <Link
+                  href={`${basePath}/${link.path}`}
+                  className="underline underline-offset-4"
+                >
+                  {link.label}
+                </Link>
+              </span>
+            ))}
           </span>
-        ) : (
-          "—"
-        ),
-    },
-    {
-      key: "open",
-      header: "Open",
-      className: "whitespace-nowrap text-xs",
-      cell: (item) => (
-        <span className="space-x-3">
-          {item.links.map((link) => (
-            <Link
-              key={link.path}
-              href={`${basePath}/${link.path}`}
-              className="underline underline-offset-2"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </span>
-      ),
-    },
-  ];
+          {item.lastError && <span className="block">“{item.lastError}”</span>}
+          {item.note && <span className="block">{item.note}</span>}
+          <CopyId value={item.id} />
+        </>
+      }
+      actions={item.action && <BacklogRowAction item={item} {...act} />}
+    />
+  );
 }
-
-export const offersAction = (
-  item: BacklogItem,
-  canRefund: boolean,
-  canRetryEmail: boolean,
-): boolean => {
-  const kind = item.action?.kind;
-  if (kind === "parkedCaptureRefund") return canRefund;
-  if (kind === "emailRetry") return canRetryEmail;
-  return kind === "webhookRequeue";
-};

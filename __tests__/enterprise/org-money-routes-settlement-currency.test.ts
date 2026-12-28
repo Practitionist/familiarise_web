@@ -160,6 +160,7 @@ vi.mock("@/lib/enterprise/config-lock", () => ({
 }));
 vi.mock("@/lib/payments/payouts/clawback-recovery", () => ({
   clawbackRecoveredByPayout: vi.fn(async () => new Map()),
+  clawbackRecoveredPaise: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   invoiceOutstandingPaise: vi.fn(async () => 0),
@@ -212,12 +213,13 @@ it.each<Case>([
     2,
   ],
   ["payouts", "payouts", {}, (b) => b.data as unknown[], 1],
+  // Its bookings are the earnings route's, a page at a time.
   [
     "payout detail",
     "payouts/[payoutId]",
     { payoutId: "op-1" },
-    (b) => [B(b).payout, ...(B(b).payout.earnings as unknown[])],
-    2,
+    (b) => [B(b).payout],
+    1,
   ],
   [
     "earnings",

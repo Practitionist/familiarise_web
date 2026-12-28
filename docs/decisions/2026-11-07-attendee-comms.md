@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-07)
 - **Date**: 2026-11-07
 - **Author**: Platform engineering
-- **Related**: [Notification preferences have one owner](2026-11-06-notification-single-preference-owner.md), [A group room needs a fulfilled entitlement](2026-11-02-group-room-fulfilled-entitlement.md), `docs/booking/13-cron-jobs-and-background-tasks.md`, `docs/notifications/02-workflows-and-api.md`
+- **Related**: [Notification preferences have one owner](2026-11-06-notification-single-preference-owner.md), [joining and access](../stream/20-video/02-joining-and-access.md), `docs/booking/13-cron-jobs-and-background-tasks.md`, `docs/notifications/02-workflows-and-api.md`
 
 ## Context
 
@@ -33,6 +33,7 @@ An attendee who bought a seat heard from the platform twice before a session: a 
 
 - The event catalogue is 97 events in 16 Novu families; no family is added.
 - The owner runs `npm run novu:sync` against Development now and against Production at the next release promotion, so the `appointment` family's body carries the new `session-host-live` case.
-- An attendee who forwards their booked email forwards a calendar link that works until their seat is refunded or cancelled; it names no one. A full refund leaves the payment `SUCCEEDED`, so the route and the success page share `holdsCalendarSeat` (`lib/appointments/calendar-links.ts`), which also refuses a seat whose own payment pending or completed refunds fully cover; a partial refund and a free seat keep the link.
+- The emails that say a session moved or was cancelled carry the learner's `.ics` link again. One entry has one identity for its whole life: the first occurrence row of its session number (`calendarEntries`, `lib/appointments/ics.ts`), with a `SEQUENCE` that rises with each change, so a calendar moves or removes the entry instead of adding another. A Google template link can only add an entry, so these emails do not carry one and say to change such an entry by hand.
+- An attendee who forwards their booked email forwards a calendar link that names no one. Once their seat is cancelled or refunded, the same link serves only a file that takes the sessions out of the calendar (`calendarSeatEndedAt`). A full refund leaves the payment `SUCCEEDED`, so the route and the success page share `holdsCalendarSeat` (`lib/appointments/calendar-links.ts`), which also refuses a live seat whose own payment pending or completed refunds fully cover; a partial refund and a free seat keep the link.
 - Each "host is live" bell carries its recipient's own scope: a group seat's `AppointmentParticipant.organizationId` (null for a personal seat), and the appointment's organisation for a 1:1 booking, staged as one page set per scope (`stageScopedPages`) inside the occurrence-claim transaction, so the inbox tabs file it under the organisation that paid for the seat.
 - The checkout success page shows the links only for a gateway checkout that reached a confirmed booking with a session ahead, while the buyer's own seat passes the same paid-seat check as the `.ics` route (`calendarSeatWhere`) and no full refund is pending or done; a refunded webinar or class seat sees none, even though the event's sessions go on for everyone else. The booked email needs no such check: it is staged only in the capture transaction that confirms the seat, before any refund of that capture can exist. Bookings confirmed without a gateway (wallet, invoice, licence, credits) land on the dashboard and do not show them.

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -116,25 +116,63 @@ describe("org audit filter row", () => {
   });
 });
 
-describe("member spend date filter", () => {
-  it("sends local-day instants to the list and the CSV export", async () => {
+describe("member spend month filter", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      now: new Date("2026-11-20T06:00:00.000Z"),
+      shouldAdvanceTime: true,
+    });
+    // Radix Select scrolls its open list; jsdom has no layout.
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("sends an India month to the list and the CSV export", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        items: [],
+        total: 1,
+        page: 1,
+        perPage: 20,
+        totalRefundedPaise: 0,
+        totalNetPaise: 5000,
+        byMember: [
+          {
+            userId: "u-1",
+            name: "Priya",
+            email: null,
+            netReimbursablePaise: 5000,
+            paymentCount: 1,
+          },
+        ],
+      }),
+    );
     renderWithQuery(<MemberSpendPanel orgId="org-1" />);
-    pickOneDay();
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Month" }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(
+      await screen.findByRole("option", { name: "October 2026" }),
+    );
+    // October in India, from its first instant to its last.
+    const from = "2026-09-30T18:30:00.000Z";
+    const to = "2026-10-31T18:29:59.999Z";
     await waitFor(() =>
       expect(
         lastQuery("/api/organizations/org-1/reimbursements?").get("from"),
-      ).toBe(DAY_FROM),
+      ).toBe(from),
     );
     expect(
       lastQuery("/api/organizations/org-1/reimbursements?").get("to"),
-    ).toBe(DAY_TO);
+    ).toBe(to);
 
     const href = screen
-      .getByRole("link", { name: /Download CSV/ })
+      .getByRole("link", { name: /Download CSV of who you owe/ })
       .getAttribute("href");
     const exportParams = new URL(href ?? "", "http://localhost").searchParams;
-    expect(exportParams.get("from")).toBe(DAY_FROM);
-    expect(exportParams.get("to")).toBe(DAY_TO);
+    expect(exportParams.get("from")).toBe(from);
+    expect(exportParams.get("to")).toBe(to);
   });
 });
 
@@ -146,12 +184,64 @@ describe("org appointments filter row", () => {
     });
     expect(
       screen.getByRole("searchbox", {
-        name: "Search plan or member on this page",
+        name: "Search by person or session",
       }),
-    ).toHaveAttribute("placeholder", "Search plan or member on this page…");
+    ).toHaveAttribute("placeholder", "Search by person or session");
     for (const name of ["Type", "Status"]) {
       expect(landmark).toContainElement(screen.getByRole("combobox", { name }));
     }
+  });
+
+  it("shows a booking with its day, time and both people", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        items: [
+          {
+            id: "appt-1",
+            appointmentType: "CONSULTATION",
+            createdAt: "2026-11-01T00:00:00.000Z",
+            organizationId: "org-1",
+            occurrences: [
+              {
+                id: "o-1",
+                startsAt: "2026-11-10T09:30:00.000Z",
+                endsAt: "2026-11-10T10:00:00.000Z",
+                isTentative: false,
+                completionStatus: "SCHEDULED",
+              },
+            ],
+            consultation: {
+              status: "APPROVED",
+              consultationPlan: {
+                title: "Mock interview",
+                expertProfile: { user: { name: "Meera" } },
+              },
+              requestedBy: {
+                user: { id: "u-1", name: "Priya", email: "p@x.test" },
+              },
+            },
+            mentorship: null,
+            webinar: null,
+            class: null,
+          },
+        ],
+        total: 1,
+        page: 1,
+        perPage: 20,
+      }),
+    );
+    renderWithQuery(<AppointmentsPageClient orgId="org-1" />);
+
+    expect(
+      await screen.findByRole("link", { name: "Mock interview" }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/organization/org-1/appointments/appt-1",
+    );
+    expect(screen.getByText("10 Nov 2026")).toBeTruthy();
+    expect(
+      screen.getByText("One-to-one call · Priya, with Meera"),
+    ).toBeTruthy();
   });
 
   it("clears a URL type filter and resets the page", () => {
@@ -163,4 +253,52 @@ describe("org appointments filter row", () => {
       { scroll: false },
     );
   });
+});
+
+it("lists a trial on the organisation's plan with who, when, which plan and the status", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    status: 200,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => ({
+      items: [
+        {
+          id: "appt-trial",
+          appointmentType: "TRIAL",
+          createdAt: "2026-11-01T00:00:00Z",
+          organizationId: null,
+          occurrences: [
+            {
+              id: "occ-1",
+              startsAt: "2099-11-10T04:30:00Z",
+              endsAt: "2099-11-10T05:00:00Z",
+              isTentative: false,
+              completionStatus: "SCHEDULED",
+            },
+          ],
+          consultation: null,
+          mentorship: null,
+          webinar: null,
+          class: null,
+          trial: {
+            status: "SCHEDULED",
+            mentorshipPlan: { title: "Career mentorship" },
+            expertProfile: { user: { name: "Arjun" } },
+            learnerProfile: {
+              user: { id: "u-1", name: "Riya", email: "riya@example.com" },
+            },
+          },
+        },
+      ],
+      total: 1,
+      page: 1,
+      perPage: 20,
+    }),
+  });
+  renderWithQuery(<AppointmentsPageClient orgId="org-1" />);
+
+  expect(await screen.findByText("Career mentorship")).toBeInTheDocument();
+  expect(screen.getByText("Trial · Riya, with Arjun")).toBeInTheDocument();
+  expect(screen.getByText("10 Nov 2099")).toBeInTheDocument();
+  expect(screen.getByText("Confirmed")).toBeInTheDocument();
 });

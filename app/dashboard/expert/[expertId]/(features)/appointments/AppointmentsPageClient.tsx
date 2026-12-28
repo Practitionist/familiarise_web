@@ -283,7 +283,8 @@ export default function AppointmentsPageClient({
                     <span>
                       {showOlder
                         ? "Showing everything upcoming and earlier history."
-                        : `Showing everything upcoming and your latest ${EXPERT_APPOINTMENTS_RECENT_PAST} past appointments.`}
+                        : `Showing everything upcoming and your latest ${EXPERT_APPOINTMENTS_RECENT_PAST} past appointments.`}{" "}
+                      Counts and sorting cover only what is shown here.
                     </span>
                     <Button
                       variant="outline"

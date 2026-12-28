@@ -13,7 +13,7 @@ A referral touches four moments in a payment's life, and each moment has one own
 | Capture         | `recordReferralCapture` in `lib/referrals/capture.ts`, inside the payment confirmation          | Records who owns the buyer, moves the referral to `QUALIFYING`, and creates the referrer's `PENDING` credit.  |
 | Vest            | `settleQualifyingReferral` in `lib/referrals/vesting.ts`, run by the ticker                     | Vests, voids, reopens, holds or defers each waiting referral.                                                 |
 
-The capture step runs inside its own database savepoint. A fault in referral code rolls back to the savepoint, is reported to Sentry once, and never undoes a confirmed booking. Only a serialization failure aborts the whole capture so that it retries.
+The capture step runs inside its own database savepoint. A fault in referral code rolls back to the savepoint, is reported to Sentry once, and never undoes a confirmed booking. The capture then leaves an `IdempotencyRecord` in the scope `referral-capture:retry`, keyed by the payment, and the vest job runs the step again as of the capture time (`lib/referrals/capture-retry.ts`) until it succeeds, for up to 30 days. Only a serialization failure aborts the whole capture so that it retries.
 
 ## 2. Share links and the two cookies
 
@@ -69,6 +69,8 @@ A `Referral` moves through the states shown below. `EXPIRED` is not written to t
 ```
 
 One more state sits beside `QUALIFYING`. A referral that trips a review rule at vest moves `QUALIFYING` to `HELD`. An ADMIN then moves it `HELD` to `QUALIFYING` (release) or `HELD` to `VOID` with reason `REVIEW_REJECTED` (void).
+
+The session that must be delivered is the first live session the payment bought (`firstLiveOccurrenceId` in `lib/referrals/capture.ts`). For a class it is one of the session numbers stored on the seat, so a session held before a late buyer joined never counts. For example, a friend who joins a 10-session class at session 4 vests the reward after session 4, not session 1.
 
 The vest sweep decides each `QUALIFYING` referral in this order:
 

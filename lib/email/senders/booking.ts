@@ -16,6 +16,7 @@ import * as React from "react";
 import { Button, Section, Text } from "react-email";
 import type { Tx } from "@/lib/prisma";
 import {
+  calendarFileUrl,
   calendarLinks,
   type CalendarSession,
 } from "@/lib/appointments/calendar-links";
@@ -61,6 +62,7 @@ import {
   type SendToRecipientsResult,
   type StagedRecipientEmail,
 } from "../send-to-recipients";
+import { reportSentryError } from "@/lib/observability/report";
 import {
   absolute,
   defineBudgetedEmailSender,
@@ -218,8 +220,16 @@ interface CancelledEmailFields {
   attendeeUserIds: readonly (string | null | undefined)[];
   /** Recipients the other party's change makes this a required notice for. */
   requiredFor?: readonly string[];
+  /** The session could be in the attendees' calendars: their copy carries the file that takes it out. */
+  onCalendar?: true;
   /** A host removed this one seat from a class or webinar; nothing was cancelled. */
   removedFrom?: { eventLabel: string; planTitle: string };
+  /** A whole mentorship or class was cancelled, with its sessions still to come. */
+  plan?: {
+    kind: "mentorship" | "class";
+    title: string;
+    sessions: readonly Date[];
+  };
   dashboardUrl: string;
 }
 
@@ -260,10 +270,26 @@ function cancelledSubject(
   if (args.declinedRequestId !== undefined) {
     return "Your booking request was declined";
   }
+  if (args.plan) {
+    return `Your ${args.plan.kind} ${args.plan.title} was cancelled`;
+  }
   if (args.startsAt) {
     return `Your session on ${whenText(args.startsAt, zone)} was cancelled`;
   }
   return "Your session was cancelled";
+}
+
+function cancelledPlanProps(
+  plan: NonNullable<CancelledEmailFields["plan"]>,
+  zone: string,
+) {
+  const { shown, more } = shownMoves(plan.sessions);
+  return {
+    kind: plan.kind,
+    title: plan.title,
+    sessionTexts: shown.map((at) => whenText(at, zone)),
+    moreSessions: more,
+  };
 }
 
 function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
@@ -292,6 +318,13 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
           refundText: showRefund(r) ? args.refundText : undefined,
           removedFrom: args.removedFrom,
           declined: args.declinedRequestId !== undefined,
+          plan: args.plan && cancelledPlanProps(args.plan, r.zone),
+          calendarUrl:
+            args.onCalendar &&
+            args.appointmentId !== undefined &&
+            args.attendeeUserIds.includes(r.userId)
+              ? calendarFileUrl(args.appointmentId, r.userId)
+              : null,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -324,6 +357,8 @@ export interface AppointmentRescheduledEmailArgs {
   oldStartsAt?: Date | null;
   newStartsAt?: Date | null;
   proposedBy?: string;
+  /** The learners among `userIds`; a MOVED copy carries the file that moves their calendar entry. */
+  attendeeUserIds: readonly (string | null | undefined)[];
   respondBy?: Date | null;
   /** MOVED by a host: the free full-refund leave ends then. */
   leaveBy?: Date | null;
@@ -388,6 +423,10 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
           onlySessions: args.onlySessions,
           shareBack: args.shareBack,
           ...movesProps(args, r.zone),
+          calendarUrl:
+            args.outcome === "MOVED" && args.attendeeUserIds.includes(r.userId)
+              ? calendarFileUrl(args.appointmentId, r.userId)
+              : null,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -416,6 +455,30 @@ export const sendAppointmentRescheduledEmail =
 
 export const stageAppointmentRescheduledEmail =
   defineLifecycleStager<AppointmentRescheduledEmailArgs>(buildRescheduledEmail);
+
+/** Outlives the 24 hours a crashed reschedule's key can be sent again. */
+const RESCHEDULE_REQUEST_EMAIL_CLAIM_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The same email for a reschedule request, once per person under `noticeKey`; a failure is reported, never thrown. */
+export async function stageRescheduleRequestEmail(
+  args: AppointmentRescheduledEmailArgs,
+  noticeKey: string,
+): Promise<StagedRecipientEmail[]> {
+  const { userIds, spec } = buildRescheduledEmail(args);
+  try {
+    return await stageSpecOncePerRecipient(spec, userIds, {
+      scope: "APPOINTMENT_RESCHEDULED",
+      key: (userId) => `${noticeKey}:${userId}`,
+      ttlMs: RESCHEDULE_REQUEST_EMAIL_CLAIM_MS,
+    });
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "bookings",
+      op: "reschedule-request-email",
+    });
+    return [];
+  }
+}
 
 // ── Reminder ────────────────────────────────────────────────────────────────
 
@@ -877,8 +940,6 @@ export const EVENT_SEAT_OPENED_EMAIL_TYPE = "EVENT_SEAT_OPENED";
 
 export interface EventSeatOpenedEmailArgs {
   appointmentId: string;
-  /** The cooldown window this notice belongs to; part of the per-recipient claim key. */
-  bucket: number;
   userIds: string[];
   planTitle: string;
   kind: "WEBINAR" | "CLASS";
@@ -888,13 +949,13 @@ export interface EventSeatOpenedEmailArgs {
   datesSet?: true;
 }
 
-/** Renders outside any transaction and stages once per recipient under `claim`; never call it inside `tx`. */
+/** Renders and stages one email per waiter in `tx`, with the flip that says they were told; a render failure stages nothing for that waiter. */
 export function stageEventSeatOpenedEmails(
+  tx: StagingTx,
   args: EventSeatOpenedEmailArgs,
-  claim: RecipientClaim,
 ): Promise<StagedRecipientEmail[]> {
   const startsAt = args.startsAt;
-  return stageSpecOncePerRecipient(
+  return stageSpecGuarded(
     {
       emailType: EVENT_SEAT_OPENED_EMAIL_TYPE,
       category: "APPOINTMENTS",
@@ -915,7 +976,7 @@ export function stageEventSeatOpenedEmails(
         }),
     },
     args.userIds,
-    claim,
+    tx,
   );
 }
 
@@ -1119,7 +1180,8 @@ export async function prepareSessionOutcomeNoticeEmails(
 }
 
 export interface PlanSessionNoticeEmailArgs {
-  emailType: "PLAN_SESSION_DROPPED" | "PLAN_SESSION_MISSED";
+  emailType:
+    "PLAN_SESSION_DROPPED" | "PLAN_SESSION_MISSED" | "TRIAL_WITHOUT_A_TIME";
   appointmentId: string;
   userIds: string[];
   /** Recipients the other party's change makes this a required notice for. */

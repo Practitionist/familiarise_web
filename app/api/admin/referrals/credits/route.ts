@@ -1,15 +1,7 @@
 /**
- * GET  /api/admin/referrals/credits
- * POST /api/admin/referrals/credits
- *
- * #1839 — Backoffice Referral Credits API.
- * - GET (`referrals.read` — Staff & Admin): paginated list of ReferralCredit
- *   rows with user identity, referral code, and usages, filterable by userId,
- *   search query `q` (email, name, referral code, userId, creditId), `source`,
- *   and derived `status` (`ACTIVE`, `EXHAUSTED`, `EXPIRED`, `REVERSED`).
- * - POST (`referrals.manage` via `withOpsAction` — Admin only): issue a
- *   goodwill / manual credit (`COMPENSATION` or `MANUAL`) with mandatory audit
- *   reason, `idempotencyKey`, and `issuedBy` actor stamp.
+ * GET  /api/admin/referrals/credits — credits with their owner, code and usages (staff and admins).
+ * POST /api/admin/referrals/credits — an admin gives one credit up to `REFERRAL_CREDIT_MAX_PAISE`: a fresh sign-in, a
+ * reason, and a key so a repeated press gives it once.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -27,6 +19,8 @@ import {
   SETTLEMENT_CURRENCY,
   withSettlementCurrency,
 } from "@/lib/payments/settlement-currency";
+import { REFERRAL_CREDIT_MAX_PAISE } from "@/lib/referrals/credit-limit";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 const CreditSourceSchema = z.nativeEnum(CreditSource);
 
@@ -190,7 +184,11 @@ const IssueCreditShape = {
   amountPaise: z
     .number()
     .int("Amount in paise must be an integer")
-    .positive("Amount in paise must be positive"),
+    .positive("Amount in paise must be positive")
+    .max(
+      REFERRAL_CREDIT_MAX_PAISE,
+      `One credit can be ${formatCurrencyAmountDroppingZeroFraction(REFERRAL_CREDIT_MAX_PAISE, "INR")} at most.`,
+    ),
   currency: z
     .string()
     .trim()
@@ -416,4 +414,5 @@ export const POST = withOpsAction(
       };
     },
   },
+  { stepUp: true },
 );

@@ -56,7 +56,7 @@ export function ContactForm() {
   const [trackingRef, setTrackingRef] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const captcha = useTurnstile({ theme: "light" });
+  const captcha = useTurnstile();
 
   useEffect(() => {
     setValues((prev) => ({ ...prev, category: validCategory }));

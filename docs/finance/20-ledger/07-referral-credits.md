@@ -13,7 +13,7 @@ A referral credit is a promotional balance in rupees. It is not cash, cannot be 
 ## 1. Where credits come from
 
 - **The referral programme** creates one `REFERRAL_BONUS` credit for the referrer, `PENDING`, when the referee's first paid marketplace booking is captured. The referee's reward is a discount, booked on the sale's `DISCOUNT` line, and a referred expert's sale earns fee waivers instead.
-- **An administrator** issues `COMPENSATION` or `MANUAL` credit through `POST /api/admin/referrals/credits`. It is spendable and in the liability at once.
+- **An administrator** issues `COMPENSATION` or `MANUAL` credit through `POST /api/admin/referrals/credits`, at most ₹10,000 in one credit (`REFERRAL_CREDIT_MAX_PAISE` in `lib/referrals/credit-limit.ts`) and within 15 minutes of a sign-in or of confirming the open session again. It is spendable and in the liability at once.
 
 ## 2. Lifecycle
 
@@ -96,7 +96,7 @@ flowchart TB
   E -->|"no"| SAME
 ```
 
-- The cause is read from the refund row's `metadata.initiatedByUserId`. The buyer's own id, or an unreadable value, counts as a buyer cancel, and so does an order that simply ended unpaid.
+- The cause is read from the refund row's `metadata.initiatedByUserId`. The buyer's own id, or an unreadable value, counts as a buyer cancel, and so does an order that simply ended unpaid. A refund our team makes in the Razorpay dashboard counts as ours: the webhook records it with a null initiator when its notes carry no reservation of our app's.
 - A seller-caused refund leaves the returned value spendable for at least 30 days, extending the expiry if needed.
 - The new credit records its origin in `sourceCreditId`.
 - A class seat paid with credit alone has ₹0 refund rows, so `restoreCreditsForPaymentUpTo` returns a stated amount, oldest draw first, and keeps the usage rows.

@@ -40,9 +40,15 @@ import type { ExpertProfile, ConsultationPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
+  CheckoutWhen,
+  hoursText,
+} from "@/app/checkout/components/CheckoutSplit";
+import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
+import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
+import { useBuyerClashes } from "../useBuyerClashes";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import { readOwnOpenOrder } from "../useOwnOpenOrderCredits";
 import { reportPaymentsError, type CheckoutApiError } from "../utils";
@@ -271,12 +277,27 @@ export function useConsultationCheckout(
     [validatedSearchParams, planId],
   );
 
+  const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
+  // Over a class or webinar seat of theirs the buyer may still book, once they say so.
+  const onlySeats =
+    clashes.length > 0 && clashes.every(({ own }) => own.isSeat);
+  const [seatClashAccepted, setSeatClashAccepted] = useState(false);
+  const fieldsToSend = useMemo(
+    () =>
+      checkoutPlanFields && onlySeats && seatClashAccepted
+        ? { ...checkoutPlanFields, acceptSeatClash: true }
+        : checkoutPlanFields,
+    [checkoutPlanFields, onlySeats, seatClashAccepted],
+  );
   const chooseAnotherTime = useChooseAnotherTime(expertProfileId, planId);
   // A time that can never be bought as picked (taken, too soon, off the grid) sends the
   // buyer back to the plan's refreshed grid; contention and payment failures toast in place.
   const onCheckoutRefusal = useCallback(
     (errorData: CheckoutApiError) => {
-      if (!isTerminalSlotRefusal(errorData.code)) return false;
+      if (!isTerminalSlotRefusal(errorData.code)) {
+        readAgain();
+        return false;
+      }
       chooseAnotherTime(
         getErrorToast(
           errorData.errorType ?? ErrorTypes.AVAILABILITY,
@@ -286,7 +307,7 @@ export function useConsultationCheckout(
       );
       return true;
     },
-    [chooseAnotherTime],
+    [chooseAnotherTime, readAgain],
   );
 
   // The checkout page can be reached from a stale grid, so it re-asks the grid once before Pay.
@@ -386,9 +407,18 @@ export function useConsultationCheckout(
   }, [validatedSearchParams]);
 
   const beforePay = useCallback(() => {
+    if (onlySeats && !seatClashAccepted) {
+      toast({
+        title: "Confirm the overlap first",
+        description:
+          "You have a seat in a class or webinar at this time. Tick the box beside the time to book this session as well.",
+        variant: "destructive",
+      });
+      return false;
+    }
     writeHoldMarker(holdMarkerKey);
     return true;
-  }, [holdMarkerKey]);
+  }, [holdMarkerKey, onlySeats, seatClashAccepted, toast]);
 
   const slotGoneMessage =
     slotPassedError ?? (slotTooSoon ? SLOT_TOO_SOON_ON_LOAD : null);
@@ -413,30 +443,65 @@ export function useConsultationCheckout(
       typeLabel: "Consultation",
       title: eventData?.data?.title || "One-on-One Session",
     },
-    detailsTitle: "Consultation Details",
+    back: expertProfileId
+      ? {
+          href: `/explore/experts/${expertProfileId}`,
+          label: `Back to ${userDetails?.name?.split(" ")[0] ?? "the expert"}’s page`,
+        }
+      : undefined,
+    detailsTitle: "Consultation details",
     detailRows: (
       <>
-        <CheckoutDetailRow label="Date">
-          {validatedSearchParams
-            ? formatInViewerZone(
-                validatedSearchParams.startsAt,
-                viewer.zone,
-                "EEEE, d MMMM yyyy",
-              )
-            : "—"}
-        </CheckoutDetailRow>
-        <CheckoutDetailRow label="Time">
-          {validatedSearchParams
-            ? timeRange(
-                new Date(validatedSearchParams.startsAt),
-                new Date(validatedSearchParams.endsAt),
-                viewer.zone,
-                { named: true },
-              )
-            : "—"}
-        </CheckoutDetailRow>
+        <CheckoutWhen
+          label="Date and time"
+          value={
+            validatedSearchParams
+              ? formatInViewerZone(
+                  validatedSearchParams.startsAt,
+                  viewer.zone,
+                  "EEEE, d MMMM yyyy",
+                )
+              : "—"
+          }
+          detail={
+            validatedSearchParams
+              ? timeRange(
+                  new Date(validatedSearchParams.startsAt),
+                  new Date(validatedSearchParams.endsAt),
+                  viewer.zone,
+                  { named: true },
+                )
+              : null
+          }
+          // The busy notice carries the same link when it shows.
+          change={
+            expertProfileId && clashes.length === 0
+              ? {
+                  label: "Choose another time",
+                  href: chooseAnotherTimeHref(expertProfileId, planId),
+                }
+              : null
+          }
+        />
+        <BuyerBusyNotice
+          clashes={clashes}
+          zone={viewer.zone}
+          confirm={
+            onlySeats
+              ? { checked: seatClashAccepted, onChange: setSeatClashAccepted }
+              : null
+          }
+          another={
+            expertProfileId
+              ? {
+                  label: "Choose another time",
+                  href: chooseAnotherTimeHref(expertProfileId, planId),
+                }
+              : null
+          }
+        />
         <CheckoutDetailRow label="Duration">
-          {eventData?.data?.durationInHours || 1} hours
+          {hoursText(eventData?.data?.durationInHours || 1)}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Language">
           {eventData?.data?.language || "English"}
@@ -447,15 +512,16 @@ export function useConsultationCheckout(
         <CheckoutDetailRow label="Prerequisites">
           {eventData?.data?.prerequisites || "None"}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Material Provided">
+        <CheckoutDetailRow label="Material provided">
           {eventData?.data?.materialProvided || "None"}
         </CheckoutDetailRow>
       </>
     ),
     groupDisclosure: false,
     basePricePaise: eventData?.data?.pricePaise || 0,
-    pricingTitle: "Consultation Pricing",
-    feeLabel: "Session Fee",
+    pricingTitle: "Consultation pricing",
+    feeLabel: "Session fee",
+    holdNote: `We hold this time for ${DIRECT_CHECKOUT_HOLD_MS / 60_000} minutes once you press Pay.`,
     includes: planIncludes(eventData?.data?.whatsIncluded, [
       eventData?.data?.recordingEnabled && "Session recording",
     ]),
@@ -475,11 +541,11 @@ export function useConsultationCheckout(
           eventStartsAt={validatedSearchParams?.startsAt ?? null}
           funding={ctx.purchaseFunding}
           viewerZone={viewer}
-          className="border-t border-border pt-3 text-xs text-muted-foreground"
+          className="border-t border-border pt-4"
         />
       </>
     ),
-    checkoutPlanFields,
+    checkoutPlanFields: fieldsToSend,
     soldOut: false,
     beforePay,
     onCheckoutRefusal,

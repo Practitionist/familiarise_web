@@ -32,9 +32,11 @@ import { setStreamConnection } from "@/lib/stream/connection-store";
 import {
   classifyConnectFailure,
   type ConnectFailure,
+  CONSENT_CONNECT_MESSAGE,
+  isUpsertRefusal,
 } from "@/lib/stream/connect-failure";
 import { refusalFromShape } from "@/lib/errors/client-refusal";
-import { isRefusal, type Refusal } from "@/lib/errors/refusal";
+import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import { STREAM_TOKEN_CACHE_MS } from "@/lib/stream/token-ttl";
 import { seedFromInitialTokens } from "@/lib/stream/seed-token-cache";
 import { withJitter } from "@/lib/stream/backoff";
@@ -255,24 +257,6 @@ function mergeSettledClients(
     (prev?.video && prev.video === getGlobalVideoClient() ? prev.video : null);
   if (prev && prev.chat === chat && prev.video === video) return prev;
   return { chat, video };
-}
-
-function isConsentUpsertError(upsertError: unknown): boolean {
-  const errName =
-    typeof upsertError === "object" && upsertError !== null
-      ? (upsertError as { name?: unknown }).name
-      : undefined;
-  if (errName === "ConsentRequiredError") return true;
-  let errMessage = "";
-  if (upsertError instanceof Error) {
-    errMessage = upsertError.message;
-  } else if (typeof upsertError === "string") {
-    errMessage = upsertError;
-  }
-  return (
-    errMessage.includes("STREAM_DATA_PROCESSING") ||
-    errMessage.includes("data-processing consent for messaging")
-  );
 }
 
 const StreamProviderImpl = ({
@@ -609,11 +593,19 @@ const StreamProviderImpl = ({
         }
 
         try {
-          await upsertUserToStream(user.id);
+          const upserted = await upsertUserToStream(user.id);
+          // Rejects so connectServices records the consent failure instead of clearing it.
+          if (isUpsertRefusal(upserted) && upserted.refused === "consent") {
+            throw new Refusal({
+              code: "CONSENT_REQUIRED",
+              httpStatus: 403,
+              userMessage: CONSENT_CONNECT_MESSAGE,
+              devMessage: "Stream upsert refused: no messaging consent",
+            });
+          }
           streamLogger.debug("User upserted to Stream", { userId: user.id });
         } catch (upsertError) {
-          // Rejects so connectServices records the consent failure instead of clearing it.
-          if (isConsentUpsertError(upsertError)) throw upsertError;
+          if (isRefusal(upsertError)) throw upsertError;
           streamLogger.warn("User upsert failed, continuing", {
             userId: user.id,
             error: upsertError,

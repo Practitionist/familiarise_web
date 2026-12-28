@@ -2,12 +2,12 @@
  * POST /api/organizations/[orgId]/appointments/[appointmentId]/allocate
  *
  * Allows an authorized organization governance actor (`OWNER` or `MAINTAINER`,
- * holding `appointments.allocate.calendarRead`) to allocate calendar slots on
+ * holding `appointments.allocate`) to allocate calendar slots on
  * behalf of the organization for an org-funded 1:1 consultation or mentorship
  * booking that is awaiting scheduling.
  *
  * Security & Integrity Guarantees:
- * - Requires active membership with `appointments.allocate.calendarRead`.
+ * - Requires active membership with `appointments.allocate`.
  * - Scopes the appointment lookup to `organizationId: orgId` (accepting either
  *   `Appointment.id` or the child `consultationId` / `mentorshipId` surfaced
  *   in the Unscheduled queue).
@@ -16,6 +16,8 @@
  *   admins.
  * - Allocates only a booking the expert already APPROVED; PENDING and
  *   APPROVED_PENDING_PAYMENT answer 409 `EXPERT_APPROVAL_REQUIRED`.
+ * - Sets no times for an expert who has left the organisation: only they can
+ *   (409 `EXPERT_LEFT_ORGANISATION`).
  * - Delegates slot validation and conflict checks to `allocate` (lib/booking/allocation)
  *   with `override: false` (never bypassing the delivering expert's published
  *   availability).
@@ -29,7 +31,12 @@ import { z } from "zod";
 import { AppointmentStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { isActForOrgBooking, isOrgFundedByOrg } from "@/lib/booking/org-actor";
+import {
+  EXPERT_LEFT_ORG_MESSAGE,
+  expertHasLeftOrg,
+  isActForOrgBooking,
+  isOrgFundedByOrg,
+} from "@/lib/booking/org-actor";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import { allocate } from "@/lib/booking/allocation";
@@ -75,7 +82,7 @@ export async function POST(
   const { orgId, appointmentId } = await params;
 
   const access = await requireOrgAccess(orgId, {
-    permission: "appointments.allocate.calendarRead",
+    permission: "appointments.allocate",
     requireActive: true,
   });
   if (access.error) return access.error;
@@ -100,6 +107,7 @@ export async function POST(
 
   try {
     const appointment = await prisma.appointment.findFirst({
+      relationLoadStrategy: "join",
       where: {
         organizationId: orgId,
         OR: [
@@ -113,8 +121,18 @@ export async function POST(
         organizationId: true,
         consultationId: true,
         mentorshipId: true,
-        consultation: { select: { status: true } },
-        mentorship: { select: { status: true } },
+        consultation: {
+          select: {
+            status: true,
+            consultationPlan: { select: { expertProfileId: true } },
+          },
+        },
+        mentorship: {
+          select: {
+            status: true,
+            mentorshipPlan: { select: { expertProfileId: true } },
+          },
+        },
       },
     });
 
@@ -152,6 +170,16 @@ export async function POST(
             "The expert has to approve this booking before the organisation can set its times.",
           code: "EXPERT_APPROVAL_REQUIRED",
         },
+        { status: 409 },
+      );
+    }
+
+    const expertProfileId =
+      appointment.consultation?.consultationPlan.expertProfileId ??
+      appointment.mentorship?.mentorshipPlan.expertProfileId;
+    if (expertProfileId && (await expertHasLeftOrg(orgId, expertProfileId))) {
+      return NextResponse.json(
+        { error: EXPERT_LEFT_ORG_MESSAGE, code: "EXPERT_LEFT_ORGANISATION" },
         { status: 409 },
       );
     }

@@ -4,7 +4,7 @@
 - **Date**: 2026-09-27
 - **Part of**: #1527, PR #1842
 
-> Superseded in part: the redirect map and its catch-all page were deleted on 2026-11-03 (see [the decision](2026-11-03-dashboard-ia-drop-legacy-redirects.md)); the retired URLs now answer 404.
+> Superseded in part: the redirect map and its catch-all page were deleted on 2026-11-03 (see [why](../dashboard/information-architecture.md#why-some-old-addresses-forward-and-others-answer-404)); the retired URLs now answer 404.
 
 ## Context
 
@@ -60,4 +60,4 @@ The two API namespaces (`/api/admin/**` and `/api/staff/**`) were kept as-is bey
 - #1527 decision 13 — the original "merge admin and staff, keep two true API twins" call this ADR fulfils.
 - PR #1842 — the implementation.
 - `lib/auth/backoffice-permissions.ts` — the underlying `BackofficeSurface` permission table that `can()` reads from.
-- `docs/decisions/2026-09-27-org-role-matrix.md` — the equivalent capability-matrix approach applied to the organization dashboard.
+- `docs/enterprise/00-foundations/04-roles-and-permissions.md` — the equivalent capability-matrix approach applied to the organization dashboard.

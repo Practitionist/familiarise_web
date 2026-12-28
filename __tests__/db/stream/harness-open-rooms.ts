@@ -17,6 +17,19 @@ export const openRooms = new Map<string, OpenRoom>();
 /** Runs once inside the next membership grant or room create, after the gate admitted the person. */
 export const duringGrant = { run: null as null | (() => Promise<unknown>) };
 
+/** Who calls the room routes. */
+export const caller = { id: "" };
+
+/** `lib/auth-helpers` with {@link caller} signed in. */
+export async function callerAuthMock(): Promise<object> {
+  return {
+    ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+      "../../../lib/auth-helpers",
+    )),
+    requireApiAuth: async () => ({ session: { user: { id: caller.id } } }),
+  };
+}
+
 export async function openRoomsClient(): Promise<object> {
   const roomOf = (id: string) => {
     const room = openRooms.get(id);
@@ -83,7 +96,7 @@ export async function openRoomsClient(): Promise<object> {
 }
 
 /** Opens a room for the session with `members` in it and returns the call's id. */
-async function openRoom(occurrenceId: string, members: string[]) {
+export async function openRoom(occurrenceId: string, members: string[]) {
   const streamCallId = `occurrence-${occurrenceId}`;
   await prisma.meeting.create({
     data: { streamCallId, appointmentOccurrenceId: occurrenceId },

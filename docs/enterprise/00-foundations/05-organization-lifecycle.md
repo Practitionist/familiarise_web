@@ -40,7 +40,7 @@ The admin door is `POST /api/admin/organizations/[orgId]/verify`. It needs `ADMI
 
 The move itself is a conditional update in `transitionOrganization` (`lib/enterprise/transitions.ts`), so the database refuses a stale one with `409 ILLEGAL_TRANSITION`. It admits every status allowed for the target, not only the one the request read, so two overlapping actions can both succeed: a `DEACTIVATE` that commits after a `VERIFY` still matches, and the organisation ends deactivated, as a serial order would leave it. `VERIFY` also releases the earnings parked while the sponsor was unverified (`releaseSponsorTrustPark`).
 
-**The admin door checks no money.** Unlike an owner's delete, `DEACTIVATE` does not look for open contracts, invoices or wallet balances, so wind those down first.
+**The admin door checks one kind of money: the licence.** `DEACTIVATE` answers 409 while licence days are unbilled or a licence invoice is still a draft ([how to bill them and close](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes)). Unlike an owner's delete, it does not look for open contracts, wallet balances or issued invoices that aren't paid, so wind those down first.
 
 ### Why a rejection is a sub-state, not a status
 
@@ -68,6 +68,7 @@ A `REJECTED` value would force every status switch to handle it, and would lose 
 | Sponsor a booking                   | yes, with the limits below          | yes      | refused `ORG_NOT_OPERATIONAL` | refused       |
 | Host attribution and product sales  | no                                  | yes      | no                            | no            |
 | Cycle roll and subscription billing | no                                  | yes      | no                            | no            |
+| Invoice raised by the platform      | to send a draft                     | yes      | for what the licence owes     | no            |
 | Dunning of unpaid invoices          | yes                                 | yes      | yes                           | no            |
 
 The cap on invitations is [below](#joining). A pending sponsor can book before it is verified. Invoice funding then also needs a verified domain and has a ceiling of ₹50,000.00 (5,000,000 paise) of exposure, and a wallet sponsor cannot top up until it is verified. A suspended organisation keeps its reads so that an owner can find and fix the cause.
@@ -79,7 +80,7 @@ The cap on invitations is [below](#joining). A pending sponsor can book before i
 `POST /api/organizations` writes everything in one transaction, or nothing.
 
 - **Who.** A `PlatformRole` of `ORG_OPERATOR` or `ADMIN`, or a first-time owner who sends the onboarding fields, which commit with the organisation. Experts and learners join by invitation.
-- **Preconditions.** At least one of `canSponsor` or `canHost`; `canHost` needs hosting enabled (`ENABLE_HOST_ORGS`, else `400 HOST_ORGS_GATED`); a sponsoring Indian organisation needs a GST state (`400 GST_STATE_REQUIRED`); the slug must be free (`409 SLUG_TAKEN`); the funding source is `PERSONAL`, `WALLET` or `LICENSE` (`INVOICE` is switched on by the platform).
+- **Preconditions.** At least one of `canSponsor` or `canHost`; `canHost` needs hosting enabled (`ENABLE_HOST_ORGS`, else `400 HOST_ORGS_GATED`); a sponsoring Indian organisation needs a GST state (`400 GST_STATE_REQUIRED`); the slug must be free (`409 SLUG_TAKEN`); the funding source is `PERSONAL` or `WALLET` (`INVOICE` and `LICENSE` are switched on by the platform; `LICENSE` here answers `403 LICENCE_SET_BY_US`).
 - **What it writes.** The organisation as `PENDING_VERIFICATION`, with payment terms of 30 days unless given; a `BillingAccount` if it sponsors (a wallet starts at ₹0.00 with a low-balance alert at ₹2,000.00, 200,000 paise); the creator as `OWNER`; their `OrgWorkspaceProfile`; an audit row and the welcome notices. The creator's `User` row is locked first, so an erased account cannot create one.
 
 The wizard holds everything in the browser until **Launch**, so a person who leaves early writes nothing. Its registered address is optional, but no invoice is issued until an owner adds one ([the registered address](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md#the-registered-address)). Look for what a retry skips.
@@ -87,21 +88,17 @@ The wizard holds everything in the browser until **Launch**, so a person who lea
 ```mermaid
 sequenceDiagram
   accTitle: Wizard launch and retry
-  accDescr: The wizard creates the organisation, then a rate card for a host, then the invitations. A retry in the same page reuses the organisation.
+  accDescr: The wizard creates the organisation and then sends the invitations. A retry in the same page reuses the organisation.
   participant W as Review step
   participant A as API
   W->>A: POST /api/organizations
   A-->>W: organisation id (kept in the page)
-  opt host organisation
-    W->>A: POST rate-cards
-    A-->>W: 409 ORG_NOT_VERIFIED while pending, launch stops
-  end
   W->>A: POST invitations, in parallel
   A-->>W: result per email
   Note over W,A: A retry skips the create
 ```
 
-The rate-card route requires an `ACTIVE` organisation and a new one is pending, so a host launch stops at that step and its invitations are not sent. The organisation itself exists. The page keeps the new id in `createdOrgIdRef`, so a retry without a reload skips the create. After a reload the same name gives the same slug, and the create answers `409 SLUG_TAKEN`. The wizard sends 60 days of payment terms when none is chosen.
+The wizard posts no rate card: the rate-card route requires an `ACTIVE` organisation and a new one is pending. A host is told to set its split under **Payouts**, **Rate cards & routing** once a platform admin approves it, and the standard 10/10/80 split applies until then. A `MEMBER` it invites takes part as a learner, or as an expert when the organisation sponsors nothing. The page keeps the new id in `createdOrgIdRef`, so a retry without a reload skips the create. After a reload the same name gives the same slug, and the create answers `409 SLUG_TAKEN`. The wizard sends 60 days of payment terms when none is chosen.
 
 ## Membership status
 
