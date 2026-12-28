@@ -26,7 +26,6 @@ vi.mock("../../../lib/email/render", async () =>
   ).renderedEmailMock(),
 );
 
-import { expertReliabilityCorrelationId } from "../../../lib/booking/expert-reliability";
 import { blockingTrialWhere } from "../../../lib/trials/eligibility";
 import { expireUnpaidTrials } from "../../../scripts/trials/expire-unpaid-trials";
 
@@ -144,9 +143,10 @@ it.each([
     await expect(
       prisma.systemEvent.count({
         where: {
-          correlationId: expertReliabilityCorrelationId(
-            seeded.host.expertProfileId,
-          ),
+          context: {
+            path: ["expertProfileId"],
+            equals: seeded.host.expertProfileId,
+          },
         },
       }),
     ).resolves.toBe(strikes);
