@@ -82,7 +82,7 @@ function bornBy(
   purpose: RefundPurposeChoice | null,
 ): string | null {
   if (purpose === "GOODWILL")
-    return "We do. Nothing comes off anyone’s pay, unless this uses up money a later refund owes";
+    return "We do. Nothing comes off anyone’s pay, unless this uses up money a later refund owes or gives back everything, which ends the booking: the expert then keeps only the sessions already held";
   const experts = [
     ...new Set((p.earnings ?? []).map((e) => e.expert.name ?? e.expert.email)),
   ];

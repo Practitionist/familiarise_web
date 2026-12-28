@@ -1076,8 +1076,8 @@ export async function handleRefundCreated(
           refundRowId: string,
           refundAmt?: number,
           originalPaymentAmt?: number,
-        ) => {
-          if (mapGatewayRefundStatus(refundStatus) !== "SUCCEEDED") return;
+        ): Promise<{ bookingOver?: boolean }> => {
+          if (mapGatewayRefundStatus(refundStatus) !== "SUCCEEDED") return {};
 
           // #776 — route gateway refunds through the canonical cascade so card/app/cron
           // refunds share ONE engine: earnings + funding-leg + wallet + ledger +
@@ -1131,7 +1131,8 @@ export async function handleRefundCreated(
             );
           }
           // The booking seat is decided once, here, as the refund settles; the revocation sweep drives Stream.
-          await settleRefundSeatTx(tx, refundRowId);
+          const { bookingOver } = await settleRefundSeatTx(tx, refundRowId);
+          return { bookingOver };
         };
 
         if (existingRefund) {
@@ -1175,7 +1176,7 @@ export async function handleRefundCreated(
               await resettleOwedOnLateSuccess(tx, existingRefund.id);
               if (lateSuccess)
                 await holdReleaseForRevivedRefundTx(tx, existingRefund.id);
-              await runRefundSideEffects(
+              const { bookingOver } = await runRefundSideEffects(
                 payment.id,
                 status,
                 existingRefund.id,
@@ -1189,7 +1190,7 @@ export async function handleRefundCreated(
                   refundRowId: existingRefund.id,
                   amount,
                   currency: SETTLEMENT_CURRENCY,
-                  note: refundNote(existingRefund.reason, amount),
+                  note: refundNote(existingRefund.reason, amount, bookingOver),
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
                 {
@@ -1208,6 +1209,7 @@ export async function handleRefundCreated(
                 amountPaise: amount,
                 currency: SETTLEMENT_CURRENCY,
                 reason: existingRefund.reason,
+                bookingOver,
               });
             }
           }
@@ -1265,7 +1267,7 @@ export async function handleRefundCreated(
               if (revivesFailed)
                 await holdReleaseForRevivedRefundTx(tx, reservation.id);
               if (mappedNewStatus === "SUCCEEDED") {
-                await runRefundSideEffects(
+                const { bookingOver } = await runRefundSideEffects(
                   payment.id,
                   status,
                   reservation.id,
@@ -1279,7 +1281,7 @@ export async function handleRefundCreated(
                     refundRowId: reservation.id,
                     amount,
                     currency: SETTLEMENT_CURRENCY,
-                    note: refundNote(reservation.reason, amount),
+                    note: refundNote(reservation.reason, amount, bookingOver),
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
                   {
@@ -1298,6 +1300,7 @@ export async function handleRefundCreated(
                   amountPaise: amount,
                   currency: SETTLEMENT_CURRENCY,
                   reason: reservation.reason,
+                  bookingOver,
                 });
               }
               return;

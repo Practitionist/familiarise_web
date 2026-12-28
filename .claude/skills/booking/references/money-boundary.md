@@ -211,10 +211,7 @@ Cancelling a paid booking counts against your reliability.", with the buttons
 **The tiers are typed rows, not a Json snapshot (#1499).** `CancellationPolicy` +
 `CancellationPolicyTier` hold one published, immutable version of a ladder;
 `Appointment.cancellationPolicyId` points at the version that governed the sale.
-`Appointment.cancellationPolicySnapshot` was FROZEN and has since been **dropped** —
-it is no longer a column on `Appointment`, so there is nothing left to add a reader
-to. The only surviving trace of the name is a cross-reference comment in the
-`SupportTicket` SLA block of `prisma/schema.prisma`. Refund terms come from the
+Refund terms come from the
 typed rows via `cancellationPolicyId` alone. Loading and publishing live
 in `lib/payments/operations/cancellation-policy-store.ts`
 (`POLICY_TERMS_INCLUDE`, `termsFromPolicyRow`, `ensurePlatformCancellationPolicy`,
@@ -562,7 +559,8 @@ payments by id, the plan, its sessions and earnings), and a hand refund's
 insert waits on that lock and restarts; neither holds one across a gateway call. Goodwill is
 the platform's cost, so a door that caps what a plan owes at its balance also calls
 `coverWithGoodwill` with the uncapped figure, in the same transaction, or the expert
-keeps the share of sessions never held. Match a refund to
+keeps the share of sessions never held; goodwill of the whole price is such a close
+itself (`endPaidBackBooking`). Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
 refund keeps an `ops:` key and names the session in its record. A class
 seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every
@@ -579,6 +577,8 @@ delivered must leave that session's row live, or no later door can find it
 door that ends a plan on its own terms stores its quote too. The plan-end
 settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
+Once nothing stays paid on a consultation, mentorship or trial, the booking ends too: a path that
+stamps a learner `REFUNDED` calls `endPaidBackBooking` in the same transaction, with no strike.
 Never add a refund-key family without teaching `returnsUndeliveredSessionsOf`
 (per session and per seat: `occ:`, `seat-leave:`, `seat-exit:`, `class-end:`) or
 `namesKnownObligation`: a key neither knows counts as an advance on a plan.

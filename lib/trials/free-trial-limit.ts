@@ -7,7 +7,7 @@ import { resolveViewerZone } from "@/lib/time/viewer-zone";
 
 /** A learner may take this many free trials in any 30 days across every expert, counted afresh once they buy. */
 export const MAX_FREE_TRIALS = 3;
-const FREE_TRIAL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+export const FREE_TRIAL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 export const FREE_TRIAL_LIMIT_CODE = "FREE_TRIAL_LIMIT";
 
 type Learner = { learnerProfileId: string; learnerUserId: string };

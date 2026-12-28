@@ -133,6 +133,7 @@ async function supportRecommends(
     recommendationId: rowId(recommendation),
     approve: true,
     reason: "Checked the session log",
+    confirm: "REFUND",
     expectedRefundablePaise: 600_000 - (await refundedPaise(plan.paymentId)),
   };
   return () => performCaseAction(supportCase.id, admin, review);
@@ -255,6 +256,33 @@ it("goodwill never takes the refunds past what was paid: â‚¹4,000 of it leaves â
 
   expect(await refundedPaise(plan.paymentId)).toBe(600_000);
 });
+
+it.each([
+  ["everything paid", 600_000, "CANCELLED", "REFUNDED"],
+  ["all but a rupee", 599_900, "APPROVED", "CONFIRMED"],
+])(
+  "a support case giving back %s, the place not ticked, leaves the plan as the money says",
+  async (_case, paise, plan, place) => {
+    const { mentorshipId, paymentId, ...rest } = await planPaidByWallet();
+    await supportRefunds({ mentorshipId, paymentId, ...rest }, paise, {
+      purpose: "GOODWILL",
+    });
+
+    expect(await refundedPaise(paymentId)).toBe(paise);
+    expect(
+      await prisma.mentorship.findUniqueOrThrow({
+        where: { id: mentorshipId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: plan });
+    expect(
+      await prisma.appointmentParticipant.findFirstOrThrow({
+        where: { paymentId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: place });
+  },
+);
 
 it("goodwill settles no refund the payment already owes, and an advance does", async () => {
   for (const [purpose, stillOwed] of [

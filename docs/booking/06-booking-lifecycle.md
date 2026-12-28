@@ -91,7 +91,14 @@ The capture is applied by one writer, and a second delivery changes nothing ([ca
 | Cancelled                               | The cancel route                                              | [Cancellation](./08-cancellation-flow.md)                                           |
 | Moved                                   | Reschedule, re-time or move                                   | [Rescheduling](./07-rescheduling-flow.md)                                           |
 | Leaving a seat, removal, ban or dispute | Leave, organiser removal, moderation, dispute freeze          | [Leaving and freezes](./27-leaving-removal-and-freezes.md)                          |
+| Paid back in full                       | The refund that returns the last of the money                 | [Below](#a-full-refund-ends-a-11-booking)                                           |
 | Session missed                          | The outcome pass                                              | [Session outcomes](./26-session-outcomes.md)                                        |
+
+### A full refund ends a 1:1 booking
+
+A refund that ends the learner's place on a consultation, mentorship or trial also ends the booking, in the transaction that records the bank's confirmation (`endPaidBackBooking`, `lib/booking/paid-back-booking-end.ts`). It applies on every rail, credit included, once nothing paid for the booking is left with the platform; a refund still pending changes nothing. After goodwill of the whole price the expert keeps the share of the sessions already held ([goodwill](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#goodwill-is-the-platforms-own-cost)).
+
+The booking becomes `CANCELLED`, its sessions still to come are released, an open reschedule proposal is closed, people waiting for those times are told, and the expert gets a bell and an email. The learner's refund notice says the booking is over. The expert takes no strike, and the learner may book that expert's trial again. Sessions that have started stay as they are, so a consultation whose session has begun, or a plan with every session used, is not cancelled. A booking another door ended is left alone. A class or webinar goes on for its other learners.
 
 There is no "unschedule" action, on purpose: a learner moves a session, or returns a plan session. Parallel requests for one time, with automatic decline, were deferred.
 
@@ -108,6 +115,7 @@ The abandon door answers one 404 for a missing booking and for someone else's, a
 | The host joins the room                       | Paid learners                                                                   |
 | Completion                                    | Both for a 1:1, plan or trial; a webinar or class sends none unless ended early |
 | A plan week is used up and more can be placed | The learner, once per plan week                                                 |
+| A full refund ends a 1:1 booking or plan      | The expert; the learner gets the refund notice                                  |
 | A proposed negative verdict                   | Both, with the close of the report window                                       |
 
 A booking's notices are staged in the transaction that makes the change, so a committed booking has them owed and a replayed `Idempotency-Key` sends nothing. A plan's "week done" notice is claimed per plan week in the verdict's transaction, and is not sent when nothing could be placed. Events and templates are in [workflows and API](../notifications/02-workflows-and-api.md).

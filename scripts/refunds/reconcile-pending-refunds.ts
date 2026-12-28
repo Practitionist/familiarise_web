@@ -6,7 +6,7 @@
  */
 
 import {
-  outageRefundNote,
+  refundNote,
   refundNoticeOverride,
 } from "@/lib/payments/operations/refund-cause";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
@@ -582,7 +582,7 @@ async function reconcilePendingRefundsUnlocked(
                 refund.payment.amountPaise,
                 refund.id,
               );
-              await settleRefundSeatTx(tx, refund.id);
+              const seat = await settleRefundSeatTx(tx, refund.id);
               const notice = await notifyRefundProcessed(
                 refund.payment.userId,
                 {
@@ -590,7 +590,11 @@ async function reconcilePendingRefundsUnlocked(
                   refundRowId: refund.id,
                   amount: refund.amountPaise,
                   currency: SETTLEMENT_CURRENCY,
-                  note: outageRefundNote(refund.reason, refund.amountPaise),
+                  note: refundNote(
+                    refund.reason,
+                    refund.amountPaise,
+                    seat.bookingOver,
+                  ),
                   // The payer's money view, matching the other money bells.
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
@@ -606,12 +610,16 @@ async function reconcilePendingRefundsUnlocked(
               bell = notice?.staged ?? null;
               emails = await stageRefundProcessedEmail(
                 tx,
-                receiptArgs,
-                receipt,
+                { ...receiptArgs, bookingOver: seat.bookingOver },
+                seat.bookingOver ? null : receipt,
               );
               return true;
             },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+            {
+              isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+              maxWait: 10_000,
+              timeout: 15_000,
+            },
           ),
         );
         if (!claimed) {
@@ -884,7 +892,7 @@ async function bindGatewayRefundToPlaceholder(
             cascade.paymentAmountPaise,
             placeholderRowId,
           );
-          await settleRefundSeatTx(tx, placeholderRowId);
+          const seat = await settleRefundSeatTx(tx, placeholderRowId);
           const notice = await notifyRefundProcessed(
             cascade.userId,
             {
@@ -892,7 +900,11 @@ async function bindGatewayRefundToPlaceholder(
               refundRowId: placeholderRowId,
               amount: cascade.amountPaise,
               currency: cascade.currency,
-              note: outageRefundNote(cascade.reason, cascade.amountPaise),
+              note: refundNote(
+                cascade.reason,
+                cascade.amountPaise,
+                seat.bookingOver,
+              ),
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
             },
             {
@@ -902,9 +914,17 @@ async function bindGatewayRefundToPlaceholder(
             },
           );
           bell = notice?.staged ?? null;
-          emails = await stageRefundProcessedEmail(tx, receiptArgs, receipt);
+          emails = await stageRefundProcessedEmail(
+            tx,
+            { ...receiptArgs, bookingOver: seat.bookingOver },
+            seat.bookingOver ? null : receipt,
+          );
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          maxWait: 10_000,
+          timeout: 15_000,
+        },
       ),
     );
     await attemptRefundNotice(bell, emails);
