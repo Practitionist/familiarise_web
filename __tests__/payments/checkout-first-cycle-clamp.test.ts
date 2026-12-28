@@ -55,6 +55,7 @@ import {
   isBusinessErrorCode,
 } from "../../lib/errors/classification/payment-error-classification";
 import type { Tx } from "../../lib/prisma";
+import { checkoutRequestFingerprint } from "../../lib/payments/operations/checkout-replay";
 import { checkoutSchema, type CheckoutInput } from "../../schemas/checkout";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -235,6 +236,20 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
     where: { id: "trial-1", status: { in: ["COMPLETED"] } },
     data: { status: "CONVERTED", convertedToMentorshipId: "sub-1" },
   });
+});
+
+it("an accepted count of sessions without a time is a new attempt, and so is another count", () => {
+  const [unasked, two, six] = [undefined, 2, 6].map(
+    (acceptedUnplacedSessions) =>
+      checkoutRequestFingerprint({
+        appointmentType: "MENTORSHIP",
+        planId: "plan-1",
+        paymentGateway: "RAZORPAY",
+        schedulingPeriodStartsAt: START.toISOString(),
+        acceptedUnplacedSessions,
+      }),
+  );
+  expect(new Set([unasked, two, six]).size).toBe(3);
 });
 
 it("the Zod edge takes an accepted count only as a whole number of at least one", () => {

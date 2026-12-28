@@ -21,6 +21,7 @@ vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
+import { useCheckoutAttemptKey } from "@/app/checkout/plans/utils";
 import type { FooterContext } from "@/app/checkout/plans/components/PlanCheckoutShell";
 import { useMentorshipCheckout } from "@/app/checkout/plans/adapters/use-mentorship-checkout";
 
@@ -227,6 +228,19 @@ describe("a plan whose sessions don't all have an open time", () => {
     fireEvent.click(box);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(await press("Pay")).toEqual({ go: true, accepted: 2 });
+  });
+
+  it("starts a new attempt when another count is accepted", () => {
+    const { result } = renderHook(() => useCheckoutAttemptKey());
+    const keys = [undefined, 2, 6].map((acceptedUnplacedSessions) =>
+      result.current({
+        appointmentType: "MENTORSHIP",
+        planId: PLAN_ID,
+        paymentGateway: "RAZORPAY",
+        acceptedUnplacedSessions,
+      }),
+    );
+    expect(new Set(keys).size).toBe(3);
   });
 
   it("asks nothing when every session fits", async () => {
