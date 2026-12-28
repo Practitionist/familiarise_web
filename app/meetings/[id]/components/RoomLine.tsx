@@ -207,6 +207,14 @@ export function RoomLine({
           : waitingCount > 1
             ? ` ${waitingCount} people are waiting.`
             : "";
+      if (stage.startsLiveFrom) {
+        const host = info.hostName?.split(" ")[0] ?? "the host";
+        return {
+          tone: "plain",
+          text: `Only ${host} can start the ${kind} before ${stage.startsLiveFrom}. You can start it from then.${waiting}`,
+          testId: "backstage-banner",
+        };
+      }
       return {
         tone: "plain",
         text: `Nobody can see or hear you yet.${waiting}`,

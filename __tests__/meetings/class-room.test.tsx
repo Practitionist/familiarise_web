@@ -49,6 +49,7 @@ const stream = vi.hoisted(() => {
     callingState: "joined",
     isLive: true,
     appointmentType: "CLASS",
+    sessionStartsAt: undefined as string | undefined,
     participants: [] as Person[],
   };
   const change = (next: Partial<typeof state>) => {
@@ -158,6 +159,7 @@ vi.mock("@stream-io/video-react-sdk", async () => {
       useCallCustomData: read(() =>
         Object.assign(custom, {
           appointmentType: stream.state.appointmentType,
+          sessionStartsAt: stream.state.sessionStartsAt,
         }),
       ),
       useCallEndedAt: () => undefined,
@@ -183,6 +185,7 @@ vi.mock("@stream-io/video-react-sdk", async () => {
 });
 
 import MeetingRoom from "@/app/meetings/[id]/components/MeetingRoom";
+import { formatTimeOfDay } from "@/app/meetings/[id]/session-info";
 import { LOCK_NEWS_MS } from "@/app/meetings/[id]/components/useLockNews";
 
 const VOICE = ["send-audio", "send-video"];
@@ -312,6 +315,7 @@ beforeEach(() => {
     callingState: "joined",
     isLive: true,
     appointmentType: "CLASS",
+    sessionStartsAt: undefined,
     participants: [person("host-1", "Meera", "host", [1, 2])],
   });
   sent = [];
@@ -1246,4 +1250,34 @@ describe("rooms that are not a class", () => {
       expect(sent.filter((route) => /lock|speak/.test(route))).toEqual([]);
     },
   );
+});
+
+describe("a co-host's Start button in a class that was moved", () => {
+  const HOUR = 3_600_000;
+  const at = (fromNow: number) => new Date(Date.now() + fromNow).toISOString();
+  const enterWaiting = async (onStream: string, startsLiveFrom: string) => {
+    stream.change({ isLive: false, sessionStartsAt: onStream });
+    render(
+      <MeetingRoom
+        onRejoin={() => {}}
+        role="host"
+        startsLiveFrom={startsLiveFrom}
+      />,
+    );
+    await act(async () => undefined);
+  };
+
+  it("is there from the new, earlier start, whatever Stream still says", async () => {
+    await enterWaiting(at(HOUR), at(-60_000));
+    expect(button("Start the class")).toBeEnabled();
+  });
+
+  it("waits for the new, later start and names it", async () => {
+    const start = at(HOUR);
+    await enterWaiting(at(-60_000), start);
+    expect(button("Start the class")).toBeNull();
+    expect(screen.getByTestId("backstage-banner")).toHaveTextContent(
+      `before ${formatTimeOfDay(new Date(start), null)}. You can start it from then.`,
+    );
+  });
 });

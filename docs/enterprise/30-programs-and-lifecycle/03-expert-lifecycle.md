@@ -108,6 +108,8 @@ A ban or suspension by our own administrators is a different event: it cancels a
 
 **Once out, the expert hosts none of them.** `mayHostSession` is asked wherever a host is admitted: joining, ending, extending, going live, the stage, questions, recording consent and start, reopening, and the room's member list. The plan's own expert must be an active expert member. A co-host or crew member must not be suspended there, and a guest with no membership is admitted as before. An extra session follows its class or mentorship. A trial on the organisation's plan follows the same rule for its room, its reschedule and its cancel, and chat already follows membership. The plans and past bookings still name the expert, who can read them but can no longer approve, allocate, move, cancel or edit ([who the named expert is](../00-foundations/04-roles-and-permissions.md)). Their own plans and their work elsewhere are untouched.
 
+**The sessions stay in the expert's list, and the booking page says why nothing works.** An expert who has left keeps seeing the organisation's webinars and classes that still name them, past and ahead. The booking page then reads "You have left LearnPro." and, while a session is ahead, "Ask them to name someone else for this session." (`organisationLeftByNamedExpert` in `lib/booking/org-actor.ts`, one read on the page and none in the list). A suspended expert has not left and sees no such line.
+
 **Team places** on the organisation's webinar and class plans end on removal. A suspension keeps the place and takes the member out of rooms already open (`suspendTeamPlacesInTx`); the sweep finishes what Stream refused, and reinstating restores the role on the next join.
 
 ### Why an expert's sessions come before the expert
