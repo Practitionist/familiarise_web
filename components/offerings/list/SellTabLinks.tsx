@@ -1,18 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { LinkPendingLabel } from "@/components/ui/NavLink";
 import {
   sellPageHref,
+  SellViewSchema,
   type SellPage,
   type SellTab,
 } from "@/lib/dashboard/sell-pages";
 import { cn } from "@/utils/tailwind";
+
+import { OfferingListSkeleton } from "./OfferingListSkeleton";
 
 /**
  * The Sell `?tab=` links and the panel under them. A click highlights its tab
@@ -35,6 +38,7 @@ export function SellTabLinks({
   children: ReactNode;
 }>) {
   const { shownKey, isPending, onNavClick } = usePendingNav(active);
+  const view = SellViewSchema.parse(useSearchParams().get("view"));
   return (
     <>
       <nav
@@ -44,7 +48,9 @@ export function SellTabLinks({
         {options.map((tab) => (
           <Link
             key={tab.value}
-            href={sellPageHref(expertId, page, tab.value)}
+            href={`${sellPageHref(expertId, page, tab.value)}${
+              view === "grid" ? "&view=grid" : ""
+            }`}
             aria-current={tab.value === active ? "page" : undefined}
             onClick={onNavClick(tab.value)}
             className={cn(
@@ -59,7 +65,10 @@ export function SellTabLinks({
         ))}
       </nav>
       <DashboardContent>
-        <PendingSwap isPending={isPending} fallback={<PanelSkeleton />}>
+        <PendingSwap
+          isPending={isPending}
+          fallback={<OfferingListSkeleton view={view} />}
+        >
           {children}
         </PendingSwap>
       </DashboardContent>

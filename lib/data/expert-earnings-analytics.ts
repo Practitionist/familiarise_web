@@ -5,7 +5,8 @@ import {
   istMonthKeys,
   istMonthStart,
 } from "@/lib/compliance/ist-period";
-import type { EarningStatus } from "@prisma/client";
+import { Prisma, type EarningStatus } from "@prisma/client";
+import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
   getExpertEarningsSummary,
@@ -20,10 +21,12 @@ import {
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
+  bucketOf,
   payoutNet,
   sanitizePayoutFailure,
   sumEarningBuckets,
   type BucketSums,
+  type EarningBucket,
   shownToExpert,
 } from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -180,7 +183,7 @@ function planTitle(a: EarningRecord["payment"]["appointment"]): string | null {
   );
 }
 
-function toEarningRow(e: EarningRecord): ExpertEarningRow {
+export function toEarningRow(e: EarningRecord): ExpertEarningRow {
   return {
     ...withSettlementCurrency(e),
     payment: withSettlementCurrency(e.payment),
@@ -242,11 +245,13 @@ async function readActiveFeeWaiver(
   };
 }
 
-async function readExpertTdsRecords(
+/** The expert's TDS records, newest period first: every year, or one financial year. */
+export async function readExpertTdsRecords(
   expertProfileId: string,
+  financialYear?: string,
 ): Promise<ExpertTdsRecordRow[]> {
   const rows = await prisma.tDSRecord.findMany({
-    where: { expertProfileId },
+    where: { expertProfileId: expertProfileId, financialYear },
     orderBy: [
       { financialYear: "desc" },
       { quarter: "desc" },
@@ -277,75 +282,73 @@ async function readExpertTdsRecords(
   }));
 }
 
-async function readAttributionAndRepeatStats(
+const attributionRowSchema = z.object({
+  ownLinkPaise: z.bigint(),
+  marketplacePaise: z.bigint(),
+  ownLinkCount: z.bigint(),
+  marketplaceCount: z.bigint(),
+  repeatLearners: z.bigint(),
+  totalLearners: z.bigint(),
+});
+
+/**
+ * Own link against marketplace, and learners who came back, over every earning
+ * that is not refunded. A payment with several earnings counts once, an
+ * organisation's payment is never a marketplace one, and only personal payments
+ * name a learner. Postgres sums it: a per-row floor over two tables is no `groupBy`.
+ */
+export async function readAttributionAndRepeatStats(
   expertProfileId: string,
   organizationId: string | null | undefined,
 ): Promise<{
   attributionBreakdown: AttributionBreakdown;
   repeatLearnerStats: RepeatLearnerStats;
 }> {
-  const rows = await prisma.expertEarnings.findMany({
-    where: {
-      expertProfileId,
-      status: { not: "REFUNDED" },
-      ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    take: 1000,
-    select: {
-      paymentId: true,
-      expertSharePaise: true,
-      refundedSharePaise: true,
-      payment: {
-        select: {
-          userId: true,
-          attributionSource: true,
-          organizationId: true,
-        },
-      },
-    },
-    relationLoadStrategy: "join",
-  });
-
-  let ownLinkPaise = 0;
-  let marketplacePaise = 0;
-  const ownLinkPaymentIds = new Set<string>();
-  const marketplacePaymentIds = new Set<string>();
-  const paymentsByLearner = new Map<string, Set<string>>();
-
-  for (const row of rows) {
-    const netShare = Math.max(
-      0,
-      sumPaise(row.expertSharePaise) - sumPaise(row.refundedSharePaise),
-    );
-    const isB2C = !row.payment.organizationId;
-    if (row.payment.attributionSource === "OWN_LINK") {
-      ownLinkPaise += netShare;
-      ownLinkPaymentIds.add(row.paymentId);
-    } else if (isB2C) {
-      marketplacePaise += netShare;
-      marketplacePaymentIds.add(row.paymentId);
-    }
-    if (isB2C && row.payment.userId) {
-      const existing =
-        paymentsByLearner.get(row.payment.userId) ?? new Set<string>();
-      existing.add(row.paymentId);
-      paymentsByLearner.set(row.payment.userId, existing);
-    }
+  let scope = Prisma.empty;
+  if (organizationId === null) {
+    scope = Prisma.sql`AND p."organizationId" IS NULL`;
+  } else if (organizationId !== undefined) {
+    scope = Prisma.sql`AND p."organizationId" = ${organizationId}::uuid`;
   }
-
-  const totalLearners = paymentsByLearner.size;
-  let repeatLearners = 0;
-  for (const paymentSet of paymentsByLearner.values()) {
-    if (paymentSet.size >= 2) repeatLearners += 1;
-  }
+  const [raw] = await prisma.$queryRaw<unknown[]>`
+    WITH earned AS (
+      SELECT e."paymentId",
+             p."userId",
+             GREATEST(e."expertSharePaise" - e."refundedSharePaise", 0) AS "netPaise",
+             p."attributionSource" IS NOT DISTINCT FROM 'OWN_LINK'      AS "ownLink",
+             p."organizationId" IS NULL                                 AS "personal"
+      FROM "ExpertEarnings" e
+      JOIN "Payment" p ON p."id" = e."paymentId"
+      WHERE e."expertProfileId" = ${expertProfileId}::uuid
+        AND e."status" <> 'REFUNDED'
+        ${scope}
+    ), learners AS (
+      SELECT COUNT(DISTINCT "paymentId") AS "payments"
+      FROM earned
+      WHERE "personal"
+      GROUP BY "userId"
+    )
+    SELECT
+      COALESCE(SUM("netPaise") FILTER (WHERE "ownLink"), 0)::bigint AS "ownLinkPaise",
+      COALESCE(SUM("netPaise") FILTER (WHERE NOT "ownLink" AND "personal"), 0)::bigint
+                                                                    AS "marketplacePaise",
+      COUNT(DISTINCT "paymentId") FILTER (WHERE "ownLink")          AS "ownLinkCount",
+      COUNT(DISTINCT "paymentId") FILTER (WHERE NOT "ownLink" AND "personal")
+                                                                    AS "marketplaceCount",
+      (SELECT COUNT(*) FROM learners WHERE "payments" >= 2)         AS "repeatLearners",
+      (SELECT COUNT(*) FROM learners)                               AS "totalLearners"
+    FROM earned
+  `;
+  const row = attributionRowSchema.parse(raw);
+  const repeatLearners = Number(row.repeatLearners);
+  const totalLearners = Number(row.totalLearners);
 
   return {
     attributionBreakdown: {
-      ownLinkPaise,
-      marketplacePaise,
-      ownLinkCount: ownLinkPaymentIds.size,
-      marketplaceCount: marketplacePaymentIds.size,
+      ownLinkPaise: sumPaise(row.ownLinkPaise),
+      marketplacePaise: sumPaise(row.marketplacePaise),
+      ownLinkCount: Number(row.ownLinkCount),
+      marketplaceCount: Number(row.marketplaceCount),
     },
     repeatLearnerStats: {
       repeatLearners,
@@ -359,15 +362,15 @@ async function readAttributionAndRepeatStats(
 }
 
 /**
- * #1675 PR-Y — the three tile sums over the WHOLE account, not the fetched
- * page: one grouped read per status feeds Y-1's arithmetic, so the tiles and
- * the row badges share one bucket map. Paid out is the shared instrument
- * (payouts batch across scopes), so it is never org-scoped.
+ * The three tile sums and each bucket's row count over the WHOLE account, not
+ * the fetched page: one grouped read per status feeds both, so the tiles, the
+ * list's counts and the row badges share one bucket map. The Paid-out sum is the
+ * shared instrument (payouts batch across scopes), so it is never org-scoped.
  */
 async function getExpertBucketTotals(
   expertProfileId: string,
   organizationId: string | null | undefined,
-): Promise<BucketSums> {
+): Promise<{ sums: BucketSums; rowCounts: Record<EarningBucket, number> }> {
   const [byStatus, paid] = await Promise.all([
     prisma.expertEarnings.groupBy({
       by: ["status"],
@@ -378,6 +381,7 @@ async function getExpertBucketTotals(
           : {}),
       },
       _sum: { expertSharePaise: true, refundedSharePaise: true },
+      _count: true,
     }),
     // Not `_sum: { netAmountPaise }`: an old completed payout can carry it null, and
     // the row shows amount − tdsAmountPaise for it, so the tile must too. Payout
@@ -417,7 +421,14 @@ async function getExpertBucketTotals(
       }),
     0,
   );
-  return { ...sums, paidOut };
+  const rowCounts: Record<EarningBucket, number> = {
+    AVAILABLE: 0,
+    PENDING: 0,
+    PAID_OUT: 0,
+    REFUNDED: 0,
+  };
+  for (const g of byStatus) rowCounts[bucketOf(g.status)] += g._count;
+  return { sums: { ...sums, paidOut }, rowCounts };
 }
 
 const noAttribution = () => ({
@@ -542,7 +553,8 @@ async function readEarningsParts(
     eligibility,
     history,
     monthlyEarnings,
-    totals,
+    totals: totals.sums,
+    rowCounts: totals.rowCounts,
     payouts: payouts.map((p) =>
       toPayoutRow(p, recovered.get(p.id) ?? 0, failureLines.get(p.id) ?? null),
     ),
@@ -579,6 +591,8 @@ function shapeEarningsPayload(
     earnings: rows.map(toEarningRow),
     payouts: parts.payouts,
     totals: parts.totals,
+    /** Every earning in scope by bucket, past the rows returned here. */
+    rowCounts: parts.rowCounts,
     feeSchedule: parts.feeSchedule,
     feeWaiver: view.accountExtras ? parts.feeWaiver : null,
     tdsRecords: view.accountExtras ? parts.tdsRecords : [],

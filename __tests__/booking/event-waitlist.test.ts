@@ -21,6 +21,9 @@ const updateManyAndReturn = vi.hoisted(() => vi.fn());
 const membershipFindMany = vi.hoisted(() =>
   vi.fn(async () => [] as { userId: string }[]),
 );
+const organizationFindUnique = vi.hoisted(() =>
+  vi.fn(async () => ({ name: "Acme" })),
+);
 const paymentFindMany = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
 const seatHistoryFindMany = vi.hoisted(() =>
   vi.fn(async () => [] as unknown[]),
@@ -52,6 +55,7 @@ const tx = vi.hoisted(() => ({
     updateManyAndReturn,
   },
   orgMembership: { findMany: membershipFindMany },
+  organization: { findUnique: organizationFindUnique },
   payment: { findMany: paymentFindMany },
   // A left free seat's latest SEAT row decides whether it may come back.
   bookingStatusHistory: { findMany: seatHistoryFindMany },
@@ -66,6 +70,10 @@ vi.mock("@/lib/prisma", () => ({
     appointmentWaitlist: {
       findMany: (...a: unknown[]) => waitlistFindMany(...a),
     },
+    orgMembership: tx.orgMembership,
+    organization: tx.organization,
+    payment: tx.payment,
+    bookingStatusHistory: tx.bookingStatusHistory,
     $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
   },
 }));
@@ -100,9 +108,9 @@ import { EventWaitlistListResponseSchema } from "@/schemas/interest";
 import { INTEREST_RENOTIFY_COOLDOWN_MS } from "@/lib/booking/interest/lifecycle";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { stageEventSeatOpenedEmails } from "@/lib/email/senders/booking";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   assertSeatRemintable,
-  canBuySeat,
   seatRebuyRefusal,
   type PriorSeatPayment,
 } from "@/lib/payments/checkout/seats";
@@ -200,6 +208,10 @@ function runningClass(seats: number, cutoff: number) {
 const waiters = (n: number) =>
   Array.from({ length: n }, (_, i) => ({ id: `wl-${i}`, userId: `w-${i}` }));
 
+/** What the releasing transaction staged by email, if anything. */
+const emailed = () =>
+  vi.mocked(stageEventSeatOpenedEmails, { deep: true }).mock.lastCall?.[1];
+
 /** Every delegate call, by name, in order. */
 function txCalls(): string[] {
   const named: [string, Mock][] = [
@@ -239,7 +251,7 @@ describe("stageSeatOpenedNotices", () => {
       take: 200,
     });
     expect(staged.pages.map((p) => p.recipients.length)).toEqual([100, 100]);
-    expect(staged.email?.userIds).toHaveLength(200);
+    expect(emailed()?.userIds).toHaveLength(200);
   });
 
   it("notifies in one compare-and-set carrying the status and cooldown predicate", async () => {
@@ -274,7 +286,7 @@ describe("stageSeatOpenedNotices", () => {
   ])("stages nothing when %s", async (_label, opts) => {
     findUnique.mockResolvedValue(eventRow(opts));
     const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
-    expect(staged).toEqual({ pages: [], email: null });
+    expect(staged).toEqual({ pages: [], emails: [] });
     expect(waitlistFindMany).not.toHaveBeenCalled();
   });
 
@@ -287,13 +299,13 @@ describe("stageSeatOpenedNotices", () => {
     paymentFindMany.mockResolvedValueOnce([
       { userId: "w-1", paymentStatus: "PENDING", amount: 0, refunds: [] },
     ]);
-    const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
+    await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
 
     expect(waitlistUpdateMany).toHaveBeenCalledWith({
       where: { id: { in: ["wl-0"] }, status: { in: ["WAITING", "NOTIFIED"] } },
       data: { status: "BOOKED", bookedAt: NOW },
     });
-    expect(staged.email?.userIds).toEqual(["w-2"]);
+    expect(emailed()?.userIds).toEqual(["w-2"]);
     participantFindMany.mockReset();
     participantFindMany.mockResolvedValue([]);
   });
@@ -314,26 +326,99 @@ describe("stageSeatOpenedNotices", () => {
     waitlistFindMany.mockResolvedValueOnce(waiters(2));
     membershipFindMany.mockResolvedValueOnce([{ userId: "w-1" }]);
     const orgOnly = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
-    expect(orgOnly.pages[0].recipients).toEqual(["w-1"]);
-    expect(orgOnly.pages[0].payload).toMatchObject({
+    const opened = orgOnly.pages.find((p) => p.recipients.includes("w-1"));
+    expect(opened?.recipients).toEqual(["w-1"]);
+    expect(opened?.payload).toMatchObject({
       scope: "org",
       organizationId: "org-1",
     });
     expect(JSON.stringify(findUnique.mock.calls)).not.toContain("quietHours");
   });
 
-  it("claims each email once per waiter and cooldown bucket after the commit", async () => {
-    findUnique.mockResolvedValue(eventRow({}));
-    waitlistFindMany.mockResolvedValueOnce(waiters(1));
+  it("tells a waiter the seat is not for why, and keeps their place", async () => {
+    findUnique.mockResolvedValue(
+      eventRow({ plan: { visibility: "ORG_ONLY", organizationId: "org-1" } }),
+    );
+    waitlistFindMany.mockResolvedValueOnce(waiters(2));
+    membershipFindMany.mockResolvedValueOnce([{ userId: "w-1" }]);
     const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
-    await finishSeatOpenedNotices(staged);
 
-    const bucket = Math.floor(NOW.getTime() / INTEREST_RENOTIFY_COOLDOWN_MS);
-    const claim = vi.mocked(stageEventSeatOpenedEmails, { deep: true }).mock
-      .calls[0][1];
-    expect(claim.scope).toBe("event-waitlist.seat-opened");
-    expect(claim.key("w-0")).toBe(`appt-1:${bucket}:w-0`);
-    expect(claim.ttlMs).toBe(2 * INTEREST_RENOTIFY_COOLDOWN_MS);
+    const cooled = {
+      lt: new Date(NOW.getTime() - INTEREST_RENOTIFY_COOLDOWN_MS),
+    };
+    expect(updateManyAndReturn).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["wl-0"] },
+        OR: [
+          { status: "WAITING", notifiedAt: null },
+          { status: { in: ["WAITING", "NOTIFIED"] }, notifiedAt: cooled },
+        ],
+      },
+      data: { status: "WAITING", notifiedAt: NOW },
+      select: { userId: true },
+    });
+    const bell = staged.pages.find((p) => p.recipients.includes("w-0"));
+    expect(bell?.recipients).toEqual(["w-0"]);
+    // Not a member, so the bell is personal, and it leads to their alerts, not to checkout.
+    expect(bell?.payload).toMatchObject({
+      scope: "personal",
+      planTitle: "Deep work",
+      passedOver: "This seat is only for members of Acme.",
+      checkoutUrl: expect.stringMatching(
+        /\/dashboard\/go\/client\/appointments$/,
+      ),
+    });
+    expect(stageEventSeatOpenedEmails).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      expect.objectContaining({ userIds: ["w-1"] }),
+    );
+  });
+
+  it("tells a waiter whose earlier seat was refunded why, and says nothing to one with a checkout open", async () => {
+    findUnique.mockResolvedValue(eventRow({}));
+    waitlistFindMany.mockResolvedValueOnce(waiters(2));
+    paymentFindMany.mockResolvedValueOnce([
+      {
+        userId: "w-0",
+        paymentStatus: "SUCCEEDED",
+        amountPaise: 500,
+        refunds: [{ amountPaise: 500 }],
+      },
+      { userId: "w-1", paymentStatus: "PENDING", amountPaise: 0, refunds: [] },
+    ]);
+    const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
+    expect(staged.pages.map((p) => p.recipients)).toEqual([["w-0"]]);
+    expect(JSON.stringify(staged.pages[0].payload)).toContain("was refunded");
+    expect(staged.emails).toEqual([]);
+    expect(stageEventSeatOpenedEmails).not.toHaveBeenCalled();
+  });
+
+  it("stages the emails in the releasing transaction, and the finish only sends them", async () => {
+    const rows = [{ staged: { id: "mail-1" } }];
+    vi.mocked(stageEventSeatOpenedEmails, { deep: true }).mockResolvedValueOnce(
+      rows as never,
+    );
+    findUnique.mockResolvedValue(eventRow({}));
+    waitlistFindMany.mockResolvedValueOnce(waiters(2));
+    const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
+    expect(stageEventSeatOpenedEmails).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      expect.objectContaining({
+        appointmentId: "appt-1",
+        userIds: ["w-0", "w-1"],
+        planTitle: "Deep work",
+      }),
+    );
+
+    await finishSeatOpenedNotices(staged);
+    expect(stageEventSeatOpenedEmails).toHaveBeenCalledTimes(1);
+    expect(flushNotificationsAfter).toHaveBeenCalledWith(
+      {
+        bells: staged.pages,
+        emails: [{ rows, emailType: "EVENT_SEAT_OPENED" }],
+      },
+      "event-waitlist.seat-opened",
+    );
   });
 });
 
@@ -533,7 +618,7 @@ describe("the shared seat rule", () => {
       lastSeatReason: "self_leave",
     };
     expect(
-      canBuySeat(
+      seatRebuyRefusal(
         prior({
           ...free,
           appointmentParticipants: [
@@ -541,9 +626,9 @@ describe("the shared seat rule", () => {
           ],
         }),
       ),
-    ).toBe(true);
+    ).toBeNull();
     expect(
-      canBuySeat(
+      seatRebuyRefusal(
         prior({
           ...free,
           appointmentParticipants: [
@@ -551,7 +636,7 @@ describe("the shared seat rule", () => {
           ],
         }),
       ),
-    ).toBe(false);
+    ).toBe("REMOVED");
   });
 
   it("keeps checkout's refusal sentences unchanged", () => {
@@ -629,8 +714,8 @@ describe("a running class with late join open counts as on sale", () => {
     const { cls, roster: appt } = runningClass(1, 2);
     findUnique.mockResolvedValue({ ...appt, webinar: null, class: cls });
     waitlistFindMany.mockResolvedValueOnce(waiters(1));
-    const staged = await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
-    expect(staged.email?.checkoutUrl).toBe(
+    await stageSeatOpenedNotices(tx as never, "appt-1", NOW);
+    expect(emailed()?.checkoutUrl).toBe(
       "/checkout/plans/class/plan-1?eventId=cls-1",
     );
   });
@@ -702,12 +787,8 @@ describe("a published class whose dates are not all set", () => {
     it("still tells them when the dates are set", async () => {
       read({ placed: 2, waitlistEnabled: false });
       waitlistFindMany.mockResolvedValueOnce(waiters(2));
-      const staged = await stageClassDatesSetNotices(
-        tx as never,
-        "appt-1",
-        NOW,
-      );
-      expect(staged.email?.userIds).toEqual(["w-0", "w-1"]);
+      await stageClassDatesSetNotices(tx as never, "appt-1", NOW);
+      expect(emailed()?.userIds).toEqual(["w-0", "w-1"]);
     });
 
     it.each([
@@ -745,8 +826,8 @@ describe("a published class whose dates are not all set", () => {
   it("tells everyone still waiting once every session has a time", async () => {
     read({ placed: 2 });
     waitlistFindMany.mockResolvedValueOnce(waiters(3));
-    const staged = await stageClassDatesSetNotices(tx as never, "appt-1", NOW);
-    expect(staged.email).toMatchObject({
+    await stageClassDatesSetNotices(tx as never, "appt-1", NOW);
+    expect(emailed()).toMatchObject({
       userIds: ["w-0", "w-1", "w-2"],
       datesSet: true,
       startsAt: later,
@@ -823,5 +904,26 @@ describe("listEventWaitlist", () => {
       })),
     });
     expect(wire.success).toBe(true);
+  });
+
+  it("says why a free seat is not for the caller", async () => {
+    const orgOnly = {
+      plan: { visibility: "ORG_ONLY", organizationId: "org-1" },
+    };
+    waitlistFindMany.mockResolvedValueOnce([
+      { status: "WAITING", notifiedAt: null, appointment: eventRow(orgOnly) },
+      {
+        status: "WAITING",
+        notifiedAt: null,
+        appointment: eventRow({ ...orgOnly, seats: 2 }),
+      },
+      { status: "WAITING", notifiedAt: null, appointment: eventRow({}) },
+    ]);
+    const rows = await listEventWaitlist("u-1", NOW);
+    expect(rows.map((r) => r.notForYou)).toEqual([
+      "This seat is only for members of Acme.",
+      null,
+      null,
+    ]);
   });
 });

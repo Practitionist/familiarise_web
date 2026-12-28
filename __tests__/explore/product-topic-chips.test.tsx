@@ -37,7 +37,7 @@ describe("ProductTopicChips", () => {
 
   it("marks All current on the unfiltered library", async () => {
     await renderChips();
-    expect(screen.getByRole("link", { name: "All" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /^All fields/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -49,9 +49,9 @@ describe("ProductTopicChips", () => {
       "aria-current",
       "page",
     );
-    expect(screen.getByRole("link", { name: "All" })).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(
+      screen.getByRole("link", { name: /^All fields/ }),
+    ).not.toHaveAttribute("aria-current");
   });
 
   it("renders nothing when no field has products", async () => {

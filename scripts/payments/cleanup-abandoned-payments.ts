@@ -469,7 +469,7 @@ async function expirePendingPayments(
 
 /**
  * #1459 — how many gateway cancels are in flight at once. The Netlify ticker
- * gives this sweep a 6 s budget (ADR 27) and one sequential round trip per
+ * gives this sweep a 6 s budget and one sequential round trip per
  * payment spent all of it on five stuck rows, so every tick aborted mid-sweep.
  * Five is enough to hide the latency without opening a burst the gateway would
  * rate-limit.
@@ -828,7 +828,7 @@ async function cleanupAbandonedAppointment(
 
   const now = new Date();
   try {
-    const txOut = await prisma.$transaction(async (tx) => {
+    const releaseInTx = async (tx: Tx) => {
       if (await anyPaymentSucceeded(tx, appointment)) {
         return {
           outcome: "skipped" as const,
@@ -872,6 +872,11 @@ async function cleanupAbandonedAppointment(
         holdNotices,
         seatOpened: null,
       };
+    };
+    // A freed seat renders one email per waiter inside, too long for the default 5 s.
+    const txOut = await prisma.$transaction(releaseInTx, {
+      maxWait: 10_000,
+      timeout: 15_000,
     });
     await flushBackupInterestNotices(txOut.holdNotices);
     await finishSeatOpenedNotices(txOut.seatOpened);
@@ -1331,8 +1336,8 @@ async function expireOneLapsedRequest(
 
 /**
  * #1703 D2 — the half-window reminder. A request approved but unpaid gets one
- * nudge when half the pay-link window is left (12 h of 24). State-as-outbox
- * (ADR 27): the guard is the EmailOutbox row the first send staged, keyed on
+ * nudge when half the pay-link window is left (12 h of 24). State in
+ * Postgres is the queue: the guard is the EmailOutbox row the first send staged, keyed on
  * `payment:<id>` + the reminder email type, so a re-run finds it and skips.
  * Never after payment (the cohort and a re-read require a PENDING payment on
  * an APPROVED_PENDING_PAYMENT request) and never after expiry (`expiresAt`

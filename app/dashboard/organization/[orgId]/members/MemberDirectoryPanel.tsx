@@ -9,26 +9,25 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { OrgRole, Persona } from "@prisma/client";
-import { Users } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { useListParams } from "@/hooks/useListParams";
-import {
-  MEMBER_ROLE_LABEL,
-  MemberRoleSchema,
-  memberRoleLabel,
-} from "@/lib/labels/org-labels";
+import { MEMBER_ROLE_LABEL, MemberRoleSchema } from "@/lib/labels/org-labels";
 import { getInitials } from "@/utils/formatting";
+
+import { roleWords } from "./people-words";
 
 const PER_PAGE = 50;
 const ALL_ROLES = "ALL";
 const FILTER_KEYS = ["role"] as const;
 const ROLE_OPTIONS = [
-  { value: ALL_ROLES, label: "All roles" },
+  { value: ALL_ROLES, label: "Every role" },
   ...Object.values(MemberRoleSchema.enum).map((value) => ({
     value,
     label: MEMBER_ROLE_LABEL[value],
@@ -63,7 +62,7 @@ async function fetchDirectory(
   const res = await fetch(
     `/api/organizations/${orgId}/members/directory?${params.toString()}`,
   );
-  if (!res.ok) throw new Error("Couldn't load the member directory");
+  if (!res.ok) throw new Error("We couldn’t load the list of people.");
   return (await res.json()) as DirectoryPage;
 }
 
@@ -81,81 +80,87 @@ export function MemberDirectoryPanel({ orgId }: Readonly<{ orgId: string }>) {
     placeholderData: keepPreviousData,
   });
 
-  let body: React.ReactNode;
-  if (directory.isPending) {
-    body = <p className="text-sm text-muted-foreground">Loading…</p>;
-  } else if (directory.isError) {
-    body = (
-      <ErrorState
-        title="Couldn't load members"
-        onRetry={() => void directory.refetch()}
-      />
+  const body = () => {
+    if (directory.isPending) return <PanelSkeleton />;
+    if (directory.isError) {
+      return (
+        <ErrorState
+          title="We couldn’t load members"
+          description="Check your connection and try again."
+          onRetry={() => void directory.refetch()}
+        />
+      );
+    }
+    if (directory.data.data.length === 0) {
+      return (
+        <EmptyState
+          className="px-5"
+          title={q || role ? "Nobody matches these filters" : "No members yet"}
+        />
+      );
+    }
+    return (
+      <PanelRows>
+        {directory.data.data.map((m) => {
+          const name = m.name ?? "Unnamed member";
+          return (
+            <li
+              key={m.id}
+              className="flex min-h-[60px] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 sm:px-5"
+            >
+              <Avatar className="h-9 w-9">
+                {m.image && <AvatarImage src={m.image} alt="" />}
+                <AvatarFallback className="text-xs">
+                  {getInitials(name)}
+                </AvatarFallback>
+              </Avatar>
+              <span className="min-w-0 flex-1 break-words text-sm font-medium">
+                {name}
+              </span>
+              <span className="text-[13px] text-muted-foreground">
+                {roleWords(m.role, m.persona)}
+              </span>
+            </li>
+          );
+        })}
+      </PanelRows>
     );
-  } else if (directory.data.data.length === 0) {
-    body = (
-      <EmptyState
-        icon={Users}
-        title={q || role ? "No members match these filters" : "No members yet"}
-      />
-    );
-  } else {
-    body = (
-      <>
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {directory.data.data.map((m) => {
-            const name = m.name ?? "Unnamed member";
-            return (
-              <li key={m.id} className="flex items-center gap-3 px-3 py-2.5">
-                <Avatar className="h-8 w-8">
-                  {m.image && <AvatarImage src={m.image} alt="" />}
-                  <AvatarFallback className="text-xs">
-                    {getInitials(name)}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                  {name}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {memberRoleLabel(m.role, m.persona)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+  };
+
+  return (
+    <Panel>
+      <div className="border-b border-border px-4 py-3 sm:px-5 [&_button]:min-h-10 [&_input]:min-h-10">
+        <FilterBar
+          search={{
+            label: "Search by name",
+            value: q,
+            // FilterBar debounces; useListParams resets to page 1.
+            onChange: setQ,
+          }}
+          selects={[
+            {
+              key: "role",
+              label: "Role",
+              value: role ?? ALL_ROLES,
+              options: ROLE_OPTIONS,
+              onChange: (value) =>
+                setFilter("role", value === ALL_ROLES ? null : value),
+            },
+          ]}
+          onClear={clear}
+          canClear={Boolean(q || role)}
+        />
+      </div>
+      {body()}
+      {directory.data && directory.data.total > 0 && (
         <TablePagination
+          className="border-t border-border px-4 py-3 sm:px-5"
           page={page}
           pageSize={PER_PAGE}
           total={directory.data.total}
           onPageChange={setPage}
         />
-      </>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <FilterBar
-        search={{
-          label: "Search members by name",
-          placeholder: "Search by name",
-          value: q,
-          // FilterBar debounces; useListParams resets to page 1.
-          onChange: setQ,
-        }}
-        selects={[
-          {
-            key: "role",
-            label: "Role",
-            value: role ?? ALL_ROLES,
-            options: ROLE_OPTIONS,
-            onChange: (value) =>
-              setFilter("role", value === ALL_ROLES ? null : value),
-          },
-        ]}
-        onClear={clear}
-        canClear={Boolean(q || role)}
-      />
-      {body}
-    </div>
+      )}
+    </Panel>
   );
 }

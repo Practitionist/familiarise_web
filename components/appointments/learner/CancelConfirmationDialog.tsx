@@ -543,7 +543,7 @@ export function CancelConfirmationDialog({
               seatRefused ||
               !!cancelRefusal
             }
-            className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600"
+            variant="destructive"
           >
             {isLoading ? (
               <>

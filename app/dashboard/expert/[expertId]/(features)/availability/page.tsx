@@ -1,8 +1,7 @@
-"use client";
-
 import { DashboardHeader } from "@/components/dashboard/PageScaffold";
-import { ExpertSettingsSectionPage } from "../settings/ExpertSettingsLoader";
-import { AvailabilityForm } from "./AvailabilityForm";
+import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
+import { readBookedTimes } from "@/lib/data/expert-booked-times";
+import { AvailabilityLoader } from "./AvailabilityForm";
 
 /**
  * /dashboard/expert/[expertId]/availability — the hours an expert
@@ -10,18 +9,20 @@ import { AvailabilityForm } from "./AvailabilityForm";
  * it is a daily work surface, not a preference, which is where Calendly and
  * Cal.com put it too.
  */
-export default function AvailabilityPage({
+export default async function AvailabilityPage({
   params,
 }: Readonly<{ params: Promise<{ expertId: string }> }>) {
+  const { expertId } = await params;
+  await requirePersonalProfileAccess("expert", expertId);
+  const bookings = await readBookedTimes(expertId);
+
   return (
     <>
       <DashboardHeader
         title="Availability"
         subtitle="The hours people can book you for, in your schedule's time zone"
       />
-      <ExpertSettingsSectionPage params={params}>
-        {(expert) => <AvailabilityForm expert={expert} />}
-      </ExpertSettingsSectionPage>
+      <AvailabilityLoader expertId={expertId} bookings={bookings} />
     </>
   );
 }

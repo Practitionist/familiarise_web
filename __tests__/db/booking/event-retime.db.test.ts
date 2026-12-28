@@ -14,6 +14,7 @@ import {
   seedOneToOne,
 } from "./harness";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
+import { seedWaiter } from "./harness-waiters";
 
 vi.mock("../../../lib/novu/service", () => {
   const noop = vi.fn(async () => []);
@@ -65,12 +66,15 @@ describe("webinar re-time", () => {
     const before = await prisma.appointmentOccurrence.findFirstOrThrow({
       where: { appointmentId: webinar.appointmentId },
     });
+    const waiting = await seedWaiter(webinar.host.expertProfileId, before);
     const result = await retimeWebinar({
       appointmentId: webinar.appointmentId,
       startsAt: newStart,
       actorUserId: webinar.host.userId,
     });
     expect(result.attendeesWithClash).toBe(1);
+    // The old time is free again, so a learner waiting on it hears.
+    expect(await waiting()).toBe("NOTIFIED");
 
     const after = await prisma.appointmentOccurrence.findMany({
       where: { appointmentId: webinar.appointmentId },
@@ -113,6 +117,30 @@ describe("webinar re-time", () => {
         ),
       ).toBe(true);
     });
+  });
+
+  it("tells only the learners whose whole window the move freed", async () => {
+    const webinar = await seedWebinar({
+      capacity: 20,
+      startsAt: futureAt(6, 9),
+    });
+    const host = webinar.host.expertProfileId;
+    const before = await prisma.appointmentOccurrence.findFirstOrThrow({
+      where: { appointmentId: webinar.appointmentId },
+    });
+    const newStart = new Date(before.startsAt.getTime() + HOUR_MS / 2);
+    const wholeHour = await seedWaiter(host, before);
+    const firstHalf = await seedWaiter(host, {
+      startsAt: before.startsAt,
+      endsAt: newStart,
+    });
+    await retimeWebinar({
+      appointmentId: webinar.appointmentId,
+      startsAt: newStart,
+      actorUserId: webinar.host.userId,
+    });
+    expect(await firstHalf()).toBe("NOTIFIED");
+    expect(await wholeHour()).toBe("WAITING");
   });
 
   it("re-times a 200-seat webinar inside its transaction deadline", async () => {

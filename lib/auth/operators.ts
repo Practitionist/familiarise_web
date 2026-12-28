@@ -1,12 +1,9 @@
 import { randomBytes } from "node:crypto";
 
 import { auth } from "@/lib/auth";
+import type { BackofficeRole } from "@/lib/auth/operator-role";
 import prisma from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-
-/** The roles an operator account can hold. */
-export const BACKOFFICE_ROLES = ["STAFF", "ADMIN"] as const;
-export type BackofficeRole = (typeof BACKOFFICE_ROLES)[number];
 
 export interface CreatedBackofficeUser {
   userId: string;

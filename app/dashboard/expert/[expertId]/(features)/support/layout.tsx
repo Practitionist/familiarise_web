@@ -1,6 +1,5 @@
 import { HelpSupportLayout } from "@/components/dashboard/shared/support/HelpSupportLayout";
-import { notFound } from "next/navigation";
-import { requireOnboarded } from "@/lib/auth-guard";
+import { requirePersonalDashboard } from "@/lib/dashboard/profile-access";
 export default async function HelpLayout({
   children,
   params,
@@ -9,13 +8,7 @@ export default async function HelpLayout({
   params: Promise<{ expertId: string }>;
 }>) {
   const { expertId } = await params;
-  const { user } = await requireOnboarded();
-  if (
-    user.expertProfileId !== expertId &&
-    user.role !== "ADMIN" &&
-    user.role !== "STAFF"
-  )
-    notFound();
+  await requirePersonalDashboard("expert", expertId);
   return (
     <HelpSupportLayout basePath={`/dashboard/expert/${expertId}`}>
       {children}

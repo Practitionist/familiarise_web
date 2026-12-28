@@ -21,6 +21,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
+import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
 import { purgeReviewSurfaces } from "@/lib/data/public-cache";
 import { applyRateLimit, reviewWriteLimiter } from "@/lib/rate-limit";
 import { assertBodySize } from "@/lib/validation/limits";
@@ -227,6 +228,12 @@ export async function DELETE(
             reviewId: id,
             takenById: session.user.id,
           },
+        });
+        await recordOperatorChange(tx, session.user, {
+          surface: "moderation.manage",
+          action: "moderation.review.remove-reply",
+          targetKind: "ExpertReview",
+          targetId: id,
         });
       }
       return result;

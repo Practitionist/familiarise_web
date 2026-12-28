@@ -49,6 +49,7 @@ vi.mock("../../lib/rate-limit", () => ({
 vi.mock("../../lib/prisma", () => {
   const expertReview = { findUnique: vi.fn(), updateMany: vi.fn() };
   const moderationAction = { create: vi.fn() };
+  const opsActionLog = { create: vi.fn() };
   return {
     __esModule: true,
     default: {
@@ -56,7 +57,7 @@ vi.mock("../../lib/prisma", () => {
       moderationAction,
       // The route runs the CAS and the audit insert in one transaction.
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
-        fn({ expertReview, moderationAction }),
+        fn({ expertReview, moderationAction, opsActionLog }),
       ),
     },
   };

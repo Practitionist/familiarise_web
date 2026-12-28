@@ -343,8 +343,31 @@ export async function restoreRescheduledBooking(
  * 1:1 parent to settle. A state other than the origin comes back when there
  * was nothing to move — a partial proposal never flipped the parent, and a
  * never-approved one has no origin to restore to.
+ *
+ * It runs in a savepoint and hands a failed park back as `parkError`, so the
+ * caller's ending still commits. Anything it throws left `tx` unusable.
  */
 export async function parkParentForUnrestoredEnding(
+  tx: RestoreTx,
+  request: RestorableRequest,
+  meta: RestoreMeta,
+): Promise<
+  | { parkedStatus: AppointmentStatus | null; parkError?: undefined }
+  | { parkedStatus: null; parkError: unknown }
+> {
+  await tx.$executeRaw`SAVEPOINT sp_reschedule_park`;
+  try {
+    const parkedStatus = await settledParentStatus(tx, request, meta);
+    await tx.$executeRaw`RELEASE SAVEPOINT sp_reschedule_park`;
+    return { parkedStatus };
+  } catch (parkError) {
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_reschedule_park`;
+    return { parkedStatus: null, parkError };
+  }
+}
+
+/** Settle the 1:1 parent to its origin and read back the status it holds. */
+async function settledParentStatus(
   tx: RestoreTx,
   request: RestorableRequest,
   meta: RestoreMeta,

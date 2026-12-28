@@ -3,9 +3,9 @@
 import { usePathname } from "next/navigation";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { SectionTabs } from "@/components/dashboard/backoffice/money/money-parts";
 import { TdsTab } from "@/components/dashboard/backoffice/tds/TdsTab";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useListParams } from "@/hooks/useListParams";
 import {
   INVOICE_TAX_TAB_LABEL,
@@ -21,6 +21,14 @@ import { OrgInvoicesTab } from "./OrgInvoicesTab";
 const TAB_KEYS = ["tab"] as const;
 const DEFAULT_TAB: InvoiceTaxTab = "b2c";
 
+const ABOUT: Record<InvoiceTaxTab, string> = {
+  b2c: "The tax invoice behind each learner’s payment, newest first.",
+  b2b: "What we bill organisations, newest first.",
+  "gst-register":
+    "The file our accountant files GST from, one month at a time.",
+  tds: "Tax we hold back from payouts, and what is still to be filed.",
+};
+
 function TabBody({ tab }: Readonly<{ tab: InvoiceTaxTab }>) {
   switch (tab) {
     case "b2c":
@@ -35,7 +43,7 @@ function TabBody({ tab }: Readonly<{ tab: InvoiceTaxTab }>) {
 }
 
 /**
- * Invoices & tax: invoices to learners and to organisations, the monthly GST
+ * Invoices and tax: invoices to learners and to organisations, the monthly GST
  * register and TDS, one tab each in the URL (`?tab=`).
  */
 export function InvoicesTaxPage({
@@ -56,20 +64,18 @@ export function InvoicesTaxPage({
     replaceUrl(value === DEFAULT_TAB ? pathname : `${pathname}?tab=${value}`);
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Invoices & tax" />
-      <Tabs value={tab} onValueChange={onTabChange}>
-        <TabsList>
-          {tabs.map((key) => (
-            <TabsTrigger key={key} value={key}>
-              {INVOICE_TAX_TAB_LABEL[key]}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value={tab} className="space-y-4">
-          <TabBody tab={tab} />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <>
+      <PageHeader title="Invoices and tax" description={ABOUT[tab]} />
+      <SectionTabs
+        tabs={tabs.map((value) => ({
+          value,
+          label: INVOICE_TAX_TAB_LABEL[value],
+        }))}
+        value={tab}
+        onChange={onTabChange}
+      >
+        <TabBody tab={tab} />
+      </SectionTabs>
+    </>
   );
 }

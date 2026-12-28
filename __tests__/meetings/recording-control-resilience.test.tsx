@@ -242,3 +242,22 @@ describe("RecordingControls loading fallback", () => {
     ).toBe(false);
   });
 });
+
+describe("the recording sign", () => {
+  it("shows no clock: one started at join reads wrong for a late joiner", async () => {
+    call.state.recording = true;
+    const { container } = render(
+      <RecordingControls
+        meetingId="m1"
+        recordingEnabled
+        showOnlyIndicator
+        isHost={false}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(65_000);
+    });
+
+    expect(container.textContent).toBe("Recording");
+  });
+});

@@ -74,6 +74,7 @@ describe("setRecordingSource", () => {
   it("pins a held batch of the same plan, refuses the rest, and clears", async () => {
     const host = await seedHost();
     const owner = {
+      id: host.userId,
       role: "USER",
       expertProfileId: host.expertProfileId,
     };
@@ -100,6 +101,7 @@ describe("setRecordingSource", () => {
     const stranger = await seedHost();
     await expect(
       set(null, {
+        id: stranger.userId,
         role: "USER",
         expertProfileId: stranger.expertProfileId,
       }),
@@ -125,6 +127,7 @@ describe("setRecordingSource", () => {
   it("leaves one of two concurrent sets, each applied whole", async () => {
     const host = await seedHost();
     const owner = {
+      id: host.userId,
       role: "USER",
       expertProfileId: host.expertProfileId,
     };
@@ -150,6 +153,7 @@ describe("loadRecordingSource", () => {
   it("tells apart two batches of the same start minute by their live learner seats", async () => {
     const host = await seedHost();
     const owner = {
+      id: host.userId,
       role: "USER",
       expertProfileId: host.expertProfileId,
     };

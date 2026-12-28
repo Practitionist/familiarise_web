@@ -137,6 +137,35 @@ const sessionsReturned = (metadata: unknown): number => {
   return parsed.success ? parsed.data.sessions : 1;
 };
 
+/** The items still open on these payments that hold their earnings; a plan's holds nothing, since its tranches stay undated until the return is answered. */
+export async function openCreditItemsOn(
+  db: PrismaLike,
+  paymentIds: readonly string[],
+): Promise<{ createdAt: Date; paymentId: string | null }[]> {
+  if (paymentIds.length === 0) return [];
+  const items = await db.systemEvent.findMany({
+    where: { correlationId: { in: paymentIds.map(partialCreditKey) } },
+    select: { createdAt: true, correlationId: true },
+  });
+  if (items.length === 0) return [];
+  const plans = await db.payment.findMany({
+    where: {
+      id: { in: [...paymentIds] },
+      appointment: { is: { mentorshipId: { not: null } } },
+    },
+    select: { id: true },
+  });
+  return openCreditItems(
+    db,
+    items
+      .map(({ createdAt, correlationId }) => ({
+        createdAt,
+        paymentId: correlationId?.slice(PARTIAL_CREDIT_PREFIX.length) ?? null,
+      }))
+      .filter((item) => !plans.some((plan) => plan.id === item.paymentId)),
+  );
+}
+
 /**
  * The items still open. A partial-credit item is answered only by an ops credit return after it,
  * each return answering the oldest unanswered items it postdates (as many as the sessions it returned; a return

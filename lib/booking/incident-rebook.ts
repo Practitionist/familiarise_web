@@ -456,6 +456,8 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
     stageAppointmentRescheduledEmail(prisma, {
       appointmentId,
       userIds,
+      // Only the learner rebooks here.
+      attendeeUserIds: [ctx.userId],
       outcome: "MOVED",
       appointmentType,
       oldStartsAt: remedy.occurrence.startsAt,
@@ -590,7 +592,6 @@ export async function bringIncidentRefundForward(args: {
   remedyId: string;
   userId: string;
 }): Promise<{ incidentId: string; dueAt: string; refunded: boolean }> {
-  const now = new Date();
   const remedy = await readRemedy(args.remedyId);
   if (remedy?.userId !== args.userId) throw notFound();
   if (remedy.kind !== "REFUND_AT_DUE") {
@@ -599,13 +600,15 @@ export async function bringIncidentRefundForward(args: {
       "This session's remedy is not a refund that can be brought forward.",
     );
   }
+  const now = new Date();
   const { count } = await prisma.incidentRemedy.updateMany({
     where: {
       id: remedy.id,
       userId: args.userId,
       kind: "REFUND_AT_DUE",
       doneAt: null,
-      dueAt: { gt: now },
+      // The due time as read, so a request that waited behind another moves nothing.
+      dueAt: { equals: remedy.dueAt, gt: now },
     },
     data: { dueAt: now },
   });

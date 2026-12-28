@@ -5,7 +5,7 @@
  * the expert's accept and a trial reschedule all ask it.
  */
 import type { Tx } from "@/lib/prisma";
-import { learnerHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
+import { learnerClashRefusal } from "@/lib/payments/checkout/occupancy-validate";
 import {
   findUncoveredAtom,
   loadPublishedCoverage,
@@ -15,9 +15,12 @@ import {
   buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import { SEAT_CLASH_UNCONFIRMED_MESSAGE } from "@/lib/booking/seat-clash";
+import { holdsTimeDuring } from "@/utils/scheduling-engine/extendedTime";
 
 /** Why a trial time was refused; null means it may be written. */
-export type TrialWindowRefusal = "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN";
+export type TrialWindowRefusal =
+  "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN" | "SEAT_CLASH_UNCONFIRMED";
 
 export interface TrialWindow {
   expertProfileId: string;
@@ -27,10 +30,12 @@ export interface TrialWindow {
   endsAt: Date;
   /** Appointments whose own rows must not count as a conflict (the trial being moved). */
   selfHoldAppointmentIds: string[];
+  /** A new trial only: whether the learner confirmed booking over a seat they hold. A move refuses. */
+  seatClash?: { accepted: boolean };
 }
 
 /**
- * Whether both participants are free for the window, under checkout's own
+ * Why either participant is not free for the window, under checkout's own
  * predicates: every occupying row the host hosts, attends or co-hosts, and the
  * learner's calendar including dual-role and lapsed seats.
  */
@@ -41,7 +46,8 @@ export async function validateSlotAvailability(
   startTime: Date,
   endTime: Date,
   selfHoldAppointmentIds: string[],
-): Promise<boolean> {
+  seatClash?: TrialWindow["seatClash"],
+): Promise<TrialWindowRefusal | null> {
   const overlapping = await db.appointmentOccurrence.findFirst({
     where: {
       ...OCCUPYING_OCCURRENCE_WHERE,
@@ -53,19 +59,22 @@ export async function validateSlotAvailability(
         seller.userId,
         new Date(),
       ),
-      startsAt: { lt: endTime },
-      endsAt: { gt: startTime },
+      ...holdsTimeDuring({ startsAt: startTime, endsAt: endTime }),
     },
     select: { id: true },
   });
-  if (overlapping) return false;
+  if (overlapping) return "SLOT_TAKEN";
 
-  return !(await learnerHasOverlappingSession(db, {
-    userId: learnerUserId,
-    startsAt: startTime,
-    endsAt: endTime,
-    selfHoldAppointmentIds,
-  }));
+  const refusal = await learnerClashRefusal(
+    db,
+    {
+      userId: learnerUserId,
+      windows: [{ startsAt: startTime, endsAt: endTime }],
+      selfHoldAppointmentIds,
+    },
+    seatClash,
+  );
+  return refusal === "BUSY" ? "SLOT_TAKEN" : refusal;
 }
 
 /**
@@ -92,7 +101,7 @@ export async function trialWindowRefusal(
   ) {
     return "OUTSIDE_AVAILABILITY";
   }
-  const free = await validateSlotAvailability(
+  return validateSlotAvailability(
     db,
     {
       expertProfileId: window.expertProfileId,
@@ -102,8 +111,8 @@ export async function trialWindowRefusal(
     window.startsAt,
     window.endsAt,
     window.selfHoldAppointmentIds,
+    window.seatClash,
   );
-  return free ? null : "SLOT_TAKEN";
 }
 
 /** User copy for each refusal, written for whoever picked the time. */
@@ -111,10 +120,12 @@ export const TRIAL_WINDOW_REFUSAL_COPY: Record<TrialWindowRefusal, string> = {
   OUTSIDE_AVAILABILITY:
     "That time isn't in the expert's open hours any more. Pick another time.",
   SLOT_TAKEN: "That time was just taken. Pick another time.",
+  SEAT_CLASH_UNCONFIRMED: SEAT_CLASH_UNCONFIRMED_MESSAGE,
 };
 
 /** HTTP status for each refusal: never on offer is a 400, taken is a 409. */
 export const TRIAL_WINDOW_REFUSAL_STATUS: Record<TrialWindowRefusal, number> = {
   OUTSIDE_AVAILABILITY: 400,
   SLOT_TAKEN: 409,
+  SEAT_CLASH_UNCONFIRMED: 409,
 };

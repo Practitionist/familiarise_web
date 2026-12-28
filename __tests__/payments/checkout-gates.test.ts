@@ -40,11 +40,15 @@ vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
 
 import { handleCheckout } from "../../lib/payments/checkout";
 import {
-  learnerHasOverlappingSession,
+  learnerClashRefusal,
   validateSlotAvailability,
 } from "../../lib/payments/checkout/occupancy-validate";
 import { db, resetDouble } from "../booking/repro/checkout-harness/setup";
-import { SlotTakenError } from "../../lib/booking/booking-rule-error";
+import {
+  BookingRuleError,
+  SlotTakenError,
+} from "../../lib/booking/booking-rule-error";
+import { CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE } from "../../lib/booking/class-enrolment";
 import { buildOccupiedAppointmentFilter } from "../../utils/scheduling-engine/occupancyPolicy";
 import type { Tx } from "../../lib/prisma";
 import { classifyError } from "../../lib/errors/classification/payment-error-classification";
@@ -262,12 +266,11 @@ describe("a draft class's session at checkout", () => {
   };
   /** Whether an expert buying any booking at that hour is busy on their own calendar. */
   const buyerBusy = (draftClass: Row, buyer: typeof HOST) =>
-    learnerHasOverlappingSession(occupancyDb([draftClass]) as unknown as Tx, {
+    learnerClashRefusal(occupancyDb([draftClass]) as unknown as Tx, {
       userId: buyer.userId,
-      startsAt: at(0),
-      endsAt: at(1),
+      windows: [{ startsAt: at(0), endsAt: at(1) }],
       selfHoldAppointmentIds: [],
-    });
+    }).then((refusal) => refusal === "BUSY");
 
   it.each([
     ["its host", HOST],
@@ -473,6 +476,39 @@ describe("modelled refusals answer as refusals", () => {
     expect(error).toBeInstanceOf(SlotTakenError);
     const reports = mockReportSentryError.mock.calls.filter(
       ([reported]) => reported === error,
+    );
+    expect(reports.length).toBeGreaterThan(0);
+    for (const [, context] of reports) {
+      expect(context).toMatchObject({ expected: true });
+    }
+  });
+
+  it("a class whose sessions changed before the commit is reported as expected, never as a fault", async () => {
+    mockReportSentryError.mockClear();
+    const changed = new BookingRuleError(
+      "CLASS_PRICE_CHANGED",
+      CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
+    );
+    resetDouble({
+      "user.findUnique": () => buyerRow(),
+      "consultationPlan.findUnique": () => publishedPlan,
+      // Raised once, inside the payment transaction; the abort then writes its own row.
+      "payment.create": vi
+        .fn(() => ({ id: "aborted" }))
+        .mockImplementationOnce(() => {
+          throw changed;
+        }),
+    });
+    const error = await refusal(
+      buildCheckoutInput({
+        appointmentType: "CONSULTATION",
+        startsAt: at(0).toISOString(),
+        endsAt: at(1).toISOString(),
+      }),
+    );
+    expect(error).toBe(changed);
+    const reports = mockReportSentryError.mock.calls.filter(
+      ([reported]) => reported === changed,
     );
     expect(reports.length).toBeGreaterThan(0);
     for (const [, context] of reports) {

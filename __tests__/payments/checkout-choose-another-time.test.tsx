@@ -46,6 +46,7 @@ vi.mock("@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow", () => ({
 }));
 
 import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]/page";
+import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import { SLOT_JUST_TAKEN_MESSAGE } from "@/lib/errors/mapping/payment-error-toast-map";
 
@@ -140,7 +141,7 @@ function renderCheckout(startsAt: string): void {
 async function pressPay(): Promise<void> {
   const pay = await screen.findByRole(
     "button",
-    { name: "Pay with Razorpay" },
+    { name: /^Pay ₹/ },
     { timeout: 4000 },
   );
   // Flushes the billing-state pre-fill effect, which may still be pending when the button appears.
@@ -238,11 +239,13 @@ describe("a refusal the same time can survive stays on the page", () => {
     renderCheckout(future(48 * 60));
     await pressPay();
 
-    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    // The reason stays beside the button rather than passing by as a toast.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      getErrorToast(body.errorType, body.error).description,
+    );
+    expect(mockToast).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("button", { name: "Pay with Razorpay" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Pay ₹/ })).toBeEnabled();
   });
 });
 
@@ -261,9 +264,7 @@ describe("a time that is gone when the page loads", () => {
       screen.getByRole("link", { name: "Choose another time" }),
     ).toHaveAttribute("href", GRID);
     expect(screen.queryByRole("button", { name: "Go back" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Pay with Razorpay" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Pay/ })).toBeNull();
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockToast).not.toHaveBeenCalled();
   });

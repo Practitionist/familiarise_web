@@ -25,6 +25,7 @@ import {
   moveExtraSession,
   readExtraSessions,
 } from "@/lib/booking/extra-session-doors";
+import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
 import type { ExtraParent } from "@/lib/booking/extra-session-parent";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { attendeeClashes } from "@/lib/booking/retime-leave";
@@ -481,7 +482,12 @@ it("lists the class's extras in time order with the allowance", async () => {
 describe("moving an extra session", () => {
   const move = (
     startsAt: Date,
-    { extraId = "extra-1", actorUserId = HOST.userId, parent = PARENT } = {},
+    {
+      extraId = "extra-1",
+      actorUserId = HOST.userId,
+      parent = PARENT,
+      operationId = null as string | null,
+    } = {},
   ) =>
     moveExtraSession({
       parent,
@@ -489,7 +495,23 @@ describe("moving an extra session", () => {
       startsAt,
       actorUserId,
       viewer: VIEWER,
+      operationId,
     });
+
+  it("a retry of a move that committed leaves a later move alone and tells nobody", async () => {
+    const w = world();
+    await add();
+    const first = await move(later(WEEK), { operationId: "op-1" });
+    await move(TEN, { operationId: "op-2" });
+    vi.clearAllMocks();
+    const rows = w.tx.bookingStatusHistory.rows.length;
+    await expect(
+      move(later(WEEK), { operationId: "op-1" }),
+    ).resolves.toMatchObject({ extra: first.extra });
+    expect(w.occurrences.rows.at(-1)).toMatchObject({ startsAt: TEN });
+    expect(w.tx.bookingStatusHistory.rows).toHaveLength(rows);
+    expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
+  });
 
   it("keeps the same extra, its number, length and place, and tells its learners the old and the new time", async () => {
     const w = world([paidSeat("asha"), paidSeat("ben")]);
@@ -768,6 +790,56 @@ describe("a mentorship's extra sessions", () => {
         reason: "The plan itself goes ahead as planned",
       }),
       expect.anything(),
+    );
+  });
+
+  it("are cancelled once the plan's money went back, and the learner and the expert are told", async () => {
+    const w = planWorld({ status: "COMPLETED" });
+    await addTo();
+    const { rows } = w.tx.appointmentParticipant;
+    rows[0].status = "REFUNDED";
+    const paidBack = () =>
+      endExtrasOfPaidBackPlan(w.tx as never, "class", { at: new Date() });
+    vi.spyOn(w.tx.appointment, "findUnique").mockResolvedValue({
+      id: "class",
+      organizationId: null,
+      class: null,
+      mentorship: { id: "plan-1", mentorshipPlan: PLAN.plan },
+    } as never);
+    await paidBack();
+    expect(w.occurrences.rows.at(-1)).toMatchObject({
+      completionStatus: "CANCELLED",
+    });
+    expect(w.occurrences.rows.at(-1)).not.toHaveProperty("hostCancelledAt");
+    expect(told(notifyAppointmentCancelled)).toEqual([["asha"], [HOST.userId]]);
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      ["asha"],
+      expect.objectContaining({
+        cancelledBy: "system",
+        reason: "The payment for the plan went back",
+      }),
+      expect.objectContaining({
+        required: { kind: "CANCELLED_BY_STAFF", recipients: ["asha"] },
+      }),
+    );
+    expect(stageAppointmentCancelledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ userIds: ["asha"], startsAt: TEN }),
+    );
+    // Nothing is left ahead, so a second refund tells nobody again.
+    await paidBack();
+    expect(notifyAppointmentCancelled).toHaveBeenCalledTimes(2);
+  });
+
+  // Every place where a plan's payment can go back in full, or be lost to the bank.
+  it.each([
+    ["lib/payments/operations/refund-seat.ts", 1],
+    ["lib/payments/operations/booking-refund.ts", 2],
+    ["lib/booking/dispute-freeze.ts", 1],
+  ])("%s ends them in its own transaction", (file, places) => {
+    const source = readFileSync(join(process.cwd(), file), "utf8");
+    expect(source.match(/await endExtrasOfPaidBackPlan\(\s*tx,/g)).toHaveLength(
+      places,
     );
   });
 

@@ -2,7 +2,7 @@ import { LibraryPage } from "@/components/dashboard/library/LibraryPage";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
 import prisma from "@/lib/prisma";
 
-/** Library › Purchases | Session recordings | Session documents. */
+/** Library › Digital products | Session recordings | Session documents. */
 export default async function LearnerLibraryRoute({
   params,
   searchParams,

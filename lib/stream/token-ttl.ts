@@ -1,6 +1,7 @@
 /**
  * Shared by the "use server" token action (which cannot export constants) and
- * the client connector; the window sits inside the TTL. See docs/stream/08.
+ * the client connector; the window sits inside the TTL. See
+ * docs/stream/40-platform/01-clients-and-tokens.md.
  */
 
 /** How long a minted chat or video token stays valid. */

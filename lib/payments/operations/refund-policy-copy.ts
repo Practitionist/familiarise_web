@@ -38,6 +38,8 @@ export const REFUND_POLICY_COPY = {
   consultationTiers: tierLines(PLATFORM_DEFAULT_TIERS),
   orgLadder:
     "A booking paid for by an organisation follows the cancellation ladder that organisation published. Your booking confirmation always shows the ladder that applies to you.",
+  orgNote:
+    "If your organisation pays for the booking, its own refund terms can apply.",
   noticeRule: `Notice is counted to your next session. If you moved that session yourself, the shortest notice you gave when moving it is the notice that counts.`,
   freezeRule: `A session can't be cancelled from ${freezeMinutes} minutes before it starts until it ends, or after it has taken place. If something went wrong, report a problem from the booking.`,
   expertCancel: `If your expert, our team or the expert's organisation cancels, you get a ${EXPERT_INITIATED_PCT}% refund, whatever the timing.`,

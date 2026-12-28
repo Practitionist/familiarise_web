@@ -15,14 +15,16 @@ const transitionOccurrenceCompletion = vi.hoisted(() =>
 const transitionRescheduleRequest = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => undefined),
 );
-const cancelExtrasAhead = vi.hoisted(() =>
+const endExtras = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => undefined),
 );
+vi.mock("@/lib/booking/extra-session-end", () => ({
+  endExtrasOfPaidBackPlan: (...a: unknown[]) => endExtras(...a),
+}));
 vi.mock("@/lib/booking/transitions", async () => ({
   ...(await vi.importActual<typeof import("@/lib/booking/transitions")>(
     "@/lib/booking/transitions",
   )),
-  cancelExtrasAhead: (...a: unknown[]) => cancelExtrasAhead(...a),
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     transitionOccurrenceCompletion(...a),
   transitionRescheduleRequest: (...a: unknown[]) =>
@@ -247,9 +249,9 @@ describe("the plan's half of a dispute verdict", () => {
     async (status, settledAs, times) => {
       const { tx } = planTx({ ...livePlan(), status });
       await verdict(tx, settledAs);
-      expect(cancelExtrasAhead).toHaveBeenCalledTimes(times);
+      expect(endExtras).toHaveBeenCalledTimes(times);
       if (times > 0) {
-        expect(cancelExtrasAhead).toHaveBeenCalledWith(
+        expect(endExtras).toHaveBeenCalledWith(
           tx,
           "apt-1",
           expect.objectContaining({ at: NOW }),

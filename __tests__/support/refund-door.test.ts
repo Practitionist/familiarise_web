@@ -141,6 +141,11 @@ vi.mock("../../lib/prisma", () => {
           : null;
       },
     },
+    supportFinancialRecommendation: {
+      findFirst: async () => ({
+        payment: { id: "pay_1", appointmentId: "appt_1" },
+      }),
+    },
     opsActionLog: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         mockAuditRows(data);

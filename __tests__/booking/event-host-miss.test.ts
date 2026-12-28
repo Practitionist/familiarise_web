@@ -4,20 +4,35 @@
 
 /**
  * A confirmed absence of the expert from a webinar or a trial: one strike per
- * session, none during an outage, and a free trial ends cancelled so the
- * learner can book this expert again.
+ * session, none during an outage, and a trial ends cancelled so the learner can
+ * book this expert again. A paid trial owes its full refund once.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/booking/plan-session-notices", () => ({
   stagePlanSessionNotices: vi.fn(async (_tx: unknown, args: unknown) => args),
+  flushPlanSessionNotices: vi.fn(),
+  reportPlanSessionFailure: vi.fn(),
+}));
+const { stampOwedOrHeld, driveRefundOwed } = vi.hoisted(() => ({
+  stampOwedOrHeld: vi.fn(async (): Promise<unknown> => null),
+  driveRefundOwed: vi.fn(async (): Promise<unknown> => ({ kind: "settled" })),
+}));
+vi.mock("@/lib/payments/operations/refund-owed", () => ({
+  stampOwedOrHeld,
+  driveRefundOwed,
 }));
 
 import {
   applyEventHostMissTx,
   EVENT_HOST_MISS_PREFIX,
+  finishEventHostMiss,
 } from "@/lib/booking/event-host-miss";
-import { stagePlanSessionNotices } from "@/lib/booking/plan-session-notices";
+import {
+  flushPlanSessionNotices,
+  reportPlanSessionFailure,
+  stagePlanSessionNotices,
+} from "@/lib/booking/plan-session-notices";
 import { proposedNoticeCopy } from "@/lib/booking/outcome-notice-copy";
 import { blockingTrialWhere } from "@/lib/trials/eligibility";
 import { matchesWhere, memTable, type Row } from "../fixtures/mem-db";
@@ -27,13 +42,16 @@ const START = new Date("2026-12-20T10:00:00.000Z");
 const END = new Date("2026-12-20T10:30:00.000Z");
 const PAIR = { learnerProfileId: "lp-asha", expertProfileId: "xp-hannah" };
 
-function world(booking: "webinar" | "trial" | "class", over: Row = {}) {
+function world(
+  booking: "webinar" | "trial" | "class",
+  over: Row = {},
+  payments: { id: string }[] = [],
+) {
   const expertProfile = { userId: "hannah", user: { name: "Hannah" } };
   const trial: Row = {
     id: "trial-1",
     ...PAIR,
     status: "COMPLETED",
-    paymentId: null,
     expertProfile,
     learnerProfile: { userId: "asha" },
     mentorshipPlan: { title: "Spanish" },
@@ -55,8 +73,10 @@ function world(booking: "webinar" | "trial" | "class", over: Row = {}) {
     completionStatus: "VOIDED",
     outcome: "HOST_ABSENT",
     outcomeConfirmedAt: NOW,
+    seatsSettledAt: null,
     appointment: {
       organizationId: "org-1",
+      payments,
       webinar: booking === "webinar" ? webinar : null,
       trial: booking === "trial" ? trial : null,
     },
@@ -176,12 +196,61 @@ describe("a missed trial", () => {
     },
   );
 
-  it("that was paid keeps its status and tells only the expert", async () => {
-    const w = world("trial", { paymentId: "pay-1" });
-    await w.apply();
-    expect(w.trial.status).toBe("COMPLETED");
+  const paidTrial = (over: Row = {}) => world("trial", over, [{ id: "pay-1" }]);
+  const OWED = {
+    paymentId: "pay-1",
+    amountPaise: null,
+    key: "expert-absent:occ-1:pay:pay-1",
+  };
+
+  it("that was paid ends cancelled, owes the whole payment once, leaves the ops list and tells both", async () => {
+    const w = paidTrial();
+    const applied = await w.apply();
+    await expect(w.apply()).resolves.toBeNull();
+    expect(stampOwedOrHeld).toHaveBeenCalledExactlyOnceWith(
+      w.tx,
+      expect.objectContaining(OWED),
+    );
+    expect(w.trial.status).toBe("CANCELLED");
+    expect(w.occurrence.seatsSettledAt).toEqual(NOW);
     expect(w.strikes()).toHaveLength(1);
-    expect(staged()[0].parties.map((p) => p.userId)).toEqual(["hannah"]);
+    const [notice] = staged();
+    expect(notice.parties.map((p) => p.userId).sort()).toEqual([
+      "asha",
+      "hannah",
+    ]);
+    for (const side of ["learner", "host"]) {
+      expect(notice.copyFor(side, String).lines.join(" ")).toMatch(
+        /paid .*refunded in full/,
+      );
+    }
+
+    // Driven after the commit; a failure stays on the marker and is reported.
+    driveRefundOwed.mockResolvedValueOnce({ kind: "failed", error: "down" });
+    await finishEventHostMiss(applied);
+    expect(driveRefundOwed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining(OWED),
+    );
+    expect(reportPlanSessionFailure).toHaveBeenCalledTimes(1);
+    expect(flushPlanSessionNotices).toHaveBeenCalledTimes(1);
+  });
+
+  it("that was paid stays on the ops list while another refund is owed on the payment", async () => {
+    stampOwedOrHeld.mockResolvedValueOnce({ heldKey: "case-recommendation:1" });
+    const w = paidTrial();
+    await finishEventHostMiss(await w.apply());
+    expect(w.occurrence.seatsSettledAt).toBeNull();
+    expect(driveRefundOwed).not.toHaveBeenCalled();
+  });
+
+  it("that was paid and led to a plan is refunded, and stays converted", async () => {
+    const w = paidTrial({ status: "CONVERTED" });
+    await w.apply();
+    expect(w.trial.status).toBe("CONVERTED");
+    expect(stampOwedOrHeld).toHaveBeenCalledTimes(1);
+    const learner = staged()[0].copyFor("learner", String).lines.join(" ");
+    expect(learner).toMatch(/refunded in full/);
+    expect(learner).not.toMatch(/cancelled|book another/);
   });
 
   it("whose learner already subscribed stays converted", async () => {
@@ -262,9 +331,9 @@ describe("the notice before the absence is confirmed", () => {
     }
   });
 
-  it("tells a trial's learner that a free one can be booked again", () => {
+  it("tells a trial's learner that what they paid is refunded and another can be booked", () => {
     expect(copy("trial", "learner")).toMatch(
-      /a free trial can be booked again/,
+      /refunded in full.*book a trial again/,
     );
   });
 });

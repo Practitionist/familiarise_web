@@ -14,7 +14,7 @@
 4. **No Dual Schedulers by Default**: every scheduled job runs on the one ticker, gated by `ops:active_cron_platform`; no second scheduler and no GitHub Actions schedule for a registry job. Details, which also bind `app/api/cleanup/`, `app/api/admin/system-jobs/` and `netlify/functions/`: `lib/cron/AGENTS.md`.
 5. **No Ticket-Number Archaeology in Code Comments**:
    - **NEVER** write multi-paragraph docblocks or inline comments citing historical PR/issue numbers (`#1234`, `FIX #568`, `P1-W02a`, `owner decision Q3`) or narrating what old deleted code used to do. The release run of `ci.yaml` (`scripts/ci/check-comment-archaeology.ts`) fails comment lines added since `prod` that cite a ticket number, a planning id or "owner decision"; narrated history is caught in review, not by CI.
-   - Comments must state **only** the current invariant or non-obvious runtime constraint in 1–2 concise lines. Git blame owns history.
+   - Comments must state **only** the current invariant or non-obvious runtime constraint in 1–2 concise lines. Git blame owns history. One exception: a complicated integration file (a vendor webhook, Stream, SSO, the ticker) may open with up to 8 lines saying what it does, what must never break and which docs page explains it.
 
 ## 2. Core Runtime, Database & Multi-Host Portability Invariants
 
@@ -64,9 +64,9 @@
 2. **React & Sentry Discipline**:
    - List every effect dependency; never suppress `react-hooks/exhaustive-deps`. Never write `ref.current` during render — React is 18.3 (no `useEffectEvent`), so sync latest-value refs in an effect declared before the one that reads them.
    - Never capture to Sentry per row inside a loop or sweep; collect failures and report once per run. All errors share the free plan's 5,000/month quota.
-3. **Documentation Split**: keep 80–85% of every doc on the current architecture and 10–15% in a closing `## Deprecated & Superseded Approaches`. A decision is written beside the part it explains, never as a new file in `docs/decisions/`. Details: `docs/AGENTS.md`.
+3. **Where a Fact Goes**: how parts work together, with diagrams and reasons, goes in `docs/` (for people and agents); orders to agents in `AGENTS.md` and skills, with links into `docs/`; a local reason in a code comment; plans and bugs in issues; business values in Notion. A decision is written beside the part it explains, never as a new file in `docs/decisions/`. Details: `docs/AGENTS.md` and the `documentation` skill.
 4. **Contiguous Numbering Discipline**:
-   - Whenever a numbered file, folder, subfolder, seed phase, or index table entry (`x, x+1, x+2`) is deleted or inserted, immediately renumber all subsequent items (`x+2` -> `x+1`, etc.) and update all imports and cross-references in the same commit so numbering remains strictly contiguous with zero gaps or duplicates.
+   - Whenever a numbered file, folder, subfolder, seed phase, or index table entry (`x, x+1, x+2`) is deleted or inserted, immediately renumber all subsequent items (`x+2` -> `x+1`, etc.) and update all imports and cross-references in the same commit so numbering remains strictly contiguous with zero gaps or duplicates. Folders inside a docs domain step by ten (`00`, `10`, `20`), so one added later takes a free number between two others (`15`) and nothing is renamed.
 5. **CodeRabbit CLI & PR Comment Triage**:
    - Follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging. The `coderabbit` CLI (`coderabbit review`) is an optional local check, run only when it is already installed (`command -v coderabbit`); otherwise rely on the review CodeRabbit posts on the pull request, and never install the CLI to satisfy a checklist.
    - Close issues from the pull request: `Closes #N` when it fixes all the issue reports, `Part of #N` when something is left. Never write "partly fixes #N": GitHub closes on it.

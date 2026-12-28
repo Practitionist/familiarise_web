@@ -62,7 +62,6 @@ export const NOVU_WORKFLOWS = {
 
   // Mentorships
   MENTORSHIP_STARTED: "mentorship-started",
-  MENTORSHIP_CANCELLED: "mentorship-cancelled",
   MENTORSHIP_RENEWED: "mentorship-renewed",
   MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 
@@ -197,6 +196,11 @@ export type AppointmentPayloadInput = Omit<
   "appointmentTypeCode" | "dateTimeIso"
 >;
 
+/** `endedEarlyText` says how many sessions of a class ran and what comes back, when its host ended it early. */
+export type AppointmentCompletedInput = AppointmentPayloadInput & {
+  endedEarlyText?: string;
+};
+
 /** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
 type BookedFields = { paidBy?: string; subscribed?: boolean };
 
@@ -223,6 +227,8 @@ export type EventSeatOpenedPayload = NotificationScope & {
   checkoutUrl: string;
   /** The class was published without times and now has them all. */
   datesSet?: true;
+  /** Why the seat that opened is not for this waiter, who keeps their place. */
+  passedOver?: string;
 };
 
 /** Rung once per session to its paid seats when the host first joins through the app. */
@@ -559,6 +565,8 @@ export type BookingRequestPayload = NotificationScope & {
   expiresAtIso?: string;
   /** The daily plan-week reminder: one sentence covering every plan due. */
   weekSummary?: string;
+  /** A copy for the operators of the organisation that pays, who can't auto-schedule. */
+  forOperators?: true;
 };
 
 export type BookingRequestInput = Omit<

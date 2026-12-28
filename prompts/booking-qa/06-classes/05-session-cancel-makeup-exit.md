@@ -145,6 +145,16 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 **Expect:** 409 `COHOST_OUTSIDE_HOURS` naming H3 and the time. The cancelled session still owes its make-up, no occurrence is added, and the picker then tags 10:00 am "Outside a co-host's hours" and does not let it be picked. An operator's make-up with the window bypass is refused the same way: the bypass covers the 14 days only.
 
+## CL-57c — The organisation places a make-up only inside the expert's hours
+
+**Why it matters:** only the expert may work outside their own open hours.
+
+**Setup:** a class on an organisation's plan with a cancelled session that is owed a make-up.
+
+**Steps:** `POST /api/appointments/[aid]/occurrences/[oid]/make-up` with a time outside the expert's published hours, first as an operator of that organisation, then as the expert.
+
+**Expect:** the operator gets 409 `HOST_OUTSIDE_HOURS`, the sentence names the expert and nothing is written. The expert's own make-up is saved.
+
 ## CL-58 — Three host misses in 30 days open the learners' exit right [local]
 
 **Why it matters:** learners can leave a class that keeps missing sessions, with every undelivered session refunded.

@@ -1,60 +1,92 @@
 "use client";
 
 /**
- * Members — one filterable roster plus the outstanding invitations.
- *
- * Learners and Experts are a persona filter on the Members list, not tabs. The page floors
- * at `members.directory` (every member, #1527 decision 3): without
- * `members.read` the Members tab is the names-only directory instead of the
- * operators' table. Invitations keeps its `invitations.manage` gate.
+ * Members: the roster, or names only without `members.read`, and the
+ * invitations for `invitations.manage`.
  */
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
+import { LinkTabs } from "@/components/dashboard/LinkTabs";
 import {
   DashboardContent,
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
-import { UrlTabs, type UrlTab } from "@/components/dashboard/UrlTabs";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { Button } from "@/components/ui/button";
 
+import { LeaveOrganization } from "../LeaveOrganization";
 import { useOrgRole } from "../useOrgRole";
-import { MembersPageClient } from "./MembersPageClient";
+import { AddPeopleDialog } from "./AddPeopleDialog";
 import { MemberDirectoryPanel } from "./MemberDirectoryPanel";
 import { MemberInvitationsPanel } from "./MemberInvitationsPanel";
+import { MembersPageClient } from "./MembersPageClient";
 
-export function MembersTabs({ orgId }: { orgId: string }) {
-  const { can, isLoading } = useOrgRole(orgId);
+export function MembersTabs({ orgId }: Readonly<{ orgId: string }>) {
+  const { can, canSponsor, canHost, orgName, isLoading } = useOrgRole(orgId);
+  const searchParams = useSearchParams();
 
-  // Hold the tabs back until the role resolves. useOrgRole defaults to
-  // MEMBER while loading, which would flash a single-tab bar and then
-  // expand — worse than a beat of nothing.
-  if (isLoading) return null;
+  // useOrgRole reads as MEMBER while loading, which would flash the wrong page.
+  if (isLoading) return <PanelSkeleton />;
 
-  const tabs: UrlTab[] = [
-    {
-      value: "members",
-      label: "Members",
-      content: can("members.read") ? (
-        <MembersPageClient orgId={orgId} />
-      ) : (
-        <MemberDirectoryPanel orgId={orgId} />
-      ),
-      show: can("members.directory"),
-    },
-    {
-      value: "invitations",
-      label: "Invitations",
-      content: <MemberInvitationsPanel orgId={orgId} />,
-      show: can("invitations.manage"),
-    },
-  ];
+  const base = `/dashboard/organization/${orgId}/members`;
+  const invites = can("invitations.manage");
+  const tab =
+    invites && searchParams.get("tab") === "invitations"
+      ? "invitations"
+      : "people";
+  // Roles whose own pages carry no way out: no program, no pay, no Settings.
+  const leavesFromHere =
+    !can("myProgram.read") &&
+    !can("myArrangement.read") &&
+    !can("settings.manage");
+
+  const panel = () => {
+    if (tab === "invitations") return <MemberInvitationsPanel orgId={orgId} />;
+    if (can("members.read")) return <MembersPageClient orgId={orgId} />;
+    return can("members.directory") ? (
+      <MemberDirectoryPanel orgId={orgId} />
+    ) : null;
+  };
 
   return (
     <>
       <DashboardHeader
         title="Members"
-        description="Everyone in this organization, and the invitations still outstanding."
+        description={
+          can("members.read")
+            ? `Everyone at ${orgName} on Familiarise.`
+            : `The people at ${orgName}.`
+        }
+        actions={
+          invites && (
+            <>
+              {canSponsor && (
+                <Button asChild variant="outline" className="min-h-10">
+                  <Link href={`${base}/import`}>Import a file</Link>
+                </Button>
+              )}
+              <AddPeopleDialog
+                orgId={orgId}
+                canSponsor={canSponsor}
+                canHost={canHost}
+              />
+            </>
+          )
+        }
       />
+      {invites && (
+        <LinkTabs
+          current={tab === "people" ? base : `${base}?tab=invitations`}
+          tabs={[
+            { label: "People", href: base },
+            { label: "Invitations", href: `${base}?tab=invitations` },
+          ]}
+        />
+      )}
       <DashboardContent>
-        <UrlTabs tabs={tabs} />
+        {panel()}
+        {leavesFromHere && <LeaveOrganization orgId={orgId} name={orgName} />}
       </DashboardContent>
     </>
   );

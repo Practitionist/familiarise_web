@@ -2,8 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
-import { HomeSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { ErrorState } from "@/components/dashboard/ErrorState";
+import { PersonalHomeSkeleton } from "@/components/dashboard/home/HomeSkeleton";
 import { createLearnerQueries } from "@/lib/dashboard-queries";
 import HomeTab from "./HomeTab";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
@@ -28,7 +28,7 @@ export default function HomePageClient({
 
   // Show skeleton only for initial load when no data exists
   if (isLoading && !eventsData) {
-    return <HomeSkeleton />;
+    return <PersonalHomeSkeleton />;
   }
 
   if (error && !eventsData) {
@@ -42,7 +42,7 @@ export default function HomePageClient({
   }
 
   if (!eventsData) {
-    return <HomeSkeleton />;
+    return <PersonalHomeSkeleton />;
   }
 
   return (

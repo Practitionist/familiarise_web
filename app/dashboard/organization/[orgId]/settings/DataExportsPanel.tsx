@@ -1,273 +1,214 @@
 "use client";
 
-/**
- * /dashboard/organization/[orgId]/settings/data-exports
- *
- * DPDP §11 right-to-access surface. Bundles come in two kinds (#1527
- * decision 4): people (`dataExports.people`, OWNER + MAINTAINER) and finance
- * (`dataExports.finance`, OWNER + BILLING_ADMIN); the panel offers only the
- * kinds the viewer holds (rate-limited 1/24h per kind); the worker
- * picks it up within ~10 minutes, uploads to Supabase Storage, and
- * the dashboard exposes a download link with a 7-day signed-URL TTL.
- *
- * Refresh-on-poll: while a request is PENDING / PROCESSING, the page
- * refetches every 15 seconds. We stop polling on terminal states
- * (READY / FAILED / EXPIRED) to keep the dashboard idle.
- */
-
-import { useState } from "react";
+/** Settings › Download your data: a file of people, or of money, for whoever may read each. */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
-import type { OrgDataExportKind } from "@prisma/client";
+import type { ReactNode } from "react";
+import { z } from "zod";
+
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import {
+  getJson,
+  orgApi,
+  refusalText,
+  sendJson,
+} from "@/lib/dashboard/org-commerce/request";
 import {
   dataExportKindsFor,
   type DataExportKind,
 } from "@/lib/enterprise/data-export-kinds";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import type { Tone } from "@/lib/ui/tone";
-import { PanelHeader } from "@/components/dashboard/PageScaffold";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+import { ZonedDay } from "../billing/ZonedDay";
+import { useOrgRole } from "../useOrgRole";
 
-type ExportJob = {
-  id: string;
-  kind: OrgDataExportKind;
-  status: "PENDING" | "PROCESSING" | "READY" | "FAILED" | "EXPIRED";
-  requestedByOrgMembershipId: string;
-  fileSizeBytes: number | string | null;
-  expiresAt: string | null;
-  error: string | null;
-  createdAt: string;
-  startedAt: string | null;
-  completedAt: string | null;
+const filesSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(["PEOPLE", "FINANCE", "FULL"]),
+      status: z.enum(["PENDING", "PROCESSING", "READY", "FAILED", "EXPIRED"]),
+      fileSizeBytes: z.coerce.number().nullable(),
+      expiresAt: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+});
+type DataFile = z.output<typeof filesSchema>["data"][number];
+const linkSchema = z.object({ url: z.string().url() });
+
+const KIND: Record<DataFile["kind"], { title: string; detail: string }> = {
+  PEOPLE: { title: "People", detail: "Members and the activity log" },
+  FINANCE: {
+    title: "Money",
+    detail: "Contracts, programs, invoices, earnings and payouts",
+  },
+  FULL: { title: "Everything", detail: "People and money" },
 };
 
-// #1762-4 — labels + tones instead of the raw enum. FULL = pre-split job.
-const KIND_COPY: Record<OrgDataExportKind, { label: string; covers: string }> =
-  {
-    FULL: { label: "Everything", covers: "every people and finance record" },
-    PEOPLE: { label: "People", covers: "members and the audit log" },
-    FINANCE: {
-      label: "Finance",
-      covers: "contracts, programs, invoices, earnings and payouts",
-    },
-  };
-
-const EXPORT_STATUS: Record<
-  ExportJob["status"],
-  { label: string; tone: Tone }
-> = {
-  PENDING: { label: "Queued", tone: "info" },
-  PROCESSING: { label: "Preparing", tone: "info" },
+const STATUS: Record<DataFile["status"], { label: string; tone: Tone }> = {
+  PENDING: { label: "Being prepared", tone: "info" },
+  PROCESSING: { label: "Being prepared", tone: "info" },
   READY: { label: "Ready", tone: "success" },
-  FAILED: { label: "Failed", tone: "critical" },
-  EXPIRED: { label: "Expired", tone: "neutral" },
+  FAILED: { label: "Didn’t work", tone: "critical" },
+  EXPIRED: { label: "Deleted", tone: "neutral" },
 };
 
-export function DataExportsPanel({ orgId }: { orgId: string }) {
-  const { allowed, isLoading: isGateLoading } = useRequireOrgAccess(orgId, {
-    permission: ["dataExports.people", "dataExports.finance"],
-  });
-  const { role } = useOrgRole(orgId);
-  const kinds = dataExportKindsFor(role);
-  const qc = useQueryClient();
-  const [requestError, setRequestError] = useState<string | null>(null);
+const working = (f: DataFile) =>
+  f.status === "PENDING" || f.status === "PROCESSING";
 
-  const list = useQuery<ExportJob[]>({
-    queryKey: ["org-data-exports", orgId],
-    queryFn: async () => {
-      const res = await fetch(`/api/organizations/${orgId}/data-exports`);
-      if (!res.ok) throw new Error("Failed to load exports");
-      const body = (await res.json()) as { data: ExportJob[] };
-      return body.data;
-    },
-    enabled: allowed,
-    // Refetch while any row is still being worked on. Stops polling
-    // once every row is READY / FAILED / EXPIRED.
-    refetchInterval: (q) => {
-      const rows = q.state.data;
-      if (!rows) return false;
-      const inFlight = rows.some(
-        (r) => r.status === "PENDING" || r.status === "PROCESSING",
-      );
-      return inFlight ? 15_000 : false;
-    },
-  });
+function sizeLabel(bytes: number): string {
+  const kb = bytes / 1024;
+  return kb < 1024
+    ? `${Math.max(1, Math.round(kb))} KB`
+    : `${(kb / 1024).toFixed(1)} MB`;
+}
 
-  const request = useMutation({
-    mutationFn: async (kind: DataExportKind) => {
-      const res = await fetch(`/api/organizations/${orgId}/data-exports`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(
-          body.error ?? "Export request failed — try again in 24 hours",
-        );
-      }
-      return body.export as ExportJob;
-    },
-    onSuccess: () => {
-      setRequestError(null);
-      qc.invalidateQueries({ queryKey: ["org-data-exports", orgId] });
-    },
-    onError: (err) => setRequestError(err.message),
-  });
-
-  const exportColumns: ResponsiveColumn<ExportJob>[] = [
-    {
-      key: "requested",
-      header: "Requested",
-      primary: true,
-      className: "text-xs text-muted-foreground",
-      cell: (row) => new Date(row.createdAt).toLocaleString(),
-    },
-    {
-      key: "kind",
-      header: "Bundle",
-      className: "text-xs text-muted-foreground",
-      cell: (row) => KIND_COPY[row.kind].label,
-    },
-    {
-      key: "status",
-      header: "Status",
-      cell: (row) => (
-        <>
-          <StatusBadge {...EXPORT_STATUS[row.status]} />
-          {row.error && (
-            <p className="mt-1 text-xs text-red-600">{row.error}</p>
-          )}
-        </>
-      ),
-    },
-    {
-      key: "size",
-      header: "Size",
-      className: "text-right text-xs text-muted-foreground",
-      headClassName: "text-right",
-      cell: (row) =>
-        row.fileSizeBytes
-          ? `${(Number(row.fileSizeBytes) / 1024).toFixed(1)} KB`
-          : "—",
-    },
-    {
-      key: "expires",
-      header: "Expires",
-      className: "text-xs text-muted-foreground",
-      cell: (row) =>
-        row.expiresAt ? new Date(row.expiresAt).toLocaleString() : "—",
-    },
-  ];
-
-  async function download(exportId: string) {
-    const res = await fetch(
-      `/api/organizations/${orgId}/data-exports/${exportId}/download`,
+function about(f: DataFile): ReactNode {
+  if (f.status === "READY") {
+    return (
+      <>
+        {f.fileSizeBytes !== null && `${sizeLabel(f.fileSizeBytes)} · `}
+        {f.expiresAt ? (
+          <>
+            deleted on <ZonedDay at={f.expiresAt} />
+          </>
+        ) : (
+          "kept for 7 days"
+        )}
+      </>
     );
-    const body = await res.json();
-    if (!res.ok) {
-      setRequestError(body.error ?? "Download URL unavailable");
-      return;
-    }
-    // Open in a new tab so the dashboard stays put — the signed URL
-    // is single-use-from-the-CDN-perspective but multi-fetchable
-    // within the 7-day window.
-    window.open(body.url, "_blank", "noopener");
   }
-
-  if (isGateLoading || !allowed) return null;
-
+  if (f.status === "FAILED") {
+    return "Ask for it again tomorrow, or write to us if you need it sooner.";
+  }
   return (
     <>
-      <PanelHeader description="Download a JSON bundle of this organization's data. Honours DPDP §11." />
-      <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Request a bundle</CardTitle>
-            <CardDescription>
-              One request per bundle per 24 hours. Bundles are emailed when
-              ready and expire 7 days after generation. See{" "}
-              <Link
-                href="/support/getting-started/age-consent-delete-data"
-                className="underline"
-              >
-                data export and deletion help
-              </Link>{" "}
-              for how to request or erase your data.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {requestError && (
-              <p className="mb-3 text-sm text-red-600">{requestError}</p>
-            )}
-            <div className="flex flex-wrap gap-3">
-              {kinds.map((kind) => (
-                <div key={kind} className="space-y-1">
-                  <Button
-                    disabled={request.isPending}
-                    onClick={() => request.mutate(kind)}
-                  >
-                    {request.isPending && request.variables === kind
-                      ? "Requesting..."
-                      : `Request ${KIND_COPY[kind].label.toLowerCase()} export`}
-                  </Button>
-                  <p className="text-xs text-muted-foreground">
-                    Includes {KIND_COPY[kind].covers}.
-                  </p>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="mt-6">
-          <CardHeader>
-            <CardTitle>Past exports</CardTitle>
-            <CardDescription>
-              Last 30 days. Polls every 15 seconds while anything is in flight.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {list.isLoading ? (
-              <p className="text-sm text-muted-foreground">Loading...</p>
-            ) : (
-              <ResponsiveTable<ExportJob>
-                columns={exportColumns}
-                rows={list.data ?? []}
-                getRowId={(row) => row.id}
-                rowActions={(row) =>
-                  row.status === "READY" ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => download(row.id)}
-                    >
-                      Download
-                    </Button>
-                  ) : null
-                }
-                empty={
-                  <p className="text-sm text-muted-foreground">
-                    No exports yet. Request one above.
-                  </p>
-                }
-              />
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      Asked for on <ZonedDay at={f.createdAt} withTime />
     </>
+  );
+}
+
+const POLL_MS = 15_000;
+
+export function DataExportsPanel({ orgId }: Readonly<{ orgId: string }>) {
+  const { role } = useOrgRole(orgId);
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const key = ["org-data-exports", orgId];
+  const files = useQuery({
+    queryKey: key,
+    queryFn: () => getJson(orgApi(orgId, "data-exports"), filesSchema),
+    refetchInterval: (q) =>
+      q.state.data?.data.some(working) ? POLL_MS : false,
+  });
+  const refused = (title: string) => (error: unknown) =>
+    toast({ title, description: refusalText(error), variant: "destructive" });
+  const ask = useMutation({
+    mutationFn: (kind: DataExportKind) =>
+      sendJson(orgApi(orgId, "data-exports"), "POST", { kind }),
+    onSuccess: async () => {
+      toast({ title: "We’ll email you when it’s ready" });
+      await queryClient.invalidateQueries({ queryKey: key });
+    },
+    onError: refused("Not asked for"),
+  });
+  const download = useMutation({
+    mutationFn: (id: string) =>
+      getJson(orgApi(orgId, `data-exports/${id}/download`), linkSchema),
+    // The browser may show the file rather than save it, so the page stays open.
+    onSuccess: ({ url }) => {
+      window.open(url, "_blank", "noopener");
+    },
+    onError: refused("Not downloaded"),
+  });
+  const list = files.data?.data ?? [];
+  let body: ReactNode;
+  if (files.isError && !files.data) {
+    body = (
+      <ErrorState
+        title="We couldn’t load your files"
+        onRetry={() => void files.refetch()}
+      />
+    );
+  } else if (!files.data) {
+    body = <PanelRowsSkeleton titled={false} />;
+  } else if (list.length === 0) {
+    body = (
+      <EmptyState
+        className="px-5"
+        title="No files yet"
+        description="Ask for one above. We email you when it’s ready."
+      />
+    );
+  } else {
+    body = (
+      <PanelRows>
+        {list.map((f) => (
+          <PanelRow
+            key={f.id}
+            title={KIND[f.kind].title}
+            detail={about(f)}
+            status={<StatusBadge withDot {...STATUS[f.status]} />}
+            actions={
+              f.status === "READY" && (
+                <Button
+                  variant="outline"
+                  className="min-h-10"
+                  aria-label={`Download ${KIND[f.kind].title}`}
+                  disabled={download.isPending}
+                  onClick={() => download.mutate(f.id)}
+                >
+                  Download
+                </Button>
+              )
+            }
+          />
+        ))}
+      </PanelRows>
+    );
+  }
+  return (
+    <div className="space-y-6">
+      <Panel title="Ask for a file">
+        <PanelRows>
+          {dataExportKindsFor(role).map((kind) => (
+            <PanelRow
+              key={kind}
+              {...KIND[kind]}
+              actions={
+                <Button
+                  variant="outline"
+                  className="min-h-10"
+                  aria-label={`Prepare it: ${KIND[kind].title}`}
+                  disabled={
+                    ask.isPending ||
+                    list.some((f) => f.kind === kind && working(f))
+                  }
+                  onClick={() => ask.mutate(kind)}
+                >
+                  Prepare it
+                </Button>
+              }
+            />
+          ))}
+        </PanelRows>
+      </Panel>
+      <Panel title="Your files">{body}</Panel>
+      <p className="text-sm text-muted-foreground">
+        You can ask for each file once a day. A file is kept for 7 days.{" "}
+        <Link
+          href="/support/getting-started/age-consent-delete-data"
+          className="font-medium text-foreground underline underline-offset-4"
+        >
+          How to delete your data
+        </Link>
+      </p>
+    </div>
   );
 }

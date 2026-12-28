@@ -1,41 +1,54 @@
 "use client";
 
-import Image from "next/image";
-import { User } from "@prisma/client";
 import type { ExpertDetailData } from "../types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ConsultationPricingToggle from "./ConsultationPricingToggle";
 import MentorshipPricingToggle from "./MentorshipPricingToggle";
-import {
-  Shield,
-  Calendar,
-  MessageSquare,
-  RotateCcw,
-  CheckCircle,
-} from "lucide-react";
-import { motion } from "framer-motion";
-import { useId, type MutableRefObject } from "react";
+import Link from "next/link";
+import type { MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
-import { bookingModeBadge } from "@/lib/booking/booking-mode";
-import { planTotalHours } from "@/lib/booking/entitlement";
+import { BOOKING_PANEL_HEADING_ID } from "./BookingBottomBar";
+import { cn } from "@/utils/tailwind";
+import {
+  EXPERT_PAUSED_HINT,
+  bookingModeBadge,
+} from "@/lib/booking/booking-mode";
+import { TEXT_LINK } from "@/components/explore/details/styles";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import {
   serviceTabSchema,
   type ServiceTab,
 } from "@/lib/explore/plan-selection";
 
-const getDurationLabel = (durationInHours: number): string => {
-  return `${durationInHours} Hour${durationInHours > 1 ? "s" : ""}`;
-};
+type ConsultationRow = ExpertDetailData["consultationPlans"][number];
+type MentorshipRow = ExpertDetailData["mentorshipPlans"][number];
 
-const getMentorshipDurationLabel = (durationInMonths: number): string => {
-  return `${durationInMonths} Month${durationInMonths > 1 ? "s" : ""}`;
-};
+// Rows from the detail fetcher, already in length order, with pricePaise a number.
+const consultationOption = (plan: ConsultationRow): PricingOption => ({
+  id: plan.id,
+  title: plan.title,
+  description: plan.subtitle ?? "",
+  pricePaise: plan.pricePaise,
+  duration: `${plan.durationInHours} hour${plan.durationInHours === 1 ? "" : "s"}`,
+  durationInHours: plan.durationInHours,
+});
+
+const mentorshipOption = (plan: MentorshipRow): PricingOption => ({
+  id: plan.id,
+  title: plan.title,
+  description: plan.subtitle ?? "",
+  pricePaise: plan.pricePaise,
+  duration: `${plan.durationInMonths}`,
+  durationInMonths: plan.durationInMonths,
+  durationInWeeks: plan.durationInWeeks,
+  totalSessions: plan.totalSessions,
+  sessionsPerWeek: plan.sessionsPerWeek,
+  sessionDurationInHours: plan.sessionDurationInHours,
+});
 
 interface ExpertPricingProps {
-  userDetails: Pick<User, "image">;
   expertDetails: ExpertDetailData;
   handleConsultationBooking: (
     consultationPlanId: string,
@@ -53,7 +66,7 @@ interface ExpertPricingProps {
   onDurationChange?: (durationInHours: number) => void;
   /** The earliest bookable time for the selected duration, already formatted in the viewer's zone. */
   nextAvailableLabel?: string | null;
-  /** The plan switcher on the page shares the tab and the selected plans. */
+  /** The page's one selection: chosen here, followed by the Plans section. */
   activeServiceTab: ServiceTab;
   onServiceTabChange: (tab: ServiceTab) => void;
   selectedConsultationPlanId: string;
@@ -63,7 +76,6 @@ interface ExpertPricingProps {
 }
 
 export function ExpertPricing({
-  userDetails,
   expertDetails,
   handleConsultationBooking,
   handleMentorshipBooking,
@@ -81,135 +93,56 @@ export function ExpertPricing({
   selectedMentorshipPlanId,
   onSelectMentorshipPlanId,
 }: Readonly<ExpertPricingProps>) {
-  const headingId = useId();
-  const formatPricingOptions = (
-    // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
-    plans: (
-      | ExpertDetailData["consultationPlans"][number]
-      | ExpertDetailData["mentorshipPlans"][number]
-    )[],
-    type: "consultation" | "mentorship",
-  ): PricingOption[] => {
-    return plans.map((plan) => {
-      if (type === "consultation" && "durationInHours" in plan) {
-        const length = getDurationLabel(plan.durationInHours);
-        return {
-          id: plan.id,
-          title: plan.title,
-          description: plan.subtitle
-            ? `${length} · ${plan.subtitle}`
-            : `${length} consultation`,
-          pricePaise: plan.pricePaise,
-          duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
-          durationInHours: plan.durationInHours,
-          // Only what the expert listed; a plan that lists nothing shows no list.
-          features: plan.whatsIncluded ?? [],
-        };
-      } else if (type === "mentorship" && "durationInMonths" in plan) {
-        const length = getMentorshipDurationLabel(plan.durationInMonths);
-        const totalHours = planTotalHours(plan);
-        return {
-          id: plan.id,
-          title: plan.title,
-          description: plan.subtitle
-            ? `${length} · ${plan.subtitle}`
-            : `${length} mentorship`,
-          pricePaise: plan.pricePaise,
-          duration: `${plan.durationInMonths}`,
-          durationInMonths: plan.durationInMonths,
-          durationInWeeks: plan.durationInWeeks,
-          totalHours,
-          totalSessions: plan.totalSessions,
-          sessionsPerWeek: plan.sessionsPerWeek,
-          sessionDurationInHours: plan.sessionDurationInHours,
-          features: [
-            `${totalHours} total hours`,
-            `${plan.totalSessions} sessions`,
-            `${plan.sessionsPerWeek} session${plan.sessionsPerWeek > 1 ? "s" : ""} per week`,
-            `${plan.sessionDurationInHours}h per session`,
-            `${plan.emailSupport} email support`,
-          ],
-        };
-      }
-      // Both branches above cover every (type, plan-shape) combination
-      // we ever pass in. Throw rather than returning a dummy `id: ""`
-      // option — that empty id used to risk colliding with real plan ids
-      // as a tab key, even though the branch is unreachable in practice.
-      throw new Error(
-        `formatPricingOptions: unreachable plan shape (type=${type}, plan id=${"id" in plan ? plan.id : "?"})`,
-      );
-    });
-  };
-
-  const consultationOptions = formatPricingOptions(
-    expertDetails.consultationPlans.sort(
-      (a, b) => a.durationInHours - b.durationInHours,
-    ),
-    "consultation",
-  );
-  const mentorshipOptions = formatPricingOptions(
-    expertDetails.mentorshipPlans.sort(
-      (a, b) => a.durationInMonths - b.durationInMonths,
-    ),
-    "mentorship",
-  );
+  const consultationOptions =
+    expertDetails.consultationPlans.map(consultationOption);
+  const mentorshipOptions = expertDetails.mentorshipPlans.map(mentorshipOption);
 
   const hasConsultations = consultationOptions.length > 0;
   const hasMentorships = mentorshipOptions.length > 0;
 
+  const tab: ServiceTab =
+    hasMentorships && (activeServiceTab === "mentorship" || !hasConsultations)
+      ? "mentorship"
+      : "consultation";
+  const paused = expertDetails.isAcceptingRequests === false;
+
   return (
-    <div className="sticky top-24 space-y-4">
-      {/* Profile Image Card — refined, no flat border */}
-      <div className="rounded-3xl overflow-hidden shadow-2xl shadow-black/30 ring-1 ring-white/10">
-        <div className="aspect-[4/3] relative">
-          <Image
-            alt="Profile"
-            className="object-cover"
-            fill
-            src={userDetails.image || "/placeholder.svg"}
-            sizes="(max-width: 768px) 100vw, 400px"
-          />
-        </div>
-      </div>
-
-      {/* Pricing Card — glassmorphism dark */}
-      <section
-        aria-labelledby={headingId}
-        className="bg-zinc-950/90 backdrop-blur-xl rounded-3xl p-6 shadow-2xl shadow-black/40 border border-white/[0.07] ring-1 ring-white/[0.04]"
+    <>
+      <h2
+        id={BOOKING_PANEL_HEADING_ID}
+        tabIndex={-1}
+        className="font-headline text-[1.875rem] font-extrabold leading-tight tracking-[-0.03em] focus:outline-none"
       >
-        {/* Header */}
-        <div className="text-center mb-5">
-          <h3 id={headingId} className="text-xl font-bold text-white mb-1">
-            Book a Session
-          </h3>
-          <p className="text-xs text-zinc-500 tracking-wide uppercase font-medium">
-            Choose your preferred option
-          </p>
-          {/* Metadata only: how this expert takes bookings, shown for consultations
-              (a plan is always paid at purchase). A pause stops new 1:1 bookings and trials, so it shows on every tab. */}
-          {(expertDetails.isAcceptingRequests === false ||
-            (hasConsultations &&
-              (!hasMentorships || activeServiceTab === "consultation"))) && (
-            <span className="mt-3 inline-flex items-center rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
-              {bookingModeBadge(
-                expertDetails.bookingMode,
-                expertDetails.isAcceptingRequests,
-              )}
-            </span>
+        Book a session
+      </h2>
+      {/* How this expert takes bookings, shown for consultations (a plan is
+          always paid at purchase). A pause stops new 1:1 bookings and trials,
+          so it shows on every tab. */}
+      {(paused || (hasConsultations && tab === "consultation")) && (
+        <p className="font-bold">
+          {bookingModeBadge(
+            expertDetails.bookingMode,
+            expertDetails.isAcceptingRequests,
           )}
-          {nextAvailableLabel &&
-            expertDetails.isAcceptingRequests !== false &&
-            hasConsultations &&
-            (!hasMentorships || activeServiceTab === "consultation") && (
-              <p className="mt-3 text-sm text-zinc-400">
-                Next available:{" "}
-                <span className="font-medium text-white">
-                  {nextAvailableLabel}
-                </span>
-              </p>
-            )}
+        </p>
+      )}
+      {nextAvailableLabel &&
+        !paused &&
+        hasConsultations &&
+        tab === "consultation" && (
+          <p>
+            Next available: <span>{nextAvailableLabel}</span>
+          </p>
+        )}
+      {paused && (
+        <div className="mt-3 rounded-r-xl border-l-4 border-page-deep bg-white px-3.5 py-3">
+          <p>{EXPERT_PAUSED_HINT}</p>
+          <Link href="/explore/experts" className={TEXT_LINK}>
+            See other experts
+          </Link>
         </div>
-
+      )}
+      <div className="mt-3.5">
         {hasConsultations && hasMentorships ? (
           <Tabs
             value={activeServiceTab}
@@ -219,33 +152,21 @@ export function ExpertPricing({
             }}
             className="w-full"
           >
-            {/* Segmented pill toggle for service type */}
-            <TabsList className="relative flex p-1 bg-white/[0.06] rounded-2xl border border-white/[0.08] backdrop-blur-sm mb-6 h-auto">
-              {(["consultation", "mentorship"] as const).map((tab) => (
+            <TabsList className="relative mb-3.5 grid h-auto w-full grid-cols-2 rounded-full bg-white p-1">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-full bg-page-deep transition-transform duration-500 ease-[cubic-bezier(.3,1.45,.5,1)] motion-reduce:transition-none",
+                  activeServiceTab === "mentorship" && "translate-x-full",
+                )}
+              />
+              {(["consultation", "mentorship"] as const).map((value) => (
                 <TabsTrigger
-                  key={tab}
-                  value={tab}
-                  className="relative flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl flex items-center justify-center gap-2 data-[state=active]:text-zinc-900 data-[state=active]:bg-transparent data-[state=active]:shadow-none text-zinc-400 transition-colors duration-300 z-10 h-auto"
+                  key={value}
+                  value={value}
+                  className="relative min-h-11 rounded-full text-[0.9375rem] font-bold text-zinc-950 focus-visible:ring-page-deep data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none"
                 >
-                  {activeServiceTab === tab && (
-                    <motion.div
-                      layoutId="service-type-pill"
-                      className="absolute inset-0 bg-white rounded-xl shadow-sm"
-                      transition={{
-                        type: "spring",
-                        bounce: 0.15,
-                        duration: 0.35,
-                      }}
-                    />
-                  )}
-                  <span className="relative z-10 flex items-center gap-2">
-                    {tab === "consultation" ? (
-                      <Calendar className="w-3.5 h-3.5" />
-                    ) : (
-                      <MessageSquare className="w-3.5 h-3.5" />
-                    )}
-                    {tab === "consultation" ? "One-time" : "Mentorship"}
-                  </span>
+                  {value === "consultation" ? "One-time" : "Mentorship"}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -300,29 +221,11 @@ export function ExpertPricing({
             autoOpenTrial={autoOpenTrial}
           />
         ) : (
-          <div className="text-center py-8">
-            <p className="text-zinc-400">No pricing plans available</p>
-          </div>
+          <p className="py-6 text-zinc-600">
+            No one-to-one sessions to book right now.
+          </p>
         )}
-
-        {/* Trust Badges — chip style */}
-        <div className="mt-6 pt-5 border-t border-white/[0.06]">
-          <div className="flex items-center justify-center gap-2 flex-wrap">
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.06] text-xs text-zinc-500">
-              <Shield className="w-3 h-3" />
-              Secure
-            </span>
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.06] text-xs text-zinc-500">
-              <RotateCcw className="w-3 h-3" />
-              Money-back
-            </span>
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.06] text-xs text-zinc-500">
-              <CheckCircle className="w-3 h-3" />
-              Verified
-            </span>
-          </div>
-        </div>
-      </section>
-    </div>
+      </div>
+    </>
   );
 }

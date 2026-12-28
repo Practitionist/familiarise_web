@@ -69,6 +69,24 @@ afterEach(() => {
 });
 
 describe("useGetCallById failure handling", () => {
+  it("blames our own reduced-service mode, not the video provider, and does not retry", async () => {
+    fetchMock.mockImplementation(() =>
+      answer(503, {
+        error: "Writes are temporarily unavailable during maintenance",
+        phase: "DEGRADED",
+      }),
+    );
+
+    const { result } = renderHook(() => useGetCallById("c1"));
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(result.current.failure?.kind).toBe("maintenance");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("retries a provider outage by itself with backoff, then recovers", async () => {
     fetchMock
       .mockImplementationOnce(() => answer(503, { error: "down" }))

@@ -1,128 +1,84 @@
-import { ArrowRight, Sparkles } from "lucide-react";
+import { Sparkle } from "lucide-react";
 import Link from "next/link";
 
-import { Button } from "@/components/ui/button";
+import { WRAP } from "@/components/marketing/Section";
 import type { ExpertStatKey, IPublicStat } from "@/lib/data/public-stats";
+import { cn } from "@/utils/tailwind";
 
-function AnimatedNumber({
-  value,
-  suffix = "",
-}: {
-  value: number;
-  suffix?: string;
-}) {
-  return (
-    <span className="text-4xl md:text-5xl font-bold text-white tabular-nums">
-      {value % 1 !== 0 ? value.toFixed(1) : value.toLocaleString()}
-      {suffix}
-    </span>
-  );
-}
+import { BUTTON, FOCUS_LIGHT, SILVER } from "./ui";
 
+const LABELS: Record<ExpertStatKey, string> = {
+  experts: "Active experts",
+  rating: "Average rating",
+  sessions: "Sessions completed",
+};
+
+/** The opening of the black area; the light and dot grid behind it belong to the page. */
 export function HeroSection({
   stats,
-}: {
-  stats: IPublicStat<ExpertStatKey>[];
-}) {
+}: Readonly<{ stats: IPublicStat<ExpertStatKey>[] }>) {
   return (
-    <section className="relative min-h-[95vh] flex items-center bg-black overflow-hidden">
-      {/* Static dot grid that fades toward the edges, with a soft spotlight from the top. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            "radial-gradient(rgba(255,255,255,0.22) 1px, transparent 1.5px)",
-          backgroundSize: "24px 24px",
-          maskImage:
-            "radial-gradient(ellipse 75% 65% at 50% 40%, #000 35%, transparent 80%)",
-          WebkitMaskImage:
-            "radial-gradient(ellipse 75% 65% at 50% 40%, #000 35%, transparent 80%)",
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(ellipse 55% 50% at 50% 0%, rgba(255,255,255,0.16), transparent 70%)",
-        }}
-      />
-
-      <div className="container mx-auto px-4 md:px-6 relative z-10 py-20 md:py-32">
-        <div className="max-w-4xl mx-auto text-center">
-          {/* Badge */}
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/5 backdrop-blur-sm border border-white/10 text-zinc-400 text-sm mb-8">
-            <Sparkles className="w-4 h-4 text-zinc-300" />
-            {/* Claim only what the onboarding process does; no audience counts. */}
-            <span>Every expert is vetted before they take a booking</span>
-          </div>
-
-          {/* Main headline */}
-          <h1 className="text-fluid-5xl font-bold text-white mb-6 leading-tight tracking-tight">
-            Learn live from{" "}
-            <span className="relative inline-block">
-              <span className="silver-text">people who do the work</span>
-            </span>
-            <br />
-            <span className="text-zinc-400">in your field</span>
-          </h1>
-
-          {/* Subheadline */}
-          <p className="text-lg md:text-xl text-zinc-400 mb-10 max-w-2xl mx-auto leading-relaxed">
-            Join live classes and webinars, or book tutoring and private
-            sessions with working professionals. Book, pay and learn in one
-            place.
-          </p>
-
-          {/* CTAs */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
-            <Button
-              size="lg"
-              className="bg-white text-black hover:bg-zinc-200 px-8 h-14 text-base rounded-xl shadow-lg shadow-white/10 group font-medium"
-              asChild
-            >
-              <Link href="/explore/experts">
-                Find Your Expert
-                <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
-              </Link>
-            </Button>
-            {/* The supply-side CTA lives here now that the navbar carries no
-                CTAs. (It replaces a "Watch Demo" button that had no href and
-                no handler — it did nothing when clicked.) */}
-            <Button
-              size="lg"
-              variant="outline"
-              className="border-zinc-700 bg-transparent text-white hover:bg-zinc-900 hover:text-white px-8 h-14 text-base rounded-xl group"
-              asChild
-            >
-              <Link href="/become-an-expert">
-                Become an Expert
-                <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
-              </Link>
-            </Button>
-          </div>
-
-          {/* Stats with animated counters. #1490 — every counter here is read
-              from the database now, and a figure that is still zero produces no
-              tile at all rather than a placeholder. With no data yet the whole
-              row is absent, which is why it is rendered conditionally: an empty
-              grid would leave a stray divider under the CTAs. */}
-          {stats.length > 0 && (
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-8 md:gap-12 pt-8 border-t border-zinc-800">
-              {stats.map((stat) => (
-                <div key={stat.key} className="text-center">
-                  <AnimatedNumber value={stat.value} />
-                  <div className="text-zinc-400 text-sm mt-1">{stat.label}</div>
-                </div>
-              ))}
-            </div>
+    <section
+      className={cn(
+        WRAP,
+        "grid min-h-[min(96vh,1200px)] content-center pb-[4.5rem] pt-[7.5rem] text-center",
+      )}
+    >
+      <p className="mb-[30px] inline-flex items-center gap-2.5 justify-self-center rounded-full border border-white/15 bg-white/5 px-[18px] py-2.5 text-[0.9375rem] text-[#c9c9d1]">
+        <Sparkle
+          aria-hidden="true"
+          className="h-4 w-4 flex-none fill-current"
+        />
+        Every expert is reviewed before they’re listed
+      </p>
+      <h1 className="text-balance font-headline text-[clamp(2.75rem,6.8vw,10.625rem)] font-extrabold leading-none tracking-[-0.045em]">
+        Learn live from{" "}
+        <span className={SILVER}>
+          people
+          <br className="hidden md:block" /> who do the work
+        </span>{" "}
+        in your field
+      </h1>
+      <p className="mx-auto mt-7 max-w-[34em] text-[clamp(1.125rem,1.4vw,1.5625rem)] text-[#b4b4bd]">
+        Join live classes and webinars, or book one-to-one time with working
+        professionals. Book, pay and learn in one place.
+      </p>
+      <div className="mt-10 flex flex-wrap justify-center gap-3">
+        <Link
+          href="/explore/experts"
+          className={cn(
+            BUTTON,
+            FOCUS_LIGHT,
+            "min-h-[58px] flex-[1_1_200px] border-white bg-white px-8 text-[#111] md:flex-none",
           )}
-        </div>
+        >
+          Find your expert
+        </Link>
+        <Link
+          href="/become-an-expert"
+          className={cn(
+            BUTTON,
+            FOCUS_LIGHT,
+            "min-h-[58px] flex-[1_1_200px] border-white/40 px-8 md:flex-none",
+          )}
+        >
+          Become an expert
+        </Link>
       </div>
-
-      {/* Bottom gradient fade */}
-      <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-zinc-950 to-transparent" />
+      {stats.length > 0 && (
+        <dl className="mt-[clamp(2.75rem,5vw,5.25rem)] flex justify-center gap-[clamp(2rem,14vw,18.75rem)] border-t border-[#2c2c31] pt-9">
+          {stats.map((stat) => (
+            <div key={stat.key} className="flex flex-col-reverse">
+              <dt className="mt-1.5 text-[0.9375rem] text-[#a9a9b2]">
+                {LABELS[stat.key]}
+              </dt>
+              <dd className="font-headline text-[clamp(2.375rem,3.6vw,4.5rem)] font-extrabold tabular-nums leading-none tracking-[-0.04em]">
+                {stat.display}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </section>
   );
 }

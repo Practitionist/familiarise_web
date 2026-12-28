@@ -2,12 +2,11 @@
 
 import { useZonedFormat } from "@/lib/time/zoned-format";
 
-/** A moment (a payment, a posting, a wallet entry) in the profile zone the org layout pins; invoice dates use `formatInvoiceDate`. */
+/** A moment (a payment, a wallet entry) in the profile zone the org layout pins; invoice dates are India days. */
 export function ZonedDay({
   at,
   withTime = false,
-}: Readonly<{ at: string | null; withTime?: boolean }>) {
+}: Readonly<{ at: string; withTime?: boolean }>) {
   const format = useZonedFormat();
-  if (!at) return <>—</>;
-  return <>{format(at, withTime ? "d MMM yyyy, h:mm a" : "d MMM yyyy")}</>;
+  return <>{format(at, withTime ? "d MMMM yyyy, h:mm a" : "d MMMM yyyy")}</>;
 }

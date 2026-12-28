@@ -8,6 +8,7 @@ const mockFindFirst = vi.hoisted(() => vi.fn());
 const mockHostActor = vi.hoisted(() => vi.fn());
 const mockOrgAdmin = vi.hoisted(() => vi.fn());
 const mockDecline = vi.hoisted(() => vi.fn());
+const mockAccept = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({
   current: { id: "u", role: "EXPERT" } as Record<string, unknown>,
 }));
@@ -27,7 +28,7 @@ vi.mock("@/lib/booking/org-actor", () => ({
 }));
 vi.mock("@/lib/booking/reschedule-respond", () => ({
   declineProposal: (...a: unknown[]) => mockDecline(...a),
-  acceptProposal: vi.fn(),
+  acceptProposal: (...a: unknown[]) => mockAccept(...a),
 }));
 vi.mock("@/lib/rate-limit", () => ({
   __esModule: true,
@@ -59,18 +60,19 @@ const open = (initiatorRole: "LEARNER" | "EXPERT", initiatedById: string) => ({
   },
 });
 
-const decline = () =>
+const answer = (action: "accept" | "decline") =>
   POST(
     new NextRequest(
       "http://localhost/api/appointments/appt-1/reschedule/respond",
       {
         method: "POST",
-        body: JSON.stringify({ action: "decline" }),
+        body: JSON.stringify({ action }),
         headers: { "Content-Type": "application/json" },
       },
     ),
     { params: Promise.resolve({ appointmentId: "appt-1" }) },
   );
+const decline = () => answer("decline");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -92,11 +94,35 @@ describe("reschedule answers on org-hosted plans", () => {
       "cons-1",
       { asParty: true },
     );
-    expect(mockDecline).toHaveBeenCalledWith({
-      rescheduleRequestId: "req-1",
-      resolvedById: "operator-user",
-    });
+    expect(mockDecline).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rescheduleRequestId: "req-1",
+        resolvedById: "operator-user",
+      }),
+    );
   });
+
+  it.each(["accept", "decline"] as const)(
+    "an operator who loses the role while the %s waits for the lock changes nothing",
+    async (action) => {
+      mockFindFirst.mockResolvedValue(open("LEARNER", "learner-user"));
+      mockHostActor
+        .mockResolvedValueOnce("host-org")
+        .mockResolvedValueOnce(null);
+      // The real decline asks under its lock and writes only on a yes.
+      mockDecline.mockImplementation(
+        async (args: { mayStillAnswer: () => Promise<boolean> }) =>
+          (await args.mayStillAnswer())
+            ? { done: true, restoredFully: true }
+            : { done: false, reason: "ROLE_LOST" },
+      );
+      mockAccept.mockResolvedValue({ done: true });
+      session.current = { id: "operator-user", role: "LEARNER" };
+
+      expect((await answer(action)).status).toBe(404);
+      expect(mockAccept).not.toHaveBeenCalled();
+    },
+  );
 
   it("the learner answers a proposal a host-org operator made", async () => {
     mockFindFirst.mockResolvedValue(open("EXPERT", "operator-user"));

@@ -101,6 +101,7 @@ const mockTx = vi.hoisted(() => ({
     create: vi.fn(async function () {
       return { id: "inv_sub" };
     }),
+    findMany: vi.fn(async () => []),
   },
 }));
 vi.mock("@/lib/prisma", () => ({

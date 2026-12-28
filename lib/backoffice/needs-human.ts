@@ -39,8 +39,10 @@ import {
   SESSION_REFUND_FAILED_PREFIX,
 } from "@/lib/payments/operations/owed-refund-failure";
 import {
+  CARRIER_SELECT,
   paidSessionPart,
   paymentReturnsSession,
+  readReturnedByEarlyEnd,
   sessionOutstandingPaise,
   SESSION_RETURNS_SELECT,
 } from "@/lib/booking/session-number-refunds";
@@ -89,12 +91,23 @@ export async function dropRefundedSessions<
   const appointmentIds = [...new Set(named.map((o) => o.appointmentId))];
   const carriers = await prisma.appointmentOccurrence.findMany({
     where: { appointmentId: { in: appointmentIds } },
-    select: { id: true, appointmentId: true, ordinal: true },
+    select: { ...CARRIER_SELECT, appointmentId: true },
   });
   const payments = await prisma.payment.findMany({
     where: { id: { in: paymentIds } },
     select: { id: true, amountPaise: true, ...SESSION_RETURNS_SELECT },
   });
+  const returnedByEnd = new Map<
+    string,
+    Awaited<ReturnType<typeof readReturnedByEarlyEnd>>
+  >();
+  for (const id of appointmentIds) {
+    const own = carriers.filter((c) => c.appointmentId === id);
+    returnedByEnd.set(
+      id,
+      await readReturnedByEarlyEnd(prisma, id, payments, own),
+    );
+  }
   const open = items.flatMap((item) => {
     const occurrence = named.find((o) => o.id === item.occurrenceId);
     const payment = payments.find((p) => p.id === item.paymentId);
@@ -104,7 +117,12 @@ export async function dropRefundedSessions<
     const carried = new Set(
       own.filter((c) => c.ordinal === ordinal).map((c) => c.id),
     );
-    if (paymentReturnsSession(payment, carried)) return [];
+    if (
+      paymentReturnsSession(payment, carried) ||
+      returnedByEnd.get(appointmentId)?.(payment.id, ordinal)
+    ) {
+      return [];
+    }
     const partOf = paidSessionPart(payment, carried)
       ? { payment, ordinal, carriers: own }
       : null;

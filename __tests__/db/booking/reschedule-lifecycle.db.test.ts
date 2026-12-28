@@ -4,6 +4,7 @@
  * parent's origin, so a second release waits, expiry and withdrawal restore
  * exactly what moved, and a restored request costs no reschedule.
  */
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -17,7 +18,7 @@ vi.mock("../../../lib/auth-helpers", async () => ({
     "../../../lib/auth-helpers",
   )),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
-  isPrivileged: () => false,
+  isPrivileged: (role: unknown) => role === "STAFF",
 }));
 vi.mock("../../../lib/rate-limit", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
@@ -60,6 +61,8 @@ vi.mock("../../../lib/booking/reschedule-restore", async () => {
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as withdraw } from "../../../app/api/appointments/[appointmentId]/reschedule/withdraw/route";
 import { expireRescheduleProposals } from "../../../scripts/appointments/expire-reschedule-proposals";
+import { grantPlatformReschedule } from "../../../lib/booking/platform-reschedule";
+import { parkParentForUnrestoredEnding } from "../../../lib/booking/reschedule-restore";
 import { RELEASE_ONE_WEEK_MESSAGE } from "../../../lib/booking/release-weeks";
 
 const hoursAhead = (hours: number) =>
@@ -70,6 +73,7 @@ const post = (
   path: string,
   appointmentId: string,
   body?: unknown,
+  key?: string,
 ) =>
   handler(
     new NextRequest(
@@ -80,7 +84,10 @@ const post = (
           ? {}
           : {
               body: JSON.stringify(body),
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                ...(key ? { "Idempotency-Key": key } : {}),
+              },
             }),
       },
     ),
@@ -182,6 +189,111 @@ describe("1:1 reschedule lifecycle on the database", () => {
       select: { restoredAt: true },
     });
     expect(expired.restoredAt).not.toBeNull();
+  });
+
+  it("a staff release opens one request on nobody's limit, and the expiry puts the original time back", async () => {
+    const { booking } = await paidConsultation();
+    const staff = await seedLearner();
+    sessionUser.current = {
+      id: staff.userId,
+      role: "STAFF",
+      learnerProfileId: null,
+      expertProfileId: null,
+      name: "Support",
+    };
+    const release = () => {
+      const request = new NextRequest(
+        `http://localhost/api/appointments/${booking.appointmentId}/reschedule`,
+        {
+          method: "POST",
+          body: JSON.stringify({ reason: "The learner rang us" }),
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      grantPlatformReschedule(request, randomUUID());
+      return reschedule(request, {
+        params: Promise.resolve({ appointmentId: booking.appointmentId }),
+      });
+    };
+    expect((await release()).status).toBe(200);
+    const again = await release();
+    expect(again.status).toBe(409);
+    expect((await again.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
+
+    await expect(
+      prisma.rescheduleRequest.findMany({
+        where: { appointmentId: booking.appointmentId },
+        select: { initiatorRole: true, initiatedById: true, reason: true },
+      }),
+    ).resolves.toEqual([
+      { initiatorRole: "OPERATOR", initiatedById: staff.userId, reason: null },
+    ]);
+
+    await prisma.rescheduleRequest.updateMany({
+      where: { appointmentId: booking.appointmentId },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    await expireRescheduleProposals({ maxPerRun: 25 });
+    await expect(
+      bookingState(booking.appointmentId, booking.consultationId!),
+    ).resolves.toMatchObject({
+      status: "APPROVED",
+      occurrences: [{ completionStatus: "SCHEDULED", isTentative: false }],
+      requests: [{ status: "EXPIRED", openForAppointmentId: null }],
+    });
+  });
+
+  it("a release that stopped after its commit is finished by the retry, never repeated", async () => {
+    const { host, booking, buyer } = await paidConsultation();
+    const key = `reschedule-${randomUUID()}`;
+    const send = () =>
+      post(reschedule, "/reschedule", booking.appointmentId, {}, key);
+    const crash = () =>
+      prisma.idempotencyRecord.updateMany({
+        where: { key, userId: buyer.userId },
+        data: {
+          completedAt: null,
+          responseStatus: null,
+          lockedUntilAt: new Date(Date.now() - 1_000),
+        },
+      });
+    const releases = () =>
+      prisma.bookingStatusHistory.count({
+        where: {
+          appointmentId: booking.appointmentId,
+          toStatus: "RESCHEDULED",
+        },
+      });
+    const first = await (await send()).json();
+    expect(first.outcome).toBe("RELEASED");
+    const released = await releases();
+    await crash();
+
+    const retried = await send();
+    expect(retried.status).toBe(200);
+    expect(retried.headers.get("Idempotent-Replay")).toBeNull();
+    expect(await retried.json()).toEqual(first);
+    expect(await releases()).toBe(released);
+    // The expert's email was claimed once, by the run that staged it.
+    expect(
+      await prisma.idempotencyRecord.count({
+        where: { scope: "APPOINTMENT_RESCHEDULED", userId: host.userId },
+      }),
+    ).toBe(1);
+
+    // Withdrawn since: the retry says so instead of releasing the booking again.
+    await post(withdraw, "/reschedule/withdraw", booking.appointmentId);
+    await crash();
+    const late = await send();
+    expect(late.status).toBe(409);
+    expect((await late.json()).code).toBe("PROPOSAL_NOT_OPEN");
+    expect(await releases()).toBe(released);
+    const { status, requests } = await bookingState(
+      booking.appointmentId,
+      booking.consultationId!,
+    );
+    expect(status).toBe("APPROVED");
+    expect(requests).toHaveLength(1);
   });
 
   it("two releases at once: one opens the request, the other is refused and nothing moves twice", async () => {
@@ -368,6 +480,38 @@ describe("1:1 reschedule lifecycle on the database", () => {
     );
     expect(untouched.status).toBe("APPROVED_PENDING_PAYMENT");
     expect(untouched.requests).toEqual([]);
+  });
+
+  it("a park the database refuses leaves the transaction able to commit the ending", async () => {
+    const { booking } = await paidConsultation();
+    await post(reschedule, "/reschedule", booking.appointmentId);
+    const request = await prisma.rescheduleRequest.findFirstOrThrow({
+      where: { appointmentId: booking.appointmentId },
+      include: {
+        appointment: { select: { consultationId: true, mentorshipId: true } },
+      },
+    });
+
+    const park = await prisma.$transaction(async (tx) => {
+      await tx.rescheduleRequest.update({
+        where: { id: request.id },
+        data: { status: "DECLINED", openForAppointmentId: null },
+      });
+      return parkParentForUnrestoredEnding(tx, request, {
+        // No such user, so the history row breaks its foreign key.
+        actorUserId: randomUUID(),
+        reason: "test",
+        op: "test-park",
+      });
+    });
+
+    expect(park.parkError).toBeDefined();
+    const after = await bookingState(
+      booking.appointmentId,
+      booking.consultationId!,
+    );
+    expect(after.requests[0]).toMatchObject({ status: "DECLINED" });
+    expect(after.status).toBe("PENDING");
   });
 
   it("one failing proposal is rotated behind the rest instead of blocking the run", async () => {

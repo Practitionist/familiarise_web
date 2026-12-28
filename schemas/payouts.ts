@@ -37,15 +37,12 @@ export const adminPayoutsQuerySchema = z.object({
 
 export type AdminPayoutsQuery = z.infer<typeof adminPayoutsQuerySchema>;
 
-/** A RazorpayX payout id, as an operator copies it from the RazorpayX dashboard. */
-export const gatewayPayoutIdSchema = z
-  .string()
-  .regex(/^pout_[A-Za-z0-9]{6,40}$/, "Expected a RazorpayX payout id (pout_…)");
-
 /** GET /api/admin/org-payouts — the org payouts console's filters. */
 export const adminOrgPayoutsQuerySchema = z.object({
   status: z.nativeEnum(PayoutStatus).nullish(),
   orgId: z.string().max(128).nullish(),
+  // "us" lists the payouts the organisation approved and only a Familiarise admin can let go.
+  waitingFor: z.enum(["us"]).nullish(),
   // "1" lists only the payouts parked for reconciliation.
   needsReconciliation: z.enum(["1"]).nullish(),
   limit: z.coerce.number().int().min(1).max(100).default(20),

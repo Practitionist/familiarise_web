@@ -68,11 +68,21 @@ A release path is any code that can free a seat or a window. Each one stages the
 | A learner abandons an unpaid held seat    | `lib/booking/abandon.ts`, `lib/payments/operations/cancel-pending.ts`   |
 | An unpaid hold times out                  | `scripts/payments/cleanup-abandoned-payments.ts`                        |
 
-`stageSeatOpenedNotices` tells nobody when the event is not on sale, the host has switched the list off, or no seat is actually free. For a plan that belongs only to an organisation, it drops waiters who are not active members. It also marks a waiter `BOOKED` as a backstop when they already hold a paid seat whose booking hook did not run.
+`stageSeatOpenedNotices` tells nobody when the event is not on sale, the host has switched the list off, or no seat is actually free. It also marks a waiter `BOOKED` as a backstop when they already hold a paid seat whose booking hook did not run.
 
 The normal `BOOKED` hook runs when the payment is captured (`markEventWaitlistBooked`, called from the payment commit and the Razorpay webhook handlers).
 
-Slot backup interest has its own release paths, because a window frees in different ways: the cancel route, an abandoned or lapsed request (`lib/booking/abandon.ts`, `lib/booking/lapse-approved-request.ts`, `lib/booking/request-route-guards.ts`, `lib/payments/checkout/order-reuse.ts`), a reschedule that moves the held time (`lib/booking/reschedule-respond.ts`, `lib/booking/reschedule-auto-confirm.ts`, `lib/booking/session-return.ts`), a booking the expert, staff or a host-org operator re-places through the allocate route (`lib/scheduling/allocate-route.ts`, which stages the freed windows in the allocation's transaction and sends after the commit), and the stale-requests sweep. They call `stageNoticesForAppointmentHolds` and `stageNoticesForFreedWindows` in `lib/booking/backup-interest.ts`.
+### What a waiter the seat is not for hears
+
+A free seat can be closed to one waiter: the plan belongs only to an organisation they are not an active member of, or their own earlier seat was refunded, given up or removed. `seatRefusals` (`lib/booking/event-waitlist.ts`) names those waiters and the reason. They are not told to book. They get the `event-seat-opened` bell with `passedOver` ("A seat opened, but not for you", then the reason), and it opens their alerts instead of checkout. The row stays `WAITING` with its original `createdAt`, so they keep their place and hear about the next seat they can take. `notifiedAt` holds when they were told, so the reason comes at most once per 12 hours. "My alerts" shows the same reason while the seat is free (`notForYou`). Someone who holds the seat or is paying for it is told nothing. For example, Priya left Acme while waiting on an Acme-only webinar: a seat opens and she reads "This seat is only for members of Acme."
+
+No email goes out for this, and a class getting its dates passes nobody over.
+
+Slot backup interest has its own release paths, because a window frees in different ways: the cancel route (a one-to-one booking, a webinar or a class), a cancelled or lapsed trial (`lib/trials/cancellation.ts`), a webinar or class session moved to a new time (`lib/booking/event-retime.ts`, `lib/booking/class-move.ts`, for the host and each co-host), a banned learner's booking (`lib/moderation/cancel-user-engagements.ts`; a banned expert's time is announced to nobody), an abandoned or lapsed request (`lib/booking/abandon.ts`, `lib/booking/lapse-approved-request.ts`, `lib/booking/request-route-guards.ts`, `lib/payments/checkout/order-reuse.ts`), a reschedule that moves the held time (`lib/booking/reschedule-respond.ts`, `lib/booking/reschedule-auto-confirm.ts`, `lib/booking/session-return.ts`), a booking the expert, staff or a host-org operator re-places through the allocate route (`lib/scheduling/allocate-route.ts`, which stages the freed windows in the allocation's transaction and sends after the commit), and the stale-requests sweep. They call `stageNoticesForAppointmentHolds` and `stageNoticesForFreedWindows` in `lib/booking/backup-interest.ts`; those read the waits once for all the freed windows, and read the host's calendar only when somebody waits.
+
+**Only a whole window counts.** A learner is told only when their whole wanted window is free, because they can't book a part of it and the notice would use up their one per 12 hours. `withWholeWindowFree` reads the host's calendar with the grid's own rule (`buildExpertOccupancyWhere`), leaving out the sessions the same transaction is about to release. For example, a session at 10:00 to 11:00 moves to 10:30 to 11:30: a learner waiting for 10:00 to 10:30 hears, and one waiting for 10:00 to 11:00 does not. If the other half hour frees later, the second learner hears then.
+
+A maintenance freeze stages nothing: nobody can book until it ends.
 
 **Adding a release path** means calling the stage function inside the transaction that frees the seat, passing a `now` captured outside any retry, and calling the finish function after the commit. The skill's [common tasks](../../.claude/skills/growth/SKILL.md) list the steps.
 
@@ -132,7 +142,7 @@ If nobody had paid, the rows would have turned `EXPIRED` after the session ended
 
 ## Failure modes
 
-- **A notice email fails after the commit.** The bell is already in the Postgres outbox and the relay retries it. The email is best-effort and keyed per waiter and bucket, so a retry cannot send twice.
+- **The process dies after the commit.** The bell and the email were stored in their outboxes by the same transaction that marked the waiter told, so the relays send both. At most 200 emails are rendered inside that transaction. An email that fails to render is reported and dropped; its bell still goes.
 - **Two releases race.** The compare-and-set matches rows only once, so one of them notifies and the other finds nothing.
 - **The stale-requests job is down.** Open rows on ended events stay open and settled rows stay past 30 days. The open rows still count toward the learner's cap of five (`EVENT_WAITLIST_USER_CAP` counts every open row, ended or not), so a learner can be refused a new join with `EVENT_WAITLIST_CAP` until they leave an ended entry in "My alerts" or the job runs again. Restoring the job expires and then purges those rows.
 
@@ -142,6 +152,8 @@ If nobody had paid, the rows would have turned `EXPIRED` after the session ended
 
 ## Deprecated & Superseded Approaches
 
+- **A partly freed time that told everyone or nobody.** A release told every learner whose window touched the freed time, and a move that kept part of the old time told no one.
+- **Freed time that reached nobody.** A cancelled trial, webinar or class, a moved webinar or class session and a banned learner's booking once freed an expert's time without telling the learners waiting on it.
 - **"Sign in to be notified" returning to the top of the page.** With two sold-out batches the learner had to find theirs again.
 - **A `Waitlist` meaning the sold-out queue.** The word meant two things: the pre-launch email list and this queue. The newsletter table itself was called `"Waitlist"` in Postgres, next to `AppointmentWaitlist`. The queue is now the **appointment waitlist** and the email list is the **newsletter**.
 - **The sold-out toast's `EVENT_SOLD_OUT` capture.** A sold-out event once offered a newsletter signup instead of queueing the learner. The appointment waitlist replaced it on 2026-11-07, and the `EVENT_SOLD_OUT` source value is dropped with the newsletter rename. Delete any reader of that source.

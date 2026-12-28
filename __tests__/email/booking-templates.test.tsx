@@ -128,6 +128,26 @@ it("rescheduled: PROPOSED carries the deadline, MOVED is informational", async (
   expect(moved).toContain("Your consultation has moved");
   expect(moved).toContain(later);
   expect(moved).not.toContain("before it lapses");
+  expect(moved).not.toContain(".ics");
+});
+
+it("moved and cancelled: the learner's calendar file updates the entry they have", async () => {
+  const calendarUrl = "https://app.test/api/calendar/a?u=b";
+  const shared = { recipientName: "Asha", dashboardUrl, calendarUrl };
+  const moved = await html(
+    <AppointmentRescheduledEmail
+      {...shared}
+      appointmentType="consultation"
+      outcome="MOVED"
+    />,
+  );
+  expect(moved).toContain(`href="${calendarUrl}"`);
+  expect(moved).toContain("to move it to the new time");
+  const cancelled = await html(
+    <AppointmentCancelledEmail {...shared} cancelledBy="Ravi" />,
+  );
+  expect(cancelled).toContain(`href="${calendarUrl}"`);
+  expect(cancelled).toContain("to take it out");
 });
 
 it("reminder: joins when a join link is known, else views the booking", async () => {

@@ -20,7 +20,7 @@ import {
   isReachableOrgFundingPath,
   overageConfigRefusals,
 } from "@/lib/enterprise/reachable-paths";
-import { sumPaise } from "@/lib/payments/utils/money";
+import { splitUse } from "@/lib/enterprise/program-usage";
 import { PROGRAM_TYPE_LABEL } from "@/lib/labels/org-labels";
 
 const CoveredPlanTypeSchema = z.enum([
@@ -256,33 +256,42 @@ export async function GET(
   // can show a utilization column without a per-row round-trip. Aggregated.
   if (!canReadAll) return NextResponse.json({ data: programs });
 
+  // ACTIVE + in-window only: a future (not-yet-started) or cancelled/rolled
+  // row would inflate the capacity the utilization column derives from it.
   const now = new Date();
-  const usage = programs.length
-    ? await prisma.programAssignment.groupBy({
-        by: ["programId"],
-        // ACTIVE + in-window only: a future (not-yet-started) or
-        // cancelled/rolled row would inflate the capacity multiplier the
-        // utilization column derives from _count.
+  const places = programs.length
+    ? await prisma.programAssignment.findMany({
         where: {
           programId: { in: programs.map((p) => p.id) },
           status: "ACTIVE",
           periodStart: { lte: now },
           periodEnd: { gte: now },
         },
-        _sum: { engagementsUsed: true, consumedPaise: true },
-        _count: { _all: true },
+        select: {
+          programId: true,
+          engagementsUsed: true,
+          consumedPaise: true,
+        },
       })
     : [];
-  const usageByProgram = new Map(usage.map((u) => [u.programId, u]));
 
   const data = programs.map((p) => {
-    const u = usageByProgram.get(p.id);
+    const own = places.filter((a) => a.programId === p.id);
+    const pool = p.creditPoolConfig;
+    const each = pool
+      ? Number(pool.creditBudgetPaise)
+      : (p.licensedSeatConfig?.coveredEngagementsPerCycle ?? null);
+    const usedBy = (a: (typeof own)[number]) =>
+      pool ? Number(a.consumedPaise) : a.engagementsUsed;
     return {
       ...p,
       utilization: {
-        activeAssignments: u?._count._all ?? 0,
-        engagementsUsed: u?._sum.engagementsUsed ?? 0,
-        consumedPaise: sumPaise(u?._sum.consumedPaise),
+        activeAssignments: own.length,
+        engagementsUsed: own.reduce((n, a) => n + a.engagementsUsed, 0),
+        consumedPaise: own.reduce((n, a) => n + Number(a.consumedPaise), 0),
+        // What went past each person's allowance: sessions, or paise for a
+        // program that gives money.
+        extra: own.reduce((n, a) => n + splitUse(usedBy(a), each).extra, 0),
       },
     };
   });

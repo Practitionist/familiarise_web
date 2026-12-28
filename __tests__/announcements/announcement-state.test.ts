@@ -246,23 +246,23 @@ describe("changeConfirm", () => {
     expect(
       changeConfirm(live, { ...live, isActive: false }, NOW),
     ).toMatchObject({
-      title: "Remove this banner for everyone now?",
+      title: "Take this down for everyone now?",
       tone: "destructive",
     });
     // Moving its start into the future takes it off the site as well.
     expect(changeConfirm(live, row(true, at(HOUR), null), NOW)?.title).toBe(
-      "Remove this banner for everyone now?",
+      "Take this down for everyone now?",
     );
   });
 
   it("asks before a banner goes on everyone's screen", () => {
     const draft = row(false, null, null);
     expect(changeConfirm(draft, { ...draft, isActive: true }, NOW)?.title).toBe(
-      "Show this banner to everyone now?",
+      "Show this to everyone now?",
     );
     // A new announcement created active is shown at once.
     expect(changeConfirm(null, live, NOW)?.title).toBe(
-      "Show this banner to everyone now?",
+      "Show this to everyone now?",
     );
   });
 
@@ -272,7 +272,7 @@ describe("changeConfirm", () => {
       row(true, at(HOUR), null),
       NOW,
     );
-    expect(ask?.title).toBe("Schedule this banner for everyone?");
+    expect(ask?.title).toBe("Show this to everyone later?");
     expect(ask?.description).toContain("11 Dec 2026, 4:30 pm IST");
   });
 

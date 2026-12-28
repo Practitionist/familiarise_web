@@ -1,7 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
-import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
+import {
+  notOrgFundedLegsWhere,
+  orgFundedLegsWhere,
+} from "@/lib/payments/org-funded";
 
 /**
  * #1852 decision 3 — the sponsor view. A webinar or class hosted by someone
@@ -17,6 +20,21 @@ import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 /** A payment the org's own money made: tagged to the org and with a leg on one of its rails. */
 export function orgFundedPaymentWhere(orgId: string): Prisma.PaymentWhereInput {
   return { organizationId: orgId, ...orgFundedLegsWhere() };
+}
+
+/**
+ * A session a member paid for on their own card under the organisation's name,
+ * which the organisation pays back outside Familiarise. What its own wallet,
+ * invoice or licence paid, and a member's own extra-session charge, are not.
+ */
+export function memberPaidPaymentWhere(orgId: string) {
+  return {
+    organizationId: orgId,
+    paymentStatus: "SUCCEEDED",
+    deletedAt: null,
+    parentPaymentId: null,
+    ...notOrgFundedLegsWhere(),
+  } satisfies Prisma.PaymentWhereInput;
 }
 
 /**

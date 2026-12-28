@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-08 and 2026-11-09). Items marked **(shipped)** land in the tax-regime pull request (`feat/tax-regime-profit-floor`); items marked **(planned)** are built by the pull request named beside them; **(no code)** items are recorded positions.
 - **Date**: 2026-11-09
 - **Author**: Platform engineering
-- **Related**: [GST registration and the tax regime](../finance/60-tax/05-gst-registration-and-tax-regime.md), [Tax on the platform, in plain language](../finance/60-tax/01-tax-explainer.md), [Checkout and pricing](../finance/10-money-in/01-checkout-and-pricing.md), [ADR 26, the GST principal model](../enterprise/70-design-decisions/26-gst-principal-model.md), [Growth — waitlist, newsletter and referrals](2026-11-08-growth-waitlist-newsletter-referrals.md)
+- **Related**: [GST registration and the tax regime](../finance/60-tax/05-gst-registration-and-tax-regime.md), [Tax on the platform, in plain language](../finance/60-tax/01-tax-explainer.md), [Checkout and pricing](../finance/10-money-in/01-checkout-and-pricing.md), [the GST principal model](../finance/60-tax/02-gst-invoices-and-credit-notes.md#why-the-platform-bills-as-principal-supplier), [Growth — waitlist, newsletter and referrals](2026-11-08-growth-waitlist-newsletter-referrals.md)
 
 ## Context
 

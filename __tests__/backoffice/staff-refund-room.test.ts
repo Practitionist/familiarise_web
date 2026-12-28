@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 interface MockOpsRow {
   actorUserId: string | null;
   action: string;
+  targetId?: string;
   after: unknown;
   createdAt: Date;
 }
@@ -295,6 +296,22 @@ describe("staffRefundRoomPaise", () => {
     );
     expect(await rollingRefundPaise(prisma, "staff-1", NOW)).toBe(0);
     expect(await room()).toBe(3_000_000);
+  });
+
+  it("counts a session decided more than once at its largest figure, and each session on its own", async () => {
+    const decided = (action: string, targetId: string, reservedPaise: number) =>
+      mockOpsRows.push({
+        ...row("staff-1", action, { reservedPaise }, ago(1)),
+        targetId,
+      });
+    decided("session.set-outcome", "occ-1", 300_000);
+    decided("session.confirm-outcome", "occ-1", 400_000);
+    decided("session.set-outcome", "occ-1", 0);
+    decided("class.cancel-session", "occ-2", 100_000);
+    // Two removals of one attendee who bought twice are two refunds.
+    decided("appointment.seat.remove", "seat-1", 50_000);
+    decided("appointment.seat.remove", "seat-1", 50_000);
+    expect(await rollingRefundPaise(prisma, "staff-1", NOW)).toBe(600_000);
   });
 
   it("never goes below zero", async () => {

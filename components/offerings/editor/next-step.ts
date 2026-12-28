@@ -18,13 +18,16 @@ export function nextStepAfterSave(args: {
   type: string;
   expertId: string;
   saved: unknown;
-  /** An organisation's save returns to its catalog; it has no timings page. */
+  /** Set when an organisation saved it: it has its own page for the times. */
   organizationId?: string;
 }): string | null {
-  if (args.type !== "class" || args.organizationId) return null;
+  if (args.type !== "class") return null;
   const saved = SavedClassSchema.safeParse(args.saved);
   if (!saved.success) return null;
   const { id, appointment } = saved.data;
   if (appointment?.occurrences.some((row) => !row.deletedAt)) return null;
+  if (args.organizationId) {
+    return `/dashboard/organization/${encodeURIComponent(args.organizationId)}/catalog/class/${id}/timings?from=editor`;
+  }
   return `/dashboard/expert/${encodeURIComponent(args.expertId)}/appointments/unscheduled-class-${id}/timings?from=editor`;
 }

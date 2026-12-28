@@ -7,7 +7,8 @@
  * the verification docs (GSTIN, PAN, PO sample) and signed off.
  *
  * Admins can also SUSPEND an active org or REACTIVATE a suspended one.
- * DEACTIVATED is terminal and not reversible from this endpoint.
+ * DEACTIVATED is terminal and not reversible from this endpoint, and refused
+ * while licence days aren't billed.
  */
 
 import { z } from "zod";
@@ -15,6 +16,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { purgeOrgSurfaces } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { assertLicenceBilled } from "@/lib/enterprise/licence-closing";
 import { ORG_STATUS_LABEL } from "@/lib/labels/org-labels";
 import {
   IllegalTransitionError,
@@ -84,6 +86,11 @@ export const POST = withOpsAction(
           "ORG_ACTION_NOT_ALLOWED",
           `Cannot ${body.action} an organization in ${current.status} state`,
         );
+      }
+
+      // Nothing is billed once it is closed, so the licence is billed first.
+      if (body.action === "DEACTIVATE") {
+        await assertLicenceBilled(tx, orgId, new Date());
       }
 
       const actionKey =
