@@ -1514,8 +1514,8 @@ describe("host-only cell flags", () => {
       expect(own.headers.get("ETag")).not.toBe(anonymous.headers.get("ETag"));
     });
 
-    // A lapsed unpaid trial paints free with no row written, so every tag
-    // issued under the older rule has to miss once.
+    // The marker reads more than it did (a lapsed request, the buyer's own
+    // calendar), so every tag issued under the older rule has to miss once.
     it("moved the marker version with the cells' rule", () => {
       const marker = readFileSync(
         path.join(
@@ -1526,7 +1526,7 @@ describe("host-only cell flags", () => {
         ),
         "utf8",
       );
-      expect(marker).toContain('const MARKER_VERSION = "av8";');
+      expect(marker).toContain('const MARKER_VERSION = "av9";');
     });
   });
 });
