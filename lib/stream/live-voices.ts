@@ -10,11 +10,29 @@ import {
   VIEWER_CALL_ROLE,
 } from "@/lib/stream/call-cid";
 import { STREAM_PUBLISH_PERMISSIONS } from "@/lib/stream/video-contracts";
+import type { RunFailureReporter } from "@/lib/observability/run-failures";
 
 /** Who is in a live call now and who can be heard there, asked of and written to Stream, never our attendance rows. */
 
 const roomCall = (streamCallId: string) =>
   getStreamVideoClient().video.call(STREAM_CALL_TYPE, toCallId(streamCallId));
+
+/** The sweep run a Stream call belongs to: its one failure report, and when it stops starting calls. */
+export interface SweepRun {
+  failures?: RunFailureReporter;
+  deadlineMs?: number;
+}
+
+/** One Stream call under the breaker; a sweep's is not started once its deadline has passed. */
+export async function askStream<T>(
+  operation: () => Promise<T>,
+  run: SweepRun = {},
+): Promise<T> {
+  if (run.deadlineMs !== undefined && Date.now() >= run.deadlineMs) {
+    throw new Error("time budget spent before the call");
+  }
+  return withStreamCircuitBreaker(operation, undefined, run.failures);
+}
 
 /** Stream did not say who is in the room, or could not take a voice away; nobody may guess in its place. */
 export class LiveRoomUnavailableError extends Error {
@@ -32,16 +50,19 @@ export async function setPublishRights(
   streamCallId: string,
   userId: string,
   mayPublish: boolean,
+  run?: SweepRun,
 ): Promise<void> {
   const permissions = [...STREAM_PUBLISH_PERMISSIONS];
   try {
-    await withStreamCircuitBreaker(() =>
-      roomCall(streamCallId).updateUserPermissions({
-        user_id: userId,
-        ...(mayPublish
-          ? { grant_permissions: permissions }
-          : { revoke_permissions: permissions }),
-      }),
+    await askStream(
+      () =>
+        roomCall(streamCallId).updateUserPermissions({
+          user_id: userId,
+          ...(mayPublish
+            ? { grant_permissions: permissions }
+            : { revoke_permissions: permissions }),
+        }),
+      run,
     );
   } catch (error) {
     if (!isExpectedStreamError(error)) throw error;
@@ -55,12 +76,14 @@ const ROWS_PER_READ = 100;
 async function readInChunks(
   userIds: readonly string[],
   read: (chunk: string[]) => Promise<string[]>,
+  run?: SweepRun,
 ): Promise<Set<string>> {
   const found = new Set<string>();
   try {
     for (let i = 0; i < userIds.length; i += PEOPLE_PER_READ) {
-      const rows = await withStreamCircuitBreaker(() =>
-        read(userIds.slice(i, i + PEOPLE_PER_READ)),
+      const rows = await askStream(
+        () => read(userIds.slice(i, i + PEOPLE_PER_READ)),
+        run,
       );
       // A full page may hide someone.
       if (rows.length >= ROWS_PER_READ) throw new Error("the answer was cut");
@@ -76,13 +99,21 @@ async function readInChunks(
 export function connectedAmong(
   streamCallId: string,
   userIds: readonly string[],
+  run?: SweepRun,
 ): Promise<Set<string>> {
-  return readInChunks(userIds, async (chunk) => {
-    const { participants } = await roomCall(streamCallId).queryCallParticipants(
-      { filter_conditions: { user_id: { $in: chunk } }, limit: ROWS_PER_READ },
-    );
-    return participants.map((p) => p.user.id);
-  });
+  return readInChunks(
+    userIds,
+    async (chunk) => {
+      const { participants } = await roomCall(
+        streamCallId,
+      ).queryCallParticipants({
+        filter_conditions: { user_id: { $in: chunk } },
+        limit: ROWS_PER_READ,
+      });
+      return participants.map((p) => p.user.id);
+    },
+    run,
+  );
 }
 
 /** More pages than a full room fills; past them the answer is not a whole one. */

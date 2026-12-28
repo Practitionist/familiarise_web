@@ -15,6 +15,8 @@ export const EventWaitlistAlertSchema = z.object({
   checkoutHref: z.string(),
   /** A seat can be bought right now: on sale by checkout's rule and a seat is free. */
   seatAvailable: z.boolean(),
+  /** Why the free seat is not for the caller; null when it is, or when none is free. */
+  notForYou: z.string().nullable().default(null),
 });
 export type EventWaitlistAlert = z.infer<typeof EventWaitlistAlertSchema>;
 

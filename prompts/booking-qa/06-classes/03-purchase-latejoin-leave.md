@@ -20,6 +20,7 @@ A seat is one `AppointmentParticipant` (`role = LEARNER`) on the class's single 
 **Expect:**
 
 - Card: "Starts Mon <date> · Mondays…" or "Varies" (two weekdays; record), "5 seats left" style count, the free-cancellation line.
+- The registration card is the first thing under the title, on a laptop and at 390×844: date in B2's zone, price, "8 sessions · 5 seats left", "See all dates" (jumps to the schedule), one button for the same batch. Record whether the button is visible without scrolling at 1366×768.
 - Checkout: price ₹1,000 for all 8 sessions; note "Cancel at least 24 hours before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded."
 - DB: B2 `LEARNER` participant `CONFIRMED` (after capture), `sessionsPurchased = 8`; R-04 `Payment` `SUCCEEDED` ₹1,000 (+ tax), earnings for H2 with the class hold (24 h after each session or per the money rules; 08 checks).
 - B2's Appointments lists the class with 8 sessions in London time (Mon 12:30, Thu 12:30… per CL-01's times).

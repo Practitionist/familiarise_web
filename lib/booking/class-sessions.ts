@@ -892,21 +892,32 @@ export async function verifyCohostsFreeForMove(
   }
 }
 
-/** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS: for a move with no override. */
+/** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS, naming the host to anyone else. */
 export async function verifyWithinHostHours(
   tx: Tx,
-  expertProfileId: string,
-  windows: readonly { startsAt: Date; endsAt: Date }[],
-  viewer?: ViewerZone,
+  args: {
+    expertProfileId: string;
+    windows: readonly { startsAt: Date; endsAt: Date }[];
+    actorUserId: string;
+    viewer?: ViewerZone;
+  },
 ): Promise<void> {
+  const { expertProfileId, windows, actorUserId, viewer } = args;
   const closed = await findWindowOutsideHours(tx, expertProfileId, windows);
-  if (closed) {
-    throw new BookingRuleError(
-      "HOST_OUTSIDE_HOURS",
-      publishedHoursSentence("Your", closed.startsAt, viewer ?? UTC_VIEWER),
-      409,
-    );
-  }
+  if (!closed) return;
+  const host = await tx.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { userId: true, user: { select: { name: true } } },
+  });
+  const whose =
+    host?.userId === actorUserId
+      ? "Your"
+      : `${host?.user.name ?? "The expert"}'s`;
+  throw new BookingRuleError(
+    "HOST_OUTSIDE_HOURS",
+    publishedHoursSentence(whose, closed.startsAt, viewer ?? UTC_VIEWER),
+    409,
+  );
 }
 
 /**
@@ -1044,6 +1055,8 @@ export async function scheduleClassMakeUp(
     bypassWindow?: { opsActorUserId: string; reason: string };
     /** The zone a refusal names its deadline or time in. */
     viewer?: ViewerZone;
+    /** Who places it from the host's side; absent from the back office. */
+    actorUserId?: string;
   } = {},
 ) {
   const bypass = opts.bypassWindow;
@@ -1156,6 +1169,18 @@ export async function scheduleClassMakeUp(
               viewer: opts.viewer,
             });
             if (expertProfileId) {
+              // Only the plan's expert may place it outside published hours.
+              if (
+                opts.actorUserId &&
+                opts.actorUserId !== plan.expertProfile?.user.id
+              ) {
+                await verifyWithinHostHours(tx, {
+                  expertProfileId,
+                  windows: [{ startsAt, endsAt }],
+                  actorUserId: opts.actorUserId,
+                  viewer: opts.viewer,
+                });
+              }
               await verifyHostFreeForMove(tx, {
                 expertProfileId,
                 expertUserId: plan.expertProfile?.user.id ?? "",

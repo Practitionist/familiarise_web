@@ -23,39 +23,44 @@ const report = (status: Report["status"], ok = false): Report => ({
 
 it("offers continuation for an unfinished check without calling it a mismatch", () => {
   expect(ledgerCheck(report("RUNNING"))).toEqual({
-    verdict: "in progress",
+    verdict: "The check is still going",
+    badge: { label: "Running", tone: "info" },
     notClean: false,
-    action: "Continue check",
+    action: "Go on with it",
   });
 });
 
 it("distinguishes a check that did not finish from a finished one that found mismatches", () => {
   expect(ledgerCheck(report("FAILED"))).toEqual({
-    verdict: "did not finish",
+    verdict: "The check didn’t finish",
+    badge: { label: "Not finished", tone: "critical" },
     notClean: true,
-    action: "Restart check",
+    action: "Start again",
   });
   expect(ledgerCheck(report("COMPLETED"))).toEqual({
-    verdict: "found mismatches",
+    verdict: "The books don’t add up",
+    badge: { label: "Look at it", tone: "critical" },
     notClean: true,
-    action: "Run check now",
+    action: "Check now",
   });
 });
 
 it("calls only a finished check with nothing found clean", () => {
   expect(ledgerCheck(report("COMPLETED", true))).toEqual({
-    verdict: "clean",
+    verdict: "The books add up",
+    badge: { label: "Fine", tone: "success" },
     notClean: false,
-    action: "Run check now",
+    action: "Check now",
   });
 });
 
 it("does not invent a verdict for a check with no recorded completion", () => {
   // `ok` is false on such a row; that alone is not a mismatch.
   expect(ledgerCheck(report("UNKNOWN"))).toEqual({
-    verdict: "completion not recorded",
+    verdict: "We don’t know if the check finished",
+    badge: { label: "Not known", tone: "neutral" },
     notClean: false,
-    action: "Run check now",
+    action: "Check now",
   });
 });
 

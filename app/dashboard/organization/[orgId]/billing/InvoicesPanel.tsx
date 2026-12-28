@@ -1,422 +1,306 @@
 "use client";
 
-import { httpsHref } from "@/schemas/url";
-import { useState } from "react";
+/** Billing › Invoices: what is owed now, and every invoice, one page at a time. */
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download } from "lucide-react";
 
-import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
-import { Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { Facts, Note, Refreshing } from "@/components/dashboard/form/parts";
+import { LinkRow } from "@/components/dashboard/LinkRow";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
+import { useListParams } from "@/hooks/useListParams";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
 import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import { useToast } from "@/hooks/use-toast";
-import { loadScript } from "@/app/checkout/plans/utils";
-import { useSession } from "@/lib/auth-client";
-import { buildRazorpayPrefill } from "@/lib/payments/razorpay-prefill";
-import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";
-import { FUNDING_SOURCE_LABEL } from "@/lib/labels/org-labels";
-import { formatCurrencyAmount } from "@/utils/formatting";
-import { replaceUrl } from "@/lib/navigation/history";
-import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
-
-import {
-  INVOICE_STATUS,
-  daysLate,
   fetchInvoices,
-  invoiceDetailUrl,
-  payInvoice,
-  pollInvoiceUntilPaid,
-  shownDueDate,
+  invoicesKey,
   type BillingSummary,
-  type InvoicePayResponse,
   type OrgInvoice,
 } from "./billing-api";
-import { InvoiceDetailSheet } from "./InvoiceDetailSheet";
+import {
+  counted,
+  daysLate,
+  invoiceCovers,
+  invoiceStatusBadge,
+  isPayable,
+  lateText,
+  shortDate,
+  yearLabel,
+} from "./billing-words";
+import { usePayInvoice } from "./usePayInvoice";
+import { ZonedDay } from "./ZonedDay";
 
-// Discriminated union for the post-checkout flow:
-//   - "confirmed": webhook landed within the poll budget; row is PAID.
-//   - "pending":   capture succeeded but the webhook is slow.
-//   - "not_paid":  popup dismissed or `payment.failed` fired (already toasted).
-type InvoicePayMutationResult = {
-  result: InvoicePayResponse;
-  outcome: "confirmed" | "pending" | "not_paid";
-};
-
-const invoiceColumns: ResponsiveColumn<OrgInvoice>[] = [
-  {
-    key: "number",
-    header: "Number",
-    primary: true,
-    className: "font-mono text-xs",
-    cell: (inv) => inv.invoiceNumber,
-  },
-  {
-    key: "amount",
-    header: "Amount",
-    className: "tabular-nums",
-    cell: (inv) => formatCurrencyAmount(inv.totalPaise, "INR"),
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (inv) => {
-      const status = INVOICE_STATUS[inv.status];
-      // FDE: quantify the lateness so an overdue invoice isn't an undated alarm.
-      const label =
-        inv.status === "OVERDUE"
-          ? `${status.label} · ${daysLate(inv.dueDate, inv.createdAt)} days late`
-          : status.label;
-      return <StatusBadge label={label} tone={status.tone} />;
-    },
-  },
-  {
-    key: "issued",
-    header: invoiceDateLabel("Issued"),
-    className: "text-xs text-muted-foreground",
-    cell: (inv) => formatInvoiceDate(inv.issuedAt),
-  },
-  {
-    key: "due",
-    header: invoiceDateLabel("Due"),
-    className: "text-xs text-muted-foreground",
-    cell: (inv) => formatInvoiceDate(shownDueDate(inv)),
-  },
+const STATES = [
+  { value: "any", label: "Any status" },
+  { value: "unpaid", label: "To pay" },
+  { value: "paid", label: "Paid" },
+  { value: "draft", label: "Draft" },
+  { value: "ended", label: "Cancelled or refunded" },
 ];
 
-const countOf = (n: number, noun: string) =>
-  `${n} ${noun}${n === 1 ? "" : "s"}`;
-
-function SummaryStats({ summary }: Readonly<{ summary: BillingSummary }>) {
-  const fundingSource = summary.fundingSource;
-  return (
-    <StatRow columns={4} stackOnPhone>
-      <Stat
-        label="Spent (net of refunds)"
-        value={formatCurrencyAmount(summary.monthToDate.net, "INR")}
-        hint={`${summary.monthToDate.paymentCount} bookings this month`}
-      />
-      <Stat
-        label="Outstanding"
-        value={formatCurrencyAmount(summary.outstanding.amount, "INR")}
-        hint={countOf(summary.outstanding.invoiceCount, "issued invoice")}
-        tone={summary.outstanding.invoiceCount > 0 ? "warning" : "neutral"}
-      />
-      {summary.pendingCharges && (
-        <Stat
-          label="Pending charges"
-          value={formatCurrencyAmount(summary.pendingCharges.amount, "INR")}
-          hint={`${countOf(summary.pendingCharges.paymentCount, "booking")} not yet invoiced`}
-        />
-      )}
-      {/* #1762-8 — payment terms exist only on invoice-funded accounts. */}
-      {fundingSource === "INVOICE" && (
-        <Stat
-          label="Payment terms"
-          value={`${summary.paymentTermsDays} days`}
-        />
-      )}
-      {fundingSource && (
-        <Stat
-          label="Funding source"
-          value={FUNDING_SOURCE_LABEL[fundingSource]}
-        />
-      )}
-    </StatRow>
-  );
-}
-
-function CreditLimitLine({ summary }: Readonly<{ summary: BillingSummary }>) {
-  if (summary.fundingSource !== "INVOICE") return null;
-  const outstanding = formatCurrencyAmount(summary.outstanding.amount, "INR");
-  // #777 §B: null/absent = unlimited; say so rather than invent a cap.
-  if (
-    summary.creditLimitPaise === null ||
-    summary.creditLimitPaise === undefined
-  ) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {outstanding} outstanding · no credit limit set
-      </p>
-    );
+/** Why the Pay button is off; the server refuses the same organisations. */
+export function payBlockedReason(status: string | undefined): string | null {
+  if (status === "SUSPENDED") {
+    return "Paying is off while the organisation is suspended.";
   }
-  const reached = summary.outstanding.amount >= summary.creditLimitPaise;
+  if (status === "PENDING_VERIFICATION") {
+    return "Paying opens once we’ve checked your organisation.";
+  }
+  return null;
+}
+
+function InvoiceDetailLine({ inv }: Readonly<{ inv: OrgInvoice }>) {
+  const covers = invoiceCovers(inv);
+  let when: React.ReactNode;
+  if (inv.status === "DRAFT") when = "not sent yet";
+  else if (isPayable(inv.status)) when = `due ${shortDate(inv.dueDate)}`;
+  else if (inv.paidAt) {
+    when = (
+      <>
+        paid <ZonedDay at={inv.paidAt} />
+      </>
+    );
+  } else if (inv.issuedAt) when = `sent ${shortDate(inv.issuedAt)}`;
   return (
-    <p className="text-sm text-muted-foreground">
-      {outstanding} of {formatCurrencyAmount(summary.creditLimitPaise, "INR")}{" "}
-      credit limit used
-      {reached && (
-        <span className="ml-1 font-medium text-amber-700">— limit reached</span>
-      )}
-    </p>
+    <>
+      {covers ?? "Invoice"}
+      {when && <> · {when}</>}
+    </>
   );
 }
 
-/**
- * Billing › Invoices: summary figures, invoice register with Pay action, and
- * invoice detail sheet. Orgs request new invoices via the page header action.
- */
+function Owed({
+  orgId,
+  summary,
+  canPay,
+  orgStatus,
+}: Readonly<{
+  orgId: string;
+  summary: BillingSummary;
+  canPay: boolean;
+  orgStatus?: string;
+}>) {
+  const pay = usePayInvoice(orgId);
+  const next = summary.nextToPay;
+  if (!next) return null;
+  const late = daysLate(next.dueDate);
+  const blocked = payBlockedReason(orgStatus);
+  return (
+    <Note
+      action={
+        canPay && (
+          <Button
+            className="min-h-10"
+            disabled={pay.isPending || blocked !== null}
+            onClick={() => pay.mutate(next.id)}
+          >
+            {pay.isPending ? "Opening…" : `Pay ${rupees(next.amountPaise)}`}
+          </Button>
+        )
+      }
+    >
+      <strong className="font-semibold">
+        {late > 0
+          ? `Invoice ${next.invoiceNumber} is ${lateText(late)}.`
+          : `Invoice ${next.invoiceNumber} is due on ${shortDate(next.dueDate)}.`}
+      </strong>{" "}
+      {blocked ??
+        (late > 0
+          ? `It was due on ${shortDate(next.dueDate)}.`
+          : "You can pay it early.")}
+    </Note>
+  );
+}
+
 export function InvoicesPanel({
   orgId,
   summary,
   canPay,
-  moneyMoveBlocked,
-  moneyMoveReason,
   orgStatus,
 }: Readonly<{
   orgId: string;
-  summary: {
-    data: BillingSummary | undefined;
-    isPending: boolean;
-    isError: boolean;
-    refetch: () => unknown;
-  };
+  summary: BillingSummary;
   canPay: boolean;
-  moneyMoveBlocked: boolean;
-  moneyMoveReason: string;
   orgStatus?: string;
 }>) {
-  const { data: session } = useSession();
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const searchParams = useSearchParams();
-  const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(
-    searchParams?.get("invoice") ?? null,
-  );
-
+  const list = useListParams({ filterKeys: ["state", "year"] });
+  const { state, year } = list.filters;
+  const filters = { page: list.page, state, year };
   const invoices = useQuery({
-    queryKey: ["org-billing-invoices", orgId],
-    queryFn: () => fetchInvoices(orgId),
+    queryKey: [...invoicesKey(orgId), filters],
+    queryFn: () => fetchInvoices(orgId, filters),
+    placeholderData: keepPreviousData,
   });
+  const rows = invoices.data?.data ?? [];
+  const meta = invoices.data?.meta;
+  const filtered = state !== null || year !== null;
+  const invoiced = summary.fundingSource === "INVOICE";
+  const problem = summary.invoiceAddressProblem;
+  const held =
+    problem !== null &&
+    (invoiced ||
+      summary.fundingSource === "LICENSE" ||
+      rows.some((inv) => inv.status === "DRAFT"));
 
-  const openInvoice = (id: string | null) => {
-    setOpenInvoiceId(id);
-    // replaceUrl, like UrlTabs: shareable without a soft navigation.
-    const params = new URLSearchParams(window.location.search);
-    if (id) params.set("invoice", id);
-    else params.delete("invoice");
-    const qs = params.toString();
-    replaceUrl(
-      qs ? `${window.location.pathname}?${qs}` : window.location.pathname,
-    );
-  };
-
-  const payMutation = useMutation({
-    mutationFn: async (
-      invoiceId: string,
-    ): Promise<InvoicePayMutationResult> => {
-      const result = await payInvoice(orgId, invoiceId);
-      const loaded = await loadScript(
-        "https://checkout.razorpay.com/v1/checkout.js",
-      ).catch(() => false);
-      if (!loaded || !window.Razorpay) {
-        throw new Error(
-          "Razorpay checkout failed to load. Please disable ad-blockers and retry.",
-        );
-      }
-      // The popup resolves `true` only if Razorpay's handler fired (capture
-      // succeeded); otherwise the row stays ISSUED and we skip polling.
-      const prefill = buildRazorpayPrefill({
-        name: session?.user?.name ?? null,
-        email: session?.user?.email ?? null,
-        phone: session?.user?.phone ?? null,
-      });
-      const paid = await new Promise<boolean>((resolve) => {
-        const rzp = new window.Razorpay(
-          buildCheckoutOptions({
-            keyId: result.keyId,
-            amount: result.amountPaise,
-            currency: result.currency,
-            name: "Familiarise",
-            description: `Invoice ${result.invoice.invoiceNumber}`,
-            orderId: result.razorpayOrderId,
-            prefill: Object.keys(prefill).length > 0 ? prefill : undefined,
-            handler: () => resolve(true),
-            theme: { color: "#2563EB" },
-          }),
-        );
-        rzp.on("payment.failed", () => {
-          toast({
-            title: "Payment failed",
-            description:
-              "Your card was declined or the payment timed out. Please try again.",
-            variant: "destructive",
-          });
-          resolve(false);
-        });
-        rzp.open();
-      });
-      if (!paid) return { result, outcome: "not_paid" };
-      // Bridge the webhook race; the capture is safe either way (the webhook
-      // is idempotent on OrganizationInvoice.providerOrderId).
-      const confirmed = await pollInvoiceUntilPaid(orgId, invoiceId);
-      return { result, outcome: confirmed ? "confirmed" : "pending" };
-    },
-    onSuccess: ({ result, outcome }) => {
-      void queryClient.invalidateQueries({
-        queryKey: ["org-billing-invoices", orgId],
-      });
-      void queryClient.invalidateQueries({ queryKey: ["org-billing", orgId] });
-      if (outcome === "confirmed") {
-        toast({
-          title: "Invoice paid",
-          description: `Invoice ${result.invoice.invoiceNumber} is now paid.`,
-        });
-      } else if (outcome === "pending") {
-        toast({
-          title: "Payment received",
-          description:
-            "Awaiting confirmation from Razorpay. The invoice shows as paid once it lands.",
-        });
-      }
-    },
-    onError: (err) => {
-      toast({
-        title: "Payment could not be initiated",
-        description: err instanceof Error ? err.message : String(err),
-        variant: "destructive",
-      });
-    },
-  });
-
-  // Settling an ISSUED or OVERDUE invoice must remain available even when
-  // dunning is suspended or the wallet is frozen; only an unverified or
-  // platform-suspended organization blocks invoice settlement.
-  const isOrgStatusBlocked =
-    orgStatus !== undefined
-      ? orgStatus === "PENDING_VERIFICATION" || orgStatus === "SUSPENDED"
-      : moneyMoveBlocked;
-
-  // Pay is billing.manage (OWNER + BILLING_ADMIN) on the API.
-  const renderInvoiceActions = (inv: OrgInvoice) => {
-    const storedPdf = httpsHref(inv.pdfUrl);
-    const canDownloadPdf = Boolean(storedPdf) || inv.status !== "DRAFT";
-    const pdfHref = storedPdf ?? `${invoiceDetailUrl(orgId, inv.id)}/pdf`;
-    const showPay =
-      (inv.status === "ISSUED" || inv.status === "OVERDUE") && canPay;
-    if (!canDownloadPdf && !showPay) return null;
+  const body = () => {
+    if (invoices.isError && !invoices.data) {
+      return (
+        <ErrorState
+          title="We couldn’t load your invoices"
+          description="They’re safe. Check your connection and try again."
+          onRetry={() => void invoices.refetch()}
+        />
+      );
+    }
+    if (rows.length === 0 && filtered) return <NoResults />;
+    if (rows.length === 0) {
+      return (
+        <EmptyState
+          className="px-5"
+          title={invoiced ? "Nothing to pay yet" : "No invoices yet"}
+          description={
+            invoiced
+              ? "Your first invoice shows here at the start of the month after someone books."
+              : "You don’t pay for bookings by invoice. If we send you one, it shows here."
+          }
+        />
+      );
+    }
     return (
-      <div className="flex items-center gap-2">
-        {canDownloadPdf && (
-          <Button
-            asChild
-            size="sm"
-            variant="ghost"
-            onClick={(e) => e.stopPropagation()}
+      <PanelRows>
+        {rows.map((inv) => (
+          <LinkRow
+            key={inv.id}
+            href={`/dashboard/organization/${orgId}/billing/invoices/${inv.id}`}
+            title={inv.invoiceNumber}
+            detail={<InvoiceDetailLine inv={inv} />}
           >
-            <a href={pdfHref} target="_blank" rel="noopener noreferrer">
-              <Download className="mr-1 h-3.5 w-3.5" />
-              Download PDF
-            </a>
-          </Button>
-        )}
-        {showPay && (
-          <Button
-            size="sm"
-            variant={inv.status === "OVERDUE" ? "default" : "outline"}
-            onClick={(e) => {
-              e.stopPropagation();
-              payMutation.mutate(inv.id);
-            }}
-            disabled={payMutation.isPending || isOrgStatusBlocked}
-            title={isOrgStatusBlocked ? moneyMoveReason : undefined}
-          >
-            Pay now
-          </Button>
-        )}
-      </div>
+            <span className="flex items-center justify-between gap-3 sm:justify-end">
+              <span className="text-sm font-semibold tabular-nums">
+                {rupees(
+                  isPayable(inv.status) ? inv.outstandingPaise : inv.totalPaise,
+                )}
+              </span>
+              <StatusBadge {...invoiceStatusBadge(inv)} size="sm" />
+            </span>
+          </LinkRow>
+        ))}
+      </PanelRows>
     );
   };
-
-  let summaryBlock: React.ReactNode;
-  if (summary.isPending) {
-    summaryBlock = (
-      <StatRow columns={4} stackOnPhone>
-        <StatSkeleton />
-        <StatSkeleton />
-        <StatSkeleton />
-        <StatSkeleton />
-      </StatRow>
-    );
-  } else if (summary.isError || !summary.data) {
-    // A failed fetch is not a zero balance.
-    summaryBlock = (
-      <ErrorState
-        title="Couldn't load the billing summary"
-        description="These figures are unavailable right now. This is a loading problem, not a zero balance."
-        onRetry={() => void summary.refetch()}
-      />
-    );
-  } else {
-    summaryBlock = (
-      <>
-        <SummaryStats summary={summary.data} />
-        <CreditLimitLine summary={summary.data} />
-      </>
-    );
-  }
-
-  const licenseFunded = summary.data?.fundingSource === "LICENSE";
-  const addressProblem = summary.data?.invoiceAddressProblem ?? null;
-  // Only an organisation that is invoiced, or has a draft waiting, needs telling.
-  const invoicesHeld =
-    addressProblem !== null &&
-    (licenseFunded ||
-      summary.data?.fundingSource === "INVOICE" ||
-      (invoices.data?.invoices ?? []).some((inv) => inv.status === "DRAFT"));
 
   return (
     <>
-      {summaryBlock}
-      {invoicesHeld && (
-        <Alert>
-          <AlertDescription>
-            <span className="font-medium">Invoices are on hold.</span>{" "}
-            {addressProblem}{" "}
-            {canPay && (
-              <Link
-                href={`/dashboard/organization/${orgId}/settings/billing`}
-                className="font-medium underline underline-offset-2"
-              >
-                Open billing settings
-              </Link>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
-      <Section
-        title="Invoices"
-        description="Invoices issued to this organization. Open one for its lines, PDF and credit notes."
-      >
-        <ResponsiveTable<OrgInvoice>
-          columns={invoiceColumns}
-          rows={invoices.data?.invoices ?? []}
-          getRowId={(inv) => inv.id}
-          onRowClick={(inv) => openInvoice(inv.id)}
-          rowActions={renderInvoiceActions}
-          isLoading={invoices.isLoading && !invoices.data}
-          error={invoices.isError ? "Couldn't load invoices." : undefined}
-          onRetry={() => void invoices.refetch()}
-          empty={
-            licenseFunded
-              ? "License-funded organizations aren't invoiced per booking. The license fee covers usage; see the License tab."
-              : "No invoices yet."
-          }
-        />
-      </Section>
-      <InvoiceDetailSheet
+      <Owed
         orgId={orgId}
-        invoiceId={openInvoiceId}
-        draftHeldBecause={addressProblem}
-        onClose={() => openInvoice(null)}
+        summary={summary}
+        canPay={canPay}
+        orgStatus={orgStatus}
       />
+      {held && (
+        <Note
+          action={
+            canPay && (
+              <Button
+                asChild
+                variant="outline"
+                className="min-h-10 bg-background"
+              >
+                <Link href={`/dashboard/organization/${orgId}/settings/tax`}>
+                  Add the address
+                </Link>
+              </Button>
+            )
+          }
+        >
+          <strong className="font-semibold">
+            We can’t send your invoices yet.
+          </strong>{" "}
+          {problem}
+        </Note>
+      )}
+      {(invoiced || summary.outstanding.invoiceCount > 0) && (
+        <Facts
+          items={[
+            {
+              label: "To pay now",
+              value: rupees(summary.outstanding.amount),
+              hint: counted(summary.outstanding.invoiceCount, "invoice"),
+            },
+            {
+              label: "Not invoiced yet",
+              value: rupees(summary.pendingCharges?.amount ?? 0),
+              hint: counted(
+                summary.pendingCharges?.paymentCount ?? 0,
+                "booking",
+              ),
+            },
+            ...(invoiced
+              ? [
+                  {
+                    label: "Your limit",
+                    value:
+                      summary.creditLimitPaise === null
+                        ? "No limit"
+                        : rupees(summary.creditLimitPaise),
+                    hint: `${rupees(summary.creditUsedPaise ?? 0)} used`,
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+      {!meta && !invoices.isError ? (
+        <PanelRowsSkeleton rows={4} />
+      ) : (
+        <Panel title="Invoices" count={meta?.total}>
+          {(filtered || (meta?.total ?? 0) > 0) && (
+            <FilterBar
+              className="border-b border-border px-4 py-3 sm:px-5"
+              selects={[
+                {
+                  key: "state",
+                  label: "Status",
+                  value: state ?? "any",
+                  onChange: (v) =>
+                    list.setFilter("state", v === "any" ? null : v),
+                  // A draft is only ever listed for a role that manages billing.
+                  options: STATES.filter((s) => canPay || s.value !== "draft"),
+                },
+                {
+                  key: "year",
+                  label: "Financial year",
+                  value: year ?? "any",
+                  onChange: (v) =>
+                    list.setFilter("year", v === "any" ? null : v),
+                  options: [
+                    { value: "any", label: "All years" },
+                    ...(meta?.years ?? []).map((y) => ({
+                      value: String(y),
+                      label: yearLabel(y),
+                    })),
+                  ],
+                },
+              ]}
+            />
+          )}
+          <Refreshing when={invoices.isPlaceholderData}>{body()}</Refreshing>
+          {meta && meta.total > meta.perPage && (
+            <TablePagination
+              className="border-t border-border px-4 py-3 sm:px-5"
+              page={meta.page}
+              pageSize={meta.perPage}
+              total={meta.total}
+              onPageChange={list.setPage}
+            />
+          )}
+        </Panel>
+      )}
     </>
   );
 }

@@ -18,7 +18,6 @@ export type { Contact, RazorpayPayout } from "./razorpay-payouts";
 // Payout Service
 export {
   getPendingPayouts,
-  getPayoutById,
   checkPayoutEligibility,
   createPayoutBatch,
   approvePayout,
@@ -62,6 +61,7 @@ export {
   resolvePaymentForEarnings,
   getExpertEarningsSummary,
   getExpertEarnings,
+  getExpertEarningsAfter,
   // Organization earnings (PROVIDER/HYBRID 3-way split)
   getOrgEarningsSummary,
   getOrgEarnings,

@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { deriveDeviceLabel } from "@/lib/auth/device-label";
 
 /**
- * The session visibility boundary (#1856, ADR 35).
+ * The session visibility boundary; see docs/authentication/architecture.md.
  *
  * A session TOKEN is a bearer credential for the whole account.
  * BetterAuth's `listSessions()` (1.7.14) returns the raw token

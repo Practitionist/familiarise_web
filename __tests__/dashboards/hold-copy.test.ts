@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AWAITING_ORG_LABEL,
-  ORG_PAYOUTS_PARKED_COPY,
   newExpertHoldCopy,
-  paidOutHint,
 } from "@/lib/dashboard/hold-copy";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
@@ -24,15 +22,7 @@ describe("hold copy", () => {
     );
   });
 
-  it("names the trust-parked tile and the parked org payout in plain words", () => {
+  it("names the trust-parked tile in plain words", () => {
     expect(AWAITING_ORG_LABEL).toBe("Awaiting organisation verification");
-    expect(ORG_PAYOUTS_PARKED_COPY).toMatch(/held for you, not failed/);
-  });
-
-  it("shows the TDS withheld beside the after-TDS paid-out figure only when there is some", () => {
-    expect(paidOutHint(3, 0)).toBe("3 payouts");
-    expect(paidOutHint(3, 125_000)).toBe("3 payouts · ₹1,250.00 TDS withheld");
-    expect(paidOutHint(1, 105)).toBe("1 payouts · ₹1.05 TDS withheld");
-    expect(paidOutHint(1, 40)).toBe("1 payouts · ₹0.40 TDS withheld");
   });
 });

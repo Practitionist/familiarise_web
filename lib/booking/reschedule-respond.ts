@@ -166,7 +166,6 @@ export async function acceptProposal(args: {
         tx,
         moved.expertProfileId,
         moved.freedWindows,
-        moved.placed,
       );
     },
   });
@@ -378,15 +377,14 @@ export async function declineProposal(args: {
               to: "DECLINED",
               data: { resolvedById },
             });
-            try {
-              parkedStatus = await parkParentForUnrestoredEnding(tx, request, {
-                actorUserId: resolvedById,
-                reason:
-                  "reschedule declined; original time no longer available",
-                op: "reschedule-decline-park",
-              });
-            } catch (parkErr) {
-              reportSentryError(parkErr, {
+            const park = await parkParentForUnrestoredEnding(tx, request, {
+              actorUserId: resolvedById,
+              reason: "reschedule declined; original time no longer available",
+              op: "reschedule-decline-park",
+            });
+            parkedStatus = park.parkedStatus;
+            if (park.parkError !== undefined) {
+              reportSentryError(park.parkError, {
                 subsystem: "bookings",
                 op: "reschedule-decline-park",
                 extra: {

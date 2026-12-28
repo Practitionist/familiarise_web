@@ -36,7 +36,11 @@ vi.mock(
       typeof import("../../app/dashboard/organization/[orgId]/billing/billing-api")
     >("../../app/dashboard/organization/[orgId]/billing/billing-api")),
     fetchBilling: vi.fn(async function () {
-      return { fundingSource: "INVOICE" };
+      return {
+        fundingSource: "INVOICE",
+        walletLeftPaise: 0,
+        memberPaid: false,
+      };
     }),
   }),
 );
@@ -73,32 +77,26 @@ vi.mock(
   () => ({ PurchaseOrdersPanel: () => null }),
 );
 vi.mock(
-  "../../app/dashboard/organization/[orgId]/purchase-orders/utils/api",
-  () => ({
+  "../../app/dashboard/organization/[orgId]/purchase-orders/po-api",
+  async (original) => ({
+    ...(await original<object>()),
     fetchPurchaseOrders: vi.fn(async function () {
-      return {
-        data: [
-          {
-            id: "po-1",
-            poNumber: "WIPRO-PO-1",
-            poDate: "2026-09-01T00:00:00.000Z",
-            validUntil: null,
-            totalAmountPaise: 500_000_000,
-            remainingAmountPaise: 499_764_000,
-            currency: "INR",
-            status: "ACTIVE",
-            uploadedDocUrl: null,
-            createdAt: "2026-09-01T00:00:00.000Z",
-            _count: { contracts: 1, invoices: 4 },
-          },
-        ],
-      };
+      return [
+        {
+          id: "po-1",
+          poNumber: "WIPRO-PO-1",
+          poDate: "2026-09-01T00:00:00.000Z",
+          validUntil: null,
+          totalAmountPaise: 500_000_000,
+          remainingAmountPaise: 499_764_000,
+          status: "ACTIVE",
+          uploadedDocUrl: null,
+          _count: { contracts: 1, invoices: 4 },
+        },
+      ];
     }),
   }),
 );
-vi.mock("../../components/dashboard/shared/support/CreateTicketDialog", () => ({
-  CreateTicketDialog: ({ trigger }: { trigger: React.ReactNode }) => trigger,
-}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -109,7 +107,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BillingPageClient } from "../../app/dashboard/organization/[orgId]/billing/BillingPageClient";
-import { shownDueDate } from "../../app/dashboard/organization/[orgId]/billing/billing-api";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -148,7 +145,7 @@ async function render(node: React.ReactNode): Promise<string> {
 
 describe("Billing for a reader without billing.manage", () => {
   const READ_ONLY_LINE =
-    "Paying or requesting an invoice needs the Owner or Billing admin role";
+    "You can look at everything here. Paying needs an owner or finance.";
 
   it.each<OrgRole>(["MANAGER", "MAINTAINER"])(
     "tells a %s who can act",
@@ -156,7 +153,7 @@ describe("Billing for a reader without billing.manage", () => {
       mockRole = role;
       const text = await render(<BillingPageClient orgId="org-1" />);
       expect(text).toContain(READ_ONLY_LINE);
-      expect(text).not.toContain("Request an invoice");
+      expect(text).not.toContain("Ask for an invoice");
     },
   );
 
@@ -164,13 +161,6 @@ describe("Billing for a reader without billing.manage", () => {
     mockRole = "OWNER";
     const text = await render(<BillingPageClient orgId="org-1" />);
     expect(text).not.toContain(READ_ONLY_LINE);
-  });
-
-  it("shows no due date on an invoice that is never due", () => {
-    const dueDate = "2026-11-19T16:46:45.396Z";
-    expect(shownDueDate({ status: "VOID", dueDate })).toBeNull();
-    expect(shownDueDate({ status: "DRAFT", dueDate })).toBeNull();
-    expect(shownDueDate({ status: "ISSUED", dueDate })).toBe(dueDate);
   });
 });
 
@@ -185,12 +175,10 @@ describe("Purchase orders for a reader without purchaseOrders.manage", async () 
   it("names who can act, in words, with no developer copy", async () => {
     mockRole = "MAINTAINER";
     const text = await render(<PurchaseOrdersPanel orgId="org-1" />);
-    expect(text).toContain(
-      "adding, editing or cancelling one needs the Owner or Billing admin role",
-    );
-    expect(text).toContain("1 contract · 4 invoices");
+    expect(text).toContain("Only an owner or finance can add or change one.");
+    expect(text).toContain("1 contract, 4 invoices");
     expect(text).not.toContain("Caller-issued");
     expect(text).not.toContain("Cancel one to retire it");
-    expect(text).not.toContain("New PO");
+    expect(text).not.toContain("Add one");
   });
 });

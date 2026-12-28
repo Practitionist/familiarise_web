@@ -89,24 +89,23 @@ describe("Find index", () => {
       settingsHref,
     });
     const hits = filterFind(buildFindIndex({ nav, account }), "settings");
-    expect(hits).toEqual([
-      expect.objectContaining({ href: settingsHref, group: "Account" }),
-    ]);
+    // The exact word comes first; "Site settings" also holds it.
+    expect(hits[0]).toMatchObject({ href: settingsHref, group: "Account" });
   });
 
-  it("an operator's Find lists the audit log and System health under Platform", () => {
+  it("an operator's Find lists the activity log and System health under Running the site", () => {
     const nav = buildBackofficeDashboardNav(
       resolveBackofficeCapability("ADMIN", "admin")!,
     );
     const index = buildFindIndex({ nav });
     const groupOf = (path: string) =>
       index.find((e) => e.href === `${nav.basePath}/${path}`)?.group;
-    expect(groupOf("money/audit")).toBe("Platform");
-    expect(groupOf("system-jobs")).toBe("Platform");
+    expect(groupOf("money/audit")).toBe("Running the site");
+    expect(groupOf("system-jobs")).toBe("Running the site");
     expect(groupOf("money/incidents")).toBeUndefined();
     expect(groupOf("money/payments")).toBe("Money");
-    expect(groupOf("feedback")).toBe("Growth");
-    expect(groupOf("compliance")).toBe("Queues");
+    expect(groupOf("feedback")).toBe("Reaching people");
+    expect(groupOf("compliance")).toBe("Waiting for an answer");
   });
 
   it.each(["stuck", "jobs", "reconcile", "incidents", "backlog"])(
@@ -123,35 +122,35 @@ describe("Find index", () => {
     },
   );
 
-  it("staff who type incidents or outage find System health, and its job words find nothing", () => {
+  it("staff who type incidents or outage find Outages, and its job words find nothing", () => {
     const nav = buildBackofficeDashboardNav(
       resolveBackofficeCapability("STAFF", "staff")!,
     );
     const index = buildFindIndex({ nav });
-    for (const word of ["incidents", "outage", "system health"]) {
+    for (const word of ["incidents", "outage", "outages"]) {
       expect(filterFind(index, word)[0]).toMatchObject({
-        label: "System health",
+        label: "Outages",
         href: "/dashboard/staff/system-jobs",
-        group: "Platform",
+        group: "Running the site",
       });
     }
     // The job tabs are not theirs, so the words for them lead nowhere.
     for (const word of ["stuck", "jobs", "reconcile", "backlog"]) {
       expect(filterFind(index, word).map((e) => e.label)).not.toContain(
-        "System health",
+        "Outages",
       );
     }
   });
 
   it.each(["tds", "gst", "invoices", "tax"])(
-    "an operator who types %s finds Invoices & tax",
+    "an operator who types %s finds Invoices and tax",
     (word) => {
       const nav = buildBackofficeDashboardNav(
         resolveBackofficeCapability("ADMIN", "admin")!,
       );
       expect(filterFind(buildFindIndex({ nav }), word)).toContainEqual(
         expect.objectContaining({
-          label: "Invoices & tax",
+          label: "Invoices and tax",
           href: "/dashboard/admin/invoices",
         }),
       );
@@ -177,6 +176,15 @@ describe("Find index", () => {
     expect(filterFind(index, "purchases").map((e) => e.label)).toEqual([
       "My library",
     ]);
+  });
+
+  it("a learner finds the Library by its Digital products tab", () => {
+    const index = buildFindIndex({ nav: buildLearnerNav("ce-1") });
+    for (const q of ["digital products", "products", "purchases"]) {
+      expect(filterFind(index, q).map((e) => e.href)).toContain(
+        "/dashboard/learner/ce-1/library",
+      );
+    }
   });
 
   it("a learner's Library is listed once, and ebooks find it", () => {
@@ -250,5 +258,16 @@ describe("Find index", () => {
     const groupOf = (q: string) => filterFind(expert, q).map((e) => e.group);
     expect(groupOf("referrals")).toEqual(["Money"]);
     expect(groupOf("ratings")).toEqual(["Reputation"]);
+  });
+
+  it("an expert's session files are in Studio, and My purchases holds bought products only", () => {
+    const expert = buildFindIndex({ nav: buildExpertNav("cp-1") });
+    const hits = (q: string) => filterFind(expert, q).map((e) => e.href);
+    const base = "/dashboard/expert/cp-1";
+    expect(hits("recordings")).toEqual([`${base}/recordings`]);
+    expect(hits("documents")).toEqual([`${base}/documents`]);
+    expect(hits("purchases")).toEqual([`${base}/library`]);
+    expect(hits("library")).toContain(`${base}/library`);
+    expect(hits("studio")[0]).toBe(`${base}/studio`);
   });
 });

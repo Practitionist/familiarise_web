@@ -22,6 +22,7 @@ import { getStreamChatClient } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { getSession } from "@/lib/auth-server";
 import { isPrivileged } from "@/lib/auth-helpers";
+import { callAsOperator } from "@/lib/backoffice/shared-route-log";
 import {
   getChannelTypeFromId,
   isDMChannel,
@@ -93,7 +94,7 @@ export async function addMemberToChannel(
     channelType: resolvedChannelType,
   });
 
-  try {
+  const addMember = async () => {
     const channel = client.channel(resolvedChannelType, channelId);
     if (privileged) {
       await channel.create(); // Creates if doesn't exist, no-op if exists
@@ -114,7 +115,21 @@ export async function addMemberToChannel(
       throw new Error("Forbidden: target user cannot be synced to Stream");
     }
 
-    const response = await channel.addMembers([userId]);
+    return channel.addMembers([userId]);
+  };
+
+  try {
+    const response = await callAsOperator(
+      session.user,
+      {
+        surface: "threads.manage",
+        action: "chat.member.add",
+        targetKind: "StreamChannel",
+        targetId: channelId,
+        after: { userId },
+      },
+      addMember,
+    );
 
     streamLogger.debug("Member added successfully", { channelId, userId });
     return { success: true, response };

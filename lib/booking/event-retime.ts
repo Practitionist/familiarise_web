@@ -2,9 +2,10 @@
  * Re-timing a published webinar: the host picks the new date in one step. The
  * session row moves in place (its Meeting and recordings stay attached) and is
  * stamped `movedAt`; the host and ACCEPTED co-hosts must be free at the new
- * time and it must sit inside each co-host's published hours; attendees busy
- * then are flagged but never block it, and every seat
- * bought before the move may leave with a full refund until `retimeDeadlineAt`.
+ * time and it must sit inside each co-host's published hours, and inside the
+ * host's own when their organisation moves it; attendees busy then are flagged
+ * but never block it, and every seat bought before the move may leave with a
+ * full refund until `retimeDeadlineAt`.
  * A webinar its host confirmedly missed gets its new date here too: that
  * replaces the missed session (`webinar-new-date.ts`) and spends no move.
  *
@@ -25,6 +26,7 @@ import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
+import { stageNoticesForFreedWindows } from "./backup-interest";
 import { BookingRuleError } from "./booking-rule-error";
 import { isTooSoonFor, RESCHEDULE_MIN_LEAD_HOURS } from "./lead-time";
 import { transitionOccurrenceCompletion } from "./transitions";
@@ -39,6 +41,7 @@ import {
 import {
   verifyCohostsFreeForMove,
   verifyHostFreeForMove,
+  verifyWithinHostHours,
 } from "./class-sessions";
 import { claimEventMove } from "./event-move-limit";
 import { hadNewDate } from "./misses";
@@ -241,6 +244,15 @@ export async function retimeWebinar(args: {
                 viewer: args.viewer,
               });
               if (hostProfileId) {
+                // Only the plan's expert may move it outside published hours.
+                if (args.actorUserId !== plan.expertProfile?.user.id) {
+                  await verifyWithinHostHours(tx, {
+                    expertProfileId: hostProfileId,
+                    windows: [{ startsAt, endsAt }],
+                    actorUserId: args.actorUserId,
+                    viewer: args.viewer,
+                  });
+                }
                 await verifyHostFreeForMove(tx, {
                   expertProfileId: hostProfileId,
                   expertUserId: plan.expertProfile?.user.id ?? "",
@@ -293,6 +305,14 @@ export async function retimeWebinar(args: {
                   : retimeLeaveUntil(now, startsAt),
               );
               await recomputeEarningsHold(tx, appointmentId);
+              for (const profileId of profiles) {
+                await stageNoticesForFreedWindows(
+                  tx,
+                  profileId,
+                  [session],
+                  now,
+                );
+              }
               // The bells commit with the move; a crash after commit loses none.
               const groups = splitByClash(
                 seatUserIds.filter((id) => id !== args.actorUserId),

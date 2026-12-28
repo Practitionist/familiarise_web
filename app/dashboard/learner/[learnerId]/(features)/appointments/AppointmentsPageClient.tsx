@@ -71,7 +71,7 @@ export default function AppointmentsPageClient({
               vms={vms}
               adapter={adapter}
               viewerZone={viewerZone}
-              afterHero={alerts}
+              alerts={alerts}
               operatorView={!isOwner}
             />
           </DisplayZoneProvider>

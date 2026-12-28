@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 
 import { BlogHome } from "@/components/blog/BlogHome";
+import { PALETTES } from "@/components/marketing/palettes";
+import { Shell } from "@/components/marketing/Shell";
 import { visibleArticles } from "@/lib/blog/loader";
 
 export const metadata: Metadata = {
@@ -13,5 +15,9 @@ export const metadata: Metadata = {
 };
 
 export default function BlogIndexPage() {
-  return <BlogHome articles={visibleArticles()} />;
+  return (
+    <Shell palette={PALETTES.cobalt}>
+      <BlogHome articles={visibleArticles()} />
+    </Shell>
+  );
 }

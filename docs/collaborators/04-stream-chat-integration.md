@@ -86,7 +86,7 @@ The removal still succeeds. The row is `REMOVED` or `WITHDRAWN` in Postgres, the
 - `lib/stream/revocation-retry-policy.ts`: the attempt cap and the kinds that never give up.
 - `lib/stream/chat-channel/desired-state.ts`: who belongs in the team and session chats.
 - `scripts/cleanup/retry-moderation-enforcement.ts`: the job.
-- The general revocation machinery shared with seats and refunds: [channel lifecycle](../stream/17-channel-lifecycle.md).
+- The general revocation machinery shared with seats and refunds: [channel lifecycle](../stream/10-chat/02-channel-lifecycle.md).
 
 ## Deprecated & Superseded Approaches
 

@@ -97,12 +97,12 @@ describe("the organisation's Reschedule", () => {
 
   it("names the one week it releases, and sends only those sessions", async () => {
     show({ sessions: [at("w1", 72)], blockedBecause: null });
-    fireEvent.click(screen.getByRole("button", { name: "Reschedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask to move it" }));
     expect(await screen.findByText(/1 session is released/)).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "The learner travels that week" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Ask to reschedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask to move it" }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(JSON.parse(post.mock.calls[0][1].body)).toMatchObject({
       slotIds: ["w1"],
@@ -111,7 +111,7 @@ describe("the organisation's Reschedule", () => {
 
   it("greys it with the reason when nothing can move", () => {
     show({ sessions: [], blockedBecause: "Starts in less than 24 hours." });
-    const button = screen.getByRole("button", { name: "Reschedule" });
+    const button = screen.getByRole("button", { name: "Ask to move it" });
     expect(button).toHaveProperty("disabled", true);
     expect(screen.getByText("Starts in less than 24 hours.")).toBeTruthy();
   });

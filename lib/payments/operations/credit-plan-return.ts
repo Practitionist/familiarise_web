@@ -9,11 +9,15 @@ import { PaymentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  fundingRailForIntent,
+  isFreeCreditIntent,
+} from "@/lib/payments/funding-rail";
 import {
   lockPaymentsTx,
   releasePaymentHolds,
 } from "@/lib/payments/payouts/payment-hold";
+import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { RefundValidationError } from "./refund";
 import {
   PARTIAL_CREDIT_CLOSED_PREFIX,
@@ -33,6 +37,20 @@ export async function creditStillUsedPaise(
     _sum: { amountPaise: true },
   });
   return Number(sum._sum.amountPaise ?? 0);
+}
+
+/** What a full refund of the payment returns: its balance or, on a payment made in referral credit, the credit it still holds. */
+export function wholeReturnPaise(
+  db: Pick<Tx, "referralCreditUsage">,
+  payment: {
+    id: string;
+    amountPaise: number;
+    paymentIntent: string;
+  } & Parameters<typeof owedBalancePaise>[1],
+): number | Promise<number> {
+  return fundingRailForIntent(payment.paymentIntent) === "CREDITS"
+    ? creditStillUsedPaise(db, payment.id)
+    : owedBalancePaise(payment.amountPaise, payment);
 }
 
 const ENDED_PLAN_STATUSES = new Set<string>(["CANCELLED", "COMPLETED"]);

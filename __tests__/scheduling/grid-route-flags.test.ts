@@ -497,6 +497,9 @@ describe("a co-host's published hours", () => {
   };
 
   beforeEach(() => {
+    mockedSession.mockResolvedValue({
+      user: { id: "user-expert", expertProfileId: EXPERT_ID },
+    });
     (prisma.class.findFirst as Mock).mockResolvedValue({
       appointment: { id: "appt-class" },
       classPlan: {
@@ -589,20 +592,56 @@ describe("a co-host's published hours", () => {
     expect(options.filter((o) => o.selectable)).toHaveLength(3);
   });
 
+  it.each([
+    ["a signed-out caller", null],
+    ["a learner", { user: { id: "user-learner", role: "USER" } }],
+    [
+      "another expert",
+      { user: { id: "user-other", expertProfileId: "expert-2" } },
+    ],
+  ])("tells %s nothing about the co-hosts", async (_who, session) => {
+    mockedSession.mockResolvedValue(session);
+    const res = await GET(request(`${query}&coHostClosed=1`), { params });
+
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await res.json())).not.toMatch(
+      /outsideCoHostHours|hostClosed/,
+    );
+    expect(JSON.stringify(mockedAppointments.mock.calls)).not.toContain(
+      "cohost-1",
+    );
+    expect(prisma.class.findFirst).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["staff", { user: { id: "user-staff", role: "STAFF" } }, null],
+    [
+      "the organisation's operator",
+      { user: { id: "user-org-admin", role: "USER" } },
+      { id: "membership-1" },
+    ],
+  ])("shows %s the co-hosts' time", async (_who, session, membership) => {
+    mockedSession.mockResolvedValue(session);
+    mockedMembership.mockResolvedValue(membership);
+    const cells = (await cellsOf(
+      await GET(request(query), { params }),
+    )) as CoHostCell[];
+
+    expect(cells.some((c) => c.outsideCoHostHours)).toBe(true);
+    expect(JSON.stringify(mockedAppointments.mock.calls)).toContain("cohost-1");
+  });
+
   it("sends a co-host's closed time beyond the host's hours only when asked", async () => {
     const plain = await cellsOf(await GET(request(query), { params }));
     expect(plain.some((c) => "hostClosed" in c)).toBe(false);
   });
 
   it("names the co-host only for a viewer who already sees names", async () => {
-    const anonymous = (await cellsOf(
+    const unnamed = (await cellsOf(
       await GET(request(query), { params }),
     )) as CoHostCell[];
-    expect(anonymous.some((c) => "outsideCoHostHoursOf" in c)).toBe(false);
+    expect(unnamed.some((c) => "outsideCoHostHoursOf" in c)).toBe(false);
 
-    mockedSession.mockResolvedValue({
-      user: { id: "user-expert", expertProfileId: EXPERT_ID },
-    });
     const own = (await cellsOf(
       await GET(request(`${query}&includeAppointmentDetails=true`), {
         params,
@@ -1536,8 +1575,8 @@ describe("host-only cell flags", () => {
       expect(own.headers.get("ETag")).not.toBe(anonymous.headers.get("ETag"));
     });
 
-    // A lapsed unpaid trial paints free with no row written, so every tag
-    // issued under the older rule has to miss once.
+    // The marker reads more than it did (a lapsed request, the buyer's own
+    // calendar), so every tag issued under the older rule has to miss once.
     it("moved the marker version with the cells' rule", () => {
       const marker = readFileSync(
         path.join(
@@ -1548,7 +1587,7 @@ describe("host-only cell flags", () => {
         ),
         "utf8",
       );
-      expect(marker).toContain('const MARKER_VERSION = "av8";');
+      expect(marker).toContain('const MARKER_VERSION = "av9";');
     });
   });
 });

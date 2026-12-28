@@ -190,7 +190,7 @@ Checkout refuses a time that overlaps another booking the buyer holds or hosts: 
 
 - **The read.** `POST /api/checkout/buyer-clashes` takes the checkout body and answers for the signed-in buyer only (`readBuyerClashes`, `lib/payments/checkout/buyer-clashes.ts`). It uses the commit's own rules: `findLearnerClashes` for what counts as busy, and `seatSessionsToClear` for the sessions a webinar or class seat is sold now. A late joiner is not warned about a session that has run. An unpaid order of theirs for the same consultation plan is left out.
 - **The way out.** A consultation offers "Choose another time". A webinar or class offers its other dates or batches when one is on sale. The trial page links only to the other booking, because its time is already held and can't be moved while a payment is open.
-- **Earlier than checkout.** The webinar page and each class batch on sale show the same notice to a signed-in viewer (`BuyerBusyHint`), and their buttons still work. In the consultation and trial pickers the buyer's own busy times are already not offered; the taken list says "You are already busy then".
+- **Earlier than checkout.** The webinar page, the class join panel and each other batch on sale show the same notice to a signed-in viewer (`BuyerBusyHint`), and their buttons still work.
 - **After a refusal** the page reads again, so a booking made while it was open shows in the same place.
 
 #### Why it only warns
@@ -207,5 +207,4 @@ The read can be out of date a second later, so it never disables the button, and
 
 ## Deprecated & Superseded Approaches
 
-- **A mentorship's "Starts" in the expert's zone.** A buyer in Tokyo who picked 28 Dec read "Starts 27 Dec 2026 IST". The first cycle is still cut on the expert's days, and both lines are printed in the buyer's zone.
-  Delete anything that creates the appointment from the webhook, a Stripe checkout session, a `SKIP_PAYMENT` flag, a flat 20 % fee as the rule, uncapped discount codes, or a class sold by session count alone.
+Delete anything that creates the appointment from the webhook, a Stripe checkout session, a `SKIP_PAYMENT` flag, a flat 20 % fee as the rule, uncapped discount codes, or a class sold by session count alone.

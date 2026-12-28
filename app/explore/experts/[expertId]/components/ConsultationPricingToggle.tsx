@@ -7,7 +7,6 @@ import {
   SingleTimePicker,
   type SingleTimeValue,
 } from "@/components/scheduling/SingleTimePicker";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -16,9 +15,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PlanPicker } from "./PlanPicker";
 import * as Sentry from "@sentry/nextjs";
-import { motion } from "framer-motion";
 import { CheckCircle2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
@@ -31,7 +29,6 @@ import {
   isExpectedRefusal,
   userMessageFrom,
 } from "@/lib/errors/client-refusal";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod";
 import {
@@ -47,6 +44,7 @@ import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import { formatDayLabel } from "@/lib/time/display";
 import { canonicalZone } from "@/lib/time/viewer-zone";
+import { consultationKeyFacts, hoursShort } from "@/lib/explore/plan-facts";
 import { cn } from "@/utils/tailwind";
 import {
   consumePurchaseIntent,
@@ -59,6 +57,16 @@ import {
   EXPERT_PAUSED_HINT,
   consultationCtaFor,
 } from "@/lib/booking/booking-mode";
+import { PRIMARY } from "@/components/explore/details/styles";
+import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
+import {
+  DIALOG_BOX,
+  DIALOG_FOOTER,
+  DIALOG_OUTLINE,
+  DIALOG_PRIMARY,
+  DIALOG_THEME,
+  DIALOG_TITLE,
+} from "./dialog-theme";
 import { timeRange } from "@/lib/time/time-range";
 import { authHref } from "@/lib/navigation/auth-return";
 import { replaceUrl } from "@/lib/navigation/history";
@@ -133,7 +141,7 @@ function ConsultationReview({
   const endsAt = new Date(pick.endsAt);
   const note = noteFor(option.pricePaise);
   return (
-    <div className="dark p-4 sm:p-6 lg:p-8">
+    <div className="space-y-4 p-4 sm:p-6">
       <BookingSummary
         title={option.title}
         price={formatBuyerPrice(option.pricePaise)}
@@ -145,13 +153,23 @@ function ConsultationReview({
         </p>
         <p title={canonicalZone(zone)}>Times in {canonicalZone(zone)}</p>
         <p>{option.duration} consultation</p>
+        <p>No booking fee. The total is shown before you pay.</p>
       </BookingSummary>
+      <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
+        <p className="font-bold">If you cancel</p>
+        <ul>
+          {REFUND_POLICY_COPY.consultationTiers.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <p className="mt-1">{REFUND_POLICY_COPY.expertCancel}</p>
+        <p className="mt-1">{REFUND_POLICY_COPY.orgNote}</p>
+      </div>
     </div>
   );
 }
 
-const STEP_BUTTON_CLASS =
-  "bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-8 h-12 text-base w-full sm:w-auto";
+const STEP_BUTTON_CLASS = cn(DIALOG_PRIMARY, "w-full sm:w-auto sm:px-8");
 
 /** A request the server accepted, shown in its plan's dialog until it closes. */
 type SentRequest = { planId: string; startsAt: string; endsAt: string };
@@ -171,22 +189,22 @@ function RequestSent({
           role="status"
           className="flex flex-col items-center gap-3 p-6 text-center sm:p-10"
         >
-          <CheckCircle2 className="h-8 w-8 text-emerald-400" aria-hidden />
-          <p className="text-lg font-semibold">Request sent</p>
-          <p className="text-sm text-zinc-200">
+          <CheckCircle2 className="h-8 w-8 text-page-deep" aria-hidden />
+          <p className="text-lg font-bold">Request sent</p>
+          <p className="font-semibold">
             {formatDayLabel(startsAt, { zone })},{" "}
             {timeRange(startsAt, endsAt, zone, { clock: "grid" })}
           </p>
-          <p className="text-sm text-zinc-400">
+          <p className="text-zinc-400">
             The expert will confirm or decline soon. You pay only once they
             confirm.
           </p>
         </div>
       </DialogBody>
-      <div className="flex shrink-0 justify-end rounded-b-2xl border-t border-zinc-800 bg-zinc-800/50 px-4 py-4 sm:px-6 lg:px-8">
-        <Button className={STEP_BUTTON_CLASS} onClick={onDone}>
+      <div className={DIALOG_FOOTER}>
+        <button type="button" className={STEP_BUTTON_CLASS} onClick={onDone}>
           Done
-        </Button>
+        </button>
       </div>
     </>
   );
@@ -205,30 +223,33 @@ function StepAdvanceButtons({
   if (step === DATE_STEP) {
     return (
       <>
-        <Button
+        <button
+          type="button"
           className={cn(STEP_BUTTON_CLASS, "md:hidden")}
           onClick={() => onStep(TIME_STEP)}
         >
           Next
-        </Button>
-        <Button
+        </button>
+        <button
+          type="button"
           className={cn(STEP_BUTTON_CLASS, "hidden md:inline-flex")}
           disabled={!hasPick}
           onClick={() => onStep(REVIEW_STEP)}
         >
           Continue
-        </Button>
+        </button>
       </>
     );
   }
   return (
-    <Button
+    <button
+      type="button"
       className={STEP_BUTTON_CLASS}
       disabled={!hasPick}
       onClick={() => onStep(REVIEW_STEP)}
     >
       Continue
-    </Button>
+    </button>
   );
 }
 
@@ -251,26 +272,27 @@ function ConsultationDialogFooter({
   onConfirm: () => void;
 }>) {
   return (
-    <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col items-stretch sm:items-end gap-2 rounded-b-2xl border-t border-zinc-800">
-      {hint && <p className="text-xs text-zinc-400 text-right">{hint}</p>}
-      <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+    <div className="flex shrink-0 flex-col items-stretch gap-2 border-t-[1.5px] border-page-line px-4 py-4 sm:items-end sm:px-6">
+      {hint && <p className="text-right text-sm text-zinc-400">{hint}</p>}
+      <div className="flex w-full flex-col-reverse gap-2.5 sm:w-auto sm:flex-row">
         {step > DATE_STEP && (
-          <Button
-            variant="outline"
-            className="h-12 w-full border-zinc-700 bg-transparent px-6 text-zinc-200 hover:bg-zinc-800 hover:text-white sm:w-auto"
+          <button
+            type="button"
+            className={cn(DIALOG_OUTLINE, "w-full sm:w-auto")}
             onClick={() => onStep(step - 1)}
           >
             Back
-          </Button>
+          </button>
         )}
         {step === REVIEW_STEP ? (
-          <Button
+          <button
+            type="button"
             className={STEP_BUTTON_CLASS}
             onClick={onConfirm}
             disabled={confirmDisabled}
           >
             {confirmLabel}
-          </Button>
+          </button>
         ) : (
           <StepAdvanceButtons step={step} hasPick={hasPick} onStep={onStep} />
         )}
@@ -630,130 +652,87 @@ export default function ConsultationPricingToggle({
 
   if (consultationOptions.length === 0) {
     return (
-      <div className="w-full p-8 text-center text-zinc-400">
+      <div className="w-full py-6 text-zinc-600">
         <p>No consultation plans available at the moment.</p>
       </div>
     );
   }
 
+  const picker = (
+    <PlanPicker
+      label="Consultation plan"
+      choices={consultationOptions.map((option) => ({
+        id: option.id,
+        name: option.title,
+        length: hoursShort(option.durationInHours ?? 1),
+        pricePaise: option.pricePaise,
+      }))}
+      value={activeConsultationOption}
+      onChange={choosePlan}
+    />
+  );
+
   const bookingBlock = bookingBlockFor(session?.user, expertDetails.id);
   if (bookingBlock) {
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
-      <div className="w-full p-8 text-center space-y-3">
-        <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          {copy.title}
-        </h3>
-        <p className="text-zinc-500">{copy.body}</p>
+      <div className="w-full">
+        {picker}
+        <div className="mt-3.5 rounded-r-xl border-l-4 border-page-deep bg-white px-3.5 py-3">
+          <h3 className="text-lg font-bold">{copy.title}</h3>
+          <p>{copy.body}</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <Tabs
-      value={activeConsultationOption}
-      onValueChange={choosePlan}
-      className="w-full space-y-5"
-    >
-      {/* Segmented pill duration toggle */}
-      <TabsList className="relative flex p-1 bg-white/[0.06] rounded-2xl border border-white/[0.08] backdrop-blur-sm h-auto">
-        {consultationOptions.map((option) => {
-          const isActive = activeConsultationOption === option.id;
-          return (
-            <TabsTrigger
-              key={option.id}
-              value={option.id}
-              title={option.title}
-              className="relative min-w-0 flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl data-[state=active]:text-zinc-900 data-[state=active]:bg-transparent data-[state=active]:shadow-none text-zinc-400 transition-colors duration-300 z-10 h-auto whitespace-nowrap"
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="consultation-duration-pill"
-                  className="absolute inset-0 bg-white rounded-xl shadow-sm"
-                  transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
-                />
-              )}
-              <span className="relative z-10 truncate">{option.title}</span>
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
+    <div className="w-full">
+      {picker}
 
-      <div className="grid grid-cols-1 gap-4">
+      <div>
         {consultationOptions.map((option) => {
           const isActive = activeConsultationOption === option.id;
           const sentHere = sent?.planId === option.id ? sent : null;
           return (
-            <motion.div
+            <div
               key={option.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{
-                opacity: isActive ? 1 : 0,
-                y: 0,
-              }}
-              transition={{ duration: 0.2 }}
-              className={isActive ? "block" : "hidden"}
+              className={
+                isActive
+                  ? "block duration-300 animate-in fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+                  : "hidden"
+              }
             >
-              {/* Pricing content — no nested dark card, lives directly in glass parent */}
-              <div className="space-y-1">
-                <h3 className="text-lg font-bold text-white">{option.title}</h3>
-                <p className="text-xs text-zinc-500">{option.description}</p>
-              </div>
+              <p className="mt-3.5 whitespace-nowrap font-headline text-[clamp(3rem,4.4vw,3.875rem)] font-extrabold leading-none tracking-[-0.045em]">
+                {formatBuyerPrice(option.pricePaise)}
+              </p>
+              <p>
+                per session
+                {noteFor(option.pricePaise)
+                  ? ` · ${noteFor(option.pricePaise)}`
+                  : ""}{" "}
+                ·{" "}
+                {consultationKeyFacts({
+                  durationInHours: option.durationInHours ?? 1,
+                })}
+              </p>
 
-              <div className="flex items-end gap-2 my-5">
-                <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatBuyerPrice(option.pricePaise)}
-                </span>
-                <span className="text-zinc-500 text-sm mb-1.5">
-                  / session
-                  {noteFor(option.pricePaise)
-                    ? ` · ${noteFor(option.pricePaise)}`
-                    : ""}
-                </span>
-              </div>
-
-              {option.features && option.features.length > 0 && (
-                <>
-                  <div className="border-t border-white/[0.06] mb-4" />
-                  <div className="space-y-2 mb-5">
-                    <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">
-                      Includes
-                    </p>
-                    <ul className="space-y-2">
-                      {option.features.map((feature, index) => (
-                        <li
-                          key={`feature-${index}`}
-                          className="text-zinc-200 flex items-center text-sm"
-                        >
-                          <CheckCircle2 className="w-4 h-4 mr-2.5 text-emerald-400 flex-shrink-0" />
-                          {feature}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </>
-              )}
-
-              {/* Two CTAs: read first, or book now. The toggle stays a chooser
-                and hands detail off to the plan page. */}
-              <Button
-                asChild
-                variant="outline"
-                className="w-full mb-3 bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-11 text-sm transition-all duration-200"
-              >
-                <Link
-                  href={`/explore/programs/plans/consultations/${option.id}`}
-                >
-                  Open details
-                </Link>
-              </Button>
-
-              <Button
-                className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-12 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
+              <button
+                type="button"
+                className={cn(PRIMARY, "mt-3 w-full")}
                 onClick={() => handleBookNowClick(option.id)}
               >
-                Book Now
-              </Button>
+                {requestMode ? "Request to book" : "Book now"}
+              </button>
+              <p className="mt-2 text-sm">
+                No booking fee. The total is shown before you pay.
+              </p>
+              {requestMode && (
+                <p className="mt-2 text-sm">
+                  Each request is approved by the expert. You pay only once they
+                  confirm.
+                </p>
+              )}
               <Dialog
                 open={dialogPlanId === option.id}
                 onOpenChange={(open) => {
@@ -764,12 +743,19 @@ export default function ConsultationPricingToggle({
                 {/* Centred, with a gutter on every side and never taller than the
                     screen: the header and the checkout button stay put and only
                     the middle scrolls. Width steps up with the screen. */}
-                <DialogContent className="flex max-h-[min(calc(100dvh-1.5rem),52rem)] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-0 text-white shadow-2xl sm:max-w-[640px] sm:rounded-2xl md:max-w-[880px] lg:max-w-[960px] xl:max-w-[1050px]">
-                  <DialogHeader className="shrink-0 border-b border-zinc-800 p-4 pr-12 text-left sm:p-6 sm:pr-14 lg:p-8 lg:pr-14">
-                    <DialogTitle className="text-lg sm:text-xl lg:text-2xl font-semibold">
+                <DialogContent
+                  style={DIALOG_THEME.style}
+                  className={cn(
+                    DIALOG_BOX,
+                    DIALOG_THEME.className,
+                    "sm:max-w-[640px] md:max-w-[880px] lg:max-w-[960px] xl:max-w-[1050px]",
+                  )}
+                >
+                  <DialogHeader className="shrink-0 border-b-[1.5px] border-page-line p-4 pr-16 text-left sm:p-6 sm:pr-16">
+                    <DialogTitle className={DIALOG_TITLE}>
                       Book {option.title}
                     </DialogTitle>
-                    <DialogDescription className="text-zinc-400 text-base">
+                    <DialogDescription className="text-base text-zinc-400">
                       {sentHere
                         ? "Your request is with the expert."
                         : `Select a date and time for your ${option.duration} consultation`}
@@ -791,7 +777,7 @@ export default function ConsultationPricingToggle({
                     />
                   ) : (
                     <>
-                      <div className="dark shrink-0">
+                      <div className="shrink-0">
                         <BookingSteps
                           steps={BOOKING_STEPS}
                           current={shownStep}
@@ -801,7 +787,7 @@ export default function ConsultationPricingToggle({
                         {/* Kept mounted on Review so a time taken meanwhile is still dropped. */}
                         <div
                           className={cn(
-                            "p-4 sm:p-6 lg:p-8",
+                            "p-4 sm:p-6",
                             shownStep === REVIEW_STEP && "hidden",
                           )}
                         >
@@ -868,10 +854,10 @@ export default function ConsultationPricingToggle({
                   )}
                 </DialogContent>
               </Dialog>
-            </motion.div>
+            </div>
           );
         })}
       </div>
-    </Tabs>
+    </div>
   );
 }

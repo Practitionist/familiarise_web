@@ -47,12 +47,8 @@ async function seedAssignment(userId: string) {
   });
 }
 
-/** The payment's checkout spent ₹200 of referral credit, one code use and one engagement. */
-export async function seedCheckoutConsumption(
-  userId: string,
-  paymentId: string,
-  pricePaise: number,
-) {
+/** ₹200 of vested referral credit this payment's checkout spent whole. */
+export async function seedSpentCredit(userId: string, paymentId: string) {
   const credit = await prisma.referralCredit.create({
     data: {
       userId,
@@ -75,6 +71,16 @@ export async function seedCheckoutConsumption(
       originalAmountPaise: BigInt(CREDIT_PAISE),
     },
   });
+  return { creditId: credit.id };
+}
+
+/** The payment's checkout spent ₹200 of referral credit, one code use and one engagement. */
+export async function seedCheckoutConsumption(
+  userId: string,
+  paymentId: string,
+  pricePaise: number,
+) {
+  const { creditId } = await seedSpentCredit(userId, paymentId);
   const code = await prisma.discountCode.create({
     data: {
       code: `DBTIER-${randomUUID().slice(0, 8)}`,
@@ -100,7 +106,7 @@ export async function seedCheckoutConsumption(
   );
   return {
     paymentId,
-    creditId: credit.id,
+    creditId,
     codeId: code.id,
     assignmentId: assignment.id,
   };

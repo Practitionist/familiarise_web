@@ -18,6 +18,7 @@ import {
 } from "../../../lib/api/scope/list-appointments";
 import { pendingConsultationWhere } from "../../../lib/data/needs-you";
 import { readOrgPendingRequests } from "../../../lib/data/org-pending-requests";
+import { expertHasLeftOrg } from "../../../lib/booking/org-actor";
 import { readExpertNeedsYou } from "../../../lib/data/expert-needs-you";
 import { listDocumentsScoped } from "../../../lib/api/scope/list-documents";
 import type { Scope } from "../../../lib/api/scope/parse";
@@ -506,4 +507,31 @@ describe("the host org sees bookings on plans it hosts, whatever the buyer's tag
     });
     expect(items.map((d) => d.id)).toEqual([hostedDoc.id]);
   });
+});
+
+it("knows an expert who left the organisation from one who is in it or never was", async () => {
+  const org = await seedOrg("ACTIVE");
+  const [member, former, outsider] = [
+    await seedHost(),
+    await seedHost(),
+    await seedHost(),
+  ];
+  for (const [host, status] of [
+    [member, "ACTIVE"],
+    [former, "REMOVED"],
+  ] as const) {
+    await prisma.orgMembership.create({
+      data: {
+        userId: host.userId,
+        organizationId: org.id,
+        role: "MEMBER",
+        persona: "EXPERT",
+        expertProfileId: host.expertProfileId,
+        status,
+      },
+    });
+  }
+  expect(await expertHasLeftOrg(org.id, member.expertProfileId)).toBe(false);
+  expect(await expertHasLeftOrg(org.id, former.expertProfileId)).toBe(true);
+  expect(await expertHasLeftOrg(org.id, outsider.expertProfileId)).toBe(false);
 });

@@ -6,6 +6,7 @@ import {
   GET,
   POST,
 } from "../../../app/api/admin/referrals/founding-waivers/route";
+import { POST as changeWaiver } from "../../../app/api/admin/referrals/waivers/route";
 import prisma from "../../../lib/prisma";
 import { REFERRAL_CONFIG_ID } from "../../../lib/referrals/program-config";
 import { seedHost } from "../booking/harness";
@@ -120,6 +121,24 @@ describe("granting a founding waiver", () => {
     expect((await grant(unverified.expertProfileId)).status).toBe(403);
 
     expect(await foundingCount()).toBe(before);
+  });
+
+  it("one that was ended keeps its seat, and the expert can't be given another", async () => {
+    await signInAs("ADMIN");
+    const { expertProfileId } = await seedHost();
+    await openSeats(3);
+    await grant(expertProfileId);
+    const [waiver] = await waiversOf(expertProfileId);
+
+    const ended = await changeWaiver(
+      post({ action: "REVOKE", waiverId: waiver.id }),
+      { params: Promise.resolve({}) },
+    );
+
+    expect(ended.status).toBe(200);
+    expect((await waiversOf(expertProfileId))[0].sessionsRemaining).toBe(0);
+    expect(await (await GET()).json()).toMatchObject({ remaining: 2 });
+    expect((await grant(expertProfileId)).status).toBe(409);
   });
 
   it("gives the last seat to only one of two experts granted at once", async () => {

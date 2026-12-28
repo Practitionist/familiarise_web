@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/use-toast";
 import {
   CallingState,
@@ -9,19 +8,10 @@ import {
   useCallStateHooks,
   VideoPreview,
 } from "@stream-io/video-react-sdk";
-import {
-  Mic,
-  MicOff,
-  Video,
-  VideoOff,
-  Settings,
-  Loader2,
-  Volume2,
-  CalendarClock,
-  Timer,
-} from "lucide-react";
+import { Mic, MicOff, Video, VideoOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/lib/auth-client";
+import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
 import { cn } from "@/utils/tailwind";
 import {
   createMicLevelMeter,
@@ -29,27 +19,16 @@ import {
 } from "@/lib/stream/audio-level";
 import {
   formatScheduledAt,
+  formatTimeOfDay,
   sessionHeading,
   sessionSubheading,
   useSessionClock,
   useSessionInfo,
 } from "../session-info";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { pingHostLive } from "../host-live-ping";
 import { toJoinFailure, type JoinFailure } from "../join-failure";
+import { bookingBack } from "./booking-links";
+import { DeviceSelects } from "./DeviceSelects";
 import { ExitMeetingButton } from "./ExitMeetingButton";
 import { JoinFailureCard } from "./JoinFailureCard";
 import { LobbyEndedPanel } from "./LobbyEndedPanel";
@@ -57,6 +36,7 @@ import {
   RecordingConsentNotice,
   silentLobbyText,
 } from "./RecordingConsentNotice";
+import { FOCUS, HEADLINE, roomButton, Spinner } from "./ui";
 import { useRecordingNotice } from "../hooks/useRecordingNotice";
 
 interface MeetingSetupProps {
@@ -70,114 +50,41 @@ interface MeetingSetupProps {
   onCallEnded: () => void;
 }
 
-const DeviceSelector = () => {
-  const { useMicrophoneState, useCameraState, useSpeakerState } =
-    useCallStateHooks();
-  const micState = useMicrophoneState();
-  const camState = useCameraState();
-  const speakerState = useSpeakerState?.();
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
 
-  const [selectedMic, setSelectedMic] = useState<string>("");
-  const [selectedCam, setSelectedCam] = useState<string>("");
-  const [selectedSpeaker, setSelectedSpeaker] = useState<string>("");
-
-  useEffect(() => {
-    if (micState.selectedDevice) setSelectedMic(micState.selectedDevice);
-  }, [micState.selectedDevice]);
-
-  useEffect(() => {
-    if (camState.selectedDevice) setSelectedCam(camState.selectedDevice);
-  }, [camState.selectedDevice]);
-
-  useEffect(() => {
-    if (speakerState?.selectedDevice)
-      setSelectedSpeaker(speakerState.selectedDevice);
-  }, [speakerState?.selectedDevice]);
-
+function DeviceToggle({
+  on,
+  label,
+  Icon,
+  onClick,
+}: Readonly<{
+  on: boolean;
+  label: string;
+  Icon: typeof Mic;
+  onClick: () => void;
+}>) {
   return (
-    <div className="space-y-4">
-      {/* Camera */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Video className="w-4 h-4" />
-          <Label className="text-sm font-medium">Camera</Label>
-        </div>
-        <Select
-          value={selectedCam}
-          onValueChange={async (val) => {
-            setSelectedCam(val);
-            await camState.camera.select(val);
-          }}
-        >
-          <SelectTrigger className="bg-card border-border">
-            <SelectValue placeholder="Select Camera" />
-          </SelectTrigger>
-          <SelectContent>
-            {camState.devices?.map((d) => (
-              <SelectItem key={d.deviceId} value={d.deviceId}>
-                {d.label || `Camera ${d.deviceId}`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* Microphone */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Mic className="w-4 h-4" />
-          <Label className="text-sm font-medium">Microphone</Label>
-        </div>
-        <Select
-          value={selectedMic}
-          onValueChange={async (val) => {
-            setSelectedMic(val);
-            await micState.microphone.select(val);
-          }}
-        >
-          <SelectTrigger className="bg-card border-border">
-            <SelectValue placeholder="Select Microphone" />
-          </SelectTrigger>
-          <SelectContent>
-            {micState.devices?.map((d) => (
-              <SelectItem key={d.deviceId} value={d.deviceId}>
-                {d.label || `Microphone ${d.deviceId}`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* Speakers */}
-      {speakerState?.devices && speakerState.devices.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Volume2 className="w-4 h-4" />
-            <Label className="text-sm font-medium">Speakers</Label>
-          </div>
-          <Select
-            value={selectedSpeaker}
-            onValueChange={async (val) => {
-              setSelectedSpeaker(val);
-              await speakerState.speaker.select(val);
-            }}
-          >
-            <SelectTrigger className="bg-card border-border">
-              <SelectValue placeholder="Select Speakers" />
-            </SelectTrigger>
-            <SelectContent>
-              {speakerState.devices.map((d) => (
-                <SelectItem key={d.deviceId} value={d.deviceId}>
-                  {d.label || `Speaker ${d.deviceId}`}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={cn(
+        "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 font-bold sm:flex-none",
+        on ? "rm-btn text-white" : "bg-red-100 text-red-900 hover:bg-red-200",
+        FOCUS,
       )}
-    </div>
+    >
+      <Icon aria-hidden className="h-5 w-5" />
+      {label}
+    </button>
   );
-};
+}
 
 const MeetingSetup = ({
   setIsSetupComplete,
@@ -216,7 +123,6 @@ const MeetingSetup = ({
   const micBarRef = useRef<HTMLDivElement | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const [joinFailure, setJoinFailure] = useState<JoinFailure | null>(null);
   // One automatic check per ended call id, so a room the server still admits cannot loop.
   const checkedEndedCid = useRef<string | null>(null);
@@ -226,12 +132,25 @@ const MeetingSetup = ({
   const info = useSessionInfo(role);
   const clock = useSessionClock(info.startsAt, info.endsAt);
   const { data: session } = useSession();
-  const scheduledAt = formatScheduledAt(
-    info.startsAt,
-    session?.user?.timezone ?? null,
-  );
-  const heading = sessionHeading(info);
-  const subheading = sessionSubheading(info);
+  const zone = session?.user?.timezone ?? null;
+  const scheduledAt = formatScheduledAt(info.startsAt, zone);
+  const endsAt = formatTimeOfDay(info.endsAt, zone);
+  // The person you are meeting; a host of a group session sees the offering instead.
+  const isGroup = isOneToManyAppointmentType(info.appointmentType);
+  const isClassRoom = info.appointmentType === "CLASS";
+  const heading =
+    isGroup && role === "host"
+      ? (info.offeringTitle ?? info.fallbackTitle)
+      : sessionHeading(info);
+  const subheading =
+    isGroup && role === "host" ? null : sessionSubheading(info);
+  const when =
+    clock.phase === "in-progress" || clock.phase === "overrunning"
+      ? "Happening now"
+      : clock.status;
+  const intro = [info.typeLabel, when].filter(Boolean);
+  const back = bookingBack(info.appointmentId);
+  const myName = session?.user?.name ?? "";
 
   const initDevices = useCallback(async () => {
     try {
@@ -337,264 +256,163 @@ const MeetingSetup = ({
     }
   };
 
-  const joinLabel =
-    clock.phase === "in-progress" || clock.phase === "overrunning"
-      ? "Join now"
-      : clock.phase === "early"
-        ? "Join early"
-        : "Join meeting";
+  const footnote = () => {
+    if (listenOnly) return silentLobbyText(recordingChoice.notice, isClassRoom);
+    return isCameraOn
+      ? "Others will see and hear you."
+      : "You join with your camera off. You can turn it on any time.";
+  };
 
-  /** Mic and camera toggles, kept beside the preview so a change is seen. */
-  const deviceToggles = (
-    <div className="flex items-center gap-3">
-      {!listenOnly && (
-        <>
-          <button
-            type="button"
-            onClick={toggleMic}
-            aria-label={isMicOn ? "Turn microphone off" : "Turn microphone on"}
-            aria-pressed={isMicOn}
-            className={cn(
-              "w-12 h-12 rounded-full flex items-center justify-center transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
-              isMicOn
-                ? "bg-white/10 text-white hover:bg-white/20"
-                : "bg-red-500 text-white hover:bg-red-600",
-            )}
-          >
-            {isMicOn ? (
-              <Mic className="w-5 h-5" />
-            ) : (
-              <MicOff className="w-5 h-5" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleCamera}
-            aria-label={isCameraOn ? "Turn camera off" : "Turn camera on"}
-            aria-pressed={isCameraOn}
-            className={cn(
-              "w-12 h-12 rounded-full flex items-center justify-center transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
-              isCameraOn
-                ? "bg-white/10 text-white hover:bg-white/20"
-                : "bg-red-500 text-white hover:bg-red-600",
-            )}
-          >
-            {isCameraOn ? (
-              <Video className="w-5 h-5" />
-            ) : (
-              <VideoOff className="w-5 h-5" />
-            )}
-          </button>
-        </>
-      )}
-
-      <button
-        type="button"
-        onClick={() => setShowSettings(true)}
-        aria-label="Audio and video settings"
-        aria-haspopup="dialog"
-        className={cn(
-          "w-12 h-12 rounded-full flex items-center justify-center transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
-          "bg-white/10 text-white hover:bg-white/20",
-        )}
-      >
-        <Settings className="w-5 h-5" />
-      </button>
-    </div>
-  );
+  const primaryAction = () => {
+    if (callEndedAt) {
+      return (
+        <LobbyEndedPanel
+          meetingId={meetingId}
+          isHost={role === "host"}
+          onCheckAgain={onCallEnded}
+        />
+      );
+    }
+    if (joinFailure) {
+      return (
+        <JoinFailureCard
+          variant="inline"
+          kind={joinFailure.kind}
+          detail={joinFailure.message}
+          isRetrying={isJoining}
+          onRetry={handleJoinMeeting}
+        />
+      );
+    }
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={handleJoinMeeting}
+          disabled={isJoining}
+          className={roomButton("main", "rm-ink w-full text-lg text-white")}
+        >
+          {isJoining && <Spinner />}
+          {isJoining ? "Joining…" : "Join now"}
+        </button>
+        <p className="mt-2.5 text-center text-[0.9375rem] text-zinc-700">
+          {footnote()}
+        </p>
+      </div>
+    );
+  };
 
   return (
-    <div className="relative min-h-dvh bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900 px-4 py-6 sm:px-6 lg:px-8">
-      {/* Background pattern */}
-      <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiMyMjIiIGZpbGwtb3BhY2l0eT0iMC4wNSI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-50" />
-
-      <div className="relative z-10 mx-auto w-full max-w-6xl">
-        {/* #1067 — the route had no exit but the browser Back button. */}
-        <ExitMeetingButton className="-ml-3" />
+    <div className="rm-page flex min-h-dvh w-full flex-col text-white">
+      <div className="px-4 pt-3 md:px-8">
+        <ExitMeetingButton href={back.href} label={back.label} />
       </div>
 
-      <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-6rem)] w-full max-w-6xl items-center">
-        {/*
-          The preview used to sit in a narrow max-w-lg column, so it was small
-          and cropped. It is now the subject: a full-width 16:9 frame in the
-          wide column, with the session details and Join beside it on a desktop
-          and stacked beneath it on anything narrower.
-        */}
-        <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8 lg:items-center">
-          {/* Preview + the controls that change it */}
-          <div className="space-y-4">
-            <div className="meeting-lobby-preview relative aspect-video w-full overflow-hidden rounded-2xl bg-zinc-950 shadow-2xl ring-1 ring-white/10">
-              <VideoPreview mirror={true} />
-              {!isCameraOn && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950">
-                  <div className="mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-zinc-800">
-                    <VideoOff className="h-8 w-8 text-zinc-500" />
-                  </div>
-                  <p className="text-sm font-medium text-zinc-400">
-                    {listenOnly ? "You are not on camera" : "Camera is off"}
+      <div className="mx-auto grid w-full max-w-[88rem] flex-1 content-center items-center gap-x-14 gap-y-7 px-4 pb-10 pt-4 md:px-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]">
+        <div className="grid gap-4">
+          <div className="meeting-lobby-preview relative aspect-video w-full overflow-hidden rounded-3xl bg-zinc-800 landscape-compact:max-h-[55dvh]">
+            <VideoPreview mirror={true} />
+            {!isCameraOn && (
+              <div className="absolute inset-0 grid place-items-center bg-zinc-800 p-6 text-center">
+                <div>
+                  <span
+                    aria-hidden
+                    className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-zinc-600 text-2xl font-bold"
+                  >
+                    {initialsOf(myName)}
+                  </span>
+                  <p className="mt-3 font-semibold">
+                    {listenOnly && !isClassRoom
+                      ? "You’ll watch and listen"
+                      : "Your camera is off"}
                   </p>
                 </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              {deviceToggles}
-
-              {/* The on/off chips that used to sit here are gone: the toggles
-                  are now beside the preview and go red when off, and the
-                  preview says so itself, so the chips only repeated them. */}
-              {isMicOn && !listenOnly && (
-                <div className="min-w-0 flex-1 sm:max-w-xs">
-                  <div className="flex items-center gap-3">
-                    <Mic className="h-4 w-4 shrink-0 text-zinc-500" />
-                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
-                      <div
-                        ref={micBarRef}
-                        className="h-full rounded-full bg-white"
-                        style={{ width: "0%" }}
-                      />
-                    </div>
-                  </div>
-                  <p className="mt-1.5 pl-7 text-xs text-zinc-400">
-                    {isSpeaking
-                      ? "We can hear you"
-                      : "Say something to check your microphone"}
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Session details + the primary action */}
-          <div className="rounded-2xl border border-border/50 bg-card/95 p-6 shadow-2xl backdrop-blur-xl">
-            {/* Header — the person first, the offering under it, and the type
-                as a quiet chip. It was an upper-cased enum in the largest type
-                on the screen, above the name of the person you are meeting. */}
-            <div className="flex flex-wrap items-center gap-2">
-              {info.typeLabel && (
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                  {info.typeLabel}
-                </span>
-              )}
-              {clock.status && (
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-xs font-medium",
-                    clock.phase === "in-progress" ||
-                      clock.phase === "overrunning"
-                      ? "bg-green-500/15 text-green-500"
-                      : clock.phase === "starting-soon"
-                        ? "bg-foreground text-background"
-                        : "bg-muted text-muted-foreground",
-                  )}
-                >
-                  {clock.phase === "in-progress" ||
-                  clock.phase === "overrunning"
-                    ? "In progress"
-                    : clock.status}
-                </span>
-              )}
-            </div>
-
-            <h1 className="mt-2 truncate text-fluid-2xl font-semibold tracking-tight text-foreground">
-              {heading}
-            </h1>
-            {subheading && (
-              <p className="truncate text-sm text-muted-foreground">
-                {subheading}
-              </p>
-            )}
-
-            {(scheduledAt || (info.durationMinutes ?? 0) > 0) && (
-              <div className="mt-4 space-y-1.5 text-sm text-muted-foreground">
-                {scheduledAt && (
-                  <span className="flex items-center gap-1.5">
-                    <CalendarClock className="h-4 w-4 shrink-0" />
-                    {scheduledAt}
-                  </span>
-                )}
-                {(info.durationMinutes ?? 0) > 0 && (
-                  <span className="flex items-center gap-1.5">
-                    <Timer className="h-4 w-4 shrink-0" />
-                    {info.durationMinutes} min
-                  </span>
-                )}
               </div>
             )}
+          </div>
 
-            <RecordingConsentNotice choice={recordingChoice} />
-
-            {callEndedAt ? (
-              <LobbyEndedPanel
-                meetingId={meetingId}
-                isHost={role === "host"}
-                onCheckAgain={onCallEnded}
+          {!listenOnly && (
+            <div className="flex flex-wrap gap-2">
+              <DeviceToggle
+                on={isMicOn}
+                label={isMicOn ? "Mic on" : "Mic off"}
+                Icon={isMicOn ? Mic : MicOff}
+                onClick={() => void toggleMic()}
               />
-            ) : joinFailure ? (
-              <div className="mt-6">
-                <JoinFailureCard
-                  variant="inline"
-                  kind={joinFailure.kind}
-                  detail={joinFailure.message}
-                  isRetrying={isJoining}
-                  onRetry={handleJoinMeeting}
+              <DeviceToggle
+                on={isCameraOn}
+                label={isCameraOn ? "Camera on" : "Camera off"}
+                Icon={isCameraOn ? Video : VideoOff}
+                onClick={() => void toggleCamera()}
+              />
+            </div>
+          )}
+
+          {!listenOnly && !micState.hasBrowserPermission && (
+            <p
+              role="alert"
+              className="rounded-xl bg-amber-200 px-4 py-3 text-[0.9375rem] font-semibold text-black"
+            >
+              Your browser is blocking the microphone. Tap the lock beside the
+              address, allow the microphone, and come back here.
+            </p>
+          )}
+
+          {isMicOn && !listenOnly && (
+            <div className="flex items-center gap-3">
+              <Mic aria-hidden className="h-5 w-5 shrink-0" />
+              <div
+                aria-hidden
+                className="rm-meter h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-zinc-700"
+              >
+                <div
+                  ref={micBarRef}
+                  className="h-full bg-white"
+                  style={{ width: "0%" }}
                 />
               </div>
-            ) : (
-              <Button
-                onClick={handleJoinMeeting}
-                disabled={isJoining}
-                className="mt-6 h-12 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground shadow-lg transition-colors hover:bg-primary/90 disabled:opacity-70"
-              >
-                {isJoining ? (
-                  <>
-                    <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                    Joining...
-                  </>
-                ) : (
-                  joinLabel
-                )}
-              </Button>
-            )}
-
-            {/* Replaces "Tip: test your mic and camera before joining", which
-                restated the screen. This only appears when there is something
-                the person would otherwise be surprised by. */}
-            {listenOnly ? (
-              <p className="mt-3 text-center text-xs text-muted-foreground">
-                {silentLobbyText(recordingChoice.notice)}
+              <p className="text-[0.9375rem]">
+                {isSpeaking
+                  ? "We can hear you"
+                  : "Say something to check your microphone"}
               </p>
-            ) : (
-              (!micState.hasBrowserPermission || !isCameraOn) && (
-                <p className="mt-3 text-center text-xs text-muted-foreground">
-                  {!micState.hasBrowserPermission
-                    ? "Your browser is blocking the microphone. Allow access to be heard."
-                    : "Your camera is off — you will join with audio only."}
-                </p>
-              )
+            </div>
+          )}
+
+          <DeviceSelects
+            listenOnly={listenOnly}
+            className="hidden sm:grid-cols-3 lg:grid"
+          />
+        </div>
+
+        <div className="rm-silver grid gap-6 rounded-3xl p-5 text-zinc-950 shadow-2xl sm:p-7">
+          <div>
+            {intro.length > 0 && (
+              <p className="text-zinc-700">{intro.join(". ")}.</p>
+            )}
+            <h1
+              className={cn(
+                HEADLINE,
+                "mt-1.5 text-balance text-[clamp(1.875rem,3vw,2.75rem)] leading-none [overflow-wrap:anywhere]",
+              )}
+            >
+              {heading}
+            </h1>
+            {subheading && <p className="mt-2.5 text-lg">{subheading}</p>}
+            {scheduledAt && (
+              <p className="mt-1 text-zinc-700">
+                {endsAt ? `${scheduledAt}, until ${endsAt}` : scheduledAt}
+              </p>
             )}
           </div>
-        </div>
-      </div>
 
-      {/*
-        Was an inline block under the controls, so on a short viewport the
-        device lists ran off the bottom of the page and the lower options were
-        unreachable. DialogContent is portalled, caps itself at 90dvh and
-        scrolls internally, and brings Esc/outside-click/focus-trap with it.
-      */}
-      <Dialog open={showSettings} onOpenChange={setShowSettings}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Audio &amp; video settings</DialogTitle>
-          </DialogHeader>
-          <DeviceSelector />
-        </DialogContent>
-      </Dialog>
+          <RecordingConsentNotice choice={recordingChoice} />
+
+          {primaryAction()}
+        </div>
+
+        <DeviceSelects listenOnly={listenOnly} className="lg:hidden" />
+      </div>
     </div>
   );
 };

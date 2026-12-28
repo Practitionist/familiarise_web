@@ -32,9 +32,6 @@ vi.mock("../../components/appointments/AppointmentSheet", () => ({
 vi.mock("../../components/appointments/LazyAppointmentChatSheet", () => ({
   LazyAppointmentChatSheet: () => null,
 }));
-vi.mock("../../components/appointments/NextUpHero", () => ({
-  NextUpHero: () => null,
-}));
 
 import { AppointmentsShell } from "../../components/appointments/AppointmentsShell";
 import { DashboardContextBar } from "../../components/dashboard/DashboardContextBar";

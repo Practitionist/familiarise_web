@@ -3,7 +3,7 @@
  */
 
 /**
- * Routes that return payout, referral-credit, top-up and plan rows read whole,
+ * Routes that return referral-credit, top-up and plan rows read whole,
  * or a booking with its plan row nested, name INR beside every amount, under the
  * one key `currency`. Stored rows go
  * through each route's real query, projected onto a mocked Prisma. The plan
@@ -24,6 +24,8 @@ const mockExpert = vi.hoisted(() => ({
   payoutAccounts: [],
 }));
 const mockPlan = vi.hoisted(() => ({
+  classes: [],
+  webinars: [],
   id: "plan-1",
   title: "Plan",
   pricePaise: 50_000,
@@ -108,21 +110,6 @@ const mockRows: Record<string, Row> = vi.hoisted(() => ({
   },
   expertProfile: mockExpert,
   learnerProfile: mockRequester,
-  expertPayout: {
-    id: "po-1",
-    amountPaise: 40_000,
-    status: "PAID",
-    createdAt: mockAt,
-    expertProfile: mockExpert,
-    earnings: [
-      {
-        id: "ee-1",
-        expertSharePaise: 40_000,
-        createdAt: mockAt,
-        payment: { id: "pay-1", amountPaise: 50_000, createdAt: mockAt },
-      },
-    ],
-  },
   referralCredit: {
     id: "rc-1",
     userId: "u-1",
@@ -248,17 +235,6 @@ const B = (b: Row) => b as Record<string, Record<string, unknown>>;
 
 type Case = [string, string, Row, (b: Row) => unknown[], number];
 it.each<Case>([
-  [
-    "admin payout detail",
-    "@/app/api/admin/payouts/[id]/route",
-    { id: "po-1" },
-    (b) => {
-      const payout = B(b).payout;
-      const earnings = payout.earnings as Row[];
-      return [payout, ...earnings, ...earnings.map((e) => e.payment)];
-    },
-    3,
-  ],
   [
     "referral credits",
     "@/app/api/referrals/credits/route",

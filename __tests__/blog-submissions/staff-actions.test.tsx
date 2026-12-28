@@ -34,18 +34,22 @@ function show(change: Partial<StaffBlogSubmission> = {}) {
 const button = (name: string) =>
   screen.getByRole("button", { name }) as HTMLButtonElement;
 
+const choice = (name: string) =>
+  screen.getByRole("radio", { name: new RegExp(`^${name}`) });
+
 describe("the decision", () => {
   it("disables approve for staff on a flagged article and says why", () => {
     show({ isSensitive: true });
-    expect(button("Approve").disabled).toBe(true);
+    expect(choice("Approve")).toBeDisabled();
     expect(screen.getByText(/only an admin can approve it\. You/)).toBeTruthy();
-    expect(button("Decline").disabled).toBe(false);
+    expect(choice("Decline")).toBeEnabled();
     expect(screen.queryByRole("button", { name: /advice/ })).toBeNull();
   });
 
   it("lets an admin approve it and clear the flag, sending the version read", () => {
     const send = show({ isSensitive: true, viewerIsAdmin: true });
     expect(button("Clear the advice flag")).toBeTruthy();
+    fireEvent.click(choice("Approve"));
     fireEvent.click(button("Approve"));
     expect(send).toHaveBeenCalledWith(
       "/api/admin/blog-submissions/s1",
@@ -54,10 +58,11 @@ describe("the decision", () => {
     );
   });
 
-  it.each(["Request changes", "Decline"])(
+  it.each(["Ask for changes", "Decline"])(
     "%s asks for feedback before it sends anything",
     (name) => {
       const send = show();
+      fireEvent.click(choice(name));
       fireEvent.click(button(name));
       expect(send).not.toHaveBeenCalled();
       expect(screen.getByRole("alert").textContent).toMatch("feedback");
@@ -66,6 +71,7 @@ describe("the decision", () => {
 
   it("declines only after a confirmation", async () => {
     const send = show();
+    fireEvent.click(choice("Decline"));
     fireEvent.change(screen.getByLabelText(/^Feedback to the expert/), {
       target: { value: "Not a fit" },
     });
@@ -88,7 +94,7 @@ describe("the decision", () => {
 
   it("stops asking for changes after the last round", () => {
     show({ round: 4 });
-    expect(button("Request changes").disabled).toBe(true);
+    expect(choice("Ask for changes")).toBeDisabled();
   });
 });
 

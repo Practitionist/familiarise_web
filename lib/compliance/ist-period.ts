@@ -106,6 +106,37 @@ export function istDayStartOfKey(dayKey: string): Date | null {
   return istDateKey(start) === dayKey.trim() ? start : null;
 }
 
+/** The IST day of the month holding `at`, 1 to 31. */
+export function istDayOfMonth(at: Date): number {
+  return istCalendarDay(at).getUTCDate();
+}
+
+/**
+ * `at` moved on by whole IST calendar months, keeping its IST time of day; a day
+ * the target month lacks becomes its last. `anchorDay` is the day a run of
+ * periods counts from, and comes back once a short month has cut it off.
+ */
+export function addIstMonths(
+  at: Date,
+  months: number,
+  anchorDay?: number,
+): Date {
+  const ist = new Date(at.getTime() + IST_OFFSET_MS);
+  const year = ist.getUTCFullYear();
+  const month = ist.getUTCMonth();
+  const day = ist.getUTCDate();
+  const lastDayOf = (m: number) =>
+    new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
+  const wanted =
+    day === lastDayOf(month) && anchorDay && anchorDay > day ? anchorDay : day;
+  ist.setUTCFullYear(
+    year,
+    month + months,
+    Math.min(wanted, lastDayOf(month + months)),
+  );
+  return new Date(ist.getTime() - IST_OFFSET_MS);
+}
+
 /** The IST calendar month holding `at`, as `YYYY-MM`. */
 export function istMonthKey(at: Date): string {
   return istDateKey(at).slice(0, 7);

@@ -26,6 +26,7 @@ vi.mock("@/components/events/FreeCancellationLine", () => ({
 }));
 
 import { BatchSchedule } from "@/app/explore/programs/plans/classes/[classPlanId]/components/BatchSchedule";
+import { ClientClassRegistration } from "@/app/explore/programs/plans/classes/[classPlanId]/components/ClientClassRegistration";
 import { ClientWebinarRegistration } from "@/app/explore/programs/plans/webinars/[webinarPlanId]/components/ClientWebinarRegistration";
 import { deriveBatchCards } from "@/lib/booking/batch-cards";
 
@@ -103,7 +104,8 @@ it.each([
   expect(asked()).toEqual([]);
 });
 
-it("marks only the class batch that clashes", async () => {
+/** A class with two batches, 3 and 10 days ahead. */
+const classPlan = () => {
   const batch = (id: string, inDays: number) => ({
     id,
     status: "SCHEDULED",
@@ -135,12 +137,18 @@ it("marks only the class batch that clashes", async () => {
     lateJoinUntilSession: null,
     waitlistEnabled: true,
     classes: [batch("cls-1", 3), batch("cls-2", 10)],
-  } as never as Parameters<typeof BatchSchedule>[0]["plan"];
+  } as never as Parameters<typeof BatchSchedule>[0]["plan"] &
+    Parameters<typeof ClientClassRegistration>[0]["plan"];
+  return { plan, cards: deriveBatchCards(plan, plan.classes, new Date()) };
+};
+
+it("marks only the class batch that clashes, and leaves the chosen one to the join panel", async () => {
+  const { plan, cards } = classPlan();
   busyAt("cls-2", new Date(Date.now() + 10 * DAY));
   show(
     <BatchSchedule
       plan={plan}
-      cards={deriveBatchCards(plan, plan.classes, new Date())}
+      cards={cards}
       zone="UTC"
       enrolledAppointmentIds={[]}
       waitingAppointmentIds={[]}
@@ -150,8 +158,29 @@ it("marks only the class batch that clashes", async () => {
   expect(
     await screen.findAllByText(/You already have a session booked during/),
   ).toHaveLength(1);
-  expect(asked().sort()).toEqual(["cls-1", "cls-2"]);
+  expect(asked()).toEqual(["cls-2"]);
   expect(
     screen.getAllByRole("link", { name: "Enrol in this batch" }),
   ).toHaveLength(2);
+});
+
+it("says in the class join panel that the viewer is busy, and still lets them register", async () => {
+  const { plan, cards } = classPlan();
+  busyAt("cls-1", new Date(Date.now() + 3 * DAY));
+  show(
+    <ClientClassRegistration
+      plan={plan}
+      enrolledAppointmentIds={[]}
+      waitingAppointmentIds={[]}
+      viewerUserId="u-1"
+      waitlistEnabled
+      batch={cards[0]}
+      zone="UTC"
+    />,
+  );
+  expect(
+    await screen.findByText(/You already have a session booked during/),
+  ).toBeVisible();
+  expect(asked()).toEqual(["cls-1"]);
+  expect(screen.getByRole("link", { name: /Register Now/ })).toBeVisible();
 });

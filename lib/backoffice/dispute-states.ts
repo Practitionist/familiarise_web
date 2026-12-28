@@ -49,10 +49,10 @@ export const DISPUTE_STATE_BADGE: Record<
   DisputeState,
   { label: string; tone: Tone }
 > = {
-  needs_response: { label: "Needs response", tone: "warning" },
-  under_review: { label: "Under review", tone: "caution" },
-  won: { label: "Won", tone: "success" },
-  lost: { label: "Lost", tone: "critical" },
+  needs_response: { label: "Needs our evidence", tone: "warning" },
+  under_review: { label: "With the bank", tone: "info" },
+  won: { label: "We won", tone: "success" },
+  lost: { label: "We lost", tone: "critical" },
   closed: { label: "Closed", tone: "neutral" },
 };
 

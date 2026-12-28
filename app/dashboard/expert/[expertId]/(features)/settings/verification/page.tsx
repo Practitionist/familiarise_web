@@ -1,6 +1,5 @@
 "use client";
 
-import { Card, CardContent } from "@/components/ui/card";
 import { ExpertSettingsSectionPage } from "../ExpertSettingsLoader";
 import { VerificationSection } from "../sections/VerificationSection";
 
@@ -10,13 +9,7 @@ export default function VerificationSettingsPage({
 }: Readonly<{ params: Promise<{ expertId: string }> }>) {
   return (
     <ExpertSettingsSectionPage params={params}>
-      {(expert) => (
-        <Card>
-          <CardContent className="p-6">
-            <VerificationSection expert={expert} />
-          </CardContent>
-        </Card>
-      )}
+      {(expert) => <VerificationSection expert={expert} />}
     </ExpertSettingsSectionPage>
   );
 }

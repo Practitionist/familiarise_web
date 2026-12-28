@@ -1,3 +1,4 @@
+import type { OrgStatus } from "@prisma/client";
 import { APIError } from "better-auth/api";
 import prisma from "@/lib/prisma";
 import { emailDomain, providerDomains } from "@/lib/sso/domains";
@@ -10,6 +11,21 @@ const NON_SSO_PROVIDERS = new Set(["credential", "google", "github"]);
 
 export function isSsoProviderId(providerId: string): boolean {
   return !NON_SSO_PROVIDERS.has(providerId);
+}
+
+/**
+ * A suspended or deactivated org's IdP mints no session, on a first link or a
+ * returning login. Members keep every other way into their account.
+ */
+export function assertSsoOrganizationActive(
+  status: OrgStatus | null | undefined,
+): void {
+  if (status !== "SUSPENDED" && status !== "DEACTIVATED") return;
+  throw new APIError("FORBIDDEN", {
+    message:
+      "Your organization's sign-in is paused. Contact your administrator.",
+    code: "SSO_ORGANIZATION_INACTIVE",
+  });
 }
 
 /**
@@ -35,16 +51,7 @@ export async function assertSsoEmailOnDomain(
         })
       : null;
   const organizationId = provider?.organizationId;
-  // Enforcement already ignores a suspended or deactivated org; its IdP must
-  // not keep minting sessions either.
-  const orgStatus = provider?.organization?.status;
-  if (orgStatus === "SUSPENDED" || orgStatus === "DEACTIVATED") {
-    throw new APIError("FORBIDDEN", {
-      message:
-        "Your organization's sign-in is paused. Contact your administrator.",
-      code: "SSO_ORGANIZATION_INACTIVE",
-    });
-  }
+  assertSsoOrganizationActive(provider?.organization?.status);
   const covered =
     !!provider?.domainVerified &&
     !!organizationId &&

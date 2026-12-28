@@ -56,7 +56,8 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   await members.openInvitations(organisation.id);
   await members.inviteLearner(INVITEE.email);
   await expect(members.dialog).toBeHidden();
-  await expect(members.invitation(INVITEE.email)).toContainText("Pending");
+  await expect(members.waitingHeading).toBeVisible();
+  await expect(members.invitation(INVITEE.email)).toBeVisible();
 
   await expect.poll(async () => (await invitation())?.status).toBe("PENDING");
   const sent = await invitation();
@@ -72,17 +73,21 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   const theirPage = await anotherPerson();
   const invite = invitationScreen(theirPage);
   await invite.open(sent!.token);
-  await expect(invite.heading(ORGANISATION.name)).toBeVisible();
-  await expect(invite.invitedAs).toContainText("as a Learner");
+  await expect(invite.invitedHeading(ORGANISATION.name)).toBeVisible();
+  await expect(invite.invitedAs).toContainText("as a learner");
   await invite.signInToAccept();
   await signInScreen(theirPage).signIn(INVITEE.email, PASSWORD);
 
-  // Signing in returns to the link, which accepts and moves on by itself.
+  // Signing in returns to the link, which asks before joining.
+  await expect(invite.askToJoin(ORGANISATION.name)).toBeVisible();
+  expect(await memberships()).toEqual([]);
+  await invite.join(ORGANISATION.name);
+  await invite.openOrganisation(ORGANISATION.name);
   await expect(theirPage).toHaveURL(
     new RegExp(`/dashboard/organization/${organisation.id}/home$`),
   );
   const home = organisationHomeScreen(theirPage);
-  await expect(home.sponsoredSessions).toBeVisible();
+  await expect(home.allowance).toBeVisible();
   await expect(home.myProgram).toBeVisible();
   await expect(home.organisationName(ORGANISATION.name)).toBeVisible();
 
@@ -100,5 +105,6 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   });
 
   await members.openInvitations(organisation.id);
+  await members.showAccepted();
   await expect(members.invitation(INVITEE.email)).toContainText("Accepted");
 });

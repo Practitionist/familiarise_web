@@ -136,7 +136,7 @@ export async function remindApprovedPayment(args: {
   if (!learner?.email) throw notAwaitingPayment(args.id);
 
   // Once per 24 h, measured from the last manual reminder's own outbox row
-  // (state-as-outbox, ADR 27): the Upstash window reports `reset` on the UTC
+  // (state in Postgres is the queue): the Upstash window reports `reset` on the UTC
   // day bucket, so it read "next in 4 h" right after a first send. The
   // limiter stays underneath as the same-second burst guard, keyed by
   // appointment; it fails open like `applyRateLimit`, but reported.

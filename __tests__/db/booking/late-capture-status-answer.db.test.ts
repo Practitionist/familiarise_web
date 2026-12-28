@@ -6,6 +6,7 @@
  * tombstone. Another buyer's order id is refused. The refund door is stubbed
  * suite-wide, so each case gives it the answer the gateway would.
  */
+import "./harness-empty-orders";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 

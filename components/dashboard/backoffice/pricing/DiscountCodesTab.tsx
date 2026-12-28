@@ -1,23 +1,21 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
-import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
-import { useOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
+import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
+import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { Button } from "@/components/ui/button";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 import { useListParams } from "@/hooks/useListParams";
 import {
   DISCOUNT_CODE_STATES,
@@ -43,7 +41,7 @@ const ALL = "all";
 const FILTER_KEYS = ["state"] as const;
 
 const STATE_OPTIONS = [
-  { value: ALL, label: "Every state" },
+  { value: ALL, label: "All codes" },
   ...DISCOUNT_CODE_STATES.map((state) => ({
     value: state,
     label: DISCOUNT_CODE_STATE_LABEL[state],
@@ -67,72 +65,8 @@ async function fetchCodes(filterQuery: string, page: number) {
   return readListBody(
     await fetch(`${DISCOUNT_CODES_ENDPOINT}?${params}`),
     discountCodePageSchema,
-    "Discount codes could not load.",
+    "Discount codes could not be loaded.",
   );
-}
-
-function StateBadge({ code }: Readonly<{ code: DiscountCodeRow }>) {
-  const state = discountCodeState(code, new Date());
-  return (
-    <StatusBadge
-      label={DISCOUNT_CODE_STATE_LABEL[state]}
-      tone={STATE_TONE[state]}
-    />
-  );
-}
-
-const COLUMNS: ResponsiveColumn<DiscountCodeRow>[] = [
-  {
-    key: "code",
-    header: "Code",
-    primary: true,
-    cell: (c) => (
-      <span className="block min-w-0 space-y-0.5">
-        <CopyId value={c.code} label="code" />
-        {c.description && (
-          <span className="block text-xs font-normal text-muted-foreground">
-            {c.description}
-          </span>
-        )}
-      </span>
-    ),
-  },
-  { key: "gives", header: "What it gives", cell: describeDiscount },
-  {
-    key: "used",
-    header: "Used",
-    className: "tabular-nums",
-    cell: describeUses,
-  },
-  {
-    key: "expires",
-    header: "Expires",
-    cell: (c) => <OperatorTime value={c.expiresAt} fallback="Never" />,
-  },
-  {
-    key: "state",
-    header: "State",
-    cell: (c) => <StateBadge code={c} />,
-  },
-];
-
-/** Row actions built outside render, so the table never remounts them. */
-function codeActions(
-  onEdit: (code: DiscountCodeRow) => void,
-  onToggle: (code: DiscountCodeRow) => void,
-) {
-  return function CodeActions(c: DiscountCodeRow) {
-    return (
-      <div className="flex items-center justify-end gap-1">
-        <Button size="sm" variant="ghost" onClick={() => onEdit(c)}>
-          Edit
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => onToggle(c)}>
-          {c.isActive ? "Pause" : "Resume"}
-        </Button>
-      </div>
-    );
-  };
 }
 
 /** The form's target: a stored code to edit, or "new". */
@@ -146,7 +80,6 @@ export function DiscountCodesTab() {
   const list = useListParams({ filterKeys: FILTER_KEYS });
   const [editing, setEditing] = useState<Editing>(null);
   const [toggling, setToggling] = useState<DiscountCodeRow | null>(null);
-  const rowActions = useMemo(() => codeActions(setEditing, setToggling), []);
 
   const state = stateParam.parse(list.filters.state);
   const request = new URLSearchParams();
@@ -166,23 +99,25 @@ export function DiscountCodesTab() {
     isPlaceholderData || !data ? undefined : data.total,
     PAGE_SIZE,
   );
-
-  const toggle = useOpsDoor({
-    success: toggling?.isActive ? "Code paused" : "Code resumed",
-    invalidate: [DISCOUNT_CODES_QUERY_KEY],
-    onDone: () => setToggling(null),
-  });
+  const door = useDoor([DISCOUNT_CODES_QUERY_KEY]);
   const filtered = Boolean(list.q) || state !== null;
-  const newCode = (
-    <Button size="sm" onClick={() => setEditing("new")}>
-      <Plus className="mr-1 h-4 w-4" /> New code
-    </Button>
-  );
+  const codes = data?.codes ?? [];
+  const now = new Date();
 
   return (
-    <div className="space-y-4">
-      <ResponsiveTable<DiscountCodeRow>
-        toolbar={
+    <>
+      <ListPanel
+        title="Discount codes"
+        action={
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() => setEditing("new")}
+          >
+            Make a code
+          </Button>
+        }
+        filters={
           <FilterBar
             search={{
               label: "Search discount codes",
@@ -202,36 +137,74 @@ export function DiscountCodesTab() {
             ]}
             canClear={filtered}
             onClear={list.clear}
-          >
-            {newCode}
-          </FilterBar>
+          />
         }
-        columns={COLUMNS}
-        rows={data?.codes ?? []}
-        getRowId={(c) => c.id}
-        rowActions={rowActions}
-        isLoading={isPending && !data}
-        error={isError && !data}
+        loading={isPending}
+        failed={isError && !data}
         onRetry={() => void refetch()}
+        errorTitle="Discount codes could not be loaded"
+        isEmpty={codes.length === 0}
         empty={
           filtered ? (
             <NoResults onClear={list.clear} />
           ) : (
             <EmptyState
               title="No discount codes yet"
-              description="A code takes a percentage or a fixed amount off an order at checkout."
+              description="A code takes a share or a set amount off an order at checkout."
             />
           )
         }
-      />
-      {(data?.total ?? 0) > 0 && (
-        <TablePagination
-          page={list.page}
-          pageSize={PAGE_SIZE}
-          total={data?.total ?? 0}
-          onPageChange={list.setPage}
-        />
-      )}
+        stale={isPlaceholderData}
+        pagination={{
+          page: list.page,
+          pageSize: PAGE_SIZE,
+          total: data?.total ?? 0,
+          onPageChange: list.setPage,
+        }}
+      >
+        {codes.map((code) => {
+          const codeState = discountCodeState(code, now);
+          return (
+            <ListRow
+              roomy
+              key={code.id}
+              title={<CopyId value={code.code} label="code" />}
+              detail={
+                <>
+                  <span className="block">
+                    {describeDiscount(code)} · used {describeUses(code)}
+                    {code.expiresAt && (
+                      <>
+                        {" · ends "}
+                        <OperatorTime value={code.expiresAt} />
+                      </>
+                    )}
+                  </span>
+                  {code.description && (
+                    <span className="block">{code.description}</span>
+                  )}
+                </>
+              }
+              meta={
+                <StatusBadge
+                  label={DISCOUNT_CODE_STATE_LABEL[codeState]}
+                  tone={STATE_TONE[codeState]}
+                />
+              }
+              actions={
+                <>
+                  <Button variant="ghost" onClick={() => setEditing(code)}>
+                    Change
+                  </Button>
+                  <Button variant="outline" onClick={() => setToggling(code)}>
+                    {code.isActive ? "Pause" : "Turn on"}
+                  </Button>
+                </>
+              }
+            />
+          );
+        })}
+      </ListPanel>
 
       {editing && (
         <DiscountCodeForm
@@ -239,31 +212,32 @@ export function DiscountCodesTab() {
           onClose={() => setEditing(null)}
         />
       )}
-
-      <ReasonDialog
-        open={toggling !== null}
-        onOpenChange={(open) => !open && setToggling(null)}
-        title={
-          toggling?.isActive
-            ? `Pause ${toggling.code}`
-            : `Resume ${toggling?.code ?? ""}`
-        }
-        description={
-          toggling?.isActive
-            ? "Checkout stops accepting the code until it is resumed."
-            : "Checkout accepts the code again, within its expiry and use limit."
-        }
-        confirmLabel={toggling?.isActive ? "Pause" : "Resume"}
-        pending={toggle.isPending}
-        onConfirm={(reason) =>
-          toggling &&
-          toggle.mutate({
-            url: `${DISCOUNT_CODES_ENDPOINT}/${toggling.id}`,
-            body: { isActive: !toggling.isActive, reason },
-            method: "PATCH",
-          })
-        }
-      />
-    </div>
+      {toggling && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setToggling(null)}
+          title={
+            toggling.isActive
+              ? `Pause ${toggling.code}?`
+              : `Turn ${toggling.code} on again?`
+          }
+          description={
+            toggling.isActive
+              ? "Checkout stops taking the code until someone turns it on again. Orders already placed keep their discount."
+              : "Checkout takes the code again, until it ends or is used up."
+          }
+          confirmLabel={toggling.isActive ? "Pause it" : "Turn it on"}
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            await door(
+              `${DISCOUNT_CODES_ENDPOINT}/${toggling.id}`,
+              { isActive: !toggling.isActive, reason },
+              toggling.isActive ? "Code paused" : "Code turned on",
+              "PATCH",
+            );
+          }}
+        />
+      )}
+    </>
   );
 }

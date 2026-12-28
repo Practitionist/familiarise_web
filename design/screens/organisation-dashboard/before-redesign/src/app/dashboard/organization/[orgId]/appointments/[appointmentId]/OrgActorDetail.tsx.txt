@@ -1,0 +1,481 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2 } from "lucide-react";
+import type { AppointmentStatus, AppointmentsType } from "@prisma/client";
+
+import {
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
+import { KeyValueList, Section } from "@/components/dashboard/Section";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import {
+  bookingStatusBadge,
+  type OpenRescheduleInput,
+} from "@/lib/appointments/booking-status";
+import { orgActorStatus } from "@/lib/appointments/org-actor-status";
+import { humanizeEnum } from "@/lib/ui/tone";
+import {
+  outageRefundLine,
+  refundTermsNote,
+} from "@/lib/appointments/payment-display";
+import { formatCurrencyAmount } from "@/utils/formatting";
+import {
+  CancelRefundPreviewSchema,
+  type CancelRefundPreview,
+} from "@/schemas/appointments";
+import {
+  applyRefundRequote,
+  cancelPreviewQueryKey,
+  cancelPreviewUrl,
+  cancelRefusalFrom,
+  CancelRefusedError,
+  readRefundQuoteChanged,
+  refundChangedToast,
+  refundNowSentence,
+  shownQuoteBody,
+  UNPAID_CANCEL_QUOTE,
+} from "@/lib/appointments/cancel-requote";
+import type { OrgEventMove } from "@/lib/appointments/org-event-move";
+import type { OrgRescheduleTarget } from "@/lib/appointments/org-reschedule";
+import { trialCancelRequest } from "@/schemas/trials";
+import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
+import { OrgEventMoveSection } from "./OrgEventMoveSection";
+import { AllocateOrgBookingDialog } from "../AllocateOrgBookingDialog";
+import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { createSubmissionKeys } from "@/lib/api/submission-key";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { datedStamp } from "@/lib/time/zone-clock";
+
+export interface OrgActorDetailProps {
+  orgId: string;
+  orgName: string;
+  appointmentId: string;
+  meta: {
+    title: string;
+    kind: AppointmentsType;
+    status: AppointmentStatus | null;
+    /** DIRECT_CHECKOUT or REQUEST_SUBMITTED for a 1:1 or plan. */
+    source?: string | null;
+    paid?: boolean;
+    /** Sessions parked for ops. */
+    parkedSessions?: number;
+    /** A mentorship's plan end has passed. */
+    planEnded?: boolean;
+    /** A one-session booking whose session was voided. */
+    missed?: { outcome: string | null };
+    reschedule?: OpenRescheduleInput | null;
+    expertName: string | null;
+    learnerName: string | null;
+    learnerUserId: string | null;
+    /** The delivering expert and one session's length, for the allocate picker. */
+    expertProfileId: string | null;
+    sessionMinutes: number | null;
+    sessions: {
+      id: string;
+      startsAt: Date;
+      endsAt: Date | null;
+      /** The word for a voided session, else null. */
+      voidedAs?: string | null;
+    }[];
+  };
+  canCancel: boolean;
+  /** What "Reschedule" would release; null when this member may not ask. */
+  reschedule: OrgRescheduleTarget | null;
+  /** A sold webinar or class on this organisation's plan, when this member may move it. */
+  eventMove?: OrgEventMove | null;
+  canAllocate?: boolean;
+  isMentorship: boolean;
+  /** A trial is quoted and cancelled at its own door, keyed by this id. */
+  trialId?: string | null;
+  /** Set for a platform operator, who reschedules and cancels from the back office instead. */
+  opsHref?: string | null;
+}
+
+/** What the ask gives up. A plan moves one week at a time. */
+function releaseSentence(
+  isPlan: boolean,
+  sessions: OrgRescheduleTarget["sessions"],
+  zone: string,
+): string {
+  if (!isPlan)
+    return "The current time is released and the expert picks a new one.";
+  const n = sessions.length;
+  return `A plan moves one week at a time. ${n} session${n === 1 ? " is" : "s are"} released, from ${datedStamp(sessions[0].startsAt, zone)}, and the expert picks new times. The other sessions stay.`;
+}
+
+async function postJson(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
+  const res = await fetchWithIdentity(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok)
+    throw new Error(errorMessageFromBody(json, "That didn't go through."));
+  return json;
+}
+
+function RefundQuote({
+  url,
+  wholeEvent,
+}: Readonly<{ url: string; wholeEvent: boolean }>) {
+  const quote = useQuery<CancelRefundPreview>({
+    queryKey: cancelPreviewQueryKey(url),
+    queryFn: async () => {
+      const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+      if (!res.ok) {
+        const refusal = cancelRefusalFrom(await res.json().catch(() => null));
+        throw refusal ?? new Error("Could not estimate the refund");
+      }
+      const parsed = CancelRefundPreviewSchema.safeParse(await res.json());
+      if (!parsed.success) throw new Error("Could not estimate the refund");
+      return parsed.data;
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  if (quote.isPending) {
+    return (
+      <p className="text-sm text-muted-foreground">Estimating the refund…</p>
+    );
+  }
+  if (quote.error instanceof CancelRefusedError) {
+    return <p className="text-sm text-destructive">{quote.error.message}</p>;
+  }
+  if (quote.isError && !wholeEvent) {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground">
+          We couldn&apos;t load the refund just now. You can cancel once it has
+          loaded.
+        </p>
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto p-0 text-sm"
+          onClick={() => void quote.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (quote.isError) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        We couldn&apos;t estimate the refund; the cancellation policy still
+        applies.
+      </p>
+    );
+  }
+  if (quote.data.paid === false) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Nothing was paid for this booking, so there is nothing to refund.
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm">
+      Estimated refund:{" "}
+      <span className="font-medium">
+        {formatCurrencyAmount(
+          quote.data.estimatedRefundPaise,
+          quote.data.currency,
+        )}
+      </span>
+      {/* A class refunds each seat its own undelivered part, so no one percentage is true of it. */}
+      {wholeEvent ? "." : refundTermsNote(quote.data)}
+      {outageRefundLine(quote.data)}
+    </p>
+  );
+}
+
+/**
+ * The operator view of one org appointment: metadata for `operations.read`,
+ * and for the funding org's authorized operators an "Acting for <Org>"
+ * slot allocation, reschedule request, and cancellation.
+ */
+export function OrgActorDetail({
+  orgId,
+  orgName,
+  appointmentId,
+  meta,
+  canCancel,
+  reschedule: rescheduleTarget,
+  eventMove = null,
+  canAllocate = false,
+  isMentorship,
+  trialId = null,
+  opsHref = null,
+}: Readonly<OrgActorDetailProps>) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const { zone } = useZoneClock();
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [rescheduleKeyFor] = useState(createSubmissionKeys);
+  const showAllocate = Boolean(canAllocate);
+  const canReschedule = rescheduleTarget !== null;
+  const acting =
+    ((canCancel || canReschedule || eventMove) && !opsHref) || showAllocate;
+  const fullStatus = orgActorStatus(meta);
+  const status = fullStatus ? bookingStatusBadge(fullStatus) : null;
+
+  const queryClient = useQueryClient();
+  // A webinar or class cancel refunds every seat and binds no figure.
+  const wholeEvent = meta.kind === "WEBINAR" || meta.kind === "CLASS";
+  const previewUrl = trialId
+    ? `/api/trials/${trialId}/cancel/preview`
+    : cancelPreviewUrl(appointmentId);
+  const sendCancel = (shown: CancelRefundPreview | undefined) => {
+    const headers = { "Content-Type": "application/json" };
+    const quote = shown?.paid === false ? undefined : shown;
+    if (trialId) {
+      const { url, body } = trialCancelRequest(
+        trialId,
+        quote ?? UNPAID_CANCEL_QUOTE,
+      );
+      return fetchWithIdentity(url, {
+        method: "DELETE",
+        headers,
+        body: JSON.stringify(body),
+      });
+    }
+    return fetchWithIdentity(`/api/appointments/${appointmentId}/cancel`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        notes: `Cancelled on behalf of ${orgName}`,
+        ...shownQuoteBody(
+          quote && {
+            estimatedRefundPaise: quote.estimatedRefundPaise,
+            creditRestoresInFull: quote.creditRestoresInFull,
+            expectedPaid: quote.expectedPaid,
+          },
+        ),
+      }),
+    });
+  };
+  const cancel = async () => {
+    // The click carries the quote the dialog showed; a different server quote
+    // answers 409 with the new figure, which re-renders the dialog.
+    const shown = queryClient.getQueryData<CancelRefundPreview>(
+      cancelPreviewQueryKey(previewUrl),
+    );
+    if (!shown && !wholeEvent) {
+      const { error } =
+        queryClient.getQueryState(cancelPreviewQueryKey(previewUrl)) ?? {};
+      throw error instanceof CancelRefusedError
+        ? error
+        : new Error(
+            "The refund hasn't loaded yet. Load it, then confirm again.",
+          );
+    }
+    const res = await sendCancel(shown);
+    const json: unknown = await res.json().catch(() => null);
+    if (!res.ok) {
+      const requote = res.status === 409 ? readRefundQuoteChanged(json) : null;
+      if (requote) {
+        const currency = applyRefundRequote(queryClient, previewUrl, requote);
+        // An unpaid screen has no figure to correct, so its new quote is read afresh.
+        if (shown?.paid === false) {
+          await queryClient.invalidateQueries({
+            queryKey: cancelPreviewQueryKey(previewUrl),
+          });
+        }
+        throw new Error(
+          `${refundChangedToast(requote, currency).title}. ${refundNowSentence(requote, currency)} Check it and confirm again.`,
+        );
+      }
+      throw new Error(errorMessageFromBody(json, "That didn't go through."));
+    }
+    toast({
+      title: "Booking cancelled",
+      description: `Cancelled for ${orgName}.`,
+    });
+    router.refresh();
+  };
+
+  const reschedule = async ({ reason }: { reason?: string }) => {
+    const url = isMentorship
+      ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
+      : `/api/appointments/${appointmentId}/reschedule`;
+    const releases = rescheduleTarget?.sessions ?? [];
+    const body = isMentorship
+      ? { reason, slotIds: releases.map((s) => s.id) }
+      : { reason };
+    // Keyed on the whole request and the times it releases, so a later move of
+    // the same booking never replays an earlier answer.
+    const key = rescheduleKeyFor({
+      url,
+      body,
+      releases: releases.map((s) => [s.id, new Date(s.startsAt).getTime()]),
+    });
+    await postJson(url, body, { "Idempotency-Key": key });
+    toast({
+      title: "Reschedule requested",
+      description: "The expert will pick a new time.",
+    });
+    router.refresh();
+  };
+
+  return (
+    <>
+      <DashboardHeader
+        title={meta.title}
+        description={`${humanizeEnum(meta.kind)} under ${orgName}`}
+        back={{
+          href: `/dashboard/organization/${orgId}/appointments?tab=everyone`,
+          label: "Appointments",
+        }}
+      />
+      <DashboardContent>
+        {acting && (
+          <div className="flex items-start gap-2 rounded-md border border-border bg-muted p-3 text-sm">
+            <Building2 className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              <span className="font-medium">Acting for {orgName}.</span> Changes
+              you make here are recorded under your name as the
+              organization&apos;s decision, and the attendee and expert are
+              notified.
+            </p>
+          </div>
+        )}
+
+        <Section variant="card">
+          <KeyValueList
+            items={[
+              {
+                label: "Status",
+                value: status ? (
+                  <div className="space-y-1">
+                    <StatusBadge {...status} />
+                    {fullStatus?.line && (
+                      <p className="text-xs text-muted-foreground">
+                        {fullStatus.line}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  "—"
+                ),
+              },
+              { label: "Expert", value: meta.expertName ?? "—" },
+              { label: "Attendee", value: meta.learnerName ?? "—" },
+              {
+                label: "Sessions",
+                value:
+                  meta.sessions.length === 0
+                    ? "Not scheduled yet"
+                    : meta.sessions
+                        .map((s) => {
+                          const at = datedStamp(s.startsAt, zone);
+                          return s.voidedAs ? `${at} (${s.voidedAs})` : at;
+                        })
+                        .join(" · "),
+              },
+            ]}
+          />
+        </Section>
+
+        {eventMove && !opsHref && meta.expertProfileId && (
+          <OrgEventMoveSection
+            move={eventMove}
+            appointmentId={appointmentId}
+            expertProfileId={meta.expertProfileId}
+            title={meta.title}
+          />
+        )}
+
+        {acting && (
+          <div className="flex flex-wrap gap-2">
+            {showAllocate &&
+              meta.expertProfileId &&
+              meta.sessionMinutes !== null && (
+                <AllocateOrgBookingDialog
+                  orgId={orgId}
+                  appointmentId={appointmentId}
+                  planTitle={meta.title}
+                  expertName={meta.expertName}
+                  learnerName={meta.learnerName}
+                  learnerUserId={meta.learnerUserId}
+                  expertProfileId={meta.expertProfileId}
+                  sessionMinutes={meta.sessionMinutes}
+                />
+              )}
+            {rescheduleTarget?.blockedBecause && !opsHref && (
+              <div className="space-y-1">
+                <Button
+                  variant="outline"
+                  disabled
+                  aria-describedby="reschedule-blocked"
+                >
+                  Reschedule
+                </Button>
+                <p
+                  id="reschedule-blocked"
+                  className="text-xs text-muted-foreground"
+                >
+                  {rescheduleTarget.blockedBecause}
+                </p>
+              </div>
+            )}
+            {rescheduleTarget &&
+              !rescheduleTarget.blockedBecause &&
+              !opsHref && (
+                <ConfirmDialog
+                  title="Ask to reschedule?"
+                  description={releaseSentence(
+                    isMentorship,
+                    rescheduleTarget.sessions,
+                    zone,
+                  )}
+                  confirmLabel="Ask to reschedule"
+                  requireReason={{ label: "Why is it moving?" }}
+                  onConfirm={reschedule}
+                  trigger={<Button variant="outline">Reschedule</Button>}
+                />
+              )}
+            {canCancel && !opsHref && (
+              <ConfirmDialog
+                open={cancelOpen}
+                onOpenChange={setCancelOpen}
+                title="Cancel this booking?"
+                description="The booking ends for everyone on it. Any refund follows the cancellation policy and goes back to how it was paid."
+                confirmLabel="Cancel booking"
+                cancelLabel="Keep booking"
+                tone="destructive"
+                onConfirm={cancel}
+                trigger={<Button variant="destructive">Cancel booking</Button>}
+              >
+                {cancelOpen && (
+                  <RefundQuote url={previewUrl} wholeEvent={wholeEvent} />
+                )}
+              </ConfirmDialog>
+            )}
+          </div>
+        )}
+        {opsHref && (canCancel || canReschedule) && (
+          <OperatorOpsHint href={opsHref} />
+        )}
+        <p className="text-xs text-muted-foreground">
+          Organization roles see when and with whom a session happens, never
+          what was shared in it.
+        </p>
+      </DashboardContent>
+    </>
+  );
+}

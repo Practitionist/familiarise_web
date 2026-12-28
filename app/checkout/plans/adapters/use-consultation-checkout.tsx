@@ -40,6 +40,10 @@ import type { ExpertProfile, ConsultationPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
+  CheckoutWhen,
+  hoursText,
+} from "@/app/checkout/components/CheckoutSplit";
+import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
@@ -412,11 +416,7 @@ export function useConsultationCheckout(
         ? {
             title: "This time can't be booked",
             label: "Choose another time",
-            href: chooseAnotherTimeHref(
-              expertProfileId,
-              planId,
-              validatedSearchParams?.startsAt,
-            ),
+            href: chooseAnotherTimeHref(expertProfileId, planId, validatedSearchParams?.startsAt),
           }
         : null,
     missingMessage: null,
@@ -427,28 +427,46 @@ export function useConsultationCheckout(
       typeLabel: "Consultation",
       title: eventData?.data?.title || "One-on-One Session",
     },
-    detailsTitle: "Consultation Details",
+    back: expertProfileId
+      ? {
+          href: `/explore/experts/${expertProfileId}`,
+          label: `Back to ${userDetails?.name?.split(" ")[0] ?? "the expert"}’s page`,
+        }
+      : undefined,
+    detailsTitle: "Consultation details",
     detailRows: (
       <>
-        <CheckoutDetailRow label="Date">
-          {validatedSearchParams
-            ? formatInViewerZone(
-                validatedSearchParams.startsAt,
-                viewer.zone,
-                "EEEE, d MMMM yyyy",
-              )
-            : "—"}
-        </CheckoutDetailRow>
-        <CheckoutDetailRow label="Time">
-          {validatedSearchParams
-            ? timeRange(
-                new Date(validatedSearchParams.startsAt),
-                new Date(validatedSearchParams.endsAt),
-                viewer.zone,
-                { named: true },
-              )
-            : "—"}
-        </CheckoutDetailRow>
+        <CheckoutWhen
+          label="Date and time"
+          value={
+            validatedSearchParams
+              ? formatInViewerZone(
+                  validatedSearchParams.startsAt,
+                  viewer.zone,
+                  "EEEE, d MMMM yyyy",
+                )
+              : "—"
+          }
+          detail={
+            validatedSearchParams
+              ? timeRange(
+                  new Date(validatedSearchParams.startsAt),
+                  new Date(validatedSearchParams.endsAt),
+                  viewer.zone,
+                  { named: true },
+                )
+              : null
+          }
+          // The busy notice carries the same link when it shows.
+          change={
+            expertProfileId && clashes.length === 0
+              ? {
+                  label: "Choose another time",
+                  href: chooseAnotherTimeHref(expertProfileId, planId, validatedSearchParams?.startsAt),
+                }
+              : null
+          }
+        />
         <BuyerBusyNotice
           clashes={clashes}
           zone={viewer.zone}
@@ -456,17 +474,13 @@ export function useConsultationCheckout(
             expertProfileId
               ? {
                   label: "Choose another time",
-                  href: chooseAnotherTimeHref(
-                    expertProfileId,
-                    planId,
-                    validatedSearchParams?.startsAt,
-                  ),
+                  href: chooseAnotherTimeHref(expertProfileId, planId, validatedSearchParams?.startsAt),
                 }
               : null
           }
         />
         <CheckoutDetailRow label="Duration">
-          {eventData?.data?.durationInHours || 1} hours
+          {hoursText(eventData?.data?.durationInHours || 1)}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Language">
           {eventData?.data?.language || "English"}
@@ -477,15 +491,16 @@ export function useConsultationCheckout(
         <CheckoutDetailRow label="Prerequisites">
           {eventData?.data?.prerequisites || "None"}
         </CheckoutDetailRow>
-        <CheckoutDetailRow label="Material Provided">
+        <CheckoutDetailRow label="Material provided">
           {eventData?.data?.materialProvided || "None"}
         </CheckoutDetailRow>
       </>
     ),
     groupDisclosure: false,
     basePricePaise: eventData?.data?.pricePaise || 0,
-    pricingTitle: "Consultation Pricing",
-    feeLabel: "Session Fee",
+    pricingTitle: "Consultation pricing",
+    feeLabel: "Session fee",
+    holdNote: `We hold this time for ${DIRECT_CHECKOUT_HOLD_MS / 60_000} minutes once you press Pay.`,
     includes: planIncludes(eventData?.data?.whatsIncluded, [
       eventData?.data?.recordingEnabled && "Session recording",
     ]),
@@ -505,7 +520,7 @@ export function useConsultationCheckout(
           eventStartsAt={validatedSearchParams?.startsAt ?? null}
           funding={ctx.purchaseFunding}
           viewerZone={viewer}
-          className="border-t border-border pt-3 text-xs text-muted-foreground"
+          className="border-t border-border pt-4"
         />
       </>
     ),

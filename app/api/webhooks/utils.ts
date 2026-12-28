@@ -355,7 +355,7 @@ export async function handleOrgPaymentSuccess(
           },
         });
         if (orgRow) {
-          const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
+          const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing?tab=wallet`;
           const currency = SETTLEMENT_CURRENCY;
           const newBalancePaise =
             orgRow.billingAccount?.walletBalancePaise ?? 0;
@@ -1398,6 +1398,14 @@ export async function handleRefundCreated(
         // Only the part the sale can still bear is booked; the row keeps what the gateway paid.
         const bookedPaise = loss ? appliedPaise : amount;
 
+        // A refund with no reservation of ours in its notes was made by our team in the Razorpay
+        // dashboard, so its cause is recorded as ours, never as the buyer's.
+        const metadata = {
+          ...(typeof notes?.reservationId !== "string" && {
+            initiatedByUserId: null,
+          }),
+          ...(bookedPaise < amount && { gatewayAmountPaise: amount }),
+        };
         const createdRefund = await tx.refund.create({
           data: {
             amountPaise: bookedPaise,
@@ -1405,9 +1413,7 @@ export async function handleRefundCreated(
             refundId,
             paymentGateway: PaymentGateway.RAZORPAY,
             paymentId: payment.id,
-            ...(bookedPaise < amount && {
-              metadata: { gatewayAmountPaise: amount },
-            }),
+            ...(Object.keys(metadata).length > 0 && { metadata }),
           },
           select: { id: true },
         });

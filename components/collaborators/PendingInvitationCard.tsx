@@ -7,26 +7,14 @@
  * changed in between are shown again instead of being accepted unseen.
  */
 
-import { useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { useToast } from "@/hooks/use-toast";
-import {
-  CollaborationRefusal,
-  describeRefusal,
-  useRespondToInvitation,
-} from "@/hooks/use-collaborations";
-import {
-  REINVITE_COOLDOWN_DAYS,
-  bpsToPercent,
-  inviteExpiresAt,
-} from "@/lib/collaborators/rules";
+import { inviteExpiresAt } from "@/lib/collaborators/rules";
 import { goHref } from "@/lib/dashboard/go";
-import type { SeenTerms } from "@/schemas/collaborators";
 import { useFocusFallback } from "./CollaboratorRow";
+import { InvitationAnswer, useInvitationTerms } from "./InvitationAnswer";
 import {
   ClassScheduleSummary,
   WebinarScheduleSummary,
@@ -34,28 +22,11 @@ import {
 import { TermsSummary } from "./TermsSummary";
 import type { CollaborationWithPlan } from "./types";
 
-const sameTerms = (a: SeenTerms, b: SeenTerms) =>
-  a.role === b.role && a.sharePercent === b.sharePercent;
-
 export function PendingInvitationCard({
   collab,
 }: Readonly<{ collab: CollaborationWithPlan }>) {
   const ref = useFocusFallback<HTMLDivElement>();
-  const respond = useRespondToInvitation();
-  const { toast } = useToast();
-  // The terms a refused accept carried, beside the terms on screen they replaced.
-  const [changed, setChanged] = useState<{
-    terms: SeenTerms;
-    replaced: SeenTerms;
-  } | null>(null);
-
-  const listed: SeenTerms = {
-    role: collab.role,
-    sharePercent: bpsToPercent(collab.revenueShareBps),
-  };
-  // Once the list itself has reloaded, it is the newer word on the terms.
-  const terms =
-    changed && sameTerms(changed.replaced, listed) ? changed.terms : listed;
+  const { terms, changed, setChanged } = useInvitationTerms(collab);
 
   const owner =
     collab.webinarPlan?.expertProfile ?? collab.classPlan?.expertProfile;
@@ -140,40 +111,16 @@ export function PendingInvitationCard({
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row">
-          <ConfirmDialog
-            trigger={
+          <InvitationAnswer
+            collab={collab}
+            terms={terms}
+            onTermsChanged={setChanged}
+            accept={
               <Button type="button" className="min-h-11">
                 Accept…
               </Button>
             }
-            title="Accept this invitation?"
-            description={`You are joining “${collab.planTitle}” on these terms.`}
-            confirmLabel="Accept and join"
-            cancelLabel="Not now"
-            onConfirm={async () => {
-              try {
-                await respond.mutateAsync({
-                  collaboratorId: collab.id,
-                  response: "ACCEPTED",
-                  seenTerms: terms,
-                });
-                toast({
-                  title: "You have joined the team",
-                  description: `“${collab.planTitle}” is now among the plans you help deliver.`,
-                });
-              } catch (error) {
-                if (!(error instanceof CollaborationRefusal)) throw error;
-                if (error.code === "TERMS_CHANGED" && error.detail.terms) {
-                  setChanged({ terms: error.detail.terms, replaced: terms });
-                }
-                throw new Error(describeRefusal(error).sentence);
-              }
-            }}
-          >
-            {summary}
-          </ConfirmDialog>
-          <ConfirmDialog
-            trigger={
+            decline={
               <Button
                 type="button"
                 variant="outline"
@@ -182,24 +129,9 @@ export function PendingInvitationCard({
                 Decline…
               </Button>
             }
-            title="Decline this invitation?"
-            description={`The host is told you declined. “${collab.planTitle}” cannot invite you again for ${REINVITE_COOLDOWN_DAYS} days.`}
-            confirmLabel="Decline"
-            cancelLabel="Not now"
-            tone="destructive"
-            onConfirm={async () => {
-              try {
-                await respond.mutateAsync({
-                  collaboratorId: collab.id,
-                  response: "DECLINED",
-                });
-                toast({ title: "Invitation declined" });
-              } catch (error) {
-                if (!(error instanceof CollaborationRefusal)) throw error;
-                throw new Error(describeRefusal(error).sentence);
-              }
-            }}
-          />
+          >
+            {summary}
+          </InvitationAnswer>
         </div>
       </div>
     </Card>

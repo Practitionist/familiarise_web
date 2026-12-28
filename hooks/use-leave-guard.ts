@@ -31,7 +31,7 @@ function inAppHref(event: MouseEvent): string | null {
 /**
  * Guards unsaved work while `active`: the browser asks before the tab is
  * closed or reloaded, and a plain click on an in-app link is held in
- * `pendingHref` until `leave` or `stay` answers it. New tabs, downloads,
+ * `pendingHref` until `leave` or `stay` answers it, or `active` ends. New tabs, downloads,
  * modified clicks and other sites are left alone. The App Router cannot hold
  * Back or Forward, so those are not prompted.
  */
@@ -62,6 +62,13 @@ export function useLeaveGuard(active: boolean): {
       document.removeEventListener("click", onClick, true);
     };
   }, [active]);
+
+  // The work was saved while a link was held, so the click goes through.
+  useEffect(() => {
+    if (active || pendingHref === null) return;
+    setPendingHref(null);
+    router.push(pendingHref);
+  }, [active, pendingHref, router]);
 
   const leave = useCallback(() => {
     if (pendingHref === null) return;

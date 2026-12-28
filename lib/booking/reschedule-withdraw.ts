@@ -3,7 +3,11 @@ import type { RescheduleInitiatorRole } from "@prisma/client";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
-import { withAppointmentLock } from "@/utils/appointmentlock";
+import {
+  AppointmentBusyError,
+  BookingLockUnavailableError,
+  withAppointmentLock,
+} from "@/utils/appointmentlock";
 import {
   RESCHEDULE_OPEN_STATUSES,
   transitionRescheduleRequest,
@@ -213,6 +217,13 @@ export async function withdrawRescheduleRequest(args: {
     // open and nothing moved; that is an answer (409), not a fault (500).
     if (isExclusionViolation(err)) {
       return { withdrawn: false, reason: "ORIGINAL_TIME_TAKEN" };
+    }
+    // A held lock and an unreachable lock service are the route's answers (423 / 503).
+    if (
+      err instanceof AppointmentBusyError ||
+      err instanceof BookingLockUnavailableError
+    ) {
+      throw err;
     }
     reportSentryError(err, {
       subsystem: "bookings",

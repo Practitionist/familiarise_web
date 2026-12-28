@@ -87,6 +87,7 @@ import {
   purgeReviewSurfaces,
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { assertAnotherAdminStays } from "@/lib/auth/operator-role";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import {
   detachSessionAccessLogs,
@@ -94,7 +95,7 @@ import {
   type EndedSessions,
 } from "@/lib/auth/session-access-log";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
-import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
+import { endMemberPlaces } from "@/lib/api/organizations/seat-count";
 import { endCollaborationsForUser } from "@/lib/collaborators/ending";
 import { sendOwedCohostEmails } from "@/lib/collaborators/notifications";
 import type { PlanRef } from "@/lib/collaborators/team";
@@ -1332,6 +1333,14 @@ function lockErasableMemberships(
     FOR UPDATE`;
 }
 
+/** The person was made an admin after the scrub read them as anything else. */
+class PromotedMeanwhileError extends Error {}
+
+interface ScrubOptions {
+  selfService?: boolean;
+  requestId?: string;
+}
+
 /** The scrub is dozens of statements, each a round trip to another region, so the 5 s default could cut it off. */
 const SCRUB_TRANSACTION = { timeout: 20_000 };
 
@@ -1345,16 +1354,28 @@ const SCRUB_TRANSACTION = { timeout: 20_000 };
 export async function scrubUser(
   prisma: Db,
   userId: string,
-  {
-    selfService = false,
-    requestId,
-  }: { selfService?: boolean; requestId?: string } = {},
+  options: ScrubOptions = {},
+): Promise<ScrubResult> {
+  try {
+    return await scrubAsRead(prisma, userId, options);
+  } catch (error) {
+    if (!(error instanceof PromotedMeanwhileError)) throw error;
+    // Nothing was written; the next run reads the new role and takes the admins' lock first.
+    return scrubUser(prisma, userId, options);
+  }
+}
+
+async function scrubAsRead(
+  prisma: Db,
+  userId: string,
+  { selfService = false, requestId }: ScrubOptions,
 ): Promise<ScrubResult> {
   const existing = await prisma.user.findUnique({
     where: { id: userId },
     select: {
       id: true,
       email: true,
+      role: true,
       erasedAt: true,
       pseudonymousId: true,
       razorpayCustomerId: true,
@@ -1434,7 +1455,10 @@ export async function scrubUser(
   let erasureRequestId: string | null = null;
   let endedSessions: EndedSessions[] = [];
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({
+    // Before the person's own row is written, because the lock takes the admins' rows in order.
+    const wasAdmin = existing.role === "ADMIN";
+    if (wasAdmin) await assertAnotherAdminStays(tx, userId);
+    const { role } = await tx.user.update({
       where: { id: userId },
       data: {
         name: `Erased User ${shortHash}`,
@@ -1456,6 +1480,8 @@ export async function scrubUser(
         pseudonymousId,
       },
     });
+    // Their row is held now, too late to take the admins' rows in order.
+    if (role === "ADMIN" && !wasAdmin) throw new PromotedMeanwhileError();
     // With `erasedAt`, so a chat reconcile that read the person before this commit runs their chats again.
     await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
     memberships = await lockErasableMemberships(tx, userId);
@@ -1492,21 +1518,9 @@ export async function scrubUser(
         where: { id: { in: memberships.map((m) => m.id) } },
         data: { status: "ERASED" },
       });
-      // ERASED is terminal — without this, an erased member's live
-      // allocations keep counting against program caps and entitlements,
-      // same as the member-removal cascade (members route). Status-guarded
-      // so ROLLED/CLOSED history is never re-stamped.
-      await tx.programAssignment.updateMany({
-        where: {
-          orgMembershipId: { in: memberships.map((m) => m.id) },
-          periodEnd: { gte: now },
-          status: { in: ["ACTIVE", "PAUSED"] },
-        },
-        data: { periodEnd: now, status: "CANCELLED" },
-      });
-      // E2E-audit P1 fix — erasure must also release billed seats, same as
-      // member removal (the reconcile invariant reads activeSeatCount).
-      await releaseSeatsForTerminatedAssignments(
+      // ERASED is terminal: a place left live would keep counting against the
+      // programme's caps and on the licence bill.
+      await endMemberPlaces(
         tx,
         memberships.map((m) => m.id),
         now,

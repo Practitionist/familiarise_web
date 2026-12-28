@@ -28,7 +28,12 @@ const filedSchema = z.object({ referenceNumber: z.string() });
 const SUPPORT_CASES_HREF = "/dashboard/go/auto/support";
 
 /** The privacy complaint form, posted to `POST /api/compliance/grievances`, which files a support case. */
-export function GrievanceSection() {
+export function GrievanceSection({
+  bare = false,
+}: Readonly<{
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { toast } = useToast();
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
@@ -88,9 +93,9 @@ export function GrievanceSection() {
 
   return (
     <Section
-      title="Privacy complaint"
+      title={bare ? undefined : "Privacy complaint"}
       description="Tell us if you think we have mishandled your personal data. It becomes a support case with a reference number, which our grievance officer answers and you can follow in your support cases. If we don't resolve it, you can complain to the Data Protection Board of India."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       {filedReference && (
         <output className="mb-4 block text-sm">
@@ -142,17 +147,22 @@ export function GrievanceSection() {
 }
 
 /** Permanent deletion and withdrawal of core consent, confirmed by typing the account's email. */
-export function DeleteAccountSection() {
+export function DeleteAccountSection({
+  bare = false,
+}: Readonly<{
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { data: session } = useSession();
   const { toast } = useToast();
   const user = session?.user;
 
   return (
     <Section
-      id="delete-account"
-      title="Withdraw consent & delete account"
+      id={bare ? undefined : "delete-account"}
+      title={bare ? undefined : "Withdraw consent & delete account"}
       description="Withdrawing the consent we need to run your account permanently closes it, signs you out everywhere and erases your personal details."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       <div className="space-y-4">
         <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground space-y-1.5">
@@ -213,7 +223,10 @@ export function DeleteAccountSection() {
         {user?.email && (
           <ConfirmDialog
             trigger={
-              <Button variant="outline" className="text-destructive">
+              <Button
+                variant="outline"
+                className="h-10 text-red-700 hover:text-red-700"
+              >
                 <Trash2 className="mr-1.5 h-4 w-4" />
                 Withdraw consent &amp; delete account
               </Button>

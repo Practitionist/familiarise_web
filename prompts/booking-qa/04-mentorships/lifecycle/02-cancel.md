@@ -166,7 +166,7 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 
 ## SU-77b — The expert adds and cancels a free extra session
 
-**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/extra-session-doors.ts`. The class twin is CL-50d.
+**Docs under test:** `docs/booking/28-extra-sessions.md`; `lib/booking/extra-session-doors.ts`. The class twin is CL-50d.
 
 **Setup:** B1's approved plan of 10 one-hour sessions with H1, some placed. Give B1 another booking with someone else inside H1's published hours, next week.
 
@@ -188,4 +188,4 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 - Step 5: the extra is cancelled with the plan and B1's cancel notice says so. The refund counts sold sessions only.
 - Step 6: day 14 is accepted, day 15 is refused. The plan completing did not cancel an extra already added.
 
-**Probe further:** open a bank dispute on the plan's payment: no extra can be added, and one already there stays. Lose it: the extra is cancelled. A strike, a refund or an earning for an extra is a **BUG** (P1).
+**Probe further:** open a bank dispute on the plan's payment: no extra can be added, and one already there stays. Lose it, or have support refund the payment in full after the plan completed: the extra is cancelled, B1 gets a bell and an email and H1 a bell. A strike, a refund or an earning for an extra is a **BUG** (P1).

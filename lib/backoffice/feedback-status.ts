@@ -2,6 +2,11 @@ import type { PlatformFeedbackStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { feedbackStateOf } from "@/lib/backoffice/feedback-states";
+import {
+  recordOpsAction,
+  type OpsActor,
+} from "@/lib/backoffice/ops-action-log";
+import { NO_REASON_GIVEN } from "@/lib/backoffice/ops-reason";
 import { goHref } from "@/lib/dashboard/go";
 import { stageFeedbackUpdateEmail } from "@/lib/email/senders/people";
 import { PLATFORM_FEEDBACK_STATUS_LABEL } from "@/lib/labels/session-labels";
@@ -22,10 +27,11 @@ const FEEDBACK_WITH_AUTHOR = {
  * Moves one feedback to `nextStatus` and tells its author. The write only lands
  * while the row still holds `expectedStatus`, or the status just read when the
  * caller names none; a row that holds another status answers `conflict`. The
- * author's bell is staged in the same transaction; the email and both attempts
- * follow the commit.
+ * audit row and the author's bell are written in the same transaction; the email
+ * and both attempts follow the commit.
  */
 export async function setFeedbackStatus(
+  actor: OpsActor,
   feedbackId: string,
   nextStatus: PlatformFeedbackStatus,
   expectedStatus?: PlatformFeedbackStatus,
@@ -54,6 +60,19 @@ export async function setFeedbackStatus(
     }
 
     const statusChanged = existing.status !== nextStatus;
+    if (statusChanged) {
+      await recordOpsAction(tx, {
+        actorUserId: actor.userId,
+        actorRole: actor.role,
+        surface: "feedback.manage",
+        action: "feedback.status",
+        targetKind: "PlatformFeedback",
+        targetId: feedbackId,
+        reason: NO_REASON_GIVEN,
+        before: { status: existing.status },
+        after: { status: nextStatus },
+      });
+    }
     const dashboardUrl = goHref("auto", "support/feedback");
     const stagedBell = statusChanged
       ? await stageBell(tx, {
@@ -121,6 +140,7 @@ export async function setFeedbackStatus(
  * refused or fails does not stop the rest.
  */
 export async function runFeedbackBatch(
+  actor: OpsActor,
   batch: FeedbackBatch,
 ): Promise<FeedbackBatchResult[]> {
   const ids = [...new Set(batch.ids)];
@@ -154,7 +174,12 @@ export async function runFeedbackBatch(
     }
     try {
       // One feedback at a time: each write is its own transaction on a small pool.
-      const outcome = await setFeedbackStatus(id, batch.status, row.status);
+      const outcome = await setFeedbackStatus(
+        actor,
+        id,
+        batch.status,
+        row.status,
+      );
       results.push(
         outcome.kind === "ok"
           ? { id, title: row.title, ok: true }

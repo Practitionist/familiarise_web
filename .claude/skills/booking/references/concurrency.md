@@ -87,7 +87,7 @@ atom before it opens its transaction. That includes the reschedule withdraw
 (#1583) and, as of #1846, the abandon door, the reschedule expiry sweep (which
 expires and restores in one transaction under it), trial DELETE (which moves
 the status and tombstones the session in one transaction on its own client),
-and moderation's bulk cancel, which takes the lock per engagement. Auto-complete takes it around each booking's completing transaction, waiting at most about 0.9 s (`SWEEP_LOCK_RETRY_CONFIG`) and leaving a busy booking for the next run, so a park through the ops outcome door is seen by its CAS (`docs/decisions/2026-11-24-parked-sessions-hold-the-booking-status.md`). A request or trial with no appointment yet has no atom, so its CAS
+and moderation's bulk cancel, which takes the lock per engagement. Auto-complete takes it around each booking's completing transaction, waiting at most about 0.9 s (`SWEEP_LOCK_RETRY_CONFIG`) and leaving a busy booking for the next run, so a park through the ops outcome door is seen by its CAS (`docs/booking/18-state-machines.md`). A request or trial with no appointment yet has no atom, so its CAS
 alone decides. Offering DELETE takes the `event-checkout:` key checkout takes
 for the same webinar, class or mentorship plan, with an explicit 75-second
 TTL and one retry so the lock outlives every attempt; a consultation plan has
@@ -148,7 +148,9 @@ the sorted keys and stops at the first held one, never waits, and throws the
 door's existing slot-taken 409. The locks end with the transaction. A new
 writer that makes an expert's time busy must take the Redis batch and this call
 with the same entries; `__tests__/booking/host-time-writers.test.ts` lists every
-writer and fails on one that takes the batch without the call. A 1:1 writer
+writer, fails on one that takes the batch without the call, and fails on a file
+that creates or confirms a session and is neither listed nor exempted there with
+its reason. A 1:1 writer
 passes the learner too (`learnerTimes`, keys `learner-time:<userId>:<atom>`,
 Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by
@@ -413,7 +415,7 @@ allocates only inside the expert's published availability: the route ANDs
 
 A sponsor organisation reaches the same service through `POST
 /api/organizations/[orgId]/appointments/[appointmentId]/allocate`. It must hold
-`appointments.allocate.calendarRead`, the booking must be funded by that org's own
+`appointments.allocate`, the booking must be funded by that org's own
 rail (`isOrgFundedByOrg`, else 403 `NOT_ORG_FUNDED`), and the request must already
 be APPROVED (else 409 `EXPERT_APPROVAL_REQUIRED`). The service call passes
 `approvableFrom: [APPROVED]`, so even a stale read cannot approve a PENDING request
@@ -437,7 +439,7 @@ sessions answers 409 `USE_RETIME`: `assertGroupEventUnsoldInTx`
 `guardAllocationInTx` takes the event's advisory lock, so a seat checkout that
 commits first is always seen. Only a request that itself carries `topUp` skips the
 check and appends sessions; the add the allocator derives for a partly scheduled
-class is refused like a re-plan.
+class is refused like a re-plan, also when auto-schedule finds no room for it.
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move" button) or, for a class,
 the series move (`retimeClassSeries`, "Move"), which carry the

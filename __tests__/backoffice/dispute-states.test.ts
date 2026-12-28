@@ -47,10 +47,10 @@ describe("dispute display states", () => {
 
   it("names the five states in words", () => {
     expect(DISPUTE_STATES.map((s) => DISPUTE_STATE_BADGE[s].label)).toEqual([
-      "Needs response",
-      "Under review",
-      "Won",
-      "Lost",
+      "Needs our evidence",
+      "With the bank",
+      "We won",
+      "We lost",
       "Closed",
     ]);
   });

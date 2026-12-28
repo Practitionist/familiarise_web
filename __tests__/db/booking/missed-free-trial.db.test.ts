@@ -1,6 +1,7 @@
 /**
  * A free trial whose expert never came, confirmed by an operator on real Postgres: the pair's one-trial index lets the
- * learner ask the same expert again, one strike is on record, and confirming twice changes nothing.
+ * learner ask the same expert again, one strike is on record, and confirming twice changes nothing. A paid one is also
+ * refunded in full, once, and counts on the staff refund limit as that refund.
  */
 import { expect, it, vi } from "vitest";
 vi.mock("../../../lib/novu/stage-then-attempt", async () =>
@@ -15,10 +16,15 @@ vi.mock("../../../lib/email/render", () => ({
 }));
 
 import prisma from "../../../lib/prisma";
+import { randomUUID } from "node:crypto";
 import { confirmSessionOutcome } from "../../../lib/backoffice/session-outcomes";
+import { sessionRefundCharges } from "../../../lib/backoffice/session-refund-charges";
 import { HOUR_MS, seedLearner, seedHost } from "./harness";
+import { refundOnRowsEachTest } from "./harness-refunds";
 
-async function missedTrial() {
+refundOnRowsEachTest();
+
+async function missedTrial(paidPaise?: number) {
   const host = await seedHost();
   const learner = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
@@ -59,14 +65,36 @@ async function missedTrial() {
     include: { occurrences: true },
   });
   const trial = await request("COMPLETED", appointment.id);
+  if (paidPaise) {
+    const price = BigInt(paidPaise);
+    const payment = await prisma.payment.create({
+      data: {
+        amountPaise: price,
+        originalAmountPaise: price,
+        paymentMethod: "CARD",
+        paymentIntent: `pay_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "SUCCEEDED",
+        userId: learner.userId,
+        appointmentId: appointment.id,
+        isMockPayment: true,
+        legs: { create: [{ source: "CARD", amountPaise: price }] },
+      },
+    });
+    await prisma.trial.update({
+      where: { id: trial.id },
+      data: { paymentId: payment.id },
+    });
+  }
+  const occurrenceId = appointment.occurrences[0].id;
   const confirm = () =>
     prisma.$transaction((tx) =>
       confirmSessionOutcome(tx, {
-        occurrenceId: appointment.occurrences[0].id,
+        occurrenceId,
         outcome: "HOST_ABSENT",
       }),
     );
-  return { host, trial, request, confirm };
+  return { host, trial, request, confirm, occurrenceId };
 }
 
 it("frees the pair and strikes the expert once", async () => {
@@ -87,4 +115,45 @@ it("frees the pair and strikes the expert once", async () => {
       where: { correlationId: `expert-reliability:${host.expertProfileId}` },
     }),
   ).toBe(1);
+});
+
+it("refunds a paid one in full once, cancels it, and settles its session", async () => {
+  const { trial, request, confirm, occurrenceId } = await missedTrial(59_000);
+  await expect(
+    sessionRefundCharges(prisma, occurrenceId, "HOST_ABSENT"),
+  ).resolves.toMatchObject([{ newPaise: 59_000 }]);
+
+  const confirmed = await confirm();
+  await confirmed.afterCommit?.();
+  await expect(confirm()).rejects.toMatchObject({ code: "SESSION_MOVED" });
+
+  const paid = await prisma.trial.findUniqueOrThrow({
+    where: { id: trial.id },
+    select: {
+      status: true,
+      payment: {
+        select: {
+          refundOwedKey: true,
+          refunds: { select: { amountPaise: true } },
+        },
+      },
+    },
+  });
+  expect(paid.status).toBe("CANCELLED");
+  expect(paid.payment?.refundOwedKey).toBeNull();
+  expect(paid.payment?.refunds.map((r) => Number(r.amountPaise))).toEqual([
+    59_000,
+  ]);
+  await expect(
+    prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: occurrenceId },
+      select: { seatsSettledAt: true },
+    }),
+  ).resolves.toMatchObject({ seatsSettledAt: expect.any(Date) });
+  await expect(
+    sessionRefundCharges(prisma, occurrenceId, "HOST_ABSENT"),
+  ).resolves.toEqual([]);
+  await expect(request("SCHEDULED")).resolves.toMatchObject({
+    status: "SCHEDULED",
+  });
 });
