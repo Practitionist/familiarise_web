@@ -138,6 +138,40 @@ it("with no preparation, stages the booked bell and emails on the commit's trans
   );
 });
 
+it("names the next session to a learner who joins after the first ones ran, in the bell and the email", async () => {
+  const hour = 3_600_000;
+  const at = (hours: number) => ({
+    startsAt: new Date(Date.now() + hours * hour),
+    endsAt: new Date(Date.now() + (hours + 1) * hour),
+  });
+  const next = at(48);
+  const joinedTx = {
+    ...commitTx,
+    appointment: {
+      findUnique: async () => ({
+        ...mockAppointment,
+        occurrences: [at(-168), next, at(216)],
+      }),
+    },
+  } as unknown as Tx;
+
+  await stageSeatNoticeTx(joinedTx, {
+    appointmentId: "appt-1",
+    userId: "u-1",
+    appointmentType: "WEBINAR",
+    join: { participantId: "part-1", joinId: "hist-late" },
+    prepared: null,
+    paidBy: null,
+  });
+
+  expect(mockBooked.mock.calls[0][1]).toMatchObject({
+    dateTime: next.startsAt.toISOString(),
+  });
+  expect(mockStageEmails.mock.calls[0][1]).toMatchObject({
+    startsAt: next.startsAt,
+  });
+});
+
 it("gives a rejoin of the same seat a key of its own", () => {
   expect(seatRegisteredKey("part-1", "hist-rejoin")).not.toBe(
     seatRegisteredKey("part-1", "hist-join-1"),

@@ -456,6 +456,8 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
     stageAppointmentRescheduledEmail(prisma, {
       appointmentId,
       userIds,
+      // Only the learner rebooks here.
+      attendeeUserIds: [ctx.userId],
       outcome: "MOVED",
       appointmentType,
       oldStartsAt: remedy.occurrence.startsAt,

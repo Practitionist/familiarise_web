@@ -663,12 +663,22 @@ export function useCalendarData(
     }
   }, [autoLoad, expertId, fetchExpertDetails, fetchEventSlots]);
 
-  // Date-dependent read: on open and on every week/month navigation.
+  // Date-dependent read: on open and on every week/month navigation. The own
+  // sessions outrank the server's cells and the change marker covers only the
+  // window shown, so another window's cells need them read again too.
+  const openedRef = useRef(false);
   useEffect(() => {
-    if (autoLoad && expertId) {
-      void fetchAvailabilitySlots();
-    }
-  }, [autoLoad, expertId, fetchAvailabilitySlots]);
+    if (!autoLoad || !expertId) return;
+    let disposed = false;
+    void fetchAvailabilitySlots().then((outcome) => {
+      if (disposed || !outcome?.changed) return;
+      if (openedRef.current) void fetchEventSlots();
+      openedRef.current = true;
+    });
+    return () => {
+      disposed = true;
+    };
+  }, [autoLoad, expertId, fetchAvailabilitySlots, fetchEventSlots]);
 
   // Background freshness: ~60 s poll, paused while hidden, refetch on return.
   useEffect(() => {
