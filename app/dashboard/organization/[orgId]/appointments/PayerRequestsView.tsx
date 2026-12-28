@@ -31,8 +31,7 @@ export function PayerRequestsView({
   const orgId = orgIdProp ?? params?.orgId ?? "";
   const { can, orgName } = useOrgRole(orgId);
   const canAllocate =
-    canAllocateProp ??
-    (Boolean(orgId) && can("appointments.allocate.calendarRead"));
+    canAllocateProp ?? (Boolean(orgId) && can("appointments.allocate"));
 
   if (requests.length === 0) {
     return (
