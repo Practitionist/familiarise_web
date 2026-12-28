@@ -4,6 +4,7 @@
  */
 import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
+import { seedOrg } from "../stream/harness-chat";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
 const viewer = vi.hoisted(() => ({ id: "" }));
@@ -15,7 +16,7 @@ vi.mock("../../../lib/auth-helpers", async () => ({
 }));
 
 import { GET as eventSeats } from "../../../app/api/participants/event-seats/route";
-import { viewerSeats } from "../../../lib/data/viewer-seats";
+import { ownSeatPaymentId, viewerSeats } from "../../../lib/data/viewer-seats";
 import { resolvePayPage } from "../../../lib/payments/pay-page";
 
 const MIN = 60_000;
@@ -60,6 +61,28 @@ it.each([
   },
   30_000,
 );
+
+it("a held seat taken for an organisation is still found as the buyer's own, and only theirs", async () => {
+  const webinar = await seedWebinar();
+  const seat = {
+    status: "PENDING",
+    expiresAt: new Date(Date.now() + 9 * MIN),
+  } as const;
+  const { buyer, payment } = await seedHeldSeat(webinar, seat);
+  const { buyer: other, payment: othersOrder } = await seedHeldSeat(
+    webinar,
+    seat,
+  );
+  await prisma.payment.update({
+    where: { id: payment.id },
+    data: { organizationId: (await seedOrg()).id },
+  });
+  const event = { webinarId: webinar.webinarId };
+
+  expect(await ownSeatPaymentId(buyer.userId, event)).toBe(payment.id);
+  expect(await ownSeatPaymentId(other.userId, event)).toBe(othersOrder.id);
+  expect(await ownSeatPaymentId(webinar.host.userId, event)).toBeNull();
+}, 30_000);
 
 it("the pay page opens a held seat as checkout does, and never once the webinar is cancelled", async () => {
   const webinar = await seedWebinar();

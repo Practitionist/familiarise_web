@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth-server";
+import { ownSeatPaymentId } from "@/lib/data/viewer-seats";
 import { reportSentryError } from "@/lib/observability/report";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { ownOpenOrderHoldsForCheckout } from "@/lib/payments/checkout/own-open-order";
-import { checkoutSchema } from "@/schemas/checkout";
+import { checkoutSchema, type CheckoutInput } from "@/schemas/checkout";
+
+/** The event a seat is bought on; null for every other item. */
+function eventOf({ appointmentType, eventId }: CheckoutInput) {
+  if (!eventId) return null;
+  if (appointmentType === "WEBINAR") return { webinarId: eventId };
+  return appointmentType === "CLASS" ? { classId: eventId } : null;
+}
 
 /**
  * The buyer's own open order for this item, so a page that finds the time taken can
@@ -29,8 +37,12 @@ export async function POST(req: NextRequest) {
       session.user.id,
       parsed.data,
     );
+    // The page can't know the organisation a seat was taken for, so its own seat is found without one.
+    const event = held.paymentId ? null : eventOf(parsed.data);
     return NextResponse.json({
-      paymentId: held.paymentId,
+      paymentId: event
+        ? await ownSeatPaymentId(session.user.id, event)
+        : held.paymentId,
       heldCreditsPaise: held.creditsPaise,
     });
   } catch (error) {
