@@ -153,7 +153,7 @@ it("shows the operator what was disputed, whose it is, what they owe and the ban
 
 it("tells the organisation what is on hold and what it must pay before new bookings", async () => {
   const { orgId, ownerId } = await seedDisputedTopUps();
-  signedIn.current = { id: ownerId, role: "LEARNER" };
+  signedIn.current = { id: ownerId, role: "USER" };
   const at = { params: Promise.resolve({ orgId }) };
 
   const billing = await readBilling(request(), at);
