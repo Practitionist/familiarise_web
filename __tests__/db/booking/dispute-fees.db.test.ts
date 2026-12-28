@@ -22,6 +22,7 @@ import {
 } from "./harness-class-series";
 import { balancePaise, seedCompletedPayout } from "./harness-payouts";
 import { handleDisputeCreated } from "../../../app/api/webhooks/utils";
+import { processRazorpayWebhookEvent } from "../../../app/api/webhooks/razorpay-dispatch";
 import { discoverGatewayDisputes } from "../../../lib/payments/discovery/dispute-discovery";
 import {
   followDisputeFeeFaults,
@@ -147,9 +148,7 @@ describe("who pays the bank's fee", () => {
     ]);
     await recordDisputeFee(disputeId, fee());
 
-    expect(
-      await linesOf(`dispute-fee:${disputeId}:PRE_ARBITRATION`),
-    ).toEqual({
+    expect(await linesOf(`dispute-fee:${disputeId}:PRE_ARBITRATION`)).toEqual({
       "DEBIT DISPUTE_COST": FEE,
       "CREDIT GATEWAY_CLEARING": FEE,
     });
@@ -164,16 +163,86 @@ describe("who pays the bank's fee", () => {
     await recordDisputeFee(disputeId, fee());
     await recordDisputeFee(disputeId, fee({ phase: "arbitration", amount: 1 }));
 
-    expect(
-      await linesOf(`dispute-fee:${disputeId}:PRE_ARBITRATION`),
-    ).toEqual({
+    expect(await linesOf(`dispute-fee:${disputeId}:PRE_ARBITRATION`)).toEqual({
       "DEBIT EXPERT_RECEIVABLE": FEE,
       "CREDIT GATEWAY_CLEARING": FEE,
     });
     expect(await owedBy(host.expertProfileId)).toBe(FEE + 1);
     const debt = await readExpertDebt(prisma, host.expertProfileId);
-    expect(debt.lines[0]).toMatchObject({ kind: "OWED", driver: "DISPUTE_FEE" });
+    expect(debt.lines[0]).toMatchObject({
+      kind: "OWED",
+      driver: "DISPUTE_FEE",
+    });
     expect(debt.howRecovered).toContain("a bank fee on a disputed payment");
+  });
+
+  it("from the webhook that names it, also when we cannot read it: the dispute itself still moves", async () => {
+    const { gatewayPaymentId, disputeId } = await disputedConsultation();
+    const deliver = async (event: string, status: string, sentFee: unknown) => {
+      const eventId = `evt_dbtier_${randomUUID()}`;
+      const body = {
+        entity: "event",
+        account_id: "acc_dbtier",
+        event,
+        contains: ["dispute"],
+        payload: {
+          dispute: {
+            entity: {
+              id: disputeId,
+              entity: "dispute",
+              payment_id: gatewayPaymentId,
+              amount: CONSULTATION_PRICE_PAISE,
+              currency: "INR",
+              amount_deducted: 0,
+              reason_code: "goods_not_received",
+              respond_by: Math.floor(Date.now() / 1000) + 5 * 24 * 3600,
+              status,
+              phase: "pre_arbitration",
+              created_at: Math.floor(Date.now() / 1000),
+              fee: sentFee,
+            },
+          },
+        },
+        created_at: Math.floor(Date.now() / 1000),
+      };
+      await prisma.webhookEvent.create({
+        data: {
+          provider: "RAZORPAY",
+          eventId,
+          eventType: event,
+          payload: body,
+        },
+      });
+      await processRazorpayWebhookEvent(body, event, eventId);
+      return prisma.webhookEvent.findFirstOrThrow({
+        where: { eventId },
+        select: { isProcessed: true, error: true },
+      });
+    };
+    const processed = { isProcessed: true, error: null };
+
+    expect(
+      await deliver("payment.dispute.under_review", "under_review", "₹3,000"),
+    ).toEqual(processed);
+    expect(await feeOf(disputeId)).toEqual([]);
+    expect(
+      await prisma.systemEvent.count({
+        where: { correlationId: `dispute-fee-unbooked:${disputeId}` },
+      }),
+    ).toBe(1);
+
+    expect(await deliver("payment.dispute.won", "won", fee())).toEqual(
+      processed,
+    );
+    expect(await feeOf(disputeId)).toEqual([
+      { phase: "PRE_ARBITRATION", expertProfileId: null, reversedAt: null },
+    ]);
+    expect(
+      await prisma.dispute.findUniqueOrThrow({
+        where: { disputeId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "WON" });
   });
 
   it("never for a class session the payer did not hold, nor for a co-host who is not at fault", async () => {
@@ -245,9 +314,7 @@ describe("a ruling after the fee is booked", () => {
     await followDisputeFeeFaults(never, 500);
 
     expect(
-      await linesOf(
-        `clawback-void:dispute-fee:${disputeId}:PRE_ARBITRATION`,
-      ),
+      await linesOf(`clawback-void:dispute-fee:${disputeId}:PRE_ARBITRATION`),
     ).toEqual({ "DEBIT DISPUTE_COST": FEE, "CREDIT EXPERT_RECEIVABLE": FEE });
     expect(await owedBy(host.expertProfileId)).toBe(0);
     expect(
@@ -305,7 +372,9 @@ describe("a fee the bank gives back", () => {
     expect(await owedBy(host.expertProfileId)).toBe(-100_000);
     const item = await prisma.systemEvent.findFirst({
       where: {
-        correlationId: { startsWith: `${DISPUTE_FIGURE_MISMATCH_PREFIX}fee-paid:` },
+        correlationId: {
+          startsWith: `${DISPUTE_FIGURE_MISMATCH_PREFIX}fee-paid:`,
+        },
         message: { contains: disputeId },
       },
       select: { message: true },
