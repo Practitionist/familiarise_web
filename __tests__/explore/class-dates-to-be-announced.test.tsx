@@ -74,7 +74,6 @@ function show(over: {
   const shared = {
     plan,
     enrolledAppointmentIds: [],
-    unfinishedSeats: [],
     waitingAppointmentIds: over.waiting ? ["appt-1"] : [],
     viewerUserId: viewer.id,
     zone: "UTC",

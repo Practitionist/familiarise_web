@@ -51,7 +51,7 @@ interface WebinarDetailsProps {
   /** The signed-in viewer holds a seat on this webinar; read by the server. */
   readonly isRegistered: boolean;
   /** The viewer's seat whose payment is still open; read by the server. */
-  readonly unfinishedSeat: UnfinishedSeat | null;
+  readonly unfinishedSeat?: UnfinishedSeat | null;
   /** The viewer is on this webinar's notify-me list; read by the server. */
   readonly isWaiting: boolean;
   /** Who the server rendered for, so the client can refresh on a mismatch. */

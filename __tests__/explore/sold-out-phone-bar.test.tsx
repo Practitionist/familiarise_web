@@ -67,7 +67,6 @@ function show(waitlistEnabled: boolean) {
       {...({
         plan: typed,
         enrolledAppointmentIds: [],
-        unfinishedSeats: [],
         waitingAppointmentIds: [],
         viewerUserId: "u-1",
         zone: "UTC",

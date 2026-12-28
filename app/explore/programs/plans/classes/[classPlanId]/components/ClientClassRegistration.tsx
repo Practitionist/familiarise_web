@@ -46,7 +46,7 @@ type ClientClassRegistrationProps = {
   /** Batches' appointments the signed-in viewer is enrolled in; read by the server. */
   enrolledAppointmentIds: readonly string[];
   /** The viewer's seats whose payment is still open; read by the server. */
-  unfinishedSeats: readonly UnfinishedSeat[];
+  unfinishedSeats?: readonly UnfinishedSeat[];
   /** Batches' appointments the viewer is on the notify-me list of; read by the server. */
   waitingAppointmentIds: readonly string[];
   /** Who the server rendered for. */
@@ -167,7 +167,7 @@ export function ClientClassRegistration({
   const isFull = capacity.isFull;
   const batchAppointmentId = batchClass?.appointment?.id;
   const unfinishedSeat = isLoggedIn
-    ? unfinishedSeats.find((seat) => seat.appointmentId === batchAppointmentId)
+    ? unfinishedSeats?.find((seat) => seat.appointmentId === batchAppointmentId)
     : undefined;
   const isWaiting =
     !!batchAppointmentId && waitingAppointmentIds.includes(batchAppointmentId);

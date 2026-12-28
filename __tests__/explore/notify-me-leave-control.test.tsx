@@ -40,7 +40,6 @@ function webinar(isWaiting: boolean) {
       nextSessionDate={startsAt}
       sessionStatus="Upcoming"
       isRegistered={false}
-      unfinishedSeat={null}
       isWaiting={isWaiting}
       viewerUserId="u-1"
       waitlistEnabled
@@ -94,7 +93,6 @@ it("keeps the leave control on a class batch that has a seat again", () => {
         } as never
       }
       enrolledAppointmentIds={[]}
-      unfinishedSeats={[]}
       waitingAppointmentIds={["appt-1"]}
       viewerUserId="u-1"
       waitlistEnabled

@@ -46,7 +46,7 @@ interface ClassDetailsProps {
   /** Batches' appointments the signed-in viewer holds a seat on; read by the server. */
   readonly enrolledAppointmentIds: readonly string[];
   /** The viewer's seats whose payment is still open; read by the server. */
-  readonly unfinishedSeats: readonly UnfinishedSeat[];
+  readonly unfinishedSeats?: readonly UnfinishedSeat[];
   /** Batches' appointments the viewer is on the notify-me list of; read by the server. */
   readonly waitingAppointmentIds: readonly string[];
   /** Who the server rendered for, so the client can refresh on a mismatch. */

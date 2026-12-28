@@ -222,7 +222,7 @@ function BatchPanel({
   zone: string;
   userId: string | undefined;
   enrolledAppointmentIds: readonly string[];
-  unfinishedSeats: readonly UnfinishedSeat[];
+  unfinishedSeats?: readonly UnfinishedSeat[];
   waitingAppointmentIds: readonly string[];
   /** The schedule beside the list shows this batch. */
   selected?: boolean;
@@ -236,7 +236,7 @@ function BatchPanel({
     enrolledAppointmentIds.includes(batch.appointment.id);
   const unfinished =
     userId && !enrolled
-      ? unfinishedSeats.find((s) => s.appointmentId === batch.appointment?.id)
+      ? unfinishedSeats?.find((s) => s.appointmentId === batch.appointment?.id)
       : undefined;
   const waiting =
     !!batch.appointment && waitingAppointmentIds.includes(batch.appointment.id);
@@ -438,7 +438,7 @@ export function BatchSchedule({
   cards: BatchCard[];
   zone: string;
   enrolledAppointmentIds: readonly string[];
-  unfinishedSeats: readonly UnfinishedSeat[];
+  unfinishedSeats?: readonly UnfinishedSeat[];
   waitingAppointmentIds: readonly string[];
   viewerUserId: string | null;
   /** The batch whose sessions show; the first current one when the page names none. */

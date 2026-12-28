@@ -41,7 +41,7 @@ type ClientWebinarRegistrationProps = {
   /** The signed-in viewer is registered; read by the server, never the shared payload. */
   isRegistered: boolean;
   /** The viewer's seat whose payment is still open; read by the server. */
-  unfinishedSeat: UnfinishedSeat | null;
+  unfinishedSeat?: UnfinishedSeat | null;
   /** The viewer is on the notify-me list; read by the server. */
   isWaiting: boolean;
   /** Who the server rendered for. */

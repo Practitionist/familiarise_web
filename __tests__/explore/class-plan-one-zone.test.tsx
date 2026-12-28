@@ -101,7 +101,6 @@ const page = (profileZone: string | null) => (
   <ClassDetails
     plan={plan}
     enrolledAppointmentIds={[]}
-    unfinishedSeats={[]}
     waitingAppointmentIds={[]}
     viewerUserId={mockSessionUser?.id ?? null}
     profileZone={profileZone}
