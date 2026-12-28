@@ -58,6 +58,7 @@ const mockHostMiss = vi.hoisted(() =>
 );
 vi.mock("../../lib/booking/event-host-miss", () => ({
   applyEventHostMissTx: (...args: unknown[]) => mockHostMiss(...args),
+  finishEventHostMiss: async () => undefined,
 }));
 const mockStandingFinding = vi.hoisted(() =>
   vi.fn(async (_finding: unknown) => true),
