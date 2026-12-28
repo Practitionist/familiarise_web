@@ -3,7 +3,7 @@
  *
  * Reconciles payment status with Razorpay.
  * Finds PENDING payments and queries gateways for actual status, and re-reads
- * orders we closed in the last 72 hours so a capture there is refunded.
+ * orders closed in the last 72 hours so a capture there is refunded.
  *
  * This catches cases where:
  * - Payment webhook was missed or delayed
@@ -109,20 +109,22 @@ function stalePendingPaymentWhere(
   };
 }
 
+// EXPIRED by a deadline or a cancel, or FAILED by one attempt while another on the same order may have paid.
+const CLOSED_ORDER_STATUSES = [PaymentStatus.EXPIRED, PaymentStatus.FAILED];
 // Razorpay late authorisation polls the bank for up to 3 days, so an order we closed is re-read that long.
 const CLOSED_ORDER_REREAD_MS = 72 * 60 * 60 * 1000;
 // An order past its 72 hours still gets one read after them, if it comes within this grace.
 const CLOSED_ORDER_FINAL_READ_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Real gateway orders we closed (EXPIRED) with no capture recorded: closed in the last 72 hours, or past
- * them but not read since. `updatedAt` is never earlier than the close: every EXPIRED writer is a Prisma
- * write, and the poll stamp is raw SQL.
+ * Real gateway orders we closed (EXPIRED or FAILED) with no capture recorded: closed in the last 72 hours, or
+ * past them but not read since. `updatedAt` is never earlier than the close: every writer of either status is a
+ * Prisma write, and the poll stamp is raw SQL.
  */
 function closedOrderSql(now: Date): Prisma.Sql {
   const horizon = new Date(now.getTime() - CLOSED_ORDER_REREAD_MS);
   const floor = new Date(horizon.getTime() - CLOSED_ORDER_FINAL_READ_GRACE_MS);
-  return Prisma.sql`"paymentStatus" = 'EXPIRED'
+  return Prisma.sql`"paymentStatus" IN ('EXPIRED', 'FAILED')
     AND "paymentGateway" = 'RAZORPAY'
     AND starts_with("paymentIntent", ${RAZORPAY_ORDER_PREFIX})
     AND "capturedAt" IS NULL
@@ -138,7 +140,7 @@ function closedOrderSql(now: Date): Prisma.Sql {
 /** A superset of {@link closedOrderSql} for the idle probe. */
 function closedOrderProbeWhere(now: Date): Prisma.PaymentWhereInput {
   return {
-    paymentStatus: PaymentStatus.EXPIRED,
+    paymentStatus: { in: CLOSED_ORDER_STATUSES },
     paymentGateway: PaymentGateway.RAZORPAY,
     paymentIntent: { startsWith: RAZORPAY_ORDER_PREFIX },
     capturedAt: null,
@@ -660,7 +662,7 @@ async function reconcilePaymentStatusUnlocked(
       }
 
       if (
-        payment.paymentStatus === PaymentStatus.EXPIRED &&
+        payment.paymentStatus !== PaymentStatus.PENDING &&
         closedOrderIds.has(payment.id)
       ) {
         if (!razorpayConfigured) {

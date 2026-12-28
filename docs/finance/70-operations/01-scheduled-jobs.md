@@ -51,21 +51,21 @@ For example, the tick serving Tuesday 12 January 2027 at 01:35 IST (Monday 20:05
 
 Minutes are past each quarter hour.
 
-| Job (slug)                         | Minutes | Bite     | Held | What it does                                                                                  |
-| ---------------------------------- | ------- | -------- | ---- | --------------------------------------------------------------------------------------------- |
-| `sweep-stuck-webhook-events`       | :00     | 50, 15 s | no   | Re-drives unprocessed Razorpay and Stream events ([webhook recovery](04-webhook-recovery.md)) |
-| `sweep-orphaned-topup-captures`    | :00     | 25, 24 s | no   | Credits wallet top-ups Razorpay captured but the wallet never received                        |
-| `alert-orphaned-payments`          | :00     | 10, 20 s | no   | Records a `SystemEvent` per paid but unbooked payment; answers 500 while any exist            |
-| `sync-payment-earnings`            | :00     | 50, 15 s | yes  | Creates missing earnings rows, taking back any refunded part of each share                    |
-| `maintenance-booking-remediation`  | :00     | 1, 15 s  | yes  | Cancels a booking an admin confirmed for a maintenance window                                 |
-| `reconcile-refunds`                | :05     | 10, 20 s | yes  | Settles or resends `PENDING` refunds and imports Razorpay refunds we do not hold              |
-| `abandoned-payments`               | :05     | 10, 24 s | yes  | Expires unpaid checkouts and pay links, returns what they used, cancels the order             |
-| `reconcile-payment-status`         | :05     | 50, 15 s | yes  | Asks Razorpay about `PENDING` payments, and re-reads orders closed in the last 72 hours       |
-| `reconcile-orphaned-confirmations` | :05     | 10, 20 s | no   | Re-runs slot confirmation for paid bookings still tentative                                   |
-| `release-earnings`                 | :05     | 50, 15 s | yes  | Moves earnings past their hold to `READY`                                                     |
-| `expire-unpaid-trials`             | :05     | 25, 15 s | yes  | Closes trials nobody paid or answered; it moves no money                                      |
-| `retry-auto-refunds`               | :10     | 10, 20 s | yes  | Drives owed refunds, backing off 1 hour then 4; pages at the third failure                    |
-| `expire-stale-requests`            | :10     | 20, 20 s | yes  | Expires stale requests and refunds the paid ones                                              |
+| Job (slug)                         | Minutes | Bite     | Held | What it does                                                                                                    |
+| ---------------------------------- | ------- | -------- | ---- | --------------------------------------------------------------------------------------------------------------- |
+| `sweep-stuck-webhook-events`       | :00     | 50, 15 s | no   | Re-drives unprocessed Razorpay and Stream events ([webhook recovery](04-webhook-recovery.md))                   |
+| `sweep-orphaned-topup-captures`    | :00     | 25, 24 s | no   | Credits wallet top-ups Razorpay captured but the wallet never received                                          |
+| `alert-orphaned-payments`          | :00     | 10, 20 s | no   | Records a `SystemEvent` per paid but unbooked payment; answers 500 while any exist                              |
+| `sync-payment-earnings`            | :00     | 50, 15 s | yes  | Creates missing earnings rows, taking back any refunded part of each share                                      |
+| `maintenance-booking-remediation`  | :00     | 1, 15 s  | yes  | Cancels a booking an admin confirmed for a maintenance window                                                   |
+| `reconcile-refunds`                | :05     | 10, 20 s | yes  | Settles or resends `PENDING` refunds and imports Razorpay refunds we do not hold                                |
+| `abandoned-payments`               | :05     | 10, 24 s | yes  | Expires unpaid checkouts and pay links, returns what they used, cancels the order                               |
+| `reconcile-payment-status`         | :05     | 50, 15 s | yes  | Asks Razorpay about `PENDING` payments, and re-reads orders closed (`EXPIRED` or `FAILED`) in the last 72 hours |
+| `reconcile-orphaned-confirmations` | :05     | 10, 20 s | no   | Re-runs slot confirmation for paid bookings still tentative                                                     |
+| `release-earnings`                 | :05     | 50, 15 s | yes  | Moves earnings past their hold to `READY`                                                                       |
+| `expire-unpaid-trials`             | :05     | 25, 15 s | yes  | Closes trials nobody paid or answered; it moves no money                                                        |
+| `retry-auto-refunds`               | :10     | 10, 20 s | yes  | Drives owed refunds, backing off 1 hour then 4; pages at the third failure                                      |
+| `expire-stale-requests`            | :10     | 20, 20 s | yes  | Expires stale requests and refunds the paid ones                                                                |
 
 The capture and refund rules are in [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md) and [refunds](../30-refunds-disputes/01-refunds.md#5-when-a-refund-does-not-finish).
 
