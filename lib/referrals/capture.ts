@@ -7,6 +7,11 @@ import { readReferralProgramConfig, recordBudgetSpend } from "./program-config";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The records of captures whose referral step failed; the key is the payment (`capture-retry.ts`). */
+export const REFERRAL_RETRY_SCOPE = "referral-capture:retry";
+/** How long a failing step is tried again before the token cleanup drops its record. */
+const RETRY_KEPT_DAYS = 30;
+
 /** Sessions that were never delivered and so cannot qualify a referral. */
 export const UNDELIVERED_OCCURRENCE_STATUSES = [
   "CANCELLED",
@@ -181,9 +186,43 @@ export async function recordReferralCapture(
   }
 }
 
+/** Leaves the record the vest job retries from, in its own savepoint: this write must not undo the booking either. */
+async function recordOwedReferralCapture(
+  tx: Tx,
+  paymentId: string,
+): Promise<void> {
+  await tx.$executeRaw`SAVEPOINT sp_referral_retry`;
+  try {
+    const { userId } = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { userId: true },
+    });
+    await tx.idempotencyRecord.createMany({
+      data: {
+        scope: REFERRAL_RETRY_SCOPE,
+        key: paymentId,
+        userId,
+        requestHash: paymentId,
+        expiresAt: new Date(Date.now() + RETRY_KEPT_DAYS * DAY_MS),
+      },
+      skipDuplicates: true,
+    });
+    await tx.$executeRaw`RELEASE SAVEPOINT sp_referral_retry`;
+  } catch (err) {
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_referral_retry`.catch(
+      () => undefined,
+    );
+    reportSentryError(err, {
+      subsystem: "referrals",
+      op: "recordOwedReferralCapture",
+      extra: { paymentId },
+    });
+  }
+}
+
 /**
  * The capture paths' entry: a referral fault must never undo a confirmed booking, so it
- * rolls back to its own savepoint; a serialization failure or a lock timeout fails the whole capture.
+ * rolls back to its own savepoint and is retried by the vest job; a serialization failure or a lock timeout fails the whole capture.
  */
 export async function recordReferralCaptureInSavepoint(
   tx: Tx,
@@ -219,5 +258,6 @@ export async function recordReferralCaptureInSavepoint(
       op: "recordReferralCapture",
       extra: { paymentId: input.paymentId },
     });
+    await recordOwedReferralCapture(tx, input.paymentId);
   }
 }

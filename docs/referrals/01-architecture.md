@@ -13,7 +13,7 @@ A referral touches four moments in a payment's life, and each moment has one own
 | Capture         | `recordReferralCapture` in `lib/referrals/capture.ts`, inside the payment confirmation          | Records who owns the buyer, moves the referral to `QUALIFYING`, and creates the referrer's `PENDING` credit.  |
 | Vest            | `settleQualifyingReferral` in `lib/referrals/vesting.ts`, run by the ticker                     | Vests, voids, reopens, holds or defers each waiting referral.                                                 |
 
-The capture step runs inside its own database savepoint. A fault in referral code rolls back to the savepoint, is reported to Sentry once, and never undoes a confirmed booking. Only a serialization failure aborts the whole capture so that it retries.
+The capture step runs inside its own database savepoint. A fault in referral code rolls back to the savepoint, is reported to Sentry once, and never undoes a confirmed booking. The capture then leaves an `IdempotencyRecord` in the scope `referral-capture:retry`, keyed by the payment, and the vest job runs the step again as of the capture time (`lib/referrals/capture-retry.ts`) until it succeeds, for up to 30 days. Only a serialization failure aborts the whole capture so that it retries.
 
 ## 2. Share links and the two cookies
 
