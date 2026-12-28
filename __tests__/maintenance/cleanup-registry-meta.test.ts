@@ -60,7 +60,7 @@ describe("cleanup registry metadata", () => {
       });
     }
     expect(rows.get("appointment-reminders")?.operatorDescription).toBe(
-      "Sends session reminders 24 hours, 1 hour and 15 minutes before a session",
+      "Sends session reminders 24 hours, 1 hour and 15 minutes before a session, and tells each host once a day how many people joined",
     );
   });
 

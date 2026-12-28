@@ -10,7 +10,7 @@ Use the notification block and N-3 from `03-notifications-consultations-mentorsh
 
 **Trigger:** WE-19 (B2 buys a seat on `qa-WE-05`).
 
-**Expect:** B2: `PAYMENT_SUCCESS` and `APPOINTMENT_BOOKED` ("Your webinar for <title> is booked for <time>."). H2: record whether the host is told a seat sold (bell or email) and what it says.
+**Expect:** B2: `PAYMENT_SUCCESS` and `APPOINTMENT_BOOKED` ("Your webinar for <title> is booked for <time>."). H2 gets no bell or email per seat; the daily `EVENT_SEATS_SOLD` bell at 20:00 H2's time says "1 person joined your webinar <title> today." (NEEDS-OWNER-RUN `send-appointment-reminders`).
 
 **Probe further:** if H2 hears nothing per seat, is there a summary anywhere (Home, earnings)? Co-host H3: told or not? Record.
 

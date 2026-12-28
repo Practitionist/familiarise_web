@@ -119,8 +119,8 @@ function humanType(appointmentType: string): string {
 export interface AppointmentBookedEmailArgs {
   appointmentId: string;
   learnerUserId: string;
+  /** Null for a webinar or class seat, whose host side gets one bell a day instead. */
   expertUserId?: string | null;
-  collaboratorUserIds?: string[];
   learnerName: string;
   expertName: string;
   planTitle: string;
@@ -182,11 +182,9 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
 function buildBookedEmail(args: AppointmentBookedEmailArgs) {
   const userIds = Array.from(
     new Set(
-      [
-        args.subscribed ? null : args.learnerUserId,
-        args.expertUserId,
-        ...(args.collaboratorUserIds ?? []),
-      ].filter((id): id is string => !!id),
+      [args.subscribed ? null : args.learnerUserId, args.expertUserId].filter(
+        (id): id is string => !!id,
+      ),
     ),
   );
   return { userIds, spec: bookedSpec(args) };

@@ -30,7 +30,6 @@ import {
 import prisma, { type Tx } from "@/lib/prisma";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import { orderNotesPaymentIdSchema } from "@/schemas/webhooks/razorpay";
-import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import {
   AppointmentsType,
   PaymentStatus,
@@ -1793,18 +1792,12 @@ export async function handlePaymentSuccess(
       );
 
       const notifUserIds = [userId];
-      if (expertUserId && expertUserId !== userId) {
+      // The host side of a webinar or class seat hears once a day instead.
+      const isEventSeat = Boolean(
+        appointmentForNotif?.webinar || appointmentForNotif?.class,
+      );
+      if (expertUserId && expertUserId !== userId && !isEventSeat) {
         notifUserIds.push(expertUserId);
-      }
-      const webinarPlanId = appointmentForNotif?.webinar?.webinarPlan?.id;
-      const classPlanId = appointmentForNotif?.class?.classPlan?.id;
-      if (webinarPlanId || classPlanId) {
-        const collaboratorIds = webinarPlanId
-          ? await collaboratorUserIds("webinar", webinarPlanId)
-          : await collaboratorUserIds("class", classPlanId as string);
-        for (const id of collaboratorIds) {
-          if (!notifUserIds.includes(id)) notifUserIds.push(id);
-        }
       }
 
       // The next session, else the first: a late joiner is not given a past date.

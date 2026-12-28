@@ -23,6 +23,7 @@ export const NOVU_WORKFLOWS = {
   SESSION_MISSED_RECORDING: "session-missed-recording",
   WINDOW_OPENED: "window-opened",
   EVENT_SEAT_OPENED: "event-seat-opened",
+  EVENT_SEATS_SOLD: "event-seats-sold",
   APPOINTMENT_RESCHEDULED: "appointment-rescheduled",
   APPOINTMENT_REMINDER: "appointment-reminder",
   SESSION_HOST_LIVE: "session-host-live",
@@ -203,6 +204,15 @@ export type AppointmentCompletedInput = AppointmentPayloadInput & {
 
 /** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
 type BookedFields = { paidBy?: string; subscribed?: boolean };
+
+/** A host's or co-host's daily summary; `summary` has one line per event. */
+export type EventSeatsSoldPayload = NotificationScope & {
+  subject: string;
+  summary: string;
+  /** Set when one event sold: the bell then opens it. */
+  appointmentId?: string;
+  dashboardUrl: string;
+};
 
 export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
 
