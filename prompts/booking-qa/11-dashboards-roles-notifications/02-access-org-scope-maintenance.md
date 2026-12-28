@@ -52,7 +52,7 @@
 2. As ST, call the participant door `POST /api/appointments/[aid]/cancel` from the page for another QA booking.
 3. As ST, call `POST /api/appointments/[aid]/reschedule` with any body.
 4. R-03, R-04, N-1 for step 1.
-5. As ST, open the staff page of a consultation, a mentorship, a webinar, a class and a trial, and of a consultation that starts in 10 hours. Look for "Release booking for rescheduling" and, beside a session, its release button.
+5. As ST, open the staff page of a consultation, a mentorship, a webinar, a class and a trial, and of a consultation that starts in 10 hours. Look for "Release booking for rescheduling" and, beside a session, its release button. Release the consultation that is days away, then open it as its expert and its learner: both read "Familiarise support asked for a new time" with the date the original comes back, only the expert can place a time or keep the original, and neither sees the reason ST typed.
 
 **Expect:**
 

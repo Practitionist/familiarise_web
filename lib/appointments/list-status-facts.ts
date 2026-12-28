@@ -6,6 +6,7 @@ import { openProposalTarget } from "./learner-affordances";
 import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
+import { moveSide } from "@/lib/appointments/move-side";
 
 /**
  * Whether a hold's pay window is open at `now`: false only on evidence (a
@@ -68,9 +69,6 @@ export function paymentsLapsed(
     )
   );
 }
-
-const proposalSide = (p: { initiatorRole: string }) =>
-  p.initiatorRole === "EXPERT" ? ("EXPERT" as const) : ("REQUESTER" as const);
 
 /** What a list row knows about payment and an open reschedule, for its status chip. */
 export function listStatusFacts(
@@ -157,7 +155,7 @@ export function listStatusFacts(
   if (proposal && viewer) {
     mine = viewer.userId
       ? proposal.initiatedById === viewer.userId
-      : proposalSide(proposal) === viewer.side;
+      : moveSide(proposal.initiatorRole) === viewer.side;
   }
   return {
     refunded:
@@ -184,7 +182,7 @@ export function listStatusFacts(
       : undefined,
     reschedule: proposal
       ? {
-          by: proposalSide(proposal),
+          by: moveSide(proposal.initiatorRole),
           mine,
           proposedStartsAt: proposal.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: original?.startsAt ?? null,
