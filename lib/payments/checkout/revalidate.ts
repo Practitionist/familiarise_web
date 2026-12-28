@@ -368,11 +368,15 @@ export async function revalidateInsideLock(
           // creates the occurrence, where a rw-dependency forms and SSI aborts
           // one of a racing pair. See the arm in handleCheckout and
           // assertLearnerHasNoOverlappingSession.
-          await assertLearnerHasNoOverlappingSession(tx, {
-            userId,
-            windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
-            selfHoldAppointmentIds,
-          });
+          await assertLearnerHasNoOverlappingSession(
+            tx,
+            {
+              userId,
+              windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
+              selfHoldAppointmentIds,
+            },
+            { accepted: data.acceptSeatClash === true },
+          );
         }
         break;
       }

@@ -1,3 +1,4 @@
+import { ownSeatWhere } from "@/lib/booking/seat-clash";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
@@ -386,6 +387,9 @@ export async function GET(
     // be a busy/free oracle for any user id. You may ask about yourself, or the
     // expert (and staff) may ask about a learner booking with them.
     let learnerUserId: string | null = null;
+    // A 1:1 door that asks before booking over the caller's own class or webinar
+    // seat offers those times; only for the caller's own calendar.
+    let overOwnSeats = false;
     if (requestedLearnerUserId) {
       // The org-admin arm belongs here too. This parameter only marks cells
       // BUSY — it carries no titles or names — so it is metadata, which ADR 20
@@ -421,6 +425,7 @@ export async function GET(
         );
       }
       learnerUserId = requestedLearnerUserId;
+      overOwnSeats = isSelf && searchParams.get("overOwnSeats") === "1";
     }
 
     if (!startDateInUtc || !endDateInUtc) {
@@ -698,6 +703,7 @@ export async function GET(
           timezone,
           includeAppointmentDetails,
           learnerUserId,
+          overOwnSeats,
           ...plannedEvent,
           leadBucket: leadTimeBucket(now.getTime(), leadMs),
           leadMs,
@@ -891,6 +897,7 @@ export async function GET(
             AND: [
               buildExpertOccupancyWhere(learnerProfile?.id, learnerUserId, now),
               slotsInWindow,
+              ...(overOwnSeats ? [{ NOT: ownSeatWhere(learnerUserId) }] : []),
             ],
           },
           include: {

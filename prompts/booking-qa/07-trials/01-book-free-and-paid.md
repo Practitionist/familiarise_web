@@ -217,3 +217,11 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 **Steps:** as H1 set "Limit open requests to" = 1 while one consultation request is open (03-c style); as B3 (eligible) book a free trial.
 
 **Expect:** record whether the trial is refused with `EXPERT_AT_CAPACITY` or goes through. Either may be intended; report it as an open question with the result. Clear the limit afterwards.
+
+## TR-10a — A fourth free trial in 30 days
+
+**Setup:** a learner with three free trials with three experts in the last 30 days (shift `Trial.requestedAt` back a day each to stay under the daily limit) and no purchase.
+
+**Steps:** open the trial step of a fourth expert's free trial; force a `POST /api/trials`; then buy any booking and open it again.
+
+**Expect:** instead of the times, "You've booked 3 free trials in the last 30 days. You can book another after <date>, or as soon as you've paid for any booking." The POST answers 409 `FREE_TRIAL_LIMIT`. After the purchase the times show. A trial the expert cancelled does not count; one the learner cancelled does. A paid trial is never refused by this limit.

@@ -101,6 +101,9 @@ const occurrenceFindMany = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const buyerConflicts = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const BUSY_THROUGHOUT = [
   {
+    webinarId: null,
+    classId: null,
+    participants: [],
     occurrences: [{ startsAt: new Date(0), endsAt: new Date("2100-01-01") }],
   },
 ];

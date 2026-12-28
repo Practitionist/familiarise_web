@@ -399,6 +399,7 @@ export function useAvailabilityMonth({
   monthStart,
   timezone,
   learnerUserId,
+  overOwnSeats = false,
   event,
   lead,
   bypassRef,
@@ -408,6 +409,8 @@ export function useAvailabilityMonth({
   monthStart: Date;
   timezone: string | null;
   learnerUserId?: string;
+  /** Offer times the buyer holds only a class or webinar seat at: this door asks them before it books. */
+  overOwnSeats?: boolean;
   /** The event being placed or moved. */
   event?: AvailabilityEvent;
   /** The writer the pick goes to, when the route's default (a plain booking) is wrong for it. */
@@ -424,7 +427,8 @@ export function useAvailabilityMonth({
   const baseKey = learnerUserId
     ? ["availability-month", expertId, monthKey, timezone, learnerUserId]
     : ["availability-month", expertId, monthKey, timezone];
-  const leadQuery = event?.moving ? "" : leadQueryOf(lead);
+  const seatsQuery = learnerUserId && overOwnSeats ? "&overOwnSeats=1" : "";
+  const leadQuery = `${event?.moving ? "" : leadQueryOf(lead)}${seatsQuery}`;
   const eventKey = eventQuery ? [...baseKey, `event:${eventQuery}`] : baseKey;
   const queryKey = leadQuery ? [...eventKey, `lead:${leadQuery}`] : eventKey;
   const activeQueryKey = ready ? queryKey : ["availability-month", "disabled"];
