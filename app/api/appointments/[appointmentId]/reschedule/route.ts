@@ -25,7 +25,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
 import { platformRescheduleGrant } from "@/lib/booking/platform-reschedule";
 import type {
-  OccurrenceCompletionStatus,
   RescheduleInitiatorRole,
   ReschedulePreferredDays,
   ReschedulePreferredTimeOfDay,
@@ -55,10 +54,7 @@ import { apiError } from "@/lib/errors/api-error";
 import { isRefusal } from "@/lib/errors/refusal";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import {
-  stageAppointmentRescheduledEmail,
-  stageRescheduleRequestEmail,
-} from "@/lib/email/senders/booking";
+import { stageRescheduleRequestEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
 import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
@@ -71,7 +67,6 @@ import { withdrawRescheduleRequest } from "@/lib/booking/reschedule-withdraw";
 import { hasActiveDisputeForAppointment } from "@/lib/payments/dispute-guard";
 import {
   RESCHEDULABLE_FROM,
-  SLOT_RESCHEDULABLE_FROM,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
   transitionMentorshipRequest,
@@ -203,14 +198,13 @@ export async function POST(
   const { session } = authResult;
   const { appointmentId } = await params;
   // A repeated `Idempotency-Key` replays the committed answer. A run that takes
-  // over a crashed one finds the request it opened and finishes from it; a
-  // platform operator's release opens none, so that claim is never taken over.
+  // over a crashed one finds the request it opened and finishes from it.
   return await withIdempotency(
     request,
     {
       scope: `booking.reschedule:${appointmentId}`,
       userId: session.user.id,
-      rerunSafe: !isPrivileged(session.user.role),
+      rerunSafe: true,
     },
     (body, operationId) =>
       requestReschedule(
@@ -543,8 +537,10 @@ async function requestReschedule(
             );
           }
 
+          const isOperator = isPrivilegedUser && !isParticipant;
           const isOrgAdminActor =
             !isParticipant && !isPrivilegedUser && fundingOrgActor !== null;
+          if (isOperator) initiatorRole = "OPERATOR";
           if (isOrgAdminActor) {
             initiatorRole = "LEARNER";
           }
@@ -630,15 +626,11 @@ async function requestReschedule(
             });
           }
 
-          // A party releases only confirmed sessions; a parked or cancelled
-          // row waits for the expert to place a new time.
-          const releasableFrom: OccurrenceCompletionStatus[] = initiatorRole
-            ? ["SCHEDULED"]
-            : SLOT_RESCHEDULABLE_FROM;
-          // The live set: a requested-but-completed id reports as missing, and
-          // the 24-hour gate never reads a past session.
-          const liveOccurrences = appointment.occurrences.filter((s) =>
-            (releasableFrom as string[]).includes(s.completionStatus),
+          // Only confirmed sessions are released; a parked or cancelled row
+          // waits for the expert to place a new time. A requested-but-completed
+          // id reports as missing, and the 24-hour gate never reads a past one.
+          const liveOccurrences = appointment.occurrences.filter(
+            (s) => s.completionStatus === "SCHEDULED",
           );
           const isPerSessionReschedule =
             derivedType === "MENTORSHIP" &&
@@ -657,7 +649,7 @@ async function requestReschedule(
           // A party's 1:1 move inside 24 hours is allowed only as a proposal
           // the other side accepts; a trial or an operator keeps the 24 hours.
           const now = new Date();
-          const agreedShortNotice = initiatorRole !== null && !isTrial;
+          const agreedShortNotice = !isOperator && !isTrial;
           for (const slot of slotsToReschedule) {
             const startMs = new Date(slot.startsAt).getTime();
             if (!isShortNotice(startMs, now.getTime())) continue;
@@ -975,7 +967,7 @@ async function requestReschedule(
             );
           }
 
-          // Every party release opens a request, times or not: it holds the
+          // Every release opens a request, times or not: it holds the
           // one-open reservation, gives the initiator Withdraw and the booking
           // an expiry that restores it. With no times it is preference-only,
           // and the allocator closes it when it places the replacement.
@@ -1023,7 +1015,8 @@ async function requestReschedule(
                 appointmentId,
                 initiatorRole,
                 initiatedById: session.user.id,
-                reason,
+                // An operator writes the reason for the audit log, not the parties.
+                reason: isOperator ? null : reason,
                 releasedOccurrenceIds: slotsToReschedule.map((s) => s.id),
                 releasedSessions: releasedSessionsOf(slotsToReschedule),
                 originStatus: parentStatus,
@@ -1354,21 +1347,7 @@ async function requestReschedule(
               ? ("MOVE_AUTO_CONFIRMED" as const)
               : null;
           // A rerun sends only what the run it takes over never staged.
-          const noticeKey = openedRequestId
-            ? `reschedule-request:${openedRequestId}:${variant.outcome}`
-            : undefined;
-          const emailArgs = {
-            appointmentId,
-            userIds: uniqueUserIds,
-            outcome: variant.outcome,
-            appointmentType,
-            oldStartsAt: result.releasedAt,
-            newStartsAt: proposedAt,
-            proposedBy: session.user.name || undefined,
-            respondBy: result.proposalExpiresAt,
-            ...(requiredKind ? { requiredFor: uniqueUserIds } : {}),
-            dashboardUrl,
-          };
+          const noticeKey = `reschedule-request:${openedRequestId}:${variant.outcome}`;
           const [bellResults, emailRows] = await Promise.all([
             notifyAppointmentRescheduled(
               uniqueUserIds,
@@ -1404,11 +1383,21 @@ async function requestReschedule(
               console.error("[reschedule] Failed to send notification:", err);
               return [];
             }),
-            noticeKey
-              ? stageRescheduleRequestEmail(emailArgs, noticeKey)
-              : stageAppointmentRescheduledEmail(prisma, emailArgs).catch(
-                  () => [],
-                ),
+            stageRescheduleRequestEmail(
+              {
+                appointmentId,
+                userIds: uniqueUserIds,
+                outcome: variant.outcome,
+                appointmentType,
+                oldStartsAt: result.releasedAt,
+                newStartsAt: proposedAt,
+                proposedBy: session.user.name || undefined,
+                respondBy: result.proposalExpiresAt,
+                ...(requiredKind ? { requiredFor: uniqueUserIds } : {}),
+                dashboardUrl,
+              },
+              noticeKey,
+            ),
           ]);
           await flushNotificationsAfter(
             {

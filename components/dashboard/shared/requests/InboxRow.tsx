@@ -55,6 +55,7 @@ import {
 } from "./labels";
 import { FREE_TRIAL_LABEL } from "@/lib/appointments/trial-labels";
 import { requestCountLine } from "./request-count-line";
+import { SUPPORT_NAME } from "@/lib/appointments/booking-status";
 
 /** What one row can do; the inbox owns the handlers. */
 export type RowAction =
@@ -339,6 +340,9 @@ export function proposalLine(
     return times
       ? `You asked to move this to ${times} · waiting for ${row.requester.name}`
       : "You released this session without times · withdraw it, then propose new times";
+  }
+  if (proposal.initiatorRole === "OPERATOR") {
+    return `${SUPPORT_NAME} asked to move this for ${row.requester.name} · any time works — you pick`;
   }
   return times
     ? `${row.requester.name} asked to move · proposed ${times}`

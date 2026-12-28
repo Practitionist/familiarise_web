@@ -60,13 +60,23 @@ export type HistoryEdgeInput = {
 
 /** An open reschedule: who proposed it, the first proposed and the original start. */
 export interface OpenRescheduleInput {
-  by: "EXPERT" | "REQUESTER";
+  by: "EXPERT" | "REQUESTER" | "OPERATOR";
   /** The viewer proposed it; undefined when the read cannot say (then the side decides). */
   mine?: boolean;
   proposedStartsAt: Date | string | null;
   originalStartsAt: Date | string | null;
   expiresAt: Date | string | null;
 }
+
+/** Who opened a move, from the request's stored role; the payer's organisation counts as the requester. */
+export function moveSide(initiatorRole: string): OpenRescheduleInput["by"] {
+  return initiatorRole === "EXPERT" || initiatorRole === "OPERATOR"
+    ? initiatorRole
+    : "REQUESTER";
+}
+
+/** How a person reads a move platform staff opened. */
+export const SUPPORT_NAME = "Familiarise support";
 
 export interface BookingStatusFacts {
   /** CONSULTATION, MENTORSHIP, WEBINAR, CLASS or TRIAL. */
@@ -494,7 +504,9 @@ function reasonOf(
         r.mine ??
         ((r.by === "EXPERT" && isExpert) ||
           (r.by === "REQUESTER" && isLearner));
-      const who = cap(mine ? "you" : r.by === "EXPERT" ? expert : payer);
+      const opener =
+        r.by === "OPERATOR" ? SUPPORT_NAME : r.by === "EXPERT" ? expert : payer;
+      const who = cap(mine ? "you" : opener);
       const proposed = asDate(r.proposedStartsAt);
       const original = asDate(r.originalStartsAt);
       const asked = proposed
@@ -506,7 +518,8 @@ function reasonOf(
       const by = asDate(r.expiresAt);
       if (!by) return line;
       const answerer = r.by === "EXPERT" ? payer : expert;
-      const answersHere = !mine && (isExpert || isLearner);
+      const answersHere =
+        !mine && (isExpert || (isLearner && r.by !== "OPERATOR"));
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
         : `${cap(answerer)} has until ${dayTime(by)} to answer.`;

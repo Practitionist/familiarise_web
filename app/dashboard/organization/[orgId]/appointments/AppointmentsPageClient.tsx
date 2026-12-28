@@ -51,6 +51,7 @@ import {
   bookingStatus,
   missedSessionOf,
   type OpenRescheduleInput,
+  moveSide,
 } from "@/lib/appointments/booking-status";
 
 interface AppointmentSlot {
@@ -190,7 +191,7 @@ function openMove(row: AppointmentRow): OpenRescheduleInput | null {
   const open = row.rescheduleRequests?.[0];
   if (!open) return null;
   return {
-    by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
+    by: moveSide(open.initiatorRole),
     proposedStartsAt: null,
     originalStartsAt: null,
     expiresAt: open.expiresAt,

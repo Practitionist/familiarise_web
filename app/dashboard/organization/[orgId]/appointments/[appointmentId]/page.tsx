@@ -35,6 +35,7 @@ import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { SwitchableZoneProvider } from "@/lib/time/zoned-format";
 import { OrgActorDetail, type OrgActorDetailProps } from "./OrgActorDetail";
 import { orgActorStatusFacts } from "@/lib/appointments/org-actor-status";
+import { moveSide } from "@/lib/appointments/booking-status";
 
 type Appointment = TAppointmentDetail["appointment"];
 
@@ -76,7 +77,7 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     // The live proposal, so the badge reads "Being moved" here as on every page.
     reschedule: open
       ? {
-          by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
+          by: moveSide(open.initiatorRole),
           proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: null,
           expiresAt: open.expiresAt,
