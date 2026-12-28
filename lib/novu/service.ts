@@ -32,6 +32,7 @@ import {
   type AccountSuspendedPayload,
   type AppointmentBookedInput,
   type AppointmentBookedPayload,
+  type EventSeatsSoldPayload,
   type AppointmentCancelledInput,
   type AppointmentCancelledPayload,
   type AppointmentPartiallyScheduledInput,
@@ -674,6 +675,10 @@ export const notifyAppointmentCompleted = defineZonedMultiNotifier(
 export const notifyAppointmentReminder = defineZonedMultiNotifier(
   W.APPOINTMENT_REMINDER,
   appointmentWire,
+);
+
+export const notifyEventSeatsSold = defineSingleNotifier<EventSeatsSoldPayload>(
+  W.EVENT_SEATS_SOLD,
 );
 
 // Payments & Refunds

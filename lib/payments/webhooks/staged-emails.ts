@@ -108,18 +108,6 @@ export const APPOINTMENT_FOR_EMAILS_INCLUDE = {
           expertProfile: {
             include: { user: { select: { id: true, name: true } } },
           },
-          collaborators: {
-            where: {
-              status: "ACCEPTED",
-              tier: "PRESENTER",
-              expertProfile: { deletedAt: null },
-            },
-            select: {
-              expertProfile: {
-                select: { user: { select: { id: true } } },
-              },
-            },
-          },
         },
       },
     },
@@ -130,18 +118,6 @@ export const APPOINTMENT_FOR_EMAILS_INCLUDE = {
         include: {
           expertProfile: {
             include: { user: { select: { id: true, name: true } } },
-          },
-          collaborators: {
-            where: {
-              status: "ACCEPTED",
-              tier: "PRESENTER",
-              expertProfile: { deletedAt: null },
-            },
-            select: {
-              expertProfile: {
-                select: { user: { select: { id: true } } },
-              },
-            },
           },
         },
       },
@@ -324,6 +300,10 @@ const sessionToName = (appointment: AppointmentForEmails) =>
   appointment.occurrences?.[0] ??
   null;
 
+/** A webinar or class seat: its host side hears once a day (`lib/booking/seats-sold-summary.ts`), not per seat. */
+const isEventSeat = (appointment: AppointmentForEmails) =>
+  Boolean(appointment.webinar || appointment.class);
+
 /** A mentorship bought before any session exists: only its expert hears of it, to schedule them. */
 function isPlanPurchase(
   appointment: AppointmentForEmails,
@@ -352,18 +332,12 @@ function bookedEmailArgs(
     plan?.title ?? null,
     appointmentType,
   );
-  const collaborators =
-    appointment.webinar?.webinarPlan?.collaborators ??
-    appointment.class?.classPlan?.collaborators ??
-    [];
-  const collaboratorUserIds = collaborators
-    .map((c) => c.expertProfile.user.id)
-    .filter((id): id is string => Boolean(id));
   return {
     appointmentId: appointment.id,
     learnerUserId: payment.userId,
-    expertUserId: plan?.expertProfile?.user?.id ?? null,
-    collaboratorUserIds,
+    expertUserId: isEventSeat(appointment)
+      ? null
+      : (plan?.expertProfile?.user?.id ?? null),
     learnerName: payment.user.name || "User",
     expertName: plan?.expertProfile?.user?.name || "Expert",
     planTitle,
@@ -546,7 +520,7 @@ export async function stagePaymentSuccessBells(
 }
 
 /**
- * The "you're booked" bell to the booker, the host and the presenters. A free
+ * The "you're booked" bell to the booker and, off a webinar or class seat, the expert. A free
  * seat passes its own key, so a rejoin is not taken for the first registration.
  */
 export async function stageBookedBells(
@@ -569,18 +543,12 @@ export async function stageBookedBells(
   const staged: StagedTrigger[] = [];
 
   const notifUserIds = [payment.userId];
-  if (expertUserId && expertUserId !== payment.userId) {
+  if (
+    expertUserId &&
+    expertUserId !== payment.userId &&
+    !isEventSeat(appointment)
+  ) {
     notifUserIds.push(expertUserId);
-  }
-  const collaborators =
-    appointment.webinar?.webinarPlan?.collaborators ??
-    appointment.class?.classPlan?.collaborators ??
-    [];
-  for (const collaborator of collaborators) {
-    const uid = collaborator.expertProfile.user.id;
-    if (uid && !notifUserIds.includes(uid)) {
-      notifUserIds.push(uid);
-    }
   }
 
   const booked = {

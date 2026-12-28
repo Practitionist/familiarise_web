@@ -119,17 +119,21 @@ beforeEach(() => {
   mockEvents.length = 0;
 });
 
-it("with no preparation, stages the booked bell and emails on the commit's transaction, under the join's key", async () => {
+it("with no preparation, stages the buyer's booked bell and email on the commit's transaction, under the join's key", async () => {
   await expect(stage()).resolves.toEqual({
     bells: [{ id: "bell-1" }],
     emails: [{ rows: [{ id: "mail-1" }], emailType: "APPOINTMENT_BOOKED" }],
   });
   expect(mockBooked).toHaveBeenCalledWith(
-    ["u-1", "host-1"],
+    ["u-1"],
     expect.objectContaining({ appointmentId: "appt-1", learnerName: "Riya" }),
     "seat-registered:part-1:hist-join-1",
     expect.objectContaining({ tx: commitTx }),
   );
+  // The host side hears of seats once a day, not per seat.
+  expect(mockStageEmails.mock.calls[0][1]).toMatchObject({
+    expertUserId: null,
+  });
   // Nothing was prepared, so the commit reads and renders it itself.
   expect(mockStageEmails).toHaveBeenCalledWith(
     commitTx,
@@ -206,7 +210,7 @@ it("renders the email before the commit opens, from one joined read, so the comm
     PREPARED,
   );
   expect(mockBooked).toHaveBeenCalledWith(
-    ["u-1", "host-1"],
+    ["u-1"],
     expect.anything(),
     "seat-registered:part-1:hist-join-1",
     expect.objectContaining({ tx: insertOnlyTx }),
