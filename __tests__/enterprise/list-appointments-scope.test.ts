@@ -108,6 +108,11 @@ describe("buildWhere — personal and org scopes", () => {
           classPlan: { organizationId: "org1", organization: readable },
         },
       },
+      {
+        trial: {
+          mentorshipPlan: { organizationId: "org1", organization: readable },
+        },
+      },
     ]);
     // No user filter: `operations.read` gates it, below that is `orgMember`.
     expect(JSON.stringify(w)).not.toContain("userId");
