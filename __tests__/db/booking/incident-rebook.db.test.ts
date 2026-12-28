@@ -226,6 +226,27 @@ describe("taking the refund now", () => {
     });
     expect((await stateOf(v)).sessions).toHaveLength(1);
   });
+
+  it("keeps the time another request saved while this one waited", async () => {
+    const v = await seedVoidedConsultation();
+    const saved = new Date(Date.now() + 5_000);
+
+    let waiting: ReturnType<typeof bringIncidentRefundForward> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await tx.incidentRemedy.update({
+        where: { id: v.remedyId },
+        data: { dueAt: saved },
+      });
+      waiting = bringIncidentRefundForward({
+        remedyId: v.remedyId,
+        userId: v.buyer.userId,
+      });
+      await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.5)`;
+    });
+
+    expect((await waiting)?.dueAt).toBe(saved.toISOString());
+    expect(await dueAt(v)).toEqual(saved);
+  });
 });
 
 describe("rebooking a completed paid trial", () => {

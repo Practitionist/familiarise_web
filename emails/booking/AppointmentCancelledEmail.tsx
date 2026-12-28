@@ -1,10 +1,11 @@
 import * as React from "react";
-import { Button, Section, Text } from "react-email";
+import { Button, Link, Section, Text } from "react-email";
 import { EmailLayout } from "@/emails/components/EmailLayout";
 import {
   button,
   buttonContainer,
   heading,
+  link,
   paragraph,
 } from "@/emails/components/styles";
 
@@ -21,8 +22,64 @@ export interface AppointmentCancelledEmailProps {
   removedFrom?: { eventLabel: string; planTitle: string };
   /** The request was declined before it was ever confirmed. */
   declined?: boolean;
+  /** A whole mentorship or class ended; the sessions are those still to come. */
+  plan?: {
+    kind: "mentorship" | "class";
+    title: string;
+    sessionTexts: readonly string[];
+    moreSessions?: number;
+  };
+  /** Learners only: the signed .ics that takes the entry they already have out of their calendar. */
+  calendarUrl?: string | null;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
+}
+
+function CancelledPlan({
+  plan,
+  cancelledBy,
+}: Readonly<{
+  plan: NonNullable<AppointmentCancelledEmailProps["plan"]>;
+  cancelledBy: string;
+}>) {
+  return (
+    <>
+      <Text style={paragraph}>
+        {cancelledBy} cancelled the {plan.kind} <strong>{plan.title}</strong>.
+      </Text>
+      {plan.sessionTexts.length > 0 && (
+        <Text style={paragraph}>
+          These sessions will not take place:
+          {plan.sessionTexts.map((when) => (
+            <React.Fragment key={when}>
+              <br />
+              {when}
+            </React.Fragment>
+          ))}
+          {plan.moreSessions ? (
+            <>
+              <br />
+              and {plan.moreSessions} more
+            </>
+          ) : null}
+        </Text>
+      )}
+    </>
+  );
+}
+
+function RemoveFromCalendar({ url }: Readonly<{ url?: string | null }>) {
+  if (!url) return null;
+  return (
+    <Text style={paragraph}>
+      Is it in your calendar?{" "}
+      <Link href={url} style={link}>
+        Open this calendar file (.ics)
+      </Link>{" "}
+      to take it out. If you added it with our Google Calendar link, delete that
+      entry yourself.
+    </Text>
+  );
 }
 
 export default function AppointmentCancelledEmail({
@@ -33,6 +90,8 @@ export default function AppointmentCancelledEmail({
   refundText,
   removedFrom,
   declined,
+  plan,
+  calendarUrl,
   dashboardUrl,
   unsubscribeUrl,
 }: AppointmentCancelledEmailProps) {
@@ -53,6 +112,7 @@ export default function AppointmentCancelledEmail({
           </Text>
         )}
         {refundText && <Text style={paragraph}>{refundText}</Text>}
+        <RemoveFromCalendar url={calendarUrl} />
         <Section style={buttonContainer}>
           <Button style={button} href={dashboardUrl}>
             View details
@@ -90,30 +150,37 @@ export default function AppointmentCancelledEmail({
       </EmailLayout>
     );
   }
-  const title = startsAtText
-    ? `Your session on ${startsAtText} was cancelled`
-    : "Your session was cancelled";
+  let title = "Your session was cancelled";
+  if (plan) title = `Your ${plan.kind} ${plan.title} was cancelled`;
+  else if (startsAtText) {
+    title = `Your session on ${startsAtText} was cancelled`;
+  }
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
       <Text style={paragraph}>Hi {recipientName},</Text>
-      <Text style={paragraph}>
-        {cancelledBy} cancelled
-        {startsAtText ? (
-          <>
-            {" "}
-            the session scheduled for <strong>{startsAtText}</strong>.
-          </>
-        ) : (
-          " this session."
-        )}
-      </Text>
+      {plan ? (
+        <CancelledPlan plan={plan} cancelledBy={cancelledBy} />
+      ) : (
+        <Text style={paragraph}>
+          {cancelledBy} cancelled
+          {startsAtText ? (
+            <>
+              {" "}
+              the session scheduled for <strong>{startsAtText}</strong>.
+            </>
+          ) : (
+            " this session."
+          )}
+        </Text>
+      )}
       {reason && (
         <Text style={paragraph}>
           Reason given: <em>{reason}</em>
         </Text>
       )}
       {refundText && <Text style={paragraph}>{refundText}</Text>}
+      <RemoveFromCalendar url={calendarUrl} />
       <Text style={paragraph}>
         You can book another time from your dashboard whenever you are ready.
       </Text>

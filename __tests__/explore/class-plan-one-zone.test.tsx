@@ -28,23 +28,15 @@ vi.mock("next/image", () => ({
   __esModule: true,
   default: () => null,
 }));
-vi.mock("framer-motion", () => ({
-  motion: {
-    div: ({ children }: { children?: React.ReactNode }) => (
-      <div>{children}</div>
-    ),
-  },
-}));
-vi.mock("@/app/explore/programs/plans/components/PlanDetailBody", () => ({
-  PlanDetailBody: () => null,
-}));
-vi.mock("@/app/explore/programs/plans/components/CoHostList", () => ({
-  CoHostList: () => null,
-  hasPublicExpertPage: () => false,
+vi.mock("@/components/marketing/font", () => ({
+  hanken: { variable: "font-headline-variable" },
 }));
 vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
-  BuyerPrice: () => null,
-  useBuyerPrice: () => ({ formatBuyerPriceLabel: () => "₹500" }),
+  BuyerPrice: () => <>₹500</>,
+  useBuyerPrice: () => ({
+    formatBuyerPrice: () => "₹500",
+    formatBuyerPriceLabel: () => "₹500",
+  }),
 }));
 vi.mock("@/components/booking/GroupSessionDisclosure", () => ({
   GroupSessionDisclosure: () => null,
@@ -126,6 +118,13 @@ beforeEach(() => {
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
     timeZone: "Asia/Kolkata",
   } as Intl.ResolvedDateTimeFormatOptions);
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.useFakeTimers({ now: new Date("2026-12-01T00:00:00Z") });
 });
 
@@ -163,4 +162,37 @@ it("an anonymous viewer reads UTC on the server, then the browser's zone, in eve
   expect(html).toContain("Class starts on December 11, 2026 at 10:30 AM");
   expect(html).toContain("Times in IST");
   expect(html).not.toContain("5:00 AM");
+});
+
+it("puts the one way to register before the host and the course content", () => {
+  mockSessionUser = { id: "u-1", timezone: "Asia/Kolkata" };
+  const { getAllByRole, getByRole, getByText } = render(page("Asia/Kolkata"));
+  // One link: the page has a single decision, not a copy of it.
+  const [register, ...others] = getAllByRole("link", { name: /Register Now/ });
+  expect(others).toEqual([]);
+  expect(register).toHaveAttribute(
+    "href",
+    "/checkout/plans/class/plan-1?eventId=cls-1",
+  );
+  for (const later of [
+    getByRole("heading", { name: "Your teacher" }),
+    getByRole("heading", { name: "Batches and dates" }),
+  ]) {
+    expect(
+      register.compareDocumentPosition(later) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  expect(getByText(/^2 sessions · 9 seats left/)).toBeTruthy();
+  expect(getByRole("link", { name: "See all dates" })).toHaveAttribute(
+    "href",
+    "#dates",
+  );
+});
+
+it("names the price to a guest beside the date", () => {
+  const { getAllByText, getByText } = render(page(null));
+  // The title's, and the registration card's.
+  expect(getAllByText("₹500")).toHaveLength(2);
+  expect(getByText("Sign in to Register")).toBeTruthy();
 });

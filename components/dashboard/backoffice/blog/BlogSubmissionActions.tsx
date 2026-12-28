@@ -3,7 +3,8 @@
 import { useId, useState } from "react";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { Section } from "@/components/dashboard/Section";
+import { Choice, TextArea } from "@/components/dashboard/form/fields";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import { FieldError, invalidProps } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
@@ -32,10 +33,35 @@ export type SendAction = (
 const ADMIN_ONLY_APPROVAL =
   "This article has financial, tax, legal or health advice, so only an admin can approve it. You can still ask for changes or decline it.";
 
+const CHOICES: { value: BlogDecision; title: string; detail: string }[] = [
+  {
+    value: "APPROVED",
+    title: "Approve",
+    detail: "You publish it next, and paste its address here.",
+  },
+  {
+    value: "CHANGES_REQUESTED",
+    title: "Ask for changes",
+    detail: "The expert sends a new version.",
+  },
+  {
+    value: "DECLINED",
+    title: "Decline",
+    detail: "The expert is told why.",
+  },
+];
+
+const SUBMIT_LABEL: Record<BlogDecision, string> = {
+  APPROVED: "Approve",
+  CHANGES_REQUESTED: "Ask for changes",
+  DECLINED: "Decline",
+};
+
 function DecisionForm({
   submission,
   send,
 }: Readonly<{ submission: StaffBlogSubmission; send: SendAction }>) {
+  const [chosen, setChosen] = useState<BlogDecision | "">("");
   const [feedback, setFeedback] = useState("");
   const [internalNote, setInternalNote] = useState(
     submission.internalNote ?? "",
@@ -44,17 +70,8 @@ function DecisionForm({
   const [sending, setSending] = useState(false);
   const [declining, setDeclining] = useState(false);
   const feedbackId = useId();
-  const noteId = useId();
-  const adminId = useId();
-  const capId = useId();
   const adminOnly = submission.isSensitive && !submission.viewerIsAdmin;
   const capped = submission.round > MAX_CHANGE_ROUNDS;
-
-  const hasFeedback = () => {
-    const written = feedback.trim() !== "";
-    setError(written ? null : "Write feedback first: the expert reads it.");
-    return written;
-  };
 
   const decide = async (decision: BlogDecision) => {
     setSending(true);
@@ -72,90 +89,91 @@ function DecisionForm({
     return refused;
   };
 
+  const submit = () => {
+    if (!chosen) return;
+    if (chosen !== "APPROVED" && feedback.trim() === "") {
+      setError("Write feedback first: the expert reads it.");
+      return;
+    }
+    setError(null);
+    if (chosen === "DECLINED") setDeclining(true);
+    else void decide(chosen);
+  };
+
+  const feedbackField = (
+    <div className="space-y-1.5">
+      <Label htmlFor={feedbackId}>
+        Feedback to the expert (they read this)
+      </Label>
+      <Textarea
+        id={feedbackId}
+        rows={4}
+        maxLength={4000}
+        value={feedback}
+        onChange={(e) => setFeedback(e.target.value)}
+        {...invalidProps(error, `${feedbackId}-error`)}
+      />
+      <FieldError id={`${feedbackId}-error`} message={error} />
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-      <div className="space-y-1.5">
-        <Label htmlFor={feedbackId}>
-          Feedback to the expert (they read this)
-        </Label>
-        <Textarea
-          id={feedbackId}
-          rows={5}
-          maxLength={4000}
-          value={feedback}
-          onChange={(e) => setFeedback(e.target.value)}
-          {...invalidProps(error, `${feedbackId}-error`)}
-        />
-        <p className="text-xs text-muted-foreground">
-          Required to request changes or to decline.
-        </p>
-        <FieldError id={`${feedbackId}-error`} message={error} />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={noteId}>Internal note (the expert never sees it)</Label>
-        <Textarea
-          id={noteId}
-          rows={2}
-          maxLength={4000}
-          value={internalNote}
-          onChange={(e) => setInternalNote(e.target.value)}
-        />
-        <p className="text-xs text-muted-foreground">
-          Saved with your decision.
-        </p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={sending || adminOnly}
-          aria-describedby={adminOnly ? adminId : undefined}
-          onClick={() => {
-            setError(null);
-            void decide("APPROVED");
-          }}
-        >
-          Approve
-        </Button>
-        <Button
-          variant="outline"
-          disabled={sending || capped}
-          aria-describedby={capped ? capId : undefined}
-          onClick={() => {
-            if (hasFeedback()) void decide("CHANGES_REQUESTED");
-          }}
-        >
-          Request changes
-        </Button>
-        <Button
-          variant="destructive"
-          disabled={sending}
-          onClick={() => setDeclining(hasFeedback())}
-        >
-          Decline
-        </Button>
-        <ConfirmDialog
-          open={declining}
-          onOpenChange={setDeclining}
-          title="Decline this article?"
-          description="The expert is told and reads your feedback. This cannot be undone."
-          confirmLabel="Decline article"
-          tone="destructive"
-          onConfirm={async () => {
-            const refused = await decide("DECLINED");
-            if (refused) throw new Error(refused.message);
-          }}
-        />
-      </div>
+      <Choice
+        legend="Your decision"
+        hideLegend
+        value={chosen}
+        onChange={(next) => {
+          setChosen(next);
+          setError(null);
+        }}
+        options={CHOICES.map((choice) => ({
+          ...choice,
+          disabled:
+            (choice.value === "APPROVED" && adminOnly) ||
+            (choice.value === "CHANGES_REQUESTED" && capped),
+          extra: feedbackField,
+        }))}
+      />
       {adminOnly && (
-        <p id={adminId} className="text-sm text-muted-foreground">
-          {ADMIN_ONLY_APPROVAL}
-        </p>
+        <p className="text-sm text-muted-foreground">{ADMIN_ONLY_APPROVAL}</p>
       )}
       {capped && (
-        <p id={capId} className="text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           This expert has already answered {MAX_CHANGE_ROUNDS} change requests,
           so approve or decline.
         </p>
       )}
+      <TextArea
+        label="Note for the team (the expert never sees it)"
+        optional
+        hint="Saved with your decision."
+        rows={2}
+        maxLength={4000}
+        value={internalNote}
+        onChange={setInternalNote}
+      />
+      <div className="flex justify-end">
+        <Button
+          className="min-h-10"
+          disabled={sending || !chosen}
+          onClick={submit}
+        >
+          {chosen ? SUBMIT_LABEL[chosen] : "Choose a decision"}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={declining}
+        onOpenChange={setDeclining}
+        title="Decline this article?"
+        description="The expert is told and reads your feedback. This cannot be undone."
+        confirmLabel="Decline article"
+        tone="destructive"
+        onConfirm={async () => {
+          const refused = await decide("DECLINED");
+          if (refused) throw new Error(refused.message);
+        }}
+      />
     </div>
   );
 }
@@ -189,7 +207,7 @@ function FlagControl({
       </p>
       <ConfirmDialog
         trigger={
-          <Button size="sm" variant="outline">
+          <Button variant="outline" className="min-h-10">
             {label}
           </Button>
         }
@@ -265,7 +283,7 @@ function PublishForm({
         </p>
         <FieldError id={`${pathId}-error`} message={error} />
       </div>
-      <Button type="submit" disabled={sending}>
+      <Button type="submit" className="min-h-10" disabled={sending}>
         Mark published
       </Button>
     </form>
@@ -281,15 +299,7 @@ export function BlogSubmissionActions({
   const open = status === "SUBMITTED" || status === "CHANGES_REQUESTED";
   return (
     <>
-      {open && (
-        <Section variant="card" title="Who may approve">
-          <FlagControl submission={submission} send={send} />
-        </Section>
-      )}
-      <Section
-        variant="card"
-        title={status === "APPROVED" ? "Publish" : "Decision"}
-      >
+      <Panel title={status === "APPROVED" ? "Publish" : "Your decision"} padded>
         {status === "SUBMITTED" && (
           // A fresh form per version, so nothing typed about one is sent for the next.
           <DecisionForm
@@ -322,7 +332,12 @@ export function BlogSubmissionActions({
             </a>
           </p>
         )}
-      </Section>
+      </Panel>
+      {open && (
+        <Panel title="Who may approve" padded>
+          <FlagControl submission={submission} send={send} />
+        </Panel>
+      )}
     </>
   );
 }

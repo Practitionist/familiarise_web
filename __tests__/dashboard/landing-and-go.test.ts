@@ -11,11 +11,11 @@ import {
 
 // #1527 §6 — where /dashboard lands and how /dashboard/go resolves a viewer.
 describe("resolveDashboardLanding", () => {
-  it("routes the back office: admin to Home, staff to the Support inbox (Q12)", () => {
+  it("routes the back office to each role's Home", () => {
     expect(resolveDashboardLanding({ role: "ADMIN" })).toBe(
       "/dashboard/admin/home",
     );
-    expect(backofficeLandingHref("STAFF")).toBe("/dashboard/staff/support");
+    expect(backofficeLandingHref("STAFF")).toBe("/dashboard/staff/home");
   });
 
   it("sends ORG_OPERATOR to its default org only while an ACTIVE member", () => {

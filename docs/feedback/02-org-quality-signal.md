@@ -1,6 +1,6 @@
 # The org quality signal
 
-An organisation that sponsors its members' sessions is entitled to ask whether the money is well spent, and [ADR 20](../enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md) draws the line at metadata versus content: a member's rating of a session is content, and an aggregate is the one exception that makes the organisation's quality question answerable at all. That exception only holds if the aggregate is actually anonymous, which is a numeric claim rather than a vibe. This page describes the endpoint, the floors, and the three suppression rules that make the number safe to publish.
+An organisation that sponsors its members' sessions is entitled to ask whether the money is well spent, and [what an organisation sees](../enterprise/20-iam-and-security/05-what-organisations-see.md) draws the line at metadata versus content: a member's rating of a session is content, and an aggregate is the one exception that makes the organisation's quality question answerable at all. That exception only holds if the aggregate is actually anonymous, which is a numeric claim rather than a vibe. This page describes the endpoint, the floors, and the three suppression rules that make the number safe to publish.
 
 ## What the endpoint answers
 

@@ -122,7 +122,7 @@ Phases, publishing and remediation are in [maintenance architecture](../maintena
 
 ## 9. Stream workers and changing hosts
 
-Recording and lifecycle jobs are dispatched by the ticker to Netlify background functions (`recording-transfer-background`, `stream-maintenance-background`). Keeping Netlify as a standby does not make those targets portable: another host needs a compatible long-worker destination before it takes over the clock. Stream deletes its managed recording files after two weeks, so copy lag must be measured against each recording's own expiry even while runs succeed. Claim identities, attempt accounting and the source-expiry alarm are in [the recording worker](../stream/recording-background-worker.md). Do not exercise shared-data workers from a preview.
+Recording and lifecycle jobs are dispatched by the ticker to Netlify background functions (`recording-transfer-background`, `stream-maintenance-background`). Keeping Netlify as a standby does not make those targets portable: another host needs a compatible long-worker destination before it takes over the clock. Stream deletes its managed recording files after two weeks, so copy lag must be measured against each recording's own expiry even while runs succeed. Claim identities, attempt accounting and the source-expiry alarm are in [the recording transfer runbook](../stream/30-recordings/06-transfer-worker-runbook.md). Do not exercise shared-data workers from a preview.
 
 To reuse the design elsewhere, keep the contracts and swap the providers: one business database, obligations committed with their state change, one automatic owner per job, authenticated dispatch, bounded idempotent jobs and independent deadline-aware health.
 

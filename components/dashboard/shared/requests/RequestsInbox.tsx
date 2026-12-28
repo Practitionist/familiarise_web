@@ -28,7 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
@@ -64,10 +64,10 @@ import { InboxBuckets } from "./InboxBuckets";
 import {
   InboxRow,
   answerableProposal,
-  formatDateTime,
   isDialogFreeApproval,
   type RowAction,
 } from "./InboxRow";
+import { formatDateTime } from "./request-facts";
 import { InboxSortControl } from "./InboxSort";
 import {
   RequestedSlotsDialog,
@@ -856,7 +856,7 @@ export function RequestsInbox({
           ? query.error.message
           : "Something went wrong.";
       return (
-        <div className="rounded-lg border border-border p-6">
+        <div className="rounded-xl border border-border bg-card p-6 shadow-elevation-1">
           <p className="font-medium text-foreground">
             Couldn&apos;t load requests
           </p>
@@ -874,7 +874,7 @@ export function RequestsInbox({
         <div role="status" aria-live="polite" className="space-y-3">
           <span className="sr-only">Loading requests</span>
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-lg" />
+            <Skeleton key={i} className="h-24 w-full rounded-xl" />
           ))}
         </div>
       );
@@ -946,6 +946,7 @@ export function RequestsInbox({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
+          className="max-w-full overflow-x-auto"
           value={params.type}
           onValueChange={(next) => {
             setSelected(new Set());
@@ -1105,7 +1106,7 @@ export function RequestsInbox({
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={decline.isPending}
-              className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600 dark:bg-red-700 dark:hover:bg-red-600"
+              className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 event.preventDefault();
                 if (declineTarget) decline.mutate(declineTarget);
@@ -1144,7 +1145,7 @@ export function RequestsInbox({
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={withdraw.isPending}
-              className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600 dark:bg-red-700 dark:hover:bg-red-600"
+              className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 event.preventDefault();
                 if (withdrawTarget) withdraw.mutate(withdrawTarget);

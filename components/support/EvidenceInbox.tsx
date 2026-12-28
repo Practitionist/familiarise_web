@@ -25,6 +25,8 @@ import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
+import { LinkRow } from "@/components/dashboard/LinkRow";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { humanizeEnum } from "@/lib/ui/tone";
@@ -73,6 +75,74 @@ function evidenceStatus(
   return pendingLabel;
 }
 
+const STATUS_OPTIONS = [
+  { value: "all", label: "All requests" },
+  { value: "pending", label: "Needs response" },
+  { value: "submitted", label: "Submitted" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+/** The most `GET /api/support/evidence` answers with. */
+const SERVED = 100;
+
+function OrgEvidenceList({
+  all,
+  rows,
+  detailBase,
+  status,
+  onStatus,
+}: Readonly<{
+  all: z.infer<typeof List>["data"];
+  rows: z.infer<typeof List>["data"];
+  detailBase: string;
+  status: string;
+  onStatus: (status: string) => void;
+}>) {
+  const when = useZoneClock().dateTime;
+  return (
+    <Panel title="Your answer needed">
+      <FilterBar
+        className="border-b border-border px-4 py-3 sm:px-5 [&_button]:min-h-10"
+        selects={[
+          {
+            key: "status",
+            label: "Status",
+            value: status,
+            options: STATUS_OPTIONS,
+            onChange: onStatus,
+          },
+        ]}
+      />
+      {rows.length === 0 ? (
+        <EmptyState
+          className="px-5"
+          title="Nothing to answer"
+          description="If we need your account of a session, the question and the date to answer by show here."
+        />
+      ) : (
+        <PanelRows>
+          {rows.map((request) => (
+            <LinkRow
+              key={request.id}
+              href={`${detailBase}/${request.id}`}
+              title={<span className="line-clamp-2">{request.prompt}</span>}
+              detail={evidenceStatus(
+                request,
+                `Answer by ${when(request.dueAt)}`,
+              )}
+            />
+          ))}
+        </PanelRows>
+      )}
+      {all.length >= SERVED && (
+        <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground sm:px-5">
+          Only the latest {SERVED} are listed here.
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 export function EvidenceInbox({
   detailBase,
   organizationId,
@@ -111,6 +181,17 @@ export function EvidenceInbox({
       if (status === "submitted") return Boolean(row.respondedAt);
       return Boolean(row.cancelledAt);
     }) ?? [];
+  if (organizationId) {
+    return (
+      <OrgEvidenceList
+        all={query.data}
+        rows={rows}
+        detailBase={detailBase}
+        status={status}
+        onStatus={setStatus}
+      />
+    );
+  }
   return (
     <section className="space-y-4">
       <FilterBar
@@ -119,12 +200,7 @@ export function EvidenceInbox({
             key: "status",
             label: "Status",
             value: status,
-            options: [
-              { value: "all", label: "All requests" },
-              { value: "pending", label: "Needs response" },
-              { value: "submitted", label: "Submitted" },
-              { value: "cancelled", label: "Cancelled" },
-            ],
+            options: STATUS_OPTIONS,
             onChange: setStatus,
           },
         ]}

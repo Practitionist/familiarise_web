@@ -1,8 +1,8 @@
 /**
  * Slot backup interest, "Notify me if this time opens": a learner's interest
  * in a 1:1 window someone else holds. Notify-only: nothing is reserved, so
- * when a held window is released every eligible learner is told at once and
- * the first to book gets it. Rows are staged by the release paths inside their
+ * when a held window is released every learner whose whole window is now free is
+ * told at once and the first to book gets it. Rows are staged by the release paths inside their
  * own transaction and drained by the outbox relays after the commit. The
  * lifecycle (cooldown, retention) is shared with the appointment waitlist.
  */
@@ -15,6 +15,10 @@ import type { StagedTrigger } from "@/lib/novu/outbox";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import {
+  OCCUPYING_OCCURRENCE_WHERE,
+  buildExpertOccupancyWhere,
+} from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   stageWindowOpenedEmail,
   whenText,
@@ -163,41 +167,94 @@ export async function flushBackupInterestNotices(
   );
 }
 
+const WAITER_SELECT = {
+  id: true,
+  userId: true,
+  expertProfileId: true,
+  planKind: true,
+  planId: true,
+  windowStart: true,
+  windowEnd: true,
+  expertProfile: { select: { userId: true, user: { select: { name: true } } } },
+} satisfies Prisma.WindowBackupInterestSelect;
+
+type Waiter = Prisma.WindowBackupInterestGetPayload<{
+  select: typeof WAITER_SELECT;
+}>;
+
 /**
- * A held window was released: every eligible row overlapping it whose window
- * has not started flips to NOTIFIED, and a bell and an email are staged per
- * row. The claim repeats the status and cooldown test in its WHERE and the
- * bell is keyed on the row and cooldown bucket, so a row hears at most once
- * per 12 hours. Run it inside the releasing transaction; flush after commit.
+ * The waiters whose whole window is free: nothing else on the host's calendar
+ * still holds part of it. `releasing` are sessions this transaction is about to
+ * free, so they no longer count.
  */
-export async function stageBackupInterestNotices(
+async function withWholeWindowFree(
   tx: Tx,
-  window: BackupWindow,
-  now = new Date(),
+  waiters: readonly Waiter[],
+  releasing: string[],
+  now: Date,
+): Promise<Waiter[]> {
+  const free: Waiter[] = [];
+  for (const host of new Set(waiters.map((row) => row.expertProfileId))) {
+    const rows = waiters.filter((row) => row.expertProfileId === host);
+    const held = await tx.appointmentOccurrence.findMany({
+      where: {
+        ...OCCUPYING_OCCURRENCE_WHERE,
+        id: { notIn: releasing },
+        startsAt: {
+          lt: new Date(Math.max(...rows.map((r) => r.windowEnd.getTime()))),
+        },
+        endsAt: {
+          gt: new Date(Math.min(...rows.map((r) => r.windowStart.getTime()))),
+        },
+        appointment: buildExpertOccupancyWhere(
+          host,
+          rows[0].expertProfile.userId,
+          now,
+        ),
+      },
+      select: { startsAt: true, endsAt: true },
+    });
+    free.push(
+      ...rows.filter(
+        (row) =>
+          !held.some(
+            (h) => h.startsAt < row.windowEnd && h.endsAt > row.windowStart,
+          ),
+      ),
+    );
+  }
+  return free;
+}
+
+/**
+ * Held windows were released: every eligible row overlapping one of them, whose
+ * window has not started and is now free from end to end, flips to NOTIFIED,
+ * and a bell and an email are staged per row. The claim repeats the status and
+ * cooldown test in its WHERE and the bell is keyed on the row and cooldown
+ * bucket, so a row hears at most once per 12 hours. Run it inside the releasing
+ * transaction; flush after commit.
+ */
+async function stageBackupInterestNotices(
+  tx: Tx,
+  windows: readonly BackupWindow[],
+  releasing: string[],
+  now: Date,
 ): Promise<StagedBackupInterestNotices> {
+  const bells: StagedTrigger[] = [];
+  const emails: StagedRecipientEmail[] = [];
+  if (windows.length === 0) return { bells, emails };
   const notifiable = notifiableInterest(now);
   const bucket = renoticeBucket(now);
-  const rows = await tx.windowBackupInterest.findMany({
+  const waiting = await tx.windowBackupInterest.findMany({
     where: {
-      ...overlapping(window),
       ...notifiable,
-      AND: [{ windowStart: { gt: now } }],
+      AND: [{ OR: windows.map(overlapping) }, { windowStart: { gt: now } }],
     },
     // One joined statement; under "query" the empty profile and user levels still run.
     relationLoadStrategy: "join",
-    select: {
-      id: true,
-      userId: true,
-      expertProfileId: true,
-      planKind: true,
-      planId: true,
-      windowStart: true,
-      windowEnd: true,
-      expertProfile: { select: { user: { select: { name: true } } } },
-    },
+    select: WAITER_SELECT,
   });
-  const bells: StagedTrigger[] = [];
-  const emails: StagedRecipientEmail[] = [];
+  const rows = await withWholeWindowFree(tx, waiting, releasing, now);
   for (const row of rows) {
     const claimed = await tx.windowBackupInterest.updateMany({
       where: { id: row.id, ...notifiable },
@@ -316,8 +373,8 @@ export async function expireBackupInterest(
 /**
  * F-3 — the one call a release path makes, inside its transaction and before
  * it frees the rows: every window this appointment still holds (tentative
- * holds only, unless a confirmed booking is being cancelled) tells its
- * waiting learners. A rollback takes the staged notices with it.
+ * holds only, unless a confirmed booking is being cancelled) tells the learners
+ * whose whole window that frees. A rollback takes the staged notices with it.
  */
 export async function stageNoticesForAppointmentHolds(
   tx: Tx,
@@ -334,59 +391,49 @@ export async function stageNoticesForAppointmentHolds(
       expertProfileId: { not: null },
       ...(opts.includeConfirmed ? {} : { isTentative: true }),
     },
-    select: { expertProfileId: true, startsAt: true, endsAt: true },
+    select: { id: true, expertProfileId: true, startsAt: true, endsAt: true },
   });
-  const bells: StagedTrigger[] = [];
-  const emails: StagedRecipientEmail[] = [];
-  for (const row of held) {
-    if (!row.expertProfileId) continue;
-    const staged = await stageBackupInterestNotices(
-      tx,
-      {
-        expertProfileId: row.expertProfileId,
-        windowStart: row.startsAt,
-        windowEnd: row.endsAt,
-      },
-      now,
-    );
-    bells.push(...(staged?.bells ?? []));
-    emails.push(...(staged?.emails ?? []));
-  }
-  return { bells, emails };
+  return stageBackupInterestNotices(
+    tx,
+    held.flatMap((row) =>
+      row.expertProfileId
+        ? [
+            {
+              expertProfileId: row.expertProfileId,
+              windowStart: row.startsAt,
+              windowEnd: row.endsAt,
+            },
+          ]
+        : [],
+    ),
+    held.map((row) => row.id),
+    now,
+  );
 }
 
 /**
  * A move freed these windows of a host (a reschedule replaced, a session went
- * back to the plan, a hold lapsed): tell the learners waiting on any window
- * the move did not take straight back. Staged in the releasing transaction;
- * the outbox relay delivers what the caller does not flush.
+ * back to the plan, a hold lapsed): tell the learners whose whole window is free
+ * now. Call it after the freed sessions left and the new times are written: the
+ * host's calendar decides. Staged in the releasing transaction; the outbox relay
+ * delivers what the caller does not flush.
  */
 export async function stageNoticesForFreedWindows(
   tx: Tx,
   expertProfileId: string,
   freed: readonly { startsAt: Date; endsAt: Date }[],
-  retaken: readonly { startsAt: Date; endsAt: Date }[] = [],
   now = new Date(),
 ): Promise<StagedBackupInterestNotices> {
-  const bells: StagedTrigger[] = [];
-  const emails: StagedRecipientEmail[] = [];
-  for (const window of freed) {
-    if (window.endsAt <= now) continue;
-    const stillHeld = retaken.some(
-      (row) => row.startsAt < window.endsAt && row.endsAt > window.startsAt,
-    );
-    if (stillHeld) continue;
-    const staged = await stageBackupInterestNotices(
-      tx,
-      {
+  return stageBackupInterestNotices(
+    tx,
+    freed
+      .filter((window) => window.endsAt > now)
+      .map((window) => ({
         expertProfileId,
         windowStart: window.startsAt,
         windowEnd: window.endsAt,
-      },
-      now,
-    );
-    bells.push(...staged.bells);
-    emails.push(...staged.emails);
-  }
-  return { bells, emails };
+      })),
+    [],
+    now,
+  );
 }

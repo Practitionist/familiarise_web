@@ -1,7 +1,7 @@
 ---
 title: My call dropped — how do I rejoin?
-excerpt: Offline vs reconnecting states, the Rejoin button, and camera behavior.
-updated: September 2026
+excerpt: Offline and reconnecting messages, Join again, and your camera.
+updated: December 2026
 contactCategory: technical
 related:
   - video/how-to-join
@@ -11,7 +11,7 @@ order: 3
 
 ## Rejoin, don't panic
 
-Brief drops reconnect automatically. If you see a Rejoin option, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A persistent “you are offline” message means your own connection is down: check Wi-Fi or mobile data first.
+Brief drops reconnect automatically. If you see Join again, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A message saying your device is offline means your own connection is down: check Wi-Fi or mobile data first. If your connection is weak, choose Use less data to keep the sound steady.
 
 ## If you cannot get back in
 

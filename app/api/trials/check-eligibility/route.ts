@@ -1,6 +1,10 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { blockingTrialWhere } from "@/lib/trials/eligibility";
+import {
+  freeTrialAgainAt,
+  freeTrialLimitMessage,
+} from "@/lib/trials/free-trial-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
 import {
@@ -123,7 +127,19 @@ export async function GET(request: NextRequest) {
 
     // Without a plan, a trial is on offer only through a plan the reader can see.
     if (!mentorshipPlanId) planTrialEnabled = plansWithTrialEnabled.length > 0;
-    const isEligible = !blockingTrial && planTrialEnabled && !planNotPublished;
+    // The learner's own answer for a free trial of a named plan.
+    const freeTrialFrom =
+      mentorshipPlanId &&
+      planTrialPriceInPaise === 0 &&
+      learnerProfileId === session.user.learnerProfileId
+        ? await freeTrialAgainAt(
+            prisma,
+            { learnerProfileId, learnerUserId: session.user.id },
+            new Date(),
+          )
+        : null;
+    const isEligible =
+      !blockingTrial && planTrialEnabled && !planNotPublished && !freeTrialFrom;
     let reason: string | null = null;
     if (blockingTrial) {
       reason =
@@ -134,6 +150,8 @@ export async function GET(request: NextRequest) {
       reason = mentorshipPlanId
         ? "This plan does not offer trials"
         : "This expert isn't offering a trial right now.";
+    } else if (freeTrialFrom) {
+      reason = freeTrialLimitMessage(freeTrialFrom, session.user.timezone);
     }
 
     return NextResponse.json({

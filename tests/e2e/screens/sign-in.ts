@@ -7,11 +7,11 @@ export function signInScreen(page: Page) {
     async open() {
       await page.goto("/auth/signin");
     },
-    heading: page.getByRole("heading", { name: "Sign in to your account" }),
+    heading: page.getByRole("heading", { name: "Sign in", exact: true }),
     async signIn(email: string, secret: string) {
       await page.getByLabel("Email", { exact: true }).fill(email);
       await password.fill(secret);
-      await page.getByRole("button", { name: "Sign In with Email" }).click();
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
     },
     /** The second step of a staff sign-in: the authenticator's code. */
     async enterCode(code: string) {

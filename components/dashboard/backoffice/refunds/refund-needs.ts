@@ -141,5 +141,5 @@ export function refundActionLabel(item: RefundNeed): string | null {
   // A settled top-up only waits for its hold release.
   if (item.kind === "owed-already-held" && typeof item.amountPaise !== "number")
     return null;
-  return CASH_REFUND_KINDS.has(item.kind) ? "Issue refund" : "Return credits";
+  return CASH_REFUND_KINDS.has(item.kind) ? "Refund it" : "Give sessions back";
 }

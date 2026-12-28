@@ -5,15 +5,10 @@ import {
   MAX_TITLE_LENGTH,
 } from "@/lib/validation/input-limits";
 import { endsAfterStart } from "@/lib/announcements/announcement-state";
+import { webUrlSchema } from "@/schemas/url";
 
-/** Rendered as a link to every visitor, so only http(s) is accepted. */
-const linkUrlSchema = z
-  .string()
-  .url()
-  .max(MAX_TITLE_LENGTH)
-  .refine((value) => /^https?:\/\//i.test(value), {
-    message: "Link must start with http:// or https://",
-  });
+/** Rendered as a link to every visitor. */
+const linkUrlSchema = webUrlSchema().max(MAX_TITLE_LENGTH);
 
 export const END_BEFORE_START_MESSAGE =
   "The end time must be after the start time.";

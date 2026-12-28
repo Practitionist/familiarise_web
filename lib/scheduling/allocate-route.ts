@@ -233,7 +233,6 @@ export async function handleAllocate(
                 tx,
                 moved.expertProfileId,
                 moved.freedWindows,
-                moved.placed,
               );
             },
           }),

@@ -1,9 +1,7 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -13,7 +11,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel } from "@/components/dashboard/Panel";
+import {
+  CommaListInput,
+  SettingsField,
+} from "@/components/dashboard/SettingsFields";
 import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import React, { useEffect, useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -39,11 +43,7 @@ interface ProfileFormData {
   goals: string | null;
 }
 
-/**
- * Settings › Learning profile (#1527 §14): the learner fields that used to be
- * the whole learner Settings page. Account and Notifications are their own
- * sections now, so this form no longer claims to manage the account.
- */
+/** Settings › Learning profile: the learner's own fields and background, saved together. */
 export default function LearningProfileForm({
   learnerId,
 }: Readonly<LearningProfileFormProps>) {
@@ -87,8 +87,8 @@ export default function LearningProfileForm({
     }));
   };
 
-  // The saved values, derived from the last load; Reset restores them and
-  // the save bar shows only while the form differs from them (#1527 §14).
+  // The saved values from the last load: Reset restores them and the save bar
+  // shows only while the form differs from them.
   const saved = useMemo(() => {
     if (!learnerData) return null;
     // The settings query uses TLearnerProfileWithBackground, so
@@ -234,23 +234,10 @@ export default function LearningProfileForm({
   };
 
   if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="space-y-4 p-6">
-          <div className="animate-pulse space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="h-16 rounded bg-muted"></div>
-              <div className="h-16 rounded bg-muted"></div>
-            </div>
-            <div className="h-32 rounded bg-muted"></div>
-          </div>
-        </CardContent>
-      </Card>
-    );
+    return <SettingsBodySkeleton wide />;
   }
 
-  // In-page error state — the old toast-only path left a form rendering
-  // nulls after a failed load, which read like empty settings.
+  // A failed load shows an error, never a blank form that reads as empty settings.
   if (error && !learnerData) {
     return (
       <ErrorState
@@ -264,179 +251,149 @@ export default function LearningProfileForm({
   // Only the learner edits this profile; an operator viewing it gets no form to save.
   if (learnerData?.user?.id !== userDetails?.id) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Learning profile</CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
+      <Panel padded>
+        <p className="text-sm text-muted-foreground">
           Only the learner can see and edit their learning profile.
-        </CardContent>
-      </Card>
+        </p>
+      </Panel>
     );
   }
 
+  const grid = "grid gap-5 lg:grid-cols-2";
+
   return (
-    <form onSubmit={handleSave} className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>About you</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="preferredLanguage">Preferred Language</Label>
-              <Input
-                id="preferredLanguage"
-                name="preferredLanguage"
-                value={profileSettings.preferredLanguage ?? ""}
-                onChange={handleProfileChange}
-                placeholder="Your preferred language"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="careerStage">Career Stage</Label>
-              <Select
-                value={profileSettings.careerStage ?? ""}
-                onValueChange={(value) =>
-                  setProfileSettings((prev) => ({
-                    ...prev,
-                    careerStage: value as CareerStage,
-                  }))
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select your career stage" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={CareerStage.STUDENT}>Student</SelectItem>
-                  <SelectItem value={CareerStage.EARLY_CAREER}>
-                    Early Career (0-3 years)
-                  </SelectItem>
-                  <SelectItem value={CareerStage.MID_CAREER}>
-                    Mid Career (3-10 years)
-                  </SelectItem>
-                  <SelectItem value={CareerStage.SENIOR}>
-                    Senior (10+ years)
-                  </SelectItem>
-                  <SelectItem value={CareerStage.EXECUTIVE}>
-                    Executive
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="aboutMe">About Me</Label>
+    <form
+      onSubmit={handleSave}
+      className="space-y-6"
+      aria-label="Learning profile"
+    >
+      <Panel title="About you" padded>
+        <div className={grid}>
+          <SettingsField id="preferredLanguage" label="Preferred language">
+            <Input
+              id="preferredLanguage"
+              name="preferredLanguage"
+              className="h-10"
+              value={profileSettings.preferredLanguage ?? ""}
+              onChange={handleProfileChange}
+              placeholder="Your preferred language"
+            />
+          </SettingsField>
+          <SettingsField id="careerStage" label="Career stage">
+            <Select
+              value={profileSettings.careerStage ?? ""}
+              onValueChange={(value) =>
+                setProfileSettings((prev) => ({
+                  ...prev,
+                  careerStage: value as CareerStage,
+                }))
+              }
+            >
+              <SelectTrigger id="careerStage" className="h-10">
+                <SelectValue placeholder="Select your career stage" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={CareerStage.STUDENT}>Student</SelectItem>
+                <SelectItem value={CareerStage.EARLY_CAREER}>
+                  Early career (0-3 years)
+                </SelectItem>
+                <SelectItem value={CareerStage.MID_CAREER}>
+                  Mid career (3-10 years)
+                </SelectItem>
+                <SelectItem value={CareerStage.SENIOR}>
+                  Senior (10+ years)
+                </SelectItem>
+                <SelectItem value={CareerStage.EXECUTIVE}>Executive</SelectItem>
+              </SelectContent>
+            </Select>
+          </SettingsField>
+          <SettingsField id="aboutMe" label="About me" wide>
             <Textarea
               id="aboutMe"
               name="aboutMe"
+              className="min-h-28"
               value={profileSettings.aboutMe ?? ""}
               onChange={handleProfileChange}
               placeholder="Tell us about yourself"
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="goals">Goals</Label>
+          </SettingsField>
+          <SettingsField id="goals" label="Goals" wide>
             <Textarea
               id="goals"
               name="goals"
+              className="min-h-28"
               value={profileSettings.goals ?? ""}
               onChange={handleProfileChange}
               placeholder="What you hope to achieve"
             />
-          </div>
-        </CardContent>
-      </Card>
+          </SettingsField>
+        </div>
+      </Panel>
 
-      {/* Work Experience Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Work Experience</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <WorkExperienceSection
-            experiences={workExperienceList}
-            onUpdate={handleWorkExperienceUpdate}
-          />
-        </CardContent>
-      </Card>
+      <Panel title="Work experience">
+        <WorkExperienceSection
+          rows
+          experiences={workExperienceList}
+          onUpdate={handleWorkExperienceUpdate}
+        />
+      </Panel>
 
-      {/* Education Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Education</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <EducationSection
-            education={educationList}
-            onUpdate={handleEducationUpdate}
-          />
-        </CardContent>
-      </Card>
+      <Panel title="Education">
+        <EducationSection
+          rows
+          education={educationList}
+          onUpdate={handleEducationUpdate}
+        />
+      </Panel>
 
-      {/* Career & Professional Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Career Preferences</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="budgetPreference">Budget Preference</Label>
-              <Select
-                value={profileSettings.budgetPreference ?? ""}
-                onValueChange={(value) =>
-                  setProfileSettings((prev) => ({
-                    ...prev,
-                    budgetPreference: value as BudgetPreference,
-                  }))
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select budget preference" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={BudgetPreference.BUDGET}>
-                    Budget
-                  </SelectItem>
-                  <SelectItem value={BudgetPreference.MODERATE}>
-                    Moderate
-                  </SelectItem>
-                  <SelectItem value={BudgetPreference.PREMIUM}>
-                    Premium
-                  </SelectItem>
-                  <SelectItem value={BudgetPreference.FLEXIBLE}>
-                    Flexible
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="skillsToDevelop">Skills to Develop</Label>
-            <Input
+      <Panel title="Career preferences" padded>
+        <div className={grid}>
+          <SettingsField id="skillsToDevelop" label="Skills to develop">
+            <CommaListInput
               id="skillsToDevelop"
-              value={(profileSettings.skillsToDevelop ?? []).join(", ")}
-              onChange={(e) => {
-                const skills = e.target.value
-                  .split(",")
-                  .map((s) => s.trim())
-                  .filter(Boolean);
-                setProfileSettings((prev) => ({
-                  ...prev,
-                  skillsToDevelop: skills,
-                }));
-              }}
+              className="h-10"
+              value={profileSettings.skillsToDevelop ?? []}
+              onChange={(skillsToDevelop) =>
+                setProfileSettings((prev) => ({ ...prev, skillsToDevelop }))
+              }
               placeholder="React, Python, Leadership (comma-separated)"
             />
-          </div>
-        </CardContent>
-      </Card>
+          </SettingsField>
+          <SettingsField id="budgetPreference" label="Budget preference">
+            <Select
+              value={profileSettings.budgetPreference ?? ""}
+              onValueChange={(value) =>
+                setProfileSettings((prev) => ({
+                  ...prev,
+                  budgetPreference: value as BudgetPreference,
+                }))
+              }
+            >
+              <SelectTrigger id="budgetPreference" className="h-10">
+                <SelectValue placeholder="Select budget preference" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={BudgetPreference.BUDGET}>Budget</SelectItem>
+                <SelectItem value={BudgetPreference.MODERATE}>
+                  Moderate
+                </SelectItem>
+                <SelectItem value={BudgetPreference.PREMIUM}>
+                  Premium
+                </SelectItem>
+                <SelectItem value={BudgetPreference.FLEXIBLE}>
+                  Flexible
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </SettingsField>
+        </div>
+      </Panel>
 
       <SettingsSaveBar
         isSaving={isSaving}
         isDirty={isDirty}
         onReset={restore}
+        guardLeave
       />
     </form>
   );

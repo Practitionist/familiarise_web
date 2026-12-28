@@ -257,8 +257,10 @@ beforeAll(async () => {
     alg: "RS256",
     kid: "test-key",
   });
-  await idp.start(0, "localhost");
-  issuer = idp.issuer.url!;
+  await idp.start(0, "127.0.0.1");
+  // One exact address: "localhost" can be two, and a busy process then gives up on the one that listens.
+  issuer = `http://127.0.0.1:${idp.address().port}`;
+  idp.issuer.url = issuer;
 
   idp.service.on(
     "beforeTokenSigning",
@@ -492,3 +494,21 @@ it("refuses a returning login whose IdP omits the id_token", async () => {
   expect(db.session).toEqual([earlier]);
   expect(db.account).toHaveLength(1);
 });
+
+it.each(["SUSPENDED", "DEACTIVATED"])(
+  "mints no session for a returning login once the organisation is %s",
+  async (status) => {
+    await completeRoundTrip();
+    const [earlier] = db.session;
+    db.ssoProvider[0].organization = { status };
+
+    const { done, jar } = await completeRoundTrip();
+
+    expect(done.status).toBe(302);
+    expect(done.headers.get("location")).toMatch(
+      /^\/auth\/signin\?error=SSO_ORGANIZATION_INACTIVE/,
+    );
+    expect(jar.get("better-auth.session_token")).toBeUndefined();
+    expect(db.session).toEqual([earlier]);
+  },
+);

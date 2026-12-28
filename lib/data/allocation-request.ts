@@ -13,6 +13,7 @@ import {
   mentorshipEntitlement,
   type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
+import { planWeeks, type PlanWeek } from "@/lib/booking/plan-weeks";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 
 /**
@@ -46,6 +47,8 @@ export interface AllocationRequest {
   allowedEnd?: Date;
   /** #1766 — the one counter the page's heading and batch size read. */
   entitlement?: MentorshipEntitlement;
+  /** Every week of a mentorship, for the rail above the grid. */
+  planWeeks?: PlanWeek[];
   /** Zone-midnight start of the plan week being filled. */
   cycleStartsAt?: Date;
   /**
@@ -153,13 +156,15 @@ async function readAllocationRequestOrThrow(
 
     const plan = mentorship.mentorshipPlan;
     const occurrences = mentorship.appointment?.occurrences ?? [];
-    const entitlement = mentorshipEntitlement({
+    const sold = {
       ...soldTermsOf(mentorship),
       occurrences,
       schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
       schedulingTimezone: mentorship.schedulingTimezone,
       planEndsAt: mentorship.planEndsAt,
-    });
+      now: new Date(),
+    };
+    const entitlement = mentorshipEntitlement(sold);
     return toPlain<AllocationRequest>({
       id: mentorship.id,
       eventType: "mentorship",
@@ -178,14 +183,8 @@ async function readAllocationRequestOrThrow(
       allowedStart: entitlement.cycle.windowStart,
       allowedEnd: entitlement.cycle.windowEnd,
       entitlement,
-      cycleStartsAt: planWeekStartsAt(
-        {
-          ...soldTermsOf(mentorship),
-          schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
-          schedulingTimezone: mentorship.schedulingTimezone,
-        },
-        entitlement.cycle.ordinal,
-      ),
+      planWeeks: planWeeks(sold),
+      cycleStartsAt: planWeekStartsAt(sold, entitlement.cycle.ordinal),
       hasReleasedSlots:
         mentorship.appointment?.occurrences.some(isReleasedForReschedule) ??
         false,

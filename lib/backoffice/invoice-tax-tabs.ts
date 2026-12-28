@@ -1,5 +1,5 @@
 /**
- * The tabs of Invoices & tax and who is shown each. Pure: no Prisma client.
+ * The tabs of Invoices and tax and who is shown each. Pure: no Prisma client.
  */
 
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
@@ -8,8 +8,8 @@ const INVOICE_TAX_TABS = ["b2c", "b2b", "gst-register", "tds"] as const;
 export type InvoiceTaxTab = (typeof INVOICE_TAX_TABS)[number];
 
 export const INVOICE_TAX_TAB_LABEL: Record<InvoiceTaxTab, string> = {
-  b2c: "B2C",
-  b2b: "B2B",
+  b2c: "To learners",
+  b2b: "To organisations",
   "gst-register": "GST register",
   tds: "TDS",
 };

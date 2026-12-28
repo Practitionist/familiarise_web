@@ -33,8 +33,8 @@ import { ORG_CLAWBACK_KEY_FILTER } from "@/lib/payments/payouts/clawback-recover
 import { sumPaise } from "@/lib/payments/utils/money";
 import { canSeeDraftInvoices } from "@/lib/enterprise/invoice-visibility";
 
-/** How many postings the page shows before it says there are more. */
-export const ORG_RECEIVABLES_PAGE_SIZE = 50;
+/** How many postings one page shows. */
+export const ORG_RECEIVABLES_PAGE_SIZE = 20;
 
 export interface OrgReceivablePosting {
   entryId: string;
@@ -72,8 +72,10 @@ export interface OrgReceivablesPayload {
   clearedPaise: number;
   /** The difference: what is still owed. */
   outstandingPaise: number;
-  /** Newest first, capped at `ORG_RECEIVABLES_PAGE_SIZE`. */
+  /** One page, newest first. */
   postings: OrgReceivablePosting[];
+  page: number;
+  pageSize: number;
   /** Total postings on the account, so the page can say what it is not showing. */
   totalPostings: number;
 }
@@ -84,6 +86,8 @@ const EMPTY: OrgReceivablesPayload = {
   clearedPaise: 0,
   outstandingPaise: 0,
   postings: [],
+  page: 1,
+  pageSize: ORG_RECEIVABLES_PAGE_SIZE,
   totalPostings: 0,
 };
 
@@ -91,6 +95,7 @@ export async function getOrgReceivables(
   orgId: string,
   viewerRole: OrgRole,
   limit: number = ORG_RECEIVABLES_PAGE_SIZE,
+  page = 1,
 ): Promise<OrgReceivablesPayload> {
   // The account id is deterministic, so no lookup by scope is needed and an
   // org that has never accrued simply has no account.
@@ -121,7 +126,8 @@ export async function getOrgReceivables(
       prisma.ledgerEntry.count({ where }),
       prisma.ledgerEntry.findMany({
         where,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * limit,
         take: limit,
         select: {
           id: true,
@@ -202,6 +208,8 @@ export async function getOrgReceivables(
     clearedPaise,
     outstandingPaise: accruedPaise - clearedPaise,
     totalPostings,
+    page,
+    pageSize: limit,
     postings: entries.map((entry): OrgReceivablePosting => {
       const payment = entry.transaction.paymentId
         ? paymentById.get(entry.transaction.paymentId)

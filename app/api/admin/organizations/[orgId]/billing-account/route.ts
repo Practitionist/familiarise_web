@@ -1,8 +1,9 @@
 /**
  * PATCH /api/admin/organizations/[orgId]/billing-account
  *
- * The platform's credit door: sets an org's credit limit (null = unlimited)
- * and switches it to INVOICE funding, which a tenant may not do itself.
+ * The platform's door for what a tenant may not do itself: set an org's credit
+ * limit (null = unlimited), switch it to INVOICE funding, set up its licence or
+ * change the licence fee (`licence`, lib/enterprise/set-up-licence.ts).
  * ADMIN only (`invoices.manage`) on a freshly re-authenticated session, a
  * reason is required, and `withOpsAction` writes the OpsActionLog row in the
  * same transaction as the account change.
@@ -12,10 +13,19 @@ import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
+import { setUpLicenceInTx } from "@/lib/enterprise/set-up-licence";
+import {
+  assertFundingSwitchable,
+  lockBillingAccount,
+  switchedFunding,
+} from "@/lib/enterprise/funding-switch";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { assertVerifiedDomainOrThrow } from "@/lib/enterprise/governance";
+import {
+  AdminLicenceSchema,
+  LicenceBillPaiseSchema,
+} from "@/schemas/contracts";
 import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
 export const PATCH = withOpsAction(
@@ -25,10 +35,46 @@ export const PATCH = withOpsAction(
     creditLimitPaise: z.number().int().min(0).nullable().optional(),
     creditLimit: RetiredCreditLimitKeySchema,
     fundingSource: z.literal("INVOICE").optional(),
+    licence: AdminLicenceSchema.optional(),
+    licenceBillPaise: LicenceBillPaiseSchema,
+    // The licence's contract as the form showed it; none when setting one up.
+    expectedContractId: z.string().nullable().optional(),
   },
   {
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
+      // The org's audit page renders this prefix as "Platform admin".
+      const actorOrgMembershipId = `__admin_stub_${actor.userId}`;
+      if (body.licence) {
+        if (
+          body.creditLimitPaise !== undefined ||
+          body.fundingSource !== undefined
+        ) {
+          throw new OpsRefusal(
+            "ONE_CHANGE_AT_A_TIME",
+            "Send the licence on its own.",
+            400,
+          );
+        }
+        const done = await setUpLicenceInTx(tx, {
+          orgId: params.orgId,
+          actorOrgMembershipId,
+          licence: body.licence,
+          licenceBillPaise: body.licenceBillPaise,
+          expectedContractId: body.expectedContractId ?? null,
+        });
+        return {
+          target: { kind: "BillingAccount", id: done.billingAccountId },
+          after: {
+            contractId: done.contractId,
+            licenceModel: body.licence.model,
+            licenceCycle: body.licence.cycle,
+            feePaise: body.licence.feePaise,
+          },
+          response: { contractId: done.contractId },
+          afterCommit: done.announce,
+        };
+      }
       if (
         body.creditLimitPaise === undefined &&
         body.fundingSource === undefined
@@ -39,29 +85,28 @@ export const PATCH = withOpsAction(
           400,
         );
       }
-      const ba = await tx.billingAccount.findFirst({
+      const found = await tx.billingAccount.findFirst({
         where: { ownerOrgId: params.orgId },
+        select: { id: true, fundingSource: true },
       });
-      if (!ba) {
+      if (!found) {
         throw new OpsRefusal(
           "BILLING_ACCOUNT_NOT_FOUND",
           "This organization has no billing account.",
           404,
         );
       }
+      if (body.fundingSource !== undefined) {
+        await lockBillingAccount(tx, found.id);
+      }
+      const ba = await tx.billingAccount.findUniqueOrThrow({
+        where: { id: found.id },
+      });
 
       const switching =
         body.fundingSource === "INVOICE" && ba.fundingSource !== "INVOICE";
       if (switching) {
-        if (ba.fundingSource === "WALLET" && (ba.walletBalancePaise ?? 0) > 0) {
-          throw new OpsRefusal(
-            "WALLET_BALANCE_NOT_EMPTY",
-            "Cannot switch funding source with a non-zero wallet balance. Drain or refund the wallet first.",
-          );
-        }
-        if (ba.fundingSource === "WALLET") {
-          await assertWalletFundingSwitchable(tx, ba.id);
-        }
+        await assertFundingSwitchable(tx, ba, "INVOICE");
         await assertVerifiedDomainOrThrow(tx, params.orgId, "INVOICE_FUNDING");
       }
 
@@ -74,10 +119,7 @@ export const PATCH = withOpsAction(
           creditLimitPaise: ba.creditLimitPaise,
         },
         data: {
-          ...(switching && {
-            fundingSource: "INVOICE",
-            walletBalancePaise: null,
-          }),
+          ...(switching && switchedFunding(ba, "INVOICE")),
           ...(body.creditLimitPaise !== undefined && {
             creditLimitPaise: body.creditLimitPaise,
           }),
@@ -94,8 +136,7 @@ export const PATCH = withOpsAction(
       });
       await recordBillingAccountUpdate(tx, {
         organizationId: params.orgId,
-        // The org's audit page renders this prefix as "Platform admin".
-        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId,
         before: ba,
         after: next,
       });
@@ -116,5 +157,7 @@ export const PATCH = withOpsAction(
   },
   {
     stepUp: true,
+    // The expiry job locks the contract before its licence, a fee change after it.
+    serializable: true,
   },
 );

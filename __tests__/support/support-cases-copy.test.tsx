@@ -95,7 +95,7 @@ it("notification settings call the support toggle Support Cases", async () => {
 
 it.each([
   ["app/dashboard/learner/[learnerId]/(features)/home/HomeTab.tsx"],
-  ["app/support/_components/StillStuckCard.tsx"],
+  ["app/support/_components/StillStuck.tsx"],
 ])("%s offers a support case, not a support request", (file) => {
   const src = readFileSync(join(process.cwd(), file), "utf8");
   expect(src).toContain("Open a support case");

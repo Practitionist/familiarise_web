@@ -287,8 +287,7 @@ describe("#1270 — there is one join window per role, imported everywhere", () 
     "components/appointments/SessionTimeline.tsx",
     "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
     "app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
-    "lib/data/org-member-program.ts",
-    "lib/data/org-member-arrangement.ts",
+    "app/dashboard/organization/[orgId]/appointments/MyAppointmentsClient.tsx",
   ];
 
   it("declares the window nowhere but lib/appointments/occurrences.ts", () => {

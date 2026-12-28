@@ -61,6 +61,7 @@ function makeTxStub() {
   return {
     // A restore re-anchors the payout hold; these bookings carry no earnings.
     appointment: { findUnique: vi.fn().mockResolvedValue(null) },
+    $executeRaw: vi.fn(async () => 0),
     rescheduleRequest: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUnique: vi.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
@@ -391,6 +392,19 @@ function decline() {
     resolvedById: LEARNER_USER,
   });
 }
+
+it("a decline writes nothing when the caller's role is gone by the time the lock is held", async () => {
+  useDeclineRow();
+  await expect(
+    declineProposal({
+      rescheduleRequestId: REQ,
+      resolvedById: LEARNER_USER,
+      mayStillAnswer: async () => false,
+    }),
+  ).resolves.toEqual({ done: false, reason: "ROLE_LOST" });
+  expect(mockWithAppointmentLock).toHaveBeenCalled();
+  expect(txStub.rescheduleRequest.updateMany).not.toHaveBeenCalled();
+});
 
 /** The `op` of every report this module emitted, in order. */
 function reportedOps() {

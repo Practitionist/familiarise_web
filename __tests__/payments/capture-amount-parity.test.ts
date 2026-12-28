@@ -85,7 +85,12 @@ const txStub = vi.hoisted(() => ({
     update: txPaymentUpdate,
   },
   appointment: { findUnique: appointmentFindUnique },
-  trial: { updateMany: trialUpdateMany, findUnique: trialFindUnique },
+  trial: {
+    updateMany: trialUpdateMany,
+    findUnique: trialFindUnique,
+    // No unpaid trial past its deadline sits on these bookings.
+    findFirst: vi.fn(async () => null),
+  },
   appointmentOccurrence: {
     findMany: occurrenceFindMany,
     findFirst: occurrenceFindFirst,

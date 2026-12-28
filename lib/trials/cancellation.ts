@@ -19,6 +19,7 @@ import {
   trialCancelRefundReason,
 } from "@/lib/payments/operations/refund-cause";
 import * as Sentry from "@sentry/nextjs";
+import { stageNoticesForAppointmentHolds } from "@/lib/booking/backup-interest";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
 import {
@@ -81,6 +82,9 @@ export async function softCancelTrialAppointment(
   appointmentId: string,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    await stageNoticesForAppointmentHolds(tx, appointmentId, {
+      includeConfirmed: true,
+    });
     await softCancelTrialAppointmentInTx(tx, appointmentId);
   });
 }

@@ -16,7 +16,7 @@ import {
 /**
  * The first chat/video tokens, minted by the RSC layout that owns the session.
  * `expiresAt` is the cache horizon in server epoch ms, not the token's `exp`.
- * See docs/stream/08-token-management.md, "The first token arrives with the page".
+ * See docs/stream/40-platform/01-clients-and-tokens.md, "The first token arrives with the page".
  */
 export interface StreamInitialTokens {
   userId: string;

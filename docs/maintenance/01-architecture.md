@@ -4,9 +4,13 @@ Postgres `MaintenanceWindow` is the authoritative platform state; `organizationI
 
 ## Control path
 
-The ADMIN maintenance page calls `/api/admin/maintenance`. POST requires an explicit DEGRADED/OFFLINE phase and a reason of 5–1,000 characters. PATCH requires a reason and can change phase or ETA. DELETE requires a recovery reason and runs recovery before publishing OFF. Empty mutation bodies are rejected. Controls share a fail-closed `maintenance-control` Postgres lease; overlapping changes return 409. Platform-row changes and their `OpsActionLog` audit commit together under a transaction advisory lock.
+The ADMIN maintenance page calls `/api/admin/maintenance`. POST requires an explicit DEGRADED/OFFLINE phase and a reason of 5–1,000 characters. PATCH requires a reason and can change phase or ETA. DELETE requires a recovery reason and runs recovery before publishing OFF. Empty mutation bodies are rejected. The page also sends the window and phase each step was opened on (`expected`): when the site is no longer in that state, the route answers 409 `MAINTENANCE_CHANGED` and changes nothing, and the dialog asks the admin to start again. A POST with an end time, for either phase, and a PATCH that takes the site offline while an end time is set are refused with 409 when an open dispute's deadline lies between now and 48 hours after that time, unless the request carries `bypassDisputeCheck`. An overdue dispute refuses neither. Controls share a fail-closed `maintenance-control` Postgres lease; overlapping changes return 409. Platform-row changes and their `OpsActionLog` audit commit together under a transaction advisory lock.
 
 Starting OFFLINE drains active Stream calls, freezes group channels and pauses discount codes. It **does not cancel bookings**. Repeated activation preserves the first discount snapshot and the existing bypass secret. Completed offline setup is recorded on the window; partially completed setup can be retried. Better Stack create/resolve requests have a three-second timeout. An absent key or vendor failure does not become an indefinite control request.
+
+## The maintenance screen
+
+In OFFLINE the edge rewrites a page to `/maintenance` without changing its address. The screen (`app/maintenance/page.tsx`) checks `/api/health` every 30 seconds and, once the phase is no longer OFFLINE (reduced service keeps the site open), reloads that address. A visitor at `/maintenance` itself goes to `?next=`, which must be a path on this site (`return-path.ts`), else to the homepage.
 
 ## Publishing and convergence
 
@@ -47,7 +51,7 @@ Tests that mock `@sentry/nextjs` and assert captures also mock `@sentry/core` wi
 The existing retention core scrubs SENT payloads after seven days, deletes SENT
 outbox rows after thirty days and DEAD_LETTER rows after ninety days. Active
 PENDING/RETRY obligations survive. Each phase is bounded and rechecks eligibility
-at its final mutation; see [job history and messaging retention](../jobs/messaging-retention.md)
+at its final mutation; see [job history and messaging retention](../jobs/housekeeping-bounds.md#job-history-and-messaging-prune-system-job-executions)
 for deadlines, replay races, continuation and the configured scheduler owner.
 
 ## Deprecated & Superseded Approaches

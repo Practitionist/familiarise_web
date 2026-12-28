@@ -2,7 +2,7 @@
  * "Notify me" on a sold-out webinar or class, or on a published class whose
  * dates are not all set: notify-only, nothing is reserved.
  * A release path stages the notice inside its own transaction
- * (`stageSeatOpenedNotices`) and finishes it after the commit
+ * (`stageSeatOpenedNotices`) and sends it after the commit
  * (`finishSeatOpenedNotices`); every waiter hears at once and the first to pay
  * gets the seat. Rows are ordered by `createdAt`, so an ordered offer wave is a
  * `take` on the same compare-and-set.
@@ -35,9 +35,9 @@ import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
 import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import {
-  canBuySeat,
   findPriorSeatPayments,
   seatRebuyRefusal,
+  seatRefusalReason,
   assertSeatRemintable,
   alreadyHeldSeatError,
 } from "@/lib/payments/checkout/seats";
@@ -50,8 +50,10 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   EVENT_SEAT_OPENED_EMAIL_TYPE,
   stageEventSeatOpenedEmails,
-  type EventSeatOpenedEmailArgs,
+  type StagedRecipientEmail,
 } from "@/lib/email/senders/booking";
+import { goHref } from "@/lib/dashboard/go";
+import { getAppUrl } from "@/lib/url";
 import { BookingRuleError } from "./booking-rule-error";
 import {
   INTEREST_RENOTIFY_COOLDOWN_MS,
@@ -64,7 +66,6 @@ import {
 
 /** Open rows one learner may hold across events. */
 export const EVENT_WAITLIST_USER_CAP = 5;
-export const EVENT_SEAT_OPENED_CLAIM_SCOPE = "event-waitlist.seat-opened";
 
 export type EventWaitlistKind = "WEBINAR" | "CLASS";
 
@@ -548,6 +549,54 @@ export interface EventWaitlistAlertRow {
   checkoutHref: string;
   /** A seat can be bought right now: on sale by checkout's rule and at least one seat is free. */
   seatAvailable: boolean;
+  /** Why the free seat is not for the caller; null when it is, or when none is free. */
+  notForYou: string | null;
+}
+
+/**
+ * Whom a free seat on this event is not for, with the reason to tell them. The
+ * reason is null for someone who already holds the seat or is paying for it.
+ */
+async function seatRefusals(
+  db: Tx,
+  view: EventView,
+  appointmentId: string,
+  userIds: readonly string[],
+): Promise<Map<string, string | null>> {
+  const { visibility, organizationId } = view.plan;
+  const refusals = new Map<string, string | null>();
+  if (!MARKETPLACE_VISIBILITY.includes(visibility)) {
+    const members = organizationId
+      ? await db.orgMembership.findMany({
+          where: {
+            organizationId,
+            status: "ACTIVE",
+            userId: { in: [...userIds] },
+          },
+          select: { userId: true },
+        })
+      : [];
+    const memberIds = new Set(members.map((m) => m.userId));
+    const outsiders = userIds.filter((id) => !memberIds.has(id));
+    if (outsiders.length > 0) {
+      const org = organizationId
+        ? await db.organization.findUnique({
+            where: { id: organizationId },
+            select: { name: true },
+          })
+        : null;
+      const reason = `This seat is only for members of ${org?.name ?? "its organisation"}.`;
+      for (const id of outsiders) refusals.set(id, reason);
+    }
+  }
+  const priors = await findPriorSeatPayments(db, appointmentId, userIds);
+  for (const [userId, prior] of priors) {
+    const refusal = seatRebuyRefusal(prior);
+    if (refusal && !refusals.has(userId)) {
+      refusals.set(userId, seatRefusalReason(refusal));
+    }
+  }
+  return refusals;
 }
 
 /** The caller's open rows, oldest first, for the learner's "My alerts" list. */
@@ -565,32 +614,44 @@ export async function listEventWaitlist(
       appointment: { select: appointmentEventSelect(now) },
     },
   });
-  return rows.flatMap((row) => {
-    const view = viewOfAppointment(row.appointment);
-    if (!view) return [];
-    return [
-      {
-        kind: view.kind,
-        eventId: view.eventId,
-        planId: view.plan.id,
-        planTitle: view.plan.title,
-        nextSessionAt: nextStart(view, now),
-        awaitsDates: awaitsDates(view, now),
-        status: row.status,
-        notifiedAt: row.notifiedAt,
-        checkoutHref: eventCheckoutHref(view.kind, view.plan.id, view.eventId),
-        seatAvailable: onSale(view, now) && seatsRemaining(view) > 0,
-      },
-    ];
-  });
+  const alerts = await Promise.all(
+    rows.map(async (row): Promise<EventWaitlistAlertRow[]> => {
+      const view = viewOfAppointment(row.appointment);
+      if (!view) return [];
+      const seatAvailable = onSale(view, now) && seatsRemaining(view) > 0;
+      const refusals = seatAvailable
+        ? await seatRefusals(prisma, view, row.appointment.id, [userId])
+        : null;
+      return [
+        {
+          kind: view.kind,
+          eventId: view.eventId,
+          planId: view.plan.id,
+          planTitle: view.plan.title,
+          nextSessionAt: nextStart(view, now),
+          awaitsDates: awaitsDates(view, now),
+          status: row.status,
+          notifiedAt: row.notifiedAt,
+          checkoutHref: eventCheckoutHref(
+            view.kind,
+            view.plan.id,
+            view.eventId,
+          ),
+          seatAvailable,
+          notForYou: refusals?.get(userId) ?? null,
+        },
+      ];
+    }),
+  );
+  return alerts.flat();
 }
 
 export interface StagedSeatOpened {
   pages: StagedTrigger[];
-  email: EventSeatOpenedEmailArgs | null;
+  emails: StagedRecipientEmail[];
 }
 
-const NOTHING: StagedSeatOpened = { pages: [], email: null };
+const NOTHING: StagedSeatOpened = { pages: [], emails: [] };
 
 function notifiableWhere(
   appointmentId: string,
@@ -602,9 +663,11 @@ function notifiableWhere(
 /**
  * A seat on this event may have freed: inside the releasing transaction, flip
  * every eligible waiter to NOTIFIED in one compare-and-set and stage their
- * bells. The query count is the same for one waiter or two hundred. Pass the
- * releasing transaction's own instant: an aborted attempt's writes roll back
- * with it, so only the committed attempt's bells and keys remain.
+ * bells and emails, so no waiter is marked told without a stored notice; a
+ * waiter the seat is not for is told why and keeps waiting. The query count is
+ * the same for one waiter or two hundred. Pass the releasing transaction's own
+ * instant: an aborted attempt's writes roll back with it, so only the committed
+ * attempt's bells, emails and keys remain.
  */
 export function stageSeatOpenedNotices(
   tx: Tx,
@@ -638,6 +701,59 @@ export function stageClassDatesSetNotices(
   );
 }
 
+/**
+ * Tells the waiters this seat is not for why, at most once per cooldown: each
+ * row stays WAITING in its place, and `notifiedAt` holds when it was told.
+ */
+async function stagePassedOver(
+  tx: Tx,
+  view: EventView,
+  appointmentId: string,
+  waiters: readonly { id: string; userId: string; reason: string }[],
+  now: Date,
+): Promise<StagedTrigger[]> {
+  if (waiters.length === 0) return [];
+  const cooled = new Date(now.getTime() - INTEREST_RENOTIFY_COOLDOWN_MS);
+  const told = await tx.appointmentWaitlist.updateManyAndReturn({
+    where: {
+      id: { in: waiters.map((w) => w.id) },
+      OR: [
+        { status: BackupInterestStatus.WAITING, notifiedAt: null },
+        { status: { in: OPEN_INTEREST }, notifiedAt: { lt: cooled } },
+      ],
+    },
+    data: { status: BackupInterestStatus.WAITING, notifiedAt: now },
+    select: { userId: true },
+  });
+  const workflowId = NOVU_WORKFLOWS.EVENT_SEAT_OPENED;
+  const { allowedRecipients } = await resolveRecipientBellPolicy(
+    workflowId,
+    told.map((row) => row.userId),
+    { tx },
+  );
+  const reasonOf = new Map(waiters.map((w) => [w.userId, w.reason]));
+  const pages: StagedTrigger[] = [];
+  for (const passedOver of new Set(reasonOf.values())) {
+    pages.push(
+      ...(await stageScopedPages(tx, {
+        workflowId,
+        recipients: allowedRecipients
+          .filter((userId) => reasonOf.get(userId) === passedOver)
+          .map((userId) => ({ userId, organizationId: null })),
+        payload: {
+          planTitle: view.plan.title,
+          eventLabel: view.kind === "CLASS" ? "class" : "webinar",
+          checkoutUrl: `${getAppUrl()}${goHref("client", "appointments")}`,
+          passedOver,
+        },
+        dedupeKey: `seat-passed-over:${appointmentId}:${renoticeBucket(now)}`,
+        entityRef: `appointment:${appointmentId}`,
+      })),
+    );
+  }
+  return pages;
+}
+
 async function stageWaiterNotices(
   tx: Tx,
   appointmentId: string,
@@ -654,7 +770,7 @@ async function stageWaiterNotices(
   ) {
     return NOTHING;
   }
-  let candidates = await tx.appointmentWaitlist.findMany({
+  const candidates = await tx.appointmentWaitlist.findMany({
     where: notifiable,
     orderBy: { createdAt: "asc" },
     take: MAX_GROUP_SESSION_PARTICIPANTS,
@@ -664,24 +780,8 @@ async function stageWaiterNotices(
 
   const plan = view.plan;
   const orgOnly = !MARKETPLACE_VISIBILITY.includes(plan.visibility);
-  if (orgOnly) {
-    const members = plan.organizationId
-      ? await tx.orgMembership.findMany({
-          where: {
-            organizationId: plan.organizationId,
-            status: "ACTIVE",
-            userId: { in: candidates.map((c) => c.userId) },
-          },
-          select: { userId: true },
-        })
-      : [];
-    const memberIds = new Set(members.map((m) => m.userId));
-    candidates = candidates.filter((c) => memberIds.has(c.userId));
-    if (candidates.length === 0) return NOTHING;
-  }
-
   const userIds = candidates.map((c) => c.userId);
-  const priors = await findPriorSeatPayments(tx, appointmentId, userIds);
+  const refusals = await seatRefusals(tx, view, appointmentId, userIds);
   const paidSeats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId,
@@ -703,12 +803,10 @@ async function stageWaiterNotices(
   const paid = new Set(paidSeats.map((s) => s.userId));
   const live = new Set(liveSeats.map((s) => s.userId));
   const seated = candidates.filter((c) => paid.has(c.userId));
-  const eligible = candidates.filter(
-    (c) =>
-      !paid.has(c.userId) &&
-      !live.has(c.userId) &&
-      canBuySeat(priors.get(c.userId) ?? null),
+  const unseated = candidates.filter(
+    (c) => !paid.has(c.userId) && !live.has(c.userId),
   );
+  const eligible = unseated.filter((c) => !refusals.has(c.userId));
 
   // Backstop for a capture whose BOOKED hook did not run.
   if (seated.length > 0) {
@@ -720,7 +818,20 @@ async function stageWaiterNotices(
       data: { status: BackupInterestStatus.BOOKED, bookedAt: now },
     });
   }
-  if (eligible.length === 0) return NOTHING;
+  // Only a freed seat passes anyone over; a class getting its dates does not.
+  const passedOver = reason.datesSet
+    ? []
+    : await stagePassedOver(
+        tx,
+        view,
+        appointmentId,
+        unseated.flatMap((c) => {
+          const why = refusals.get(c.userId);
+          return why ? [{ ...c, reason: why }] : [];
+        }),
+        now,
+      );
+  if (eligible.length === 0) return { pages: passedOver, emails: [] };
 
   // The predicate in the WHERE skips a row a concurrent releaser just flipped.
   const notified = await tx.appointmentWaitlist.updateManyAndReturn({
@@ -728,7 +839,7 @@ async function stageWaiterNotices(
     data: { status: BackupInterestStatus.NOTIFIED, notifiedAt: now },
     select: { userId: true },
   });
-  if (notified.length === 0) return NOTHING;
+  if (notified.length === 0) return { pages: passedOver, emails: [] };
 
   const recipients = notified.map((row) => row.userId);
   const bucket = renoticeBucket(now);
@@ -756,39 +867,31 @@ async function stageWaiterNotices(
     dedupeKey: `${reason.datesSet ? "dates-set" : "seat-opened"}:${appointmentId}:${bucket}`,
     entityRef: `appointment:${appointmentId}`,
   });
-  return {
-    pages,
-    email: {
-      appointmentId,
-      bucket,
-      userIds: recipients,
-      planTitle: plan.title,
-      kind: view.kind,
-      startsAt: nextStart(view, now),
-      checkoutUrl,
-      ...reason,
-    },
-  };
+  const emails = await stageEventSeatOpenedEmails(tx, {
+    appointmentId,
+    userIds: recipients,
+    planTitle: plan.title,
+    kind: view.kind,
+    startsAt: nextStart(view, now),
+    checkoutUrl,
+    ...reason,
+  });
+  return { pages: [...pages, ...passedOver], emails };
 }
 
-/** After the commit only: attempt the bells, then render and stage the emails once per waiter and bucket. */
+/** After the commit only: attempt the stored bells and emails; the relays deliver what this misses. */
 export async function finishSeatOpenedNotices(
   staged: StagedSeatOpened | null | undefined,
 ): Promise<void> {
   if (!staged) return;
-  const op = "event-waitlist.seat-opened";
-  await flushNotificationsAfter({ bells: staged.pages }, op);
-  const email = staged.email;
-  if (!email || email.userIds.length === 0) return;
-  const rows = await stageEventSeatOpenedEmails(email, {
-    scope: EVENT_SEAT_OPENED_CLAIM_SCOPE,
-    key: (userId) =>
-      `${email.appointmentId}:${email.datesSet ? "dates:" : ""}${email.bucket}:${userId}`,
-    ttlMs: 2 * INTEREST_RENOTIFY_COOLDOWN_MS,
-  });
   await flushNotificationsAfter(
-    { emails: [{ rows, emailType: EVENT_SEAT_OPENED_EMAIL_TYPE }] },
-    op,
+    {
+      bells: staged.pages,
+      emails: [
+        { rows: staged.emails, emailType: EVENT_SEAT_OPENED_EMAIL_TYPE },
+      ],
+    },
+    "event-waitlist.seat-opened",
   );
 }
 

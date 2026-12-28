@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Gender } from "@prisma/client";
 import { DateOfBirthSchema, UNDER_AGE_MESSAGE } from "@/lib/compliance/age";
 
+import { LastAdminError } from "@/lib/auth/operator-role";
 import { getSession } from "@/lib/auth-server";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { persistProfessionalBackground } from "@/utils/onboarding-server";
@@ -437,6 +438,16 @@ export async function DELETE(
     // A booking landed after the checks above: the scrub rolled back whole.
     if (error instanceof ErasureBlockedByBookingsError) {
       return bookingBlockResponse(error.block);
+    }
+    if (error instanceof LastAdminError) {
+      return NextResponse.json(
+        {
+          error:
+            "You are the only admin who can sign in, so your account can’t be deleted yet. Make someone else an admin on the Team page first, then delete it.",
+          code: "LAST_ADMIN",
+        },
+        { status: 409 },
+      );
     }
     console.error("Error deleting user:", error);
     Sentry.captureException(

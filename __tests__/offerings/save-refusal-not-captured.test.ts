@@ -16,6 +16,7 @@ vi.mock("../../utils/contentValidation", () => ({
   containsGibberish: () => false,
 }));
 
+import { ConsultationService } from "@/components/planner/services/plans/consultation-service";
 import { WebinarService } from "@/components/planner/services/events/webinar-service";
 import { ClassService } from "@/components/planner/services/events/class-service";
 import {
@@ -35,6 +36,13 @@ const answer = (status: number, body: unknown) =>
   );
 
 const saves = {
+  consultation: () =>
+    ConsultationService.saveConsultationPlan(
+      { consultationPlan: {} } as Parameters<
+        typeof ConsultationService.saveConsultationPlan
+      >[0],
+      "cp-1",
+    ),
   webinar: () => WebinarService.saveWebinar({}, null, "cp-1"),
   class: () => ClassService.saveClass({}, "cp-1"),
   "digital product": () =>

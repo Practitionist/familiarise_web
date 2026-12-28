@@ -1072,6 +1072,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           mentorshipNudgesSent: r.mentorshipNudgesSent,
           requestExpiryAlertsSent: r.requestExpiryAlertsSent,
           paymentPendingExpired: r.paymentPendingExpired,
+          backupInterestExpired: r.backupInterestExpired,
+          eventWaitlistExpired: r.eventWaitlistExpired,
           unallocatedHasMore: r.unallocatedHasMore,
           unallocatedRefundsDeferred: r.unallocatedRefundsDeferred,
         }),
@@ -1080,7 +1082,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.consultationsExpired +
             r.parkedConsultationsCancelled +
             r.mentorshipsExpired +
-            r.paymentPendingExpired,
+            r.paymentPendingExpired +
+            r.backupInterestExpired +
+            r.eventWaitlistExpired,
         }),
         failureMessage: "Failed to expire stale requests",
       }),
@@ -1112,8 +1116,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             maxTrials: parseLimitParamOrDefault(req, MAX_UNPAID_TRIALS),
           });
         },
-        summarize: (r) => ({ trialsExpired: r.trialsExpired }),
-        items: (r) => ({ processed: r.trialsExpired }),
+        summarize: (r) => ({
+          trialsExpired: r.trialsExpired,
+          parkedTrialsEnded: r.parkedTrialsEnded,
+        }),
+        items: (r) => ({ processed: r.trialsExpired + r.parkedTrialsEnded }),
         failureMessage: "Failed to expire unpaid trial sessions",
       }),
   },
@@ -1655,6 +1662,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           urgentCount: r.urgentCount,
           razorpayManualReviewCount: r.razorpayManualReviewCount,
           discovery: r.discovery,
+          // Discovery adds its errors last, so the tail always holds them.
+          errors: r.errors.slice(-5),
+        }),
+        items: (r) => ({
+          processed: r.totalProcessed,
+          errors: r.errors.length,
         }),
         failureMessage: "Failed to reconcile disputes",
       }),
@@ -2000,7 +2013,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           scanned: r.scanned,
           linked: r.linked,
-          trialsRefused: r.trialsRefused,
+          refused: r.refused,
           refunded: r.refunded,
           escrowed: r.escrowed,
           nonGatewaySkipped: r.nonGatewaySkipped,

@@ -39,6 +39,7 @@ import {
   withAppointmentLock,
 } from "@/utils/appointmentlock";
 import { TRIAL_ALLOWED_FROM, transitionTrial } from "@/lib/booking/transitions";
+import { stageNoticesForAppointmentHolds } from "@/lib/booking/backup-interest";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import {
   cancelGatewayOrders,
@@ -67,6 +68,7 @@ import {
   type TrialCancelBody,
 } from "@/schemas/trials";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
+import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
 import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import type { CancelSide } from "@/lib/payments/operations/refund-cause";
 import {
@@ -647,6 +649,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           completedNotice.pre,
         );
       }
+      await recordOperatorChange(tx, session.user, {
+        surface: "appointments.manage",
+        action: "trial.update",
+        targetKind: "Trial",
+        targetId: trialId,
+        after: { fields: Object.keys(parseResult.data) },
+      });
       return tx.trial.update({
         where: { id: trialId },
         data: restUpdate,
@@ -930,6 +939,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
           await declineOpenReschedules(tx, cancelled.appointmentId, {
             actorUserId: session.user.id,
             reason: "trial cancelled",
+          });
+          await stageNoticesForAppointmentHolds(tx, cancelled.appointmentId, {
+            includeConfirmed: true,
           });
           await softCancelTrialAppointmentInTx(tx, cancelled.appointmentId);
         }

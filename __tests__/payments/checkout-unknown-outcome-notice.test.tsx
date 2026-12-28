@@ -232,7 +232,12 @@ it("the mock-pay checkout reads an edge 504 as still confirming", async () => {
     createHandleApiError(toast, null),
     vi.fn(),
     true,
+    "key-mock-1",
   );
+  const [, sent] = vi.mocked(global.fetch).mock.calls[0];
+  expect(JSON.parse(String(sent?.body))).toMatchObject({
+    clientIdempotencyKey: "key-mock-1",
+  });
   expect(shown).toHaveLength(1);
   expectStillConfirming(shown[0]);
 });

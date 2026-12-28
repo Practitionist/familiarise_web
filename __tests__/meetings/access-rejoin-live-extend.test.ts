@@ -105,8 +105,11 @@ vi.mock("../../lib/prisma", () => {
     },
     appointmentParticipant: {
       findFirst: (...a: unknown[]) => mockParticipantFindFirst(...a),
+      findMany: async () => [],
       updateMany: (...a: unknown[]) => mockParticipantUpdateMany(...a),
     },
+    // No refund on any class seat.
+    payment: { findMany: async () => [] },
     appointmentOccurrence: {
       findFirst: (...a: unknown[]) => mockOccurrenceFindFirst(...a),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -153,7 +156,7 @@ import {
 } from "../../lib/appointments/occurrences";
 import { resolveMeetingAccess } from "../../lib/meetings/access";
 import { isInCallChatAllowed } from "../../lib/meetings/room-ready";
-import { computeOverrunBannerState } from "../../app/meetings/[id]/components/OverrunBanner";
+import { computeOverrunBannerState } from "../../app/meetings/[id]/components/useOverrun";
 import { slotStatus } from "../../components/appointments/SessionTimeline";
 import { POST as joinPOST } from "../../app/api/meetings/[meetingId]/join/route";
 import { POST as endPOST } from "../../app/api/meetings/[meetingId]/end/route";

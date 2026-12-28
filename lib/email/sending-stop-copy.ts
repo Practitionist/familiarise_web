@@ -66,7 +66,7 @@ export interface SendingStopView {
 }
 
 export const RESERVE_OFF_WARNING =
-  "Email reserve is off: no plan limit is known for the month";
+  "We don’t know how many emails our plan allows in a month, so nothing keeps some back for sign-in and booking emails";
 
 /** Which source the limits in force come from, in words; null when neither gives one. */
 export function limitSourceWords(
@@ -74,29 +74,35 @@ export function limitSourceWords(
   formatTime: (iso: string) => string,
 ): string | null {
   if (view.limits.every((l) => l.inForce === null)) return null;
-  if (view.limitsFrom === "resend") return "Resend";
+  if (view.limitsFrom === "resend") return "from Resend";
   const by = view.planSetBy;
   if (!by) return "set by an admin";
   return `set by ${by.name ?? "an admin"} on ${formatTime(by.at)}`;
 }
 
+const counted = (n: number) => n.toLocaleString("en-IN");
+const WINDOW_WORDS = { daily: "today", monthly: "this month" } as const;
+
 const TIER_WORDS: Record<string, string> = {
   SIGN_IN: "sign-in",
-  REQUIRED: "required",
+  REQUIRED: "booking and money",
   OPTIONAL: "optional",
-  CAMPAIGN: "campaign",
+  CAMPAIGN: "newsletter",
 };
 
-/** "Email quota: daily 80 of 100 used; optional and campaign mail held until the quota resets." */
+/** "80 of 100 emails sent today, so optional and newsletter emails wait until there is room." */
 export function quotaReserveSentence(view: SendingStopView): string | null {
   if (view.heldTiers.length === 0) return null;
   const used = view.usage
-    .map((u) => `${u.window} ${u.used} of ${u.limit} used`)
-    .join(", ");
+    .map(
+      (u) =>
+        `${counted(u.used)} of ${counted(u.limit)} emails sent ${WINDOW_WORDS[u.window]}`,
+    )
+    .join(" and ");
   const tiers = view.heldTiers.map((tier) => TIER_WORDS[tier] ?? tier);
   const list =
     tiers.length === 1
       ? tiers[0]
       : `${tiers.slice(0, -1).join(", ")} and ${tiers.at(-1)}`;
-  return `Email quota: ${used}; ${list} mail held until the quota resets or allows more`;
+  return `${used}, so ${list} emails wait until there is room`;
 }

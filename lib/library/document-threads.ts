@@ -90,6 +90,17 @@ export function toLibraryThread(
       { shared: thread.kind === "shared", status: thread.status, needsYou },
       ctx.viewerRole,
     ),
+    action: !needsYou
+      ? null
+      : thread.allowedActions.includes("review")
+        ? "review"
+        : thread.allowedActions.includes("upload_version")
+          ? "upload_version"
+          : null,
+    noteBy:
+      ctx.viewerRole === "expert"
+        ? "Your note"
+        : `${firstName(ctx.expertName)}'s note`,
     removalRequested: thread.removal !== null,
     latest: {
       id: latest.id,

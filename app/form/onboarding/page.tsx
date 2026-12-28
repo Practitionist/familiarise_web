@@ -1,4 +1,5 @@
 import { getSession } from "@/lib/auth-server";
+import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { canAddExpertIdentity } from "@/utils/onboarding-shared";
 import { OnboardingWizard } from "./OnboardingWizard";
 
@@ -20,6 +21,7 @@ export default async function OnboardingPage({
     <OnboardingWizard
       addIdentity={addIdentity}
       missingProfile={params.error === "missing_profile"}
+      hostOrgsEnabled={isHostOrgsEnabled()}
     />
   );
 }

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import type { BookingOpsView } from "@/lib/backoffice/booking-ops-types";
 import {
@@ -15,6 +16,7 @@ import { RESCHEDULE_LEAD_TIME_MS } from "@/lib/booking/lead-time";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { operatorEndKind } from "@/lib/time/operator-zone";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { ListRow } from "@/components/dashboard/backoffice/record-parts";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingDocumentsOps } from "./BookingDocumentsOps";
 import { DoorDialog, type Door } from "./DoorDialog";
@@ -28,7 +30,7 @@ type Session = BookingOpsView["sessions"][number];
 // The set-outcome door overturns only a session the sweep already decided.
 const DECIDED = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
 // The reschedule door releases only a session that still holds a future time.
-const RESCHEDULABLE = new Set(["SCHEDULED", "RESCHEDULED"]);
+const RESCHEDULABLE = new Set(["SCHEDULED"]);
 
 const REMOVAL_WORDS = {
   ORGANISER: "removed by the organiser",
@@ -37,7 +39,7 @@ const REMOVAL_WORDS = {
 } as const;
 
 const RESCHEDULE_COPY =
-  "This only releases the time: the expert places the new time, and both parties are notified. The original time is not put back on its own, so follow up until a new one is placed. Nothing is refunded now, and a session within 24 hours cannot be moved.";
+  "This only releases the time: the expert places the new time, and both parties are notified. If no new time is placed within 72 hours, or before the session if that is sooner, the original time is put back where it is still free. Nothing is refunded now, and a session within 24 hours cannot be moved.";
 
 /** Why a kind has no release here, and who moves it instead. */
 const NO_RELEASE: Partial<Record<BookingOpsView["type"], string>> = {
@@ -111,179 +113,205 @@ export function BookingOpsPanel({
     v.cancellable &&
     (v.sessions.length === 0 || v.sessions.some(isLive));
 
-  return (
-    <section aria-label="Actions" className="space-y-4">
-      <h3 className="text-sm font-semibold">Actions</h3>
+  const sessionWords = (s: Session) =>
+    [
+      s.parked
+        ? "Waiting on a decision"
+        : slotStatusBadge(s.completionStatus).label,
+      s.outcome ? SESSION_OUTCOME_LABEL[s.outcome] : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
-      <div className="space-y-1 text-sm">
-        <p className="font-medium">Sessions</p>
+  return (
+    <section aria-label="Actions" className="space-y-6">
+      <Panel title="Sessions" count={v.sessions.length || undefined}>
         {v.sessions.length === 0 && (
-          <p className="text-muted-foreground">No sessions yet.</p>
+          <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
+            No sessions yet.
+          </p>
         )}
-        <ul className="divide-y divide-border rounded-md border">
-          {v.sessions.map((s) => (
-            <li
-              key={s.id}
-              className="flex flex-wrap items-center justify-between gap-2 p-2"
-            >
-              <span className="min-w-0 flex-1">
-                #{s.ordinal} · <OperatorTime value={s.startsAt} /> –{" "}
-                <OperatorTime
-                  value={s.endsAt}
-                  kind={operatorEndKind(s.startsAt, s.endsAt)}
-                />{" "}
-                ·{" "}
-                {s.parked
-                  ? "Waiting on a decision"
-                  : slotStatusBadge(s.completionStatus).label}
-                {s.outcome ? ` · ${SESSION_OUTCOME_LABEL[s.outcome]}` : ""}
-              </span>
-              {DECIDED.has(s.completionStatus) &&
-                new Date(s.endsAt).getTime() < now && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setTarget(s)}
-                  >
-                    Set outcome
-                  </Button>
-                )}
-              {canReschedule && perSession && isLive(s) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={tooSoon(s)}
-                  onClick={() =>
-                    setDoor({
-                      url: rescheduleUrl,
-                      title: `Release session #${s.ordinal} for rescheduling`,
-                      description: RESCHEDULE_COPY,
-                      confirm: "Release",
-                      body: { slotIds: [s.id] },
-                      success: () => "Session released for rescheduling",
-                    })
-                  }
-                >
-                  Release for rescheduling
-                </Button>
-              )}
-              {canReschedule &&
-                (perSession || whole) &&
-                isLive(s) &&
-                tooSoon(s) && (
-                  <span className="text-xs text-muted-foreground">
-                    Starts in less than 24 hours.
-                  </span>
-                )}
-            </li>
-          ))}
-        </ul>
+        <PanelRows>
+          {v.sessions.map((s) => {
+            const decided =
+              DECIDED.has(s.completionStatus) &&
+              new Date(s.endsAt).getTime() < now;
+            const releasable = canReschedule && perSession && isLive(s);
+            return (
+              <ListRow
+                key={s.id}
+                title={
+                  <>
+                    #{s.ordinal} · <OperatorTime value={s.startsAt} /> –{" "}
+                    <OperatorTime
+                      value={s.endsAt}
+                      kind={operatorEndKind(s.startsAt, s.endsAt)}
+                    />
+                  </>
+                }
+                detail={
+                  <>
+                    {sessionWords(s)}
+                    {canReschedule &&
+                      (perSession || whole) &&
+                      isLive(s) &&
+                      tooSoon(s) && (
+                        <span className="block">
+                          Starts in less than 24 hours.
+                        </span>
+                      )}
+                  </>
+                }
+                actions={
+                  decided || releasable ? (
+                    <>
+                      {decided && (
+                        <Button
+                          variant="outline"
+                          className="min-h-10"
+                          onClick={() => setTarget(s)}
+                        >
+                          Set outcome
+                        </Button>
+                      )}
+                      {releasable && (
+                        <Button
+                          variant="outline"
+                          className="min-h-10"
+                          disabled={tooSoon(s)}
+                          onClick={() =>
+                            setDoor({
+                              url: rescheduleUrl,
+                              title: `Release session #${s.ordinal} for rescheduling`,
+                              description: RESCHEDULE_COPY,
+                              confirm: "Release",
+                              body: { slotIds: [s.id] },
+                              success: () =>
+                                "Session released for rescheduling",
+                            })
+                          }
+                        >
+                          Release for rescheduling
+                        </Button>
+                      )}
+                    </>
+                  ) : undefined
+                }
+              />
+            );
+          })}
+        </PanelRows>
         {canReschedule && !perSession && !whole && v.sessions.some(isLive) && (
-          <p className="text-xs text-muted-foreground">{NO_RELEASE[v.type]}</p>
+          <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground sm:px-5">
+            {NO_RELEASE[v.type]}
+          </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          {canReschedule && whole && v.sessions.some(isLive) && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={v.sessions.filter(isLive).some(tooSoon)}
-              onClick={() =>
-                setDoor({
-                  url: rescheduleUrl,
-                  title: "Release this booking for rescheduling",
-                  description: `Releases every live session. ${RESCHEDULE_COPY}`,
-                  confirm: "Release",
-                  success: () => "Booking released for rescheduling",
-                })
-              }
-            >
-              Release booking for rescheduling
-            </Button>
-          )}
-          {canCancel && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setCancelOpen(true)}
-            >
-              Cancel booking
-            </Button>
-          )}
-        </div>
-      </div>
+        {((canReschedule && whole && v.sessions.some(isLive)) || canCancel) && (
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-3 sm:px-5">
+            {canReschedule && whole && v.sessions.some(isLive) && (
+              <Button
+                variant="outline"
+                className="min-h-10"
+                disabled={v.sessions.filter(isLive).some(tooSoon)}
+                onClick={() =>
+                  setDoor({
+                    url: rescheduleUrl,
+                    title: "Release this booking for rescheduling",
+                    description: `Releases every live session. ${RESCHEDULE_COPY}`,
+                    confirm: "Release",
+                    success: () => "Booking released for rescheduling",
+                  })
+                }
+              >
+                Release booking for rescheduling
+              </Button>
+            )}
+            {canCancel && (
+              <Button
+                variant="outline"
+                className="min-h-10"
+                onClick={() => setCancelOpen(true)}
+              >
+                Cancel booking
+              </Button>
+            )}
+          </div>
+        )}
+      </Panel>
 
       {v.removedSeats.length > 0 && (
-        <div className="space-y-1 text-sm">
-          <p className="font-medium">Removed attendees</p>
-          <ul className="divide-y divide-border rounded-md border">
+        <Panel title="Removed attendees">
+          <PanelRows>
             {v.removedSeats.map((seat) => (
-              <li
+              <ListRow
                 key={seat.userId}
-                className="flex flex-wrap items-center justify-between gap-2 p-2"
-              >
-                <span className="min-w-0 flex-1">
-                  {seat.name || "Attendee"} · {REMOVAL_WORDS[seat.removal]}
-                  {seat.paidSeat && " · paid seat: support rejoins them"}
-                </span>
-                {can("appointments.liftSeatRemoval") && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setDoor(seatLiftDoor(appointmentId, seat))}
-                  >
-                    Allow back
-                  </Button>
-                )}
-              </li>
+                title={seat.name || "Attendee"}
+                detail={`${REMOVAL_WORDS[seat.removal]}${seat.paidSeat ? " · paid seat: support rejoins them" : ""}`}
+                actions={
+                  can("appointments.liftSeatRemoval") ? (
+                    <Button
+                      variant="outline"
+                      className="min-h-10"
+                      onClick={() => setDoor(seatLiftDoor(appointmentId, seat))}
+                    >
+                      Allow back
+                    </Button>
+                  ) : undefined
+                }
+              />
             ))}
-          </ul>
-        </div>
+          </PanelRows>
+        </Panel>
       )}
 
-      <div className="space-y-1 text-sm">
-        <p className="font-medium">Payment</p>
+      <Panel title="Payment">
         {v.payments.length === 0 && (
-          <p className="text-muted-foreground">No payment on this booking.</p>
+          <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
+            No payment on this booking.
+          </p>
         )}
-        <ul className="divide-y divide-border rounded-md border">
+        <PanelRows>
           {v.payments.map((p) => (
-            <li
+            <ListRow
               key={p.id}
-              className="flex flex-wrap items-center justify-between gap-2 p-2"
-            >
-              <span className="min-w-0 flex-1">
-                {formatCurrencyAmount(p.amountPaise, p.currency)} ·{" "}
-                {paymentStatusBadge(p.status).label}
-                {p.refundedPaise > 0
-                  ? ` · ${formatCurrencyAmount(p.refundedPaise, p.currency)} refunded`
-                  : ""}
-                {p.pendingRefundPaise > 0
-                  ? ` · ${formatCurrencyAmount(p.pendingRefundPaise, p.currency)} refund pending`
-                  : ""}
-              </span>
-              {can("refunds.manage") && p.refundable && (
-                <Button size="sm" variant="outline" asChild>
-                  <Link
-                    href={`${basePath}/money/refunds?door=issue&paymentId=${encodeURIComponent(p.id)}`}
-                  >
-                    Refund this payment
-                  </Link>
-                </Button>
-              )}
-            </li>
+              title={formatCurrencyAmount(p.amountPaise, p.currency)}
+              detail={[
+                paymentStatusBadge(p.status).label,
+                p.refundedPaise > 0
+                  ? `${formatCurrencyAmount(p.refundedPaise, p.currency)} refunded`
+                  : null,
+                p.pendingRefundPaise > 0
+                  ? `${formatCurrencyAmount(p.pendingRefundPaise, p.currency)} refund pending`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              actions={
+                can("refunds.manage") && p.refundable ? (
+                  <Button variant="outline" className="min-h-10" asChild>
+                    <Link
+                      href={`${basePath}/money/refunds?door=issue&paymentId=${encodeURIComponent(p.id)}`}
+                    >
+                      Refund this payment
+                    </Link>
+                  </Button>
+                ) : undefined
+              }
+            />
           ))}
-        </ul>
-      </div>
-
-      {can("classSeries.money") && mentorshipId && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setDoor(expireUnbookedPlanDoor(mentorshipId))}
-        >
-          Expire and refund if no session was booked
-        </Button>
-      )}
+        </PanelRows>
+        {can("classSeries.money") && mentorshipId && (
+          <div className="flex justify-end border-t border-border px-4 py-3 sm:px-5">
+            <Button
+              variant="outline"
+              className="h-auto min-h-10 whitespace-normal"
+              onClick={() => setDoor(expireUnbookedPlanDoor(mentorshipId))}
+            >
+              Expire and refund if no session was booked
+            </Button>
+          </div>
+        )}
+      </Panel>
 
       {can("appointments.manage") && (
         <BookingDocumentsOps appointmentId={appointmentId} />

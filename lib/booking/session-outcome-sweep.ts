@@ -111,9 +111,8 @@ import {
   PlanNoShowDuringOutageError,
   type PlanNoShowApplied,
 } from "./plan-no-show";
-import { applyEventHostMissTx } from "./event-host-miss";
+import { applyEventHostMissTx, finishEventHostMiss } from "./event-host-miss";
 import { RETIME_TX_OPTIONS } from "./retime-leave";
-import { flushPlanSessionNotices } from "./plan-session-notices";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -1395,7 +1394,7 @@ async function confirmPlanNoShow(
   return "confirmed";
 }
 
-/** An expert's absence from a webinar or a trial: confirming it strikes once and frees a free trial's pair. */
+/** An expert's absence from a webinar or a trial: confirming it strikes once, frees a trial's pair and refunds a paid one. */
 const isEventHostMiss = (row: ConfirmRow) =>
   row.completionStatus === "VOIDED" &&
   row.outcome === "HOST_ABSENT" &&
@@ -1415,11 +1414,11 @@ async function confirmEventHostMiss(
     });
     if (count === 0) return null;
     return {
-      notices: await applyEventHostMissTx(tx, { occurrenceId: row.id, now }),
+      miss: await applyEventHostMissTx(tx, { occurrenceId: row.id, now }),
     };
   }, RETIME_TX_OPTIONS);
   if (!applied) return false;
-  await flushPlanSessionNotices(applied.notices, "event-host-miss", failures);
+  await finishEventHostMiss(applied.miss, failures);
   return true;
 }
 

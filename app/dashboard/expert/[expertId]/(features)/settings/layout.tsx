@@ -1,13 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useServerUserId } from "@/components/dashboard/ServerUserId";
 import { SettingsLayout } from "@/components/dashboard/SettingsLayout";
 import { useSession } from "@/lib/auth-client";
 import { fetchUserDetails } from "@/lib/user";
 import { settingsSectionGroups, settingsSectionHref } from "./settings";
+import { useExpertSettingsStatus } from "./use-expert-settings-status";
 
 /** Settings uses a grouped hub and a dedicated URL for each permitted form. */
 export default function ExpertSettingsLayout({
@@ -28,6 +29,14 @@ export default function ExpertSettingsLayout({
   const ownsProfile = userDetails
     ? userDetails.expertProfileId === expertId
     : true;
+  // The statuses are the signed-in expert's own, so only their hub asks for them.
+  const pathname = usePathname();
+  const hubPath = `${basePath}/settings`;
+  const status = useExpertSettingsStatus(
+    expertId,
+    session?.user?.expertProfileId === expertId && pathname === hubPath,
+  ).data;
+  const states = new Map(Object.entries(status?.sections ?? {}));
   const groups = settingsSectionGroups(ownsProfile).map((group) => ({
     title: group.title,
     sections: group.sections.map((section) => ({
@@ -36,8 +45,23 @@ export default function ExpertSettingsLayout({
       description: section.description || undefined,
       show: section.show,
       href: settingsSectionHref(basePath, section),
+      status: states.get(section.key),
     })),
   }));
+  const sections = groups.flatMap((group) => group.sections);
+  const needs = (status?.needs ?? []).flatMap((need) => {
+    const section = sections.find((s) => s.key === need.section);
+    if (!section) return [];
+    return [
+      {
+        sectionKey: need.section,
+        title: need.title,
+        section: section.label,
+        action: need.action,
+        href: need.anchor ? `${section.href}#${need.anchor}` : section.href,
+      },
+    ];
+  });
 
   return (
     <SettingsLayout
@@ -48,7 +72,9 @@ export default function ExpertSettingsLayout({
           : undefined
       }
       groups={groups}
-      basePath={`${basePath}/settings`}
+      basePath={hubPath}
+      wide
+      needs={needs}
     >
       {children}
     </SettingsLayout>

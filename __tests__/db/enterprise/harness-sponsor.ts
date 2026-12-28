@@ -134,6 +134,8 @@ export async function seedSeat(
     periodEnd = daysFromNow(25),
     engagementsUsed = 0,
     consumedPaise = 0,
+    /** When it was given; the test's own clock unless told. */
+    createdAt = undefined as Date | undefined,
   } = {},
 ) {
   const row = await prisma.programAssignment.create({
@@ -144,6 +146,7 @@ export async function seedSeat(
       periodEnd,
       engagementsUsed,
       consumedPaise: BigInt(consumedPaise),
+      createdAt,
     },
     select: { id: true },
   });

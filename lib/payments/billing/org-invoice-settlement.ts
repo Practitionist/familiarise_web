@@ -172,7 +172,7 @@ export async function settleOrgInvoicePaid(
   });
 
   const orgName = invoice.organization.name;
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
+  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing/invoices/${invoiceId}`;
   const bells =
     (await notifyOrgInvoicePaid(
       organizationId,

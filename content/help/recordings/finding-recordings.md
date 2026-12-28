@@ -1,7 +1,7 @@
 ---
 title: Where are my session recordings?
 excerpt: Finding recordings in your dashboard and what “processing” means.
-updated: September 2026
+updated: December 2026
 contactCategory: technical
 related:
   - video/recording-consent
@@ -17,4 +17,4 @@ Recordings appear under the appointment and on your Recordings page once publish
 
 First confirm recording was consented and enabled for that session (declined 1-on-1 sessions are never recorded). If an expected recording is still missing well after the session, contact support with the appointment date and expert name.
 
-Experts can also press Sync from Stream on their Recordings page, which checks the video provider for recordings that have not been linked to their session yet.
+Experts can also press Check for new ones on their Recordings page, which checks the video provider for recordings that have not been linked to their session yet.

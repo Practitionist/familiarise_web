@@ -1,6 +1,6 @@
 // What the orchestrator hands the checkout transaction.
 
-import type { CheckoutInput } from "@/schemas/checkout";
+import type { CheckoutRequest } from "@/schemas/checkout";
 import type { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import type { OrgFundingGate } from "@/lib/payments/checkout/org-funding";
 import type { PreparedSeatNotice } from "@/lib/payments/checkout/booked-notice";
@@ -8,7 +8,7 @@ import type { LearnerTimeEntry, SlotBatchEntry } from "@/utils/appointmentlock";
 import type { CheckoutDeadline } from "@/lib/payments/checkout/request-deadline";
 
 export interface CheckoutCommitInput {
-  validatedData: CheckoutInput;
+  validatedData: CheckoutRequest;
   userId: string;
   isMockPayment: boolean;
   mintedOrder: { id: string; client_secret: string | null };

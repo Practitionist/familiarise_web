@@ -1,5 +1,6 @@
 /**
- * The tabs of Pricing & referrals and who is shown each. Pure: no Prisma client.
+ * The tabs of Prices and referrals, in their three groups, and who is shown
+ * each. Pure: no Prisma client.
  */
 
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
@@ -16,14 +17,24 @@ const PRICING_REFERRAL_TABS = [
 export type PricingReferralTab = (typeof PRICING_REFERRAL_TABS)[number];
 
 export const PRICING_REFERRAL_TAB_LABEL: Record<PricingReferralTab, string> = {
-  fees: "Fee schedule",
-  "trial-pricing": "Trial pricing",
+  fees: "Our fee",
+  "trial-pricing": "Trial price",
   "discount-codes": "Discount codes",
-  config: "Programme economics",
-  waivers: "Fee waivers",
-  credits: "Credits",
-  held: "Held referrals",
+  config: "Programme",
+  waivers: "Free sessions",
+  credits: "Credit",
+  held: "Held",
 };
+
+/** The groups the page's own line of tabs shows. */
+export const PRICING_REFERRAL_GROUPS: readonly {
+  label: string;
+  tabs: readonly PricingReferralTab[];
+}[] = [
+  { label: "Prices", tabs: ["fees", "trial-pricing"] },
+  { label: "Codes", tabs: ["discount-codes"] },
+  { label: "Referrals", tabs: ["config", "waivers", "credits", "held"] },
+];
 
 /** The surface each tab's own read route requires, so a shown tab always loads. */
 const TAB_SURFACE: Record<PricingReferralTab, BackofficeSurface> = {

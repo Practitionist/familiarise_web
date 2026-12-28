@@ -3,27 +3,29 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCall } from "@stream-io/video-react-sdk";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+
 import { leaveCallAndReleaseMedia } from "@/lib/stream/media-teardown";
 import { cn } from "@/utils/tailwind";
 
+import { APPOINTMENTS_HREF } from "./booking-links";
+import { FOCUS, Spinner } from "./ui";
+
 /**
- * The way out of the lobby (#1067). There was none: the route dropped you into
- * the setup screen with the browser Back button as the only exit.
- *
- * It releases the camera and microphone BEFORE navigating, through the same
- * `leaveCallAndReleaseMedia` every other exit uses. Unmounting this route
- * already tears down, so this is belt and braces — but a new way out must
- * never become a new way to leave the capture light on, and the teardown is
- * idempotent (disabling a disabled device is a no-op, and an IDLE call
- * short-circuits before `leave()`).
+ * The way out of the lobby. It releases the camera and microphone before it
+ * navigates, through the same teardown as every other exit, and it goes to a
+ * named page so it works where the browser has no history.
  */
-export function ExitMeetingButton({ className }: { className?: string }) {
+export function ExitMeetingButton({
+  href = APPOINTMENTS_HREF,
+  label = "Back to your appointments",
+  className,
+}: Readonly<{ href?: string; label?: string; className?: string }>) {
   const call = useCall();
   const router = useRouter();
   const [isLeaving, setIsLeaving] = useState(false);
   // The guard is a ref, not the state: state does not update until React
-  // re-renders, so two fast clicks both read `false` and both tear down.
+  // re-renders, so two fast clicks would both tear down.
   const leavingRef = useRef(false);
 
   const handleExit = async () => {
@@ -33,14 +35,10 @@ export function ExitMeetingButton({ className }: { className?: string }) {
     try {
       await leaveCallAndReleaseMedia(call);
     } catch (error) {
-      // Swallowed rather than rethrown: an unhandled rejection out of a click
-      // handler helps nobody, and the user asked to leave. The media path
-      // reports its own failures.
+      // The person asked to leave; the media path reports its own failures.
       console.warn("Media teardown failed while leaving setup:", error);
     }
-    // the go resolver picks the viewer's own side (an expert who
-    // also books lands where this session lives, not on a guessed tree).
-    router.push("/dashboard/go/auto/appointments");
+    router.push(href);
   };
 
   return (
@@ -48,19 +46,14 @@ export function ExitMeetingButton({ className }: { className?: string }) {
       type="button"
       onClick={handleExit}
       disabled={isLeaving}
-      aria-label="Leave setup and go back to your appointments"
       className={cn(
-        "inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-60",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
+        "inline-flex min-h-11 items-center gap-2 rounded-lg font-bold text-white underline-offset-4 hover:underline disabled:opacity-60",
+        FOCUS,
         className,
       )}
     >
-      {isLeaving ? (
-        <Loader2 className="h-4 w-4 animate-spin" />
-      ) : (
-        <ArrowLeft className="h-4 w-4" />
-      )}
-      Back to appointments
+      {isLeaving ? <Spinner /> : <ArrowLeft aria-hidden className="h-5 w-5" />}
+      {label}
     </button>
   );
 }

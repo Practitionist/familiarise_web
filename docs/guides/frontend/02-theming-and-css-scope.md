@@ -6,23 +6,17 @@ How dark styling works in this app, and the one pattern we explicitly rejected.
 
 ## The shape of it
 
-`app/globals.css` holds the dark token set, reachable two ways:
+`app/globals.css` holds the dark token set under one selector:
 
 ```css
-.dark,
-body:has(.onboarding-shell) {
-  /* ~370 dark: utilities resolve against these tokens */
+.dark {
+  /* dark: utilities resolve against these tokens */
 }
 ```
 
-1. **`.dark` on `<html>`** — the normal route, and what a real user-toggleable
-   theme would use. Dormant today: nothing in the app sets the class, so the
-   block and its utilities are authored but inactive.
-2. **`body:has(.onboarding-shell)`** — onboarding is a **dark-only route**, not
-   a user-toggleable theme, so it must not need theme machinery at all.
-
-Because the tokens land on `body`, a portal mounted there inherits them
-directly — no per-component threading.
+**`.dark` on `<html>`** is what a user-toggleable theme would use. It is dormant
+today: nothing in the app sets the class, so every page, onboarding included, is
+light.
 
 ---
 
@@ -31,22 +25,17 @@ directly — no per-component threading.
 This is the invariant, and it is worth stating as a prohibition because the
 obvious approach is wrong.
 
-Onboarding **used to** try to theme itself with an inline `<script>` in the route
-layout that added `.dark` to `document.documentElement`, plus a mount effect to
-restore the class after the `fullBleed` org step unmounted the shell. It was
-wrong three ways:
+An inline `<script>` in a route layout that adds `.dark` to
+`document.documentElement` is wrong three ways:
 
-1. **It only works before first paint, but a nested layout renders the script in
-   BODY position, not `<head>`.** Every account of this pattern in BODY
-   position reports the flash it was supposed to prevent.
+1. **A nested layout renders the script in BODY position, not `<head>`**, so it
+   runs after first paint and flashes.
 2. **Mutating `<html>` before hydration is a React mismatch.** The documented
-   remedy is `suppressHydrationWarning` on `<html>` — which
-   `__tests__/dashboards/shell-overflow-contract.test.ts:156` deliberately
-   forbids. The old approach existed to create a violation the test bans.
-3. **It needs a restore effect**, which is state that can be lost by an unmount.
+   remedy is `suppressHydrationWarning` on `<html>`, which
+   `__tests__/dashboards/shell-overflow-contract.test.ts` forbids.
+3. **It needs a restore effect**, which is state that an unmount can lose.
 
-The CSS-only version has no pre-paint window and no hydration to mismatch, it
-re-applies itself on every render, and the `fullBleed` unmount cannot lose it.
+A CSS-only scope has no pre-paint window and no hydration to mismatch.
 
 **How to apply:** to scope a theme to a subtree, use a `:has()` selector on a
 stable ancestor. Do not write a `<script>` that sets `documentElement.className`.
@@ -54,15 +43,12 @@ Do not add `suppressHydrationWarning` to `<html>`.
 
 ---
 
-## `:has()` degrades gracefully here, on purpose
+## `:has()` and its fallback
 
-`:has()` is Baseline widely-available. The repo already depends on it for
-flush-bottom chrome. In this specific case a browser without it **renders
-onboarding light** — the old behaviour, not a broken one. That asymmetry is why
-the pattern is acceptable: the failure mode is the previous experience.
-
-Pick this deliberately. A `:has()` feature whose fallback is a _broken_ layout
-needs a polyfill or a different approach.
+`:has()` is Baseline widely-available, and the repo depends on it for
+flush-bottom chrome. Use it where a browser without it still gets a working
+page. A `:has()` feature whose fallback is a _broken_ layout needs a polyfill or
+a different approach.
 
 ---
 

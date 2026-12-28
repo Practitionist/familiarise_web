@@ -54,7 +54,7 @@ import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import { GET } from "@/app/api/organizations/[orgId]/checkout/overage-preview/route";
 import { resolveOrgFunding } from "@/lib/payments/checkout/org-funding";
 import { CheckoutPreviewResponseSchema } from "@/schemas/organizations";
-import type { CheckoutInput } from "@/schemas/checkout";
+import type { CheckoutRequest } from "@/schemas/checkout";
 
 const db = vi.mocked(prisma, { deep: true });
 
@@ -100,7 +100,7 @@ describe("checkout preview fundingRefusal", () => {
     const { fundingRefusal } = await preview();
 
     const checkout = resolveOrgFunding(
-      { organizationId: "org_1" } as CheckoutInput,
+      { organizationId: "org_1" } as CheckoutRequest,
       "u_1",
       "WEBINAR",
     );

@@ -38,7 +38,14 @@ vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
 
-import MetricsPageClient from "../../app/dashboard/(backoffice)/[tree]/metrics/MetricsPageClient";
+vi.mock(
+  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({ basePath: "/dashboard/staff" }),
+  }),
+);
+
+import SupportFiguresClient from "../../app/dashboard/(backoffice)/[tree]/support/figures/SupportFiguresClient";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -126,7 +133,7 @@ function renderPage(body: unknown, search = "") {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <MetricsPageClient />
+      <SupportFiguresClient />
     </QueryClientProvider>,
   );
 }
@@ -325,11 +332,11 @@ it("offers a retry when the figures fail to load", async () => {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <MetricsPageClient />
+      <SupportFiguresClient />
     </QueryClientProvider>,
   );
   expect(
-    await screen.findByText("Metrics could not be loaded"),
+    await screen.findByText("These figures could not be loaded"),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));

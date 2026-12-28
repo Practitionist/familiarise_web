@@ -442,6 +442,8 @@ export async function reportFailedSessionRefund(
     ? SESSION_UNIT_KEY.exec(refund.dedupeKey)
     : null;
   if (!refund?.dedupeKey || !sessionKey) return;
+  // The item is dated under the lock a class's early end takes first, so a reader knows which came first.
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${refund.paymentId} FOR UPDATE`;
   const payment = await tx.payment.findUnique({
     where: { id: refund.paymentId },
     select: { refundOwedKey: true },

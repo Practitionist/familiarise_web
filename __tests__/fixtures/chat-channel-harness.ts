@@ -35,6 +35,7 @@ export const fakes = {
     count: vi.fn(async (..._a: unknown[]) => 0),
   },
   staff: vi.fn(async () => [] as { id: string }[]),
+  opsLog: vi.fn(async (..._a: unknown[]) => ({ id: "log-1" })),
   upsert: vi.fn(async function (..._a: unknown[]) {
     return { droppedIds: [] as string[] };
   }),
@@ -242,6 +243,7 @@ export const prismaModule = {
   default: {
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
     chatChannel: fakes.rows,
+    opsActionLog: { create: (...a: unknown[]) => fakes.opsLog(...a) },
     user: { findMany: () => fakes.staff() },
     supportCaseChatAccess: { findMany: async () => [] },
     webinar: { findFirst: (q: EventQuery) => findEvent(q) },

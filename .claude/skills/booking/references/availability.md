@@ -219,11 +219,12 @@ refetched grid with "That time was just taken — pick another." The checkout pa
 
 The ETag (`lib/scheduling/availabilityGridMarker.ts`) folds in more than the
 rows, because three things change a cell without any row changing: the earliest
-live hold's `expiresAt` or unpaid trial's `paymentDueAt` (`nextHoldExpiry`), so a hold that lapses by the clock
+live hold's `expiresAt`, unpaid trial's `paymentDueAt` or unanswered request's hold deadline (`nextHoldExpiry`), so a hold that lapses by the clock
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
 and, when the overlay is asked for, the mentorship quota fold. The change
-marker (`MARKER_VERSION` `av8`) also reads the newest seat row
+marker (`MARKER_VERSION` `av9`) reads what a learner who is an expert hosts and
+co-hosts beside the grid's expert, and also reads the newest seat row
 (`AppointmentParticipant.updatedAt`) of the expert and the learner on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
@@ -534,11 +535,15 @@ bounded by what remains. Delivery does not gate the next week. `cycle.count` is
 the number of plan weeks to the plan end and `cycle.ordinal` the zero-based open
 week; `planWeekNumber`, `planWeekStartsAt` and `rescheduleWindow` are exported
 for copy, reminders and the reschedule picker. Copy reads "Week N of W"
-(`mentorshipCycleHeading`, the grid footer).
+(`mentorshipCycleHeading`, the grid footer). The rail above the allocate grid
+(`PlanWeekRail`) shows every plan week from `planWeeks`
+(`lib/booking/plan-weeks.ts`), which only reads the entitlement: a past week
+needs attention only when the sessions still owed no longer fit the weeks left.
+Its cards never pick a week, because only the open one can be placed.
 
 No job places sessions: nothing goes on a calendar unless a person clicks.
 `scripts/appointments/reconcile-occurrence-availability.ts` only clears stale
-tentative flags, detects double bookings and reports participant drift. Do not
+tentative flags (only where nobody else holds the time; it reports the rest), detects double bookings and reports participant drift. Do not
 add a placing pass to it or to any other job. Every allocation writes how its
 batch was placed on the approval's `BookingStatusHistory.reason` as a stable
 token (`SCHEDULE_REASON` / `scheduleReason` in

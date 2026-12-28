@@ -11,6 +11,7 @@ import { createApprovalPaymentIntent } from "@/lib/payments/operations/approval-
 import { persistTrialPayLink } from "@/lib/trials/pay-link";
 import {
   bookTrialInTx,
+  FreeTrialLimitError,
   lockTrialPick,
   lockTrialPickInTx,
   TrialDailyLimitError,
@@ -22,6 +23,10 @@ import {
   stageTrialScheduledNotices,
   type StagedScheduleNotices,
 } from "@/lib/trials/schedule-notices";
+import {
+  FREE_TRIAL_LIMIT_CODE,
+  freeTrialLimitMessage,
+} from "@/lib/trials/free-trial-limit";
 import { TRIAL_WINDOW_REFUSAL_COPY } from "@/lib/trials/slot-check";
 import { reportSentryError } from "@/lib/observability/report";
 import { NextRequest, NextResponse } from "next/server";
@@ -30,6 +35,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -373,6 +379,7 @@ export async function POST(request: NextRequest) {
       expertProfileId,
       mentorshipPlanId,
       notes,
+      acceptSeatClash,
       organizationId,
       slot,
     } = result.data;
@@ -693,7 +700,23 @@ export async function POST(request: NextRequest) {
                 agreedPricePaise: mentorshipPlan.trialPricePaise,
                 startsAt,
                 endsAt,
+                // Only the learner can confirm their own overlap.
+                acceptSeatClash:
+                  acceptSeatClash === true && session.user.id === learnerUserId,
                 now: decidedAt,
+              });
+              await recordOperatorChange(tx, session.user, {
+                surface: "appointments.manage",
+                action: "trial.book",
+                targetKind: "Trial",
+                targetId: created.id,
+                after: {
+                  learnerProfileId,
+                  expertProfileId,
+                  mentorshipPlanId,
+                  startsAt: startsAt.toISOString(),
+                  paid: isPaidTrial,
+                },
               });
               // The confirmation notices commit with the booking.
               const notices = prepared
@@ -720,6 +743,16 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       if (isRefusal(error)) return apiError({ tag: "[trials.POST]", error });
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
+      if (error instanceof FreeTrialLimitError) {
+        return NextResponse.json(
+          {
+            error: freeTrialLimitMessage(error.againAt, session.user.timezone),
+            code: FREE_TRIAL_LIMIT_CODE,
+            retryAt: error.againAt.toISOString(),
+          },
+          { status: 409 },
+        );
+      }
       if (error instanceof TrialDailyLimitError) {
         const retryAfter = Math.max(
           1,

@@ -337,22 +337,13 @@ describe("dashboard shell overflow contract", () => {
     expect(fn).not.toContain("min-h-screen");
   });
 
-  it("ProfileSection summary column does not use h-full / % height", () => {
+  it("ProfileSection uses no h-full or % height", () => {
     const src = read(
       "app/dashboard/expert/[expertId]/(features)/settings/sections/ProfileSection.tsx",
     );
-    const summaryIdx = src.indexOf("Professional Summary");
-    expect(summaryIdx).toBeGreaterThan(0);
-    // Card opens shortly before the label; bound the check to that card.
-    const cardStart = src.lastIndexOf("<div", summaryIdx);
-    const cardEnd = src.indexOf(
-      "</div>",
-      src.indexOf("min-h-[16rem]", summaryIdx),
-    );
-    const card = src.slice(cardStart, cardEnd + 6);
-    expect(card).not.toMatch(/\bh-full\b/);
-    expect(card).not.toContain("h-[calc(100%-6rem)]");
-    expect(card).toContain("min-h-[16rem]");
+    expect(src).toContain("professionalSummary");
+    expect(src).not.toMatch(/\bh-full\b/);
+    expect(src).not.toMatch(/h-\[(calc\()?100%/);
   });
 
   it("org-workspace loading uses a content skeleton, not a nested full shell", () => {

@@ -84,12 +84,9 @@ function HostedPlanScheduleSection({
 export function HostedPlanCard({
   plan,
   hostUser,
-  hostLabel = "You",
 }: Readonly<{
   plan: HostedPlanEntry;
   hostUser?: Person | null;
-  /** Whose share the host segment is: the viewer's unless an organisation reads it. */
-  hostLabel?: string;
 }>) {
   const [eventsExpanded, setEventsExpanded] = useState(false);
 
@@ -141,7 +138,7 @@ export function HostedPlanCard({
             label={
               <>
                 <span className="font-semibold text-zinc-800">
-                  {hostLabel} {hostPercent}%
+                  You {hostPercent}%
                 </span>
                 <span className="text-zinc-400"> · </span>
                 <span>Collaborators {teamPercent}%</span>

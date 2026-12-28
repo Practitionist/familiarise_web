@@ -1,179 +1,135 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "./_components/EnterprisePageLayout";
-import {
-  EnterpriseCapabilities,
-  EnterpriseFaqs,
-  EnterpriseHowItWorks,
-  EnterprisePaths,
-} from "./_components/EnterpriseSections";
+import { TextLink } from "@/components/marketing/CtaLink";
+import { Stage } from "@/components/marketing/Hero";
+import { LEAD, Section, SUBHEADING } from "@/components/marketing/Section";
+import { orgBillingOpen } from "@/lib/enterprise/availability";
+import { cn } from "@/utils/tailwind";
+
+import { BusinessPage, Rows } from "./_components/business";
+import { TwoViews } from "./_components/TwoViews";
 
 export const metadata: Metadata = {
-  title: "Familiarise for Enterprise | Team training & sponsored mentorship",
+  title: "Familiarise for Business | Expert Sessions for Your Team",
   description:
-    "Sponsor expert sessions for your people, run licensed-seat training or credit-pool mentorship, and bill through wallet or invoice — built for Indian organisations on Familiarise.",
+    "Your people choose an expert outside the company and talk one-to-one. You decide who’s covered and how much there is to spend.",
 };
+
+const WAYS = [
+  {
+    title: "Everyone gets a seat",
+    text: "Team training. A fixed number of seats for a group that’s learning together.",
+    cta: { label: "See team training", href: "/enterprise/team-training" },
+    className: "bg-page-soft text-page-deep",
+  },
+  {
+    title: "Share one budget",
+    text: "Corporate mentorship. A pool of credits people draw on when they need someone.",
+    cta: {
+      label: "See corporate mentorship",
+      href: "/enterprise/corporate-mentorship",
+    },
+    className: "bg-zinc-950 text-white",
+  },
+];
+
+const SETUP = [
+  {
+    title: "Bring people in",
+    text: "Create your organisation and invite your first teammates by email. Single sign-on with your own domain opens once our team has verified you.",
+  },
+  {
+    title: "Decide who’s covered",
+    text: "Make a program and assign people to it. Only they can use its budget.",
+  },
+  {
+    title: "Pay in a way finance likes",
+    text: orgBillingOpen
+      ? "A prepaid wallet, or invoices against a purchase order."
+      : "A prepaid wallet, or invoices against a purchase order. Both open soon.",
+  },
+];
 
 const FAQS = [
   {
-    question: "Who is Familiarise Enterprise for?",
-    answer:
-      "Indian organisations that want to sponsor learning for their own staff — startups, mid-sized companies, and training firms. You fund seats or credits; your people book vetted experts on the same marketplace individuals already use.",
+    question: "Can we start now?",
+    answer: orgBillingOpen
+      ? "Yes. Create your organisation, invite your first teammates, and talk to us about the program that fits."
+      : "You can create your organisation and invite your first teammates today. Programs open after our team verifies you, and paying as a company opens soon.",
   },
   {
-    question: "How does billing work?",
+    question: "What does it cost?",
     answer:
-      "Organisations can fund programs with a prepaid wallet, invoice terms with purchase orders, or licensed seats under a contract. Pricing and commercial terms are set with our team for your cohort size — there is no self-serve enterprise checkout on this page.",
+      "It depends on seats, credits and how you’d like to pay. Tell us about your team and we’ll work it out together.",
   },
   {
-    question: "Can we use the whole marketplace or only our own experts?",
+    question: "What will we see about our people’s sessions?",
     answer:
-      "Sponsor programs can fund bookings across the open Familiarise marketplace by default. If you need a curated panel, that can be configured per program. Public organisations that host their own experts are listed separately in the organisations directory.",
+      "Who booked, with whom and when. For classes and webinars you cover, you also see who attended. You won’t see what anyone talked about.",
   },
   {
-    question: "Is GST invoicing supported?",
+    question: "We’re a college, not a company.",
     answer:
-      "Yes for design-partner customers on domestic INR contracts. We issue GST-compliant organisation invoices; e-invoice (IRN) requirements for larger turnovers are handled case by case during onboarding.",
+      "There’s a page for institutions, about covering a batch of students.",
   },
 ];
 
 export default function EnterpriseLandingPage() {
   return (
-    <EnterprisePageLayout
-      hero={{
-        eyebrow: "For teams & organisations",
-        brandLine: "Familiarise Enterprise",
-        titleLead: "Expert access for your",
-        titleAccent: "whole organisation.",
-        subtitle:
-          "Sponsor sessions, run structured training or mentorship programs, and settle with wallet or invoice — without asking every employee to expense a personal booking.",
-        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
-        secondaryCta: {
-          label: "Browse organisations",
-          href: "/explore/enterprise/organisations",
-        },
-        assurances: [
-          "Organisation pays — your people book",
-          "Licensed seats or credit pools",
-          "Wallet and invoice funding",
-        ],
-        card: {
-          title: "What an enterprise engagement usually covers",
-          items: [
-            "A program with seats or credits assigned to your learners.",
-            "Bookings against the Familiarise expert marketplace (or a curated allowlist).",
-            "One commercial relationship for finance — wallet top-ups or invoices with PO matching.",
-            "Roles for owners, managers, and learners so ops stay inside your organisation.",
-          ],
-          footnote:
-            "Host networks that sell their own experts on Familiarise are a separate path — start from the public organisations directory or talk to sales.",
-        },
-      }}
-      faqsJsonLd={FAQS}
+    <BusinessPage
+      title="Give your team someone to ask."
+      subtitle="Your people choose an expert outside the company and talk one-to-one. You decide who’s covered and how much there is to spend."
+      faqs={FAQS}
       closing={{
-        title: "Ready to bring Familiarise to your team?",
+        title: "The best answer might be outside the building.",
         description:
-          "Tell us about your organisation, headcount, and whether you need seats, credits, or both. We will map the right program shape.",
-        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
-        secondaryCta: {
-          label: "Explore Familiarise",
-          href: "/explore/experts",
-        },
-        reassurance:
-          "Design-partner onboarding for Indian organisations on INR contracts.",
+          "Tell us about your team, and what they keep getting stuck on.",
       }}
     >
-      {/* Paths first — the landing's job is to fork the two sponsor products. */}
-      <EnterprisePaths
-        eyebrow="Choose a path"
-        title="Two sponsor programs that match how teams learn"
-        intro="Pick the shape that fits your L&D motion. Both sit on Familiarise organisations, memberships, and funding sources."
-        paths={[
-          {
-            eyebrow: "Licensed seats",
-            title: "Team training",
-            description:
-              "Flat-fee seats for a defined cohort — ideal when a whole team needs structured access for a cycle.",
-            href: "/enterprise/team-training",
-            ctaLabel: "See team training",
-            icon: "graduation",
-          },
-          {
-            eyebrow: "Credit pool",
-            title: "Corporate mentorship",
-            description:
-              "A shared budget your people draw down as they book 1:1 mentorship — ideal when demand is uneven across roles.",
-            href: "/enterprise/corporate-mentorship",
-            ctaLabel: "See corporate mentorship",
-            icon: "wallet",
-          },
-        ]}
-      />
-
-      <EnterpriseHowItWorks
-        eyebrow="How it works"
-        title="From conversation to first sponsored booking"
-        intro="Enterprise is sales-assisted today so commercial terms, seat counts, and funding match your finance process."
-        steps={[
-          {
-            title: "Tell us the shape",
-            description:
-              "Headcount, domains, seat vs credit preference, and whether you need wallet prepaid or invoice terms.",
-          },
-          {
-            title: "We stand up your organisation",
-            description:
-              "Owners and managers get an org workspace; learners receive assignments under the program you chose.",
-          },
-          {
-            title: "Your people book",
-            description:
-              "Staff book experts as usual — the organisation funds the session through the program, not their personal card.",
-          },
-        ]}
-      />
-
-      <EnterpriseCapabilities
-        eyebrow="Also included"
-        title="Procurement and discovery rails"
-        intro="Beyond the two program shapes — billing and marketplace discovery your ops team will ask about."
-        features={[
-          {
-            icon: "fileCheck",
-            title: "Invoicing for procurement",
-            description:
-              "Purchase orders, GST-compliant organisation invoices, and Net terms — not a corporate card and a pile of receipts.",
-          },
-          {
-            icon: "shield",
-            title: "Host expert networks",
-            description:
-              "Agencies and institutions that already run experts appear in the public directory when they opt in.",
-            href: "/explore/enterprise/organisations?type=EXPERT_NETWORK",
-          },
-          {
-            icon: "users",
-            title: "Team training",
-            description:
-              "Licensed seats so every assigned learner can book without individual expensing.",
-            href: "/enterprise/team-training",
-          },
-          {
-            icon: "briefcase",
-            title: "Corporate mentorship",
-            description:
-              "Credit pools so staff choose 1:1 experts while you control the budget.",
-            href: "/enterprise/corporate-mentorship",
-          },
-        ]}
-      />
-
-      <EnterpriseFaqs
-        eyebrow="Questions"
-        title="Before you talk to sales"
-        intro="Straight answers grounded in what ships for design-partner customers today."
-        items={FAQS}
-      />
-    </EnterprisePageLayout>
+      <Stage
+        caption={
+          orgBillingOpen
+            ? "An illustration, with sample numbers."
+            : "An illustration of how it will look once company billing opens."
+        }
+      >
+        <TwoViews />
+      </Stage>
+      <Section title="Two ways to cover people">
+        <div className="grid gap-5 md:grid-cols-2">
+          {WAYS.map((way) => (
+            <div
+              key={way.title}
+              className={cn(
+                "flex min-h-[20rem] flex-col items-start justify-between gap-6 rounded-[28px] p-[clamp(1.625rem,4vw,3.5rem)]",
+                way.className,
+              )}
+            >
+              <h3 className={SUBHEADING}>{way.title}</h3>
+              <p className={LEAD}>{way.text}</p>
+              <TextLink cta={way.cta} />
+            </div>
+          ))}
+        </div>
+      </Section>
+      <Section title="What people talk about stays theirs" tone="soft" split>
+        <p className={LEAD}>
+          People are more honest with someone outside the company. You see that
+          a session was booked, with whom and when. What they talk about stays
+          between them and their expert, and nobody is recorded without saying
+          yes.
+        </p>
+        <TextLink
+          cta={{
+            label: "Read about security and privacy",
+            href: "/enterprise/security",
+          }}
+          className="mt-6 inline-block"
+        />
+      </Section>
+      <Section title="What you can set up">
+        <Rows items={SETUP} />
+      </Section>
+    </BusinessPage>
   );
 }

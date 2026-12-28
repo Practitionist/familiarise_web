@@ -91,7 +91,7 @@ it("offers Cancel on a published webinar of the organisation", async () => {
   });
 });
 
-it("opens a trial on its plan to a catalog manager only, with Cancel until the trial is over", async () => {
+it("shows a trial on its plan to every operator, with Cancel for a catalog manager until the trial is over", async () => {
   const org = await seedOrgWithExpert();
   const other = await seedOrgWithExpert();
   const { appointmentId, trialId } = await seedBookedTrial(org.host, org.orgId);
@@ -122,7 +122,9 @@ it("opens a trial on its plan to a catalog manager only, with Cancel until the t
     "title",
   ]);
   expect(JSON.stringify(props)).not.toContain(notes);
-  await expect(pageProps(org, appointmentId, "SUPPORT")).rejects.toThrow();
+  const seen = await pageProps(org, appointmentId, "SUPPORT");
+  expect(seen).toMatchObject({ canCancel: false, shared: null });
+  expect(JSON.stringify(seen)).not.toContain(notes);
   await expect(pageProps(other, appointmentId, "OWNER")).rejects.toThrow();
 
   await prisma.trial.update({

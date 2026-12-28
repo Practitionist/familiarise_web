@@ -208,6 +208,9 @@ const priceField = (
 /** When a mentorship's expert is paid: the mentorship hold, and the new-expert days on top. */
 const MENTORSHIP_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
+/** When a class's expert is paid: one share for the whole class, not one per session. */
+const CLASS_PAY_NOTE = `You're paid once for the whole class, after its last session and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.CLASS}-hour hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
+
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",
   kind: "number",
@@ -481,7 +484,9 @@ export const CLASS_MANIFEST: OfferingManifest = {
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
-        priceField(2),
+        priceField(2, {
+          description: `${FREE_OFFERING_HINT} ${CLASS_PAY_NOTE}`,
+        }),
         durationMonthsField,
         maxParticipantsField,
         sessionsPerWeekField,
@@ -625,35 +630,3 @@ export const OFFERING_MANIFESTS = {
   webinar: WEBINAR_MANIFEST,
   class: CLASS_MANIFEST,
 } as const;
-
-/**
- * An organisation's class form. Organisations have no page to set the times on,
- * so it asks for the first session and the class is dated when it is created.
- */
-export function withFirstSession(manifest: OfferingManifest): OfferingManifest {
-  return {
-    ...manifest,
-    sections: manifest.sections.map((section) =>
-      section.id === "sessions"
-        ? {
-            ...section,
-            description:
-              "Pick the first session; the rest follow the cadence above.",
-            fields: [
-              {
-                name: "schedulingStartDate",
-                kind: "sessionTime",
-                durationName: "sessionDurationInHours",
-                label: "First session",
-                description:
-                  "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
-                required: true,
-                span: 6,
-              },
-              ...section.fields,
-            ],
-          }
-        : section,
-    ),
-  };
-}

@@ -5,14 +5,12 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
 import type { HostedSession } from "@/lib/enterprise/removal-obligations";
 import { removeMember } from "@/lib/enterprise/member-removal";
-import { LeavePageSchema } from "@/schemas/organizations";
 
 export async function POST(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ orgId: string }> },
 ) {
   const { orgId } = await params;
-  const acceptsHtml = req.headers.get("accept")?.includes("text/html") ?? false;
   const respondError = (
     message: string,
     status: number,
@@ -21,34 +19,10 @@ export async function POST(
       counts?: Record<string, number>;
       sessions?: readonly HostedSession[];
     },
-  ) => {
-    if (acceptsHtml) {
-      const page = LeavePageSchema.catch("my-program").parse(
-        new URL(req.url).searchParams.get("from"),
-      );
-      const target = new URL(
-        `/dashboard/organization/${orgId}/${page}`,
-        req.url,
-      );
-      target.searchParams.set("leaveError", extra?.code ?? "LEAVE_FAILED");
-      return NextResponse.redirect(target, { status: 303 });
-    }
-    return NextResponse.json({ error: message, ...extra }, { status });
-  };
+  ) => NextResponse.json({ error: message, ...extra }, { status });
 
   const access = await requireOrgAccess(orgId, { allowSuspended: true });
-  if (access.error) {
-    if (acceptsHtml) {
-      return respondError(
-        "Unable to access organization",
-        access.error.status,
-        {
-          code: "ACCESS_DENIED",
-        },
-      );
-    }
-    return access.error;
-  }
+  if (access.error) return access.error;
 
   const userId = access.session.user.id;
   const realMember = await prisma.orgMembership.findUnique({
@@ -84,11 +58,6 @@ export async function POST(
       releaseActiveSeats: true,
     });
 
-    if (acceptsHtml) {
-      return NextResponse.redirect(new URL("/dashboard", req.url), {
-        status: 303,
-      });
-    }
     return NextResponse.json({ left: true });
   } catch (err) {
     if (err instanceof MembershipGuardError) {

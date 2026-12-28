@@ -11,6 +11,10 @@ import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+vi.mock(
+  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({ useBackofficeCapability: () => ({ viewerId: "op-1" }) }),
+);
 import {
   CaseConversation,
   type ComposerMode,
@@ -36,6 +40,7 @@ function render(status: string, mode: ComposerMode): string {
         onModeChange={vi.fn()}
         replyDraft="Thanks for waiting"
         onReplyDraftChange={vi.fn()}
+        onReplySent={vi.fn()}
         sending={false}
         onSend={vi.fn()}
         replies={[]}
