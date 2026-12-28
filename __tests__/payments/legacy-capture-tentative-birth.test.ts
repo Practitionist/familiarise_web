@@ -20,6 +20,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import "../fixtures/held-times-free";
 vi.mock("@/lib/booking/allocation/host-time-locks", () => ({
   lockHostTimeInTx: vi.fn(async () => undefined),
 }));

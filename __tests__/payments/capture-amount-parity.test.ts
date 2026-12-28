@@ -27,6 +27,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import "../fixtures/held-times-free";
 const captureException = vi.hoisted(() => vi.fn());
 const captureMessage = vi.hoisted(() => vi.fn());
 vi.mock("@sentry/nextjs", () => ({

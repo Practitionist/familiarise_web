@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../fixtures/held-times-free";
 import crypto from "node:crypto";
 import {
   disputeApi,

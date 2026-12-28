@@ -65,7 +65,16 @@ import {
   isWriteConflict,
 } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { takeCaptureLock } from "@/lib/payments/webhooks/capture-lock";
+import {
+  CaptureLockBusyError,
+  takeCaptureLock,
+} from "@/lib/payments/webhooks/capture-lock";
+import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
+import {
+  coversSessions,
+  readHeldTimes,
+  type HeldTimes,
+} from "@/lib/booking/held-times";
 import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
 import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import {
@@ -272,6 +281,26 @@ const ONE_TO_ONE_TYPES: ReadonlySet<AppointmentsType> = new Set([
   AppointmentsType.MENTORSHIP,
   AppointmentsType.TRIAL,
 ]);
+
+/** Takes the time a paid hold confirms; false when another transaction is writing any of it. */
+async function lockHeldTimes(
+  tx: Tx,
+  held: HeldTimes,
+  orderId: string,
+): Promise<boolean> {
+  try {
+    await lockHostTimeInTx(
+      tx,
+      held.experts,
+      () => new CaptureLockBusyError(orderId),
+      held.learners,
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof CaptureLockBusyError) return false;
+    throw error;
+  }
+}
 
 /** Resolves to `undefined` when `work` exceeds the Phase 2 deadline so a slow external call cannot hold the DB pool. */
 async function withPhase2Deadline<T>(
@@ -596,9 +625,19 @@ export async function handlePaymentSuccess(
   // Phase 1: Serializable transaction for payment confirmation and appointment state transitions.
   let txResult: PaymentSuccessTxResult | null;
   try {
-    txResult = await withSerializableRetry(() =>
-      prisma.$transaction(
+    txResult = await withSerializableRetry(async () => {
+      const held = await readHeldTimes({
+        payments: {
+          some: preMintAdoption
+            ? { id: preMintAdoption.paymentId }
+            : { paymentIntent: paymentIntentId },
+        },
+      });
+      return prisma.$transaction(
         async (tx): Promise<PaymentSuccessTxResult | null> => {
+          // First, so the snapshot the re-check reads is no older than the locks. A held atom decides nothing
+          // here: a sibling door of this order is waited out below, and only a confirmation needs the time.
+          const timeLocked = await lockHeldTimes(tx, held, paymentIntentId);
           // Doors confirming one order take turns; a wait past the timeout throws CaptureLockBusyError.
           await takeCaptureLock(tx, paymentIntentId);
           const readPayment = () =>
@@ -1189,6 +1228,11 @@ export async function handlePaymentSuccess(
               now: confirmNow,
               paidInsideHold: capture.paidInsideHold,
               paidAt: capture.paidAt,
+              assertTimeLocked: (sessions) => {
+                if (!timeLocked || !coversSessions(held, sessions)) {
+                  throw new CaptureLockBusyError(paymentIntentId);
+                }
+              },
             },
           );
 
@@ -1391,8 +1435,8 @@ export async function handlePaymentSuccess(
           maxWait: 10_000,
           timeout: 15_000,
         },
-      ),
-    );
+      );
+    });
   } catch (err) {
     // Legacy capture overlapping a confirmed booking (GiST) or one being written now (time lock); convert to SUCCEEDED + auto-refund.
     if (
@@ -2627,6 +2671,10 @@ export async function confirmExistingAppointment(
     paidInsideHold?: boolean;
     /** When the gateway took the money, read against a sale close; absent, the processing time decides. */
     paidAt?: (closesAt: Date) => Date;
+    /** Throws unless this transaction holds the time locks of these 1:1 sessions; a payment recorded earlier keeps its time and needs none. */
+    assertTimeLocked?: (
+      sessions: readonly { startsAt: Date; endsAt: Date }[],
+    ) => void;
   },
 ): Promise<{
   capturedAfterTerminal: boolean;
@@ -2747,6 +2795,7 @@ export async function confirmExistingAppointment(
         ...(trialClosed && { trialClosed }),
       };
     }
+    opts?.assertTimeLocked?.(mySlots);
     // Same row predicate as every reader: a returned or host-cancelled row has freed its time.
     const conflictStates: Prisma.AppointmentOccurrenceWhereInput = holdExpired
       ? {

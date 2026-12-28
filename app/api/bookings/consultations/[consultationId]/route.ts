@@ -4,7 +4,12 @@ import * as Sentry from "@sentry/nextjs";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { assertNoLiveCheckoutHold } from "@/lib/booking/request-cohort";
 import { assertUnpaidApprovalFits } from "@/lib/booking/lead-time";
-import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+import {
+  isDeadOccurrence,
+  liveOccurrenceWhere,
+} from "@/lib/appointments/occurrences";
+import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
+import { coversSessions, readHeldTimes } from "@/lib/booking/held-times";
 import { bookingRuleResponse } from "@/lib/booking/booking-rule-response";
 import {
   assertHeldTimesStillFree,
@@ -35,6 +40,7 @@ import { flushBackupInterestNotices } from "@/lib/booking/backup-interest";
 import {
   APPROVAL_STATUSES_DETAIL_ONLY,
   approvalLockRefusal,
+  heldTimeTaken,
   refuseMalformedEventId,
   NOT_BEING_MOVED,
   assertNotBeingMoved,
@@ -349,8 +355,19 @@ export async function PATCH(
         // #1319 — re-grant the approval lock for this attempt; the retry loop
         // outlived the fixed grant.
         await renewApprovalLock(lock);
+        const approving = status === AppointmentStatus.APPROVED;
+        const held = approving ? await readHeldTimes({ consultationId }) : null;
         return prisma.$transaction(
           async (tx) => {
+            // A lapsed hold may be booked over, so an approval takes its time before it reads anything.
+            if (held) {
+              await lockHostTimeInTx(
+                tx,
+                held.experts,
+                heldTimeTaken,
+                held.learners,
+              );
+            }
             // Fetch current state inside transaction
             const currentConsultation = await tx.consultation.findUnique({
               where: { id: consultationId },
@@ -375,6 +392,12 @@ export async function PATCH(
 
             if (!currentConsultation) {
               throw new Error("Consultation not found");
+            }
+            const holding = currentConsultation.appointment?.occurrences.filter(
+              (o) => o.isTentative && !isDeadOccurrence(o),
+            );
+            if (held && !coversSessions(held, holding ?? [])) {
+              throw heldTimeTaken();
             }
 
             // IDEMPOTENCY: Check if already in target state or processing

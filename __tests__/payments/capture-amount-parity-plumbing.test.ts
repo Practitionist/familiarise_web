@@ -23,6 +23,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import "../fixtures/held-times-free";
 type PaymentStampArgs = {
   where: { paymentStatus?: string };
   data: {

@@ -18,6 +18,7 @@ import {
   vi,
   type Mock,
 } from "vitest";
+import "../fixtures/held-times-free";
 const withSerializableRetry = vi.hoisted(() =>
   vi.fn(async (fn: () => unknown) => fn()),
 );

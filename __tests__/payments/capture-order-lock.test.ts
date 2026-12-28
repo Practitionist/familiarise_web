@@ -10,6 +10,7 @@
  */
 
 import { beforeEach, expect, it, vi, type Mock } from "vitest";
+import "../fixtures/held-times-free";
 vi.mock("@sentry/nextjs", () => ({
   logger: undefined,
   metrics: undefined,

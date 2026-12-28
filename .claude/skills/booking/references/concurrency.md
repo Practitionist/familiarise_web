@@ -22,6 +22,8 @@ Serializable transaction re-scans for a conflict before stamping a captured
 payment's occurrence CONFIRMED, so two concurrent capture webhooks for
 overlapping intervals resolve to one confirmation and one
 `doubleBookingBlocked` result rather than both landing (`lib/payments/webhooks/handlers.ts`).
+Against a Read Committed writer that check holds only because the capture also
+takes the expert's and the learner's time locks first (§2).
 The recheck counts only rows that still hold their time
 (`OCCUPYING_OCCURRENCE_WHERE`), so a cancelled, returned or tombstoned row never
 blocks a capture on the time it freed.
@@ -156,7 +158,18 @@ its reason. A 1:1 writer
 passes the learner too (`learnerTimes`, keys `learner-time:<userId>:<atom>`,
 Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by
-design. The one exception to "first statement" is the legacy capture fallback
+design. **Confirming a held 1:1 takes them too.** A hold that lapsed reads as
+free, so another expert's allocator, trial or move may book its learner while a
+late capture or a late approval confirms it, and Serializable does not see a
+Read Committed writer. Both read the hold's sessions with `readHeldTimes`
+(`lib/booking/held-times.ts`) ahead of the transaction, lock them as its first
+statement, and check with `coversSessions` that the sessions they confirm are
+the ones they locked. An approval that finds an atom held answers its 409
+`SCHEDULE_CONFLICT`. A capture is never decided by a held atom: it throws
+`CaptureLockBusyError`, writes nothing, every door answers pending, and the
+next pass either confirms the booking or finds the clash and refunds it. A
+confirmation of a payment recorded earlier takes none, because a paid hold
+always reads as busy. The one exception to "first statement" is the legacy capture fallback
 (`createAppointmentFromWebhook`): it locks inside the capture transaction,
 before it writes the 1:1, and a held atom is captured, not booked, refunded. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
