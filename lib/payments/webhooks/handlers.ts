@@ -1795,11 +1795,19 @@ export async function handlePaymentSuccess(
         }
       }
 
-      const firstSlot = await prisma.appointmentOccurrence.findFirst({
-        where: { appointmentId },
-        orderBy: { startsAt: "asc" },
-        select: { startsAt: true },
-      });
+      // The next session, else the first: a late joiner is not given a past date.
+      const earliestLive = (from?: Date) =>
+        prisma.appointmentOccurrence.findFirst({
+          where: {
+            appointmentId,
+            ...liveOccurrenceWhere,
+            ...(from ? { startsAt: { gt: from } } : {}),
+          },
+          orderBy: { startsAt: "asc" },
+          select: { startsAt: true },
+        });
+      const firstSlot =
+        (await earliestLive(new Date())) ?? (await earliestLive());
       if (!firstSlot?.startsAt) {
         console.log(
           JSON.stringify({
