@@ -243,6 +243,7 @@ export async function acceptProposal(args: {
         {
           appointmentId: appt.id,
           userIds: [recipient, ...userIds],
+          attendeeUserIds: [learnerUser.id],
           outcome: "MOVED",
           appointmentType: appt.appointmentType,
           oldStartsAt: released.startsAt,
@@ -283,6 +284,8 @@ const DECLINE_SELECT = {
 export async function declineProposal(args: {
   rescheduleRequestId: string;
   resolvedById: string;
+  /** Asked once the lock is held: a role lost while the request waited writes nothing. */
+  mayStillAnswer?: () => Promise<boolean>;
 }): Promise<DeclineOutcome> {
   const { rescheduleRequestId, resolvedById } = args;
 
@@ -319,9 +322,14 @@ export async function declineProposal(args: {
   let parkedStatus: string | null = null;
   /** Set when another party had already answered this proposal. */
   let answerLost = false;
+  let roleLost = false;
 
   try {
     await withAppointmentLock(request.appointmentId, async () => {
+      if (args.mayStillAnswer && !(await args.mayStillAnswer())) {
+        roleLost = true;
+        return;
+      }
       // The body below takes no Redis lock of its own — every write here is a
       // `tx` call — so it cannot raise a typed lock error, and those rethrown
       // by the OUTER catch below are the atom's own acquisition failures.
@@ -428,6 +436,7 @@ export async function declineProposal(args: {
     throw err;
   }
 
+  if (roleLost) return { done: false, reason: "ROLE_LOST" };
   if (answerLost) return { done: false, reason: "PROPOSAL_NOT_OPEN" };
 
   // Anything short of every released session is a booking that still owes
@@ -551,6 +560,7 @@ export async function declineProposal(args: {
         {
           appointmentId: appt.id,
           userIds: declinedUserIds,
+          attendeeUserIds: [learnerUser.id],
           requiredFor: proposerIds,
           outcome,
           appointmentType: appt.appointmentType,
