@@ -7,9 +7,11 @@ import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
-  notPlaceableMessage,
-  TOO_LITTLE_ROOM_MESSAGE,
+  planRoomWarning,
+  unplacedSessions,
+  type PlanRoom,
 } from "@/schemas/plan-feasibility";
+import { RoomUnconfirmedError } from "@/lib/booking/booking-rule-error";
 import {
   firstCycleWindow,
   purchaseTermsOf,
@@ -21,8 +23,7 @@ import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import {
   assessExpertFeasibility,
-  firstWeekPlaceable,
-  mostSessionsDontFit,
+  planRoom,
   purchaseFeasibilityWeeks,
 } from "@/lib/booking/feasibility";
 import { leadMsFor } from "@/lib/booking/lead-time";
@@ -102,6 +103,7 @@ export async function resolveMentorshipPurchase(
     startDate,
     endDate,
     terms,
+    acceptedUnplacedSessions: data.acceptedUnplacedSessions ?? 0,
   };
 }
 
@@ -206,18 +208,24 @@ export async function assertPlanNotHeldWithSessionsLeft(
 
 /**
  * Checkout settles a viewer's own live plans of this offering before it counts demand, so none counts
- * against them. `alreadyHeld` is its refusal for a paid one; an unpaid hold stays payable.
+ * against them. `alreadyHeld` is its refusal for a paid one; an unpaid hold stays payable, and one
+ * that renews the same plan never stops this renewal.
  */
 export async function ownPlansAtCheckout(
   db: Pick<Tx, "mentorship">,
   viewer: { userId: string; planId: string; renewsMentorshipId?: string },
-): Promise<{ mentorshipIds: string[]; alreadyHeld: string | null }> {
+): Promise<{
+  mentorshipIds: string[];
+  unpaidIds: string[];
+  alreadyHeld: string | null;
+}> {
   const own = await readLivePlansOf(db, {
     mentorshipPlanId: viewer.planId,
     requestedBy: { userId: viewer.userId },
   });
   return {
     mentorshipIds: own.map((plan) => plan.id),
+    unpaidIds: own.flatMap((plan) => (plan.paid ? [] : [plan.id])),
     alreadyHeld: planHeldMessage(
       own.filter((plan) => plan.paid && plan.id !== viewer.renewsMentorshipId),
     ),
@@ -225,17 +233,17 @@ export async function ownPlansAtCheckout(
 }
 
 /**
- * Refuses a purchase the expert cannot take: a new client past their limit
- * (409 `PLAN_CLIENTS_FULL`), or a plan that their hours, less other sold plans'
- * unplaced sessions, cannot hold: nothing fits its first week, or fewer than
- * half of its sessions fit its first weeks (409 `NOT_PLACEABLE`). Callers
- * hold the expert's request-cap key, so concurrent buyers serialise.
+ * Refuses a new client past the expert's limit (409 `PLAN_CLIENTS_FULL`). Too
+ * few open hours never refuse a sale: they ask the buyer to accept how many of
+ * the first weeks' sessions have no time (409 `ROOM_UNCONFIRMED`), and one more
+ * than they accepted asks again. Callers hold the expert's request-cap key, so
+ * concurrent buyers serialise.
  */
 export async function assertMentorshipDemandRoom(
   db: Tx,
   purchase: MentorshipPurchase,
   learnerProfileId: string,
-): Promise<void> {
+): Promise<PlanRoom> {
   const { plan, priorMentorship, replacedMentorshipIds, terms } = purchase;
   await assertPlanClientRoom(db, {
     expertProfileId: plan.expertProfileId,
@@ -243,8 +251,7 @@ export async function assertMentorshipDemandRoom(
     excludeMentorshipIds: replacedMentorshipIds,
   });
 
-  // A plan that mostly fits still sells: the buyer was shown how many sessions do.
-  const room = await assessExpertFeasibility(db, {
+  const report = await assessExpertFeasibility(db, {
     expertProfileId: plan.expertProfileId,
     zone: purchase.schedulingTimezone,
     sessionMinutes: terms.sessionMinutes,
@@ -263,19 +270,28 @@ export async function assertMentorshipDemandRoom(
       ],
     },
   });
-  const firstWeekEmpty = firstWeekPlaceable(room) === 0;
-  if (firstWeekEmpty || mostSessionsDontFit(room, terms.sessionsPerWeek)) {
-    throw Object.assign(
-      new Error(
-        firstWeekEmpty
-          ? notPlaceableMessage(terms.sessionMinutes)
-          : TOO_LITTLE_ROOM_MESSAGE,
-      ),
-      {
-        httpStatus: 409,
-        code: "NOT_PLACEABLE",
-        reasons: room.reasons,
-      },
+  const room = planRoom(report, terms.sessionsPerWeek);
+  if (unplacedSessions(room) > purchase.acceptedUnplacedSessions) {
+    const warning = planRoomWarning(room, {
+      totalSessions: terms.sessionsTotal,
+      sessionMinutes: terms.sessionMinutes,
+      // The page that asks knows who pays; this sentence is for one that doesn't.
+      buyerPays: false,
+    });
+    throw new RoomUnconfirmedError(
+      room,
+      `${warning} Refresh the page and confirm this before you pay. You have not been charged.`,
     );
   }
+  return room;
+}
+
+/** The booking's opening history row keeps what the buyer accepted; null when every session had a time. */
+export function acceptedRoomReason(
+  room: PlanRoom,
+  accepted: number,
+): string | null {
+  return unplacedSessions(room) === 0
+    ? null
+    : `Bought after accepting up to ${accepted} sessions without a time: ${room.fits} of the first ${room.needed} had one`;
 }

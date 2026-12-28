@@ -2,10 +2,18 @@
  * The mentorship checkout names the item it buys only once the plan has loaded,
  * so the page's reads about that item are never sent for an empty plan id. A
  * buyer who already holds the plan is told so, not that the expert has no time.
+ * Sessions without an open time are sold only after the buyer ticks their count.
  */
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
-import { render, renderHook, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
@@ -13,7 +21,7 @@ vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
-import { notPlaceableMessage } from "@/schemas/plan-feasibility";
+import type { FooterContext } from "@/app/checkout/plans/components/PlanCheckoutShell";
 import { useMentorshipCheckout } from "@/app/checkout/plans/adapters/use-mentorship-checkout";
 
 const PLAN_ID = "0196f0a0-0000-7000-8000-000000000001";
@@ -87,10 +95,9 @@ it("a buyer who holds the plan reads that, not that the expert has no free time"
         json: async () =>
           String(url).includes("/feasibility")
             ? {
-                verdict: "tight",
-                firstWeekPlaceable: 0,
-                sessionsPerWeek: 1,
-                notice: null,
+                fits: 0,
+                needed: 4,
+                weeks: 4,
                 fullyBooked: false,
                 alreadyHeld,
                 zone: "Asia/Kolkata",
@@ -107,5 +114,187 @@ it("a buyer who holds the plan reads that, not that the expert has no free time"
   expect(result.current.soldOutLabel).toBe("You already have this plan");
   render(<>{result.current.detailsBanner}</>);
   expect(screen.getByRole("alert").textContent).toBe(alreadyHeld);
-  expect(screen.queryByText(notPlaceableMessage())).toBeNull();
+  // No tick is offered for a plan they cannot buy.
+  expect(result.current.renderAbovePay?.(paidBy("gateway"))).toBeNull();
+});
+
+/** The figures the page hands the tick, for who pays this order. */
+const paidBy = (kind: string, total = 472_000) =>
+  ({
+    pricing: { total },
+    purchaseFunding: { kind },
+  }) as unknown as FooterContext;
+
+describe("a plan whose sessions don't all have an open time", () => {
+  const LATER = "2030-01-14T00:00:00.000Z";
+  const room = (fits: number) => ({
+    fits,
+    needed: 4,
+    weeks: 4,
+    fullyBooked: false,
+    zone: "Asia/Kolkata",
+    renewalStartsAt: null,
+  });
+  /** What the page's own read answers, by the start it asks about; undefined fails it. */
+  let reads: (url: string) => object | undefined;
+  const pressed: { go: boolean; accepted: number | undefined }[] = [];
+  let handled: boolean | undefined;
+  const refusal = (fits: number) => ({
+    error: "Some sessions have no time.",
+    body: { code: "ROOM_UNCONFIRMED", fits, needed: 4, weeks: 4 },
+  });
+
+  /** The part of the checkout this plan type owns, with Pay as the shell wires it. */
+  function Page({
+    start = START,
+    renews,
+    payer = paidBy("gateway"),
+    answer = refusal(1),
+  }: Readonly<{
+    start?: string;
+    renews?: string;
+    payer?: FooterContext;
+    answer?: object;
+  }>) {
+    const adapter = useMentorshipCheckout(PLAN_ID, {
+      schedulingPeriodStartsAt: start,
+      ...(renews ? { renewsMentorshipId: renews } : {}),
+    });
+    if (!adapter.checkoutPlanFields) return null;
+    return (
+      <>
+        {adapter.renderAbovePay?.(payer)}
+        <button
+          type="button"
+          disabled={adapter.soldOut}
+          onClick={async () => {
+            pressed.push({
+              go: (await adapter.beforePay?.()) ?? true,
+              accepted: adapter.acceptedUnplacedSessions,
+            });
+          }}
+        >
+          Pay
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            handled = adapter.onCheckoutRefusal?.(answer);
+          }}
+        >
+          Refuse
+        </button>
+      </>
+    );
+  }
+  const tick = () =>
+    screen.findByRole("checkbox", {
+      name: "I understand that some sessions may not get a time.",
+    });
+  const press = async (name: string) => {
+    const button = await screen.findByRole("button", { name });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    return pressed.at(-1);
+  };
+
+  beforeEach(() => {
+    pressed.length = 0;
+    handled = undefined;
+    reads = () => room(2);
+    global.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const body = String(url).includes("/feasibility")
+        ? reads(String(url))
+        : plan;
+      return {
+        ok: body !== undefined,
+        status: body ? 200 : 500,
+        json: async () => body,
+      } as Response;
+    });
+  });
+
+  it("keeps Pay on, but sends nothing until the buyer ticks", async () => {
+    render(<Page />, { wrapper: Wrapper });
+    const box = await tick();
+    expect(box).not.toBeChecked();
+    expect(await press("Pay")).toEqual({ go: false, accepted: undefined });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Tick this box before you pay.",
+    );
+    expect(box).toHaveFocus();
+    fireEvent.click(box);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await press("Pay")).toEqual({ go: true, accepted: 2 });
+  });
+
+  it("asks nothing when every session fits", async () => {
+    reads = () => room(4);
+    render(<Page />, { wrapper: Wrapper });
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    expect(await press("Pay")).toEqual({ go: true, accepted: undefined });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("another start date takes the tick away, even with the same count", async () => {
+    const { rerender } = render(<Page />, { wrapper: Wrapper });
+    fireEvent.click(await tick());
+    rerender(<Page start={LATER} />);
+    expect(await tick()).not.toBeChecked();
+    expect((await press("Pay"))?.go).toBe(false);
+  });
+
+  it("a changed count from checkout clears the tick and shows the new numbers", async () => {
+    render(<Page />, { wrapper: Wrapper });
+    fireEvent.click(await tick());
+    await press("Refuse");
+    expect(handled).toBe(true);
+    expect(await tick()).not.toBeChecked();
+    expect(await tick()).toHaveFocus();
+    expect(screen.getByText(/^Only 1 of your 4 sessions/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You have not been charged.",
+    );
+    fireEvent.click(await tick());
+    expect(await press("Pay")).toEqual({ go: true, accepted: 3 });
+  });
+
+  it.each([
+    ["the page's own read failed", undefined, () => undefined],
+    ["a renewal the read could not judge", "sub-1", () => room(0)],
+  ])(
+    "checkout's answer still ends in a tick when %s",
+    async (_what, renews, read) => {
+      reads = read;
+      render(<Page renews={renews} />, { wrapper: Wrapper });
+      expect((await press("Pay"))?.go).toBe(true);
+      expect(screen.queryByRole("checkbox")).toBeNull();
+      await press("Refuse");
+      fireEvent.click(await tick());
+      expect(await press("Pay")).toEqual({ go: true, accepted: 3 });
+    },
+  );
+
+  it("leaves any other refusal to the page", async () => {
+    render(<Page answer={{ error: "x", code: "PLAN_CLIENTS_FULL" }} />, {
+      wrapper: Wrapper,
+    });
+    await press("Refuse");
+    expect(handled).toBe(false);
+  });
+
+  it.each([
+    ["an organisation pays", paidBy("organization")],
+    ["credits cover it", paidBy("credits", 0)],
+    ["the plan is free", paidBy("gateway", 0)],
+  ])("says nothing about money when %s", async (_who, payer) => {
+    render(<Page payer={payer} />, { wrapper: Wrapper });
+    await tick();
+    expect(
+      screen.getByText(
+        "Only 2 of your 4 sessions in the first 4 weeks can get a time right now.",
+      ),
+    ).toBeInTheDocument();
+  });
 });

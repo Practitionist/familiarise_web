@@ -57,6 +57,8 @@ export interface CheckoutApiError {
   code?: string;
   /** "unknown": the checkout call got no answer and may have committed. */
   outcome?: "unknown";
+  /** The refusal as checkout sent it, when it carries more than a message. */
+  body?: unknown;
 }
 
 /** What `RazorpayCheckout` hands its `onPaymentError`. */
@@ -171,7 +173,8 @@ export type CheckoutAttemptKey = ((input: CheckoutInput) => string) & {
 
 /**
  * The key for this attempt: double-clicks and retries reuse it, and a changed
- * priced input (window, coupon, credits, org, a class's shown sessions) mints
+ * priced input (window, coupon, credits, org, a class's shown sessions, an
+ * accepted count of sessions without a time) mints
  * a fresh one, so the server never replays an order minted for anything else.
  */
 export function useCheckoutAttemptKey(): CheckoutAttemptKey {
@@ -193,6 +196,7 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
         input.classSessionsShown
           ? sessionNumberSet(input.classSessionsShown)
           : null,
+        input.acceptedUnplacedSessions ?? null,
       ]);
       if (last.current?.priced !== priced) {
         last.current = { priced, key: mintClientIdempotencyKey() };

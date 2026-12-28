@@ -86,8 +86,10 @@ import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map"
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 import {
   BookingRuleError,
+  RoomUnconfirmedError,
   SlotTakenError,
 } from "../../lib/booking/booking-rule-error";
+import { roomUnconfirmedSchema } from "../../schemas/plan-feasibility";
 import { DiscountPriceChangedError } from "../../lib/payments/pricing/discount-price-changed-error";
 
 function checkoutRequest(body: Record<string, unknown> = {}) {
@@ -196,6 +198,23 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
     const context = soleCaptureContext();
     expect(context.level).toBe("info");
     expect(context.tags?.expected).toBe("true");
+  });
+
+  it("answers sessions without a time with the count the checkout page asks the buyer to accept", async () => {
+    const room = { fits: 6, needed: 12, weeks: 4 };
+    handleCheckout.mockRejectedValue(
+      new RoomUnconfirmedError(room, "Some sessions have no time."),
+    );
+
+    const res = await POST(checkoutRequest());
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body.errorType).toBe("ROOM_UNCONFIRMED_ERROR");
+    expect(roomUnconfirmedSchema.parse(body)).toEqual({
+      code: "ROOM_UNCONFIRMED",
+      ...room,
+    });
   });
 
   // #1834 — the class batch refusals keep BOOKING_RULE_ERROR and add their own code.

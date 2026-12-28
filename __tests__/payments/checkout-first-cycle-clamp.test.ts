@@ -40,8 +40,6 @@ vi.mock("../../lib/booking/feasibility", async (importOriginal) => ({
     bestWeekPublishedSessions: 2,
     reasons: [],
   })),
-  firstWeekPlaceable: (report: { weeks: { placeable: number }[] }) =>
-    report.weeks[0]?.placeable ?? 0,
 }));
 vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
@@ -239,6 +237,18 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
   });
 });
 
+it("the Zod edge takes an accepted count only as a whole number of at least one", () => {
+  const parse = (acceptedUnplacedSessions: unknown) =>
+    checkoutSchema.safeParse({
+      appointmentType: "MENTORSHIP",
+      planId: "0196f0a0-0000-7000-8000-000000000001",
+      schedulingPeriodStartsAt: START.toISOString(),
+      acceptedUnplacedSessions,
+    }).success;
+  expect([undefined, 1, 6].map(parse)).toEqual([true, true, true]);
+  expect([0, -1, 1.5, "3", null].map(parse)).toEqual(Array(5).fill(false));
+});
+
 it("the Zod edge accepts a start alone and still refuses a reversed pair", () => {
   const base = {
     appointmentType: "MENTORSHIP",
@@ -259,7 +269,95 @@ it("the Zod edge accepts a start alone and still refuses a reversed pair", () =>
   ).toBe(false);
 });
 
-// #1766 — the double-buy guard follows the entitlement, not the window.
+describe("a plan whose sessions don't all have an open time", () => {
+  /** Two sessions a week are sold; `weeks` says how many of each week's fit. */
+  const buy = (tx: Tx, weeks: number[], accepted?: number) => {
+    mockRoom.weeks = weeks;
+    return handleMentorshipCheckout(
+      tx,
+      {
+        appointmentType: "MENTORSHIP",
+        planId: "plan-1",
+        schedulingPeriodStartsAt: START.toISOString(),
+        acceptedUnplacedSessions: accepted,
+      } as unknown as CheckoutInput,
+      "learner-profile-1",
+      false,
+      null,
+      "policy-1",
+    );
+  };
+  const historyReason = (tx: Tx) =>
+    (tx.bookingStatusHistory.create as Mock).mock.calls[0][0].data.reason;
+  afterEach(() => {
+    mockRoom.weeks = [2];
+  });
+
+  it("sells without a question, and without a note, when every session fits", async () => {
+    const tx = makeTx();
+    await buy(tx, [2, 2]);
+    expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
+    expect(historyReason(tx) ?? null).toBeNull();
+  });
+
+  it.each([
+    ["some sessions", [2, 1], undefined, { fits: 3, needed: 4, weeks: 2 }],
+    ["the first week", [0, 2], undefined, { fits: 2, needed: 4, weeks: 2 }],
+    ["one more than accepted", [1, 0], 2, { fits: 1, needed: 4, weeks: 2 }],
+  ])(
+    "asks the buyer with the count when %s has no time, and books nothing",
+    async (_what, weeks, accepted, room) => {
+      const tx = makeTx();
+      const error = await buy(tx, weeks, accepted).catch((e: unknown) => e);
+      expect(error).toMatchObject({
+        httpStatus: 409,
+        code: "ROOM_UNCONFIRMED",
+        room,
+      });
+      expect(tx.mentorship.create).not.toHaveBeenCalled();
+      expect(isBusinessErrorCode("ROOM_UNCONFIRMED")).toBe(true);
+      expect(classifyError(error)).toMatchObject({
+        httpStatus: 409,
+        errorType: "ROOM_UNCONFIRMED_ERROR",
+      });
+    },
+  );
+
+  it.each([
+    ["exactly the accepted count", [1, 1], 2],
+    ["fewer than the accepted count", [2, 1], 2],
+    ["none of the sessions fitting", [0, 0], 4],
+  ])("sells with %s, and keeps what was accepted", async (_what, weeks, n) => {
+    const tx = makeTx();
+    await buy(tx, weeks, n);
+    expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
+    const fits = weeks[0] + weeks[1];
+    expect(historyReason(tx)).toBe(
+      `Bought after accepting up to ${n} sessions without a time: ${fits} of the first 4 had one`,
+    );
+  });
+
+  it("a tick never buys past a held plan or the expert's client limit", async () => {
+    await expect(buy(makeTx([heldRow(4)]), [0, 0], 4)).rejects.toMatchObject({
+      code: "MENTORSHIP_ALREADY_ACTIVE",
+    });
+    const full = makeTx();
+    Object.assign(full, {
+      expertProfile: {
+        findUnique: vi.fn().mockResolvedValue({ maxActivePlanClients: 1 }),
+      },
+    });
+    (full.mentorship.findMany as Mock).mockImplementation(
+      async (args: { distinct?: unknown }) =>
+        args.distinct ? [{ requestedById: "someone-else" }] : [],
+    );
+    await expect(buy(full, [0, 0], 4)).rejects.toMatchObject({
+      code: "PLAN_CLIENTS_FULL",
+    });
+  });
+});
+
+// The double-buy guard follows the entitlement, not the window.
 describe("double-buy guard", () => {
   const checkout = (tx: Tx) =>
     handleMentorshipCheckout(
@@ -274,45 +372,6 @@ describe("double-buy guard", () => {
       null,
       "policy-1",
     );
-
-  it("refuses a plan whose first week the expert's hours can't hold at all", async () => {
-    mockRoom.weeks = [0, 2];
-    try {
-      const tx = makeTx();
-      const error = await checkout(tx).catch((e: unknown) => e);
-      expect(error).toMatchObject({ httpStatus: 409, code: "NOT_PLACEABLE" });
-      expect(tx.mentorship.create).not.toHaveBeenCalled();
-      expect(isBusinessErrorCode("NOT_PLACEABLE")).toBe(true);
-      expect(classifyError(error)).toMatchObject({
-        httpStatus: 409,
-        errorType: "NOT_PLACEABLE_ERROR",
-      });
-      // Single hours may still be free, so a two-hour plan names its block.
-      await expect(checkout(makeTx([], 2))).rejects.toThrow(
-        /no free 2-hour block in the first week/,
-      );
-    } finally {
-      mockRoom.weeks = [2];
-    }
-  });
-
-  it("refuses a plan when fewer than half of its sessions fit, though the first week has room", async () => {
-    mockRoom.weeks = [1, 0];
-    try {
-      const tx = makeTx();
-      await expect(checkout(tx)).rejects.toMatchObject({
-        httpStatus: 409,
-        code: "NOT_PLACEABLE",
-        message: expect.stringMatching(/^Most of this plan's sessions/),
-      });
-      expect(tx.mentorship.create).not.toHaveBeenCalled();
-      // Half of the sessions fit: sold, with the notice at checkout.
-      mockRoom.weeks = [2, 0];
-      await checkout(makeTx());
-    } finally {
-      mockRoom.weeks = [2];
-    }
-  });
 
   it("refuses with a typed 409 while a live row has sessions left", async () => {
     const tx = makeTx([heldRow(4)]);

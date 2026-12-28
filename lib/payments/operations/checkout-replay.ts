@@ -259,6 +259,9 @@ export function checkoutRequestFingerprint(input: CheckoutInput): string {
   }
   // A replay would drop the confirmation; order reuse keeps it on the booking.
   if (input.acceptSeatClash) priced.push("over-own-seat");
+  if (input.acceptedUnplacedSessions) {
+    priced.push(`unplaced:${input.acceptedUnplacedSessions}`);
+  }
   return createHash("sha256").update(JSON.stringify(priced)).digest("hex");
 }
 

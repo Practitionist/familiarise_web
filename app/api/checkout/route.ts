@@ -43,6 +43,7 @@ import {
 } from "@/lib/referrals/attribution-token-shape";
 import {
   BookingRuleError,
+  RoomUnconfirmedError,
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
@@ -456,6 +457,8 @@ export async function POST(req: NextRequest) {
         errorType: classified.errorType,
         // #1834 — additive: the booking rule's own code (e.g. ENROLMENT_CLOSED), as bookingRuleResponse sends it.
         ...(error instanceof BookingRuleError ? { code: error.code } : {}),
+        // The count the buyer must accept, as this checkout judged it.
+        ...(error instanceof RoomUnconfirmedError ? error.room : {}),
         ...(error instanceof DiscountExhaustedError
           ? {
               code: error.code,

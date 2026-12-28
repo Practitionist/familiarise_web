@@ -34,7 +34,7 @@ import {
 } from "@/lib/time/grid-zone";
 import { MentorshipTrialStep } from "./MentorshipTrialStep";
 import { usePlanFeasibility } from "@/hooks/use-plan-feasibility";
-import { noRoomMessage } from "@/schemas/plan-feasibility";
+import { planRoomWarning } from "@/schemas/plan-feasibility";
 import { usePlanBuyBlocked } from "../hooks/usePlanBuyBlocked";
 import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
 import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
@@ -355,13 +355,22 @@ export default function MentorshipPricingToggle({
     );
   }, [schedulingStartDate, selectedOption, planZone]);
 
-  // The room checkout will judge, told before the buyer goes there.
+  // The room checkout asks the buyer to accept, told before they go there.
   const feasibility = usePlanFeasibility(
     selectedOption?.id ?? "",
     firstCycle?.start.toISOString() ?? null,
     { enabled: step === "review" && Boolean(session?.user?.id) },
   );
-  const noRoom = noRoomMessage(feasibility);
+  const roomWarning =
+    feasibility && selectedOption
+      ? planRoomWarning(feasibility, {
+          totalSessions: selectedOption.totalSessions ?? feasibility.needed,
+          sessionMinutes: Math.round(
+            (selectedOption.sessionDurationInHours ?? 1) * 60,
+          ),
+          buyerPays: selectedOption.pricePaise > 0,
+        })
+      : null;
 
   // Today in the expert's zone; the past is never offered.
   const today = calendarDayOf(new Date(), planZone);
@@ -695,10 +704,8 @@ export default function MentorshipPricingToggle({
               firstCycle={firstCycle}
               timezone={planZone}
               invalidMessage={validation.message}
-              room={noRoom ?? feasibility?.notice ?? null}
-              checkoutDisabled={
-                !validation.valid || buyBlocked || noRoom !== null
-              }
+              room={roomWarning}
+              checkoutDisabled={!validation.valid || buyBlocked}
               onBack={() => setStep("start")}
               onCheckout={handleContinueToCheckout}
             />

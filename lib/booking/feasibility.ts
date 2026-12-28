@@ -20,6 +20,7 @@ import { placeOwedSessions, type OwedWeek } from "@/lib/booking/owed-sessions";
 import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
 import { customRowDaySlices } from "@/lib/booking/allocation/search/recurrence";
 import { reportIncompleteWeeklyRows } from "@/lib/scheduling/incomplete-weekly-rows";
+import type { PlanRoom } from "@/schemas/plan-feasibility";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
@@ -376,46 +377,16 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   };
 }
 
-/** Sessions the first assessed week can hold around existing bookings. */
-export function firstWeekPlaceable(report: FeasibilityReport): number {
-  return report.weeks[0]?.placeable ?? 0;
-}
-
 /** The sessions the assessed weeks owe a buyer, and how many of them have open time. */
 export function planRoom(
   report: Pick<FeasibilityReport, "weeks">,
   sessionsPerWeek: number,
-): { fits: number; needed: number } {
+): PlanRoom {
   return {
+    weeks: report.weeks.length,
     fits: report.weeks.reduce((sum, week) => sum + week.placeable, 0),
     needed: report.weeks.length * sessionsPerWeek,
   };
-}
-
-/**
- * Most of the plan has no open time, so checkout does not sell it. A week with
- * no published hours is left out: an expert on custom dates opens it later.
- */
-export function mostSessionsDontFit(
-  report: FeasibilityReport,
-  sessionsPerWeek: number,
-): boolean {
-  const opened = report.weeks.filter((week) => week.publishedCapacity > 0);
-  const { fits, needed } = planRoom({ weeks: opened }, sessionsPerWeek);
-  return fits * 2 < needed;
-}
-
-/** The buyer-facing notice, or null when the plan fits comfortably. */
-export function buyerFeasibilityNotice(
-  report: FeasibilityReport,
-  sessionsPerWeek: number,
-): string | null {
-  if (report.verdict === "ok") return null;
-  const { fits, needed } = planRoom(report, sessionsPerWeek);
-  if (fits >= needed) return null;
-  const weeks = report.weeks.length;
-  const span = weeks === 1 ? "week" : `${weeks} weeks`;
-  return `This expert has open time for ${fits} of the ${needed} sessions in the first ${span} of this plan. Sessions that never get a time are refunded when the plan ends.`;
 }
 
 /** The published rows and held time for one expert over a range, as spans. */

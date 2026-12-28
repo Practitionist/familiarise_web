@@ -6,6 +6,7 @@ import type {
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
 import { Refusal } from "@/lib/errors/refusal";
+import type { PlanRoom } from "@/schemas/plan-feasibility";
 
 /**
  * #1775 / #1780 — the booking-money refusals this train adds. Each is a state
@@ -40,6 +41,7 @@ export type BookingRuleCode =
   | "PLAN_ARCHIVED"
   | "SCHEDULE_CONFLICT"
   | "SEAT_CLASH_UNCONFIRMED"
+  | "ROOM_UNCONFIRMED"
   | "WINDOW_DURATION_MISMATCH"
   | "SEAT_REBUY_UNSUPPORTED"
   | "NOT_ACCEPTING_BOOKINGS"
@@ -104,6 +106,16 @@ export class BookingRuleError extends Error {
   ) {
     super(message);
     this.name = "BookingRuleError";
+  }
+}
+
+/** A plan sale refused until the buyer accepts how many sessions have no open time; it carries the count. */
+export class RoomUnconfirmedError extends BookingRuleError {
+  constructor(
+    readonly room: PlanRoom,
+    message: string,
+  ) {
+    super("ROOM_UNCONFIRMED", message);
   }
 }
 

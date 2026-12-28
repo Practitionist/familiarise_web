@@ -11,6 +11,7 @@ import { AppointmentsType, Prisma, AppointmentStatus } from "@prisma/client";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import type { MentorshipCheckoutResult } from "@/lib/payments/checkout/schema";
 import {
+  acceptedRoomReason,
   assertPlanNotHeldWithSessionsLeft,
   assertMentorshipDemandRoom,
   resolveMentorshipPurchase,
@@ -50,7 +51,7 @@ export async function handleMentorshipCheckout(
   // Authoritative: orchestrate pre-checks both before the gateway mint, and
   // these re-checks under the same lock see any sale committed since.
   await assertPlanNotHeldWithSessionsLeft(tx, purchase, learnerProfileId);
-  await assertMentorshipDemandRoom(tx, purchase, learnerProfileId);
+  const room = await assertMentorshipDemandRoom(tx, purchase, learnerProfileId);
 
   // Create mentorship - expert will allocate slots via Requests tab
   let mentorship: Prisma.MentorshipGetPayload<Record<string, never>>;
@@ -132,6 +133,7 @@ export async function handleMentorshipCheckout(
       appointmentId: appointment.id,
       actorUserId: learnerUser?.userId ?? null,
       organizationId,
+      reason: acceptedRoomReason(room, purchase.acceptedUnplacedSessions),
     },
   );
 

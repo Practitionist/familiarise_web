@@ -196,8 +196,8 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "You already have this plan",
     description: null,
   },
-  [ErrorTypes.NOT_PLACEABLE]: {
-    title: "Not enough open time for this plan",
+  [ErrorTypes.ROOM_UNCONFIRMED]: {
+    title: "Some sessions may not get a time",
     description: null,
   },
   [ErrorTypes.PLAN_CLIENTS_FULL]: {

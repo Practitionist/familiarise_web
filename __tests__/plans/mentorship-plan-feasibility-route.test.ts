@@ -119,13 +119,9 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
   const res = await read("?startsAt=2026-11-16T00:00:00.000Z");
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({
-    verdict: "tight",
-    firstWeekPlaceable: 3,
-    tooLittleRoom: false,
-    sessionsPerWeek: 3,
-    sessionMinutes: 60,
-    notice:
-      "This expert has open time for 10 of the 12 sessions in the first 4 weeks of this plan. Sessions that never get a time are refunded when the plan ends.",
+    fits: 10,
+    needed: 12,
+    weeks: 4,
     fullyBooked: false,
     alreadyHeld: null,
     zone: "Asia/Kolkata",
@@ -162,18 +158,6 @@ it("checks only the weeks a short plan runs", async () => {
     expect.anything(),
     expect.objectContaining({ weeks: 2 }),
   );
-});
-
-it("says nothing when every week fits", async () => {
-  (assessExpertFeasibility as Mock).mockResolvedValue({
-    verdict: "ok",
-    weeks: [week(3), week(3), week(3), week(3)],
-    longestWindowMinutes: 240,
-    bestWeekPublishedSessions: 5,
-    reasons: [],
-  });
-  const body = await (await read()).json();
-  expect(body.notice).toBeNull();
 });
 
 it("tells a buyer the expert's plan-client limit turns them away, before they pay", async () => {
@@ -306,10 +290,25 @@ describe("a renewal's start", () => {
 
   it("answers like no renewal once the mentorship has a live renewal, which checkout refuses", async () => {
     db.mentorship.findUnique.mockResolvedValue(
-      prior({ renewal: { status: "APPROVED", deletedAt: null } }),
+      prior({
+        renewal: { id: "sub-paid", status: "APPROVED", deletedAt: null },
+      }),
     );
+    db.mentorship.findMany.mockResolvedValue([
+      ownPlan("sub-paid", { payments: [{ id: "pay-1" }] }),
+    ]);
     const body = await (await read(`?renewsMentorshipId=${PRIOR_ID}`)).json();
     expect(body.renewalStartsAt).toBeNull();
+  });
+
+  it("is still judged while the buyer's own unpaid renewal is open", async () => {
+    const owned = prior({
+      renewal: { id: "sub-open", status: "PENDING", deletedAt: null },
+    });
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    db.mentorship.findMany.mockResolvedValue([ownPlan("sub-open")]);
+    const body = await (await read(`?renewsMentorshipId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBe(owned.planEndsAt.toISOString());
   });
 
   it("still starts after the plan when its only renewal was cancelled", async () => {

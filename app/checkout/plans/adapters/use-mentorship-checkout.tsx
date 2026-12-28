@@ -1,9 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   PLAN_EMAIL_SUPPORT_LABEL,
   planLevelLabel,
@@ -17,9 +26,12 @@ import { chooseAnotherTimeHref } from "@/app/explore/experts/[expertId]/hooks/us
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
-  noRoomMessage,
   mentorshipCheckoutBlocked,
   mentorshipCheckoutBlockedLabel,
+  planRoomWarning,
+  roomUnconfirmedSchema,
+  unplacedSessions,
+  type PlanRoom,
 } from "@/schemas/plan-feasibility";
 import { PLAN_CLIENTS_FULL_MESSAGE } from "@/schemas/plan-clients";
 import {
@@ -31,6 +43,7 @@ import type { ExpertProfile, MentorshipPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
+  CheckoutNotice,
   CheckoutWhen,
   hoursText,
 } from "@/app/checkout/components/CheckoutSplit";
@@ -40,7 +53,7 @@ import {
 } from "../components/PlanCheckoutShell";
 import { firstCycleWindow, planTotalHours } from "@/lib/booking/entitlement";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
-import { reportPaymentsError } from "../utils";
+import { reportPaymentsError, type CheckoutApiError } from "../utils";
 import { firstCycleLines } from "./first-cycle-lines";
 import {
   loadErrorMessage,
@@ -87,6 +100,58 @@ function confirmationText(data: {
     return "Mock payment processed. Your mentorship is now active. Check your dashboard for details.";
   }
   return "Your mentorship is now active. Check your dashboard for details.";
+}
+
+/** Why the buyer is sent back to the tick. */
+const ASK_TO_TICK = "Tick this box before you pay.";
+const ASK_AFTER_REFUSAL =
+  "These are the latest numbers. Tick this box before you pay. You have not been charged.";
+
+/** The buyer's explicit yes to sessions that may get no time; the server refuses without it. */
+function RoomConfirm({
+  warning,
+  checked,
+  onChange,
+  ask,
+  boxRef,
+}: Readonly<{
+  warning: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  /** Shown at the tick after a press of Pay that needed it. */
+  ask: string | null;
+  boxRef: RefObject<HTMLButtonElement>;
+}>) {
+  const id = useId();
+  return (
+    <CheckoutNotice tone="warn" role="status">
+      <p>{warning}</p>
+      <div className="flex items-start gap-2">
+        <Checkbox
+          ref={boxRef}
+          id={id}
+          checked={checked}
+          onCheckedChange={(next) => onChange(next === true)}
+          aria-invalid={ask !== null}
+          aria-describedby={ask ? `${id}-ask` : undefined}
+          className="mt-0.5 border-current focus-visible:ring-2"
+        />
+        <label htmlFor={id}>
+          I understand that some sessions may not get a time.
+        </label>
+      </div>
+      {ask && (
+        <p id={`${id}-ask`} role="alert" className="font-semibold">
+          {ask}
+        </p>
+      )}
+    </CheckoutNotice>
+  );
+}
+
+/** Money leaves the buyer for this order: no organisation or credits cover it, and it is not free. */
+function buyerPays({ pricing, purchaseFunding: { kind } }: FooterContext) {
+  return pricing.total > 0 && (kind === "gateway" || kind === "split");
 }
 
 export function useMentorshipCheckout(
@@ -146,8 +211,7 @@ export function useMentorshipCheckout(
     };
   }, [validatedSearchParams]);
 
-  // The expert's room for this cadence over the first weeks, counting today's
-  // bookings. Checkout refuses when nothing fits the first week or most of the plan has no time.
+  // The expert's room for this cadence over the first weeks, counting today's bookings.
   const feasibility = usePlanFeasibility(
     planId,
     effectiveSearchParams?.schedulingPeriodStartsAt ?? null,
@@ -156,10 +220,58 @@ export function useMentorshipCheckout(
   const isRenewal = !!effectiveSearchParams?.renewsMentorshipId;
   // The read judged a renewal's own weeks only when it returned the renewal's start.
   const unjudgedRenewal = isRenewal && !feasibility?.renewalStartsAt;
-  const noRoom = unjudgedRenewal ? null : noRoomMessage(feasibility);
   const blockedMessage = feasibility?.fullyBooked
     ? PLAN_CLIENTS_FULL_MESSAGE
-    : (feasibility?.alreadyHeld ?? noRoom);
+    : feasibility?.alreadyHeld;
+
+  // Checkout's own count wins over the page's read, for the start it was asked about.
+  const saleKey = JSON.stringify([
+    effectiveSearchParams?.schedulingPeriodStartsAt,
+    effectiveSearchParams?.renewsMentorshipId,
+  ]);
+  const [refused, setRefused] = useState<{
+    saleKey: string;
+    room: PlanRoom;
+  } | null>(null);
+  const room: PlanRoom | null =
+    refused?.saleKey === saleKey
+      ? refused.room
+      : unjudgedRenewal
+        ? null
+        : feasibility;
+  const unplaced = room && !blockedMessage ? unplacedSessions(room) : 0;
+  // A tick stands only for the start and the count it was given for.
+  const tickKey = room
+    ? JSON.stringify([saleKey, room.fits, room.needed])
+    : null;
+  const [tickedFor, setTickedFor] = useState<string | null>(null);
+  const roomAccepted = tickKey !== null && tickedFor === tickKey;
+  const [ask, setAsk] = useState<{ saleKey: string; text: string } | null>(
+    null,
+  );
+  const tickRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (ask) tickRef.current?.focus();
+  }, [ask]);
+  const beforePay = useCallback(() => {
+    if (unplaced === 0 || roomAccepted) return true;
+    setAsk({ saleKey, text: ASK_TO_TICK });
+    return false;
+  }, [unplaced, roomAccepted, saleKey]);
+  const onCheckoutRefusal = useCallback(
+    (errorData: CheckoutApiError) => {
+      const answer = roomUnconfirmedSchema.safeParse(
+        errorData.body ?? errorData,
+      );
+      if (!answer.success) return false;
+      const { fits, needed, weeks } = answer.data;
+      setRefused({ saleKey, room: { fits, needed, weeks } });
+      setTickedFor(null);
+      setAsk({ saleKey, text: ASK_AFTER_REFUSAL });
+      return true;
+    },
+    [saleKey],
+  );
 
   // The first cycle in the zone the server cuts it in (the expert's scheduling
   // zone, from the feasibility read), so the buyer reads the dates it stores.
@@ -273,7 +385,7 @@ export function useMentorshipCheckout(
       : undefined,
     detailsTitle: "Mentorship details",
     detailsBanner:
-      isRenewal || feasibility?.notice || blockedMessage ? (
+      isRenewal || blockedMessage ? (
         <div className="space-y-2">
           {effectiveSearchParams?.renewsMentorshipId && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
@@ -281,19 +393,13 @@ export function useMentorshipCheckout(
               immediately after your current mentorship ends
             </div>
           )}
-          {blockedMessage ? (
+          {blockedMessage && (
             <div
               role="alert"
               className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-foreground"
             >
               {blockedMessage}
             </div>
-          ) : (
-            feasibility?.notice && (
-              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                {feasibility.notice}
-              </div>
-            )
           )}
         </div>
       ) : null,
@@ -368,12 +474,12 @@ export function useMentorshipCheckout(
     includes: planIncludes(plan?.whatsIncluded, []),
     renderFooter: (ctx) => (
       <>
-        {/* Plans are paid at purchase; the 48 h promise. */}
-        {ctx.taxContext.taxContextStatus === "loaded" && (
+        {/* Plans are paid at purchase; one session with a time ends the 48-hour refund. */}
+        {ctx.taxContext.taxContextStatus === "loaded" && buyerPays(ctx) && (
           <p className="text-xs text-muted-foreground">
-            You pay {ctx.formatPrice(ctx.pricing.total)} now ·{" "}
-            {expertDetails?.user?.name ?? "Your expert"} schedules your first
-            week within 48 hours or you&apos;re refunded in full.
+            You pay {ctx.formatPrice(ctx.pricing.total)} now. If{" "}
+            {expertDetails?.user?.name ?? "your expert"} gives no session a time
+            within 48 hours, you&apos;re refunded in full.
           </p>
         )}
         <CheckoutTotalNotes
@@ -392,10 +498,36 @@ export function useMentorshipCheckout(
       </>
     ),
     checkoutPlanFields,
+    acceptedUnplacedSessions:
+      roomAccepted && unplaced > 0 ? unplaced : undefined,
+    beforePay,
+    onCheckoutRefusal,
+    renderAbovePay: (ctx) => {
+      const warning =
+        unplaced > 0 && room
+          ? planRoomWarning(room, {
+              totalSessions,
+              sessionMinutes: Math.round(sessionDurationInHours * 60),
+              buyerPays: buyerPays(ctx),
+            })
+          : null;
+      return (
+        warning && (
+          <RoomConfirm
+            warning={warning}
+            checked={roomAccepted}
+            onChange={(checked) => {
+              setTickedFor(checked ? tickKey : null);
+              setAsk(null);
+            }}
+            ask={!roomAccepted && ask?.saleKey === saleKey ? ask.text : null}
+            boxRef={tickRef}
+          />
+        )
+      );
+    },
     // The server's per-viewer answer: an existing client is never fully booked.
-    soldOut: mentorshipCheckoutBlocked(feasibility, {
-      renewal: unjudgedRenewal,
-    }),
+    soldOut: mentorshipCheckoutBlocked(feasibility),
     soldOutLabel: mentorshipCheckoutBlockedLabel(feasibility),
     mockFlow: {
       kind: "direct",

@@ -6,7 +6,7 @@
  * The two bounds on plan sales. Worked example: an expert in Asia/Kolkata
  * publishes six one-hour weekly slots (Mon–Sat 10:00–11:00) and sells a
  * three-a-week plan. Two sold-but-unplaced plans take all six hours, so the
- * third buyer is refused before paying; an expert-set client limit refuses a
+ * third buyer is told none of their sessions has a time; an expert-set client limit refuses a
  * new client at the limit but never a buyer who already holds a plan.
  */
 
@@ -21,7 +21,6 @@ vi.mock("../../utils/appointmentlock", async () => {
 import {
   assessExpertFeasibility,
   assessFeasibility,
-  firstWeekPlaceable,
   readFeasibilitySpans,
   type TimeSpan,
 } from "@/lib/booking/feasibility";
@@ -56,8 +55,6 @@ import {
   shownPlanClientLimit,
 } from "@/schemas/plan-clients";
 import {
-  notPlaceableMessage,
-  noRoomMessage,
   mentorshipCheckoutBlocked,
   mentorshipCheckoutBlockedLabel,
 } from "@/schemas/plan-feasibility";
@@ -243,23 +240,22 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
           ],
         },
       } as unknown as Tx;
-      return firstWeekPlaceable(
-        await assessExpertFeasibility(
-          db,
-          {
-            expertProfileId: "cp-1",
-            zone: "Asia/Kolkata",
-            sessionMinutes: 60,
-            sessionsPerWeek: 1,
-            perDayCap: 1,
-            notBeforeMs: MONDAY,
-            weeks: 1,
-            countBookings: true,
-            planDemand: { excludeMentorshipIds: [] },
-          },
-          NOW,
-        ),
+      const report = await assessExpertFeasibility(
+        db,
+        {
+          expertProfileId: "cp-1",
+          zone: "Asia/Kolkata",
+          sessionMinutes: 60,
+          sessionsPerWeek: 1,
+          perDayCap: 1,
+          notBeforeMs: MONDAY,
+          weeks: 1,
+          countBookings: true,
+          planDemand: { excludeMentorshipIds: [] },
+        },
+        NOW,
       );
+      return report.weeks[0].placeable;
     }
 
     it("sells the hour after the other plan has ended", async () => {
@@ -386,76 +382,25 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
     });
   });
 
-  it("checkout's pay button follows the server's per-viewer answer", () => {
+  it("only a full expert or a plan already held turns the pay button off", () => {
     const read = {
-      verdict: "ok" as const,
-      firstWeekPlaceable: 3,
-      sessionsPerWeek: 3,
-      notice: null,
+      fits: 0,
+      needed: 12,
+      weeks: 4,
+      fullyBooked: false,
       zone: "Asia/Kolkata",
     };
-    expect(mentorshipCheckoutBlocked({ ...read, fullyBooked: true })).toBe(
-      true,
-    );
-    // An existing client is answered fullyBooked: false, so they can still pay.
-    expect(mentorshipCheckoutBlocked({ ...read, fullyBooked: false })).toBe(
-      false,
-    );
+    // No open hour at all still sells: the buyer accepts it at the tick.
+    expect(mentorshipCheckoutBlocked(read)).toBe(false);
     expect(mentorshipCheckoutBlocked(null)).toBe(false);
-  });
-
-  it("checkout's pay button is off when nothing fits the first week, with the server's sentence", () => {
-    const read = {
-      verdict: "impossible" as const,
-      firstWeekPlaceable: 0,
-      sessionsPerWeek: 3,
-      notice: null,
-      fullyBooked: false,
-      zone: "Asia/Kolkata",
-    };
-    expect(mentorshipCheckoutBlocked(read)).toBe(true);
-    expect(mentorshipCheckoutBlockedLabel(read)).toBe(
-      "No free time in the first week",
+    const full = { ...read, fullyBooked: true };
+    expect(mentorshipCheckoutBlocked(full)).toBe(true);
+    expect(mentorshipCheckoutBlockedLabel(full)).toBe("Fully booked");
+    const held = { ...read, alreadyHeld: "You already have this plan." };
+    expect(mentorshipCheckoutBlocked(held)).toBe(true);
+    expect(mentorshipCheckoutBlockedLabel(held)).toBe(
+      "You already have this plan",
     );
-    // A renewal starts at the old plan's end, which this read does not check; the server still refuses.
-    expect(mentorshipCheckoutBlocked(read, { renewal: true })).toBe(false);
-    expect(
-      mentorshipCheckoutBlocked(
-        { ...read, fullyBooked: true },
-        { renewal: true },
-      ),
-    ).toBe(true);
-    expect(noRoomMessage(read)).toBe(
-      "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours.",
-    );
-    // Single hours may be free, so a longer session names the block it needs.
-    const long = { ...read, sessionMinutes: 120 };
-    expect(noRoomMessage(long)).toBe(
-      "This expert has no free 2-hour block in the first week of this plan right now. Pick a later start date, or ask them to open more hours.",
-    );
-    expect(mentorshipCheckoutBlockedLabel(long)).toBe(
-      "No free 2-hour block in the first week",
-    );
-    expect(notPlaceableMessage(90)).toContain("no free 1.5-hour block");
-    expect(mentorshipCheckoutBlockedLabel({ ...read, fullyBooked: true })).toBe(
-      "Fully booked",
-    );
-  });
-
-  it("checkout's pay button is off when the first week has room but most of the plan does not", () => {
-    const read = {
-      verdict: "tight" as const,
-      firstWeekPlaceable: 1,
-      tooLittleRoom: true,
-      sessionsPerWeek: 5,
-      notice: null,
-      fullyBooked: false,
-      zone: "Asia/Kolkata",
-    };
-    expect(mentorshipCheckoutBlocked(read)).toBe(true);
-    expect(mentorshipCheckoutBlockedLabel(read)).toBe("Not enough open hours");
-    expect(noRoomMessage(read)).toMatch(/^Most of this plan's sessions/);
-    expect(noRoomMessage({ ...read, tooLittleRoom: false })).toBeNull();
   });
 
   it("validates the setting: a whole number of at least 1, or blank for none", () => {

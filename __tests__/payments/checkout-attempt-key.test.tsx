@@ -24,6 +24,19 @@ it("keeps the key for a retry that shows the same class sessions", () => {
   expect(result.current(classSeat([4, 2]))).toBe(first);
 });
 
+it("starts a new attempt when the buyer accepts another count of sessions without a time", () => {
+  const { result } = renderHook(() => useCheckoutAttemptKey());
+  const plan = {
+    appointmentType: "MENTORSHIP" as const,
+    planId: "plan-1",
+    paymentGateway: "RAZORPAY" as const,
+  };
+  const keys = [undefined, 2, 6].map((acceptedUnplacedSessions) =>
+    result.current({ ...plan, acceptedUnplacedSessions }),
+  );
+  expect(new Set(keys).size).toBe(3);
+});
+
 it("never sends the same key once the page shows other class sessions", () => {
   const { result } = renderHook(() => useCheckoutAttemptKey());
 

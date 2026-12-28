@@ -7,12 +7,12 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { planRoomWarning } from "@/schemas/plan-feasibility";
 import {
   assessFeasibility,
-  buyerFeasibilityNotice,
   hostFeasibilityWarnings,
-  mostSessionsDontFit,
   mergeSpans,
+  planRoom,
   subtractSpans,
   zoneDayBoundaries,
   type TimeSpan,
@@ -174,36 +174,17 @@ describe("assessFeasibility", () => {
     });
     expect(tighter.weeks[0].placeable).toBe(1);
     expect(tighter.reasons.map((r) => r.code)).toContain("WEEKS_SHORT");
-    expect(buyerFeasibilityNotice(tighter, 3)).toBe(
-      "This expert has open time for 10 of the 12 sessions in the first 4 weeks of this plan. Sessions that never get a time are refunded when the plan ends.",
-    );
+    expect(planRoom(tighter, 3)).toEqual({ fits: 10, needed: 12, weeks: 4 });
   });
 
-  it("calls a plan too full to sell only when most of it has no time", () => {
-    const report = assessFeasibility({
-      ...base,
-      weeks: 2,
-      windows: eveningWindows([0, 2, 4], 2),
-    });
-    const placing = (...placeable: number[]) => ({
-      ...report,
-      weeks: placeable.map((n) => ({ ...report.weeks[0], placeable: n })),
-    });
-    expect(mostSessionsDontFit(placing(1, 0), 5)).toBe(true);
-    expect(mostSessionsDontFit(placing(2, 2), 5)).toBe(true);
-    // Exactly half still sells, with the notice.
-    expect(mostSessionsDontFit(placing(3, 2), 5)).toBe(false);
-    expect(mostSessionsDontFit(placing(5, 4), 5)).toBe(false);
-  });
-
-  it("does not hold a week the expert has not opened yet against the plan", () => {
+  it("counts a week the expert has not opened yet as sessions without a time", () => {
     const report = assessFeasibility({
       ...base,
       weeks: 4,
       windows: eveningWindows([0, 2, 4], 1),
     });
     expect(report.weeks.map((w) => w.placeable)).toEqual([3, 0, 0, 0]);
-    expect(mostSessionsDontFit(report, 3)).toBe(false);
+    expect(planRoom(report, 3)).toEqual({ fits: 3, needed: 12, weeks: 4 });
   });
 
   it("skips time before the lead-time floor", () => {
@@ -322,5 +303,52 @@ describe("hostFeasibilityWarnings", () => {
       windows: eveningWindows([0, 2, 4], 3),
     });
     expect(hostFeasibilityWarnings(report, 3, 40)[0]).toMatch(/^3 sessions/);
+  });
+});
+
+describe("the warning a buyer reads before paying", () => {
+  const sold = { totalSessions: 12, sessionMinutes: 60, buyerPays: true };
+
+  it("says how many sessions fit, what is paid and what comes back", () => {
+    expect(planRoomWarning({ fits: 6, needed: 12, weeks: 4 }, sold)).toBe(
+      "Only 6 of your 12 sessions in the first 4 weeks can get a time right now. You pay for all 12 today. If no session gets a time within 48 hours, you get a full refund. If some do, the rest is refunded when the plan ends.",
+    );
+    expect(planRoomWarning({ fits: 0, needed: 12, weeks: 4 }, sold)).toMatch(
+      /^None of your 12 sessions in the first 4 weeks can get a time right now\./,
+    );
+    expect(
+      planRoomWarning({ fits: 12, needed: 12, weeks: 4 }, sold),
+    ).toBeNull();
+  });
+
+  it("names the whole plan as what is paid when it runs past the counted weeks", () => {
+    expect(
+      planRoomWarning(
+        { fits: 6, needed: 12, weeks: 4 },
+        { ...sold, totalSessions: 36 },
+      ),
+    ).toContain("You pay for all 36 sessions of the plan today.");
+  });
+
+  it("leaves the money out when the buyer pays nothing", () => {
+    expect(
+      planRoomWarning(
+        { fits: 6, needed: 12, weeks: 4 },
+        { ...sold, buyerPays: false },
+      ),
+    ).toBe(
+      "Only 6 of your 12 sessions in the first 4 weeks can get a time right now.",
+    );
+  });
+
+  it("names the block a longer session needs, and one session as one", () => {
+    expect(
+      planRoomWarning(
+        { fits: 0, needed: 1, weeks: 1 },
+        { totalSessions: 1, sessionMinutes: 90, buyerPays: true },
+      ),
+    ).toBe(
+      "Your session in the first week can't get a time right now. Each session needs a free 1.5-hour block. You pay for it today. If no session gets a time within 48 hours, you get a full refund.",
+    );
   });
 });

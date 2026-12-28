@@ -104,6 +104,14 @@ it("a confirmed overlap with the learner's own seat is a new attempt", () => {
   ).not.toBe(asked);
 });
 
+it("an accepted count of sessions without a time is a new attempt, and so is another count", () => {
+  const fingerprints = [undefined, 2, 6].map((acceptedUnplacedSessions) =>
+    checkoutRequestFingerprint({ ...base, acceptedUnplacedSessions }),
+  );
+  expect(fingerprints[0]).toBe(checkoutRequestFingerprint(base));
+  expect(new Set(fingerprints).size).toBe(3);
+});
+
 describe("replayByIdempotencyKey × fingerprint", () => {
   const stored = {
     paymentIntent: "order_1",

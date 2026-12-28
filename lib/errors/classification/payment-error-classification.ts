@@ -70,8 +70,8 @@ export const ErrorTypes = {
   EXPERT_EXCLUSIVE_ENGAGEMENT: "EXPERT_EXCLUSIVE_ENGAGEMENT_ERROR",
   // #1766 — the buyer already holds this plan with entitlement left.
   MENTORSHIP_ALREADY_ACTIVE: "MENTORSHIP_ALREADY_ACTIVE_ERROR",
-  // The expert's hours can't hold even the first week of the plan.
-  NOT_PLACEABLE: "NOT_PLACEABLE_ERROR",
+  // The buyer has not accepted how many of the plan's sessions have no open time.
+  ROOM_UNCONFIRMED: "ROOM_UNCONFIRMED_ERROR",
   // The expert's limit on live plan clients is reached.
   PLAN_CLIENTS_FULL: "PLAN_CLIENTS_FULL_ERROR",
   // A direct 1:1 checkout for an expert who reviews requests first.
@@ -506,8 +506,8 @@ const BUSINESS_ERROR_ENTRIES = [
   },
   // No userMessage: the thrown sentence says what to do instead.
   {
-    code: "NOT_PLACEABLE",
-    errorType: ErrorTypes.NOT_PLACEABLE,
+    code: "ROOM_UNCONFIRMED",
+    errorType: ErrorTypes.ROOM_UNCONFIRMED,
     httpStatus: 409,
   },
   {

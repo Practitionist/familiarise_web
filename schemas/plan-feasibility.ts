@@ -1,15 +1,17 @@
 import { z } from "zod";
 
+/** The sessions a plan's first weeks owe the buyer, and how many of them have open time. */
+export const planRoomSchema = z.object({
+  fits: z.number().int().nonnegative(),
+  needed: z.number().int().positive(),
+  /** The plan weeks counted. */
+  weeks: z.number().int().positive(),
+});
+
+export type PlanRoom = z.infer<typeof planRoomSchema>;
+
 /** The buyer-facing feasibility read (`GET /api/plans/mentorships/[id]/feasibility`). */
-export const planFeasibilitySchema = z.object({
-  verdict: z.enum(["impossible", "tight", "ok"]),
-  firstWeekPlaceable: z.number().int().nonnegative(),
-  /** Fewer than half of the assessed sessions fit: checkout refuses the sale. */
-  tooLittleRoom: z.boolean().optional(),
-  sessionsPerWeek: z.number().int().positive(),
-  /** One session's length, so a refusal can name the block that is missing. */
-  sessionMinutes: z.number().int().positive().optional(),
-  notice: z.string().nullable(),
+export const planFeasibilitySchema = planRoomSchema.extend({
   /** The expert's plan-client limit turns this buyer away; never the limit itself. */
   fullyBooked: z.boolean(),
   /** The refusal a buyer who already has this plan with sessions left gets at checkout; null when they may buy it. */
@@ -22,54 +24,83 @@ export const planFeasibilitySchema = z.object({
 
 export type PlanFeasibility = z.infer<typeof planFeasibilitySchema>;
 
-/** "free time", or for a session over an hour the block it needs: single free hours may be open. */
-function missingTime(sessionMinutes = 60): string {
-  if (sessionMinutes <= 60) return "free time";
-  return sessionMinutes % 30 === 0
-    ? `free ${sessionMinutes / 60}-hour block`
-    : `free ${sessionMinutes}-minute block`;
+/** The 409 checkout answers until the buyer accepts how many sessions have no time yet. */
+export const roomUnconfirmedSchema = planRoomSchema.extend({
+  code: z.literal("ROOM_UNCONFIRMED"),
+});
+
+/** The sessions of the counted weeks that have no open time. */
+export function unplacedSessions(room: PlanRoom): number {
+  return Math.max(0, room.needed - room.fits);
 }
 
-/** The NOT_PLACEABLE sentence: the checkout banner and the server refusal share it. */
-export const notPlaceableMessage = (sessionMinutes?: number): string =>
-  `This expert has no ${missingTime(sessionMinutes)} in the first week of this plan right now. Pick a later start date, or ask them to open more hours.`;
-
-/** The NOT_PLACEABLE sentence when the first week has room but most of the plan does not. */
-export const TOO_LITTLE_ROOM_MESSAGE =
-  "Most of this plan's sessions don't fit this expert's open hours right now. Pick a later start date, or ask them to open more hours.";
-
-/** The sentence that refuses this plan for want of open hours; null when it can be bought. */
-export function noRoomMessage(
-  feasibility: PlanFeasibility | null,
-): string | null {
-  if (feasibility?.firstWeekPlaceable === 0)
-    return notPlaceableMessage(feasibility.sessionMinutes);
-  return feasibility?.tooLittleRoom ? TOO_LITTLE_ROOM_MESSAGE : null;
+function fitSentence({ fits, needed, weeks }: PlanRoom): string {
+  const span = weeks === 1 ? "week" : `${weeks} weeks`;
+  if (needed === 1) {
+    return `Your session in the first ${span} can't get a time right now.`;
+  }
+  const count = fits === 0 ? "None" : `Only ${fits}`;
+  return `${count} of your ${needed} sessions in the first ${span} can get a time right now.`;
 }
 
 /**
- * Checkout's pay button is off when the server's read turns this viewer away
- * (fully booked, or they already have the plan) or finds too little free time (NOT_PLACEABLE).
- * A renewal skips the room block: this read checks the current week, not the renewal's.
+ * What a buyer reads when some sessions have no open time; null when all fit.
+ * The review step, checkout and the server's refusal share it.
+ */
+export function planRoomWarning(
+  room: PlanRoom,
+  plan: {
+    totalSessions: number;
+    sessionMinutes: number;
+    /** False when an organisation or credits pay, or the plan is free: the money sentences don't apply. */
+    buyerPays: boolean;
+  },
+): string | null {
+  if (unplacedSessions(room) === 0) return null;
+  const sentences = [fitSentence(room)];
+  if (plan.sessionMinutes > 60) {
+    // Single free hours may be open, so a longer session names the block it needs.
+    const length =
+      plan.sessionMinutes % 30 === 0
+        ? `${plan.sessionMinutes / 60}-hour`
+        : `${plan.sessionMinutes}-minute`;
+    sentences.push(`Each session needs a free ${length} block.`);
+  }
+  if (plan.buyerPays) {
+    const { totalSessions } = plan;
+    if (totalSessions === 1) sentences.push("You pay for it today.");
+    else if (totalSessions === room.needed) {
+      sentences.push(`You pay for all ${totalSessions} today.`);
+    } else {
+      sentences.push(
+        `You pay for all ${totalSessions} sessions of the plan today.`,
+      );
+    }
+    sentences.push(
+      "If no session gets a time within 48 hours, you get a full refund.",
+    );
+    if (totalSessions > 1) {
+      sentences.push("If some do, the rest is refunded when the plan ends.");
+    }
+  }
+  return sentences.join(" ");
+}
+
+/**
+ * Checkout's pay button is off when the server's read turns this viewer away:
+ * the expert is fully booked, or they already have the plan.
  */
 export function mentorshipCheckoutBlocked(
   feasibility: PlanFeasibility | null,
-  { renewal = false }: { renewal?: boolean } = {},
 ): boolean {
-  return (
-    feasibility?.fullyBooked === true ||
-    !!feasibility?.alreadyHeld ||
-    (!renewal && noRoomMessage(feasibility) !== null)
-  );
+  return feasibility?.fullyBooked === true || !!feasibility?.alreadyHeld;
 }
 
 /** The disabled pay button's label, naming which of the blocks applies. */
 export function mentorshipCheckoutBlockedLabel(
   feasibility: PlanFeasibility | null,
 ): string {
-  if (feasibility?.fullyBooked === true) return "Fully booked";
-  if (feasibility?.alreadyHeld) return "You already have this plan";
-  return feasibility?.firstWeekPlaceable === 0
-    ? `No ${missingTime(feasibility.sessionMinutes)} in the first week`
-    : "Not enough open hours";
+  return feasibility?.fullyBooked === true
+    ? "Fully booked"
+    : "You already have this plan";
 }
