@@ -126,7 +126,7 @@ The re-plan count is `T` less the sessions already delivered or imminent.
 | Two saves at once                    | The second waits on the event, booking and expert locks, then is judged afresh |
 | A class that is not whole            | Cannot be sold: 409 `CLASS_NOT_SCHEDULED`                                      |
 
-Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. The repeated `Idempotency-Key` replays the first plan or a whole re-plan, never an add.
+Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. A repeated `Idempotency-Key` replays the latest save, an add included ([the replay rule](04-api-reference.md)).
 
 Only a live, unsold class inside its dates is counted against its plan, as in "25 of 36 scheduled". A sold, completed, cancelled or ended class counts the sessions it has (`classTakesSessions`).
 
@@ -146,7 +146,7 @@ A class completes when every sold session is placed, counted by session number s
 
 **Example.** Hannah's 12-session class runs to 28 February 2027 with sessions 1 to 4 placed. Priya paid ₹1,200.00. Session 4 ends on 3 December 2026 and the class stays open. If the other 8 are never placed, it completes on the first run after 28 February and Priya gets ₹800.00.
 
-**(planned)** A host will be able to publish a first batch and add more from the grid as the class runs, with a reminder before the last placed session and checkout for a partly scheduled class. A session added to a sold class will need 24 hours' notice. Today a class cannot be sold until every session is placed.
+**(planned)** A host will be able to publish a first batch and add more from the grid as the class runs, with checkout for a partly scheduled class. The reminder is built (`remindClassDatesLow`, `lib/booking/class-dates-low.ts`): while a sold class has sessions with no date, its host gets a bell and an email once fewer than 14 days of dates are ahead, again below 7 and again with none, one message a day for all their classes. A session added to a sold class will need 24 hours' notice. Today a class cannot be sold until every session is placed.
 
 ## 3. Decisions
 

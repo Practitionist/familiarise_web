@@ -76,11 +76,13 @@ import {
   mentorshipIsOver,
 } from "@/lib/booking/entitlement";
 import {
-  goodwillPaise,
   goodwillRoomPaise,
   lockBookingPayments,
 } from "@/lib/booking/plan-advances";
-import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
+import {
+  coverWithGoodwill,
+  undeliveredDuePaise,
+} from "@/lib/payments/operations/goodwill-cost";
 import { transitionMentorshipRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -1400,7 +1402,7 @@ async function settlePlanPayments(
     const marker = settlement && !settlement.review ? settlement.marker : null;
     await coverWithGoodwill(tx, {
       paymentId: payment.id,
-      owedPaise: planEndDuePaise(payment, args.unused, args.total),
+      owedPaise: undeliveredDuePaise(payment, args.unused, args.total),
       sendsPaise: marker?.amountPaise ?? 0,
       goodwillPaise: goodwillRoomPaise(payment),
       key: planEndRefundKey(args.planId, payment.id),
@@ -1513,29 +1515,6 @@ type PlanEndPayment = {
   }[];
 };
 
-/**
- * The pro-rata share of the undelivered sessions, less whatever this payment
- * already returned towards them; a refund marked as goodwill was on top, unless
- * it covered money owed. A dispute with no figure yet is left out: its figure
- * nets the marker later.
- */
-function planEndDuePaise(
-  payment: PlanEndPayment,
-  unused: number,
-  total: number,
-): number {
-  if (unused <= 0 || total <= 0) return 0;
-  const returned =
-    payment.amountPaise -
-    owedBalancePaise(payment.amountPaise, payment) -
-    goodwillPaise(payment.refunds) +
-    payment.goodwillCoveredPaise;
-  const share = Math.floor(
-    (payment.amountPaise * Math.min(unused, total)) / total,
-  );
-  return Math.max(0, share - returned);
-}
-
 /** The refund an ended plan stamps: what it owes, up to the balance. */
 export function planEndMarker(
   mentorshipId: string,
@@ -1544,7 +1523,7 @@ export function planEndMarker(
   total: number,
 ): RefundOwedMarker | null {
   const amountPaise = Math.min(
-    planEndDuePaise(payment, unused, total),
+    undeliveredDuePaise(payment, unused, total),
     owedBalancePaise(payment.amountPaise, payment),
   );
   if (amountPaise <= 0) return null;

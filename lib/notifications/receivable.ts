@@ -78,7 +78,7 @@ function isExpert(viewer: PreferenceViewer): boolean {
   return personasOf(viewer).includes("EXPERT");
 }
 
-/** Quiet hours are read only by the expert planning reminder (`lib/booking/week-nudge.ts`). */
+/** Quiet hours are read by the planning reminder (`lib/booking/week-nudge.ts`), the daily seats-sold bell (`lib/booking/seats-sold-summary.ts`) and the class-dates reminder (`lib/booking/class-dates-low.ts`). */
 export function showsQuietHours(viewer: PreferenceViewer): boolean {
   return isExpert(viewer);
 }

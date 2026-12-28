@@ -54,6 +54,9 @@ vi.mock("../../lib/prisma", () => ({
     // this model throws there and no recipient is ever reached — which is how
     // this file failed while the sweep was being reordered.
     emailOutbox: { findMany: vi.fn(async () => []) },
+    // No seat was sold, so no host is due a summary.
+    bookingStatusHistory: { findMany: vi.fn(async () => []) },
+    class: { findMany: vi.fn(async () => []) },
     $disconnect: vi.fn(),
   },
 }));
@@ -69,6 +72,7 @@ vi.mock("../../lib/redis", () => ({
 }));
 vi.mock("../../lib/novu/service", () => ({
   notifyAppointmentReminder: vi.fn(async () => undefined),
+  notifyEventSeatsSold: vi.fn(async () => undefined),
 }));
 /** The refs the email twin staged, so a second run reads back what the first wrote. */
 const mockStagedRefs: string[] = vi.hoisted(() => []);

@@ -5,17 +5,14 @@
  * next week opened early, never once the week is full; one sentence per
  * expert however many plans are due.
  */
+import { inWakingHours } from "@/lib/notifications/quiet-hours";
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/novu/service", () => ({}));
 vi.mock("../../lib/email", () => ({}));
 vi.mock("../../lib/novu/outbox", () => ({}));
 
-import {
-  inWakingHours,
-  weekNudgeFor,
-  weekSummary,
-} from "../../lib/booking/week-nudge";
+import { weekNudgeFor, weekSummary } from "../../lib/booking/week-nudge";
 
 const TZ = "Asia/Kolkata";
 const HOUR = 3_600_000;
