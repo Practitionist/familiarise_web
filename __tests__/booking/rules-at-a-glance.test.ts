@@ -74,6 +74,10 @@ import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { MAX_TRIALS_PER_DAY } from "@/lib/trials/book-trial";
 import { TRIAL_CONVERSION_WINDOW_MS } from "@/lib/trials/conversion";
 import {
+  FREE_TRIAL_WINDOW_MS,
+  MAX_FREE_TRIALS,
+} from "@/lib/trials/free-trial-limit";
+import {
   ClassPlanSchema,
   MentorshipPlanSchema,
   sessionDurationInHoursSchema,
@@ -192,6 +196,7 @@ const NUMBERS: Record<string, string> = {
   T6: `${MAX_TRIAL_RESCHEDULES_PER_SIDE} by each side, ${RESCHEDULE_MIN_LEAD_HOURS} hours ahead`,
   T8: `${PARKED_MAX_DAYS} days`,
   T9: `${TRIAL_CONVERSION_WINDOW_MS / DAY} days`,
+  T10: `${MAX_FREE_TRIALS} in ${FREE_TRIAL_WINDOW_MS / DAY} days`,
   E1: `1 for every ${SOLD_SESSIONS_PER_EXTRA} sold, rounded up`,
   E2: `${RESCHEDULE_MIN_LEAD_HOURS} hours`,
   E3: `${EXTRA_SESSION_WINDOW_DAYS} days`,

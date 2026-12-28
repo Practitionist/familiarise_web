@@ -116,17 +116,18 @@ A missed class session is not a strike. It counts towards K9.
 
 ## 6. Trials
 
-| Id  | Rule                                                    | Number                                                 | Who can change it              | Enforced by                                                         | Why                      |
-| --- | ------------------------------------------------------- | ------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------- | ------------------------ |
-| T1  | Length                                                  | 30 or 60 minutes                                       | Expert                         | `TRIAL_DURATION_MINUTES` (`schemas/trial-length.ts`)                | [Trials](./09-trials.md) |
-| T2  | Price                                                   | Free, or the expert's price above our minimum          | Expert; Admin sets the minimum | `PlatformPricingConfig.minTrialPricePaise`                          | [Trials](./09-trials.md) |
-| T3  | Trials with the same expert                             | One; a cancelled one does not count                    | Code                           | `blockingTrialWhere` (`lib/trials/eligibility.ts`)                  | [Trials](./09-trials.md) |
-| T4  | Trials one learner may ask for in a day                 | 3 in 24 hours                                          | Code                           | `MAX_TRIALS_PER_DAY` (`lib/trials/book-trial.ts`)                   | [Trials](./09-trials.md) |
-| T5  | Notice to book                                          | 15 minutes if free, 2 hours if paid                    | Code                           | `leadMsFor` (`lib/booking/lead-time.ts`)                            | [Trials](./09-trials.md) |
-| T6  | Moves                                                   | 1 by each side, 24 hours ahead                         | Code                           | `MAX_TRIAL_RESCHEDULES_PER_SIDE` (`lib/booking/reschedule-caps.ts`) | [Trials](./09-trials.md) |
-| T7  | The expert does not come                                | Full refund and one strike; the learner may book again | Code                           | `freeTrialPair` (`lib/trials/free-trial-pair.ts`)                   | [Trials](./09-trials.md) |
-| T8  | Moved and left without a time: ended and refunded after | 7 days                                                 | Code                           | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                 | [Trials](./09-trials.md) |
-| T9  | A trial counts as leading to a plan bought within       | 30 days                                                | Code                           | `TRIAL_CONVERSION_WINDOW_MS` (`lib/trials/conversion.ts`)           | [Trials](./09-trials.md) |
+| Id  | Rule                                                           | Number                                                 | Who can change it              | Enforced by                                                         | Why                      |
+| --- | -------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------- | ------------------------ |
+| T1  | Length                                                         | 30 or 60 minutes                                       | Expert                         | `TRIAL_DURATION_MINUTES` (`schemas/trial-length.ts`)                | [Trials](./09-trials.md) |
+| T2  | Price                                                          | Free, or the expert's price above our minimum          | Expert; Admin sets the minimum | `PlatformPricingConfig.minTrialPricePaise`                          | [Trials](./09-trials.md) |
+| T3  | Trials with the same expert                                    | One; a cancelled one does not count                    | Code                           | `blockingTrialWhere` (`lib/trials/eligibility.ts`)                  | [Trials](./09-trials.md) |
+| T4  | Trials one learner may ask for in a day                        | 3 in 24 hours                                          | Code                           | `MAX_TRIALS_PER_DAY` (`lib/trials/book-trial.ts`)                   | [Trials](./09-trials.md) |
+| T5  | Notice to book                                                 | 15 minutes if free, 2 hours if paid                    | Code                           | `leadMsFor` (`lib/booking/lead-time.ts`)                            | [Trials](./09-trials.md) |
+| T6  | Moves                                                          | 1 by each side, 24 hours ahead                         | Code                           | `MAX_TRIAL_RESCHEDULES_PER_SIDE` (`lib/booking/reschedule-caps.ts`) | [Trials](./09-trials.md) |
+| T7  | The expert does not come                                       | Full refund and one strike; the learner may book again | Code                           | `freeTrialPair` (`lib/trials/free-trial-pair.ts`)                   | [Trials](./09-trials.md) |
+| T8  | Moved and left without a time: ended and refunded after        | 7 days                                                 | Code                           | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                 | [Trials](./09-trials.md) |
+| T9  | A trial counts as leading to a plan bought within              | 30 days                                                | Code                           | `TRIAL_CONVERSION_WINDOW_MS` (`lib/trials/conversion.ts`)           | [Trials](./09-trials.md) |
+| T10 | Free trials for a learner who has not paid for a booking since | 3 in 30 days                                           | Code                           | `MAX_FREE_TRIALS` (`lib/trials/free-trial-limit.ts`)                | [Trials](./09-trials.md) |
 
 A paid trial is paid for as in C8, and the learner's refund follows C14.
 
@@ -155,11 +156,12 @@ Free sessions a host adds to a sold class or mentorship.
 
 | Decision (28 December 2026)                                                                                                                                                               | Changes |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| **(planned)** At most 3 free trials in 30 days for a learner who has not bought anything since                                                                                            | T4      |
 | **(planned)** A class may be sold once its first 4 weeks have times; the expert adds the rest later                                                                                       | K3      |
 | **(planned)** In such a class, learners may leave after 14 days with no session ahead                                                                                                     | K9      |
 | **(planned)** A learner may give back one newly added class session within 48 hours of the notice, if they already have a booking then or the date is outside the days the class promised | K7      |
 | **(planned)** The expert of a class is paid for each session held, 7 days after it                                                                                                        | K11     |
+| **(planned)** A class that promised recordings and has none for a session held: the host has 7 days to upload one or hold a free extra session. No automatic refund                       | K7      |
+| **(planned)** An expert hears, at most once a week for each plan, that a mentorship sale was lost because their open hours are too few                                                    | M1      |
 
 ## Where in code
 
