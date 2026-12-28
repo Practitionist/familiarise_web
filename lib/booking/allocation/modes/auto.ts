@@ -752,7 +752,6 @@ export async function autoAllocate(
         await txOptions.inTx?.(tx, {
           expertProfileId,
           freedWindows: isReschedule ? freedWindows : [],
-          placed: appointments.flatMap((a) => a.occurrences ?? []),
         });
 
         // #1697 item 5 — staged in THIS transaction; attempted after commit.
