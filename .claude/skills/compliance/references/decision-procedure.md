@@ -224,3 +224,11 @@ Say which of the two you are dealing with:
 **Never silently pick a side on an OPEN question.** The withdrawal-implies-
 erasure ambiguity, the 22-language notice, and s.194-O vs s.194-J are legal
 questions, not engineering ones.
+
+---
+
+## E. The person has not finished onboarding
+
+- **Consent is written only where it was asked.** The wizard, the gate, organisation creation, invitation accept, the operator gate, Settings and the newsletter confirmation write `ConsentArtifact` rows. Never record it at sign-up, email verification or sign-in.
+- **Nobody books or buys before onboarding.** A route that creates or pays for a booking or purchase uses `requireApiAuth({ onboarded: true })`, which answers 403 `ONBOARDING_REQUIRED`; its browser caller goes to onboarding and back through `fetchWithIdentity` or `onboardingHref`.
+- **Unfinished accounts go after 30 days (owner decision, 2026-12-28).** A verified account that never finished onboarding, with nothing attached and no pending invitation, is deleted 30 days after creation, and an unverified one after 7, both by `purge-unverified-users`. The wizard and privacy section 3.5 state the days from `lib/auth/unfinished-account.ts`.

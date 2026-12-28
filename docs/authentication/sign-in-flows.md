@@ -69,7 +69,7 @@ sequenceDiagram
 
 ### Consent and welcome
 
-The welcome goes out at the **first proven address**, never before (`lib/auth/account-lifecycle.ts`). No sign-in or verification step records consent: the person is shown the purposes during onboarding, and only the answer given there is written.
+The welcome goes out at the **first proven address**, never before (`lib/auth/account-lifecycle.ts`). No sign-in or verification step records consent; onboarding asks for it.
 
 | Account          | Where consent is asked and recorded                                    | Welcome mail |
 | ---------------- | ---------------------------------------------------------------------- | ------------ |
@@ -78,7 +78,7 @@ The welcome goes out at the **first proven address**, never before (`lib/auth/ac
 | Organisation SSO | The onboarding gate                                                    | Yes          |
 | Operator         | The back office, on first visit                                        | No           |
 
-Between the proven address and onboarding every `checkConsent` answers no, so such an account has no chat or video access. It cannot book or buy either ([what waits for onboarding](../onboarding/01-system-reference.md#what-waits-for-onboarding)).
+Until onboarding, every `checkConsent` answers no, and the account [cannot book or buy](../onboarding/02-identity-and-org-permutations.md#6-what-waits-for-onboarding).
 
 A "new sign-in method linked" mail goes out only when a provider is added to an account that already had another way in.
 
@@ -87,7 +87,7 @@ A "new sign-in method linked" mail goes out only when a provider is added to an 
 ```mermaid
 stateDiagram-v2
   accTitle: An account until it is onboarded or purged
-  accDescr: A new email account stays unverified while codes are resent. A correct code or a completed reset verifies it, and onboarding finishes it. With nothing attached, an unverified account is deleted after seven days and a verified one that never finished onboarding thirty days after it was created.
+  accDescr: A new email account stays unverified while codes are resent. A correct code or a completed reset verifies it, and onboarding finishes it. With nothing attached, an unverified account is deleted after seven days and an unfinished one after thirty.
   [*] --> Unverified: sign-up
   [*] --> Verified: Google, GitHub or SSO
   Unverified --> Unverified: resend or sign-in mails a code
@@ -100,18 +100,18 @@ stateDiagram-v2
   Deleted --> [*]
 ```
 
-The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 accounts, oldest first, starting no new one after 16 seconds (`lib/auth/purge-unverified-users.ts`). Both windows count from the account's creation.
+The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 accounts (`lib/auth/purge-unverified-users.ts`). Both windows count from the account's creation.
 
 | Account                                     | Window  | Sign-in methods                |
 | ------------------------------------------- | ------- | ------------------------------ |
 | Address never verified                      | 7 days  | A password and no other method |
 | Verified, `onboardingCompleted` still false | 30 days | Any                            |
 
-It deletes only a `USER` account that has no profile, booking, payment, invoice, referral or credit, membership, erasure request, grievance, support case, report or product purchase. A verified account is also spared while an invitation to its address is pending. The delete repeats these conditions, so a user who verifies, finishes or books mid-run survives. A date of birth refused as under 18 is never stored, so those accounts are ordinary unfinished ones and leave by the same rule.
+It deletes only a `USER` account that has no profile, booking, payment, invoice, referral or credit, membership, erasure request, grievance, support case, report or product purchase. A verified account is also spared while an invitation to its address is pending. The delete repeats these conditions, so a user who verifies, finishes or books mid-run survives. A date of birth refused as under 18 is never stored, so those accounts leave by the same rule.
 
-What outlives a verified account: its consent records, withdrawn and carrying a pseudonym in place of the user, and its session access log without the user link. Sign-in methods, sessions, preferences and the onboarding draft go with the row, and its uploaded files are deleted straight after.
+Consent records outlive a verified account, withdrawn and under a pseudonym, and so does its session access log, without the user link. Everything else goes, uploaded files included.
 
-**Example.** Rohan signs up with Google on 1 March and closes the wizard. On 31 March his account is deleted. Had he used a referral code, the referral row would have kept it.
+**Example.** Rohan signs up with Google on 1 March and closes the wizard. His account is deleted on 31 March, unless a referral code he used keeps it.
 
 ### Why no session before the address is proven
 

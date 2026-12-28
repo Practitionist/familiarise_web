@@ -168,6 +168,14 @@ The account and the membership ask the same question, so they share one word and
 
 **Example.** Grace is invited to LearnPro Academy, a host, as `MEMBER` with persona `EXPERT`. She is new, so the gate onboards her. Accept answers `NOT_AN_EXPERT`, and the invitation page links her to `/form/onboarding?add=EXPERT`. After submitting it she accepts; her account then holds the expert side and her membership links it.
 
+## 6. What waits for onboarding
+
+An API route that creates or pays for a booking or purchase asks `requireApiAuth({ onboarded: true })`, which answers `403 ONBOARDING_REQUIRED` until the flag is set. Back-office accounts pass. The date of birth is the 18+ check, and a page guard alone covers neither a stale tab nor a direct call.
+
+`fetchWithIdentity` answers the refusal by opening the wizard with the current page as `callbackUrl`; the request and trial dialogs first put the picked time in that address. An organisation may assign a programme place to a member who has not passed the gate, who cannot use it until then.
+
+The wizard and the gate offer **Delete my account**, as Settings does. An unfinished account is [deleted after 30 days](../authentication/sign-in-flows.md#an-account-that-never-verifies-or-never-finishes).
+
 ## Where in code
 
 - `lib/auth/personas.ts`, `lib/auth/session-profiles.ts`, `lib/profiles/`
