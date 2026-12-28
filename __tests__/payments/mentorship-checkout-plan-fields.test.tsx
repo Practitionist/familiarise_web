@@ -289,7 +289,7 @@ describe("a plan whose sessions don't all have an open time", () => {
     expect(await press("Pay")).toEqual({ go: true, accepted: 3 });
   });
 
-  it.each([
+  it.each<[string, string | undefined, typeof reads]>([
     ["the page's own read failed", undefined, () => undefined],
     ["a renewal the read could not judge", "sub-1", () => room(0)],
   ])(

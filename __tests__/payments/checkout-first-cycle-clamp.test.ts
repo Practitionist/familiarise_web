@@ -348,7 +348,7 @@ describe("a plan whose sessions don't all have an open time", () => {
     expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
     const fits = weeks[0] + weeks[1];
     expect(historyReason(tx)).toBe(
-      `Bought after accepting up to ${n} sessions without a time: ${fits} of the first 4 had one`,
+      `Bought after accepting up to ${n} with no time yet: ${fits} of the first 4 had one`,
     );
   });
 

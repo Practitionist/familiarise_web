@@ -293,5 +293,5 @@ export function acceptedRoomReason(
 ): string | null {
   return unplacedSessions(room) === 0
     ? null
-    : `Bought after accepting up to ${accepted} sessions without a time: ${room.fits} of the first ${room.needed} had one`;
+    : `Bought after accepting up to ${accepted} with no time yet: ${room.fits} of the first ${room.needed} had one`;
 }

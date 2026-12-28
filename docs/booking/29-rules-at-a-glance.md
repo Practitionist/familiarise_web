@@ -162,7 +162,7 @@ Free sessions a host adds to a sold class or mentorship.
 | **(planned)** A learner may give back one newly added class session within 48 hours of the notice, if they already have a booking then or the date is outside the days the class promised | K7      |
 | **(planned)** The expert of a class is paid for each session held, 7 days after it                                                                                                        | K11     |
 | **(planned)** A class that promised recordings and has none for a session held: the host has 7 days to upload one or hold a free extra session. No automatic refund                       | K7      |
-| **(planned)** An expert hears, at most once a week for each plan, that buyers are being warned at checkout because their open hours are too few                                           | M16     |
+| **(planned)** An expert hears when a mentorship they sold needs more open hours than they have                                                                                            | M16     |
 
 ## Where in code
 
