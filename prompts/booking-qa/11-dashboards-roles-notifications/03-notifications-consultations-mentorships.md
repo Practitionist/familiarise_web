@@ -117,9 +117,9 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Trigger:** CO-51 (learner releases without times).
 
-**Expect:** `outcome RELEASED` to both: "The consultation for <plan> on <old> was released. You will be told once a new time is set." Email "Your consultation time was released".
+**Expect:** `outcome RELEASED` to both: "The consultation for <plan> on <old> was released. The expert sets the new time next." Email "Your consultation time was released".
 
-**Probe further:** H1 is the one who must set the time, yet H1's copy says "You will be told once a new time is set." For RELEASED the payload's `newDateTime` fallback is "a new time your expert will confirm", sent to the expert as well. Report **COPY** (P2): the expert is told to wait for themselves. Does H1 get a Home item to place the session?
+**Probe further:** does H1 get a Home item to place the session?
 
 ## DB-41 — Decline, withdraw and expiry of a proposal
 
@@ -194,7 +194,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Expect:**
 
-- Cancel: `MENTORSHIP_CANCELLED` to both: "The mentorship to <plan> has been cancelled." plus refund bells.
+- Cancel: `APPOINTMENT_CANCELLED` to both, naming who cancelled and the plan, with no single date, plus refund bells. The email reads "Your mentorship <plan> was cancelled" and lists the sessions that will not take place (ten, then "and N more"). A class reads the same.
 - Unscheduled refund: `MENTORSHIP_UNALLOCATED_REFUNDED` to both: "<plan> was not scheduled within 48 h of payment, so <B1> is refunded in full."
 
-**Probe further:** the cancel bell doesn't say who cancelled or how much comes back. **MISSED-OPPORTUNITY** (P3). The unallocated copy names B1 in the third person in B1's own bell.
+**Probe further:** the unallocated copy names B1 in the third person in B1's own bell.

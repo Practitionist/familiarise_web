@@ -95,6 +95,10 @@ import {
 import { isLiveSession, missedAt } from "@/lib/booking/misses";
 import { findLearnerOverlaps } from "@/lib/payments/checkout/occupancy-validate";
 import {
+  ownSeatWhere,
+  SEAT_CLASH_CONFIRMED_REASON,
+} from "@/lib/booking/seat-clash";
+import {
   recordSystemError,
   recordSystemErrorSafe,
 } from "@/lib/enterprise/system-events";
@@ -2684,12 +2688,30 @@ export async function confirmExistingAppointment(
     // One clock for every seat-liveness read of this confirmation.
     const now = opts?.now ?? new Date();
     // The payer is included: their own other live booking at this time is a double-book, refunded below.
-    const participantIds = (
-      await tx.appointmentParticipant.findMany({
-        where: { appointmentId, ...timeHoldingParticipant(now) },
-        select: { userId: true },
-      })
-    ).map((p) => p.userId);
+    const participants = await tx.appointmentParticipant.findMany({
+      where: { appointmentId, ...timeHoldingParticipant(now) },
+      select: { userId: true, role: true },
+    });
+    const participantIds = participants.map((p) => p.userId);
+    // The learner confirmed this booking over a class or webinar seat, so that seat is no conflict of theirs.
+    const learnerId = participants.find((p) => p.role === "LEARNER")?.userId;
+    const seatClashConfirmed =
+      learnerId !== undefined &&
+      (await tx.bookingStatusHistory.findFirst({
+        where: { appointmentId, reason: SEAT_CLASH_CONFIRMED_REASON },
+        select: { id: true },
+      })) !== null;
+    const seatsOf = (userIds: string[]) => ({
+      participants: {
+        some: { userId: { in: userIds }, ...timeHoldingParticipant(now) },
+      },
+    });
+    const heldByParty: Prisma.AppointmentWhereInput[] = seatClashConfirmed
+      ? [
+          seatsOf(participantIds.filter((id) => id !== learnerId)),
+          { AND: [seatsOf([learnerId]), { NOT: ownSeatWhere(learnerId) }] },
+        ]
+      : [seatsOf(participantIds)];
     const expertProfileId =
       appointment.consultation?.consultationPlan?.expertProfileId ??
       appointment.mentorship?.mentorshipPlan?.expertProfileId ??
@@ -2755,39 +2777,12 @@ export async function confirmExistingAppointment(
           id: { not: slot.id },
           ...holdsTimeDuring(slot),
           ...conflictStates,
-          appointment:
-            cohostCommitments.length > 0
-              ? {
-                  AND: [
-                    { OR: buildOccupiedAppointmentFilter() },
-                    {
-                      OR: [
-                        ...(participantIds.length > 0
-                          ? [
-                              {
-                                participants: {
-                                  some: {
-                                    userId: { in: participantIds },
-                                    ...timeHoldingParticipant(now),
-                                  },
-                                },
-                              },
-                            ]
-                          : []),
-                        ...cohostCommitments,
-                      ],
-                    },
-                  ],
-                }
-              : {
-                  OR: buildOccupiedAppointmentFilter(),
-                  participants: {
-                    some: {
-                      userId: { in: participantIds },
-                      ...timeHoldingParticipant(now),
-                    },
-                  },
-                },
+          appointment: {
+            AND: [
+              { OR: buildOccupiedAppointmentFilter() },
+              { OR: [...heldByParty, ...cohostCommitments] },
+            ],
+          },
         },
         select: { id: true, appointmentId: true },
       });
