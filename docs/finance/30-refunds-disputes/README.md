@@ -45,27 +45,29 @@ flowchart TB
 
 ## Rules that bind all of them
 
-| Rule                                                                                                      | Enforced by                                                                                          |
-| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Refunds issued plus what banks took on ended disputes never pass `Payment.amountPaise`                    | trigger `payment_refunds_within_amount`; the refund's own Serializable re-check; the cascade's clamp |
-| The trigger never refuses recording money that already moved                                              | migration `20261213090000_refund_guard_records_outcomes`                                             |
-| Money a payer got twice is booked nowhere and listed once for a person                                    | `lib/payments/dispute-taken-twice.ts` ([chargebacks](02-chargebacks.md#5-what-each-verdict-does))    |
-| An ended dispute with no recorded figure counts its whole disputed amount, so a refund is never too large | `refundableBalancePaise()` in `lib/payments/refundable-balance.ts`                                   |
-| A live dispute blocks a new refund and a payout for that payment                                          | `REFUND_BLOCKED_BY_DISPUTE`; `DISPUTE_GATED_PAYMENT_WHERE`                                           |
-| A payment that owes a refund, or holds one still pending or not yet cascaded, funds no payout             | `MONEY_OWED_PAYMENT` ([how payouts work](../40-payouts/01-how-payouts-work.md))                      |
-| Amounts are integer paise, INR only, with balanced immutable journals                                     | [double-entry model](../20-ledger/01-double-entry-model.md)                                          |
+| Rule                                                                                                      | Enforced by                                                                                                            |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Refunds issued plus what banks took on ended disputes never pass `Payment.amountPaise`                    | trigger `payment_refunds_within_amount`; the refund's own Serializable re-check; the cascade's clamp                   |
+| The trigger never refuses recording money that already moved                                              | migration `20261213090000_refund_guard_records_outcomes`                                                               |
+| Money a payer got twice is owed back by the gateway, and listed once for a person                         | `lib/payments/dispute-taken-twice.ts` ([page 06](06-organisation-disputes-and-bank-fees.md#money-the-bank-took-twice)) |
+| An organisation owes a top-up or an invoice payment again when its bank takes it back                     | `lib/payments/receipt-dispute.ts` ([page 06](06-organisation-disputes-and-bank-fees.md#an-organisations-own-money))    |
+| An ended dispute with no recorded figure counts its whole disputed amount, so a refund is never too large | `refundableBalancePaise()` in `lib/payments/refundable-balance.ts`                                                     |
+| A live dispute blocks a new refund and a payout for that payment                                          | `REFUND_BLOCKED_BY_DISPUTE`; `DISPUTE_GATED_PAYMENT_WHERE`                                                             |
+| A payment that owes a refund, or holds one still pending or not yet cascaded, funds no payout             | `MONEY_OWED_PAYMENT` ([how payouts work](../40-payouts/01-how-payouts-work.md))                                        |
+| Amounts are integer paise, INR only, with balanced immutable journals                                     | [double-entry model](../20-ledger/01-double-entry-model.md)                                                            |
 
 The trigger checks a new pending refund, a change of amount or payment, and any move back to `PENDING`. It does not check a reserved refund moving to succeeded, failed or cancelled, or a refund Razorpay has already paid (a succeeded row with an `rfnd_` id). So a payment can end up over its amount when the bank and the platform both paid, and then the excess is a person's to recover.
 
 ## The pages
 
-| Page                                                                     | Question it answers                                                   |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| [Refunds](01-refunds.md)                                                 | How is a refund started, sized, sent and repaired?                    |
-| [Chargebacks](02-chargebacks.md)                                         | What does a dispute hold, and what does each verdict book?            |
-| [Service complaints and remedies](03-service-complaints-and-remedies.md) | How does a complaint reach money?                                     |
-| [Released seats and owed refunds](04-released-seats-and-owed-refunds.md) | What is still owed when a seat or a plan ends, and who sends it once? |
-| [One refund per obligation](05-one-refund-per-obligation.md)             | Which debt does a refund pay, and how is nothing paid twice?          |
+| Page                                                                             | Question it answers                                                               |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [Refunds](01-refunds.md)                                                         | How is a refund started, sized, sent and repaired?                                |
+| [Chargebacks](02-chargebacks.md)                                                 | What does a dispute hold, and what does each verdict book?                        |
+| [Service complaints and remedies](03-service-complaints-and-remedies.md)         | How does a complaint reach money?                                                 |
+| [Released seats and owed refunds](04-released-seats-and-owed-refunds.md)         | What is still owed when a seat or a plan ends, and who sends it once?             |
+| [One refund per obligation](05-one-refund-per-obligation.md)                     | Which debt does a refund pay, and how is nothing paid twice?                      |
+| [Organisation disputes and bank fees](06-organisation-disputes-and-bank-fees.md) | What if an organisation's bank takes its money back, and who pays the bank's fee? |
 
 GST and credit notes are in [GST invoices and credit notes](../60-tax/02-gst-invoices-and-credit-notes.md). The support product that owns a complaint from start to end is in [the support docs](../../support/README.md).
 

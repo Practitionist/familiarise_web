@@ -162,7 +162,7 @@ A checkout on a frozen wallet throws `WalletFrozenError` (409).
 
 ## When the bank disputes a top-up
 
-A dispute on a top-up is a case like any other ([chargebacks](../30-refunds-disputes/02-chargebacks.md#an-organisations-own-money)). While it is open, what is unspent of that top-up is held: `Dispute.walletHeldPaise`. `walletDebit` and an operator's debit refuse to take the balance below what is held, under the wallet's row lock, which the dispute takes before it places its hold. Money is spent in the order it was added and granted credit last, so what later top-ups and that credit still hold is never held. `refund-remaining` skips a disputed top-up.
+A dispute on a top-up is a case like any other ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). While it is open, what is unspent of that top-up is held: `Dispute.walletHeldPaise`. `walletDebit` and an operator's debit refuse to take the balance below what is held, under the wallet's row lock, which the dispute takes before it places its hold. Money is spent in the order it was added and granted credit last, so what later top-ups and that credit still hold is never held. `refund-remaining` skips a disputed top-up.
 
 If the dispute is lost, the held part leaves the wallet and the rest is owed (`Dispute.walletOwedPaise`), under `chargeback:<disputeId>`. The balance never goes below zero. New bookings on the organisation's money wait while it owes any of it, and its next top-ups pay that first, before any other shortfall. Sessions already booked still happen and their experts are still paid.
 

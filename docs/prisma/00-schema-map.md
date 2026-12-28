@@ -1048,6 +1048,10 @@ erDiagram
         string invoiceReceiptId
         string parkedCaptureId
         string organizationId
+        string walletTopUpId
+        string invoiceReceiptId
+        string parkedCaptureId
+        string organizationId
         DisputeStatus status
         int amount
         datetime dueAt
@@ -1898,9 +1902,9 @@ Every enum value is stored under its own name, with no `@map`, except the lowerc
 | `GstRegStatus`                      | REGULAR, COMPOSITION, UNREGISTERED                                                                                                                                                    |
 | `FundingSource`                     | PERSONAL, LICENSE, WALLET, INVOICE                                                                                                                                                    |
 | `WalletTopUpStatus`                 | PENDING, CONFIRMED, FAILED                                                                                                                                                            |
-| `LedgerAccountKind`                 | The 20 kinds in [the chart of accounts](../finance/20-ledger/02-chart-of-accounts.md)                                                                                                 |
+| `LedgerAccountKind`                 | The 20 kinds, each with its owner and normal side, are in [the chart of accounts](../finance/20-ledger/02-chart-of-accounts.md) and the journals behind each one are on the next page |
 | `LedgerDirection`                   | DEBIT, CREDIT                                                                                                                                                                         |
-| `LedgerTransactionKind`             | The kinds in [journal postings](../finance/20-ledger/04-postings.md)                                                                                                                  |
+| `LedgerTransactionKind`             | The kinds and their keys are in [journal postings](../finance/20-ledger/04-postings.md)                                                                                               |
 | `ContractStatus`                    | DRAFT, ACTIVE, EXPIRED, TERMINATED                                                                                                                                                    |
 | `ContractSupersessionReason`        | AMENDMENT, RENEWAL, TERMINATION_REPLACEMENT                                                                                                                                           |
 | `BillingCycle`                      | MONTHLY, QUARTERLY, ANNUAL                                                                                                                                                            |
@@ -1942,6 +1946,7 @@ Every enum value is stored under its own name, with no `@map`, except the lowerc
 | `PaymentLegSource`                  | CARD, WALLET, REFERRAL_CREDIT, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE                                                                                                      |
 | `RefundStatus`                      | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                                                 |
 | `DisputeStatus`                     | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST, CLOSED                                                        |
+| `DisputeFeePhase`                   | PRE_ARBITRATION, ARBITRATION                                                                                                                                                          |
 | `DisputeFeePhase`                   | PRE_ARBITRATION, ARBITRATION                                                                                                                                                          |
 | `EarningStatus`                     | PENDING, HELD, READY, PAID, REFUNDED, PENDING_TRUST                                                                                                                                   |
 | `EarningReversalCause`              | REFUND, CREDIT_RETURN, CHARGEBACK, GOODWILL_COVERED                                                                                                                                   |

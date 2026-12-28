@@ -1,0 +1,7 @@
+# Organisation disputes, bank fees and money taken twice
+
+How it works, with examples: `docs/finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md`. The rules an edit must keep:
+
+A bank dispute names one of four receipts (`dispute_one_receipt`): a booking's `Payment`, a `WalletTopUp`, a gateway `OrganizationInvoiceReceipt` or a `ParkedCapture`. The last three settle only in `lib/payments/receipt-dispute.ts`, never in `settleLostDispute`. A lost top-up takes its own unspent part from the wallet and books the rest on `ORG_RECEIVABLE` under `chargeback:<disputeId>`, a key the next top-up settles; a lost invoice payment books `invoice-chargeback:<disputeId>`, a key only the invoice settles, and `reopenInvoiceTx` moves it `PAID` to `ISSUED`. Neither moves revenue, GST or a credit note. `returnedPaise` on both receipts counts refunds and losses together, so every reader of what an invoice still owes nets it. `assertNoDisputedMoneyOwed` refuses a new booking on the organisation's money in the pre-lock gate and inside the lock while any is owed. Spend checks count `heldForOpenDisputesPaise` under the wallet's row lock.
+
+What the bank takes beyond what is left of any receipt is posted to `GATEWAY_RECEIVABLE` by `raiseTakenMoney`, in the transaction that lists it; never raise such an item without it. A dispute's fee is booked by `recordDisputeFee` once per phase, on `EXPERT_RECEIVABLE` for an expert confirmed at fault for a session this payer held, else on `DISPUTE_COST`, and moves once.

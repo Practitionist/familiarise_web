@@ -61,7 +61,7 @@ Debit-normal accounts are assets, expenses and contra-revenue. Credit-normal acc
 | `UNAPPLIED_RECEIPTS`        | credit | platform | A captured payment that funds no booking, owed back to the payer                                 |
 | `REFERRAL_CREDIT_LIABILITY` | credit | platform | Vested referral credit not yet used                                                              |
 
-`GATEWAY_RECEIVABLE` closes in full, once, when an operator records that the money came back or gives it up ([chargebacks](../30-refunds-disputes/02-chargebacks.md#money-the-bank-took-twice)). `EXPERT_RECEIVABLE` comes down three ways: recovery from the expert's next payouts, a bank transfer that an administrator records, and a write-off. The doors are in [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md).
+`GATEWAY_RECEIVABLE` closes in full, once, when an operator records that the money came back or gives it up ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#money-the-bank-took-twice)). `EXPERT_RECEIVABLE` comes down three ways: recovery from the expert's next payouts, a bank transfer that an administrator records, and a write-off. The doors are in [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md).
 
 ## 3. Addressing
 
