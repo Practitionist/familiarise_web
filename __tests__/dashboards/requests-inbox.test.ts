@@ -227,10 +227,14 @@ describe("GET /api/bookings/inbox (A-2)", () => {
     ]) {
       m[model].findMany.mockClear();
       await call(`expertProfileId=${CP}&type=${type}`);
-      const { select } = m[model].findMany.mock.calls[0][0];
-      expect(select.appointment.select.payments.where).toEqual({
-        deletedAt: null,
-      });
+      // A mentorship also has a read of its session counts, which selects no payment.
+      const paymentReads = m[model].findMany.mock.calls
+        .map(([args]) => args.select.appointment?.select.payments)
+        .filter(Boolean);
+      expect(paymentReads.length).toBeGreaterThan(0);
+      for (const read of paymentReads) {
+        expect(read.where).toEqual({ deletedAt: null });
+      }
     }
   });
 
