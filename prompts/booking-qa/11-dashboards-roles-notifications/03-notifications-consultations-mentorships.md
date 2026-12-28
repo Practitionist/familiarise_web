@@ -184,7 +184,7 @@ If `entityRef` doesn't carry the id you expect, search by recipient and time win
 
 **Trigger:** SU-52 (the next plan week opens with nothing placed). Job: the week nudge (`lib/booking/week-nudge.ts`).
 
-**Expect:** to H1: `NEW_BOOKING_REQUEST` with `weekSummary`: subject "Sessions to schedule this week", body "<summary> Open it to auto-schedule in one tap." Email "<B1>'s week <N> needs session times" or "<N> plans need session times this week". Quiet hours defer it (`notBefore`, TZ-40).
+**Expect:** to H1: `NEW_BOOKING_REQUEST` with `weekSummary`: subject "Sessions to schedule this week", body "<summary> Open it to auto-schedule in one tap." Email "<B1>'s week <N> needs session times" or "<N> plans need session times this week". Quiet hours defer it (`notBefore`, TZ-40). On a plan an organisation paid for, the third reminder day also sends each owner, maintainer and manager of it one bell without the auto-schedule sentence, opening the booking in the organisation's dashboard. A new request the organisation will pay for sends the same people one bell that opens "No time yet". Someone who is also the expert or the learner gets only their own copy, and a member's own card means no operator bell.
 
 **Probe further:** "auto-schedule in one tap": is it one tap from where the link lands? Record the taps.
 
