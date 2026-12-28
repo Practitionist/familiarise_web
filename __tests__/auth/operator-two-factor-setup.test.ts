@@ -288,9 +288,7 @@ describe("TwoFactorSettings backup code gate & TwoFactorSetupPage escape hatch",
       setupBtn?.click();
     });
 
-    const otpInput = container.querySelector(
-      'input[aria-label="Six digit code"]',
-    );
+    const otpInput = container.querySelector("#tfa-code");
     expect(otpInput).not.toBeNull();
 
     await act(async () => {

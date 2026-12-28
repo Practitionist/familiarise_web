@@ -102,6 +102,7 @@ vi.mock("../../lib/prisma", () => ({
         };
       }),
     },
+    invoiceLineItem: { findMany: vi.fn(async () => []) },
     orgAuditLog: {
       create: vi.fn(async function () {
         return {};

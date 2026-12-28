@@ -1,261 +1,128 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
-import { Building2, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { use, useCallback, useEffect, useRef, useState } from "react";
+import { z } from "zod";
 
-import { Button } from "@/components/ui/button";
+import { LegalLink } from "@/components/compliance/LegalLink";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+  OUTLINE,
+  PRIMARY,
+  TEXT_LINK,
+} from "@/components/explore/details/styles";
+import { RULE, TaskActions } from "@/components/marketing/Reading";
+import { PALETTES } from "@/components/marketing/palettes";
+import { Shell } from "@/components/marketing/Shell";
 import { useSession } from "@/lib/auth-client";
-import { humanizeOrgError } from "@/lib/labels/org-errors";
-import {
-  AUTH_ERROR_COPY,
-  normalizeAuthErrorCode,
-} from "@/lib/labels/auth-errors";
+import { signOutEverywhere } from "@/lib/auth/sign-out";
 import {
   PURPOSE_CODE_META,
   SIGNUP_PURPOSES,
 } from "@/lib/compliance/purpose-codes";
-import { LegalLink } from "@/components/compliance/LegalLink";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import { invitationAcceptBody } from "@/schemas/organizations";
+import { cn } from "@/utils/tailwind";
 
-interface AcceptResponse {
-  organization: { id: string; name: string };
-  role?: string;
-  alreadyMember?: boolean;
-}
+import { InviteSkeletonColumn } from "./InviteAcceptSkeleton";
+import { NOT_WORKING, refusalFor, UNREACHABLE, type Refusal } from "./refusals";
+import { joinsAs, Meaning, Screen, Waiting, type Invitation } from "./screens";
 
-/** `"<title>. <description>"` — the one shape a single `<p>` can hold. */
-function joinCopy(copy: { title: string; description: string }): string {
-  return `${copy.title}. ${copy.description}`;
-}
+const PREVIEW = z.object({
+  orgName: z.string(),
+  orgLogo: z.string().nullable(),
+  invitedAs: z.string(),
+  expiresAt: z.string(),
+});
 
-/**
- * The accept route's real refusals, in the customer's words.
- *
- * BEFORE: every non-OK accept became one string — `body.error` fed to
- * `humanizeOrgError`, which passes unknown input through unchanged. The
- * route answers *sentences*, not codes (`{ error: "Invitation has expired" }`,
- * `{ error: "This invitation is not addressed to you" }`), so the invitee saw
- * server prose — and, on the 403, the organisation's internal status enum —
- * where a sentence was owed. The codes already existed in the auth catalog
- * (`INVITATION_EXPIRED`, `INVITATION_NOT_FOR_YOU`, …); nothing was reading
- * them.
- *
- * Resolution order:
- *   1. A real `code` from the route, if it ever grows one. `normalizeAuthErrorCode`
- *      narrows it, so a stray string cannot index the catalog.
- *   2. The status, which is the only machine signal the route currently
- *      offers, disambiguated by `raw` only where two refusals share a status
- *      (the two 404s, the two 409s).
- *   3. `humanizeOrgError` for the app-rail codes the org dashboard mints
- *      (`NOT_AN_EXPERT`, `ORG_NOT_VERIFIED`, …), whose whole reason for
- *      existing is this call site.
- *
- * The two sentences below are page-local because the catalog has no entry for
- * them. Both are deliberate: the route's own sentence for the first embeds the
- * organisation's internal status enum, and neither says anything an invitee
- * can act on. The honest long-term fix is an `ORG_*` code in
- * `lib/labels/org-errors.ts` (not owned here) — flagged in the handoff.
- */
-function inviteAcceptanceCopy(
-  status: number,
-  code: string | null,
-  raw: string | null,
-): string {
-  const normalized = normalizeAuthErrorCode(code);
-  if (normalized) return joinCopy(AUTH_ERROR_COPY[normalized]);
+const ORGANISATION = z.object({ id: z.string(), name: z.string() });
 
-  // 410 — `inv.expiresAt < Date.now()`.
-  if (status === 410) return joinCopy(AUTH_ERROR_COPY.INVITATION_EXPIRED);
+const ACCEPT_ANSWER = z.object({
+  code: z.string().optional(),
+  gateHref: z.string().optional(),
+  organization: ORGANISATION.optional(),
+  alreadyMember: z.boolean().optional(),
+});
 
-  if (status === 404) {
-    // Two 404s: the invitation row is gone, or the organisation is. The
-    // first is an ordinary dead link; the second means the inviter has
-    // nothing left to invite anyone into.
-    return raw === "Organization no longer exists"
-      ? "This organisation no longer exists, so the invitation can't be accepted. Ask whoever invited you for a new one."
-      : joinCopy(AUTH_ERROR_COPY.INVITATION_NOT_FOUND);
-  }
-
-  if (status === 403) {
-    // `requireApiAuth` — the accepter's own account is suspended. Checked
-    // first because it is not an invitation problem at all.
-    if (raw === "Account suspended") {
-      return joinCopy(AUTH_ERROR_COPY.BANNED_USER);
-    }
-    // `isOnboardingBlocked(org.status)` inside the accept transaction. The
-    // route's sentence is `Organization is <status>; cannot accept new
-    // members` — the status enum is ours, not the invitee's, so it is not
-    // echoed back.
-    if (raw?.startsWith("Organization is ")) {
-      return "This organisation isn't accepting new members right now. Ask an administrator to re-activate it, then use the link in the invitation email again.";
-    }
-    // `inv.email !== session.user.email` — the only 403 left.
-    return joinCopy(AUTH_ERROR_COPY.INVITATION_NOT_FOR_YOU);
-  }
-
-  if (status === 409) {
-    // Two 409s from the accept transaction: the atomic claim lost (this is
-    // the double-click / two-tabs case, and the same answer as a link that
-    // was already redeemed), or the membership row is an `ERASED` tombstone.
-    if (raw?.includes("erased")) {
-      return "This membership was erased, so the invitation can't be accepted. Ask an administrator for a new invitation.";
-    }
-    return joinCopy(AUTH_ERROR_COPY.INVITATION_ALREADY_ACCEPTED);
-  }
-
-  // 401 — the accepter's session is gone (`requireApiAuth`), so the button
-  // can never succeed until they sign in again.
-  if (status === 401) {
-    return "Your session has ended. Sign in again, then reopen the invitation link.";
-  }
-
-  // 503 — the session *lookup* failed, which is not "signed out"
-  // (see `lib/auth-session-lookup.ts`); the catalog's UNREACHABLE entry is
-  // the honest sentence and it explicitly says nothing was changed.
-  if (status === 503) {
-    return joinCopy(AUTH_ERROR_COPY.SESSION_LOOKUP_FAILED);
-  }
-
-  return humanizeOrgError(raw ?? "We could not accept this invitation.");
-}
-
-type PreviewState =
+type Preview =
   | { phase: "loading" }
+  | { phase: "valid"; invitation: Invitation }
+  /** The preview's one answer for a link that can't be used. */
+  | { phase: "closed" }
+  | { phase: "unreachable" };
+
+type Step =
+  | { name: "ask" }
+  | { name: "consent" }
+  | { name: "accepting" }
+  | { name: "joined"; organisation: z.infer<typeof ORGANISATION> }
   | {
-      phase: "valid";
-      orgName: string;
-      orgLogo: string | null;
-      invitedAs: string;
-    }
-  | { phase: "invalid"; message: string };
+      name: "refused";
+      refusal: Refusal;
+      organisation?: z.infer<typeof ORGANISATION>;
+    };
+
+const BUTTON_WIDTH = "w-full sm:w-auto";
 
 /**
- * Public invitation acceptance page.
- *
- * Flow:
- *   1. Always fetch a public preview of the invitation (org name, role) so the
- *      page shows meaningful context to any visitor, authenticated or not.
- *   2. Unauthenticated → show "Join <OrgName> as <Role>" + Sign in / Create
- *      account buttons. Both preserve the token via callbackUrl so the visitor
- *      lands back here after auth and auto-accepts.
- *   3. Authenticated → POST /api/organizations/invitations/accept. On success,
- *      route to the org dashboard.
- *   4. Expired / already-accepted token → show a clear error from the preview
- *      step before prompting the visitor to sign in.
- *
- * The route lives outside the dashboard group so middleware doesn't gate it
- * behind a session cookie.
+ * Public invitation page. It reads the invitation's preview for everyone, asks a
+ * signed-in person before joining, and shows one screen per refusal. A link the
+ * preview calls closed is sent to the accept route, which refuses it and tells
+ * the invitee why. It lives outside the dashboards so no session is required.
  */
 export default function InviteAcceptPage({
   params,
-}: {
-  params: Promise<{ token: string }>;
-}) {
+}: Readonly<{ params: Promise<{ token: string }> }>) {
   const { token } = use(params);
   const router = useRouter();
   const { data: session, isPending } = useSession();
+  const user = session?.user;
+  const here = `/organizations/invite/${token}`;
+  const signInHref = `/auth/signin?callbackUrl=${encodeURIComponent(here)}`;
 
-  const [preview, setPreview] = useState<PreviewState>({ phase: "loading" });
-  const [status, setStatus] = useState<
-    "idle" | "accepting" | "consent" | "success" | "error"
-  >("idle");
-  const [error, setError] = useState<string | null>(null);
-  // The raw code, for the one refusal that has a next step of its own.
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [result, setResult] = useState<AcceptResponse | null>(null);
+  const [preview, setPreview] = useState<Preview>({ phase: "loading" });
+  const [step, setStep] = useState<Step>({ name: "ask" });
 
-  // Fetch invitation preview on mount — no auth required.
-  // This gives the page enough context to show org name, role, and an
-  // expired/invalid error before prompting the visitor to sign in.
   useEffect(() => {
-    fetch(`/api/invitations/preview?token=${encodeURIComponent(token)}`)
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) {
-          setPreview({
-            phase: "invalid",
-            message: body.error ?? "This invitation is no longer valid.",
-          });
-        } else {
-          setPreview({
-            phase: "valid",
-            orgName: body.orgName,
-            orgLogo: body.orgLogo,
-            invitedAs: body.invitedAs,
-          });
-        }
-      })
-      .catch(() => {
-        setPreview({
-          phase: "invalid",
-          message: "Could not load invitation details.",
-        });
+    let current = true;
+    const read = async (): Promise<Preview> => {
+      const res = await fetch(
+        `/api/invitations/preview?token=${encodeURIComponent(token)}`,
+      );
+      if (res.status === 410 || res.status === 400) return { phase: "closed" };
+      const parsed = PREVIEW.safeParse(await res.json());
+      return res.ok && parsed.success
+        ? { phase: "valid", invitation: parsed.data }
+        : { phase: "unreachable" };
+    };
+    void read()
+      .catch((): Preview => ({ phase: "unreachable" }))
+      .then((next) => {
+        if (current) setPreview(next);
       });
+    return () => {
+      current = false;
+    };
   }, [token]);
 
-  // Store the token in localStorage so new users signing up via this link
-  // can be auto-redirected back here after completing onboarding.
-  // This bridges the signup → onboarding → dashboard redirect chain where
-  // the callbackUrl would otherwise be lost.
-  //
-  // KNOWN FRAGILITY (reported, deliberately unchanged — this works and the
-  // only consumer, `app/form/onboarding/page.tsx`, already ranks an explicit
-  // `callbackUrl` above this key):
-  //
-  //   - No TTL. The key is written on every render for a signed-out visitor
-  //     and is only removed once onboarding completes, so an abandoned
-  //     invitation link leaves a key that outlives the invitation's own
-  //     14-day life and is then navigated to on an unrelated onboarding.
-  //   - Not tab-scoped. A second tab that finishes onboarding first consumes
-  //     the token, and the invitee lands on the invite page with nothing to
-  //     accept (the atomic claim in the accept route then answers 409).
-  //   - The consumer's `localStorage.getItem` is not wrapped in try/catch
-  //     (the writer here is). Safari private mode can throw on access.
-  //   - The value is interpolated into `/organizations/invite/${pendingToken}`
-  //     on the consumer side, unvalidated. It is an opaque 64-char hex id and
-  //     the page re-encodes it for the preview fetch, so there is no sink
-  //     here today — but the key is untrusted input on a navigation.
-  //
-  // The durable fix is a short-lived, per-tab value (sessionStorage, or a
-  // signed short-TTL cookie) rather than an unbounded localStorage key; that
-  // is a change to the onboarding page too, so it is not made here.
+  // A new account signs up and onboards before it returns, and the callbackUrl
+  // is lost on that way; onboarding reads this key to come back here.
   useEffect(() => {
-    if (!isPending && !session?.user?.id) {
+    if (!isPending && !user?.id) {
       try {
         localStorage.setItem("pendingOrgInviteToken", token);
       } catch {
-        // localStorage unavailable — callbackUrl in the links below is the fallback
+        // No storage: the callbackUrl in the links is the fallback.
       }
     }
-  }, [isPending, session, token]);
+  }, [isPending, user, token]);
 
-  // Auto-accept once session is ready — runs regardless of preview phase.
-  // Preview only gates the unauthenticated sign-in prompt; authenticated users
-  // always attempt accept so the accept API can surface specific, verified errors
-  // (e.g. "you're already a member → go to dashboard" vs. generic "no longer valid").
-  //
-  // Flat `async` rather than a promise chain that throws a sentence: the
-  // previous shape stashed the refusal in an `Error`'s message, read it back
-  // out, and fed it to `humanizeOrgError` — which passes an unrecognised
-  // string through untouched. Keying off `res.status` here is what lets
-  // `inviteAcceptanceCopy` answer the 403/409/410s differently.
+  const email = user?.email ?? "";
+  const orgName = preview.phase === "valid" ? preview.invitation.orgName : null;
+
   const accept = useCallback(
     async (grantConsent: boolean) => {
-      setStatus("accepting");
-      setError(null);
-      setErrorCode(null);
+      setStep({ name: "accepting" });
       let res: Response;
       try {
         res = await fetch("/api/organizations/invitations/accept", {
@@ -264,263 +131,282 @@ export default function InviteAcceptPage({
           body: JSON.stringify(invitationAcceptBody(token, grantConsent)),
         });
       } catch {
-        // Never completed, so nothing was written — say that rather than
-        // guessing at a reason.
-        setError(
-          "We couldn't reach the server. Check your connection and try again.",
-        );
-        setStatus("error");
+        setStep({ name: "refused", refusal: UNREACHABLE });
         return;
       }
-      const body = (await res.json().catch(() => ({}))) as Record<
-        string,
-        unknown
-      >;
+      const parsed = ACCEPT_ANSWER.safeParse(
+        await res.json().catch(() => null),
+      );
+      const body = parsed.success ? parsed.data : {};
       // A new account completes the onboarding gate first, then returns here.
-      if (res.status === 403 && body.code === "ONBOARDING_REQUIRED") {
-        const gateHref =
-          typeof body.gateHref === "string"
-            ? safeSameOriginPath(body.gateHref)
-            : null;
+      if (body.code === "ONBOARDING_REQUIRED") {
         router.replace(
-          gateHref ??
-            `/onboarding/gate?callbackUrl=${encodeURIComponent(`/organizations/invite/${token}`)}`,
+          safeSameOriginPath(body.gateHref) ??
+            `/onboarding/gate?callbackUrl=${encodeURIComponent(here)}`,
         );
         return;
       }
-      // #1854 — no data-processing consent yet (an SSO-created account):
-      // ask for it here, then accept with it in one request.
-      if (res.status === 403 && body.code === "CONSENT_REQUIRED") {
-        setStatus("consent");
+      if (body.code === "CONSENT_REQUIRED") {
+        setStep({ name: "consent" });
         return;
       }
-      if (!res.ok) {
-        const raw = typeof body.error === "string" ? body.error : null;
-        const code = typeof body.code === "string" ? body.code : null;
-        // Kept for the one refusal with a next step of its own (the expert
-        // profile wizard). The route sends that one as a bare code, so
-        // `code ?? raw` is what carries it — see the render branch.
-        setErrorCode(code ?? raw);
-        setError(inviteAcceptanceCopy(res.status, code, raw));
-        setStatus("error");
+      if (res.ok && body.organization && !body.alreadyMember) {
+        setStep({ name: "joined", organisation: body.organization });
         return;
       }
-      setResult(body as unknown as AcceptResponse);
-      setStatus("success");
+      const refusal = refusalFor(
+        res.ok ? 409 : res.status,
+        res.ok ? "ALREADY_MEMBER" : body.code,
+        { organisation: body.organization?.name ?? orgName, email },
+      );
+      setStep({ name: "refused", refusal, organisation: body.organization });
     },
-    [token, router],
+    [token, router, here, orgName, email],
   );
 
+  // A closed link can't join anyone, so asking the server why is safe. Once only.
+  const askedWhy = useRef(false);
   useEffect(() => {
-    if (isPending) return;
-    if (!session?.user?.id) return;
-    if (status !== "idle") return;
-    accept(false);
-  }, [isPending, session, status, accept]);
+    if (preview.phase !== "closed" || !user?.id || askedWhy.current) return;
+    askedWhy.current = true;
+    void accept(false);
+  }, [preview.phase, user, accept]);
 
-  // Auto-route on success after a brief confirmation flash.
-  useEffect(() => {
-    if (status === "success" && result) {
-      const t = setTimeout(() => {
-        router.push(`/dashboard/organization/${result.organization.id}/home`);
-      }, 1200);
-      return () => clearTimeout(t);
+  const invitation = preview.phase === "valid" ? preview.invitation : null;
+
+  function refused(
+    refusal: Refusal,
+    organisation?: z.infer<typeof ORGANISATION>,
+  ) {
+    const primary = cn(PRIMARY, BUTTON_WIDTH);
+    const action = {
+      "open-organisation": organisation && (
+        <Link
+          href={`/dashboard/organization/${organisation.id}/home`}
+          className={primary}
+        >
+          Open {organisation.name}
+        </Link>
+      ),
+      dashboard: (
+        <Link href="/dashboard" className={primary}>
+          Open your dashboard
+        </Link>
+      ),
+      "sign-in": (
+        <Link href={signInHref} className={primary}>
+          Sign in
+        </Link>
+      ),
+      "switch-account": (
+        <button
+          type="button"
+          onClick={() => void signOutEverywhere(signInHref)}
+          className={primary}
+        >
+          Use another account
+        </button>
+      ),
+      "verify-email": (
+        <Link
+          href={`/auth/verify-email?callbackUrl=${encodeURIComponent(here)}`}
+          className={primary}
+        >
+          Confirm your email address
+        </Link>
+      ),
+      "expert-setup": (
+        // The wizard's add mode creates the expert profile on this account.
+        <Link
+          href={`/form/onboarding?add=EXPERT&callbackUrl=${encodeURIComponent(here)}`}
+          className={primary}
+        >
+          Set up your expert profile
+        </Link>
+      ),
+      retry: (
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className={primary}
+        >
+          Try again
+        </button>
+      ),
+    }[refusal.action];
+    return (
+      <Screen
+        invitation={invitation}
+        title={refusal.title}
+        lead={<p>{refusal.text}</p>}
+      >
+        <TaskActions>
+          {action}
+          {refusal.aside === "stay" && (
+            <Link href="/dashboard" className={TEXT_LINK}>
+              Stay on this account
+            </Link>
+          )}
+          {refusal.aside === "contact" && (
+            <Link href="/contactus" className={TEXT_LINK}>
+              Contact us
+            </Link>
+          )}
+        </TaskActions>
+      </Screen>
+    );
+  }
+
+  function content() {
+    if (isPending || preview.phase === "loading") {
+      return <InviteSkeletonColumn />;
     }
-  }, [status, result, router]);
+    if (step.name === "refused") {
+      return refused(step.refusal, step.organisation);
+    }
+    if (step.name === "joined") {
+      const { id, name } = step.organisation;
+      return (
+        <Screen
+          invitation={invitation}
+          title={`You’re in. Welcome to ${name}.`}
+          lead={
+            <p>
+              Your organisation is now in your dashboard, next to your own
+              account.
+            </p>
+          }
+        >
+          <TaskActions>
+            <Link
+              href={`/dashboard/organization/${id}/home`}
+              className={cn(PRIMARY, BUTTON_WIDTH)}
+            >
+              Open {name}
+            </Link>
+          </TaskActions>
+        </Screen>
+      );
+    }
+    if (step.name === "consent") {
+      return <ConsentScreen invitation={invitation} onAgree={accept} />;
+    }
+    if (step.name === "accepting") {
+      return (
+        <Screen
+          invitation={invitation}
+          title={invitation ? `Joining ${invitation.orgName}` : "One moment"}
+        >
+          <Waiting>This takes a moment.</Waiting>
+        </Screen>
+      );
+    }
+    if (preview.phase === "unreachable") return refused(UNREACHABLE);
+    if (preview.phase === "closed") {
+      // A signed-in visitor is being told why, above.
+      return user?.id ? <InviteSkeletonColumn /> : refused(NOT_WORKING);
+    }
 
-  // Derive org name + logo from whichever source is available:
-  // preview (always) or accept response (after success).
-  const orgName =
-    status === "success" && result
-      ? result.organization.name
-      : preview.phase === "valid"
-        ? preview.orgName
-        : null;
+    const { orgName: name, invitedAs } = preview.invitation;
+    if (!user?.id) {
+      return (
+        <Screen
+          invitation={preview.invitation}
+          title={`${name} invited you to join`}
+          lead={<p>{joinsAs(preview.invitation)}</p>}
+        >
+          <Meaning invitedAs={invitedAs} />
+          <TaskActions>
+            <Link href={signInHref} className={cn(PRIMARY, BUTTON_WIDTH)}>
+              Sign in to join
+            </Link>
+            <Link
+              href={`/auth/signup?callbackUrl=${encodeURIComponent(here)}`}
+              className={cn(OUTLINE, BUTTON_WIDTH)}
+            >
+              Create an account
+            </Link>
+          </TaskActions>
+          <p className="mt-5 text-zinc-600">
+            Use the email address the invitation was sent to.
+          </p>
+        </Screen>
+      );
+    }
+    return (
+      <Screen
+        invitation={preview.invitation}
+        title={`Join ${name}?`}
+        lead={<p>{joinsAs(preview.invitation)}</p>}
+      >
+        <Meaning invitedAs={invitedAs} />
+        <p className="mt-6 text-zinc-600">You’re signed in as {email}.</p>
+        <TaskActions>
+          <button
+            type="button"
+            onClick={() => void accept(false)}
+            className={cn(PRIMARY, BUTTON_WIDTH)}
+          >
+            Join {name}
+          </button>
+          <Link href="/dashboard" className={TEXT_LINK}>
+            Not now
+          </Link>
+        </TaskActions>
+      </Screen>
+    );
+  }
 
-  const orgLogo = preview.phase === "valid" ? preview.orgLogo : null;
-
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-50 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-zinc-100 flex items-center justify-center overflow-hidden">
-            {orgLogo ? (
-              <Image
-                src={orgLogo}
-                alt={orgName ?? "Organization"}
-                width={48}
-                height={48}
-                className="object-cover"
-              />
-            ) : (
-              <Building2 className="w-6 h-6 text-zinc-600" />
-            )}
-          </div>
-          <CardTitle>
-            {orgName ? `Join ${orgName}` : "Organization invitation"}
-          </CardTitle>
-          {preview.phase === "valid" && (
-            <CardDescription>
-              You&apos;ve been invited as{" "}
-              {/^[aeiou]/i.test(preview.invitedAs) ? "an" : "a"}{" "}
-              <span className="font-medium text-zinc-700">
-                {preview.invitedAs}
-              </span>
-            </CardDescription>
-          )}
-          {preview.phase === "loading" && (
-            <CardDescription>Loading invitation details…</CardDescription>
-          )}
-        </CardHeader>
-        <CardContent>
-          {/* Session or preview still loading — match card anatomy */}
-          {(preview.phase === "loading" || isPending) && (
-            <div className="space-y-3 py-2" aria-busy="true">
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-11 w-full rounded-lg" />
-              <Skeleton className="h-11 w-full rounded-lg" />
-            </div>
-          )}
-
-          {/* Authenticated users — always run through the accept flow.
-              The accept API is identity-verified so it can surface specific,
-              helpful errors (e.g. "you're already a member → go to dashboard")
-              rather than the generic message the public preview uses. */}
-          {!isPending && session?.user?.id && status === "consent" && (
-            <InviteConsentStep onAgree={() => accept(true)} />
-          )}
-          {!isPending && session?.user?.id && status !== "consent" && (
-            <>
-              {status === "accepting" || status === "idle" ? (
-                <div className="flex flex-col items-center py-6 gap-2">
-                  <Loader2 className="h-5 w-5 animate-spin text-zinc-400" />
-                  <p className="text-sm text-zinc-500">Accepting invitation…</p>
-                </div>
-              ) : status === "success" && result ? (
-                <div className="text-center space-y-2 py-2">
-                  <CheckCircle2 className="h-10 w-10 text-emerald-500 mx-auto" />
-                  <p className="text-base font-medium text-zinc-900">
-                    {result.alreadyMember
-                      ? "You're already a member!"
-                      : "You're in!"}
-                  </p>
-                  <p className="text-sm text-zinc-500">
-                    {result.alreadyMember
-                      ? `Taking you to ${result.organization.name}…`
-                      : `Welcome to ${result.organization.name}. Redirecting you now…`}
-                  </p>
-                </div>
-              ) : (
-                <div className="text-center space-y-3 py-2">
-                  <AlertCircle className="h-10 w-10 text-red-500 mx-auto" />
-                  <p className="text-sm text-zinc-700">
-                    {error ?? "We could not accept this invitation."}
-                  </p>
-                  {errorCode === "NOT_AN_EXPERT" ? (
-                    // The wizard's add mode creates the expert profile on this
-                    // (already onboarded) account and returns here to accept.
-                    <Link
-                      href={`/form/onboarding?add=EXPERT&callbackUrl=${encodeURIComponent(`/organizations/invite/${token}`)}`}
-                    >
-                      <Button size="sm">Set up your expert profile</Button>
-                    </Link>
-                  ) : null}
-                  <Link href="/dashboard">
-                    <Button variant="outline" size="sm">
-                      Go to dashboard
-                    </Button>
-                  </Link>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Unauthenticated users — preview determines what they see.
-              Generic error for all invalid states prevents state enumeration. */}
-          {!isPending && !session?.user?.id && preview.phase !== "loading" && (
-            <>
-              {preview.phase === "invalid" ? (
-                <div className="text-center space-y-3 py-2">
-                  <AlertCircle className="h-10 w-10 text-red-500 mx-auto" />
-                  <p className="text-sm text-zinc-700">{preview.message}</p>
-                  <Link href="/">
-                    <Button variant="outline" size="sm">
-                      Go to homepage
-                    </Button>
-                  </Link>
-                </div>
-              ) : (
-                <div className="text-center space-y-3">
-                  <p className="text-sm text-zinc-600">
-                    Sign in or create an account to accept this invitation.
-                  </p>
-                  <div className="flex flex-col gap-2">
-                    <Link
-                      href={`/auth/signin?callbackUrl=${encodeURIComponent(
-                        `/organizations/invite/${token}`,
-                      )}`}
-                    >
-                      <Button className="w-full">Sign in</Button>
-                    </Link>
-                    <Link
-                      href={`/auth/signup?callbackUrl=${encodeURIComponent(
-                        `/organizations/invite/${token}`,
-                      )}`}
-                    >
-                      <Button variant="outline" className="w-full">
-                        Create account
-                      </Button>
-                    </Link>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
+  return <Shell palette={PALETTES.pine}>{content()}</Shell>;
 }
 
 /**
- * #1854 — the sign-up consent, shown inline to an invitee who has none (an
- * account created by SSO sign-in). Agreeing records it and joins in one step.
+ * The sign-up consent, shown to an invitee who has none (an account created by
+ * SSO sign-in). Agreeing records it and joins in one step.
  */
-function InviteConsentStep({ onAgree }: Readonly<{ onAgree: () => void }>) {
+function ConsentScreen({
+  invitation,
+  onAgree,
+}: Readonly<{
+  invitation: Invitation | null;
+  onAgree: (grantConsent: boolean) => void;
+}>) {
   return (
-    <div className="space-y-4 py-2">
-      <p className="text-sm text-zinc-700">
-        To join, we need your consent to use your information for these
-        purposes. You can withdraw it at any time in Account › Data consent.
-      </p>
-      <ul className="space-y-2 text-sm">
+    <Screen
+      invitation={invitation}
+      title="One thing before you join"
+      lead={
+        <p>
+          To join, we need your consent to use your information for these
+          purposes. You can withdraw it at any time in Account › Data consent.
+        </p>
+      }
+    >
+      <ul className="mt-7 border-b-[1.5px] border-page-line">
         {SIGNUP_PURPOSES.map((code) => (
-          <li key={code}>
-            <p className="font-medium text-zinc-900">
-              {PURPOSE_CODE_META[code].label}
-            </p>
-            <p className="text-zinc-500">
-              {PURPOSE_CODE_META[code].description}
-            </p>
+          <li key={code} className={cn(RULE, "py-4")}>
+            <b>{PURPOSE_CODE_META[code].label}</b>
+            <p className="mt-1">{PURPOSE_CODE_META[code].description}</p>
           </li>
         ))}
       </ul>
-      <p className="text-xs text-zinc-500">
+      <p className="mt-5">
         By clicking Agree and join, you agree to our{" "}
         <LegalLink href="/terms">Terms and Conditions</LegalLink> and{" "}
         <LegalLink href="/privacy">Privacy Policy</LegalLink>.
       </p>
-      <div className="flex flex-col gap-2">
-        <Button className="w-full" onClick={onAgree}>
+      <TaskActions>
+        <button
+          type="button"
+          onClick={() => onAgree(true)}
+          className={cn(PRIMARY, BUTTON_WIDTH)}
+        >
           Agree and join
-        </Button>
-        <Link href="/dashboard">
-          <Button variant="outline" className="w-full">
-            Not now
-          </Button>
+        </button>
+        <Link href="/dashboard" className={TEXT_LINK}>
+          Not now
         </Link>
-      </div>
-    </div>
+      </TaskActions>
+    </Screen>
   );
 }

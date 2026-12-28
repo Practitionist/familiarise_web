@@ -14,6 +14,7 @@ import { bookTrialInTx } from "../../../lib/trials/book-trial";
 import { futureAt, seedHost } from "./harness";
 import { publishEveryHour, seedBuyer } from "./harness-host";
 import { refundDoor, sessionUser } from "./harness-edges";
+import { seedWaiter } from "./harness-waiters";
 
 vi.mock("../../../lib/auth-helpers", async () =>
   (
@@ -117,6 +118,11 @@ describe("expert cancels a paid trial", () => {
     };
     refundDoor.refundBookingPayment.mockClear();
 
+    const session = await prisma.appointmentOccurrence.findFirstOrThrow({
+      where: { appointment: { trial: { id: trialId } } },
+    });
+    const waiting = await seedWaiter(host.expertProfileId, session);
+
     const res = await DELETE(
       new NextRequest(`http://localhost/api/trials/${trialId}`, {
         method: "DELETE",
@@ -125,6 +131,7 @@ describe("expert cancels a paid trial", () => {
       { params: Promise.resolve({ trialId }) },
     );
     expect(res.status).toBe(200);
+    expect(await waiting()).toBe("NOTIFIED");
 
     const trial = await prisma.trial.findUniqueOrThrow({
       where: { id: trialId },

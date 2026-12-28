@@ -104,7 +104,7 @@ describe("cron-tick targetRequest", () => {
   // latency-sensitive"). The code does not support that: one releases an
   // earnings hold and opens the feedback window once a session's record settles,
   // the other issues a 100% refund, and their only other driver is a `cron:`
-  // schedule ADR 22 measured at ~100 minutes. Twenty-five and ten because each
+  // schedule was measured at ~100 minutes. Twenty-five and ten because each
   // candidate costs a Stream call-report round trip.
   it("drives the earnings release and the no-show refund from the ticker", () => {
     expect(targetRequest(base, "auto-complete-appointments")).toEqual({

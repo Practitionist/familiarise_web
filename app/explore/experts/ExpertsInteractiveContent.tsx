@@ -1,11 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "framer-motion";
-import { Search } from "lucide-react";
+import Link from "next/link";
 import type { IExpertCardData } from "@/types/expert";
 import { pushUrl } from "@/lib/navigation/history";
-import SectionHeader from "@/app/explore/components/SectionHeader";
+import { OpeningSoon } from "@/components/explore/OpeningSoon";
+import { PANEL_BUTTON, PANEL_LINK } from "@/components/explore/WarmPanel";
+import { HEADING, WRAP } from "@/components/marketing/Section";
+import type { ExpertStatKey, IPublicStat } from "@/lib/data/public-stats";
+import { showsShelves } from "@/lib/explore/shelves";
+import { cn } from "@/utils/tailwind";
 import {
   useExperts,
   useExpertsFilters,
@@ -17,17 +21,24 @@ import StickyFilterBar from "./components/StickyFilterBar";
 import StaticTopRows from "./components/StaticTopRows";
 import ExpertResults from "./components/ExpertResults";
 import ExpertDetailsSheet from "./components/ExpertDetailsSheet";
+import { ExpertsHead } from "./components/ExpertsHead";
+import { FeaturedExperts } from "./components/FeaturedExperts";
 import { FieldGuideBanner } from "./components/FieldGuideBanner";
-import type { SortOption } from "./components/SearchBar";
+import { FilterPanel } from "./components/FilterPanel";
+import { SearchBar, type SortOption } from "./components/SearchBar";
 
 interface ExpertsInteractiveContentProps {
   metadata: IExpertsMetaData | null;
+  stats: IPublicStat<ExpertStatKey>[];
+  featuredExperts: IExpertCardData[];
   trendingExperts: IExpertCardData[];
   newestExperts: IExpertCardData[];
 }
 
 export default function ExpertsInteractiveContent({
   metadata,
+  stats,
+  featuredExperts,
   trendingExperts,
   newestExperts,
 }: Readonly<ExpertsInteractiveContentProps>) {
@@ -42,8 +53,16 @@ export default function ExpertsInteractiveContent({
 
   // Main listing — keepPreviousData inside the hook keeps stale results
   // visible during refetch.
-  const { experts, isLoading, isLoadingMore, isRefetching, hasMore, loadMore } =
-    useExperts(filters);
+  const {
+    experts,
+    error,
+    isLoading,
+    isLoadingMore,
+    isRefetching,
+    hasMore,
+    loadMore,
+    refresh,
+  } = useExperts(filters);
 
   // Sentinel-driven infinite scroll. The hook owns the IntersectionObserver
   // lifecycle (one observer per hasMore/isLoading transition, not one per
@@ -80,8 +99,11 @@ export default function ExpertsInteractiveContent({
     return () => window.removeEventListener("popstate", syncFromUrl);
   }, []);
   const selectedExpert = useMemo(
-    () => experts.find((c) => c.id === selectedId) ?? null,
-    [experts, selectedId],
+    () =>
+      experts.find((c) => c.id === selectedId) ??
+      featuredExperts.find((c) => c.id === selectedId) ??
+      null,
+    [experts, featuredExperts, selectedId],
   );
   const openDetails = useCallback((expert: IExpertCardData) => {
     setSelectedId(expert.id);
@@ -134,112 +156,139 @@ export default function ExpertsInteractiveContent({
     [metadata, filters.domain],
   );
 
+  const total = metadata?.expertMetadata.totalExperts;
   const resultSummary = useMemo(() => {
-    const total = metadata?.expertMetadata.totalExperts;
+    const noun = (n: number) => `${n} ${n === 1 ? "expert" : "experts"}`;
+    if (experts.length === 0 && (isLoading || isRefetching)) {
+      return "Loading experts";
+    }
     // The global total is only honest when NO filter is active. Every filter,
     // expert type included, emits a chip, so none of them can be missed here.
-    const isUnfiltered = chips.length === 0;
-    if (typeof total === "number" && isUnfiltered) {
-      return `${total} experts`;
-    }
+    if (typeof total === "number" && chips.length === 0) return noun(total);
+    if (experts.length === 0) return "No experts found";
     return `${experts.length}${hasMore ? "+" : ""} shown`;
-  }, [metadata, chips.length, experts.length, hasMore]);
+  }, [total, chips.length, experts.length, hasMore, isLoading, isRefetching]);
+
+  // Nobody is listed at all; a filtered or failed list says so for itself.
+  const nobodyListed =
+    total === 0 && experts.length === 0 && chips.length === 0 && !error;
+  const shelves = showsShelves(total ?? 0);
 
   return (
-    <section className="py-10 md:py-16">
-      <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12">
-        <StaticTopRows
-          metadata={metadata}
-          trendingExperts={trendingExperts}
-          newestExperts={newestExperts}
-          onSeeAllSort={scrollToBrowse}
-          onDomainSelect={handleDomainSelect}
-        />
-
-        {/* Browse All Experts */}
-        {/* The nav's "Top rated" deep-links here with ?sort=rating, so the
-            anchor needs the same fixed-navbar offset as #domains. */}
-        <div
-          id="all-experts"
-          // Deep-links must land below the fixed header AND the sticky filter
-          // bar (~2 rows); same banner-aware formula as the bar itself.
-          style={{
-            scrollMarginTop:
-              "calc(var(--maintenance-banner-height, 0px) + var(--header-height, 5rem) + 10rem)",
-          }}
-        >
-          <SectionHeader
-            title="Browse Familiarise Experts"
-            icon={<Search className="w-5 h-5 text-white" />}
+    <>
+      <ExpertsHead stats={stats}>
+        {!nobodyListed && (
+          <SearchBar
+            label="Search experts"
+            placeholder="Name, skill or specialty"
+            initialSearch={filters.search}
+            onSearch={(search) => updateFilters({ search })}
+            onSubmit={() => scrollToBrowse()}
+            inputClassName="min-h-[3.75rem] border-2 border-page-deep text-lg"
           />
+        )}
+      </ExpertsHead>
 
-          {/* Search banner (not sticky) */}
-          <motion.div
-            className="mb-6"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-          >
-            <div className="relative mb-6 py-10 px-6 rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-700 overflow-hidden">
-              <div className="absolute inset-0 opacity-10">
-                <div className="absolute top-0 right-0 w-72 h-72 bg-white rounded-full blur-3xl -translate-y-1/2 translate-x-1/4" />
-                <div className="absolute bottom-0 left-0 w-56 h-56 bg-white rounded-full blur-3xl translate-y-1/2 -translate-x-1/4" />
-              </div>
-              <div className="relative text-center">
-                <h2 className="text-2xl md:text-3xl font-bold text-white mb-2">
-                  Find Your Perfect Expert
-                </h2>
-                <p className="text-zinc-400 text-sm md:text-base max-w-lg mx-auto">
-                  Search by name, skill, or specialty to connect with top
-                  experts
-                </p>
+      {shelves && (
+        <>
+          <FeaturedExperts
+            experts={featuredExperts}
+            onQuickView={openDetails}
+          />
+          <StaticTopRows
+            metadata={metadata}
+            trendingExperts={trendingExperts}
+            newestExperts={newestExperts}
+            onSeeAllSort={scrollToBrowse}
+            onDomainSelect={handleDomainSelect}
+          />
+        </>
+      )}
+      {/* With no field tiles, a link to #domains still lands on the list. */}
+      {!shelves && (
+        <div
+          id="domains"
+          className="scroll-mt-[calc(var(--header-height,5rem)+1rem)]"
+        />
+      )}
+
+      <section
+        id="all-experts"
+        aria-label="All experts"
+        className={cn(WRAP, "pb-16 pt-9 md:pt-12")}
+        style={{
+          scrollMarginTop:
+            "calc(var(--maintenance-banner-height, 0px) + var(--header-height, 5rem))",
+        }}
+      >
+        {nobodyListed ? (
+          <OpeningSoon text="Experts you can book one to one will be listed here. Tell us what you need and we’ll help you look.">
+            <Link href="/contactus" className={PANEL_BUTTON}>
+              Tell us what you need
+            </Link>
+            <Link href="/become-an-expert" className={PANEL_LINK}>
+              Become an expert
+            </Link>
+          </OpeningSoon>
+        ) : (
+          <>
+            <h2 className={cn(HEADING, "text-[clamp(1.875rem,3vw,2.875rem)]")}>
+              All experts
+            </h2>
+            <p className="mt-1.5 text-zinc-600">
+              Compare who they are, what they say and what it costs.
+            </p>
+            <div
+              ref={resultsRef}
+              aria-hidden="true"
+              className="h-5"
+              style={{
+                scrollMarginTop:
+                  "calc(var(--maintenance-banner-height, 0px) + var(--header-height, 5rem))",
+              }}
+            />
+            <div className="grid gap-x-[clamp(1.75rem,2.4vw,3rem)] lg:grid-cols-[17.5rem_minmax(0,1fr)]">
+              <aside aria-label="Filters" className="hidden lg:block">
+                <FilterPanel
+                  metadata={metadata}
+                  filters={filters}
+                  updateFilters={updateFilters}
+                />
+              </aside>
+              <div className="min-h-[400px] min-w-0">
+                <StickyFilterBar
+                  metadata={metadata}
+                  filters={filters}
+                  updateFilters={updateFilters}
+                  chips={chips}
+                  onRemoveChip={removeChip}
+                  onClearAll={clearAll}
+                  resultSummary={resultSummary}
+                />
+                {selectedFieldName && (
+                  <FieldGuideBanner fieldName={selectedFieldName} />
+                )}
+                <ExpertResults
+                  experts={experts}
+                  metadata={metadata}
+                  isLoading={isLoading}
+                  isRefetching={isRefetching}
+                  isLoadingMore={isLoadingMore}
+                  groupByDomainId={filters.domain}
+                  sentinelRef={sentinelRef}
+                  onSelect={openDetails}
+                  chips={chips}
+                  onClearAll={clearAll}
+                  failed={Boolean(error)}
+                  onRetry={refresh}
+                />
               </div>
             </div>
-          </motion.div>
-
-          {/* Sticky settings navbar: search + sort + Filters button, with the
-              count and chips beneath. Every facet, expert type included, lives
-              in the Filters sheet (no sidebar grid). */}
-          <div
-            ref={resultsRef}
-            aria-hidden="true"
-            style={{
-              scrollMarginTop:
-                "calc(var(--maintenance-banner-height, 0px) + var(--header-height, 5rem))",
-            }}
-          />
-          <StickyFilterBar
-            metadata={metadata}
-            filters={filters}
-            updateFilters={updateFilters}
-            chips={chips}
-            onRemoveChip={removeChip}
-            onClearAll={clearAll}
-            resultSummary={resultSummary}
-          />
-
-          {selectedFieldName && (
-            <FieldGuideBanner fieldName={selectedFieldName} />
-          )}
-
-          {/* Single-column results: ExpertCard is a two-column card
-              (profile + plan tabs) that collapses badly inside a narrow
-              grid cell, so the sidebar grid was removed. */}
-          <ExpertResults
-            experts={experts}
-            metadata={metadata}
-            isLoading={isLoading}
-            isRefetching={isRefetching}
-            isLoadingMore={isLoadingMore}
-            groupByDomainId={filters.domain}
-            sentinelRef={sentinelRef}
-            onSelect={openDetails}
-          />
-        </div>
-      </div>
+          </>
+        )}
+      </section>
 
       <ExpertDetailsSheet expert={selectedExpert} onClose={closeDetails} />
-    </section>
+    </>
   );
 }

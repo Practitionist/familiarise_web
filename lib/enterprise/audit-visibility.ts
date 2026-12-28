@@ -70,3 +70,13 @@ export function visibleAuditCategories(
     AUDIT_MONEY_CATEGORIES.includes(category) ? money : ops,
   );
 }
+
+/** The Who filter's one value for every platform admin, who act through a stub id with no membership. */
+export const PLATFORM_ACTOR = "platform";
+export const PLATFORM_ACTOR_PREFIX = "__admin_stub_";
+
+export function auditActorWhere(actorId: string): Prisma.OrgAuditLogWhereInput {
+  return actorId === PLATFORM_ACTOR
+    ? { actorOrgMembershipId: { startsWith: PLATFORM_ACTOR_PREFIX } }
+    : { actorOrgMembershipId: actorId };
+}

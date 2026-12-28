@@ -106,6 +106,16 @@ export const getExpertDetail = cache(async (expertId: string) => {
           },
         },
       },
+      achievements: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          url: true,
+          achievementType: true,
+        },
+      },
       domain: true,
       subDomains: true,
       tags: true,

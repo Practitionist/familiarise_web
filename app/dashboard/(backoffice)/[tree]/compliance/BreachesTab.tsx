@@ -3,15 +3,12 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { z } from "zod";
 
+import { ListPanel } from "@/components/dashboard/backoffice/record-parts";
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 import { BREACH_REPORTING_DEADLINE_HOURS } from "@/lib/backoffice/queue-predicates";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
@@ -21,6 +18,7 @@ import {
   BREACH_STEPS,
   type BreachStep,
 } from "@/schemas/backoffice/data-breach";
+import { cn } from "@/utils/tailwind";
 
 import {
   ago,
@@ -83,77 +81,78 @@ const stepTime = (b: Breach, step: BreachStep): string | null =>
 const stamp = (iso: string | null) =>
   iso ? <OperatorTime value={iso} /> : "Not yet";
 
-/** The breach table's columns; `highlight` is the row an alert email linked to. */
-function breachColumns(
-  highlight: string | null,
-  onRecorded: () => void,
-): ResponsiveColumn<Breach>[] {
-  return [
-    {
-      key: "cause",
-      header: "Breach",
-      primary: true,
-      cell: (b) => (
-        <div>
-          <p className={b.id === highlight ? "font-semibold" : "font-medium"}>
-            {b.rootCause.slice(0, 80)}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Aware <OperatorTime value={b.detectedAt} /> ({ago(b.detectedAt)}) ·{" "}
-            {b.affectedCount} people
+/** One breach: what happened and where each of its three duties stands. */
+function BreachRow({
+  breach: b,
+  highlighted,
+  onRecorded,
+}: Readonly<{
+  breach: Breach;
+  /** The row an alert email linked to. */
+  highlighted: boolean;
+  onRecorded: () => void;
+}>) {
+  const owed = BREACH_STEPS.filter((step) => !stepTime(b, step));
+  return (
+    <li
+      aria-current={highlighted ? "true" : undefined}
+      className={cn(
+        "space-y-2 px-4 py-4 sm:px-5",
+        highlighted && "bg-muted/60",
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-60">
+          <p className="break-words text-sm font-medium">{b.rootCause}</p>
+          <p className="text-[13px] text-muted-foreground">
+            We found out <OperatorTime value={b.detectedAt} /> (
+            {ago(b.detectedAt)}) · {b.affectedCount}{" "}
+            {b.affectedCount === 1 ? "person" : "people"}
           </p>
         </div>
-      ),
-    },
-    {
-      key: "board-notice",
-      header: "Board first notice",
-      cell: (b) => stamp(b.boardInitialNoticeAt),
-    },
-    {
-      key: "board-report",
-      header: "Board report (72 h)",
-      cell: reportDeadline,
-    },
-    {
-      key: "people",
-      header: "People notified",
-      cell: (b) =>
-        b.principalsNotifiedAt ? (
-          <span>
-            <OperatorTime value={b.principalsNotifiedAt} />
-            {b.principalNotificationChannel &&
-              ` · ${noticeChannelLabel(b.principalNotificationChannel)}`}
-          </span>
-        ) : (
-          "Not yet"
-        ),
-    },
-    {
-      key: "ref",
-      header: "Board reference",
-      cell: (b) => b.dpbReference ?? "—",
-    },
-    {
-      key: "actions",
-      header: "",
-      cell: (b) => (
-        <div className="flex flex-wrap items-center gap-2">
-          {b.reportedAt && b.principalsNotifiedAt && (
-            <StatusBadge label="Closed" tone="neutral" />
-          )}
-          {BREACH_STEPS.filter((step) => !stepTime(b, step)).map((step) => (
-            <RecordBreachStep
-              key={step}
-              breach={b}
-              step={step}
-              onRecorded={onRecorded}
-            />
-          ))}
-        </div>
-      ),
-    },
-  ];
+        {reportDeadline(b)}
+      </div>
+      <dl className="space-y-1 text-[13px]">
+        {(
+          [
+            ["First notice to the Board", stamp(b.boardInitialNoticeAt)],
+            ["Report within 72 hours", stamp(b.reportedAt)],
+            [
+              "People told",
+              b.principalsNotifiedAt ? (
+                <>
+                  <OperatorTime value={b.principalsNotifiedAt} />
+                  {b.principalNotificationChannel &&
+                    ` · ${noticeChannelLabel(b.principalNotificationChannel)}`}
+                </>
+              ) : (
+                "Not yet"
+              ),
+            ],
+            ["Board reference", b.dpbReference ?? "—"],
+          ] satisfies [string, ReactNode][]
+        ).map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 break-words text-right">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {b.reportedAt && b.principalsNotifiedAt && (
+          <StatusBadge label="Closed" tone="neutral" />
+        )}
+        {owed.map((step) => (
+          <RecordBreachStep
+            key={step}
+            breach={b}
+            step={step}
+            onRecorded={onRecorded}
+          />
+        ))}
+      </div>
+    </li>
+  );
 }
 
 /** Personal-data breaches and the three notices each one owes. */
@@ -163,7 +162,7 @@ export function BreachesTab() {
   const highlight = useSearchParams().get("id");
   const [view, setView] = useState<QueueView>("open");
   const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, error, refetch, isPlaceholderData } = useQuery({
     queryKey: [QUERY_KEY, view, page],
     queryFn: () =>
       getPage(
@@ -174,18 +173,11 @@ export function BreachesTab() {
     placeholderData: keepPreviousData,
   });
   const refresh = () => invalidate(QUERY_KEY);
-  const columns = breachColumns(highlight, refresh);
+  const rows = data?.data ?? [];
   return (
     <div className="space-y-4">
-      <ReportBreachDialog onReported={refresh} />
-      <ResponsiveTable<Breach>
-        columns={columns}
-        rows={data?.data ?? []}
-        getRowId={(b) => b.id}
-        isLoading={isLoading && !data}
-        error={error && !data ? error : undefined}
-        onRetry={() => void refetch()}
-        toolbar={
+      <ListPanel
+        filters={
           <QueueViewFilter
             view={view}
             onChange={(next) => {
@@ -194,19 +186,36 @@ export function BreachesTab() {
             }}
           />
         }
+        loading={isLoading && !data}
+        failed={Boolean(error) && !data}
+        onRetry={() => void refetch()}
+        errorTitle="Breaches could not load"
+        stale={isPlaceholderData}
+        isEmpty={rows.length === 0}
         empty={
-          <p className="py-10 text-center text-sm text-muted-foreground">
-            {view === "open" ? "No open breaches." : "No closed breaches."}
-          </p>
+          <EmptyState
+            title={view === "open" ? "No open breaches" : "No closed breaches"}
+          />
         }
-      />
-      <TablePagination
-        className="pt-2"
-        page={page}
-        pageSize={COMPLIANCE_PAGE_SIZE}
-        total={data?.total ?? 0}
-        onPageChange={setPage}
-      />
+        pagination={{
+          page,
+          pageSize: COMPLIANCE_PAGE_SIZE,
+          total: data?.total ?? 0,
+          onPageChange: setPage,
+        }}
+      >
+        {rows.map((breach) => (
+          <BreachRow
+            key={breach.id}
+            breach={breach}
+            highlighted={breach.id === highlight}
+            onRecorded={refresh}
+          />
+        ))}
+      </ListPanel>
+      <div className="flex justify-end">
+        <ReportBreachDialog onReported={refresh} />
+      </div>
     </div>
   );
 }

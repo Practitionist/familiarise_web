@@ -79,6 +79,7 @@ function pick(files: string[], release = false): string {
 it.each([
   [["docs/a.md", "README.md", ".claude/hooks/x.sh", "prompts/p.txt"]],
   [["lib/payments/AGENTS.md"]],
+  [["docs/a.md", "scripts/ci/docs-baseline.json"]],
 ])("skips the code jobs for %j", (files) => {
   expect(pick(files)).toBe("code=false db=false");
   expect(pick(files, true)).toBe("code=false db=false");

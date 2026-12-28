@@ -116,7 +116,7 @@ it("says who was refunded what for which booking, how much outside the app, what
 
   const queue = queues.find((q) => q.key === "refundedLiveBookings");
   expect(queue).toMatchObject({
-    label: "Fully refunded, booking still live",
+    label: "Refunded, but the booking is still on",
   });
   expect(queue?.items).toEqual({
     total: 2,
@@ -132,7 +132,7 @@ it("says who was refunded what for which booking, how much outside the app, what
         links: [
           { label: "Booking", path: "appointments/appt-1to1" },
           { label: "Payment", path: "payments/pay-1to1" },
-          { label: "Entity trace", path: "trace?kind=payment&id=pay-1to1" },
+          { label: "Follow the money", path: "trace?kind=payment&id=pay-1to1" },
         ],
       },
       {
@@ -145,7 +145,7 @@ it("says who was refunded what for which booking, how much outside the app, what
         links: [
           { label: "Booking", path: "appointments/appt-webinar" },
           { label: "Payment", path: "payments/pay-seat" },
-          { label: "Entity trace", path: "trace?kind=payment&id=pay-seat" },
+          { label: "Follow the money", path: "trace?kind=payment&id=pay-seat" },
         ],
       },
     ],

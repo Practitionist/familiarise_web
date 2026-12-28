@@ -45,6 +45,7 @@ vi.mock("../../lib/booking/allocation/event-data", () => ({
 }));
 vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
   recomputeEarningsHold: async () => undefined,
+  restoreEarningsHold: vi.fn(async () => 0),
 }));
 vi.mock("../../lib/collaborators/recipients", () => ({
   collaboratorUserIds: async () => [],
@@ -53,6 +54,7 @@ vi.mock("../../lib/novu/service", () => ({
   notifyAppointmentRescheduled: vi.fn(async () => []),
   notifyAppointmentBooked: vi.fn(async () => []),
   notifyAppointmentCancelled: vi.fn(async () => []),
+  notifyAppointmentCompleted: vi.fn(async () => []),
 }));
 vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: vi.fn(async () => undefined),
@@ -63,6 +65,7 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
 vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentRescheduledEmail: vi.fn(async () => []),
   stageAppointmentCancelledEmail: vi.fn(async () => []),
+  stageAppointmentCompletedEmails: vi.fn(async () => []),
 }));
 
 import prisma from "@/lib/prisma";
@@ -237,6 +240,7 @@ export function buildWorld(
     appointmentOccurrence: occurrences,
     user: { findMany: async () => [] },
     appointmentParticipant: memTable(seats.map(({ seat }) => seat)),
+    windowBackupInterest: memTable([]),
     payment: memTable(seats.map(({ payment }) => payment)),
     bookingStatusHistory: memTable([]),
     // The payment row lock a credit seat's item takes.

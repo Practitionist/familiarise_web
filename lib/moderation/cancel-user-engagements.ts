@@ -16,6 +16,7 @@
  * interleave with a learner's cancel or an expert's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
+import { stageNoticesForAppointmentHolds } from "@/lib/booking/backup-interest";
 import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
 import * as Sentry from "@sentry/nextjs";
@@ -419,6 +420,7 @@ async function runWorkItem(
       case "consultation":
       case "mentorship":
         await cancelExclusiveEngagement(item.kind, item.id, {
+          targetUserId,
           initiatedByUserId,
           notes,
           summary,
@@ -635,7 +637,7 @@ async function casCancelExclusiveEngagement(
   kind: "consultation" | "mentorship",
   engagementId: string,
   appointmentId: string | null,
-  ctx: { initiatedByUserId: string; notes?: string },
+  ctx: { initiatedByUserId: string; notes?: string; expertStays: boolean },
 ): Promise<ExclusiveCancel | null> {
   const now = new Date();
   const cancellationData = {
@@ -731,6 +733,12 @@ async function casCancelExclusiveEngagement(
         !refund?.creditReturnNeedsReview
       ) {
         await stampTranchesOnCancel(tx, { paymentId, now });
+      }
+      // A banned expert's time is nobody's to book.
+      if (appointmentId && ctx.expertStays) {
+        await stageNoticesForAppointmentHolds(tx, appointmentId, {
+          includeConfirmed: true,
+        });
       }
       await releaseEngagementOccurrences(
         tx,
@@ -858,6 +866,7 @@ async function cancelExclusiveEngagement(
   kind: "consultation" | "mentorship",
   engagementId: string,
   ctx: {
+    targetUserId: string;
     initiatedByUserId: string;
     notes?: string;
     summary: BulkCancelSummary;
@@ -875,7 +884,7 @@ async function cancelExclusiveEngagement(
     kind,
     engagementId,
     appointmentId,
-    ctx,
+    { ...ctx, expertStays: engagement.expertUser?.id !== ctx.targetUserId },
   );
   if (!cancelled) return; // nothing to cancel, so no refund
 

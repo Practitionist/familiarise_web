@@ -223,7 +223,7 @@ function StartIntervention({
       {asserted && (
         <p role="note" className="rounded border border-border p-2 text-xs">
           This basis isn&apos;t verified by the system. You are asserting it,
-          and your reason is kept in the audit log.
+          and your reason is kept in the activity log.
         </p>
       )}
       <fieldset className="space-y-1">

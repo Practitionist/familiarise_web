@@ -10,17 +10,24 @@ import { PlatformFeedbackCategory } from "@prisma/client";
 import { useState } from "react";
 import { z } from "zod";
 
-import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import {
   FeedbackBatchBar,
   FeedbackBatchNotice,
 } from "@/components/dashboard/backoffice/feedback/FeedbackBatchBar";
 import {
+  ACTIONS_IN_STATE,
   FEEDBACK_ACTIONS,
-  FeedbackRowAction,
-  feedbackColumns,
+  FeedbackDrawer,
   type FeedbackAction,
-} from "@/components/dashboard/backoffice/feedback/feedback-columns";
+} from "@/components/dashboard/backoffice/feedback/FeedbackDrawer";
+import {
+  RowButton,
+  SectionTabs,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
 import { StaffSupportComposeDialog } from "@/components/dashboard/backoffice/support/StaffSupportComposeDialog";
 import {
   AllCaughtUp,
@@ -30,17 +37,15 @@ import {
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import {
-  ResponsiveTable,
-  useRowSelection,
-} from "@/components/ui/responsive-table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useRowSelection } from "@/components/ui/responsive-table";
 import { useToast } from "@/hooks/use-toast";
 import { useListParams, type ListSort } from "@/hooks/useListParams";
 import {
   FEEDBACK_STATES,
   FEEDBACK_STATE_LABEL,
+  feedbackStateOf,
   type FeedbackState,
 } from "@/lib/backoffice/feedback-states";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
@@ -48,7 +53,9 @@ import {
   feedbackPageSchema,
   type PlatformFeedback,
 } from "@/lib/backoffice/people-list-schemas";
+import { formatPerson } from "@/lib/backoffice/person";
 import { PLATFORM_FEEDBACK_CATEGORY_LABEL } from "@/lib/labels/session-labels";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { MAX_TITLE_LENGTH } from "@/lib/validation/input-limits";
 import {
   feedbackBatchResponseSchema,
@@ -78,8 +85,10 @@ const RATING_OPTIONS = [
   })),
 ];
 
-const withCount = (label: string, count: number | undefined) =>
-  count === undefined ? label : `${label} (${count})`;
+const ORDER_OPTIONS = [
+  { value: "desc", label: "Newest first" },
+  { value: "asc", label: "Oldest first" },
+];
 
 async function refusalOf(response: Response, fallback: string) {
   const body = refusalSchema.safeParse(await response.json().catch(() => null));
@@ -98,8 +107,8 @@ function EmptyFeedback({
     <EmptyState
       title={
         state === "seen"
-          ? "No feedback is marked as seen"
-          : "No feedback is marked as done"
+          ? "Nothing is marked as seen"
+          : "Nothing is marked as done"
       }
     />
   );
@@ -133,7 +142,7 @@ function useFeedbackList() {
       return readListBody(
         response,
         feedbackPageSchema,
-        "Failed to fetch feedback",
+        "Feedback could not be loaded",
       );
     },
     placeholderData: keepPreviousData,
@@ -215,29 +224,74 @@ function useFeedbackWrites(
   };
 }
 
-/** The table's renderer for the one action a row shows. */
-function feedbackRowAction(
-  busy: boolean,
-  onAction: (feedback: PlatformFeedback, action: FeedbackAction) => void,
-) {
-  return (feedback: PlatformFeedback) => (
-    <FeedbackRowAction feedback={feedback} busy={busy} onAction={onAction} />
+/** One feedback on the list: tick it, open it, or take its next step. */
+function FeedbackRow({
+  feedback,
+  picked,
+  busy,
+  onPick,
+  onOpen,
+  onAction,
+}: Readonly<{
+  feedback: PlatformFeedback;
+  /** Whether it is ticked; undefined where rows are not ticked. */
+  picked: boolean | undefined;
+  busy: boolean;
+  onPick: () => void;
+  onOpen: () => void;
+  onAction: (action: FeedbackAction) => void;
+}>) {
+  const [next] = ACTIONS_IN_STATE[feedbackStateOf(feedback.status)];
+  return (
+    <ListRow
+      roomy
+      lead={
+        picked === undefined ? undefined : (
+          <Checkbox
+            checked={picked}
+            onCheckedChange={onPick}
+            aria-label={`Tick ${feedback.title}`}
+            className="relative z-10"
+          />
+        )
+      }
+      title={<RowButton onClick={onOpen}>{feedback.title}</RowButton>}
+      detail={
+        <>
+          {formatPerson(feedback.user).primary} ·{" "}
+          {PLATFORM_FEEDBACK_CATEGORY_LABEL[feedback.category]} ·{" "}
+          <OperatorTime value={feedback.createdAt} />
+        </>
+      }
+      meta={
+        feedback.rating !== null && (
+          <span className="text-sm tabular-nums">
+            {feedback.rating} out of 5
+          </span>
+        )
+      }
+      actions={
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => onAction(next)}
+        >
+          {FEEDBACK_ACTIONS[next].label}
+        </Button>
+      }
+    />
   );
 }
 
 /**
- * Product feedback in three tabs (New, Seen, Done) over the five stored
- * statuses. A row opens its full text in place; the list's tab, filters, sort
+ * What people tell us about the product, in three tabs (New, Seen, Done) over
+ * the five stored statuses. A row opens its full text; the tab, filters, order
  * and page live in the URL.
  */
 export function FeedbackPage() {
-  const { basePath, can } = useBackofficeCapability();
   const { list, state, category, rating, query } = useFeedbackList();
-  const { data, isPending, isError, refetch } = query;
-
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const { data, isPending, isError, isPlaceholderData, refetch } = query;
+  const [reading, setReading] = useState<PlatformFeedback | null>(null);
   const [caseFor, setCaseFor] = useState<PlatformFeedback | null>(null);
   const [batchResults, setBatchResults] = useState<
     FeedbackBatchResult[] | null
@@ -249,22 +303,11 @@ export function FeedbackPage() {
     setBatchResults(results);
     selection.clear();
   });
-  const toggleExpand = (id: string) =>
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  // Only new feedback can be marked seen, so only the New tab ticks rows.
+  const ticks = state === "new";
+  const picked = selection.selectedIds;
 
   const filtered = Boolean(list.q) || category !== null || rating !== null;
-  const categoryOptions = [
-    { value: ALL, label: "All categories" },
-    ...(data?.categories ?? []).map((value) => ({
-      value,
-      label: PLATFORM_FEEDBACK_CATEGORY_LABEL[value],
-    })),
-  ];
   const setSelect = (key: "category" | "rating") => (value: string) =>
     list.setFilter(key, value === ALL ? null : value);
   // Clear keeps the tab: it is where the operator is, not a filter.
@@ -275,56 +318,52 @@ export function FeedbackPage() {
       filters: { category: null, rating: null },
     });
 
-  const columns = feedbackColumns({
-    basePath,
-    canOpenUsers: can("users.read"),
-    canOpenCase: can("tickets.manage"),
-    expandedIds,
-    busy,
-    onToggleExpand: toggleExpand,
-    onAction: act,
-    onOpenCase: setCaseFor,
-  });
-
   return (
-    <div className="space-y-6">
-      <PageHeader title="Feedback" />
-      <Tabs
+    <>
+      <PageHeader
+        title="Feedback"
+        description="What people tell us about the site. They get a notice each time you mark theirs."
+      />
+      <SectionTabs
+        tabs={FEEDBACK_STATES.map((tab) => ({
+          value: tab,
+          label: FEEDBACK_STATE_LABEL[tab],
+          count: data?.counts[tab],
+        }))}
         value={state}
-        onValueChange={(value) => {
+        onChange={(value) => {
           setBatchResults(null);
           list.setFilter("state", value === "new" ? null : value);
         }}
       >
-        <TabsList>
-          {FEEDBACK_STATES.map((tab) => (
-            <TabsTrigger key={tab} value={tab}>
-              {withCount(FEEDBACK_STATE_LABEL[tab], data?.counts[tab])}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value={state} className="space-y-4">
-          {batchResults && (
-            <FeedbackBatchNotice
-              results={batchResults}
-              onDismiss={() => setBatchResults(null)}
-            />
-          )}
-          <ResponsiveTable<PlatformFeedback>
-            toolbar={
+        {batchResults && (
+          <FeedbackBatchNotice
+            results={batchResults}
+            onDismiss={() => setBatchResults(null)}
+          />
+        )}
+        <ListPanel
+          filters={
+            <div className="space-y-3">
               <FilterBar
                 search={{
                   label: "Search feedback",
-                  placeholder: "Search feedback",
+                  placeholder: "Words, name or email",
                   value: list.q,
                   onChange: list.setQ,
                 }}
                 selects={[
                   {
                     key: "category",
-                    label: "Category",
+                    label: "About",
                     value: category ?? ALL,
-                    options: categoryOptions,
+                    options: [
+                      { value: ALL, label: "About anything" },
+                      ...(data?.categories ?? []).map((value) => ({
+                        value,
+                        label: PLATFORM_FEEDBACK_CATEGORY_LABEL[value],
+                      })),
+                    ],
                     onChange: setSelect("category"),
                   },
                   {
@@ -334,54 +373,79 @@ export function FeedbackPage() {
                     options: RATING_OPTIONS,
                     onChange: setSelect("rating"),
                   },
+                  {
+                    key: "order",
+                    label: "Order",
+                    value: list.sort?.dir ?? NEWEST_FIRST.dir,
+                    options: ORDER_OPTIONS,
+                    onChange: (dir) =>
+                      list.setSort({
+                        key: NEWEST_FIRST.key,
+                        dir: dir === "asc" ? "asc" : "desc",
+                      }),
+                  },
                 ]}
                 canClear={filtered}
                 onClear={clear}
               />
+              {ticks && rows.length > 0 && (
+                <FeedbackBatchBar
+                  count={picked.size}
+                  allPicked={selection.allSelected}
+                  busy={busy}
+                  onPickAll={selection.onToggleAll}
+                  onMarkSeen={() => markSeen([...picked])}
+                />
+              )}
+            </div>
+          }
+          loading={isPending}
+          failed={isError && !data}
+          onRetry={() => void refetch()}
+          errorTitle="Feedback could not be loaded"
+          isEmpty={rows.length === 0}
+          empty={
+            <EmptyFeedback state={state} filtered={filtered} onClear={clear} />
+          }
+          stale={isPlaceholderData}
+          pagination={
+            data && {
+              page: data.pagination.page,
+              pageSize: data.pagination.limit,
+              total: data.pagination.total,
+              onPageChange: list.setPage,
             }
-            columns={columns}
-            rows={rows}
-            getRowId={(feedback) => feedback.id}
-            onRowClick={(feedback) => toggleExpand(feedback.id)}
-            rowActions={feedbackRowAction(busy, act)}
-            // Only new feedback can be marked seen, so only the New tab ticks rows.
-            selectable={state === "new"}
-            selectedIds={selection.selectedIds}
-            allSelected={selection.allSelected}
-            onToggle={selection.onToggle}
-            onToggleAll={selection.onToggleAll}
-            bulkBar={
-              <FeedbackBatchBar
-                count={selection.selectedIds.size}
-                busy={busy}
-                onMarkSeen={() => markSeen([...selection.selectedIds])}
-                onClear={selection.clear}
-              />
-            }
-            sort={list.sort}
-            onSortChange={list.setSort}
-            isLoading={isPending && !data}
-            error={isError && !data}
-            onRetry={() => void refetch()}
-            empty={
-              <EmptyFeedback
-                state={state}
-                filtered={filtered}
-                onClear={clear}
-              />
-            }
-          />
-          {data && data.pagination.total > 0 && (
-            <TablePagination
-              page={data.pagination.page}
-              pageSize={data.pagination.limit}
-              total={data.pagination.total}
-              onPageChange={list.setPage}
+          }
+        >
+          {rows.map((feedback) => (
+            <FeedbackRow
+              key={feedback.id}
+              feedback={feedback}
+              picked={ticks ? picked.has(feedback.id) : undefined}
+              busy={busy}
+              onPick={() => selection.onToggle(feedback.id)}
+              onOpen={() => setReading(feedback)}
+              onAction={(action) => act(feedback, action)}
             />
-          )}
-        </TabsContent>
-      </Tabs>
+          ))}
+        </ListPanel>
+      </SectionTabs>
 
+      {reading && (
+        <FeedbackDrawer
+          feedback={reading}
+          busy={busy}
+          onAction={(action) => {
+            act(reading, action);
+            setReading(null);
+          }}
+          onOpenCase={() => {
+            setCaseFor(reading);
+            setReading(null);
+          }}
+          onClose={() => setReading(null)}
+        />
+      )}
       {caseFor && (
         <StaffSupportComposeDialog
           // A fresh dialog per feedback: its author and title are read once.
@@ -399,6 +463,6 @@ export function FeedbackPage() {
           }}
         />
       )}
-    </div>
+    </>
   );
 }

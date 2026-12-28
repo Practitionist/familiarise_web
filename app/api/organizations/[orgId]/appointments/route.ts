@@ -6,8 +6,9 @@
  * personal `/api/appointments?orgScope=...` route uses, so the response
  * shape is identical.
  *
- * Query params: `appointmentType`, `page`, `perPage`, `members=suspended`
- * (#1527 decision 6 — sessions of suspended members, from the action centre).
+ * Query params: `appointmentType`, `page`, `perPage`, `q` (title or person),
+ * `status`, and `members=suspended` (sessions of suspended members, which
+ * Overview links to).
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -15,6 +16,7 @@ import { z } from "zod";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { getOrgAppointments } from "@/lib/data/org-appointments";
 import { parsePagination } from "@/lib/enterprise/validators";
+import { OrgAppointmentStatusSchema } from "@/lib/appointments/org-list-filters";
 
 // TRIAL is absent on purpose. A trial is a B2C acquisition session — checkout
 // never stamps Appointment.organizationId on one — so the org scope's where
@@ -26,6 +28,8 @@ const QuerySchema = z.object({
     .enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS"])
     .optional(),
   members: z.literal("suspended").optional(),
+  q: z.string().trim().max(100).optional(),
+  status: OrgAppointmentStatusSchema.optional(),
 });
 
 export async function GET(
@@ -43,6 +47,8 @@ export async function GET(
   const filters = QuerySchema.safeParse({
     appointmentType: url.searchParams.get("appointmentType") ?? undefined,
     members: url.searchParams.get("members") ?? undefined,
+    q: url.searchParams.get("q") ?? undefined,
+    status: url.searchParams.get("status") ?? undefined,
   });
   if (!filters.success) {
     return NextResponse.json(
@@ -55,6 +61,8 @@ export async function GET(
   const result = await getOrgAppointments(orgId, {
     appointmentType: filters.data.appointmentType,
     suspendedMembersOnly: filters.data.members === "suspended",
+    q: filters.data.q,
+    status: filters.data.status,
     page: pagination.page,
     perPage: pagination.pageSize,
   });

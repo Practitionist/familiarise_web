@@ -15,11 +15,11 @@ describe("ProductsFilters", () => {
       (c) =>
         c.includes("appearance-none") ||
         c.includes("pl-9") ||
-        c.includes("bg-primary") ||
-        c.includes("hover:bg-accent"),
+        c.includes("bg-page-deep px-5") ||
+        c.includes("underline-offset-[5px]"),
     );
     expect(controls.length).toBeGreaterThanOrEqual(5);
-    for (const control of controls) expect(control).toContain("h-10");
+    for (const control of controls) expect(control).toContain("h-14");
   });
 
   it("offers every selectable category, Video included", () => {

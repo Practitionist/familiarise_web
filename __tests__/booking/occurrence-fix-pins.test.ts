@@ -30,7 +30,10 @@ import { confirmExistingAppointment } from "@/lib/payments/webhooks/handlers";
 import { replayByIdempotencyKey } from "@/lib/payments/operations/checkout-replay";
 import { reconcileOrphanedConfirmations } from "@/scripts/payments/reconcile-orphaned-confirmations";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
-import { notSettledElsewhereWhere } from "@/lib/payments/webhooks/auto-refund-marker";
+import {
+  notSettledElsewhereWhere,
+  unreturnedCaptureWhere,
+} from "@/lib/payments/webhooks/auto-refund-marker";
 import {
   buildCohostCommitmentFilter,
   buildDeadHoldFilter,
@@ -503,8 +506,8 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           appointment: { occurrences: { some: live } },
-          // A capture on its way back to the payer is never re-driven into a booking.
-          AND: [notSettledElsewhereWhere],
+          // A capture returned, on its way back or disputed is never re-driven into a booking.
+          AND: [notSettledElsewhereWhere, unreturnedCaptureWhere],
         }),
       }),
     );

@@ -201,7 +201,7 @@ it("prunes an expired proposal before the log it executed, and keeps a log a ret
   expect(proposals.map((row) => row.id)).toEqual([kept.id]);
 });
 
-it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest runs", async () => {
+it("prunes only plain old no-op runs, keeping checkpoint, idle, target-list, admin and newest runs", async () => {
   const jobName = `retention-noop-${randomUUID()}`;
   const run = (
     days: number,
@@ -227,6 +227,7 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
   const plain = await run(20, { result: { reason: "plain" } });
   const checkpoint = await run(19, { result: { checkpoint: { cursor: "c" } } });
   const idle = await run(18, { result: { idle: ["some-target"] } });
+  const listing = await run(17.5, { result: { targets: ["some-target"] } });
   const admin = await run(17, {
     trigger: "ADMIN",
     triggeredByUserId: "0193b2c4-0000-7000-8000-0000000000aa",
@@ -243,6 +244,7 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
   expect(left.map((row) => row.id)).toEqual([
     checkpoint.id,
     idle.id,
+    listing.id,
     admin.id,
     newest.id,
   ]);

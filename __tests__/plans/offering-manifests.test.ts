@@ -85,7 +85,7 @@ describe("offering manifests", () => {
   });
 
   it("gives every type the same positioning fields", () => {
-    // These are what ADR 24 added, and the org catalog silently dropped.
+    // Positioning fields that the organisation catalog must not drop.
     for (const manifest of ALL) {
       const names = fieldNames(manifest);
       expect(names).toContain("subtitle");
@@ -189,17 +189,14 @@ describe("offering manifests", () => {
     expect(descriptionIdx).toBeGreaterThan(inputIdx);
   });
 
-  it("renders ThisMonthCard in a 2x2 StatRow grid and prevents Stat value overflow", async () => {
+  it("lets This month labels shrink and prevents Stat value overflow", async () => {
     const fs = await import("node:fs");
     const path = await import("node:path");
     const cardSource = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "app/dashboard/expert/[expertId]/(features)/home/ThisMonthCard.tsx",
-      ),
+      path.join(process.cwd(), "components/dashboard/home/Figure.tsx"),
       "utf8",
     );
-    expect(cardSource).toContain("<StatRow columns={2}>");
+    expect(cardSource).toContain('<span className="min-w-0">');
 
     const statSource = fs.readFileSync(
       path.join(process.cwd(), "components/dashboard/Stat.tsx"),

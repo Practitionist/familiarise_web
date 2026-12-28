@@ -8,20 +8,13 @@ import type { Prisma } from "@prisma/client";
 
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
-import {
-  stageAppointmentCancelledEmail,
-  stageAppointmentRescheduledEmail,
-} from "@/lib/email/senders/booking";
-import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
-import { appointmentItemHref } from "@/lib/novu/resolve-href";
+import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import {
   notifyAppointmentBooked,
-  notifyAppointmentCancelled,
   notifyAppointmentRescheduled,
 } from "@/lib/novu/service";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { notificationScope } from "@/lib/novu/workflows";
 import prisma, { type Tx } from "@/lib/prisma";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
 import { requestLockTiers } from "@/utils/appointmentlock";
@@ -31,6 +24,7 @@ import {
   verifyHostFreeForMove,
   verifyWithinHostHours,
 } from "./class-sessions";
+import { extraBell, stageExtraCancelled } from "./extra-session-end";
 import {
   assertStillSold,
   parentWord,
@@ -184,21 +178,6 @@ const seatedLearners = async (
       select: { userId: true },
     })
   ).map((seat) => seat.userId);
-
-/** The bell both notices share. It opens the class or plan, because an extra has no page of its own. */
-const extraBell = (parent: ExtraParent, startsAt: Date) => {
-  const { plan, appointmentId } = parent;
-  return {
-    ...notificationScope(parent.organizationId),
-    appointmentId,
-    appointmentType: EXTRA_KIND,
-    expertName: plan.expertProfile?.user.name ?? "Your host",
-    learnerName: "Participant",
-    planTitle: planTitleOrSessionLabel(plan.title, parent.kind),
-    dateTime: startsAt.toISOString(),
-    dashboardUrl: appointmentItemHref(appointmentId),
-  };
-};
 
 /** The expert and co-hosts who did not act themselves and are not learners here. A mentorship has no co-hosts. */
 const hostSideToTell = async (
@@ -662,48 +641,19 @@ export async function cancelExtraSession(args: {
       (id) => id !== actorUserId,
     );
     const team = await hostSideToTell(tx, parent, [actorUserId, ...learners]);
-    const goesAhead = `The ${word} itself goes ahead as planned`;
-    const bell = {
-      ...extraBell(parent, session.startsAt),
-      reason: byStaff ? "MODERATION" : goesAhead,
-      cancelledBy: byStaff ? ("system" as const) : ("expert" as const),
-    };
-    const opts = {
-      tx,
-      deferAttempt: true,
-      entityRef: `appointment:${extraId}`,
-      dedupeKey: `extra-cancelled:${extraId}`,
-    };
-    const staged = [
-      ...(learners.length > 0
-        ? await notifyAppointmentCancelled(learners, bell, {
-            ...opts,
-            required: {
-              kind: byStaff ? "CANCELLED_BY_STAFF" : "CANCELLED_BY_HOST",
-              recipients: learners,
-            },
-          })
-        : []),
-      ...(team.length > 0
-        ? await notifyAppointmentCancelled(team, bell, opts)
-        : []),
-    ];
-    const emails =
-      learners.length > 0
-        ? await stageAppointmentCancelledEmail(tx, {
-            appointmentId: extraId,
-            userIds: learners,
-            attendeeUserIds: learners,
-            requiredFor: learners,
-            startsAt: session.startsAt,
-            cancelledBy: byStaff ? "Familiarise" : bell.expertName,
-            reason: byStaff ? "Account moderation" : goesAhead,
-            dashboardUrl: bell.dashboardUrl,
-          })
-        : [];
+    const staged = await stageExtraCancelled(tx, parent, {
+      id: extraId,
+      startsAt: session.startsAt,
+      learners,
+      hostSide: team,
+      byPlatform: byStaff
+        ? { bell: "MODERATION", email: "Account moderation" }
+        : null,
+      hostReason: `The ${word} itself goes ahead as planned`,
+    });
     return {
       use: (await readState(tx, parent)).use,
-      staged: { bells: staged.map((r) => r.staged), rows: emails },
+      staged,
     };
   };
 

@@ -149,6 +149,38 @@ describe("step-up two-factor lockout", () => {
     expect(mockDb.twoFactor.updateMany).toHaveBeenCalledTimes(2);
   });
 
+  it("does not count an unreadable two-factor secret as a wrong code", async () => {
+    signedIn("STAFF");
+    mockVerifyTOTP.mockRejectedValue(
+      new APIError("UNPROCESSABLE_ENTITY", {
+        code: "TWO_FACTOR_SECRET_UNREADABLE",
+      }),
+    );
+    const res = await call({ password: "pw", totpCode: "123456" });
+    expect(res.status).toBe(422);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "TWO_FACTOR_SECRET_UNREADABLE",
+      error: expect.stringContaining("Ask an administrator"),
+    });
+    expect(mockDb.twoFactor.update).not.toHaveBeenCalled();
+    expect(mockDb.session.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("tells an operator with no authenticator to set one up, and counts nothing", async () => {
+    signedIn("STAFF");
+    mockVerifyTOTP.mockRejectedValue(
+      new APIError("BAD_REQUEST", { code: "TOTP_NOT_ENABLED" }),
+    );
+    const res = await call({ password: "pw", totpCode: "123456" });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "TOTP_NOT_ENABLED",
+      error: expect.stringContaining("Set up an authenticator app"),
+    });
+    expect(mockDb.twoFactor.update).not.toHaveBeenCalled();
+    expect(mockDb.session.updateMany).not.toHaveBeenCalled();
+  });
+
   it("resets the failure count after a correct code", async () => {
     signedIn("STAFF");
     const res = await call({ password: "pw", totpCode: "123456" });

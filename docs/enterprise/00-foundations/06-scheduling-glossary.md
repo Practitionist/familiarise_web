@@ -1,130 +1,91 @@
 ---
 title: The scheduling glossary
+type: reference
 band: 00-foundations
-audience: sde3
+audience: sde2
 status: live
-last-reviewed: 2026-09-14
+last-reviewed: 2026-12-24
 ---
 
 # The scheduling glossary
 
-Eight distinct concepts used to hide behind the words "slot" and "session" in
-this codebase, and the June 2026 domain audit found that the blur had caused
-real bugs and real review confusion. Issue #1554 finished the fix that audit
-started: the two words are now retired as identifiers everywhere except
-Better Auth's own `Session` model, and `scripts/ci/check-terminology.ts`
-fails the build if either word comes back. The chain going forward is
-**availability window → bookable interval → appointment occurrence →
-appointment → engagement → meeting**, with trials and auth sessions as
-separate things.
+What each scheduling word means in code. In copy that customers read, "session" means one occurrence of a call. In code, that thing is an `AppointmentOccurrence`, and the only `Session` model belongs to sign-in.
 
-## The eight concepts
+## From offered hours to a call
 
-**Availability window.** The hours an expert offers, never booked
-directly. Implemented by `AvailabilityWindowWeekly` (recurring, with a frozen
-`utcOffsetMinutes` — the #503 DST fragility lives here) and
-`AvailabilityWindowCustom` (one-off). Experts create and edit these; the
-scheduling engine only reads them.
+Look for where rows start to exist: nothing before checkout is stored except the offered hours.
 
-**Bookable interval** (transient). A computed, plan-duration-sized cut of
-availability shown in the picker. It exists only between the availability
-fetch and the checkout submit, implemented by the `AvailabilityInterval` shape
-in `utils/scheduling-engine/intervals.ts` and the `TIntervalTiming` type the
-picker receives it as. It carries the `availabilityId` binding that the #788
-merge guard protects.
+```mermaid
+flowchart LR
+  accTitle: From an availability window to a meeting
+  accDescr: An expert's availability window is cut into bookable intervals that are only computed. Checkout writes an appointment with its occurrences. An occurrence gets a meeting when its call is first started, and a programme meter counts engagements.
+  W["Availability window"] -->|"computed, not stored"| I["Bookable interval"]
+  I -->|"checkout"| A["Appointment"]
+  A -->|"one or more"| O["Appointment<br/>occurrence"]
+  O -->|"first call start"| M["Meeting"]
+  A -->|"if sponsored"| E["Engagements on<br/>the member's seat"]
+```
 
-**Appointment occurrence.** One row per held call — the atomic scheduling
-unit, and the unit an engagement or a review is ultimately about.
-Implemented by `AppointmentOccurrence`: `ordinal` is its 1-based position
-within the appointment and a rescheduled call keeps its number rather than
-being renumbered; `isTentative` flips false at webhook confirmation;
-`completionStatus` (`OccurrenceCompletionStatus`) walks SCHEDULED →
-COMPLETED/UNVERIFIED/CANCELLED/RESCHEDULED. There are no 30-minute atom rows
-underneath it — the reset deleted that layer. `AppointmentParticipant` is the
-only participant list; the old implicit slot↔user join table is gone.
+## The terms
 
-**Appointment.** The polymorphic wrapper grouping one or more appointment
-occurrences under exactly one of consultation, mentorship, webinar, class,
-or trial, and — since the 2026-09-12 decision — exactly one purchase per
-appointment (`Appointment.mentorshipId` and `Appointment.classId` are
-`@unique`; the old multi-purchase "siblings" payload is gone). Tentative-
-created at checkout, confirmed by the payment webhook, auto-completed by
-cron.
+| Term                   | In code                                                | What it is                                                                                                                      |
+| ---------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Availability window    | `AvailabilityWindowWeekly`, `AvailabilityWindowCustom` | Hours an expert offers, weekly or one-off. Never booked directly: experts edit them, and the scheduling engine only reads them. |
+| Bookable interval      | `TIntervalTiming`, cut from `AvailabilityInterval`     | A plan-length cut of availability shown in the picker. It is computed on request and never stored.                              |
+| Appointment            | `Appointment`, typed by `AppointmentsType`             | The booking that owns calls: one per consultation or mentorship, one per webinar or class for all its seats.                    |
+| Appointment occurrence | `AppointmentOccurrence`                                | One held call, the unit that is scheduled, attended and rated.                                                                  |
+| Engagement             | `ProgramAssignment.engagementsUsed`                    | One unit on a programme's meter, so here the word means money.                                                                  |
+| Meeting                | `Meeting`                                              | The Stream.io video call record of one occurrence.                                                                              |
+| Trial                  | `Trial`, `TrialStatus`                                 | A first call on a mentorship plan, free or paid by the learner.                                                                 |
+| Extra session          | an `Appointment` of type `EXTRA_SESSION`               | A free call an expert adds to a sold class or mentorship.                                                                       |
+| Auth session           | Better Auth's `Session`, `useSession`                  | A signed-in browser. Nothing to do with scheduling.                                                                             |
 
-**Engagement.** The enterprise consumption unit: one appointment booked under
-an org program, metered by `engagementsUsed` on the program assignment. This
-is the billing meter — when enterprise code says "engagement," it means
-money. Consumption is currently hardcoded to one per booking regardless of
-occurrence count (#710).
+## Rules that go with the terms
 
-**Meeting.** The Stream.io video call record for one appointment occurrence
-(`Meeting`, created lazily at "Start Call," not at confirmation, with the
-Stream call id `occurrence-<id>` or `occurrence-<id>-r<suffix>` after a
-rebuild). A confirmed occurrence without a meeting is a valid state.
-Who attended is Stream's settled record of the call, stored as
-`MeetingPresence` rows keyed to the occurrence (`appointmentOccurrenceId`)
-once `Meeting.attendanceSettledAt` is set.
+| Rule                                                                                                                                                             | Enforced by                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| A weekly window is a local wall-clock time in an IANA time zone, so a 09:00 New York window stays at 09:00 through daylight-saving changes.                      | `utils/schedule/weekly-projection.ts`            |
+| Adjacent windows are offered as one interval, which keeps the ids of every window covering it (`availabilityWindowIds`).                                         | `utils/scheduling-engine/intervals.ts`           |
+| Each appointment type has exactly its own parent link: one of the four booking ids, none for a trial, and the parent appointment for an extra session.           | constraint `appointment_parent_matches_type`     |
+| One expert never holds two confirmed occurrences at the same time.                                                                                               | constraint `occurrence_no_confirmed_overlap`     |
+| `ordinal` is the call's position in its appointment. A replacement after a reschedule keeps it, and it is unique among live rows.                                | index `appointment_occurrence_live_ordinal_key`  |
+| `isTentative` is true while a hold waits for payment. It turns false when the capture is confirmed, or at checkout when nothing is left to collect.              | `handlePaymentSuccess` and the checkout handlers |
+| `completionStatus` is `SCHEDULED`, `COMPLETED`, `UNVERIFIED` (past, with no record), `CANCELLED`, `RESCHEDULED` or `VOIDED` (the host side lost too much of it). | the `OccurrenceCompletionStatus` enum            |
+| `AppointmentParticipant` is the only list of who is on a booking.                                                                                                | unique `appointmentId` and `userId`              |
+| A meeting row is created when the call is first started, not at confirmation, so a confirmed occurrence without one is normal.                                   | `lib/meetings/occurrence-meeting.ts`             |
+| The Stream call id is `occurrence-<id>`, or `occurrence-<id>-r<suffix>` after a rebuild.                                                                         | `actions/stream/meetings/meeting.action.ts`      |
+| Attendance is Stream's settled record, stored as `MeetingPresence` rows once `Meeting.attendanceSettledAt` is set.                                               | `lib/meetings/settle-attendance.ts`              |
 
-**Trial.** A trial booking (`Trial`, `TrialStatus`), optionally
-org-attributed via `organizationId` — pure attribution for conversion
-analytics. The org attribution itself carries no referral or money logic; a
-paid trial charges the learner directly, never the org.
+An appointment and its occurrences are written at checkout, stay tentative until the money is confirmed, and are moved to a finished status after the call (`auto-complete-appointments` and the outcome sweep).
 
-**Auth session.** Better Auth's `Session` model and the `useSession` hook.
-Nothing to do with scheduling, untouched by #1554, and nothing else may ever
-be renamed to "Session."
+**Engagements.** A consultation and a webinar count one at checkout, a class one for each session bought, and a mentorship one for each session when it is scheduled. Trials and extra sessions count nothing. [Funding and programmes](03-funding-and-programs.md#what-is-metered-and-when) has the money side.
 
-## The customer-facing word
+**Trials.** A trial can carry an `organizationId`, which needs the learner to be an active member with the learner persona. It is attribution for conversion figures only: a paid trial charges the learner, never the organisation.
 
-Customer-facing copy is still allowed to say "session" for one occurrence of
-a call — that word choice is a product decision, not a code identifier, and
-`scripts/ci/check-terminology.ts` only scans identifiers and known routes,
-never prose the customer reads. In code, "session" as a concept maps to
-`AppointmentOccurrence`; none of the pre-#1554 "slot of appointment,"
-"meeting session," "trial session," "session type," or "session view-model"
-names remain anywhere in this repository, and a pull request that
-reintroduces one of them is a bug report against itself — the guard fails
-the build on the retired identifier list it carries.
+**Extra sessions.** A class or mentorship may have one for every four sold sessions, rounded up, up to 14 days after the last sold session or the end of the plan.
 
-The plan fields `sessionDurationInHours`, `totalSessions` and
-`sessionsPerWeek` mean _occurrences per plan_ — they are appointment-adjacent
-counts, not video calls and not auth sessions. The first two predate this
-glossary and are kept under the schema freeze; `sessionsPerWeek` joined them
-via ADR 24, which unified `MentorshipPlan.callsPerWeek` and
-`ClassPlan.meetingsPerWeek` under one name (#1011). This document is their
-disambiguation, and they are not renamed by #1554 because they are plan-shape
-fields, not the retired scheduling identifiers.
+## Words that are not identifiers
 
-"Enterprise referrals" is not a feature. The phrase has been used loosely for
-three unrelated real things: trial attribution (`Trial.organizationId`), the
-deliberate rule that personal referral credits are force-disabled on
-org-funded bookings (`fundingSource !== "PERSONAL"`), and B2C expert
-qualification events. The June 2026 decision: retire the phrase; org-level
-acquisition incentives, if ever wanted, are a new post-launch-schema
-subsystem.
+- `sessionDurationInHours`, `totalSessions` and `sessionsPerWeek` on a plan count **occurrences per plan**. They are not video calls or sign-in sessions, and nothing else may be named `Session`.
+- "Enterprise referrals" is not a feature. The phrase has meant three unrelated things: trial attribution (`Trial.organizationId`), the rule that personal referral credits cannot be spent on organisation-funded bookings, and consumer referral qualification. An acquisition incentive for organisations, if one is ever wanted, would be a new subsystem.
 
-## Retired identifiers and their replacements (#1554, PR #1638)
+## Where in code
 
-This table is the one place that maps the names the code used before the reset to the names it uses now. Older issues, pull requests and engineering-log entries keep the old names because they describe the code as it was; when one of them is picked up, read it through this table rather than editing it. The retired names are refused in code by `scripts/ci/check-terminology.ts`, so a change that reintroduces one fails CI with a pointer back here.
+`prisma/schema.prisma` for the models; `prisma/migrations/0_baseline_04_booking_guards/migration.sql` for the overlap and ordinal guards; `utils/scheduling-engine/` for intervals and conflicts; `lib/booking/` for allocation and extra sessions. The booking domain starts at [the booking pages](../../booking/README.md).
 
-| Retired name                                                                   | Current name                                                                | Note                                                                                |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `SlotOfAvailabilityWeekly`, `SlotOfAvailabilityCustom`                         | `AvailabilityWindowWeekly`, `AvailabilityWindowCustom`                      | Offered hours; two models because the shapes share no columns.                      |
-| `SlotOfAppointment` (one row per 30-minute atom)                               | `AppointmentOccurrence` (one row per held call, with `ordinal`)             | The thirty-minute rows are gone; a rescheduled call keeps its `ordinal`.            |
-| implicit `_SlotOfAppointmentToUser` join                                       | `AppointmentParticipant`                                                    | The only roster; written on every creation path.                                    |
-| `SlotCompletionStatus`                                                         | `OccurrenceCompletionStatus`                                                | Values unchanged.                                                                   |
-| `MeetingSession`, `meetingSessionId`                                           | `Meeting`, `meetingId`                                                      | The Stream call record, keyed by `appointmentOccurrenceId`.                         |
-| `MeetingRecordingConsent`                                                      | `RecordingConsent`                                                          | Keyed by `meetingId`.                                                               |
-| `TrialSession`, `TrialSessionStatus`, `trialSessionPaid`                       | `Trial`, `TrialStatus`, `trialPaid`                                         |                                                                                     |
-| `AppointmentFeedback.slotOfAppointmentId`                                      | `AppointmentFeedback.appointmentOccurrenceId` (nullable)                    | NULL means the rating is about the whole booking.                                   |
-| `RescheduleProposedSlot`, `releasedSlotIds`                                    | `RescheduleProposedTime`, `releasedOccurrenceIds`                           |                                                                                     |
-| `ExpertReview.ratedSessionAt`                                                  | `ratedOccurrenceAt`                                                         |                                                                                     |
-| `SessionType`, `ExpertProfile.sessionTypes`                                    | `OfferingFormat`, `offeringFormats`                                         |                                                                                     |
-| `Feedback`, `FeedbackStatus`                                                   | `PlatformFeedback`, `PlatformFeedbackStatus`                                | Product feedback about the platform.                                                |
-| `Collaborator.canApprovePayment/canViewAnalytics/canEditEvent/canSeeAttendees` | `Collaborator.tier` (`PRESENTER`, `CREW`)                                   | Only `canSeeAttendees` was ever enforced.                                           |
-| `ErasureRequest.pendingStreamRevocations` (never shipped)                      | `StreamRevocationOutbox`                                                    | A typed outbox row per failed revocation.                                           |
-| `utils/slotAllocation/*`, `SlotAllocationService`                              | `utils/scheduling-engine/*`, `lib/booking/allocation/*`                     | `ScheduleValidationService`, `ScheduleCalculationService`, `intervals.ts` likewise. |
-| `lib/appointments/{slots,contiguous-slot-run,sessions-of}.ts`, `SessionVM`     | `lib/appointments/occurrences.ts`, `OccurrenceVM`                           | The run-grouping layer was deleted.                                                 |
-| `/api/slots/*`                                                                 | `/api/scheduling/*`                                                         |                                                                                     |
-| Stream call id `slot-<id>`                                                     | `occurrence-<id>` (`-r<suffix>` after a rebuild)                            |                                                                                     |
-| `Class`, `ClassPlan`, `CLASS`                                                  | `Cohort`, `CohortPlan`, `COHORT` — kept as Class; decision reversed (#1644) | Customer copy keeps saying "class".                                                 |
+## Deprecated & Superseded Approaches
+
+Older issues and notes use the retired names below. Read them through this table; nothing in CI refuses them, so review has to.
+
+| Retired                                                              | Current                                                                           |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `SlotOfAvailabilityWeekly`, `SlotOfAvailabilityCustom`               | `AvailabilityWindowWeekly`, `AvailabilityWindowCustom`                            |
+| `SlotOfAppointment` (one row per 30 minutes), `SlotCompletionStatus` | `AppointmentOccurrence` (one row per call), `OccurrenceCompletionStatus`          |
+| `RescheduleProposedSlot`, `releasedSlotIds`, `ratedSessionAt`        | `RescheduleProposedTime`, `releasedOccurrenceIds`, `ratedOccurrenceAt`            |
+| `MeetingSession`, `MeetingRecordingConsent`                          | `Meeting`, `RecordingConsent`                                                     |
+| `TrialSession`, `SessionType`, `Feedback`                            | `Trial`, `OfferingFormat`, `PlatformFeedback`                                     |
+| `slotOfAppointmentId` on feedback                                    | `appointmentOccurrenceId` (empty means the whole booking)                         |
+| The four `Collaborator` permission flags                             | `Collaborator.tier`                                                               |
+| `SlotAllocationService`, `SessionVM`, `/api/slots/*`, `slot-<id>`    | `lib/booking/allocation/`, `OccurrenceVM`, `/api/scheduling/*`, `occurrence-<id>` |
+
+The implicit slot-to-user join is now `AppointmentParticipant`. Renaming `Class` to `Cohort` was considered and reversed, so the code and the copy both say class. `sessionsPerWeek` replaced `callsPerWeek` and `meetingsPerWeek`, and the old list of sibling purchases on one mentorship or class is gone.

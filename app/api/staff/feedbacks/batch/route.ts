@@ -8,6 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { runFeedbackBatch } from "@/lib/backoffice/feedback-status";
+import { opsActorOf } from "@/lib/backoffice/ops-action-log";
 import { feedbackBatchSchema } from "@/schemas/backoffice/feedback";
 
 export async function POST(req: NextRequest) {
@@ -23,7 +24,10 @@ export async function POST(req: NextRequest) {
     );
   }
   try {
-    const results = await runFeedbackBatch(parsed.data);
+    const results = await runFeedbackBatch(
+      opsActorOf(auth.session),
+      parsed.data,
+    );
     return NextResponse.json(
       { results },
       { headers: { "Cache-Control": "private, no-store" } },

@@ -13,8 +13,8 @@ const mockNotFound = vi.hoisted(() =>
   }),
 );
 const mockRequireOnboarded = vi.hoisted(() => vi.fn());
-const mockExpertProfile = vi.hoisted(() => vi.fn());
-const mockLearnerProfile = vi.hoisted(() => vi.fn());
+/** The guard's one read for an operator: the profile's owner and the last recorded view. */
+const mockOperatorView = vi.hoisted(() => vi.fn());
 const mockOrgDetails = vi.hoisted(() => vi.fn());
 const mockWorkspaceCount = vi.hoisted(() => vi.fn());
 
@@ -22,7 +22,13 @@ vi.mock("react", async () => ({
   ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T,>(fn: T) => fn,
 }));
-vi.mock("next/navigation", () => ({ notFound: () => mockNotFound() }));
+vi.mock("next/navigation", () => ({
+  notFound: () => mockNotFound(),
+  redirect: (to: string) => {
+    throw new Error(`REDIRECT ${to}`);
+  },
+}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 // The viewer-zone wrapper reads the session; these layouts are tested for their 404 alone.
 vi.mock("@/app/support/_components/ViewerZone", () => ({
   ViewerZone: ({ children }: { children: unknown }) => children,
@@ -30,15 +36,14 @@ vi.mock("@/app/support/_components/ViewerZone", () => ({
 vi.mock("@/lib/auth-guard", () => ({
   requireOnboarded: () => mockRequireOnboarded(),
 }));
+// The guard behind the layouts reads the same session.
+vi.mock("@/lib/auth-server", () => ({
+  getSession: () => mockRequireOnboarded(),
+}));
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: {
-      findUnique: (args: unknown) => mockExpertProfile(args),
-    },
-    learnerProfile: {
-      findUnique: (args: unknown) => mockLearnerProfile(args),
-    },
+    $queryRaw: async () => mockOperatorView(),
     orgMembership: { count: () => mockWorkspaceCount() },
   },
 }));
@@ -177,32 +182,33 @@ describe("dashboard role roots 404 from their layout", () => {
     expect(mockNotFound).not.toHaveBeenCalled();
   });
 
-  it("lets an operator open an existing profile they do not own", async () => {
-    mockRequireOnboarded.mockResolvedValue({
-      user: { id: "admin", role: "ADMIN" },
-    });
-    mockExpertProfile.mockResolvedValue({ id: "c1" });
+  const PROFILE = "0193a8b2-0000-7000-8000-0000000000c1";
+  const openAsOperator = async (role: "ADMIN" | "STAFF", rows: unknown[]) => {
+    mockRequireOnboarded.mockResolvedValue({ user: { id: "operator", role } });
+    mockOperatorView.mockResolvedValue(rows);
     const Layout = await load("app/dashboard/expert/[expertId]");
+    return Layout({
+      children: "kids",
+      params: Promise.resolve({ expertId: PROFILE }),
+    });
+  };
+
+  it("lets an operator open a profile they do not own on a recorded reason", async () => {
     await expect(
-      Layout({
-        children: "kids",
-        params: Promise.resolve({ expertId: "c1" }),
-      }),
+      openAsOperator("ADMIN", [{ ownerUserId: "u9", viewedAt: new Date() }]),
     ).resolves.toBeTruthy();
   });
 
-  it("still 404s an operator for a missing profile", async () => {
-    mockRequireOnboarded.mockResolvedValue({
-      user: { id: "admin", role: "STAFF" },
-    });
-    mockLearnerProfile.mockResolvedValue(null);
-    const Layout = await load("app/dashboard/learner/[learnerId]");
+  it("sends an operator with no recorded reason to give one", async () => {
     await expect(
-      Layout({
-        children: "kids",
-        params: Promise.resolve({ learnerId: "nope" }),
-      }),
-    ).rejects.toThrow("NEXT_NOT_FOUND");
+      openAsOperator("STAFF", [{ ownerUserId: "u9", viewedAt: null }]),
+    ).rejects.toThrow(
+      "REDIRECT /dashboard/staff/users/u9?viewDashboard=expert",
+    );
+  });
+
+  it("still 404s an operator for a missing profile", async () => {
+    await expect(openAsOperator("STAFF", [])).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it.each([
@@ -221,8 +227,7 @@ describe("dashboard role roots 404 from their layout", () => {
         }),
       }),
     ).resolves.toBeTruthy();
-    expect(mockExpertProfile).not.toHaveBeenCalled();
-    expect(mockLearnerProfile).not.toHaveBeenCalled();
+    expect(mockOperatorView).not.toHaveBeenCalled();
   });
 });
 

@@ -77,7 +77,14 @@ vi.mock("../../lib/prisma", () => {
         mockStore.recommendations.filter((r) => mockMatches(r, where)),
       ),
     },
-    payment: { findFirst: vi.fn(async () => mockStore.payment) },
+    payment: {
+      findFirst: vi.fn(async () => mockStore.payment),
+      // On no booking, so only refunds and remedies are committed on it.
+      findUnique: vi.fn(async () => ({
+        ...mockStore.payment,
+        appointmentId: null,
+      })),
+    },
     refund: {
       findMany: vi.fn(async ({ where }: { where: Where }) =>
         mockStore.nonRemedyRefunds.filter((r) =>

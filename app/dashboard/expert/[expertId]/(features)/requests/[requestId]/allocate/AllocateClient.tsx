@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PlanWeekRail } from "@/components/scheduling/PlanWeekRail";
 import { TimePicker } from "@/components/scheduling/TimePicker";
 import {
   allocatePolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
+import type { PlanWeek } from "@/lib/booking/plan-weeks";
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 
 /**
@@ -27,6 +29,7 @@ export function AllocateClient({
   pinnedAt,
   viewerZone,
   warnings,
+  planWeeks,
   nextRequestHref,
 }: Readonly<{
   subject: TimePickerSubject;
@@ -40,6 +43,8 @@ export function AllocateClient({
   viewerZone: string | null;
   /** Feasibility warnings for a mentorship's coming weeks, shown in the tray. */
   warnings?: string[];
+  /** A mentorship's weeks, shown above the grid. */
+  planWeeks?: PlanWeek[];
   /** The next booking that awaits this expert, in the Requests list's order; null when none does. */
   nextRequestHref: string | null;
 }>) {
@@ -103,6 +108,12 @@ export function AllocateClient({
             <ArrowRight aria-hidden className="h-4 w-4" />
           </Link>
         </div>
+      )}
+      {planWeeks && (
+        <PlanWeekRail
+          weeks={planWeeks}
+          zone={subject.schedulingTimezone ?? viewerZone ?? "UTC"}
+        />
       )}
       <TimePicker
         className="min-h-0 flex-1"

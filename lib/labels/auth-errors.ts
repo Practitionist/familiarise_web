@@ -225,7 +225,7 @@ export const AUTH_ERROR_COPY = {
   ),
   SSO_REQUIRED: entry(
     "Use your organisation's sign-in",
-    "Your organisation requires its own sign-in for this email, so password and Google sign-in are turned off. Use the SSO button below.",
+    "Your organisation requires its own sign-in for this email, so password and Google sign-in are turned off. Use your organisation's sign-in instead.",
     "email",
     "switch-to-sso",
   ),
@@ -455,6 +455,10 @@ export const AUTH_ERROR_COPY = {
     "Two-factor is already on",
     "Your authenticator app is already set up. Refresh the page to see your settings.",
     "retry",
+  ),
+  TWO_FACTOR_SECRET_UNREADABLE: entry(
+    "Your two-factor setup can't be read",
+    "Ask an administrator to reset it from the Team page. If you are an administrator, sign in again and choose 'Can't use your authenticator or backup codes?'.",
   ),
   ACCOUNT_TEMPORARILY_LOCKED: entry(
     "Too many wrong codes",

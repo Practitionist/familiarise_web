@@ -2,8 +2,16 @@
 
 import { useState } from "react";
 import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
+import { PanelRow } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { OperatorTime } from "@/lib/time/operator-time";
 import {
   SUPPORT_CHAT_READ_HOURS,
@@ -167,10 +175,7 @@ export function CaseChatPanel({ caseId }: Readonly<{ caseId: string }>) {
   const viewing = myIntervention ?? myRead;
   const intervening = liveIntervention(status);
   return (
-    <section
-      aria-label="Booking chat"
-      className="space-y-3 rounded-lg border border-border bg-card p-3 text-sm"
-    >
+    <section aria-label="Booking chat" className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="font-semibold">Booking chat</h3>
@@ -204,5 +209,52 @@ export function CaseChatPanel({ caseId }: Readonly<{ caseId: string }>) {
         <CaseChatIntervention caseId={caseId} status={status} />
       )}
     </section>
+  );
+}
+
+/** What the viewer may see of the booking chat now, in one line. */
+function chatLine(status: ChatStatus) {
+  const mine = status.grants.find((grant) => grant.live && grant.mine);
+  if (mine) return <>Open to you until {when(mine.expiresAt)}</>;
+  if (liveIntervention(status)) return "Familiarise Support is in this chat";
+  if (!status.read.ok) return status.read.message;
+  return `Closed to you. Opening it is logged and lasts ${SUPPORT_CHAT_READ_HOURS} hours`;
+}
+
+/** The booking chat as one line of "Put it right"; its dialog holds the whole panel. */
+export function CaseChatRow({ caseId }: Readonly<{ caseId: string }>) {
+  const query = useChatStatus(caseId);
+  const [open, setOpen] = useState(false);
+  // Null is a viewer the server refuses.
+  if (query.isPending || query.data === null) return null;
+  return (
+    <PanelRow
+      title="Their booking chat"
+      detail={query.data ? chatLine(query.data) : "Its status didn’t load"}
+      actions={
+        <>
+          <Button
+            variant="outline"
+            className="min-h-10"
+            aria-label="Open the booking chat"
+            onClick={() => setOpen(true)}
+          >
+            Open
+          </Button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent className="max-h-[calc(100dvh-3rem)] overflow-y-auto sm:max-w-2xl">
+              <DialogHeader className="text-left">
+                <DialogTitle>The booking chat</DialogTitle>
+                <DialogDescription>
+                  Every look and every message as support is logged on this
+                  case.
+                </DialogDescription>
+              </DialogHeader>
+              <CaseChatPanel caseId={caseId} />
+            </DialogContent>
+          </Dialog>
+        </>
+      }
+    />
   );
 }

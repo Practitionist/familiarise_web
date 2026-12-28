@@ -11,7 +11,10 @@
 
 import { expect, it, vi, type Mock } from "vitest";
 import prisma from "@/lib/prisma";
-import { buildExpertEarningsPayload } from "@/lib/data/expert-earnings-analytics";
+import {
+  buildExpertEarningsPayload,
+  readAttributionAndRepeatStats,
+} from "@/lib/data/expert-earnings-analytics";
 import { getExpertEarnings } from "@/lib/payments/payouts";
 import { getExpertPayouts } from "@/lib/payments/payouts/payout-service";
 import { clawbackRecoveredByPayout } from "@/lib/payments/payouts/clawback-recovery";
@@ -20,6 +23,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $queryRaw: vi.fn(),
     expertEarnings: { groupBy: vi.fn() },
     expertPayout: { findMany: vi.fn() },
     ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
@@ -142,4 +146,77 @@ it("shows a FAILED payout with no recovery, even one read while a late completio
     tdsAmountPaise: 0,
     netAmountPaise: null,
   });
+});
+
+it("counts every earning by bucket from the grouped read, past the rows returned", async () => {
+  const group = (status: string, _count: number) => ({
+    status,
+    _count,
+    _sum: { expertSharePaise: BigInt(0), refundedSharePaise: BigInt(0) },
+  });
+  groupBy.mockResolvedValue([
+    group("READY", 210),
+    group("BATCHED", 5),
+    group("PENDING", 40),
+    group("HELD", 2),
+    group("PENDING_TRUST", 1),
+    group("PAID", 300),
+    group("REFUNDED", 7),
+  ]);
+  findMany.mockResolvedValue([]);
+
+  const { rowCounts } = await buildExpertEarningsPayload("cp_1");
+
+  expect(rowCounts).toEqual({
+    AVAILABLE: 215,
+    PENDING: 43,
+    PAID_OUT: 300,
+    REFUNDED: 7,
+  });
+  expect(groupBy).toHaveBeenCalledTimes(1);
+});
+
+it("answers the attribution figures Postgres summed as safe numbers, with no rate before a first learner", async () => {
+  const answer = (over: Record<string, bigint>) =>
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([
+      {
+        ownLinkPaise: BigInt(0),
+        marketplacePaise: BigInt(0),
+        ownLinkCount: BigInt(0),
+        marketplaceCount: BigInt(0),
+        repeatLearners: BigInt(0),
+        totalLearners: BigInt(0),
+        ...over,
+      },
+    ]);
+  answer({
+    ownLinkPaise: BigInt(75_000),
+    marketplacePaise: BigInt(120_000_000),
+    ownLinkCount: BigInt(1),
+    marketplaceCount: BigInt(1_500),
+    repeatLearners: BigInt(1),
+    totalLearners: BigInt(3),
+  });
+  expect(await readAttributionAndRepeatStats("cp_1", null)).toEqual({
+    attributionBreakdown: {
+      ownLinkPaise: 75_000,
+      marketplacePaise: 120_000_000,
+      ownLinkCount: 1,
+      marketplaceCount: 1_500,
+    },
+    repeatLearnerStats: {
+      repeatLearners: 1,
+      totalLearners: 3,
+      repeatLearnerRate: 33,
+    },
+  });
+
+  answer({});
+  const none = await readAttributionAndRepeatStats("cp_1", null);
+  expect(none.repeatLearnerStats.repeatLearnerRate).toBeNull();
+
+  answer({ ownLinkPaise: BigInt(Number.MAX_SAFE_INTEGER) + BigInt(1) });
+  await expect(readAttributionAndRepeatStats("cp_1", null)).rejects.toThrow(
+    "safe range",
+  );
 });

@@ -1,9 +1,9 @@
 /**
  * GET /api/organizations/[orgId]/reimbursements
  *
- * C4: lists Payments tagged to the org where the org's BillingAccount
- * is on PERSONAL fundingSource — i.e., members paid out of pocket and
- * the org needs a reimbursement report. MANAGER+ at the org.
+ * The sessions members paid for on their own cards, which the organisation pays
+ * back outside Familiarise (`reimbursements.read`). They stay listed after the
+ * organisation changes how it pays, so what is owed to a member never disappears.
  *
  * Returns rows + per-member totals in INR paise. CSV export lives at
  * `/export/route.ts`.
@@ -18,6 +18,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
 import { parsePagination } from "@/lib/enterprise/validators";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
@@ -38,23 +39,6 @@ export async function GET(
     permission: "reimbursements.read",
   });
   if (access.error) return access.error;
-
-  // Conditional render: only orgs whose BillingAccount.fundingSource is
-  // PERSONAL get reimbursement views. Other funding modes (WALLET,
-  // INVOICE, LICENSE) settle through their own dashboards.
-  const billingAccount = await prisma.billingAccount.findUnique({
-    where: { ownerOrgId: orgId },
-    select: { fundingSource: true },
-  });
-  if (!billingAccount || billingAccount.fundingSource !== "PERSONAL") {
-    return NextResponse.json(
-      {
-        error:
-          "Reimbursements view is only available for organizations on PERSONAL funding.",
-      },
-      { status: 404 },
-    );
-  }
 
   const url = new URL(req.url);
   const filters = QuerySchema.safeParse({
@@ -88,9 +72,7 @@ export async function GET(
   // self-explanatory: finance sees the payment, the refund and the zero,
   // instead of a row that silently isn't there.
   const where = {
-    organizationId: orgId,
-    paymentStatus: "SUCCEEDED" as const,
-    deletedAt: null,
+    ...memberPaidPaymentWhere(orgId),
     ...(filters.data.userId && { userId: filters.data.userId }),
     ...(filters.data.from || filters.data.to
       ? {

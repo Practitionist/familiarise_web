@@ -6,7 +6,7 @@
  * settings PUT, availability writes, and a verification decision.
  *
  * Weights are a product choice, pinned by a test so they only move on purpose.
- * See docs/onboarding/01-system-reference.md §11.
+ * See docs/onboarding/01-system-reference.md, section 8.
  */
 
 import type { Tx } from "@/lib/prisma";

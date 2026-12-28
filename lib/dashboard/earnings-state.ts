@@ -140,7 +140,7 @@ export const PAYOUT_BATCH_WINDOW = (() => {
   };
 })();
 
-/** Rows the page fetches in one read; the tiles sum these, so the cap is stated when it bites. */
+/** Newest rows the page reads with its totals; the owner's older ones come from the history route. */
 export const EARNINGS_FETCH_CAP = 200;
 
 /** Payouts are India-only (INR rails), so the dates on this page read in IST. */

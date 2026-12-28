@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
+import { eraseRequest } from "../fixtures/erasure-door";
 import { seedUser } from "./seed";
 
 vi.mock(
@@ -61,7 +62,10 @@ vi.mock("../../lib/auth-helpers", async () => ({
     "../../lib/auth-helpers",
   )),
   requireBackofficeSurface: async () => ({
-    session: { user: { id: mockOperator.id } },
+    session: {
+      user: { id: mockOperator.id, role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
   }),
 }));
 
@@ -117,7 +121,7 @@ async function seedErasedUserWithDeadRazorpayLeg() {
 }
 
 const process = (id: string) =>
-  POST({} as never, { params: Promise.resolve({ id }) });
+  POST(eraseRequest(id), { params: Promise.resolve({ id }) });
 
 it("keeps a request with an owed Razorpay leg open across reprocessing, until the sweep confirms it", async () => {
   mockOperator.id = (await seedUser("ADMIN")).userId;

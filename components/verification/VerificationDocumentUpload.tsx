@@ -256,6 +256,7 @@ export function VerificationDocumentUpload({
         onClick={() => canAddMore && fileInputRef.current?.click()}
         className={cn(
           "border-2 border-dashed rounded-lg p-6 text-center transition-colors",
+          "focus-within:ring-2 focus-within:ring-ring",
           canAddMore ? "cursor-pointer" : "cursor-not-allowed",
           dragActive
             ? "border-primary bg-primary/5"
@@ -268,7 +269,10 @@ export function VerificationDocumentUpload({
           type="file"
           accept={acceptedTypes.join(",")}
           onChange={(e) => handleFiles(e.target.files)}
-          className="hidden"
+          // Off screen rather than hidden, so a keyboard can reach it.
+          className="sr-only"
+          aria-label="Choose files to upload"
+          onClick={(e) => e.stopPropagation()}
           multiple
           disabled={!canAddMore}
         />
@@ -280,7 +284,7 @@ export function VerificationDocumentUpload({
             <p className="text-sm text-muted-foreground">
               Drag & drop files here, or click to select
             </p>
-            <p className="text-xs text-muted-foreground/80 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               PDF, PNG, JPG up to {formatFileSize(maxSize)} each (max {maxFiles}{" "}
               files)
             </p>
