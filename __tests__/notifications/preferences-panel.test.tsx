@@ -118,8 +118,8 @@ it.each([
       role: "ORG_OPERATOR",
       organizationMemberships: [{ organizationName: "Acme" }],
     },
-    ["Support Cases", "Billing & payouts"],
-    ["Bookings & sessions", "Trial sessions", "Hold planning reminders"],
+    ["Bookings & sessions", "Support Cases", "Billing & payouts"],
+    ["Trial sessions", "Hold planning reminders"],
   ],
 ])(
   "shows a %s only the categories it can receive",

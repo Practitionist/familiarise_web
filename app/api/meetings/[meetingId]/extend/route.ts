@@ -39,6 +39,7 @@ import {
   OCCUPYING_OCCURRENCE_WHERE,
   buildOccupiedAppointmentFilter,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import { holdsTimeDuring } from "@/utils/scheduling-engine/extendedTime";
 import {
   assertExpertAvailableForWindows,
   ExpertScheduleConflictError,
@@ -196,8 +197,9 @@ async function hasExtensionScheduleConflict(
         // Live holds and pending requests count, as for every reader; a lapsed hold does not.
         ...OCCUPYING_OCCURRENCE_WHERE,
         NOT: { appointment: buildDeadHoldFilter(new Date()) },
-        startsAt: { lt: conflictHorizon },
-        endsAt: { gt: slotStartsAt },
+        AND: [
+          holdsTimeDuring({ startsAt: slotStartsAt, endsAt: conflictHorizon }),
+        ],
       },
       select: { id: true, startsAt: true },
     });
