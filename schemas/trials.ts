@@ -21,6 +21,8 @@ export const CreateTrialSchema = z.object({
     startsAt: z.string().datetime({ offset: true }),
     endsAt: z.string().datetime({ offset: true }),
   }),
+  /** The learner confirmed this time over a class or webinar seat they hold. */
+  acceptSeatClash: z.boolean().optional(),
 });
 
 export const UpdateTrialSchema = z.object({

@@ -84,7 +84,7 @@ In one transaction, under the appointment lock:
 | The side's cap for a session is used                                  | 422 `MAX_RESCHEDULES_EXCEEDED`, 409 `EXPERT_RESCHEDULE_CAP` |
 | Held by another action, or not committed within the request budget    | 423 `APPOINTMENT_BUSY`, nothing changed                     |
 
-**Caps.** Each side moves each session, by its number, at most twice, and a trial once. A request that moved nothing costs nothing: withdrawn, restored, or closed by a dispute freeze (`countedReleases`). On a 24-session plan, an expert who has moved session 3 twice can still move session 12, and is pointed to "I can't make this session" for session 3.
+**Caps.** Each side moves each session, by its number, at most twice, and a trial once. A request that moved nothing costs nothing: withdrawn, restored, or closed by a dispute freeze (`countedReleases`). An expert at the cap is pointed to "I can't make this session".
 
 **Who is which side.** On an organisation's plan the named expert acts only while an active member, and an operator with `catalog.manage` acts as the expert side. An operator of the organisation that funds the booking acts as the learner side; its page releases without times, one plan week at a time, never inside 24 hours. A learner suspended in the funding organisation is refused. A trial takes only its two parties (403 `TRIAL_PARTY_ONLY`).
 
@@ -265,8 +265,6 @@ A class that shifts from Tuesday to Wednesday once should not have to re-pattern
 | Open the whole-class free leave | One changed date would let every learner leave, refunded    |
 | Wait until learners accept      | The host decides, and an absent learner gets the share back |
 | A column that records the move  | The history row already has the session and both instants   |
-
-**Example.** Hannah moves session 5 by a day. Priya, who bought before, may take back that session's price and keep the rest.
 
 ## Where in code
 

@@ -1123,6 +1123,15 @@ Nothing is renamed. One value and one key are added.
 | `GET /api/organizations/[orgId]/appointments` | req | `appointmentType=TRIAL` was a 400 | accepted; trials on the organisation's plans are also in the full list |
 | the same route, `GET /api/appointments`       | res | `trial` had no plan               | `trial.mentorshipPlan.title`                                           |
 
+### 6.41 A limit on free trials (`feat/three-free-trials-a-month`)
+
+Nothing is renamed. One refusal is added.
+
+| Route                               | Dir | Old                    | New                                                                                     |
+| ----------------------------------- | --- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `POST /api/trials`                  | res | absent                 | 409 `FREE_TRIAL_LIMIT` with `error` (say it as it is) and `retryAt`                     |
+| `GET /api/trials/check-eligibility` | res | did not know the limit | `isEligible: false` and the same sentence in `reason`, for a free trial of a named plan |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

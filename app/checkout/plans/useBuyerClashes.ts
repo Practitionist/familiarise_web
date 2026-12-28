@@ -15,6 +15,7 @@ const ClashSchema = z.object({
     appointmentId: z.string(),
     startsAt: z.string(),
     endsAt: z.string(),
+    isSeat: z.boolean(),
   }),
 });
 export type ShownClash = z.infer<typeof ClashSchema>;

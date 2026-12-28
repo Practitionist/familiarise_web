@@ -64,7 +64,7 @@ function informationalBody(props: AppointmentRescheduledEmailProps): string {
         .filter(Boolean)
         .join(" ");
     case "RELEASED":
-      return `The ${appointmentType}${oldStartsAtText ? ` on ${oldStartsAtText}` : ""} was released. You will be told once a new time is set.`;
+      return `The ${appointmentType}${oldStartsAtText ? ` on ${oldStartsAtText}` : ""} was released. The expert sets the new time next.`;
     case "DECLINED":
       return `The proposed new time for your ${appointmentType} was declined${stays}.`;
     // #1846 — nobody answered, so the original booking was restored.
