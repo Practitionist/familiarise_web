@@ -11,7 +11,7 @@ import {
   applyCappedOrgEarningReversal,
   type EarningReversalSource,
 } from "@/lib/payments/payouts/earning-reversal-cas";
-import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
+import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
 import {
   accumulatePaidExpertClawback,
   applyPaidExpertClawbacks,
@@ -75,22 +75,16 @@ export async function reverseShares(
   // -----------------------------------------------------------------------
   // Step 6: ExpertEarnings reversal.
   // -----------------------------------------------------------------------
-  // A mentorship's rows are one tranche per cycle, and the refund
+  // A mentorship's rows are one tranche per cycle, a class seat's one per session, and the refund
   // is the UNDELIVERED sessions, so the clawback (one proportion of the
   // summed share) is consumed newest-tranche-first rather than pro rata per
   // row. Rows with no ordinal keep the per-row proportion below; the ledger
   // debits in Step 9 read what each row actually absorbed.
-  const trancheRows = payment.earnings.filter(
-    (e) => typeof e.cycleOrdinal === "number",
-  );
-  const trancheAbsorb = new Map(
-    allocateCycleClawback(
-      trancheRows,
-      shareReversal(
-        trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
-        trancheRows.reduce((s, e) => s + e.refundedSharePaise, 0),
-      ),
-    ).map((a) => [a.id, a.absorbPaise] as const),
+  const trancheAbsorb = allocateClawbackByPayee(payment.earnings, (rows) =>
+    shareReversal(
+      rows.reduce((s, e) => s + e.expertSharePaise, 0),
+      rows.reduce((s, e) => s + e.refundedSharePaise, 0),
+    ),
   );
   const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
     typeof earnings.cycleOrdinal !== "number"

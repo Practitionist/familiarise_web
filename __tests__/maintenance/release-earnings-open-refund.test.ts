@@ -83,16 +83,29 @@ it("the claim also keeps an earning whose booking owes a miss PENDING", async ()
   seedWithRefund({ amountPaise: 5_000, status: "FAILED", cascadedAt: null });
   await releaseEarningsFromHold();
   const claim = expertEarnings.updateMany.mock.calls[0][0];
-  expect((claim.where as { payment: { OR: unknown } }).payment.OR).toEqual([
+  const where = claim.where as {
+    payment: { OR: unknown };
+    OR: [unknown, { payment: { AND: unknown[] } }];
+  };
+  // An earning dated by its own sessions skips this arm: a missed session dates none.
+  expect(where.OR[0]).toEqual({ cycleOrdinal: { not: null } });
+  expect(where.OR[1].payment.AND).toContainEqual({
+    OR: [
+      { appointmentId: null },
+      {
+        appointment: {
+          occurrences: {
+            none: expect.objectContaining({ seatsSettledAt: null }),
+          },
+        },
+      },
+    ],
+  });
+  expect(where.payment.OR).toEqual([
     { appointmentId: null },
     {
       appointment: {
         AND: [
-          {
-            occurrences: {
-              none: expect.objectContaining({ seatsSettledAt: null }),
-            },
-          },
           {
             occurrences: {
               none: expect.objectContaining({ completionStatus: "UNVERIFIED" }),

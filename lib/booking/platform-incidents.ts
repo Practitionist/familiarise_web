@@ -6,6 +6,7 @@
 
 import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
+import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
@@ -726,11 +727,9 @@ async function commitIncidentVoid(
       : null;
   const committed = await prisma.$transaction(
     async (tx) => {
-      // Booking lock (held by the caller), then the plan's tranche lock, then its payments, then rows.
-      if (scanned.appointment.mentorshipId) {
-        await lockPlanTranches(tx, scanned.appointmentId);
-      }
+      // Booking lock (held by the caller), then the plan's or class's tranche lock, then its payments, then rows.
       if (scanned.appointment.mentorshipId || scanned.appointment.classId) {
+        await lockPlanTranches(tx, scanned.appointmentId);
         await lockBookingPayments(tx, scanned.appointmentId);
       }
       const occ = await tx.appointmentOccurrence.findFirst({
@@ -805,6 +804,12 @@ async function commitIncidentVoid(
         // A plan's delivered session just left its cycle undelivered.
         if (occ.appointment.mentorshipId && isCompletedOccurrence(occ)) {
           await redateTranchesAfterVoid(tx, {
+            appointmentId: occ.appointmentId,
+            now,
+          });
+        }
+        if (occ.appointment.classId && isCompletedOccurrence(occ)) {
+          await dateClassSeatPay(tx, {
             appointmentId: occ.appointmentId,
             now,
           });

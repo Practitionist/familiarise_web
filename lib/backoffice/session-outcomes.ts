@@ -9,6 +9,7 @@
  * is expert absent, and otherwise voids the one session; either way with a strike.
  */
 
+import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
 import {
   OccurrenceCompletionStatus,
   type OccurrenceOutcome,
@@ -834,11 +835,9 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   });
   assertDecided(occ, now);
   assertUnmoved(occ, args.review);
-  // A plan's tranche lock comes before any row lock or write in this transaction, then the booking's payments.
-  if (occ.appointment.mentorship) {
-    await lockPlanTranches(tx, occ.appointmentId);
-  }
+  // A plan's or a class's tranche lock comes before any row lock or write in this transaction, then the booking's payments.
   if (occ.appointment.mentorship || occ.appointment.classId) {
+    await lockPlanTranches(tx, occ.appointmentId);
     await lockBookingPayments(tx, occ.appointmentId);
   }
   let strike: SessionStrike | null = null;
@@ -934,7 +933,13 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   if (args.outcome === "PLATFORM_OUTAGE" && occ.appointment.classId) {
     await oweReleasedSeatsTx(tx, occ);
   }
-  if (occ.appointment.classId) await settleCancelledClassMissTx(tx, occ.id);
+  if (occ.appointment.classId) {
+    await settleCancelledClassMissTx(tx, occ.id);
+    // The ruling may have held or un-held the session: each seat's shares take the dates it stands at now.
+    if (to !== occ.completionStatus) {
+      await dateClassSeatPay(tx, { appointmentId: occ.appointmentId, now });
+    }
+  }
   const reviewed = await stageReviewedNotices(tx, occ, args);
   return {
     before: { completionStatus: occ.completionStatus, outcome: occ.outcome },

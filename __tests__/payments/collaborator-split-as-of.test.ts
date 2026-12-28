@@ -195,6 +195,8 @@ function makeDb(
     paymentLeg: memTable([]),
     orgMembership: memTable([]),
     supportCase: memTable([]),
+    // A seat with no stored sessions keeps one row per payee.
+    appointmentParticipant: memTable([]),
     overageEvent: {
       updateMany: vi.fn(async function () {
         return { count: 0 };
@@ -242,9 +244,12 @@ async function settleSeat(
 
 /** Net paise each expert was credited, by profile. */
 function netByExpert(db: Db): Record<string, number> {
-  return Object.fromEntries(
-    db.expertEarnings.rows.map((r) => [r.expertProfileId, r.expertSharePaise]),
-  );
+  const net: Record<string, number> = {};
+  for (const row of db.expertEarnings.rows) {
+    const payee = String(row.expertProfileId);
+    net[payee] = (net[payee] ?? 0) + Number(row.expertSharePaise);
+  }
+  return net;
 }
 
 /** The platform's take on the one journal posted, after checking it balances. */
@@ -287,6 +292,41 @@ describe("a seat is split among the team as of its capture", () => {
       "cp-host": 640_000,
       "cp-collab": 160_000,
     });
+    expect(platformTake()).toBe(200_000);
+  });
+
+  it("divides each person's share over the sessions the seat was sold, to the paisa and undated", async () => {
+    const db = makeDb({
+      collaborators: [collaborator({})],
+      payments: [seatPayment()],
+    });
+    db.appointmentParticipant.rows.push({
+      paymentId: "pay-seat",
+      role: "LEARNER",
+      sessionsSold: [4, 5, 6],
+    });
+
+    await settleSeat(db, CAPTURED);
+
+    expect(netByExpert(db)).toEqual({
+      "cp-host": 640_000,
+      "cp-collab": 160_000,
+    });
+    expect(
+      db.expertEarnings.rows.map(
+        (r) => `${String(r.expertProfileId)} ${String(r.cycleOrdinal)}`,
+      ),
+    ).toEqual([
+      "cp-host 0",
+      "cp-host 1",
+      "cp-host 2",
+      "cp-collab 0",
+      "cp-collab 1",
+      "cp-collab 2",
+    ]);
+    expect(db.expertEarnings.rows.every((r) => r.holdUntilAt === null)).toBe(
+      true,
+    );
     expect(platformTake()).toBe(200_000);
   });
 

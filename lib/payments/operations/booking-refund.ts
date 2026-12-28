@@ -76,7 +76,7 @@ import {
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
-import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
+import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
@@ -1207,18 +1207,11 @@ async function reverseFreeCreditSettlement(
   const appliedByEarning = new Map<string, number>();
   const expertClawbacks = new Map<string, PendingExpertClawback>();
   // A plan's tranches bear the per-row targets' total, less what they already bear, in the refund order: undelivered first, paid last.
-  const trancheRows = payment.earnings.filter(
-    (e) => typeof e.cycleOrdinal === "number",
-  );
-  const trancheAbsorb = new Map(
-    allocateCycleClawback(
-      trancheRows,
-      trancheRows.reduce(
-        (total, e) =>
-          total + stage(e.expertSharePaise, 0) - e.refundedSharePaise,
-        0,
-      ),
-    ).map((a) => [a.id, a.absorbPaise] as const),
+  const trancheAbsorb = allocateClawbackByPayee(payment.earnings, (rows) =>
+    rows.reduce(
+      (total, e) => total + stage(e.expertSharePaise, 0) - e.refundedSharePaise,
+      0,
+    ),
   );
   for (const earnings of payment.earnings) {
     // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
