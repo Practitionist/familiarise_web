@@ -573,7 +573,10 @@ describe("each door behind the wrapper declares whether a second run is safe", (
 
   it.each(DOORS)("%s: rerunSafe %s", (file, rerunSafe) => {
     const source = readFileSync(join(ROOT, file), "utf8");
-    expect(/rerunSafe: true/.test(source)).toBe(rerunSafe);
+    // A platform operator's release writes no request, so that one claim is never taken over.
+    expect(
+      /rerunSafe: (?:true|!isPrivileged\(session\.user\.role\))/.test(source),
+    ).toBe(rerunSafe);
   });
 
   it("no door uses the wrapper without being listed here", () => {
