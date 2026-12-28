@@ -120,7 +120,7 @@ export function weekNudgeFor(
  * The plan week that has just ended with sessions never placed, or null; `twice` when the week before it did too. A
  * session that was placed and then voided had its time.
  */
-export function closedWeekShort(
+function closedWeekShort(
   input: MentorshipEntitlementInput,
   now: Date,
 ): { weekNumber: number; notPlaced: number; twice: boolean } | null {

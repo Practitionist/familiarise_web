@@ -92,7 +92,6 @@ const REMEDY_SELECT = {
     select: {
       appointmentId: true,
       completionStatus: true,
-      outcome: true,
       appointment: {
         select: {
           mentorshipId: true,

@@ -273,6 +273,53 @@ it.each(["a declared incident", "an operator's ruling"])(
   },
 );
 
+it.each(["an operator applied it", "three other host misses stand"])(
+  "the flag stays when %s and an outage is named over one confirmed miss",
+  async (why) => {
+    const { cls, third } = await seedThreeVoids("HOST_ABSENT");
+    const at = new Date(Date.now() - DAY_MS);
+    await prisma.appointmentOccurrence.update({
+      where: { id: third },
+      data: {
+        startsAt: new Date(at.getTime() - HOUR_MS),
+        endsAt: at,
+        outcomeConfirmedAt: at,
+      },
+    });
+    if (why === "three other host misses stand") {
+      await prisma.appointmentOccurrence.update({
+        where: { id: cls.occurrenceIds[SHAPE.delivered + 3] },
+        data: {
+          completionStatus: "VOIDED",
+          voidedAt: at,
+          outcome: "CUT_SHORT",
+          outcomeAt: at,
+          outcomeConfirmedAt: at,
+        },
+      });
+    }
+    await prisma.systemEvent.create({
+      data: {
+        category: "BOOKING",
+        message: "Class reliability flag",
+        context:
+          why === "an operator applied it"
+            ? { applied: true }
+            : { misses: 4, N: SHAPE.sessions },
+        correlationId: `class-reliability:${cls.classId}`,
+      },
+    });
+
+    await overturnSessionOutcome({
+      occurrenceId: third,
+      outcome: "PLATFORM_OUTAGE",
+      actorUserId: (await seedLearner()).userId,
+    });
+
+    expect(await flags(cls.classId)).toBe(1);
+  },
+);
+
 describe("the learner's exit while a void's verdict is unconfirmed", () => {
   refundOnRowsEachTest();
 

@@ -10,7 +10,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { getAppUrl } from "@/lib/url";
 
-export interface PlanLearnerNotice {
+interface PlanLearnerNotice {
   title: string;
   content: string;
 }
