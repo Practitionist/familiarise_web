@@ -57,7 +57,12 @@ vi.mock("../../../lib/payments/index", async () => ({
   ...(
     await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
   ).orderGatewayMock(),
-  createRefund: undefined,
+  createRefund: async ({ amount }: { amount: number }) => ({
+    refundId: `rfnd_${globalThis.crypto.randomUUID()}`,
+    amount,
+    currency: "INR",
+    status: "SUCCEEDED",
+  }),
 }));
 vi.mock("../../../lib/booking/held-times", async () => {
   const actual = await vi.importActual<
@@ -513,26 +518,36 @@ async function race(first: Writer, second: Writer) {
   }
 }
 
-/** The payment after its capture is decided: refunded when its booking lost, and only then. */
+/** What the gateway has given back on one payment. */
+async function refundedPaise(paymentId: string) {
+  const { _sum } = await prisma.refund.aggregate({
+    where: { paymentId, status: "SUCCEEDED" },
+    _sum: { amountPaise: true },
+  });
+  return Number(_sum.amountPaise ?? 0);
+}
+
+/** The payment after its capture is decided: refunded in full when its booking lost, and only then. */
 async function expectMoneySettled(
   hold: Awaited<ReturnType<typeof lapsedHold>>,
   otherBooked: boolean,
 ) {
   const payment = await prisma.payment.findUniqueOrThrow({
     where: { id: hold.payment.id },
-    select: { paymentStatus: true, description: true },
+    select: { paymentStatus: true, amountPaise: true },
   });
   const session = await prisma.appointmentOccurrence.findUniqueOrThrow({
     where: { id: hold.booking.occurrenceId },
     select: { isTentative: true, deletedAt: true },
   });
   expect(payment.paymentStatus).toBe("SUCCEEDED");
+  expect(await refundedPaise(hold.payment.id)).toBe(
+    otherBooked ? Number(payment.amountPaise) : 0,
+  );
   if (otherBooked) {
-    expect(payment.description).toMatch(/^Auto-refund/);
     expect(session.isTentative).toBe(true);
     expect(session.deletedAt).not.toBeNull();
   } else {
-    expect(payment.description ?? "").not.toMatch(/^Auto-refund/);
     expect(session).toEqual({ isTentative: false, deletedAt: null });
   }
 }
@@ -665,14 +680,14 @@ it("two late captures for one learner: one session, the other refunded", async (
   }
 
   expect(await confirmedAt(learner, startsAt)).toBe(1);
-  const refunded = await prisma.payment.count({
-    where: {
-      id: { in: [one.payment.id, two.payment.id] },
-      paymentStatus: "SUCCEEDED",
-      description: { startsWith: "Auto-refund" },
-    },
-  });
-  expect(refunded).toBe(1);
+  const returned = [
+    await refundedPaise(one.payment.id),
+    await refundedPaise(two.payment.id),
+  ];
+  expect(returned.sort((a, b) => a - b)).toEqual([
+    0,
+    Number(one.payment.amountPaise),
+  ]);
 }, 45_000);
 
 it("a webinar seat captured while a 1:1 is placed over it: both stand, a group seat may clash", async () => {
