@@ -23,6 +23,7 @@ import {
 import { refundPaidForPaise } from "./class-series";
 import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { sessionShareOf } from "./entitlement";
+import { isSettleableVoidVerdict } from "./misses";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
 import {
   goodwillRoomPaise,
@@ -115,6 +116,8 @@ const RUINED_SELECT = {
   endsAt: true,
   completionStatus: true,
   voidedAt: true,
+  outcome: true,
+  outcomeConfirmedAt: true,
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
 type RuinedSession = Prisma.AppointmentOccurrenceGetPayload<{
@@ -152,22 +155,23 @@ export async function readPlanClose(
 }
 
 /**
- * How the close had priced a session it did not know was ruined: `ended` with no verdict, `void` under another
- * verdict, or `held`. Null when it was still ahead, known as an outage, or returned at its full share.
+ * How the close had priced a session it did not know was ruined: `void` under another verdict, or `held`, which it
+ * counts one still waiting for its verdict as. Null when it was still ahead, known as an outage, or returned at its
+ * full share.
  */
 function pricedAs(
   occ: RuinedSession,
   close: PlanClose,
-): "ended" | "void" | "held" | null {
+): "void" | "held" | null {
   const { cancel } = close;
-  if (occ.completionStatus === "CANCELLED") {
-    const startsAt = occ.startsAt.getTime();
-    return occ.endsAt <= close.at &&
-      cancel?.quote.scheduledStarts.some((s) => s.startsAt === startsAt)
-      ? "ended"
-      : null;
+  if (occ.completionStatus === "CANCELLED") return null;
+  if (
+    !occ.voidedAt ||
+    occ.voidedAt > close.at ||
+    !isSettleableVoidVerdict(occ)
+  ) {
+    return "held";
   }
-  if (!occ.voidedAt || occ.voidedAt > close.at) return "held";
   return cancel && !cancel.outageVoidIds.includes(occ.id) ? "void" : null;
 }
 
@@ -250,10 +254,7 @@ export async function lateOutageShortfall(
             refundablePaise: grossPaise,
             alreadyRefundedPaise: 0,
           },
-          {
-            endedStarts: as("ended").map((o) => o.startsAt.getTime()),
-            voids: as("void").length,
-          },
+          as("void").length,
         ).refundPaise
       : 0;
     return (

@@ -154,6 +154,8 @@ const CancelRefundQuoteSchema = z.object({
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
   outageSessions: z.number().optional(),
   outageRefundPaise: z.number().optional(),
+  /** Plan sessions that have ended and wait for their result: no part of the estimate, settled by that result. */
+  sessionsAwaitingResult: z.number().optional(),
 });
 
 /** The cancel preview: a priced quote, or the trial's `paid: false` when nothing was charged. */

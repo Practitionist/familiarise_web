@@ -1,6 +1,6 @@
 /**
- * An expert's absence confirmed on a plan that had already closed counting the
- * session as held: the learner is refunded that session's share once, under
+ * A session found not held on a plan that had already closed counting it as
+ * held, or had been cancelled while it waited for its verdict: the learner is refunded that session's share once, under
  * the session's own key (`expertAbsentRefundKey`) through the owed-refund
  * marker, less what a refund naming the session has already paid. The marker
  * carries the whole share; its drive waits while another refund naming the
@@ -21,10 +21,7 @@ import {
   stampOwedOrHeld,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
-import {
-  EXPERT_ABSENT_REFUND_REASON,
-  expertAbsentRefundKey,
-} from "./expert-absent-refund";
+import { expertAbsentRefundKey } from "./expert-absent-refund";
 import { refundNamesSession } from "./plan-no-show-rules";
 
 export interface LateNoShowRefund {
@@ -117,7 +114,12 @@ export async function queuePartialCreditReturn(
 /** Stamps what each payment owes for the session on the ruling's transaction; another door's marker holds the payment for a hand top-up instead. */
 export async function oweLateNoShowRefundTx(
   tx: Tx,
-  args: { appointmentId: string; occurrenceId: string; sessionsTotal: number },
+  args: {
+    appointmentId: string;
+    occurrenceId: string;
+    sessionsTotal: number;
+    reason: string;
+  },
 ): Promise<LateNoShowRefund> {
   const payments = await tx.payment.findMany({
     where: {
@@ -187,7 +189,7 @@ export async function oweLateNoShowRefundTx(
         sendsPaise: due,
         goodwillPaise: goodwillRoomPaise(payment),
         key,
-        reason: EXPERT_ABSENT_REFUND_REASON,
+        reason: args.reason,
       });
       if (due <= 0) continue;
       owed.owes = true;
@@ -199,7 +201,7 @@ export async function oweLateNoShowRefundTx(
         ? null
         : Math.floor(payment.amountPaise / args.sessionsTotal),
       key,
-      reason: EXPERT_ABSENT_REFUND_REASON,
+      reason: args.reason,
     };
     if (!(await stampOwedOrHeld(tx, marker))) owed.markers.push(marker);
   }

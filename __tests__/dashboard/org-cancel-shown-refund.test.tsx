@@ -151,3 +151,13 @@ it("an unpaid trial's click says so, and a payment that landed meanwhile is quot
     expectedPaid: false,
   });
 });
+
+it("tells the operator that an ended session waits for its result and is not in the figure", async () => {
+  openCancel(
+    "CONSULTATION",
+    answer(200, { ...QUOTE, sessionsAwaitingResult: 2 }),
+  );
+  expect(
+    await screen.findByText(/2 sessions have ended and wait for their results/),
+  ).toHaveTextContent("₹1,500");
+});

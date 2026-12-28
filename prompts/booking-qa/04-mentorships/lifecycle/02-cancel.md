@@ -101,6 +101,28 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 
 **Probe further:** if H1's real goal was to skip one session, this was their only door (SU-71). Does the dialog say the whole plan ends?
 
+## SU-74b — Cancel while a session that has ended waits for its result [sweep]
+
+**Why it matters:** a session that was taught must not be refunded, and one the expert missed must not be kept, whoever cancels.
+
+**Setup:** a plan in SU-73's state. Owner-approved: move the next session to two hours ago (one hour long), leave it `SCHEDULED`, and have both sides (part A) or only the buyer (part B) join its call before the move.
+
+**Steps:**
+
+1. As H1 (part A) or as the buyer (part B), open the cancel dialog. Read the amount and the sentences, then confirm.
+2. Read the session's row, the refund and H1's earnings.
+3. Run the outcome pass (`auto-complete-appointments`). For part B, move the verdict's `outcomeAt` 49 hours back and run it again.
+4. Run `release-earnings` with the earnings' `holdUntilAt` moved to the past, once before step 3 and once after.
+
+**Expect:**
+
+- Step 1: the amount leaves that session out, and the dialog says "1 session has ended and waits for its result, so it isn't in this refund. If it turns out it wasn't held, it is refunded then."
+- Step 2: the refund equals the dialog's number. The session is still `SCHEDULED` with no `deletedAt`; every session ahead is `CANCELLED`.
+- Step 3, part A: `COMPLETED`, `HELD`, no second refund. Part B: `VOIDED`, `HOST_ABSENT`, both sides told; once confirmed, one more refund of ⌊P ÷ 12⌋ under `expert-absent:<occ>:pay:<payment>` and one `EXPERT_NO_SHOW` strike.
+- Step 4: nothing is released before the result; the pay for the sessions held is released after it.
+
+**Probe further:** repeat part B with a ban (`/dashboard/admin`) in place of the cancel, both before and after the expert's absence is proposed.
+
 ## SU-75 — Quote changed between opening the dialog and confirming
 
 **Why it matters:** the refund charged must be the refund shown.

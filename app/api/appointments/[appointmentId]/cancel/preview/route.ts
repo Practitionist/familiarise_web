@@ -213,6 +213,8 @@ async function quoteIndividualBooking(
     // The part of the estimate for sessions a platform problem took, named to whoever cancels.
     outageSessions: quote.outage.sessions,
     outageRefundPaise: quote.outage.paise,
+    // Ended and not judged yet: the cancel leaves them, and their verdict settles them.
+    sessionsAwaitingResult: ctx.awaitingVerdictIds.length,
     // #1500 — the dialog must say "your credit comes back in full" rather than show
     // a ₹0 refund next to a 100% tier, which is what a credit-funded quote looks
     // like when only the money fields are read.

@@ -57,6 +57,7 @@ import {
 import {
   isAgedNeedsHuman,
   isNegativeMoneyOutcome,
+  isSettleableVoidVerdict,
   makeUpWindowStart,
   needsHumanWhere,
   PROPOSED_EXPERT_NO_SHOW,
@@ -106,9 +107,11 @@ import {
 import {
   applyPlanNoShowTx,
   finishPlanNoShow,
+  oweCancelledPlanVoidTx,
   PlanNoShowDuringOutageError,
   PlanNoShowMovedError,
   type PlanNoShowApplied,
+  type PriorVerdict,
 } from "@/lib/booking/plan-no-show";
 import { readOverlappingOutages } from "@/lib/booking/outage-windows";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -530,10 +533,10 @@ async function applyPlanNoShow(
   tx: Tx,
   occurrenceId: string,
   now: Date,
-  heldAtClose = false,
+  prior: PriorVerdict,
 ): Promise<PlanNoShowApplied | null> {
   try {
-    return await applyPlanNoShowTx(tx, { occurrenceId, now, heldAtClose });
+    return await applyPlanNoShowTx(tx, { occurrenceId, now, prior });
   } catch (error) {
     if (error instanceof PlanNoShowDuringOutageError) throw duringOutage();
     if (error instanceof PlanNoShowMovedError) throw sessionMoved();
@@ -885,15 +888,18 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     await assertUnvoidable(tx, occ);
   }
   // A plan that has ended or been cancelled has settled its money, counting this session as held.
-  // Only an expert absence is still recorded on it: the void is written settled, and its own
-  // refund (`applyPlanNoShowTx`) pays the session once, so no settlement sweep pays it again.
+  // An expert absence is still recorded on it, and any void of a session a cancel left waiting for
+  // its verdict: the void is written settled, and its own refund pays the session once, so no
+  // settlement sweep pays it again.
   const plan = occ.appointment.mentorship;
   const closedPlanVoid =
     to === "VOIDED" &&
     occ.completionStatus !== "VOIDED" &&
     !!plan &&
     plan.status !== "APPROVED";
-  if (closedPlanVoid && args.outcome !== "HOST_ABSENT") {
+  const leftWaiting =
+    plan?.status === "CANCELLED" && occ.completionStatus === "UNVERIFIED";
+  if (closedPlanVoid && args.outcome !== "HOST_ABSENT" && !leftWaiting) {
     throw new OpsRefusal(
       "PLAN_SETTLED",
       "This plan has already ended or been cancelled, so its sessions can no longer be voided, except to record that the expert was absent.",
@@ -906,11 +912,21 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   // Once per session: the write above is a compare-and-set on the status, outcome and stamp read,
   // and a session read as already confirmed expert absent carries no strike to write.
   if (strike) await recordExpertStrike(tx, strike);
-  // A plan's expert absence, now confirmed by the operator, extends the plan and strikes once.
-  const planNoShow =
-    to === "VOIDED" && args.outcome === "HOST_ABSENT" && plan
-      ? await applyPlanNoShow(tx, occ.id, now, closedPlanVoid)
-      : null;
+  const openVoid =
+    occ.completionStatus === "VOIDED" && !isSettleableVoidVerdict(occ);
+  let prior: PriorVerdict = "final";
+  if (openVoid) prior = "open";
+  else if (closedPlanVoid) prior = "held";
+  // A plan's expert absence, now confirmed by the operator, extends the plan and strikes once. Any other void of a
+  // session a cancelled plan had left waiting owes its share.
+  let planNoShow: PlanNoShowApplied | null = null;
+  if (to === "VOIDED" && plan) {
+    if (args.outcome === "HOST_ABSENT") {
+      planNoShow = await applyPlanNoShow(tx, occ.id, now, prior);
+    } else if (prior !== "final") {
+      planNoShow = await oweCancelledPlanVoidTx(tx, occ.id);
+    }
+  }
   // An expert's absence from a webinar or a trial strikes once, frees a trial's pair and refunds a paid one.
   const hostMiss =
     to === "VOIDED" && args.outcome === "HOST_ABSENT"
@@ -927,6 +943,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     : null;
   const lateOutage =
     occ.completionStatus === "VOIDED" &&
+    !openVoid &&
     args.outcome === "PLATFORM_OUTAGE" &&
     plan?.status === "CANCELLED"
       ? await oweRuledOutageTx(tx, occ)
@@ -1084,9 +1101,13 @@ export async function confirmSessionOutcome(
   if (proposal) return confirmNoShowProposal(tx, args.occurrenceId, args, now);
   const booked = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
-    select: { appointmentId: true, appointment: { select: { classId: true } } },
+    select: {
+      appointmentId: true,
+      appointment: { select: { classId: true, mentorshipId: true } },
+    },
   });
-  if (booked?.appointment.classId) {
+  // A cancel holds the same lock, so it either prices this void as final or leaves it to this confirmation.
+  if (booked?.appointment.classId ?? booked?.appointment.mentorshipId) {
     await lockBookingPayments(tx, booked.appointmentId);
   }
   const { count } = await tx.appointmentOccurrence.updateMany({
@@ -1131,11 +1152,14 @@ export async function confirmSessionOutcome(
           confirmedAt: now,
         })
       : null;
-  // A plan's confirmed expert absence extends the plan and strikes once.
-  const planNoShow =
-    isVoid && stamped.appointment.mentorshipId
-      ? await applyPlanNoShow(tx, args.occurrenceId, now)
-      : null;
+  // A plan's confirmed expert absence extends the plan and strikes once; any other void owes its share on a cancelled plan.
+  let planNoShow: PlanNoShowApplied | null = null;
+  if (isVoid && stamped.appointment.mentorshipId) {
+    planNoShow =
+      outcome === "HOST_ABSENT"
+        ? await applyPlanNoShow(tx, args.occurrenceId, now, "open")
+        : await oweCancelledPlanVoidTx(tx, args.occurrenceId);
+  }
   const hostMiss =
     isVoid && outcome === "HOST_ABSENT"
       ? await applyEventHostMissTx(tx, {

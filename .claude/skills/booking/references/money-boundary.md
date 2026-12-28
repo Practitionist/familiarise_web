@@ -196,7 +196,8 @@ session, and each session released for a move, at its original start and capped
 by the same floor, before and after it gets a new time. A released session is
 never "never scheduled", so releasing a session and then cancelling the plan
 cannot refund it at 100 %; an expert's release or unanswered proposal leaves the
-session priced at its original start. A booking with no live session left gets no notice
+session priced at its original start. A plan session awaiting its verdict keeps its
+row and counts as held (`awaitingVerdictIds`); `oweCancelledPlanVoidTx` owes it later. A booking with no live session left gets no notice
 figure at all, so it never falls back to the floor; the window refuses it first
 (`resolveBookingRefundContext` in `lib/booking/cancellation-scope.ts`). Preview
 and POST resolve the actor through one function, `resolveCancelActor`
@@ -550,7 +551,7 @@ so a reopened plan never offers it. A void older than the plan's close is owed
 nothing more, since a plan end or an expert-side cancel returns its full share
 (`closePricedVoid`); a learner's cancel stores its quote (`recordPlanCancelQuote`),
 and `lateOutageShortfall` (`lib/booking/late-outage.ts`) pays what that quote left
-short once a session void or not judged at the cancel is named an outage, less every
+short once a session void at the cancel is named an outage, less every
 advance live at that moment. What counts as an advance has one reader,
 `lib/booking/plan-advances.ts`, for the cancel, the plan end and a late outage: a
 refund marked `GOODWILL` never does, one with no purpose does. A plan's close

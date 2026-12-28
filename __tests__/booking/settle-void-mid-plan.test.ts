@@ -480,6 +480,8 @@ it("settles, without money, the voids of plans their own refund path paid", asyn
       completionStatus: "VOIDED",
       seatsSettledAt: null,
       deletedAt: null,
+      // One whose verdict waits for its confirmation is left alone.
+      OR: expect.arrayContaining([{ outcomeConfirmedAt: { not: null } }]),
       appointment: {
         mentorship: {
           status: { in: ["CANCELLED", "EXPIRED", "REJECTED"] },

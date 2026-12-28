@@ -23,6 +23,7 @@ import {
 import { orgActorStatus } from "@/lib/appointments/org-actor-status";
 import { humanizeEnum } from "@/lib/ui/tone";
 import {
+  awaitingResultLine,
   outageRefundLine,
   refundTermsNote,
 } from "@/lib/appointments/payment-display";
@@ -211,6 +212,9 @@ function RefundQuote({
       {/* A class refunds each seat its own undelivered part, so no one percentage is true of it. */}
       {wholeEvent ? "." : refundTermsNote(quote.data)}
       {outageRefundLine(quote.data)}
+      {quote.data.sessionsAwaitingResult
+        ? ` ${awaitingResultLine(quote.data.sessionsAwaitingResult)}`
+        : ""}
     </p>
   );
 }

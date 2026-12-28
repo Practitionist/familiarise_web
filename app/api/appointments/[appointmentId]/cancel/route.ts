@@ -184,7 +184,7 @@ function reportRefundFailure(err: unknown, subsystem: string): void {
 
 /**
  * Which rows this cancel sweeps: a booking is one Appointment, so a cancel ends that wrapper's seats and sessions.
- * The slot sweep starts from the same scope and leaves out only a class's delivered sessions.
+ * The slot sweep starts from the same scope and leaves out only the sessions that wait for their verdict.
  */
 function cancelSweepScope(appointment: { id: string }) {
   return { appointmentId: appointment.id };
@@ -950,13 +950,6 @@ export async function POST(
 
     // One scope for both sweeps below, resolved before the transaction opens.
     const sweepScope = cancelSweepScope(appointment);
-    // A class seat keeps paying for a session that has ended, so that session stays and waits for its verdict.
-    const sessionScope = {
-      ...sweepScope,
-      ...(appointment.class && {
-        NOT: deliveredUnjudgedWhere(cancellationData.cancelledAt),
-      }),
-    };
 
     // Cancellable from-states: never COMPLETED (history), never CANCELLED
     // (idempotency — a double-cancel must not re-run refunds), never
@@ -1030,6 +1023,16 @@ export async function POST(
               const bookingCtx = isExclusiveType
                 ? await resolveBookingRefundContext(bookingRef, undefined, tx)
                 : null;
+              // A class's or a plan's session that has ended is priced as held, so it stays and waits for its verdict.
+              const sessionScope = {
+                ...sweepScope,
+                ...(appointment.class && {
+                  NOT: deliveredUnjudgedWhere(cancellationData.cancelledAt),
+                }),
+                ...(appointment.mentorship && {
+                  id: { notIn: bookingCtx?.awaitingVerdictIds ?? [] },
+                }),
+              };
               // A session about to start, under way or already held is the
               // outcome machinery's to settle, never a cancel's.
               const windowRefusal = cancelWindowRefusal(

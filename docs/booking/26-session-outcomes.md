@@ -175,7 +175,8 @@ flowchart TD
 - Until an expert absence is confirmed a trial keeps its status, so the learner cannot book that expert's trial again.
 - A consultation's confirmed void that is not yet settled is refunded in full whoever cancels the booking.
 - A `LEARNER_ABSENT` verdict keeps the expert's earning `PENDING` until confirmed. On a plan, every weekly tranche waits.
-- While a void's negative verdict is unconfirmed, the paid cancel of a consultation, plan or class (the platform cancel door included), a paid seat leave, the class exit and a make-up skip refuse (`CANCEL_WAITS_FOR_VERDICT`, `EXIT_WAITS_FOR_VERDICT`, `MAKEUP_SKIP_WAITS_FOR_VERDICT`). A moderation cancel still runs.
+- While a void's negative verdict is unconfirmed, the paid cancel of a consultation, plan or class (the platform cancel door included), a paid seat leave, the class exit and a make-up skip refuse (`CANCEL_WAITS_FOR_VERDICT`, `EXIT_WAITS_FOR_VERDICT`, `MAKEUP_SKIP_WAITS_FOR_VERDICT`). A moderation cancel still runs, and leaves that session to its confirmation.
+- A plan cancelled while a session waited for its verdict owes that session's share as soon as it is found not held, for any cause ([the rule](./08-cancellation-flow.md#mentorship-cancellation-detailed)).
 - A class cancelled after a session ended and then judged a miss is [decided by staff](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-staff-decide-a-session-judged-after-its-class-was-cancelled).
 - A strike is private to the expert and staff, one per session, and none is written inside a declared incident or a maintenance window.
 
@@ -189,7 +190,7 @@ Confirming the proposal is one claim: the booking moves to `CANCELLED`, the refu
 
 ### A plan session the expert missed
 
-The confirmation (`applyPlanNoShowTx`) tells both sides and writes one strike. A live plan whose money is still held is reopened until 7 days after the later of its end and the confirmation. On a plan already closed, an operator's late ruling refunds that session's share once.
+The confirmation (`applyPlanNoShowTx`) tells both sides and writes one strike. A live plan whose money is still held is reopened until 7 days after the later of its end and the confirmation. On a plan already closed, an operator's late ruling refunds that session's share once, and so does the confirmation on a plan cancelled while the session waited for its verdict.
 
 ## 5. Declared platform incidents
 
@@ -211,7 +212,7 @@ flowchart TD
 ```
 
 - The pass voids `COMPLETED`, `UNVERIFIED` and past `SCHEDULED` sessions, and relabels an earlier void. A session still `SCHEDULED` is voided only an hour past its end, and only a seat that held a session is owed.
-- It skips `RESCHEDULED` and `CANCELLED` sessions, except one a plan's cancel ended before any verdict, which takes the outage outcome and is owed what the cancel left short. A free extra session is never voided.
+- It skips `RESCHEDULED` and `CANCELLED` sessions. A free extra session is never voided.
 - What already came back is not paid again. On a class, a seat already refunded for the session gets no second remedy, and each released seat is priced on its own payment. A plan that can no longer be extended, and a cancelled class, are owed the session's share in cash; referral credit cannot be split, so a person handles it. A session repaid in cash [leaves the plan](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-a-ruined-plan-session-is-refunded-in-full).
 - The database keeps one window per start and end (`platform_incident_time_order` orders them) and one remedy per session and person. A remedy that fails 3 times waits for an operator's **Settle now**.
 - No strike counts inside the window, including one claimed before the declaration. Such a claim is listed for operators to check.

@@ -507,29 +507,15 @@ function namedOutage(
     : NO_OUTAGE;
 }
 
-/** Sessions a platform problem had already ruined when a plan was cancelled, found out only afterwards. */
-export interface LateOutages {
-  /** Starts of sessions that had ended with no verdict: the cancel priced them as still placed. */
-  endedStarts: readonly number[];
-  /** Sessions already void under another verdict: the cancel priced them as unplaced. */
-  voids: number;
-}
-
-/** The quote a plan's cancel would have given had it known of these outages; its excess over the first one is still owed. */
-export function requoteWithLateOutages(
+/** The quote a plan's cancel would have given had it known that `voids` of its unplaced sessions were outages; its excess over the first one is still owed. */
+export const requoteWithLateOutages = (
   input: BookingRefundQuoteInput,
-  late: LateOutages,
-): BookingRefundQuote {
-  const ended = new Set(late.endedStarts);
-  return quoteBookingRefund({
+  voids: number,
+): BookingRefundQuote =>
+  quoteBookingRefund({
     ...input,
-    // A voided session has no place left: it returns to the unplaced ones.
-    scheduledStarts: input.scheduledStarts?.filter(
-      (s) => !ended.has(s.startsAt),
-    ),
-    outageVoids: (input.outageVoids ?? 0) + ended.size + late.voids,
+    outageVoids: (input.outageVoids ?? 0) + voids,
   });
-}
 
 export function quoteBookingRefund(
   input: BookingRefundQuoteInput,

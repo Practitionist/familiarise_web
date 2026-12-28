@@ -48,7 +48,7 @@ import {
   type RefundDestination,
   type SeatRefund,
 } from "./outcome-notice-copy";
-import { liveLearnerSeat } from "./participants";
+import { learnerSeatForVerdict } from "./participants";
 import { planNoShowReopens } from "./plan-no-show-rules";
 import { occurrenceRefundKey } from "./class-sessions";
 import {
@@ -114,7 +114,7 @@ const PARTIES_SELECT = {
     },
   },
   participants: {
-    where: liveLearnerSeat(),
+    where: learnerSeatForVerdict(),
     select: {
       userId: true,
       organizationId: true,
@@ -394,7 +394,7 @@ export interface OutcomeNoticeSession {
 }
 
 /**
- * The proposed-verdict notice to every host and live learner seat: what was
+ * The proposed-verdict notice to every host and learner seat it concerns: what was
  * recorded, the window's close in their zone, what silence does and the report link.
  */
 export async function prepareProposedOutcomeNotices(

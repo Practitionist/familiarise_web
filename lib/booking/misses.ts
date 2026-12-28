@@ -354,6 +354,17 @@ export const UNCONFIRMED_NEGATIVE_VOID = {
   outcomeConfirmedAt: null,
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/**
+ * A session a plan's cancel left for its verdict: not judged yet, or judged against someone with no confirmation.
+ * The cancelled plan's earnings wait for it.
+ */
+export const CANCELLED_PLAN_AWAITS_VERDICT = {
+  isTentative: false,
+  deletedAt: null,
+  appointment: { mentorship: { status: "CANCELLED" } },
+  OR: [{ completionStatus: "SCHEDULED" }, UNCONFIRMED_NEGATIVE_VOID],
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
+
 /** A void the 14-day refund may settle: any negative verdict on it is confirmed. Explicit about a null outcome, which NOT would read as NULL. */
 export const SETTLEABLE_VOID_VERDICT = {
   OR: [

@@ -291,6 +291,14 @@ export function outageRefundLine(
   return ` ${amount} of it is for ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
 }
 
+/** The plan sessions a cancel leaves for their result, said to whoever cancels; empty when there are none. */
+export function awaitingResultLine(sessions: number | undefined): string {
+  if (!sessions) return "";
+  return sessions === 1
+    ? "1 session has ended and waits for its result, so it isn't in this refund. If it turns out it wasn't held, it is refunded then."
+    : `${sessions} sessions have ended and wait for their results, so they aren't in this refund. Any that turns out not to have been held is refunded then.`;
+}
+
 /** Not "returned": an earlier refund may still be on its way, and a dispute only holds the money. */
 const LESS_EARLIER_REFUNDS =
   "after taking off earlier refunds and disputes on this payment";

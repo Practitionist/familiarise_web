@@ -224,6 +224,14 @@ it.each(["a declared incident", "an operator's ruling"])(
   "a confirmed host void that %s names an outage withdraws the flag it raised, once",
   async (by) => {
     const { cls, third } = await seedThreeVoids("HOST_ABSENT");
+    // An operator rules only on a session that has ended.
+    await prisma.appointmentOccurrence.update({
+      where: { id: third },
+      data: {
+        startsAt: new Date(Date.now() - DAY_MS - HOUR_MS),
+        endsAt: new Date(Date.now() - DAY_MS),
+      },
+    });
     await prisma.$transaction((tx) =>
       confirmSessionOutcome(tx, {
         occurrenceId: third,

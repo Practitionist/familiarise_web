@@ -3,7 +3,8 @@
  * banned user is part of. Moderation is platform-initiated, so the buyer's
  * notice tiers never apply: a 1:1 booking, and a banned learner's class or
  * webinar seat, refunds every undelivered session in full and keeps the
- * earnings of the delivered ones, whoever was banned.
+ * earnings of the delivered ones, whoever was banned. A plan or class session
+ * that has ended and waits for its verdict is left for that verdict.
  *
  * Mirrors the CAS doctrine of app/api/appointments/[appointmentId]/cancel:
  * status moves ride a guarded updateMany (double-cancel loses the CAS and is
@@ -744,7 +745,11 @@ async function casCancelExclusiveEngagement(
         tx,
         kind === "consultation"
           ? { appointment: { consultationId: engagementId } }
-          : { appointment: { mentorshipId: engagementId } },
+          : {
+              appointment: { mentorshipId: engagementId },
+              // Priced as held: a plan's ended session stays and waits for its verdict.
+              id: { notIn: refund?.bookingCtx.awaitingVerdictIds ?? [] },
+            },
         now,
         audit,
       );

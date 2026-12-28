@@ -137,6 +137,8 @@ vi.mock("../../lib/prisma", () => {
       }),
     },
     recording: { findFirst: async () => recording.current },
+    // The session is of no cancelled plan.
+    appointmentOccurrence: { findUnique: async () => null },
     // The end fields the sweep re-reads after settling: the room as the fixture ended it.
     meeting: {
       findUnique: vi.fn(async function () {

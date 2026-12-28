@@ -797,9 +797,9 @@ const PLAN_REFUNDED_STATUSES: AppointmentStatus[] = [
 ];
 
 /**
- * A void on a cancelled, expired or rejected plan is settled without money:
- * that plan's cancel or expiry quote already paid it back. The stamp keeps it
- * from holding the plan's earnings.
+ * A final void on a cancelled, expired or rejected plan is settled without
+ * money: that plan's cancel or expiry quote already paid it back, or the
+ * verdict that made it final owed its share. One still waiting is left alone.
  */
 async function settleVoidsOfEndedPlans(now: Date): Promise<number> {
   const { count } = await prisma.appointmentOccurrence.updateMany({
@@ -964,6 +964,7 @@ function voidOfRefundedPlanWhere() {
     completionStatus: OccurrenceCompletionStatus.VOIDED,
     seatsSettledAt: null,
     deletedAt: null,
+    ...SETTLEABLE_VOID_VERDICT,
     appointment: {
       mentorship: { status: { in: PLAN_REFUNDED_STATUSES } },
     },

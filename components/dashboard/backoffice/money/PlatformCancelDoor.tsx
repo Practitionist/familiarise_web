@@ -19,6 +19,7 @@ import {
 } from "@/lib/support/staff-refund-limits";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
+  awaitingResultLine,
   outageRefundLine,
   refundTermsNote,
   supportDecidedSeatsLine,
@@ -66,6 +67,9 @@ function RefundLine({
         ? ` across ${quote.attendeeCount ?? 0} paid attendees.`
         : `${refundTermsNote(quote)}${outageRefundLine(quote)}`}
       {quote.creditRestoresInFull ? " The credits come back in full." : ""}
+      {quote.sessionsAwaitingResult
+        ? ` ${awaitingResultLine(quote.sessionsAwaitingResult)}`
+        : ""}
       {quote.wholeEvent && (quote.supportSeatCount ?? 0) > 0
         ? ` ${supportDecidedSeatsLine(quote.supportSeatCount ?? 0, quote.attendeeCount ?? 0)}`
         : ""}

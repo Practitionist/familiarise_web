@@ -125,7 +125,7 @@ A ban cancels what the person booked and hosts, and refunds by what was delivere
 | Booked                         | Refund                                                                               |
 | ------------------------------ | ------------------------------------------------------------------------------------ |
 | 1:1 not yet held               | The full amount                                                                      |
-| Every live plan, placed or not | Every undelivered session, nothing for delivered ones                                |
+| Every live plan, placed or not | Every undelivered session; an ended one waits for its verdict                        |
 | Class seat                     | Undelivered sessions. A host's cancelled class refunds each seat from its own ledger |
 | Webinar seat                   | Only if the webinar has not ended                                                    |
 

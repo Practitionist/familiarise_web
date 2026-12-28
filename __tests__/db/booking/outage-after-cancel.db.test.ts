@@ -126,16 +126,19 @@ it.each([
   },
 );
 
-it.each(STATES)(
-  "the expert cancelled, session 1 %s: all three came back in full, so the outage adds nothing",
-  async (state) => {
+it.each([
+  ["cut short, already void", 3 * SHARE],
+  ["ended, not judged yet", 2 * SHARE],
+] as const)(
+  "the expert cancelled, session 1 %s: with the outage the three sessions not held come to ₹4,500",
+  async (state, byCancel) => {
     const plan = await planWith(state);
     expect(
       await hostCancels(plan.host, plan.appointmentId, {
-        expectedRefundPaise: 3 * SHARE,
+        expectedRefundPaise: byCancel,
       }),
     ).toMatchObject({ status: 200 });
-    expect(await refundedPaise(plan.paymentId)).toBe(3 * SHARE);
+    expect(await refundedPaise(plan.paymentId)).toBe(byCancel);
 
     await outageFound(plan);
 

@@ -68,7 +68,7 @@ import { extraSessionVerdict } from "./extra-sessions";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
-  liveLearnerSeat,
+  learnerSeatForVerdict,
   paidParticipant,
   transitionParticipant,
 } from "./participants";
@@ -109,6 +109,7 @@ import { confirmExpertNoShow } from "./expert-no-show";
 import {
   applyPlanNoShowTx,
   finishPlanNoShow,
+  oweCancelledPlanVoidTx,
   PlanNoShowDuringOutageError,
   type PlanNoShowApplied,
 } from "./plan-no-show";
@@ -376,10 +377,12 @@ async function writeSlotOutcomeTransaction(
       if (plan || slot.appointment.classId) {
         await lockPlanTranches(tx, slot.appointmentId);
       }
-      const classOutage =
-        slot.appointment.classId !== null &&
-        verdict.outcome === "PLATFORM_OUTAGE";
-      if (classOutage) await lockBookingPayments(tx, slot.appointmentId);
+      const outage = verdict.outcome === "PLATFORM_OUTAGE";
+      const classOutage = slot.appointment.classId !== null && outage;
+      // An outage is final as written, so a released seat's or a cancelled plan's share is owed with it.
+      if (outage && (plan || classOutage)) {
+        await lockBookingPayments(tx, slot.appointmentId);
+      }
       if (
         fence.room &&
         (await roomChangedSinceRead(tx, slot.id, fence.room, requireUnsettled))
@@ -390,6 +393,7 @@ async function writeSlotOutcomeTransaction(
           missedRecording: null,
           voided: null,
           cycle: null,
+          owed: null,
         };
       }
       const count = await transitionOccurrenceCompletion(tx, {
@@ -463,6 +467,10 @@ async function writeSlotOutcomeTransaction(
       if (count > 0 && classOutage) {
         await oweReleasedSeats(tx, { ...slot, voidedAt: null });
       }
+      const owed =
+        count > 0 && plan && outage
+          ? await oweCancelledPlanVoidTx(tx, slot.id)
+          : null;
       // A plan's cycle settles with the verdict that may close it: its tranche dates, bell and required email.
       const cycle =
         count > 0 && plan
@@ -475,7 +483,14 @@ async function writeSlotOutcomeTransaction(
       if (count > 0 && slot.appointment.classId) {
         await dateClassSeatPay(tx, { appointmentId: slot.appointmentId, now });
       }
-      return { applied: count > 0, proposed, missedRecording, voided, cycle };
+      return {
+        applied: count > 0,
+        proposed,
+        missedRecording,
+        voided,
+        cycle,
+        owed,
+      };
     },
     { timeout: 15_000 },
   );
@@ -505,6 +520,7 @@ async function writeSlotOutcomeTransaction(
     },
     "class-sessions.voided",
   );
+  await finishPlanNoShow(txResult.owed, "cancelled-plan-outage", failures);
   if (txResult.cycle?.bells.length) reportUnsentCycleBell(slot.id, failures);
   return txResult.applied;
 }
@@ -1069,7 +1085,7 @@ export const REPORT_PARTIES_SELECT = {
   ...SESSION_HOSTS_SELECT,
   classId: true,
   participants: {
-    where: liveLearnerSeat(),
+    where: learnerSeatForVerdict(),
     select: { userId: true, ...SEAT_HELD_SESSION_SELECT },
   },
 } satisfies Prisma.AppointmentSelect;
@@ -1262,7 +1278,7 @@ function disputeSinceReadWhere(
   };
 }
 
-/** A report whose requester holds, at the write, a live learner seat that held the session. */
+/** A report whose requester holds, at the write, the learner seat that held the session. */
 function heldSeatRequesterWhere(
   row: JudgedVerdict,
 ): Prisma.SupportCaseWhereInput {
@@ -1270,9 +1286,8 @@ function heldSeatRequesterWhere(
     requester: {
       appointmentParticipations: {
         some: {
-          ...liveLearnerSeat(),
           appointmentId: row.appointmentId,
-          ...seatHeldSessionWhere(row),
+          AND: [learnerSeatForVerdict(), seatHeldSessionWhere(row)],
         },
       },
     },
@@ -1367,14 +1382,15 @@ async function confirmClassVoid(
   return true;
 }
 
-/** A plan session the expert missed: confirming it extends the plan, records the strike and tells both sides. */
-const isPlanNoShow = (row: ConfirmRow) =>
-  row.completionStatus === "VOIDED" &&
-  row.outcome === "HOST_ABSENT" &&
-  !!row.appointment.mentorshipId;
+/**
+ * A plan's void: confirming an expert's absence extends the plan, records the strike and tells both sides, and any
+ * confirmed void of a plan cancelled meanwhile owes the session's share.
+ */
+const isPlanVoid = (row: ConfirmRow) =>
+  row.completionStatus === "VOIDED" && !!row.appointment.mentorshipId;
 
-/** Stamps a plan no-show and applies its effects in the same transaction; the notices go after the commit. */
-async function confirmPlanNoShow(
+/** Stamps a plan's void and applies its effects in the same transaction; the refund and the notices go after the commit. */
+async function confirmPlanVoid(
   where: Prisma.AppointmentOccurrenceWhereInput,
   row: JudgedVerdict,
   now: Date,
@@ -1383,13 +1399,22 @@ async function confirmPlanNoShow(
   let staged: { applied: PlanNoShowApplied | null } | null;
   try {
     staged = await prisma.$transaction(async (tx) => {
+      // A cancel holds the same lock, so it either prices this void as final or leaves it to this confirmation.
+      await lockBookingPayments(tx, row.appointmentId);
       const { count } = await tx.appointmentOccurrence.updateMany({
         where: confirmGuard(where, row),
         data: { outcomeConfirmedAt: now },
       });
       if (count === 0) return null;
       return {
-        applied: await applyPlanNoShowTx(tx, { occurrenceId: row.id, now }),
+        applied:
+          row.outcome === "HOST_ABSENT"
+            ? await applyPlanNoShowTx(tx, {
+                occurrenceId: row.id,
+                now,
+                prior: "open",
+              })
+            : await oweCancelledPlanVoidTx(tx, row.id),
       };
     });
   } catch (error) {
@@ -1440,13 +1465,13 @@ function keysetBefore(rows: ConfirmRow[], id: string): Keyset | null {
 
 const confirmVerb = (row: {
   classVoid: boolean;
-  planNoShow: boolean;
+  planVoid: boolean;
   hostMiss: boolean;
 }) => {
   if (row.classVoid) return "confirm the class void";
   if (row.hostMiss) return "confirm the expert's absence";
-  return row.planNoShow
-    ? "confirm the plan no-show"
+  return row.planVoid
+    ? "confirm the plan's missed session"
     : "claim the expert no-show";
 };
 
@@ -1469,7 +1494,7 @@ async function confirmPage(
   const strong: (JudgedVerdict & {
     claim: boolean;
     classVoid: boolean;
-    planNoShow: boolean;
+    planVoid: boolean;
     hostMiss: boolean;
   })[] = [];
   for (const row of rows) {
@@ -1497,7 +1522,7 @@ async function confirmPage(
         early,
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
-        planNoShow: isPlanNoShow(row),
+        planVoid: isPlanVoid(row),
         hostMiss: isEventHostMiss(row),
       });
     } else {
@@ -1506,7 +1531,7 @@ async function confirmPage(
   }
   // One CAS per row, so each is held only by a dispute in its own window; a relabel or confirm since the read skips it too.
   const stamped = strong.filter(
-    (row) => !row.claim && !row.classVoid && !row.planNoShow && !row.hostMiss,
+    (row) => !row.claim && !row.classVoid && !row.planVoid && !row.hostMiss,
   );
   const stamps = await Promise.allSettled(
     stamped.map((row) =>
@@ -1527,10 +1552,10 @@ async function confirmPage(
       `Failed to confirm the verdict on ${stamped[i].id}: ${stamp.reason instanceof Error ? stamp.reason.message : String(stamp.reason)}`,
     );
   });
-  // A class void or a plan no-show (each its own transaction, with notices) and a no-show claim (it drives
+  // A class or plan void (each its own transaction, with notices) and a no-show claim (it drives
   // a refund) run one at a time inside the pass's share, in page order, so a cut names how far the page got.
   for (const row of strong.filter(
-    (r) => r.classVoid || r.claim || r.planNoShow || r.hostMiss,
+    (r) => r.classVoid || r.claim || r.planVoid || r.hostMiss,
   )) {
     if (ctx.pastDeadline()) return { resumeAfter: keysetBefore(rows, row.id) };
     try {
@@ -1544,8 +1569,8 @@ async function confirmPage(
         }
         continue;
       }
-      if (row.planNoShow) {
-        const result = await confirmPlanNoShow(where, row, now, ctx.failures);
+      if (row.planVoid) {
+        const result = await confirmPlanVoid(where, row, now, ctx.failures);
         if (result === "confirmed") run.confirmed++;
         // An outage declared since this page's read; the next pass reads it and leaves the row weak.
         else if (result === "outage") run.weak++;

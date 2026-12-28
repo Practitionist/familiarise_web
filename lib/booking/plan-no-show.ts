@@ -15,6 +15,11 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import type { RunFailureReporter } from "@/lib/observability/run-failures";
 import { recordExpertStrike } from "./expert-reliability";
+import {
+  CANCELLED_PLAN_VOID_REASON,
+  EXPERT_ABSENT_REFUND_REASON,
+} from "./expert-absent-refund";
+import { isSettleableVoidVerdict } from "./misses";
 import { readOverlappingOutages } from "./outage-windows";
 import {
   oweLateNoShowRefundTx,
@@ -50,6 +55,20 @@ export class PlanNoShowMovedError extends Error {
     this.name = "PlanNoShowMovedError";
   }
 }
+
+/**
+ * What the session counted as before this door's verdict: `held` by a plan that closed on it, `open` while it was
+ * not judged or its verdict had no confirmation, or `final` once a void had been settled with its plan's close.
+ */
+export type PriorVerdict = "held" | "open" | "final";
+
+/** Whether the plan's close kept the session's money, so a verdict that it was not held owes its share now. */
+const closeKeptItsMoney = (status: string, prior: PriorVerdict): boolean =>
+  prior === "held" || (prior === "open" && status === "CANCELLED");
+
+/** The reason on that refund: an operator overruled a held session, or the verdict a cancel had waited for. */
+const refundReason = (prior: PriorVerdict): string =>
+  prior === "held" ? EXPERT_ABSENT_REFUND_REASON : CANCELLED_PLAN_VOID_REASON;
 
 /** The once-only marker of one session's applied no-show; retention keeps it forever (`STATE_BEARING_EVENT_PREFIXES`). */
 export const PLAN_NO_SHOW_MARKER_PREFIX = "plan-no-show:";
@@ -128,11 +147,13 @@ async function owedAgainTx(
   tx: Tx,
   occ: PlanNoShowRow,
   sub: PlanNoShowPlan,
+  prior: PriorVerdict,
 ): Promise<PlanNoShowApplied | null> {
   const late = await oweLateNoShowRefundTx(tx, {
     appointmentId: occ.appointmentId,
     occurrenceId: occ.id,
     sessionsTotal: sessionsTotalOf(sub),
+    reason: refundReason(prior),
   });
   const learnerUserId = sub.requestedBy?.userId;
   if (!late.owes || !learnerUserId) {
@@ -170,8 +191,7 @@ export async function applyPlanNoShowTx(
     occurrenceId: string;
     /** The confirmation's time, from the confirming door. */
     now: Date;
-    /** This door voided a session its closed plan had counted as held, so the session is refunded now. */
-    heldAtClose?: boolean;
+    prior: PriorVerdict;
   },
 ): Promise<PlanNoShowApplied | null> {
   const occ = await tx.appointmentOccurrence.findUnique({
@@ -199,7 +219,9 @@ export async function applyPlanNoShowTx(
       select: { id: true },
     })
   ) {
-    return args.heldAtClose ? owedAgainTx(tx, occ, sub) : null;
+    return closeKeptItsMoney(sub.status, args.prior)
+      ? owedAgainTx(tx, occ, sub, args.prior)
+      : null;
   }
   if ((await readOverlappingOutages(tx, [occ])).length > 0) {
     throw new PlanNoShowDuringOutageError(occ.id);
@@ -221,11 +243,12 @@ export async function applyPlanNoShowTx(
     if (count === 0) throw new PlanNoShowMovedError(sub.id);
   }
   const late =
-    effect === "ended" && args.heldAtClose
+    effect === "ended" && closeKeptItsMoney(sub.status, args.prior)
       ? await oweLateNoShowRefundTx(tx, {
           appointmentId: occ.appointmentId,
           occurrenceId: occ.id,
           sessionsTotal: sessionsTotalOf(sub),
+          reason: refundReason(args.prior),
         })
       : null;
   await recordExpertStrike(tx, {
@@ -272,6 +295,37 @@ export async function applyPlanNoShowTx(
       }),
   });
   return { notices, refunds: late?.markers ?? [] };
+}
+
+/**
+ * A session a cancelled plan had left for its verdict, just found not held for any cause but the expert's confirmed
+ * absence (`applyPlanNoShowTx`), in this transaction: its share is owed at once. Null for a plan not cancelled, and
+ * for a void that still waits for its confirmation. The caller holds the plan's payments (`lockBookingPayments`).
+ */
+export async function oweCancelledPlanVoidTx(
+  tx: Tx,
+  occurrenceId: string,
+): Promise<PlanNoShowApplied | null> {
+  const occ = await tx.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: PLAN_NO_SHOW_SELECT,
+  });
+  const sub = occ?.appointment.mentorship;
+  if (
+    !occ ||
+    sub?.status !== "CANCELLED" ||
+    occ.completionStatus !== "VOIDED" ||
+    !isSettleableVoidVerdict(occ)
+  ) {
+    return null;
+  }
+  const { markers } = await oweLateNoShowRefundTx(tx, {
+    appointmentId: occ.appointmentId,
+    occurrenceId: occ.id,
+    sessionsTotal: sessionsTotalOf(sub),
+    reason: CANCELLED_PLAN_VOID_REASON,
+  });
+  return markers.length > 0 ? { notices: null, refunds: markers } : null;
 }
 
 /**
