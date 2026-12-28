@@ -27,6 +27,13 @@ export function fieldRefusal(field: string, message: string): MobileRefusal {
   });
 }
 
+export const notADoor = () =>
+  new MobileRefusal({
+    code: "NOT_FOUND",
+    httpStatus: 404,
+    userMessage: "This is not available.",
+  });
+
 export const unauthenticated = () =>
   new MobileRefusal({
     code: "UNAUTHENTICATED",

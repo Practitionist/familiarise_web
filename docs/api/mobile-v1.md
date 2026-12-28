@@ -29,6 +29,7 @@ flowchart LR
 
 - The translation happens under exactly `/api/mobile/v1`, on a path of plain segments. A token on any other path is ignored.
 - A browser's cookie under `/api/mobile/v1` is ignored.
+- Middleware marks each request it treated this way, and a door answers 404 without the mark. A host may tidy a path such as `/api//mobile/v1` after middleware has read it.
 - No door ever sends `Set-Cookie`. The token is in the JSON body of the four doors that open a session, and nowhere else.
 
 | The caller                    | Answer of every signed-in door                                 |

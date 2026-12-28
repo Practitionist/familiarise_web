@@ -8,9 +8,11 @@ import { isInvalidUuidInput } from "@/lib/db/pg-errors";
 import { invalidIdRefusal } from "@/lib/errors/invalid-id";
 import { isRefusal, type Refusal } from "@/lib/errors/refusal";
 import { mobileError, type FieldErrors } from "@/lib/mobile/v1/error-response";
+import { MOBILE_API_HEADER } from "@/lib/mobile/v1/path";
 import {
   MobileRefusal,
   accountSuspended,
+  notADoor,
   operatorWebOnly,
   sessionLookupFailed,
   unauthenticated,
@@ -42,6 +44,7 @@ export function mobileDoor<Context = unknown>(
   return (req: NextRequest, context: Context): Promise<NextResponse> =>
     runAsMobileRequest(async () => {
       try {
+        if (req.headers.get(MOBILE_API_HEADER) !== "1") throw notADoor();
         return await handle(req, context);
       } catch (error) {
         if (isRefusal(error)) return refusalAnswer(error);

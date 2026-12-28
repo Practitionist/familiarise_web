@@ -1,5 +1,12 @@
 export const MOBILE_API_BASE = "/api/mobile/v1";
 
+/**
+ * Middleware sets this on a request it treated as the app's, and removes it from
+ * every other. A host may tidy a path after middleware has read it, so a door
+ * answers only a request that carries it.
+ */
+export const MOBILE_API_HEADER = "x-familiarise-mobile-api";
+
 /** Whether the app's API answers this path. Case and extra slashes count: Next routes them elsewhere. */
 export function isMobileApiPath(pathname: string): boolean {
   return (

@@ -17,6 +17,7 @@ vi.mock("../../lib/auth-helpers", () => ({ requireApiSession: vi.fn() }));
 import { NextRequest } from "next/server";
 import { GET as config } from "../../app/api/mobile/v1/config/route";
 import * as notFound from "../../app/api/mobile/v1/[[...notFound]]/route";
+import { MOBILE_API_HEADER } from "../../lib/mobile/v1/path";
 import { isWriteBlockedInDegraded } from "../../lib/maintenance-edge";
 import {
   CurrentSessionResponse,
@@ -65,12 +66,21 @@ describe("the committed examples", () => {
   );
 });
 
-const get = (url: string) => new NextRequest(`http://localhost${url}`);
+const get = (url: string) =>
+  new NextRequest(`http://localhost${url}`, {
+    headers: { [MOBILE_API_HEADER]: "1" },
+  });
 
 it("answers /config with its schema", async () => {
   const answer = await config(get("/api/mobile/v1/config"), {});
   expect(answer.status).toBe(200);
   ConfigResponse.parse(await answer.json());
+});
+
+it("answers nothing that middleware did not treat as the app's", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const url = "http://localhost/api/mobile/v1/config";
+  expect((await config(new NextRequest(url), {})).status).toBe(404);
 });
 
 it.each(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const)(

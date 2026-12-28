@@ -16,6 +16,7 @@ vi.mock("../../lib/maintenance-edge", async () => ({
 
 import { NextRequest } from "next/server";
 import { middleware } from "../../middleware";
+import { MOBILE_API_HEADER } from "../../lib/mobile/v1/path";
 import { ErrorResponse } from "../../schemas/mobile/v1/common";
 import { MAINTENANCE_OFF, forwardedRequest } from "./harness";
 
@@ -122,6 +123,18 @@ describe("a bearer token", () => {
       }),
     ).toEqual({ cookie: null, authorization: null });
   });
+});
+
+it("marks the app's requests itself, and takes the mark off every other", async () => {
+  for (const [path, mark] of [
+    ["/api/mobile/v1/config", "1"],
+    ["/api//mobile/v1/config", null],
+    ["/api/mobile/v10/config", null],
+  ] as const) {
+    const original = request(path, { [MOBILE_API_HEADER]: "forged" });
+    const sent = forwardedRequest(await middleware(original), original);
+    expect(sent.headers.get(MOBILE_API_HEADER)).toBe(mark);
+  }
 });
 
 describe("answers middleware gives itself", () => {

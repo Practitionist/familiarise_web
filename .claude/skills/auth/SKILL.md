@@ -38,7 +38,7 @@ The design is in `docs/authentication/README.md`; read the page it names for you
 3. **A door has its own limits per IP and per address** (`lib/mobile/v1/limits.ts`), and hashes the address. Rule 5 is why.
 4. **An answer for an unknown address takes the same steps** as for a known one, or its work runs after the response.
 5. **The shapes are frozen.** Add a field, never change one; schema, example and `docs/api/mobile-v1.md` move together, and the app's repository gets the same example.
-6. **The bearer translation stays on plain paths under `/api/mobile/v1`.** Widening it makes a stolen cookie value usable as a header elsewhere.
+6. **The bearer translation stays on plain paths under `/api/mobile/v1`.** A door answers only a request that middleware marked (`MOBILE_API_HEADER`), because the host may tidy the path later. Widening the translation makes a stolen cookie value usable as a header elsewhere.
 
 ## Upgrading Better Auth
 
