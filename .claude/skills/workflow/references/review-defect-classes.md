@@ -207,3 +207,11 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** `Meeting.isRecording` decides who may be heard (`mustStaySilent`). Only `recordRecordingStopped` in `lib/stream/recording-stop.ts` clears it for a stop, together with the room's `RECORDING_STOP` and `RECORDING_START_CHECK` orders, and `confirmRecordingStart` settles a start after a second look at the answers.
 
 **How to look for it.** For each local flag that mirrors a vendor's state, list its writers (`git grep -n 'isRecording: false' -- lib app actions`) and ask of each: has the vendor answered yet, and what does a timeout mean here? A test makes the vendor act and then lose its answer (`startAnswerLost`, `stopsDown` in `__tests__/db/stream/harness-call-roles.ts`).
+
+## y. A second door to the same record with a lighter check than the first
+
+**Pattern.** One route guards a change fully (the role, the member's standing, a fresh sign-in), and another route, or a side effect of an unrelated field, makes the same change with part of that check, most often by comparing an owner id on its own. An absent id on both sides also compares equal.
+
+**Where it bites now.** `payoutRecipient` changes through `expert-payout-routing` and through the member PATCH, by name or because the persona changed; the PATCH compares the value it writes with the stored one and asks for the same fresh sign-in. An organisation plan's expert is admitted through `managedAsNamedExpertWhere`, `managedByExpertUserWhere` or `mayHostSession` on every door, never by `expertProfileId` alone.
+
+**How to look for it.** For each guarded write in the diff, list every other writer of the same column (`git grep -n 'payoutRecipient' -- app/api lib`) and compare their guards line by line. Then `git grep -nE 'expertProfileId(:| ===) session\.user\.expertProfileId' -- app lib` lists owner comparisons: ask of each whether the plan can belong to an organisation, and what happens when both sides are undefined. A handler with no guard at all fails `__tests__/security/every-route-has-a-guard.test.ts`.

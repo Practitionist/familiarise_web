@@ -10,6 +10,7 @@ import {
 import prisma from "@/lib/prisma";
 import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
 import { paidParticipant } from "@/lib/booking/participants";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import { noAutoRefundMarkerWhere } from "@/lib/payments/webhooks/auto-refund-marker";
@@ -1580,7 +1581,8 @@ export async function loadRecordingView(
 /**
  * Who may rename or delete a booking's recordings, by the session-content
  * rule: its host or an accepted co-host, and, for a group plan an
- * organisation owns, that organisation.
+ * organisation owns, that organisation. On such a plan the expert and a co-host
+ * keep it only while they may still host there (`mayHostSession`).
  */
 export async function recordingWriteFacts(
   appointmentId: string,
@@ -1601,8 +1603,12 @@ export async function recordingWriteFacts(
     identity.expertProfileId === sessionHostProfileId;
   const planHost = recordingViewerOf(booking, identity, false)?.role === "host";
   const groupPlan = booking.webinar?.webinarPlan ?? booking.class?.classPlan;
+  const hosts =
+    identity.expertProfileId !== null &&
+    (sessionHost || planHost) &&
+    (await mayHostSession(prisma, groupPlan, identity.expertProfileId));
   return {
-    host: sessionHost || planHost,
+    host: hosts,
     groupPlanOrgId: groupPlan?.organizationId ?? null,
   };
 }

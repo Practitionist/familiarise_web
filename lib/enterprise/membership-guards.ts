@@ -103,6 +103,41 @@ export function managedAsNamedExpertWhere(expertProfileId: string) {
   } satisfies Prisma.WebinarPlanWhereInput & Prisma.ClassPlanWhereInput;
 }
 
+/** `managedAsNamedExpertWhere` for a plan of any kind and a person known by user id. */
+export function managedByExpertUserWhere(userId: string) {
+  return {
+    expertProfile: { userId },
+    OR: [
+      { organizationId: null },
+      {
+        organization: {
+          orgMemberships: {
+            some: {
+              userId,
+              status: "ACTIVE" as const,
+              persona: "EXPERT" as const,
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
+/** `mayHostSession` for a collaborator, as a plan filter: not on an organisation's plan while it has suspended them. */
+export function notSuspendedByPlanOrgWhere(userId: string) {
+  return {
+    OR: [
+      { organizationId: null },
+      {
+        organization: {
+          orgMemberships: { none: { userId, status: "SUSPENDED" } },
+        },
+      },
+    ],
+  } satisfies Prisma.WebinarPlanWhereInput & Prisma.ClassPlanWhereInput;
+}
+
 export const NOT_ACTIVE_ORG_EXPERT_REFUSAL = {
   code: "NOT_ACTIVE_ORG_EXPERT",
   error:

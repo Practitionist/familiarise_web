@@ -524,6 +524,14 @@ export class ErasureBlockedByBookingsError extends Error {
   }
 }
 
+/** The scrub found the user the only active owner of an organisation; its transaction rolled back, so nothing was scrubbed. */
+export class ErasureBlockedBySoleOwnerError extends Error {
+  constructor(readonly organizations: SoleOwnerOrganization[]) {
+    super("Erasure is blocked by an organisation with no other owner");
+    this.name = "ErasureBlockedBySoleOwnerError";
+  }
+}
+
 /** The live bookings in words, for a refusal: "1 plan, 2 class or webinar seats". */
 export function describeLiveBookings(counts: LiveBookings): string {
   const part = (n: number, one: string, many: string) =>
@@ -1165,7 +1173,7 @@ export interface SoleOwnerOrganization {
 }
 
 export async function soleOwnedOrganizations(
-  db: Db,
+  db: PrismaLike,
   userId: string,
   options?: { includeInactive?: boolean },
 ): Promise<SoleOwnerOrganization[]> {
@@ -1218,7 +1226,7 @@ export async function soleOwnedOrganizations(
 }
 
 export async function soleOwnerOrganizationsForUser(
-  db: Db,
+  db: PrismaLike,
   userId: string,
 ): Promise<SoleOwnerOrganization[]> {
   return soleOwnedOrganizations(db, userId);
@@ -1488,6 +1496,14 @@ async function scrubAsRead(
     affectedOrganizationIds = [
       ...new Set(memberships.map((m) => m.organizationId)),
     ];
+    const soleOwned = memberships.some(
+      (m) => m.role === "OWNER" && m.status === "ACTIVE",
+    )
+      ? await soleOwnerOrganizationsForUser(tx, userId)
+      : [];
+    if (soleOwned.length > 0) {
+      throw new ErasureBlockedBySoleOwnerError(soleOwned);
+    }
 
     // The expert profile leaves sale before the booking gate: a sale holding the
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.

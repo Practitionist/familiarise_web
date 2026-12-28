@@ -1,6 +1,8 @@
 // One plan, its organisation's members and its team, held in memory behind the
 // Prisma calls the collaboration viewer and the plan-team reader make.
 
+import { isDeepStrictEqual } from "node:util";
+
 import { vi } from "vitest";
 export type WorldMembership = {
   userId: string;
@@ -38,7 +40,7 @@ type WorldPlan = {
 type RowWhere = {
   id?: string;
   expertProfileId?: string;
-  status: { in?: string[]; notIn?: string[] };
+  status?: { in?: string[]; notIn?: string[] };
 };
 
 export const SENT_AT = new Date("2027-01-01T00:00:00Z");
@@ -133,8 +135,9 @@ export function collaborationWorld() {
   const rowsWhere = ({ where }: { where: RowWhere }) =>
     world.rows.filter(
       (r) =>
-        (where.status.in === undefined || where.status.in.includes(r.status)) &&
-        !where.status.notIn?.includes(r.status) &&
+        (where.status?.in === undefined ||
+          where.status.in.includes(r.status)) &&
+        !where.status?.notIn?.includes(r.status) &&
         (where.id === undefined || r.id === where.id) &&
         (where.expertProfileId === undefined ||
           r.expertProfile.id === where.expertProfileId),
@@ -155,7 +158,13 @@ export function collaborationWorld() {
         async ({ where }: { where: Partial<WorldMembership> }) =>
           world.memberships.filter((m) =>
             Object.entries(where).every(
-              ([key, value]) => m[key as keyof WorldMembership] === value,
+              // The rule for a guest names the member through their user's profile.
+              ([key, value]) =>
+                key === "user"
+                  ? isDeepStrictEqual(value, {
+                      expertProfile: { id: m.expertProfileId },
+                    })
+                  : m[key as keyof WorldMembership] === value,
             ),
           ).length,
       ),
