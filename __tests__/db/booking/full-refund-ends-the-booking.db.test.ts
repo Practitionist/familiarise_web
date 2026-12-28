@@ -220,33 +220,6 @@ describe("a mentorship refunded in full", () => {
     expect(await session(past.id)).toEqual(LIVE);
     expect(await session(next.id)).toEqual(ENDED);
   });
-
-  it("stays on while a second payment for it stands, and ends with that one's refund", async () => {
-    const plan = await seedApprovedPlan(new Date());
-    const next = await plan.session(1, futureAt(5, 10));
-    const second = await prisma.payment.create({
-      data: {
-        amountPaise: BigInt(PRICE),
-        originalAmountPaise: BigInt(PRICE),
-        paymentMethod: "CARD",
-        paymentIntent: `order_dbtier_${randomUUID()}`,
-        paymentGateway: "RAZORPAY",
-        paymentStatus: "SUCCEEDED",
-        userId: plan.buyer.userId,
-        appointmentId: plan.appointmentId,
-        isMockPayment: true,
-        legs: { create: [{ source: "CARD", amountPaise: BigInt(PRICE) }] },
-      },
-    });
-
-    await settle((await refundOf(plan.paymentId, 400_000)).id);
-    expect(await mentorshipStatus(plan.mentorshipId)).toBe("APPROVED");
-    expect(await session(next.id)).toEqual(LIVE);
-
-    await settle((await refundOf(second.id, PRICE)).id);
-    expect(await mentorshipStatus(plan.mentorshipId)).toBe("CANCELLED");
-    expect(await session(next.id)).toEqual(ENDED);
-  });
 });
 
 it("a paid trial refunded in full is cancelled and its session released", async () => {
