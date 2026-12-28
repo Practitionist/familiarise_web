@@ -379,7 +379,7 @@ export const REPORTED_VERDICT = {
   })),
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
-/** The ops needs-human list: the above, a paid trial that was voided (D4), a closed unconfirmed verdict and a reported one. */
+/** The ops needs-human list: the above, a voided paid trial whose refund is a person's to decide, a closed unconfirmed verdict and a reported one. */
 export function needsHumanWhere(
   now: Date,
 ): Prisma.AppointmentOccurrenceWhereInput {
