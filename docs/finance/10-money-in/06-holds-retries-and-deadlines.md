@@ -126,7 +126,7 @@ flowchart TB
 | `SUCCEEDED`, no live booking  | 409 saying refunded, being refunded, ended, or contact support  |
 | Any other state               | 409 `IDEMPOTENT_REPLAY_TERMINAL`; the next press uses a new key |
 
-A server that dies between the seat's commit and its order leaves such a row. `seatOrderAbandoned` dates it from the hold, because a re-bought seat keeps its first row and `createdAt`. The next press releases the seat first, because on a full event it would count against its own buyer, and sells it to them again on the same payment row and key. If the first server was only slow, its write finds the row no longer `PENDING`, voids its order and hands nobody its id.
+A server that dies between the seat's commit and its order leaves such a row. `seatOrderAbandoned` dates it from the hold, because a re-bought seat keeps its first row and `createdAt`. The next press releases the seat first, because on a full event it would count against its own buyer, and sells it to them again on the same payment row and key. That release names the dead attempt (its payment intent), so of two presses that both saw it, the slower one releases nothing and is answered with the faster one's order. If the first server was only slow, its write finds the row no longer `PENDING`, voids its order and hands nobody its id.
 
 A `SUCCEEDED` row is read, not assumed: an auto-refund marker speaks first, then refunds, then whether the buyer's seat is still live (`replayByIdempotencyKey`).
 

@@ -42,10 +42,11 @@ vi.mock("../../lib/payments/checkout", () => ({
   handleCheckout: (...args: unknown[]) => handleCheckout(...args),
 }));
 
-const releaseSupersededHolds = vi.hoisted(() => vi.fn());
+const releaseSupersededHolds = vi.hoisted(() =>
+  vi.fn(async () => ({ released: 1 })),
+);
 vi.mock("../../lib/payments/checkout/order-reuse", () => ({
-  releaseSupersededHolds: (...args: unknown[]) =>
-    releaseSupersededHolds(...args),
+  releaseSupersededHolds: (...args: []) => releaseSupersededHolds(...args),
 }));
 
 vi.mock("../../lib/payments/operations/checkout-replay", () => ({
@@ -434,6 +435,7 @@ describe("a class checkout under a key it has used before", () => {
       newAttempt: "inputs_changed",
       lastTotalPaise: 50_000,
       paymentId: "pay_1",
+      paymentIntent: "order_1",
     });
     handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
 
@@ -490,6 +492,7 @@ describe("a key sent again for a new attempt", () => {
       newAttempt: "inputs_changed",
       lastTotalPaise: 180_000,
       paymentId: "pay_1",
+      paymentIntent: "order_1",
     });
     handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
     return POST(checkoutRequest(body));
@@ -509,12 +512,17 @@ describe("a key sent again for a new attempt", () => {
       newAttempt: "order_never_created",
       lastTotalPaise: 180_000,
       paymentId: "pay_dead",
+      paymentIntent: "premint_dead",
     });
     handleCheckout.mockImplementationOnce(async (attempt) => {
       // The seat's row is written again in place, so the page's key keeps naming it.
       expect(attempt.clientIdempotencyKey).toBe("key-1");
       expect(releaseSupersededHolds).toHaveBeenCalledWith(
-        expect.objectContaining({ paymentIds: ["pay_dead"], userId: "user_1" }),
+        expect.objectContaining({
+          paymentIds: ["pay_dead"],
+          paymentIntents: ["premint_dead"],
+          userId: "user_1",
+        }),
       );
       return { success: true, orderId: "new" };
     });

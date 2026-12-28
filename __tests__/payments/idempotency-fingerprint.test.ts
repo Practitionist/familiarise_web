@@ -139,6 +139,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
       newAttempt: "inputs_changed",
       lastTotalPaise: 100_000,
       paymentId: "pay-1",
+      paymentIntent: "order_1",
     });
   });
 
@@ -165,6 +166,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
           newAttempt: "order_above_shown_total",
           lastTotalPaise: 100_000,
           paymentId: "pay-1",
+          paymentIntent: "order_1",
         });
       }
     },

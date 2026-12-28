@@ -150,24 +150,33 @@ export async function POST(req: NextRequest) {
     // Payment + tentative slots + gateway order.
     replayFingerprint = checkoutRequestFingerprint(validatedData);
     // The key may name a paid checkout, so a failed lookup is a fault, never a not-charged answer.
-    const replay = await replayByIdempotencyKey(
-      session.user.id,
-      validatedData.clientIdempotencyKey,
-      replayFingerprint,
-      validatedData.shownTotalPaise,
-    ).catch((cause: unknown) => {
-      throw new Error("Checkout replay lookup failed", { cause });
-    });
+    const fingerprint = replayFingerprint;
+    const lookUpKey = () =>
+      replayByIdempotencyKey(
+        session.user.id,
+        validatedData.clientIdempotencyKey,
+        fingerprint,
+        validatedData.shownTotalPaise,
+      ).catch((cause: unknown) => {
+        throw new Error("Checkout replay lookup failed", { cause });
+      });
+    const replay = await lookUpKey();
     if (replay instanceof NextResponse) return replay;
     if (replay) {
       if (replay.newAttempt === "order_never_created") {
         // Its seat still counts as taken, on a full event against its own buyer. The seat's
         // payment row is written again in place, so this key goes on naming it.
-        await releaseSupersededHolds({
+        const { released } = await releaseSupersededHolds({
           paymentIds: [replay.paymentId],
+          paymentIntents: [replay.paymentIntent],
           userId: session.user.id,
           txOptions: stageTxOptions(deadline, "the dead seat's release"),
         });
+        // Another retry took the seat over first: its attempt is the one to answer with.
+        if (released === 0) {
+          const current = await lookUpKey();
+          if (current instanceof NextResponse) return current;
+        }
       } else {
         // A changed price input is a new attempt; order reuse retires the stale order.
         // Random v4, not newId(): an idempotency key.

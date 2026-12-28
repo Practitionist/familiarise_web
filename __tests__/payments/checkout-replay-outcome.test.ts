@@ -235,6 +235,7 @@ it("a seat whose checkout ended before creating its order is a new attempt, neve
     newAttempt: "order_never_created",
     lastTotalPaise: 50_000,
     paymentId: "pay-1",
+    paymentIntent: "premint_0f8b",
   });
 });
 

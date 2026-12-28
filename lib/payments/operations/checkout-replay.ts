@@ -105,6 +105,8 @@ export interface NewCheckoutAttempt {
   lastTotalPaise: number;
   /** The key's own payment. */
   paymentId: string;
+  /** The attempt this read saw on it: a re-bought seat keeps the row and changes this. */
+  paymentIntent: string;
 }
 
 // #828 — replay the original checkout response for a duplicate attempt. The
@@ -160,6 +162,7 @@ export async function replayByIdempotencyKey(
     newAttempt: reason,
     lastTotalPaise,
     paymentId: existing.id,
+    paymentIntent: existing.paymentIntent,
   });
   if (
     existing.requestFingerprint &&

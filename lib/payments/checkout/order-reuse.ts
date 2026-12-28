@@ -556,124 +556,138 @@ async function classifyOpenOrders(
 export async function releaseSupersededHolds(params: {
   paymentIds: string[];
   userId: string;
+  /** Release only these attempts: a re-bought seat keeps its payment id under a new intent. */
+  paymentIntents?: string[];
   /** The release transaction's limits; checkout shrinks them to the request's time left. */
   txOptions?: { maxWait: number; timeout: number };
-}): Promise<void> {
-  const holdNotices = await prisma.$transaction(async (tx: Tx) => {
-    const claimWhere = {
-      id: { in: params.paymentIds },
-      userId: params.userId,
-      paymentStatus: PaymentStatus.PENDING,
-    };
-    const claimData = {
-      paymentStatus: PaymentStatus.EXPIRED,
-      expiresAt: new Date(),
-    };
-    const claimed = await tx.payment.updateManyAndReturn({
-      where: claimWhere,
-      data: claimData,
-      select: { id: true, appointmentId: true },
-    });
-
-    for (const row of claimed) {
-      await reverseCreditsForPayment(row.id, tx);
-      await returnDiscountUse(tx, row.id);
-      await reverseBookingUtilization(tx, {
-        paymentId: row.id,
-        reason: SUPERSEDED_HOLD_NOTE,
+}): Promise<{ released: number }> {
+  const { released, notices: holdNotices } = await prisma.$transaction(
+    async (tx: Tx) => {
+      const claimWhere = {
+        id: { in: params.paymentIds },
+        userId: params.userId,
+        paymentStatus: PaymentStatus.PENDING,
+        ...(params.paymentIntents && {
+          paymentIntent: { in: params.paymentIntents },
+        }),
+      };
+      const claimData = {
+        paymentStatus: PaymentStatus.EXPIRED,
+        expiresAt: new Date(),
+      };
+      const claimed = await tx.payment.updateManyAndReturn({
+        where: claimWhere,
+        data: claimData,
+        select: { id: true, appointmentId: true },
       });
-    }
 
-    const appointmentIds = claimed
-      .map((row) => row.appointmentId)
-      .filter((id): id is string => id !== null);
-    if (appointmentIds.length === 0) return { bells: [], emails: [] };
-
-    const appointments = await tx.appointment.findMany({
-      where: { id: { in: appointmentIds }, deletedAt: null },
-      select: {
-        id: true,
-        webinarId: true,
-        classId: true,
-        consultation: { select: { id: true } },
-        mentorship: { select: { id: true } },
-      },
-    });
-
-    const notices: StagedBackupInterestNotices = { bells: [], emails: [] };
-    for (const appointment of appointments) {
-      if (appointment.webinarId || appointment.classId) {
-        // The seat, not an occurrence, is what this buyer gave up. Scoped to
-        // their own row on this event, and a CAS on the live statuses, so a
-        // second pass — or a capture that confirmed the seat first — matches
-        // zero rows and changes nothing.
-        await releaseParticipant(tx, {
-          appointmentId: appointment.id,
-          userId: params.userId,
+      for (const row of claimed) {
+        await reverseCreditsForPayment(row.id, tx);
+        await returnDiscountUse(tx, row.id);
+        await reverseBookingUtilization(tx, {
+          paymentId: row.id,
+          reason: SUPERSEDED_HOLD_NOTE,
         });
-        continue;
       }
 
-      // #1778 — the superseded hold frees its times: tell anyone waiting.
-      const staged = await stageNoticesForAppointmentHolds(tx, appointment.id);
-      notices.bells.push(...(staged?.bells ?? []));
-      notices.emails.push(...(staged?.emails ?? []));
-      // Doctrine rule 2: a slot is freed by status, never by DELETE — the
-      // buyer keeps the record of the attempt they abandoned.
-      await transitionOccurrenceCompletion(tx, {
-        where: {
-          appointmentId: appointment.id,
-          isTentative: true,
-          deletedAt: null,
+      const appointmentIds = claimed
+        .map((row) => row.appointmentId)
+        .filter((id): id is string => id !== null);
+      const notices: StagedBackupInterestNotices = { bells: [], emails: [] };
+      if (appointmentIds.length === 0) {
+        return { released: claimed.length, notices };
+      }
+
+      const appointments = await tx.appointment.findMany({
+        where: { id: { in: appointmentIds }, deletedAt: null },
+        select: {
+          id: true,
+          webinarId: true,
+          classId: true,
+          consultation: { select: { id: true } },
+          mentorship: { select: { id: true } },
         },
-        to: "CANCELLED",
-        data: { deletedAt: new Date() },
-        reason: SUPERSEDED_HOLD_NOTE,
-        actorUserId: params.userId,
-        allowZero: true,
       });
 
-      try {
-        if (appointment.consultation) {
-          await transitionConsultationRequest(tx, {
-            where: { id: appointment.consultation.id },
-            to: "CANCELLED",
-            fromIn: ["PENDING", "APPROVED_PENDING_PAYMENT"],
-            actorUserId: params.userId,
-            reason: SUPERSEDED_HOLD_NOTE,
-            data: {
-              cancellationNotes: SUPERSEDED_HOLD_NOTE,
-              cancelledAt: new Date(),
-            },
+      for (const appointment of appointments) {
+        if (appointment.webinarId || appointment.classId) {
+          // The seat, not an occurrence, is what this buyer gave up. Scoped to
+          // their own row on this event, and a CAS on the live statuses, so a
+          // second pass — or a capture that confirmed the seat first — matches
+          // zero rows and changes nothing.
+          await releaseParticipant(tx, {
+            appointmentId: appointment.id,
+            userId: params.userId,
           });
+          continue;
         }
-        if (appointment.mentorship) {
-          await transitionMentorshipRequest(tx, {
-            where: { id: appointment.mentorship.id },
-            to: "CANCELLED",
-            fromIn: ["PENDING"],
-            actorUserId: params.userId,
-            reason: SUPERSEDED_HOLD_NOTE,
-            data: {
-              cancellationNotes: SUPERSEDED_HOLD_NOTE,
-              cancelledAt: new Date(),
-            },
-          });
-        }
-      } catch (error) {
-        // The parent moved past the payment stage under us, which means some
-        // other payment already carried it — that booking is not ours to
-        // cancel. Modelled, so it is reported for visibility only.
-        if (!(error instanceof IllegalTransitionError)) throw error;
-        reportSentryError(error, {
-          subsystem: "payments",
-          level: "warning",
-          expected: true,
-          extra: { appointmentId: appointment.id },
+
+        // #1778 — the superseded hold frees its times: tell anyone waiting.
+        const staged = await stageNoticesForAppointmentHolds(
+          tx,
+          appointment.id,
+        );
+        notices.bells.push(...(staged?.bells ?? []));
+        notices.emails.push(...(staged?.emails ?? []));
+        // Doctrine rule 2: a slot is freed by status, never by DELETE — the
+        // buyer keeps the record of the attempt they abandoned.
+        await transitionOccurrenceCompletion(tx, {
+          where: {
+            appointmentId: appointment.id,
+            isTentative: true,
+            deletedAt: null,
+          },
+          to: "CANCELLED",
+          data: { deletedAt: new Date() },
+          reason: SUPERSEDED_HOLD_NOTE,
+          actorUserId: params.userId,
+          allowZero: true,
         });
+
+        try {
+          if (appointment.consultation) {
+            await transitionConsultationRequest(tx, {
+              where: { id: appointment.consultation.id },
+              to: "CANCELLED",
+              fromIn: ["PENDING", "APPROVED_PENDING_PAYMENT"],
+              actorUserId: params.userId,
+              reason: SUPERSEDED_HOLD_NOTE,
+              data: {
+                cancellationNotes: SUPERSEDED_HOLD_NOTE,
+                cancelledAt: new Date(),
+              },
+            });
+          }
+          if (appointment.mentorship) {
+            await transitionMentorshipRequest(tx, {
+              where: { id: appointment.mentorship.id },
+              to: "CANCELLED",
+              fromIn: ["PENDING"],
+              actorUserId: params.userId,
+              reason: SUPERSEDED_HOLD_NOTE,
+              data: {
+                cancellationNotes: SUPERSEDED_HOLD_NOTE,
+                cancelledAt: new Date(),
+              },
+            });
+          }
+        } catch (error) {
+          // The parent moved past the payment stage under us, which means some
+          // other payment already carried it — that booking is not ours to
+          // cancel. Modelled, so it is reported for visibility only.
+          if (!(error instanceof IllegalTransitionError)) throw error;
+          reportSentryError(error, {
+            subsystem: "payments",
+            level: "warning",
+            expected: true,
+            extra: { appointmentId: appointment.id },
+          });
+        }
       }
-    }
-    return notices;
-  }, params.txOptions ?? CHECKOUT_PRE_COMMIT_TX_OPTIONS);
+      return { released: claimed.length, notices };
+    },
+    params.txOptions ?? CHECKOUT_PRE_COMMIT_TX_OPTIONS,
+  );
   await flushBackupInterestNotices(holdNotices);
+  return { released };
 }
