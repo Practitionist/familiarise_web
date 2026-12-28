@@ -429,14 +429,17 @@ export async function recordReceiptDeductionTx(
   };
 }
 
-/** Holds what is unspent of a disputed top-up, under the wallet's row lock, so no booking spends it meanwhile. */
+/** Holds what is unspent of a disputed top-up, up to the disputed amount, under the wallet's row lock, so no booking spends it meanwhile. */
 async function holdUnspentTopUp(
   tx: Tx,
   dispute: ReceiptDispute,
 ): Promise<ReceiptDispute> {
   const { walletTopUp: topUp, organizationId } = dispute;
   if (!topUp || !organizationId) return dispute;
-  const walletHeldPaise = await unspentOfTopUpPaise(tx, topUp, organizationId);
+  const walletHeldPaise = Math.min(
+    dispute.amountPaise,
+    await unspentOfTopUpPaise(tx, topUp, organizationId),
+  );
   await tx.dispute.updateMany({
     where: { id: dispute.id, walletHeldPaise: 0 },
     data: { walletHeldPaise },

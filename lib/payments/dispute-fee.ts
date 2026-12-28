@@ -142,7 +142,11 @@ export async function expertAtFault(
     where: { id: paymentId },
     select: {
       userId: true,
-      earnings: { select: { expertProfileId: true } },
+      // A salaried expert's row carries no share: their organisation is paid, so no payout of theirs could pay a fee.
+      earnings: {
+        where: { expertSharePaise: { gt: 0 } },
+        select: { expertProfileId: true },
+      },
       appointment: {
         select: {
           id: true,

@@ -156,6 +156,23 @@ describe("who pays the bank's fee", () => {
     expect(await owedBy(host.expertProfileId)).toBe(0);
   });
 
+  it("the platform, when the expert at fault is salaried and this payment pays their organisation", async () => {
+    const { host, payment, disputeId } = await disputedConsultation();
+    await prisma.expertEarnings.updateMany({
+      where: { paymentId: payment.id },
+      data: { expertSharePaise: 0 },
+    });
+    await rule(payment.appointmentId!, "HOST_ABSENT", true);
+
+    await recordDisputeFee(disputeId, fee());
+
+    expect(await linesOf(`dispute-fee:${disputeId}:PRE_ARBITRATION`)).toEqual({
+      "DEBIT DISPUTE_COST": FEE,
+      "CREDIT GATEWAY_CLEARING": FEE,
+    });
+    expect(await owedBy(host.expertProfileId)).toBe(0);
+  });
+
   it("the expert, when they were confirmed absent; the next phase is a fee of its own", async () => {
     const { host, payment, disputeId } = await disputedConsultation();
     await rule(payment.appointmentId!, "HOST_ABSENT", true);

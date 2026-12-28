@@ -645,3 +645,19 @@ it("tells the two captures of one invoice apart: the held one's loss never reope
     refundedMinor: 0,
   });
 });
+
+it("a dispute about part of a top-up holds and takes only that part", async () => {
+  const org = await seedOrg("WALLET");
+  const added = await creditedTopUp(org, 50_000);
+  const { disputeId } = await opened(added.gatewayPaymentId, 10_000);
+  expect((await caseOf(disputeId))?.walletHeldPaise).toBe(10_000 * RUPEE);
+
+  await spend(org, 40_000);
+  await verdict(disputeId, "lost", 10_000 * RUPEE);
+  expect(await linesOf(`chargeback:${disputeId}`)).toEqual({
+    "DEBIT WALLET": 10_000 * RUPEE,
+    "CREDIT GATEWAY_CLEARING": 10_000 * RUPEE,
+  });
+  expect(await walletOf(org)).toBe(0);
+  expect(await bookingAllowed(org)).toBe(true);
+});

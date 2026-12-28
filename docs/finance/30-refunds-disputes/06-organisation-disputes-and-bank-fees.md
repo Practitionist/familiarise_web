@@ -30,7 +30,7 @@ flowchart TB
   L --> H
 ```
 
-- **Open.** What is unspent of a disputed top-up is held in the wallet ([wallet](../50-b2b/02-wallet-and-top-ups.md#when-the-bank-disputes-a-top-up)). An invoice stays paid. The organisation's owners and managers get a bell.
+- **Open.** What is unspent of a disputed top-up, up to the disputed amount, is held in the wallet ([wallet](../50-b2b/02-wallet-and-top-ups.md#when-the-bank-disputes-a-top-up)). An invoice stays paid. The organisation's owners and managers get a bell.
 - **Won, or closed with nothing taken.** The hold ends.
 - **Lost.** The organisation owes the money again, by a bell and an email. Sessions already booked still happen and their experts are still paid. No revenue, GST or credit note moves, because the bookings and the invoice stand.
 - **Lost with no figure.** Nothing is booked and the hold stays until a figure arrives or an operator records it, as for a booking.
@@ -65,7 +65,7 @@ flowchart TB
   E <-->|"a later ruling,<br/>once"| W
 ```
 
-- **Whose session.** The host of the first such session, when this payment pays them. In a class or a webinar only a session the payer's own seat covers counts, up to the day the seat was released. A co-host who is not that host never pays.
+- **Whose session.** The host of the first such session, when this payment pays them. For a salaried expert it pays their organisation, so we bear the fee. In a class or a webinar only a session the payer's own seat covers counts, up to the day the seat was released. A co-host who is not that host never pays.
 - **An expert's fee** is an ordinary debt, so each payout still sends at least ₹250.00 ([debts](../40-payouts/05-org-payouts-and-clawbacks.md)). The expert is told when it is charged and when it is lifted.
 - **A ruling that comes later** moves the fee once, by `reconcile-disputes`, within the hour. A change after that leaves it where it is.
 - **Given back.** When `reversed` turns true, whoever bears it is credited. An expert who had already paid it from a payout is left in credit, and one item asks a person to send them the money.
