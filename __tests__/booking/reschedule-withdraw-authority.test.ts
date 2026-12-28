@@ -251,6 +251,19 @@ describe("a move an organisation actor opened", () => {
     });
   });
 
+  it("leaves a release our staff made to the expert's answer, never a withdraw", async () => {
+    open.current = {
+      ...open.current,
+      initiatedById: "u-staff",
+      initiatorRole: "OPERATOR",
+    };
+    for (const viewer of [EXPERT, BUYER]) {
+      caller.current = viewer;
+      expect((await withdraw()).status).toBe(404);
+    }
+    expect(mockWithdraw).not.toHaveBeenCalled();
+  });
+
   it("answers 404 to the other side", async () => {
     sponsorMove();
     caller.current = EXPERT;

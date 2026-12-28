@@ -594,6 +594,7 @@ async function stageMovedNotices(
       ...(await stageAppointmentRescheduledEmail(tx, {
         appointmentId: extraId,
         userIds,
+        attendeeUserIds: userIds,
         outcome: "MOVED",
         appointmentType: EXTRA_KIND,
         oldStartsAt: from,

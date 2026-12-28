@@ -210,8 +210,8 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
 // Common API request logic for checkout
 export async function makeCheckoutRequest(
   checkoutData: CheckoutInput,
-  isMockPayment: boolean = false,
-  clientIdempotencyKey?: string,
+  isMockPayment: boolean,
+  clientIdempotencyKey: string,
 ): Promise<Response> {
   return fetchWithIdentity("/api/checkout", {
     method: "POST",
@@ -221,7 +221,7 @@ export async function makeCheckoutRequest(
     body: JSON.stringify({
       ...checkoutData,
       isMockPayment,
-      ...(clientIdempotencyKey && { clientIdempotencyKey }),
+      clientIdempotencyKey,
     }),
   });
 }
@@ -413,9 +413,14 @@ export async function handleUnifiedCheckout(
     isDevMode?: boolean,
     isMockPayment?: boolean,
   ) => void,
-  isMockPayment: boolean = false,
+  isMockPayment: boolean,
+  clientIdempotencyKey: string,
 ): Promise<void> {
-  const response = await makeCheckoutRequest(checkoutData, isMockPayment);
+  const response = await makeCheckoutRequest(
+    checkoutData,
+    isMockPayment,
+    clientIdempotencyKey,
+  );
 
   // Edge 504s/HTML error pages throw out of response.json(): never let a
   // SyntaxError reach the buyer as a "payment failed" decline — a timeout is

@@ -371,6 +371,8 @@ export type DiscountPriceChanged = z.infer<typeof discountPriceChangedSchema>;
 
 // Type exports for use in components
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+/** A checkout being paid for: the client names its attempt, so a retry never mints a second order. */
+export type CheckoutRequest = CheckoutInput & { clientIdempotencyKey: string };
 export type SearchParams = z.infer<typeof searchParamsSchema>;
 export type ConsultationSearchParams = z.infer<
   typeof consultationSearchParamsSchema

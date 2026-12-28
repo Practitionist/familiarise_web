@@ -1774,6 +1774,7 @@ export async function POST(
             ...emailArgs,
             userIds: group.userIds,
             attendeeUserIds: group.userIds,
+            onCalendar: true,
             refundText: group.refundText,
             refundUserIds: group.refundText ? group.userIds : [],
           }).catch(() => []),
@@ -1784,6 +1785,7 @@ export async function POST(
           attendeeUserIds: [learnerUserId],
           startsAt,
           ...endedPlan,
+          onCalendar: true,
           cancelledBy: cancellerName(canceller, notificationMeta),
           reason: shownReason,
           refundText: outageNote

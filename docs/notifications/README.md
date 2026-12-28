@@ -117,6 +117,7 @@ The full pipeline, with the lease timeline, the outbox state machine and the pol
 | Gate a lifecycle email on preferences, or add one-click unsubscribe | [01-architecture.md § Stateless RFC 8058 Unsubscribe](./01-architecture.md#stateless-rfc-8058-unsubscribe--link-scanner-protection) |
 | Add a Novu event or change a template                               | [03-novu-template-specs.md](./03-novu-template-specs.md)                                                                            |
 | Know how templates reach Novu, approve a sync or set it up          | [07-template-sync.md](./07-template-sync.md)                                                                                        |
+| See what the system used to do, and what replaced it                | [08-superseded.md](./08-superseded.md)                                                                                              |
 | Understand why Postgres is the only preference owner                | [../decisions/2026-11-06-notification-single-preference-owner.md](../decisions/2026-11-06-notification-single-preference-owner.md)  |
 | Understand the reminder windows, calendar links and "host is live"  | [../decisions/2026-11-07-attendee-comms.md](../decisions/2026-11-07-attendee-comms.md)                                              |
 | See the whole email map, the pre-launch guard and ops routing       | [../email/README.md](../email/README.md)                                                                                            |

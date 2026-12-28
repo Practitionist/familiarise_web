@@ -11,12 +11,12 @@ vi.mock("../../lib/rate-limit", () => ({
   calendarLimiter: {},
   getClientIp: () => "203.0.113.7",
 }));
-const findFirst = vi.hoisted(() => vi.fn());
+const findUnique = vi.hoisted(() => vi.fn());
 const seats: Row[] = vi.hoisted(() => []);
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findFirst: (...a: unknown[]) => findFirst(...a) },
+    appointment: { findUnique: (...a: unknown[]) => findUnique(...a) },
     // Predicate-aware, so the seat query's paid-seat filter is really applied.
     appointmentParticipant: {
       findFirst: async ({ where }: { where: Where }) =>
@@ -28,7 +28,6 @@ vi.mock("../../lib/prisma", () => ({
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/calendar/[appointmentId]/route";
 import { calendarLinks } from "../../lib/appointments/calendar-links";
-import { paidParticipant } from "../../lib/booking/participants";
 import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
 
 function paidSeat(refunds: { amountPaise: number; status: string }[]) {
@@ -55,6 +54,19 @@ const links = calendarLinks({
   startsAt,
 });
 
+/** The booking's one session, as its row reads. */
+const session = (over: object = {}) => ({
+  id: "occ-1",
+  ordinal: 1,
+  startsAt,
+  endsAt: null,
+  updatedAt: new Date("2026-12-01T10:00:00Z"),
+  isTentative: false,
+  completionStatus: "SCHEDULED",
+  deletedAt: null,
+  ...over,
+});
+
 function get(url: string, appointmentId = "appt-1") {
   return GET(new NextRequest(url), {
     params: Promise.resolve({ appointmentId }),
@@ -63,15 +75,15 @@ function get(url: string, appointmentId = "appt-1") {
 
 beforeEach(() => {
   seats.splice(0, seats.length, paidSeat([]));
-  findFirst.mockReset();
-  findFirst.mockResolvedValue({
+  findUnique.mockReset();
+  findUnique.mockResolvedValue({
     appointmentType: "WEBINAR",
     consultation: null,
     mentorship: null,
     webinar: { webinarPlan: { title: "Deep work" } },
     class: null,
     trial: null,
-    occurrences: [{ id: "occ-1", startsAt, endsAt: null }],
+    occurrences: [session()],
   });
 });
 
@@ -85,18 +97,6 @@ it("serves the paid seat's sessions with the dashboard link and nothing else", a
   expect(body).toContain("SUMMARY:Deep work");
   expect(body).toContain("/dashboard/go/auto/appointments/appt-1");
   expect(body).not.toMatch(/meetings|stream|buyer/i);
-  expect(findFirst.mock.calls[0][0].where).toMatchObject({
-    id: "appt-1",
-    deletedAt: null,
-    OR: expect.arrayContaining([
-      {
-        extraOfAppointmentId: null,
-        participants: {
-          some: { ...paidParticipant("buyer"), role: "LEARNER" },
-        },
-      },
-    ]),
-  });
   expect(links!.googleUrl).toContain("calendar.google.com");
 });
 
@@ -104,7 +104,13 @@ it("answers a bad token, another booking and an unpaid seat with the same 404", 
   const url = links!.icsUrl;
   const tampered = url.slice(0, -1) + (url.endsWith("0") ? "1" : "0");
   const responses = [await get(tampered), await get(links!.icsUrl, "appt-2")];
-  findFirst.mockResolvedValue(null);
+  seats.splice(0, seats.length, {
+    ...paidSeat([]),
+    status: "HELD",
+    payment: { ...paidSeat([]).payment, paymentStatus: "PENDING" },
+  });
+  responses.push(await get(links!.icsUrl));
+  findUnique.mockResolvedValue(null);
   responses.push(await get(links!.icsUrl));
 
   for (const res of responses) {
@@ -147,7 +153,7 @@ it("serves an extra session to a paid seat of its class, under the class's title
     title: "Algebra",
     startsAt,
   });
-  findFirst.mockResolvedValue({
+  findUnique.mockResolvedValue({
     appointmentType: "EXTRA_SESSION",
     consultation: null,
     mentorship: null,
@@ -159,7 +165,7 @@ it("serves an extra session to a paid seat of its class, under the class's title
       mentorship: null,
       class: { classPlan: { title: "Algebra" } },
     },
-    occurrences: [{ id: "occ-1", startsAt, endsAt: null }],
+    occurrences: [session()],
   });
 
   const res = await get(extra!.icsUrl, "extra-1");
@@ -174,3 +180,19 @@ it("serves an extra session to a paid seat of its class, under the class's title
   );
   expect((await get(extra!.icsUrl, "extra-1")).status).toBe(404);
 });
+
+it.each(["CANCELLED", "REFUNDED"])(
+  "gives a seat that became %s the file that takes the session out again",
+  async (status) => {
+    const updatedAt = new Date("2026-12-20T10:00:00Z");
+    seats.splice(0, seats.length, { ...paidSeat([]), status, updatedAt });
+
+    const res = await get(links!.icsUrl);
+    const body = await res.text();
+    expect(res.status).toBe(200);
+    expect(body).toContain("METHOD:CANCEL");
+    expect(body).toContain("UID:occ-1@familiarise");
+    expect(body).toContain("STATUS:CANCELLED");
+    expect(body).toContain(`SEQUENCE:${updatedAt.getTime() / 1000}`);
+  },
+);

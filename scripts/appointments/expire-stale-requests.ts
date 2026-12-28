@@ -11,7 +11,11 @@ import {
   Prisma,
 } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
@@ -624,9 +628,23 @@ async function driveExpiredRefunds(
  * before B1 a slot pinned by a stale request waited for the status flip and
  * then another sweeper cycle — 30+ days in the worst case.
  */
-/** What the arms of one run share: its start deadline and its failure collector. */
+/**
+ * Where each arm that works row by row stops starting rows, as a share of the run's start budget, in the order they
+ * run: a slow arm leaves the later ones their turn, and time an arm does not use passes on.
+ */
+const ARM_STOPS_AT = {
+  pendingConsultations: 0.4,
+  parkedConsultations: 0.5,
+  pendingMentorships: 0.6,
+  approvedUnallocated: 0.7,
+  paidUnallocated: 0.8,
+  staleReschedules: 0.9,
+  paymentPending: 0.97,
+} as const;
+
+/** What one arm of a run gets: its start deadline and the run's failure collector. */
 interface SweepRun {
-  /** True once the run must stop starting rows; a row in flight still finishes. */
+  /** True once the arm must stop starting rows; a row in flight still finishes. */
   pastDeadline: () => boolean;
   /** Per-row failures, reported once per failing op when the run ends. */
   failures: RunFailureReporter;
@@ -2453,7 +2471,8 @@ export async function expireStaleRequests(opts?: {
     maxSlotReleases:
       opts?.limits?.maxSlotReleases ?? DEFAULT_RUN_LIMITS.maxSlotReleases,
   };
-  const pastDeadline = startDeadline(opts?.startedAt);
+  const startedAt = opts?.startedAt ?? Date.now();
+  const pastDeadline = startDeadline(startedAt);
   return withCronLock(
     "expire-stale-requests",
     { failMode: "closed" },
@@ -2462,6 +2481,7 @@ export async function expireStaleRequests(opts?: {
         limits,
         untilAborted(pastDeadline, signal),
         signal,
+        startedAt,
       ),
   );
 }
@@ -2470,12 +2490,17 @@ async function expireStaleRequestsUnlocked(
   limits: StaleRequestRunLimits,
   pastDeadline: () => boolean,
   signal: AbortSignal,
+  startedAt: number,
 ): Promise<ExpireStaleRequestsResult> {
   const allErrors: string[] = [];
-  const run: SweepRun = {
-    pastDeadline,
-    failures: createRunFailureReporter("bookings"),
-  };
+  const failures = createRunFailureReporter("bookings");
+  const runOf = (arm: keyof typeof ARM_STOPS_AT): SweepRun => ({
+    pastDeadline: untilAborted(
+      startDeadlineShare(ARM_STOPS_AT[arm], startedAt),
+      signal,
+    ),
+    failures,
+  });
   // An arm that has not started when the run's deadline passes waits for the next run.
   const startArm = <T>(arm: () => Promise<T>, notStarted: T): Promise<T> =>
     pastDeadline() ? Promise.resolve(notStarted) : arm();
@@ -2495,7 +2520,7 @@ async function expireStaleRequestsUnlocked(
 
   // Expire PENDING consultations
   const consultationResult = await startArm(
-    () => expirePendingConsultations(limits, run),
+    () => expirePendingConsultations(limits, runOf("pendingConsultations")),
     { ...NONE_EXPIRED, slotsReleased: 0 },
   );
   allErrors.push(...consultationResult.errors);
@@ -2515,7 +2540,7 @@ async function expireStaleRequestsUnlocked(
     () =>
       cancelAgedParkedConsultations({
         maxRows: limits.maxRequests,
-        pastDeadline,
+        pastDeadline: runOf("parkedConsultations").pastDeadline,
       }),
     { cancelled: 0, issued: 0, failures: 0, errors: [] },
   );
@@ -2523,23 +2548,27 @@ async function expireStaleRequestsUnlocked(
 
   // Expire PENDING mentorships
   const mentorshipResult = await startArm(
-    () => expirePendingMentorships(limits, run),
+    () => expirePendingMentorships(limits, runOf("pendingMentorships")),
     NONE_EXPIRED,
   );
   allErrors.push(...mentorshipResult.errors);
 
   // Expire APPROVED-unallocated paid mentorships (PR 2c money fix)
   const approvedUnallocated = await startArm(
-    () => expireApprovedUnallocatedMentorships(limits, run),
+    () =>
+      expireApprovedUnallocatedMentorships(
+        limits,
+        runOf("approvedUnallocated"),
+      ),
     NONE_EXPIRED,
   );
   allErrors.push(...approvedUnallocated.errors);
 
   // paid plans the expert never allocated within 48 h.
-  // Admits its own rows against the same deadline and reports what it deferred.
+  // Admits its own rows against its deadline and reports what it deferred.
   const paidUnallocated = await expireUnallocatedPaidMentorships(
     limits,
-    pastDeadline,
+    runOf("paidUnallocated").pastDeadline,
   );
   allErrors.push(...paidUnallocated.errors);
 
@@ -2563,14 +2592,14 @@ async function expireStaleRequestsUnlocked(
   // Stale tentative-RESCHEDULED holds on APPROVED mentorships go back to
   // the plan; the parent stays APPROVED and both parties are told.
   const staleRescheduledReleased = await startArm(
-    () => releaseStaleRescheduledSlots(limits, run),
+    () => releaseStaleRescheduledSlots(limits, runOf("staleReschedules")),
     { released: 0, errors: [] },
   );
   allErrors.push(...staleRescheduledReleased.errors);
 
   // Expire APPROVED_PENDING_PAYMENT requests
   const paymentPendingResult = await startArm(
-    () => expirePaymentPendingRequests(limits, run),
+    () => expirePaymentPendingRequests(limits, runOf("paymentPending")),
     { consultationsExpired: 0, mentorshipsExpired: 0, errors: [] },
   );
   allErrors.push(...paymentPendingResult.errors);
@@ -2636,7 +2665,7 @@ async function expireStaleRequestsUnlocked(
     );
   }
   // One event per failing op for the whole run.
-  run.failures.flush();
+  failures.flush();
 
   return {
     success: allErrors.length === 0,

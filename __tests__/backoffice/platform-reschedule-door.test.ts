@@ -65,7 +65,7 @@ vi.mock("../../lib/novu/service", () => ({
   notifyAppointmentRescheduled: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentRescheduledEmail: vi.fn().mockResolvedValue([]),
+  stageRescheduleRequestEmail: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn().mockResolvedValue(undefined),
@@ -106,7 +106,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
-import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
+import { stageRescheduleRequestEmail } from "@/lib/email/senders/booking";
 import {
   AppointmentBusyError,
   withAppointmentLock,
@@ -196,7 +196,7 @@ function makeMockTx(appointment: unknown) {
       groupBy: vi.fn().mockResolvedValue([]),
     },
     rescheduleRequest: {
-      create: vi.fn(),
+      create: vi.fn().mockResolvedValue({ id: "request-1" }),
       findFirst: vi.fn().mockResolvedValue(null),
     },
     payment: { count: vi.fn().mockResolvedValue(0) },
@@ -330,13 +330,10 @@ describe("platform reschedule door — the shared reschedule path", () => {
         }),
       }),
     );
-    // An operator is neither party, so no proposal opens on anyone's behalf.
-    expect(tx.rescheduleRequest.create).not.toHaveBeenCalled();
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
       expect.arrayContaining(["expert-user", "learner-user"]),
       expect.anything(),
-      // An operator's release opens no request, so its notice has no key of its own.
-      undefined,
+      expect.stringContaining("request-1"),
       expect.anything(),
     );
 
@@ -374,16 +371,59 @@ describe("platform reschedule door — the shared reschedule path", () => {
     ]);
   });
 
+  it("opens a request that puts the original time back when nobody places a new one", async () => {
+    await post();
+
+    expect(tx.rescheduleRequest.create).toHaveBeenCalledTimes(1);
+    const { data } = tx.rescheduleRequest.create.mock.calls[0][0];
+    expect(data).toMatchObject({
+      initiatorRole: "OPERATOR",
+      initiatedById: "staff-1",
+      openForAppointmentId: APPT,
+      originStatus: "APPROVED",
+      releasedOccurrenceIds: ["slot-1"],
+    });
+    expect(data.expiresAt.getTime()).toBeLessThan(IN_TWO_DAYS.getTime());
+    // The parties read the request; the reason is written for the audit log.
+    expect(data.reason).toBeNull();
+  });
+
+  it("leaves a session already released for the expert to place", async () => {
+    const booking = consultationAppointment();
+    booking.occurrences[0].completionStatus = "RESCHEDULED";
+    useAppointment(booking);
+
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("NO_RESCHEDULABLE_SLOTS");
+  });
+
+  it("a second release of a whole plan waits for the first one's answer and releases nothing", async () => {
+    // The first run committed and stopped: slot-1 is released, slot-2 is a session placed since.
+    const plan = mentorshipAppointment();
+    plan.occurrences[0].completionStatus = "RESCHEDULED";
+    useAppointment(plan);
+    tx.rescheduleRequest.findFirst.mockResolvedValue({ id: "request-1" });
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
+    expect(tx.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(tx.rescheduleRequest.create).not.toHaveBeenCalled();
+    expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
+  });
+
   it("links both parties' email to the booking itself, an organisation's booking included", async () => {
     useAppointment({ ...consultationAppointment(), organizationId: "org-1" });
     expect((await post()).status).toBe(200);
-    expect(stageAppointmentRescheduledEmail).toHaveBeenCalledWith(
-      expect.anything(),
+    expect(stageRescheduleRequestEmail).toHaveBeenCalledWith(
       expect.objectContaining({
         dashboardUrl: expect.stringMatching(
           new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
         ),
       }),
+      expect.stringContaining("request-1"),
     );
   });
 

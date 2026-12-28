@@ -1,10 +1,11 @@
 import * as React from "react";
-import { Button, Section, Text } from "react-email";
+import { Button, Link, Section, Text } from "react-email";
 import { EmailLayout } from "@/emails/components/EmailLayout";
 import {
   button,
   buttonContainer,
   heading,
+  link,
   paragraph,
 } from "@/emails/components/styles";
 
@@ -28,6 +29,8 @@ export interface AppointmentCancelledEmailProps {
     sessionTexts: readonly string[];
     moreSessions?: number;
   };
+  /** Learners only: the signed .ics that takes the entry they already have out of their calendar. */
+  calendarUrl?: string | null;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -65,6 +68,20 @@ function CancelledPlan({
   );
 }
 
+function RemoveFromCalendar({ url }: Readonly<{ url?: string | null }>) {
+  if (!url) return null;
+  return (
+    <Text style={paragraph}>
+      Is it in your calendar?{" "}
+      <Link href={url} style={link}>
+        Open this calendar file (.ics)
+      </Link>{" "}
+      to take it out. If you added it with our Google Calendar link, delete that
+      entry yourself.
+    </Text>
+  );
+}
+
 export default function AppointmentCancelledEmail({
   recipientName,
   startsAtText,
@@ -74,6 +91,7 @@ export default function AppointmentCancelledEmail({
   removedFrom,
   declined,
   plan,
+  calendarUrl,
   dashboardUrl,
   unsubscribeUrl,
 }: AppointmentCancelledEmailProps) {
@@ -94,6 +112,7 @@ export default function AppointmentCancelledEmail({
           </Text>
         )}
         {refundText && <Text style={paragraph}>{refundText}</Text>}
+        <RemoveFromCalendar url={calendarUrl} />
         <Section style={buttonContainer}>
           <Button style={button} href={dashboardUrl}>
             View details
@@ -161,6 +180,7 @@ export default function AppointmentCancelledEmail({
         </Text>
       )}
       {refundText && <Text style={paragraph}>{refundText}</Text>}
+      <RemoveFromCalendar url={calendarUrl} />
       <Text style={paragraph}>
         You can book another time from your dashboard whenever you are ready.
       </Text>

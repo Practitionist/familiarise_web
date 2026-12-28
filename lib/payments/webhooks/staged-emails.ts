@@ -318,6 +318,12 @@ export type Booker = Pick<PaymentWithUser, "userId"> & {
   paidBy?: string | null;
 };
 
+/** The session a booked notice names: the next one, so a late joiner is not given a past date. */
+const sessionToName = (appointment: AppointmentForEmails) =>
+  nextSessionAhead(appointment.occurrences ?? []) ??
+  appointment.occurrences?.[0] ??
+  null;
+
 /** A mentorship bought before any session exists: only its expert hears of it, to schedule them. */
 function isPlanPurchase(
   appointment: AppointmentForEmails,
@@ -339,7 +345,7 @@ function bookedEmailArgs(
   appointmentType: string,
 ): AppointmentBookedEmailArgs | null {
   const subscribed = isPlanPurchase(appointment, appointmentType);
-  const startsAt = appointment.occurrences?.[0]?.startsAt ?? null;
+  const startsAt = sessionToName(appointment)?.startsAt ?? null;
   if (!startsAt && !subscribed) return null;
   const plan = planForEmails(appointment);
   const planTitle = planTitleOrSessionLabel(
@@ -605,7 +611,7 @@ export async function stageBookedBells(
       }
     }
   };
-  const firstSlot = appointment.occurrences?.[0];
+  const firstSlot = sessionToName(appointment);
   const hostIds = notifUserIds.filter((id) => id !== payment.userId);
   if (isPlanPurchase(appointment, appointmentType)) {
     await ring(hostIds, { ...booked, subscribed: true });

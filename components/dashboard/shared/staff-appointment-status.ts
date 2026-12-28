@@ -1,4 +1,5 @@
 import { bookingStatus } from "@/lib/appointments/booking-status";
+import { moveSide } from "@/lib/appointments/move-side";
 import type {
   StaffAppointment,
   StaffAppointmentType,
@@ -62,10 +63,7 @@ function staffBookingStatus(appointment: StaffAppointment) {
       planEnded: appointment.planEnded,
       reschedule: appointment.reschedule
         ? {
-            by:
-              appointment.reschedule.initiatorRole === "EXPERT"
-                ? "EXPERT"
-                : "REQUESTER",
+            by: moveSide(appointment.reschedule.initiatorRole),
             proposedStartsAt: null,
             originalStartsAt: null,
             expiresAt: appointment.reschedule.expiresAt,

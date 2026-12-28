@@ -546,34 +546,10 @@ doors that store the handler's `operationId`, which a takeover keeps: the class
 series move and an extra session's move write it as the id of one
 `BookingStatusHistory` row (`readCommittedMove`), so a second run answers from
 it and never undoes a later move; the reschedule stores it as
-`RescheduleRequest.id` and finishes from that request. Not a
-platform operator's reschedule, which opens no request. A new caller must be
+`RescheduleRequest.id` and finishes from that request. A new caller must be
 added to the door list in `__tests__/payments/idempotency-wrapper.test.ts`,
 which fails on an unlisted one.
 
 ## Deprecated & Superseded Approaches
 
-- **Per-atom sequential slot locks.** `lockSlotInterval` used to take atoms one
-  by one and unwind on a held atom, which eroded the earliest atoms' TTL and let
-  two writers each hold half a window. It is now a thin wrapper over the atomic
-  batch; write new code against `tryLockSlotBatch` or `lockSlotBatch`.
-- **An allocator with no slot atoms, and day-sharded `auto-allocate:` keys.**
-  Allocation once relied on the expert key and the exclusion constraint
-  alone, so it could place over a live checkout hold. The day shards are
-  collapsed into one key per expert.
-- **The event key held across the gateway call.** Seat checkout once held
-  `event-checkout:` through the order mint with TTLs up to 600 s for classes, so
-  a slow gateway queued every other buyer.
-- **The `trial-slot-booking:` namespace.** Nothing else read it, so a trial and
-  a checkout for the same expert-minute never contended. Trials take the
-  shared `slot-booking:` atoms; the namespace must not come back.
-- **Fixed lifecycle timeouts.** The reschedule transaction ran up to 60 s, the
-  cancel 10 s plus 30 s and the allocation 8 s plus 30 s, under a 150 s
-  `auto-allocate:` key and a 53 s slot batch; the request budget replaced them.
-- **A 24-hour in-flight lock on every idempotency key.** A crashed handler
-  blocked its key for a day on every door; `rerunSafe` doors now free it after
-  the 44 s lease.
-- **A 1:1 or mentorship plan's expert judged by the plan alone.**
-  `authorizeEventAccess` and `resolveEventHostActor` once took the expert named
-  on an organisation's consultation or mentorship plan without reading their
-  membership. Every plan kind now asks `isNamedExpertOfPlan`.
+See [superseded.md](./superseded.md#concurrency).

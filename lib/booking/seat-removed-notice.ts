@@ -72,6 +72,7 @@ export async function notifySeatRemoved(args: {
       appointmentId: args.appointmentId,
       userIds: [args.attendeeUserId],
       attendeeUserIds: [args.attendeeUserId],
+      onCalendar: true,
       requiredFor: [args.attendeeUserId],
       ...(args.removal ? { reason: args.removal.note } : {}),
       ...(args.refundText

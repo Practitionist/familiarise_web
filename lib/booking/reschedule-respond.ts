@@ -55,6 +55,7 @@ import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
   RESCHEDULE_PARTIES_SELECT,
+  rescheduleNoticeUserIds,
   rescheduleParties,
 } from "@/lib/booking/reschedule-outcome-notice";
 
@@ -242,6 +243,7 @@ export async function acceptProposal(args: {
         {
           appointmentId: appt.id,
           userIds: [recipient, ...userIds],
+          attendeeUserIds: [learnerUser.id],
           outcome: "MOVED",
           appointmentType: appt.appointmentType,
           oldStartsAt: released.startsAt,
@@ -495,6 +497,7 @@ export async function declineProposal(args: {
       where: { id: rescheduleRequestId },
       select: {
         initiatedById: true,
+        initiatorRole: true,
         appointment: {
           select: {
             id: true,
@@ -510,11 +513,7 @@ export async function declineProposal(args: {
     const parties = appt ? rescheduleParties(appt) : null;
     if (detail && parties && appt) {
       const { planTitle, expertUser, learnerUser } = parties;
-      const declinedUserIds = [
-        detail.initiatedById,
-        expertUser.id,
-        learnerUser.id,
-      ].filter((id, i, arr) => arr.indexOf(id) === i);
+      const declinedUserIds = rescheduleNoticeUserIds(detail, parties);
       // The earliest session the booking still owes, so the copy can name a
       // time. On the restored path that is the earliest RESTORED one; on the
       // stranded path it is the earliest still-released one, which is the time
@@ -553,6 +552,7 @@ export async function declineProposal(args: {
         {
           appointmentId: appt.id,
           userIds: declinedUserIds,
+          attendeeUserIds: [learnerUser.id],
           requiredFor: proposerIds,
           outcome,
           appointmentType: appt.appointmentType,

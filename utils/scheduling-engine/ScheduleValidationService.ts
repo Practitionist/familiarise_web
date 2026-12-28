@@ -945,7 +945,8 @@ export class ScheduleValidationService {
     const liveAppointments = conflictingAppointments.filter((appt) =>
       isOccupiedByLiveAppointment(appt, now),
     );
-    const conflicts: ConflictDetail[] = [];
+    const clashes: { slot: Date; appointment: (typeof liveAppointments)[0] }[] =
+      [];
     for (const slot of slots) {
       const slotEnd = new Date(slot.getTime() + SCHEDULING_INTERVAL_MS);
 
@@ -962,17 +963,37 @@ export class ScheduleValidationService {
         // learner's own with another expert. The ISO start is what the
         // validate routes extract; `conflicts` carries the structured detail.
         errors.push(`[CONFLICT] Slot already booked: ${slot.toISOString()}`);
-        const onExpertCalendar =
-          existingAppointment.participants.length > 0 ||
-          (expertProfileId !== undefined &&
-            existingAppointment.occurrences.some(
-              (o) => o.expertProfileId === expertProfileId,
-            ));
-        conflicts.push(
-          conflictDetailOf(slot, existingAppointment, onExpertCalendar),
-        );
+        clashes.push({ slot, appointment: existingAppointment });
       }
     }
+
+    // A seat or a row of the expert's own puts the booking on their calendar;
+    // a co-hosted event has neither, so it is looked up, only on a refusal.
+    const onSeatOrRow = (appt: (typeof liveAppointments)[0]) =>
+      appt.participants.length > 0 ||
+      (expertProfileId !== undefined &&
+        appt.occurrences.some((o) => o.expertProfileId === expertProfileId));
+    const unplaced = clashes
+      .map((c) => c.appointment)
+      .filter((appt) => !onSeatOrRow(appt));
+    const cohosted =
+      expertProfileId && unplaced.length > 0
+        ? await this.prismaClient.appointment.findMany({
+            where: {
+              id: { in: [...new Set(unplaced.map((appt) => appt.id))] },
+              OR: buildCohostCommitmentFilter(expertProfileId),
+            },
+            select: { id: true },
+          })
+        : [];
+    const cohostedIds = new Set(cohosted.map((appt) => appt.id));
+    const conflicts = clashes.map(({ slot, appointment }) =>
+      conflictDetailOf(
+        slot,
+        appointment,
+        onSeatOrRow(appointment) || cohostedIds.has(appointment.id),
+      ),
+    );
 
     return {
       isValid: errors.length === 0,
