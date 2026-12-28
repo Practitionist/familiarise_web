@@ -16,6 +16,7 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import { recordParticipants } from "@/lib/booking/participants";
+import { SEAT_CLASH_CONFIRMED_REASON } from "@/lib/booking/seat-clash";
 import { appendCreationHistory } from "@/lib/booking/transitions";
 import { expertPublicScalars } from "@/lib/data/expert-public";
 import { blockingTrialWhere } from "@/lib/trials/eligibility";
@@ -97,6 +98,8 @@ export interface BookTrialArgs {
   agreedPricePaise: number;
   startsAt: Date;
   endsAt: Date;
+  /** The learner confirmed this time over a class or webinar seat they hold. */
+  acceptSeatClash?: boolean;
   now?: Date;
 }
 
@@ -137,6 +140,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     startsAt: args.startsAt,
     endsAt: args.endsAt,
     selfHoldAppointmentIds: [],
+    seatClash: { accepted: args.acceptSeatClash === true },
   });
   if (refusal) throw new TrialTimeRefusedError(refusal);
 
@@ -196,7 +200,9 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     appointmentId: appointment.id,
     actorUserId: args.learnerUserId,
     organizationId: args.organizationId,
-    reason: "trial requested",
+    reason: args.acceptSeatClash
+      ? SEAT_CLASH_CONFIRMED_REASON
+      : "trial requested",
   });
 
   return { ...created, appointmentId: appointment.id };

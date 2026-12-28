@@ -92,6 +92,7 @@ sequenceDiagram
 | The pair already holds a trial                            | 409 `TRIAL_ALREADY_REQUESTED`                                  | Nothing         |
 | Expert's open-request cap reached                         | 409 `EXPERT_AT_CAPACITY`                                       | Nothing         |
 | Outside the expert's hours, or just taken                 | 400 `OUTSIDE_AVAILABILITY`, 409 `SLOT_TAKEN`                   | Nothing         |
+| A class or webinar seat of theirs then, unconfirmed       | 409 `SEAT_CLASH_UNCONFIRMED`                                   | Nothing         |
 | Someone else is booking that time right now               | 423 `SLOT_BUSY`                                                | Nothing         |
 | Redis unreachable                                         | 503, never an unlocked write                                   | Nothing         |
 

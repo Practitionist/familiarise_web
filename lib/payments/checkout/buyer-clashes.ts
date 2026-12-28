@@ -1,4 +1,7 @@
-import { findLearnerClashes } from "@/lib/payments/checkout/occupancy-validate";
+import {
+  findLearnerClashes,
+  type OwnClash,
+} from "@/lib/payments/checkout/occupancy-validate";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 import prisma from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
@@ -7,7 +10,7 @@ import type { CheckoutInput } from "@/schemas/checkout";
 export interface BuyerClash {
   startsAt: Date;
   endsAt: Date;
-  own: { appointmentId: string; startsAt: Date; endsAt: Date };
+  own: OwnClash;
 }
 
 type Window = { startsAt: Date; endsAt: Date };
