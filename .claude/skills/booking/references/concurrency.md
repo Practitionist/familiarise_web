@@ -539,11 +539,15 @@ runs) and the handler runs again. For any other door the lease is the key's
 
 Declare `rerunSafe` only when a second run after the first one committed
 refuses or replays through the door's own state check. Today: the plan-session
-return and drop doors (the session is no longer SCHEDULED) and the incident
-rebook (the remedy is claimed by compare-and-set). Not the reschedule door
-(once the first release's request is closed, the same body releases the
-booking again) and not the class series move (it re-moves the sessions onto
-the times they hold and renews the free-leave window). A new caller must be
+return and drop doors (the session is no longer SCHEDULED), the incident
+rebook (the remedy is claimed by compare-and-set), the move of chosen class
+sessions and a new extra session (both answer as the first run did), and the
+doors that store the handler's `operationId`, which a takeover keeps: the class
+series move and an extra session's move write it as the id of one
+`BookingStatusHistory` row (`readCommittedMove`), so a second run answers from
+it and never undoes a later move; the reschedule stores it as
+`RescheduleRequest.id` and finishes from that request. Not a
+platform operator's reschedule, which opens no request. A new caller must be
 added to the door list in `__tests__/payments/idempotency-wrapper.test.ts`,
 which fails on an unlisted one.
 
