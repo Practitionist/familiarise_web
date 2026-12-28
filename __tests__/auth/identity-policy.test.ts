@@ -63,6 +63,7 @@ describe("providerOwnsMailbox", () => {
   it.each([
     ["google", { email: "asha@gmail.com" }, true],
     ["google", { email: "Asha@GMAIL.com" }, true],
+    ["google", { email: "asha@googlemail.com" }, true],
     ["google", { email: "asha@acme.test", hd: "acme.test" }, true],
     ["google", { email: "asha@acme.test" }, false],
     ["google", { email: "asha@notgmail.com" }, false],

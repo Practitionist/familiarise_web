@@ -276,7 +276,7 @@ export const AUTH_ERROR_COPY = {
   ),
   LINK_FROM_SETTINGS: entry(
     "Sign in the way you did before",
-    "An account with this email already exists. Sign in to it with your password or your usual button, then connect this one in your account settings.",
+    "An account with this email already exists. Sign in with your password or your usual button, then connect this one in your account settings. No password yet? Use Forgot password to set one.",
     "sign-in",
   ),
   VERIFICATION_PASSWORD_REQUIRED: entry(
