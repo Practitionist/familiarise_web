@@ -105,6 +105,8 @@ let mockAfterMintControls: (() => Promise<void>) | null = vi.hoisted(
 );
 /** When set, the next expert send-start mark aborts as a deadlock that outlasted its retries. */
 let mockMarkAborts = vi.hoisted(() => false);
+/** When set, the next expert send-start mark commits and its reply is then lost. */
+let mockMarkReplyLost = vi.hoisted(() => false);
 /** Runs once, after a send's staging committed and before its send-start mark. */
 let mockBeforeMark: (() => Promise<void>) | null = vi.hoisted(() => null);
 
@@ -153,7 +155,12 @@ vi.mock("../../../lib/payments/payouts/payout-controls", async () => {
         mockMarkAborts = false;
         throw new Error("deadlock detected (SQLSTATE 40P01)");
       }
-      return actual.markExpertSendStarting(...a);
+      const start = await actual.markExpertSendStarting(...a);
+      if (mockMarkReplyLost) {
+        mockMarkReplyLost = false;
+        throw new Error("Connection terminated unexpectedly");
+      }
+      return start;
     },
   };
 });
@@ -206,6 +213,7 @@ import { formatNotificationMoney } from "../../../lib/novu/humanize";
 import {
   createOrgPayoutBatch,
   processOrgPayout,
+  processPendingOrgPayouts,
   retryStagedOrgPayout,
 } from "../../../lib/payments/payouts/org-payout-service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
@@ -254,6 +262,7 @@ beforeEach(async () => {
   mockBeforeControlsRead = null;
   mockAtSendBoundary = null;
   mockMarkAborts = false;
+  mockMarkReplyLost = false;
   mockBeforeMark = null;
   mockAfterMintControls = null;
   mockBeforeRequest = null;
@@ -1847,6 +1856,196 @@ describe("the stop switch", () => {
         where: { payoutId: id, status: "BATCHED" },
       }),
     ).toBeGreaterThan(0);
+  });
+
+  describe("a database error before the gateway call", () => {
+    const dropped = async () => {
+      throw new Error("Connection terminated unexpectedly");
+    };
+    const noticesOf = (payoutId: string) =>
+      prisma.notificationOutbox.count({
+        where: { entityRef: { startsWith: `consultantPayout:${payoutId}` } },
+      });
+    const reportsOf = (op: string) =>
+      reportSentryError.mock.calls.filter(([, opts]) => opts?.op === op);
+
+    /** Approved by the same person, earnings still claimed, no failure recorded and nobody told. */
+    async function expectStillApproved(
+      before: Awaited<ReturnType<typeof payoutOf>>,
+    ) {
+      expect(await payoutOf(before.id)).toMatchObject({
+        ...RELEASED,
+        approvedBy: before.approvedBy,
+        idempotencyKey: before.idempotencyKey,
+        retryCount: before.retryCount,
+        failureReason: null,
+        failedAt: null,
+      });
+      expect(
+        await prisma.expertEarnings.count({
+          where: { payoutId: before.id, status: "BATCHED" },
+        }),
+      ).toBe(1);
+      expect(await noticesOf(before.id)).toBe(0);
+    }
+
+    it.each([
+      [
+        "while the payout is staged",
+        () => {
+          mockAtSendBoundary = dropped;
+        },
+      ],
+      [
+        "after its staging and before its start mark",
+        () => {
+          mockBeforeMark = dropped;
+        },
+      ],
+      [
+        "at the staging's read of the stop switch",
+        () => {
+          mockBeforeControlsRead = { skip: 1, run: dropped };
+        },
+      ],
+    ])(
+      "%s: the payout stays approved and the next run sends it once",
+      async (_when, breakIt) => {
+        const { cp, id } = await readyToSend();
+        const before = await payoutOf(id);
+        breakIt();
+
+        expect(await processPayoutById(id)).toMatchObject({
+          success: false,
+          skipped: true,
+        });
+
+        expect(createPayout).not.toHaveBeenCalled();
+        await expectStillApproved(before);
+
+        expect(await processPayoutById(id)).toMatchObject({ success: true });
+        expect(await processPayoutById(id)).toBeNull();
+        expect(
+          createPayout.mock.calls.map(([body]) => [
+            body.referenceId,
+            body.idempotencyKey,
+          ]),
+        ).toEqual([[id, before.idempotencyKey]]);
+        // The earlier completed payout and this one: no new mint replaced it.
+        expect(
+          await prisma.expertPayout.count({ where: { expertProfileId: cp } }),
+        ).toBe(2);
+      },
+    );
+
+    it("one run reports two payouts it could not prepare once, and stops for neither", async () => {
+      const first = await readyToSend();
+      const second = await readyToSend();
+      await prisma.expertPayout.updateMany({
+        where: { status: "APPROVED", id: { notIn: [first.id, second.id] } },
+        data: { retryCount: 3 },
+      });
+      mockAtSendBoundary = async () => {
+        mockAtSendBoundary = dropped;
+        await dropped();
+      };
+
+      await processApprovedPayouts({ limit: 200 });
+
+      expect((await payoutOf(first.id)).status).toBe("APPROVED");
+      expect((await payoutOf(second.id)).status).toBe("APPROVED");
+      const reports = reportsOf("payout.not-prepared");
+      expect(reports).toHaveLength(1);
+      expect(reports[0][1].extra.count).toBe(2);
+    });
+
+    it("whose start mark committed without its reply: the claim is kept, and the stuck-payout retry sends it once under its key", async () => {
+      const { id } = await readyToSend();
+      const { idempotencyKey } = await payoutOf(id);
+      mockMarkReplyLost = true;
+
+      await processPayoutById(id);
+
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(await payoutOf(id)).toMatchObject({
+        status: "PROCESSING",
+        sendStartedAt: expect.any(Date),
+        failureReason: null,
+      });
+      expect(await noticesOf(id)).toBe(0);
+      // Another run cannot claim it while it is marked.
+      expect(await processPayoutById(id)).toBeNull();
+
+      expect(
+        await retryStagedExpertPayout(
+          id,
+          createRunFailureReporter("payments"),
+        ),
+      ).toMatchObject({ kind: "sent" });
+      expect(
+        createPayout.mock.calls.map(([body]) => body.idempotencyKey),
+      ).toEqual([idempotencyKey]);
+    });
+
+    it("never releases a claim a later run took: the error of the first run leaves the second run's claim alone", async () => {
+      const { id } = await readyToSend();
+      const laterClaim = new Date(Date.now() + 60_000);
+      mockBeforeMark = async () => {
+        await prisma.expertPayout.updateMany({
+          where: { id, status: "PROCESSING" },
+          data: { dailyCapAdmittedAt: laterClaim },
+        });
+        await dropped();
+      };
+
+      await processPayoutById(id);
+
+      expect(await payoutOf(id)).toMatchObject({
+        status: "PROCESSING",
+        dailyCapAdmittedAt: laterClaim,
+      });
+    });
+
+    it("two organisation payouts: both stay claimed with their earnings, one report, and the stuck-payout retry sends each once", async () => {
+      const ids = [await orgPayout(false), await orgPayout(false)];
+      await prisma.organizationPayout.updateMany({
+        where: { status: "APPROVED", id: { notIn: ids } },
+        data: { platformHeldAt: new Date() },
+      });
+      mockAtSendBoundary = async () => {
+        mockAtSendBoundary = dropped;
+        await dropped();
+      };
+
+      const run = await processPendingOrgPayouts({ limit: 2 });
+
+      expect(run.errors).toHaveLength(2);
+      expect(createPayout).not.toHaveBeenCalled();
+      for (const id of ids) {
+        expect(await orgPayoutOf(id)).toMatchObject({
+          status: "PROCESSING",
+          sendStartedAt: null,
+          failureReason: null,
+        });
+        expect(
+          await prisma.organizationEarnings.count({
+            where: { orgPayoutId: id, status: "BATCHED" },
+          }),
+        ).toBe(1);
+      }
+      expect(
+        reportSentryError.mock.calls.filter(([err]) =>
+          String(err).includes("Connection terminated"),
+        ),
+      ).toHaveLength(1);
+
+      for (const id of ids) {
+        expect(await retryStagedOrgPayout(id)).toMatchObject({ kind: "sent" });
+      }
+      expect(
+        createPayout.mock.calls.map(([body]) => body.referenceId).sort(),
+      ).toEqual([...ids].sort());
+    });
   });
 
   it("mints nothing on either rail, holds APPROVED payouts on both rails at the claim, and rejects nothing", async () => {

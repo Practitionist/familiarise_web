@@ -2398,6 +2398,9 @@ type ExpertStageOutcome =
   | { kind: "refused" }
   | { kind: "moved" };
 
+/** A refusal decided before the gateway request, which fails the unsent payout; any other error there releases it. */
+class UnsentPayoutRefusal extends Error {}
+
 async function processSinglePayout(
   payout: {
     id: string;
@@ -2430,10 +2433,17 @@ async function processSinglePayout(
       : null;
   let providerPayoutId: string | undefined;
   let submittedToGateway = false;
+  let claimedAt: Date | null = null;
   let sendStartedAt: Date | null = null;
   const markSubmitted = () => {
     submittedToGateway = true;
   };
+  const release = () => releaseUnsentClaim(payout.id, claimedAt, sendStartedAt);
+  // A release the database refuses leaves the claim to the stuck-payout job, and the run goes on.
+  const releaseOrLeaveClaimed = () =>
+    release().catch((err: unknown) =>
+      failures.add("payout.release-failed", err, { payoutId: payout.id }),
+    );
   try {
     // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
     if ((payout.retryCount ?? 0) > 0) {
@@ -2452,6 +2462,7 @@ async function processSinglePayout(
       failures,
     );
     if ("blocked" in claim) return claim.blocked;
+    claimedAt = claim.admittedAt;
     // The deduction date is the claim's admission instant, just before this first submission; the planning year and
     // the daily caps' IST day are read from it.
     const tdsDeductedAt = claim.admittedAt;
@@ -2461,7 +2472,7 @@ async function processSinglePayout(
       where: { expertProfileId: payout.expertProfileId },
     });
     if (expertTaxInfo && !expertTaxInfo.isIndianResident) {
-      throw new Error(
+      throw new UnsentPayoutRefusal(
         "Payouts to non-resident experts are not supported yet (Section 195 TDS not implemented). " +
           `Expert: ${payout.expertProfileId}. Please process this payout manually.`,
       );
@@ -2583,7 +2594,7 @@ async function processSinglePayout(
     if (staged.kind === "held") {
       console.warn(`[Payouts] Payout ${payout.id} held — ${staged.reason}`);
       // Nothing was staged or sent: the payout waits APPROVED and keeps no place under the day's caps.
-      await releaseUnsentClaim(payout.id, null);
+      await release();
       failures.add(
         "payout.held-at-send",
         new Error(
@@ -2607,7 +2618,7 @@ async function processSinglePayout(
       return { payoutId: payout.id, success: false, error: staged.reason };
     }
     if (staged.kind === "refused") {
-      throw new Error(
+      throw new UnsentPayoutRefusal(
         "The payout's account is missing, unverified, frozen or cooling off",
       );
     }
@@ -2661,7 +2672,7 @@ async function processSinglePayout(
     const payoutForGateway = { ...payout, amountPaise: payoutAmountAfterTDS };
     const stopped = leaseLost();
     if (stopped) {
-      await releaseUnsentClaim(payout.id, null);
+      await release();
       return stopped;
     }
     // The last step before the gateway: a stop or a pause committed since the staging holds the payout here.
@@ -2674,7 +2685,7 @@ async function processSinglePayout(
       ),
     );
     if (start.kind === "refused") {
-      if (start.why !== "MOVED") await releaseUnsentClaim(payout.id, null);
+      if (start.why !== "MOVED") await release();
       return sendNotStarted(payout.id, start.why, failures);
     }
     sendStartedAt = start.at;
@@ -2691,7 +2702,9 @@ async function processSinglePayout(
           signal,
         ));
     } else {
-      throw new Error(`Unsupported provider: ${payout.provider}`);
+      throw new UnsentPayoutRefusal(
+        `Unsupported provider: ${payout.provider}`,
+      );
     }
 
     await prisma.expertPayout.updateMany({
@@ -2708,12 +2721,23 @@ async function processSinglePayout(
   } catch (error) {
     // Stopped, paused or unreadable just before the request: nothing was sent, so the claim is released.
     if (error instanceof SendRefusedBeforeRequest) {
-      await releaseUnsentClaim(payout.id, sendStartedAt);
+      await releaseOrLeaveClaimed();
       return sendNotStarted(payout.id, error.why, failures);
     }
     // The transport refused to start the request: nothing was sent, so the claim is released.
     if (signal?.aborted && error === signal.reason) {
-      await releaseUnsentClaim(payout.id, sendStartedAt);
+      await releaseOrLeaveClaimed();
+      return { payoutId: payout.id, success: false, skipped: true };
+    }
+    // An error that is not a refusal (a dropped connection, a timeout) before the request: nothing was sent, so the
+    // payout keeps its approval and earnings, the expert is told nothing, and the next run sends it.
+    if (!submittedToGateway && !(error instanceof UnsentPayoutRefusal)) {
+      await releaseOrLeaveClaimed();
+      console.error(
+        `[Payouts] Payout ${payout.id} could not be prepared; nothing was sent`,
+        error,
+      );
+      failures.add("payout.not-prepared", error, { payoutId: payout.id });
       return { payoutId: payout.id, success: false, skipped: true };
     }
     return handleProcessSinglePayoutError(
@@ -2785,13 +2809,22 @@ async function stagedDestinationPayable(
 /**
  * A claimed payout whose first gateway request never started goes back to APPROVED with nothing staged and no
  * admission under the day's caps, by one conditional update on that unsent state; the next run claims it again.
+ * It matches only the claim made at `claimedAt`, so a run never releases another run's claim.
  */
 async function releaseUnsentClaim(
   payoutId: string,
+  claimedAt: Date | null,
   sendStartedAt: Date | null,
 ): Promise<void> {
+  if (!claimedAt) return;
   await prisma.expertPayout.updateMany({
-    where: { id: payoutId, ...PROCESSING_UNSENT, ...NOT_PARKED, sendStartedAt },
+    where: {
+      id: payoutId,
+      ...PROCESSING_UNSENT,
+      ...NOT_PARKED,
+      dailyCapAdmittedAt: claimedAt,
+      sendStartedAt,
+    },
     data: {
       status: PayoutStatus.APPROVED,
       dailyCapAdmittedAt: null,
@@ -3466,18 +3499,18 @@ async function processRazorpayPayout(
   signal?: AbortSignal,
 ): Promise<{ id: string; status: string }> {
   if (!isRazorpayPayoutsConfigured()) {
-    throw new Error("RazorpayX Payouts not configured");
+    throw new UnsentPayoutRefusal("RazorpayX Payouts not configured");
   }
 
   if (SETTLEMENT_CURRENCY !== "INR") {
-    throw new Error(
+    throw new UnsentPayoutRefusal(
       `Razorpay payouts only support INR. Got: ${SETTLEMENT_CURRENCY}. ` +
         `International payouts require manual processing for MVP.`,
     );
   }
 
   if (!account.razorpayFundAccId) {
-    throw new Error("Razorpay fund account not found");
+    throw new UnsentPayoutRefusal("Razorpay fund account not found");
   }
 
   const razorpayPayouts = getRazorpayPayoutsService();

@@ -1121,7 +1121,6 @@ async function processOrgPayoutClaim(
         claimed: true,
       };
     }
-    reportSentryError(err, { subsystem: "payments" });
     throw err;
   }
 }
@@ -2060,7 +2059,7 @@ export async function processPendingOrgPayouts(
     } catch (err) {
       // The send may have left before the error, so its amount counts.
       claimedPaise += p.amountPaise;
-      reportSentryError(err, { subsystem: "payments" });
+      refusals.add("org-payout.send-error", err, { payoutId: p.id });
       const message = err instanceof Error ? err.message : String(err);
       result.errors.push(`OrgPayout ${p.id}: ${message}`);
     }
