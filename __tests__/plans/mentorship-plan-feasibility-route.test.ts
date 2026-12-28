@@ -142,7 +142,8 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
 });
 
 it("offers the first later week with room only when the chosen one has none, never to a renewal", async () => {
-  const at = (day: number) => Date.UTC(2026, 10, day);
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-01T00:00:00Z"));
+  const at = (day: number) => Date.now() + day * 86_400_000;
   (assessExpertFeasibility as Mock).mockResolvedValue({
     verdict: "tight",
     weeks: [0, 0, 1, 3].map((placeable, i) => ({
@@ -156,8 +157,14 @@ it("offers the first later week with room only when the chosen one has none, nev
   const next = async (qs?: string) =>
     (await (await read(qs)).json()).nextStartsAt;
   expect(await next()).toBe(new Date(at(15)).toISOString());
+  // Checkout refuses a start past its horizon, so none is offered.
+  (assessExpertFeasibility as Mock).mockResolvedValueOnce({
+    weeks: [week(0), { ...week(3), weekStartMs: at(91) }],
+  });
+  expect(await next()).toBeNull();
   db.mentorship.findUnique.mockResolvedValue(null);
   expect(await next(`?renewsMentorshipId=${PLAN_ID}`)).toBeNull();
+  vi.mocked(Date.now).mockRestore();
 });
 
 it("checks only the weeks a short plan runs", async () => {

@@ -20,6 +20,7 @@ import {
   isLiveRenewal,
   resolvePlanStart,
   resolvePriorPlanEnd,
+  PLAN_START_HORIZON_DAYS,
 } from "@/lib/payments/checkout/renewal";
 import { ownPlansAtCheckout } from "@/lib/payments/checkout/mentorship-demand";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
@@ -170,12 +171,17 @@ export async function GET(
       planDemand: { excludeMentorshipIds: own.mentorshipIds },
     });
 
+    const nextStart = query.data.renewsMentorshipId
+      ? null
+      : nextOpenWeekStart(report);
     return NextResponse.json(
       {
         ...planRoom(report, plan.sessionsPerWeek),
-        nextStartsAt: query.data.renewsMentorshipId
-          ? null
-          : (nextOpenWeekStart(report)?.toISOString() ?? null),
+        nextStartsAt:
+          nextStart &&
+          nextStart.getTime() <= now + PLAN_START_HORIZON_DAYS * 86_400_000
+            ? nextStart.toISOString()
+            : null,
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
         fullyBooked: await planBuyBlockedFor(
           prisma,
