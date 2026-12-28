@@ -184,7 +184,13 @@ export function buildWorld(
         deletedAt: null,
         scheduleType: hours.toUpperCase(),
       },
-      { id: HOST.profileId, deletedAt: null, scheduleType: "WEEKLY" },
+      {
+        id: HOST.profileId,
+        userId: HOST.userId,
+        user: { name: "Hannah" },
+        deletedAt: null,
+        scheduleType: "WEEKLY",
+      },
     ]),
     availabilityWindowWeekly: memTable([
       {
