@@ -10,7 +10,7 @@ import { OnboardingRefusedError } from "@/utils/onboarding-shared";
 
 export type OnboardingGateResult =
   | { success: true }
-  | { success: false; error: string; code: string; field?: string };
+  | { success: false; error: string; code?: string; field?: string };
 
 /**
  * Completes onboarding for an invitee or org member, on the web and in the app:

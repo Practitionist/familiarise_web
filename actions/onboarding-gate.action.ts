@@ -12,9 +12,7 @@ import { applyRateLimit, onboardingSubmitLimiter } from "@/lib/rate-limit";
 /** The gate page's submit, for the session user only. */
 export async function completeOnboardingGateAction(
   input: unknown,
-): Promise<
-  OnboardingGateResult | { success: false; error: string; code?: undefined }
-> {
+): Promise<OnboardingGateResult> {
   const session = await getSession();
   if (!session?.user?.id) return { success: false, error: "Unauthorized" };
   const user = session.user;
