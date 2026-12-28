@@ -22,6 +22,11 @@ import {
 } from "@/lib/payments/payouts/razorpay-payouts";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
+  applyRateLimit,
+  PAYOUT_ACCOUNT_CHECKS_PER_DAY,
+  payoutAccountCheckLimiter,
+} from "@/lib/rate-limit";
+import {
   expertDefaultSwitchStamp,
   applyAwaitedAnswerIfReady,
   awaitAccountValidation,
@@ -82,6 +87,8 @@ async function handleReverify(account: PayoutAccountRecord) {
   // Another reverify is asking the bank; its answer stands, so this one waits its turn.
   const observed = account.pendingValidationId;
   if (isLiveValidationReservation(observed)) return accountChanged();
+  const limited = await applyRateLimit(payoutAccountCheckLimiter, account.id);
+  if (limited) return checkedTooOften(limited);
   // The wait the account holds is swapped, never cleared: a reservation takes its place by
   // compare-and-set on the state read, so an earlier answer writes nothing while the bank is asked.
   const reservation = newValidationReservation();
@@ -94,7 +101,11 @@ async function handleReverify(account: PayoutAccountRecord) {
       nameDecidedById: null,
       pendingValidationId: observed,
     },
-    data: { pendingValidationId: reservation },
+    data: {
+      pendingValidationId: reservation,
+      // The wait goes on under the reservation, from when it began.
+      pendingValidationAt: account.pendingValidationAt ?? new Date(),
+    },
   });
   if (reserved.count === 0) return accountChanged();
   const held: Prisma.PayoutAccountWhereInput = {
@@ -119,7 +130,10 @@ async function handleReverify(account: PayoutAccountRecord) {
     // No replacement exists, so the earlier wait comes back, and an answer it missed is read once.
     await prisma.payoutAccount.updateMany({
       where: held,
-      data: { pendingValidationId: earlier },
+      data: {
+        pendingValidationId: earlier,
+        ...(earlier ? {} : { pendingValidationAt: null }),
+      },
     });
     if (earlier) {
       await applyAwaitedAnswerIfReady(
@@ -164,6 +178,25 @@ async function handleReverify(account: PayoutAccountRecord) {
     verification: validation.status,
     account: await safeAccount(account.id),
   });
+}
+
+/** The daily limit on "Check again", in the expert's words: how many, and when the next one opens. */
+function checkedTooOften(limited: NextResponse) {
+  const seconds = Number(limited.headers.get("Retry-After"));
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  const hours = Math.ceil(minutes / 60);
+  const wait =
+    minutes < 60
+      ? `${minutes} ${minutes === 1 ? "minute" : "minutes"}`
+      : `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  return NextResponse.json(
+    {
+      error: `You can check an account ${PAYOUT_ACCOUNT_CHECKS_PER_DAY} times a day, and this one has been checked ${PAYOUT_ACCOUNT_CHECKS_PER_DAY} times. Try again in ${wait}.`,
+      code: "PAYOUT_ACCOUNT_CHECK_LIMIT",
+      retryAfterSeconds: seconds,
+    },
+    { status: 429, headers: { "Retry-After": String(seconds) } },
+  );
 }
 
 function accountChanged() {

@@ -38,6 +38,13 @@ export const checkoutContextLimiter = makeLimiter(
 export const cancelPendingLimiter = makeLimiter(10, "1 m", "rl:cancel-pending");
 /** 10 per minute — POST /api/payments/discounts/validate */
 export const discountLimiter = makeLimiter(10, "1 m", "rl:discount");
+/** 3 per 24 hours per payout account — "Check again", each press a validation RazorpayX charges for */
+export const PAYOUT_ACCOUNT_CHECKS_PER_DAY = 3;
+export const payoutAccountCheckLimiter = makeLimiter(
+  PAYOUT_ACCOUNT_CHECKS_PER_DAY,
+  "24 h",
+  "rl:payout-account-check",
+);
 /** 10 per minute — admin/backoffice money operations */
 export const moneyOpsLimiter = makeLimiter(10, "1 m", "rl:money-ops");
 /** 10 per minute — admin GST outward-supplies register downloads */

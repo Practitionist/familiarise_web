@@ -1977,10 +1977,7 @@ describe("the stop switch", () => {
       expect(await processPayoutById(id)).toBeNull();
 
       expect(
-        await retryStagedExpertPayout(
-          id,
-          createRunFailureReporter("payments"),
-        ),
+        await retryStagedExpertPayout(id, createRunFailureReporter("payments")),
       ).toMatchObject({ kind: "sent" });
       expect(
         createPayout.mock.calls.map(([body]) => body.idempotencyKey),
@@ -2019,7 +2016,10 @@ describe("the stop switch", () => {
 
       const run = await processPendingOrgPayouts({ limit: 2 });
 
-      expect(run.errors).toHaveLength(2);
+      // The run's own re-drive may add errors for another suite's rows.
+      expect(
+        run.errors.filter((e) => ids.some((id) => e.includes(id))),
+      ).toHaveLength(2);
       expect(createPayout).not.toHaveBeenCalled();
       for (const id of ids) {
         expect(await orgPayoutOf(id)).toMatchObject({

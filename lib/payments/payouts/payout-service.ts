@@ -2702,9 +2702,7 @@ async function processSinglePayout(
           signal,
         ));
     } else {
-      throw new UnsentPayoutRefusal(
-        `Unsupported provider: ${payout.provider}`,
-      );
+      throw new UnsentPayoutRefusal(`Unsupported provider: ${payout.provider}`);
     }
 
     await prisma.expertPayout.updateMany({
@@ -3943,6 +3941,7 @@ async function unverifyAccountTheBankRefused(
     data: {
       ...validationFields(null, { valid: false, registeredName: null }, false),
       pendingValidationId: undefined,
+      pendingValidationAt: undefined,
     },
   });
   if (count === 0) return;
