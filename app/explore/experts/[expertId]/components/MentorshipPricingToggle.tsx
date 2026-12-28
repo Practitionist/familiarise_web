@@ -189,12 +189,9 @@ function MentorshipReviewStep({
           <p>No booking fee. The total is shown before you pay.</p>
         </BookingSummary>
         {room && (
-          <p
-            role="status"
-            className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm"
-          >
+          <output className="block rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
             {room}
-          </p>
+          </output>
         )}
         <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
           <p className="font-bold">If you stop</p>

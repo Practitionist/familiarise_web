@@ -286,6 +286,7 @@ function ScheduleBody({
   const folded = model.multiWeek
     ? past.filter((s) => (weekOf.get(s.session.key) ?? 0) < firstAheadWeek)
     : past;
+  const foldedLabel = `${folded.length} past ${folded.length === 1 ? "session" : "sessions"}`;
 
   const renderRow = (s: ScheduleSession<Row>) => (
     <SessionRow
@@ -378,9 +379,7 @@ function ScheduleBody({
                 showPast && "rotate-180",
               )}
             />
-            {showPast
-              ? "Hide past sessions"
-              : `${folded.length} past ${folded.length === 1 ? "session" : "sessions"}`}
+            {showPast ? "Hide past sessions" : foldedLabel}
           </button>
           {showPast &&
             (model.multiWeek ? (

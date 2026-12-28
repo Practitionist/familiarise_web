@@ -671,8 +671,9 @@ export function hostFeasibilityWarnings(
   const missing = needed - fits;
   if (missing <= 0) return [];
   const weeks = report.weeks.length;
+  const span = weeks === 1 ? "week" : `${weeks} weeks`;
   return [
-    `${missing} ${missing === 1 ? "session" : "sessions"} of this plan can't fit in your open hours in the next ${weeks === 1 ? "week" : `${weeks} weeks`}. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
+    `${missing} ${missing === 1 ? "session" : "sessions"} of this plan can't fit in your open hours in the next ${span}. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
   ];
 }
 

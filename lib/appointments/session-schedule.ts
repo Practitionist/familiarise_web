@@ -90,6 +90,48 @@ export function scheduleWeekDays(firstDay: string, week: number) {
   };
 }
 
+/**
+ * How a schedule is cut into weeks: a mentorship's from its plan's start in the
+ * plan's zone, anything else from the first session's local day.
+ */
+function weekCut(
+  plan: { startsAt: Date; zone: string } | null | undefined,
+  firstLocalDay: string,
+  zone: string,
+) {
+  if (!plan) {
+    return {
+      indexOf: (s: { localDay: string }) =>
+        scheduleWeekOf(firstLocalDay, s.localDay) - 1,
+      rangeOf: (week: number) => scheduleWeekDays(firstLocalDay, week),
+    };
+  }
+  const first = formatInTimeZone(plan.startsAt, plan.zone, "yyyy-MM-dd");
+  return {
+    indexOf: (s: { session: ScheduleSessionInput }) => {
+      const day = formatInTimeZone(s.session.startsAt, plan.zone, "yyyy-MM-dd");
+      return Math.max(0, scheduleWeekOf(first, day) - 1);
+    },
+    // The viewer's dates of the week's first and last instant, so a range
+    // always covers the days printed on its rows.
+    rangeOf: (week: number) => {
+      const from = dayStart(scheduleWeekDays(first, week).firstDay, plan.zone);
+      const next = dayStart(
+        scheduleWeekDays(first, week + 1).firstDay,
+        plan.zone,
+      );
+      return {
+        firstDay: formatInTimeZone(from, zone, "yyyy-MM-dd"),
+        lastDay: formatInTimeZone(
+          new Date(next.getTime() - 1),
+          zone,
+          "yyyy-MM-dd",
+        ),
+      };
+    },
+  };
+}
+
 export function buildScheduleModel<T extends ScheduleSessionInput>(
   input: readonly T[],
   zone: string,
@@ -121,42 +163,21 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
   }));
 
   const weeks: ScheduleWeek<T>[] = [];
-  if (sessions.length > 0) {
-    const plan = opts.planWeeks;
-    const first = plan
-      ? formatInTimeZone(plan.startsAt, plan.zone, "yyyy-MM-dd")
-      : sessions[0].localDay;
-    const weekIndexOf = (s: ScheduleSession<T>) => {
-      const day = plan
-        ? formatInTimeZone(s.session.startsAt, plan.zone, "yyyy-MM-dd")
-        : s.localDay;
-      return Math.max(0, scheduleWeekOf(first, day) - 1);
-    };
-    // The viewer's dates of the week's first and last instant, so a range
-    // always covers the days printed on its rows.
-    const rangeOf = (week: number) => {
-      const range = scheduleWeekDays(first, week);
-      if (!plan) return range;
-      const next = scheduleWeekDays(first, week + 1).firstDay;
-      const from = dayStart(range.firstDay, plan.zone);
-      const to = new Date(dayStart(next, plan.zone).getTime() - 1);
-      return {
-        firstDay: formatInTimeZone(from, zone, "yyyy-MM-dd"),
-        lastDay: formatInTimeZone(to, zone, "yyyy-MM-dd"),
-      };
-    };
-    const lastWeek = weekIndexOf(sessions[sessions.length - 1]) + 1;
+  const last = sessions.at(-1);
+  if (last) {
+    const cut = weekCut(opts.planWeeks, sessions[0].localDay, zone);
+    const lastWeek = cut.indexOf(last) + 1;
     for (let w = 1; w <= lastWeek; w++) {
       weeks.push({
         week: w,
-        ...rangeOf(w),
+        ...cut.rangeOf(w),
         sessions: [],
         counted: 0,
         short: false,
       });
     }
     for (const s of sessions) {
-      const week = weeks[weekIndexOf(s)];
+      const week = weeks[cut.indexOf(s)];
       week.sessions.push(s);
       if (!opts.counts || opts.counts(s.session)) week.counted += 1;
     }

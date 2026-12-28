@@ -157,6 +157,9 @@ export function useMentorshipCheckout(
   // The read judged a renewal's own weeks only when it returned the renewal's start.
   const unjudgedRenewal = isRenewal && !feasibility?.renewalStartsAt;
   const noRoom = unjudgedRenewal ? null : noRoomMessage(feasibility);
+  const blockedMessage = feasibility?.fullyBooked
+    ? PLAN_CLIENTS_FULL_MESSAGE
+    : (feasibility?.alreadyHeld ?? noRoom);
 
   // The first cycle in the zone the server cuts it in (the expert's scheduling
   // zone, from the feasibility read), so the buyer reads the dates it stores.
@@ -270,11 +273,7 @@ export function useMentorshipCheckout(
       : undefined,
     detailsTitle: "Mentorship details",
     detailsBanner:
-      isRenewal ||
-      feasibility?.notice ||
-      feasibility?.fullyBooked ||
-      feasibility?.alreadyHeld ||
-      noRoom ? (
+      isRenewal || feasibility?.notice || blockedMessage ? (
         <div className="space-y-2">
           {effectiveSearchParams?.renewsMentorshipId && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
@@ -282,19 +281,12 @@ export function useMentorshipCheckout(
               immediately after your current mentorship ends
             </div>
           )}
-          {feasibility?.fullyBooked ? (
+          {blockedMessage ? (
             <div
               role="alert"
               className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-foreground"
             >
-              {PLAN_CLIENTS_FULL_MESSAGE}
-            </div>
-          ) : feasibility?.alreadyHeld || noRoom ? (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-foreground"
-            >
-              {feasibility?.alreadyHeld ?? noRoom}
+              {blockedMessage}
             </div>
           ) : (
             feasibility?.notice && (

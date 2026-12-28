@@ -154,7 +154,7 @@ export function countOwedThatFit(
     left = subtractSpans(
       left,
       placed
-        .sort((a, b) => a - b)
+        .toSorted((a, b) => a - b)
         .map((startMs) => ({ startMs, endMs: startMs + sessionMs })),
     );
   }
@@ -243,9 +243,10 @@ export async function readOwedWeeks(
       .map((o) => o.startsAt.getTime());
 
     const weeks: OwedWeek[] = [];
-    for (let k = planWeekNumber(plan, now) - 1; remaining > 0; k += 1) {
-      const weekStartMs = planWeekStartsAt(plan, k).getTime();
-      if (!(weekStartMs < Math.min(planEndMs, untilMs))) break;
+    const stopMs = Math.min(planEndMs, untilMs);
+    let k = planWeekNumber(plan, now) - 1;
+    let weekStartMs = planWeekStartsAt(plan, k).getTime();
+    while (remaining > 0 && weekStartMs < stopMs) {
       const weekEndMs = planWeekStartsAt(plan, k + 1).getTime();
       const placedStarts = heldStarts.filter(
         (at) => at >= weekStartMs && at < weekEndMs,
@@ -271,6 +272,8 @@ export async function readOwedWeeks(
         });
         remaining -= count;
       }
+      k += 1;
+      weekStartMs = weekEndMs;
     }
     return weeks;
   });

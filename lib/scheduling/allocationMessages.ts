@@ -366,14 +366,15 @@ export const partiallyScheduled = (
   const remaining = Math.max(0, total - placed);
   const missing = Math.max(0, required - placed);
   const now = total > required ? " you can schedule now" : "";
+  const need = remaining === 1 ? "needs a time" : "need times";
+  const rest =
+    by === "auto"
+      ? `No free time in your published hours fits the other ${missing} session${plural(missing)}${now}. Open more availability or pick the times yourself.`
+      : `The remaining ${remaining} session${plural(remaining)} still ${need}.`;
   return {
     variant: "default",
     title: "Some sessions scheduled",
-    description: `${placed} of ${total} session${plural(total)} now have times. ${
-      by === "auto"
-        ? `No free time in your published hours fits the other ${missing} session${plural(missing)}${now}. Open more availability or pick the times yourself.`
-        : `The remaining ${remaining} session${plural(remaining)} still ${remaining === 1 ? "needs a time" : "need times"}.`
-    }`,
+    description: `${placed} of ${total} session${plural(total)} now have times. ${rest}`,
   };
 };
 
