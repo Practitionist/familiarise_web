@@ -347,6 +347,7 @@ interface TrialMovedNotice {
   email: {
     appointmentId: string;
     userIds: string[];
+    attendeeUserIds: string[];
     appointmentType: string;
     oldStartsAt: Date;
     newStartsAt: Date;
@@ -411,6 +412,7 @@ async function stageTrialMovedBells(
     email: {
       appointmentId: appt.id,
       userIds,
+      attendeeUserIds: [parties.learnerUser.id],
       appointmentType: appt.appointmentType,
       oldStartsAt,
       newStartsAt: args.newStartsAt,

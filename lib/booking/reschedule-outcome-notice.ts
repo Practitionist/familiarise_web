@@ -182,6 +182,7 @@ export async function notifyRescheduleRestored(
       {
         appointmentId: appt.id,
         userIds,
+        attendeeUserIds: [learnerUser.id],
         outcome,
         appointmentType: appt.appointmentType,
         oldStartsAt: restored?.startsAt ?? null,

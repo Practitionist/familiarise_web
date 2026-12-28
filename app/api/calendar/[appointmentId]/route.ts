@@ -6,11 +6,11 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
   calendarDetails,
-  calendarSeatWhere,
+  calendarSeatEndedAt,
   holdsCalendarSeat,
   verifyCalendarToken,
 } from "@/lib/appointments/calendar-links";
-import { buildIcs } from "@/lib/appointments/ics";
+import { buildIcs, calendarEntries } from "@/lib/appointments/ics";
 import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { applyRateLimit, calendarLimiter, getClientIp } from "@/lib/rate-limit";
@@ -28,26 +28,14 @@ function notFound(): NextResponse {
   return new NextResponse("Not found", { status: 404, headers: NO_STORE });
 }
 
-/** The booking's upcoming confirmed sessions, or null unless `userId` holds a paid, unrefunded seat on it. */
+/**
+ * What `userId` may download: with a paid, unrefunded seat the sessions ahead, on or cancelled; with a seat that ended,
+ * the same sessions as withdrawn entries; otherwise null.
+ */
 async function attendeeCalendar(appointmentId: string, userId: string) {
-  const appointment = await prisma.appointment.findFirst({
+  const appointment = await prisma.appointment.findUnique({
     relationLoadStrategy: "join",
-    where: {
-      id: appointmentId,
-      deletedAt: null,
-      // An extra session is on the calendar of whoever holds a seat on its class or mentorship.
-      OR: [
-        {
-          extraOfAppointmentId: null,
-          participants: { some: calendarSeatWhere(userId) },
-        },
-        {
-          extraOf: {
-            is: { participants: { some: calendarSeatWhere(userId) } },
-          },
-        },
-      ],
-    },
+    where: { id: appointmentId },
     select: {
       appointmentType: true,
       consultation: {
@@ -69,20 +57,32 @@ async function attendeeCalendar(appointmentId: string, userId: string) {
         },
       },
       occurrences: {
-        where: {
-          deletedAt: null,
-          isTentative: false,
-          completionStatus: "SCHEDULED",
-          startsAt: { gt: new Date() },
+        select: {
+          id: true,
+          ordinal: true,
+          startsAt: true,
+          endsAt: true,
+          updatedAt: true,
+          isTentative: true,
+          completionStatus: true,
+          deletedAt: true,
         },
-        orderBy: { startsAt: "asc" },
-        select: { id: true, startsAt: true, endsAt: true },
       },
     },
   });
-  if (!appointment || appointment.occurrences.length === 0) return null;
+  if (!appointment) return null;
+  // An extra session is on the calendar of whoever holds a seat on its class or mentorship.
   const seatOn = appointment.extraOf?.id ?? appointmentId;
-  if (!(await holdsCalendarSeat(prisma, seatOn, userId))) return null;
+  const holdsSeat = await holdsCalendarSeat(prisma, seatOn, userId);
+  const seatEndedAt = holdsSeat
+    ? null
+    : await calendarSeatEndedAt(prisma, seatOn, userId);
+  if (!holdsSeat && !seatEndedAt) return null;
+  const sessions = calendarEntries(appointment.occurrences, {
+    seatEndedAt,
+    now: new Date(),
+  });
+  if (sessions.length === 0) return null;
   const title = planTitleOrSessionLabel(
     appointment.consultation?.consultationPlan?.title ??
       appointment.mentorship?.mentorshipPlan?.title ??
@@ -93,7 +93,7 @@ async function attendeeCalendar(appointmentId: string, userId: string) {
       appointment.extraOf?.mentorship?.mentorshipPlan?.title,
     appointment.appointmentType,
   );
-  return { title, sessions: appointment.occurrences };
+  return { title, sessions };
 }
 
 export async function GET(
