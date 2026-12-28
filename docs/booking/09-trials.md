@@ -86,6 +86,7 @@ sequenceDiagram
 
 | Refused because                                           | Answer                                                         | What is written |
 | --------------------------------------------------------- | -------------------------------------------------------------- | --------------- |
+| A staff or admin account asks, for anyone                 | 403 `PERSONAL_ACCOUNT_REQUIRED`                                | Nothing         |
 | Plan missing, draft, not on sale to this buyer, no trials | 404, 409 `PLAN_NOT_PUBLISHED` or a coded refusal, 400          | Nothing         |
 | Expert not verified, or paused                            | `EXPERT_NOT_VERIFIED`, `NOT_ACCEPTING_BOOKINGS`                | Nothing         |
 | Window not the plan's length                              | 400 `WINDOW_DURATION_MISMATCH`                                 | Nothing         |
@@ -98,7 +99,7 @@ sequenceDiagram
 | The learner's account is erased or its erasure is open    | 409 `ACCOUNT_CLOSING`                                          | Nothing         |
 | Redis unreachable                                         | 503, never an unlocked write                                   | Nothing         |
 
-The transaction re-checks everything that can change: the database try-locks over the half hours, the expert's request cap, the organisation's host and membership, the expert's standing and pause, the lead at one decision time, then the daily count, the pair's blocking trial, the open hours and both calendars (`trialWindowRefusal`). An organisation tag needs an `ACTIVE` learner membership (403 `ORG_LEARNER_REQUIRED`). A staff account names the learner. A learner who is also an expert has their own calendar locked too.
+The transaction re-checks everything that can change: the database try-locks over the half hours, the expert's request cap, the organisation's host and membership, the expert's standing and pause, the lead at one decision time, then the daily count, the pair's blocking trial, the open hours and both calendars (`trialWindowRefusal`). An organisation tag needs an `ACTIVE` learner membership (403 `ORG_LEARNER_REQUIRED`). A learner who is also an expert has their own calendar locked too.
 
 A free trial's session is confirmed, so it falls inside `occurrence_no_confirmed_overlap`. A paid hold is tentative and outside it, so the half-hour locks and the occupancy read serialise it.
 

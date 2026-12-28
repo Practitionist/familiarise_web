@@ -78,9 +78,10 @@ An expert can be invited, and can accept, only while all of the following hold. 
 - Their profile is verified.
 - Their account is not under a ban that is in force. A suspension that has run out no longer counts.
 - They are resident in India for tax purposes, because earnings cannot yet be paid to a non-resident.
+- No organisation holds them exclusively, unless it owns the plan. An `ACTIVE` membership with `isExclusive` refuses every other plan, another organisation's included, even one they also teach for. Example: IIT Madras holds Angela exclusively, so a friend cannot invite her onto a webinar, and she still joins a team on IIT Madras's own webinar.
 - They hold no learner's seat on the plan.
 
-At invite, every standing failure gives the inviter the same answer, 400 `INVITEE_INELIGIBLE` with "This expert cannot be invited right now", so an invitation reveals nothing about another expert's account. At accept, the invitee is told the actual reason about their own account (`INVITEE_INELIGIBLE` or `NOT_PAYABLE`).
+At invite, every standing failure gives the inviter the same answer, 400 `INVITEE_INELIGIBLE` with "This expert cannot be invited right now", so an invitation reveals nothing about another expert's account. At accept, the invitee is told the actual reason about their own account (`INVITEE_INELIGIBLE` or `NOT_PAYABLE`). They can always decline. A co-hosting accepted before the membership became exclusive keeps running.
 
 A missing payout account does not block either step. The Collaborations page warns the expert on the invitation and on the accepted card that earnings cannot be paid out until one is verified (`payoutAccountReady` from `getMyCollaborations` in `lib/collaborators/queries.ts`).
 
