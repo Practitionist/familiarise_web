@@ -71,22 +71,22 @@ The capture and refund rules are in [capture confirmation](../10-money-in/02-cap
 
 ### Every 30 minutes, hourly and every 2 or 4 hours
 
-| Job (slug)                       | When                      | Bite       | Held | What it does                                                             |
-| -------------------------------- | ------------------------- | ---------- | ---- | ------------------------------------------------------------------------ |
-| `vest-referral-credits`          | :05 and :35               | 10, 20 s   | yes  | Vests or voids referrals after the session and its refund window         |
-| `reconcile-orphaned-payments`    | :10 and :40               | 10, 20 s   | yes  | Links, refunds or escalates a paid payment with no booking               |
-| `support-sla-sweep`              | :10 and :40               | 20, 15 s   | no   | SLA and dispute-deadline alerts, 28-day auto-close, conduct auto-refunds |
-| `auto-complete-appointments`     | :15 and :45               | 25, 24 s   | yes  | Completes finished sessions, which lets the earnings hold run out        |
-| `detect-expert-no-shows`         | :20 and :50               | 10, 24 s   | yes  | Proposes an expert no-show, for a person or the window-close pass        |
-| `settle-cancelled-sessions`      | :25 and :55               | 10, 20 s   | yes  | Refunds each seat of a cancelled class session not made up in 14 days    |
-| `settle-platform-incidents`      | hourly :30                | 10, 20 s   | yes  | Voids a declared incident's sessions and applies remedies                |
-| `reconcile-standalone-purchases` | hourly :45                | 5, 20 s    | yes  | Recovers digital product purchases whose capture never arrived           |
-| `process-payouts`                | hourly :00                | 5, 24 s    | yes  | Sends `APPROVED` payouts; parks them while live payouts are off          |
-| `reconcile-disputes`             | hourly :00                | 10, 20 s   | yes  | Polls open disputes and imports ones we do not hold                      |
-| `handle-stuck-payouts`           | even hours :40            | 5, 24 s    | yes  | Settles or resends payouts stuck in `PROCESSING` over 24 hours           |
-| `reconcile-payout-status`        | odd hours :40             | 8, 24 s    | yes  | Polls payouts older than 48 hours and checks late returns                |
-| `reconcile-org-invoice-payments` | 03:55, then every 4 hours | 5, 24 s    | yes  | Marks organisation invoices paid when the confirmation never arrived     |
-| `reconcile-ledgers`              | hourly :55                | none, 20 s | no   | Advances the ledger audit; reuses a report completed the same UTC day    |
+| Job (slug)                       | When                      | Bite       | Held | What it does                                                                |
+| -------------------------------- | ------------------------- | ---------- | ---- | --------------------------------------------------------------------------- |
+| `vest-referral-credits`          | :05 and :35               | 10, 20 s   | yes  | Vests or voids referrals after the session and its refund window            |
+| `reconcile-orphaned-payments`    | :10 and :40               | 10, 20 s   | yes  | Links, refunds or escalates a paid payment with no booking                  |
+| `support-sla-sweep`              | :10 and :40               | 20, 15 s   | no   | SLA and dispute-deadline alerts, 28-day auto-close, conduct auto-refunds    |
+| `auto-complete-appointments`     | :15 and :45               | 25, 24 s   | yes  | Completes finished sessions, which lets the earnings hold run out           |
+| `detect-expert-no-shows`         | :20 and :50               | 10, 24 s   | yes  | Proposes an expert no-show, for a person or the window-close pass           |
+| `settle-cancelled-sessions`      | :25 and :55               | 10, 20 s   | yes  | Refunds each seat of a cancelled class session not made up in 14 days       |
+| `settle-platform-incidents`      | hourly :30                | 10, 20 s   | yes  | Voids a declared incident's sessions and applies remedies                   |
+| `reconcile-standalone-purchases` | hourly :45                | 5, 20 s    | yes  | Recovers digital product purchases whose capture never arrived              |
+| `process-payouts`                | hourly :00                | 5, 24 s    | yes  | Sends `APPROVED` payouts; parks them while live payouts are off             |
+| `reconcile-disputes`             | hourly :00                | 10, 20 s   | yes  | Polls open disputes, imports ones we do not hold, books and moves bank fees |
+| `handle-stuck-payouts`           | even hours :40            | 5, 24 s    | yes  | Settles or resends payouts stuck in `PROCESSING` over 24 hours              |
+| `reconcile-payout-status`        | odd hours :40             | 8, 24 s    | yes  | Polls payouts older than 48 hours and checks late returns                   |
+| `reconcile-org-invoice-payments` | 03:55, then every 4 hours | 5, 24 s    | yes  | Marks organisation invoices paid when the confirmation never arrived        |
+| `reconcile-ledgers`              | hourly :55                | none, 20 s | no   | Advances the ledger audit; reuses a report completed the same UTC day       |
 
 `reconcile-ledgers` is the one job that yields when a tick would exceed the cap. Its 200 `RUNNING` answer means "continue", not "clean", and a 207 means discrepancies ([ledger drift](06-ledger-drift-runbook.md)). The two payout recovery jobs are described in [failed and lost payouts](../40-payouts/07-failed-and-lost-payouts.md). `reconcile-org-invoice-payments` takes at most five stored order ids a run, so 30 a day: check the age of the backlog before relying on it.
 
