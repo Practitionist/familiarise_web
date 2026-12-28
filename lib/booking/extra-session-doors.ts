@@ -51,7 +51,7 @@ import {
   RETIME_TX_OPTIONS,
   splitByClash,
 } from "./retime-leave";
-import { sessionMoveReason } from "./session-move-record";
+import { readCommittedMove, sessionMoveReason } from "./session-move-record";
 import {
   appendCreationHistory,
   transitionOccurrenceCompletion,
@@ -444,7 +444,7 @@ async function createExtra(
 
 /**
  * Moves an extra to another time and keeps its number, its length and its place in the allowance. The time it is at
- * already answers the same and tells nobody.
+ * already, or a move this operation already made, answers the same and tells nobody.
  */
 export async function moveExtraSession(args: {
   parent: ExtraParent;
@@ -453,8 +453,10 @@ export async function moveExtraSession(args: {
   actorUserId: string;
   /** The zone a refusal names a time in. */
   viewer?: ViewerZone;
+  /** The keyed request's operation, the same on a retry that takes over a crashed run. */
+  operationId?: string | null;
 }): Promise<PlacedExtraSession> {
-  const { parent, extraId, startsAt, actorUserId, viewer } = args;
+  const { parent, extraId, startsAt, actorUserId, viewer, operationId } = args;
   // Read first to size the window and its locks; the transaction reads it again.
   const { session: seen } = findExtra(
     await readState(prisma, parent),
@@ -487,7 +489,10 @@ export async function moveExtraSession(args: {
         state.use,
         busy,
       );
-    if (from.getTime() === startsAt.getTime()) {
+    if (
+      from.getTime() === startsAt.getTime() ||
+      (await readCommittedMove(tx, operationId))
+    ) {
       const busy = await attendeeClashes(tx, extraId, learners, window);
       return { result: placed(busy.length), staged: null };
     }
@@ -513,6 +518,7 @@ export async function moveExtraSession(args: {
         organizationId: parent.organizationId,
         appointmentId: extraId,
         reason: sessionMoveReason(from),
+        historyId: operationId ?? undefined,
         at: now,
         where: {
           id: session.id,

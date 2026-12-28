@@ -8,12 +8,11 @@
  */
 import prisma, { type Tx } from "@/lib/prisma";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
-import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { BookingRuleError } from "./booking-rule-error";
 import {
   CLASS_CHANGED_MEANWHILE,
-  clashingAttendees,
   commitClassMove,
+  countSeatClashes,
   MOVABLE_SESSION_SELECT,
   MOVABLE_SESSION_WHERE,
   moveRefusal,
@@ -213,15 +212,8 @@ async function alreadyMoved(
     })
     .sort((a, b) => a.to.getTime() - b.to.getTime());
   if (moved.length === 0 || moved.length !== moves.length) return null;
-  const seats = await prisma.appointmentParticipant.findMany({
-    where: { appointmentId, ...seatHoldingParticipant(new Date()) },
-    select: { userId: true },
-  });
-  const clashing = await clashingAttendees(
-    prisma,
-    appointmentId,
-    seats.map((s) => s.userId),
-    rows,
-  );
-  return { moved, attendeesWithClash: clashing.size };
+  return {
+    moved,
+    attendeesWithClash: await countSeatClashes(appointmentId, rows),
+  };
 }
