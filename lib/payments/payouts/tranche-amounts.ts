@@ -2,6 +2,14 @@
 import type { MentorshipTranches } from "@/lib/booking/entitlement";
 import { prorate } from "@/lib/payments/utils/money";
 
+/** One tranche per session, as a class seat is paid. */
+export const sessionTranches = (total: number): MentorshipTranches => ({
+  capacity: 1,
+  count: total,
+  total,
+  capacityOf: () => 1,
+});
+
 export interface ShareAmounts {
   gross: number;
   fee: number;

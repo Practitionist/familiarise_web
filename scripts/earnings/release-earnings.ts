@@ -33,6 +33,7 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import {
   dateEndedClassSeats,
+  UNDATED_ENDED_ORG_SEAT,
   UNDATED_ENDED_SEAT,
 } from "@/lib/payments/payouts/class-seat-pay";
 import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-available-notice";
@@ -259,7 +260,9 @@ export async function hasReleasableEarningsWork(
   if (expert) return true;
   if (outOfTime()) return true;
   const org = await db.organizationEarnings.findFirst({
-    where: releasableOrgEarningsWhere(now, []),
+    where: {
+      OR: [releasableOrgEarningsWhere(now, []), UNDATED_ENDED_ORG_SEAT],
+    },
     select: { id: true },
   });
   return org !== null;

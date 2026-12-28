@@ -11,11 +11,14 @@ import {
 } from "@/lib/booking/entitlement";
 import { ownSessionOf } from "@/lib/booking/class-series";
 import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
+import { EARNINGS_HOLDING_MISS } from "@/lib/booking/misses";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type Tx } from "@/lib/prisma";
 
 import { PAYOUT_CONSTANTS } from "./constants";
+import { convertWholeSeats, type WholeSeat } from "./class-seat-pay-conversion";
 import { computeHoldUntil, stampExpertHolds } from "./earnings-hold";
+import { sessionTranches } from "./tranche-amounts";
 
 const DAY_MS = 24 * 3_600_000;
 
@@ -30,14 +33,6 @@ const UNRELEASED = {
 
 const LIVE_SEAT = ["CONFIRMED", "ATTENDED", "HELD"] as const;
 const ENDED_CLASS = ["COMPLETED", "CANCELLED"] as const;
-
-/** One tranche per session. */
-export const sessionTranches = (total: number): MentorshipTranches => ({
-  capacity: 1,
-  count: total,
-  total,
-  capacityOf: () => 1,
-});
 
 /** One tranche per session the seat was sold; null when it stores none, and its earning stays one row. */
 export async function resolveClassSeatTranches(
@@ -130,10 +125,14 @@ function toRedate<T extends DatedRow>(
   return byDate;
 }
 
-/** Dates the live seats' rows by the sessions held as they stand now, and clears a date a void took away. */
+/**
+ * Dates the live seats' rows by the sessions held as they stand now, and clears a date a void took away.
+ * On a `finished` class a row past the held sessions keeps the date the class's end gave it.
+ */
 async function dateLiveSeats(
   tx: Tx,
   seats: ReadonlyMap<string, HeldSessions>,
+  finished: boolean,
 ): Promise<void> {
   const paymentIds = [...seats.keys()];
   const most = Math.max(0, ...[...seats.values()].map((s) => s.ends.length));
@@ -157,7 +156,8 @@ async function dateLiveSeats(
   });
   const expertDates = toRedate(rows, (row) => {
     const end = seats.get(row.paymentId)?.ends[row.cycleOrdinal ?? 0];
-    return end ? holdFrom(end) : null;
+    if (end) return holdFrom(end);
+    return finished ? row.holdUntilAt : null;
   });
   for (const [at, ids] of expertDates) {
     const where = { id: { in: ids }, ...UNRELEASED };
@@ -177,7 +177,8 @@ async function dateLiveSeats(
   const orgDates = toRedate(orgRows, (row) => {
     const held = seats.get(row.paymentId);
     const last = held?.allHeld ? held.ends.at(-1) : undefined;
-    return last ? holdFrom(last) : null;
+    if (last) return holdFrom(last);
+    return finished ? row.holdUntilAt : null;
   });
   for (const [at, ids] of orgDates) {
     await tx.organizationEarnings.updateMany({
@@ -241,14 +242,10 @@ export async function dateClassSeatPay(
         select: { paymentId: true, sessionsSold: true },
       },
       payments: {
-        where: {
-          paymentStatus: "SUCCEEDED",
-          deletedAt: null,
-          // A seat sold before pay per session keeps its one row and its own date.
-          earnings: { some: { cycleOrdinal: { not: null } } },
-        },
+        where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: {
           id: true,
+          earnings: { select: { cycleOrdinal: true }, take: 1 },
           refunds: {
             where: {
               dedupeKey: { startsWith: "occ:" },
@@ -260,46 +257,88 @@ export async function dateClassSeatPay(
       },
     },
   });
-  if (!booking?.class || booking.payments.length === 0) return;
+  if (!booking?.class) return;
   const classEnded = ENDED_CLASS.some((s) => s === booking.class?.status);
+  // An ended class owes nothing more once its last miss is made up or refunded.
+  const finished =
+    classEnded &&
+    !(await tx.appointmentOccurrence.findFirst({
+      where: { appointmentId: args.appointmentId, ...EARNINGS_HOLDING_MISS },
+      select: { id: true },
+    }));
   const live = new Map<string, HeldSessions>();
   const ended: string[] = [];
+  const whole: WholeSeat[] = [];
   for (const payment of booking.payments) {
+    const [earning] = payment.earnings;
+    if (!earning) continue;
     const seat = booking.participants.find((p) => p.paymentId === payment.id);
-    if (classEnded || !seat) {
-      ended.push(payment.id);
+    const bySession = earning.cycleOrdinal !== null;
+    if (!seat) {
+      if (bySession) ended.push(payment.id);
       continue;
     }
-    live.set(
-      payment.id,
-      heldSessionsOf({
+    const held = heldSessionsOf({
+      sessionsSold: seat.sessionsSold,
+      occurrences: booking.occurrences,
+      refundKeys: payment.refunds.flatMap((r) => r.dedupeKey ?? []),
+    });
+    if (bySession) {
+      live.set(payment.id, held);
+    } else if (!classEnded) {
+      whole.push({
+        paymentId: payment.id,
         sessionsSold: seat.sessionsSold,
-        occurrences: booking.occurrences,
-        refundKeys: payment.refunds.flatMap((r) => r.dedupeKey ?? []),
-      }),
-    );
+        held,
+      });
+    }
   }
-  if (live.size > 0) await dateLiveSeats(tx, live);
+  // A seat sold before pay per session joins the rule here, or keeps its one row and its own date.
+  const converted = await convertWholeSeats(tx, {
+    appointmentId: args.appointmentId,
+    seats: whole,
+  });
+  for (const seat of whole) {
+    if (converted.has(seat.paymentId)) live.set(seat.paymentId, seat.held);
+  }
+  if (live.size > 0) await dateLiveSeats(tx, live, finished);
+  if (finished) ended.push(...live.keys());
   if (ended.length > 0) await dateEndedSeats(tx, ended, args.now);
 }
 
-/** Class rows no later session will date: the class is over, or the payment's seat is gone. */
-export const UNDATED_ENDED_SEAT = {
-  cycleOrdinal: { not: null },
+/** Class rows no later session will date: the seat is gone, or the class is over with no miss still open. */
+const UNDATED_ENDED = {
   holdUntilAt: null,
   ...UNRELEASED,
   payment: {
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
     appointment: { classId: { not: null } },
-    NOT: {
-      appointment: { class: { status: { notIn: [...ENDED_CLASS] } } },
-      appointmentParticipants: {
-        some: { role: "LEARNER", status: { in: [...LIVE_SEAT] } },
+    earnings: { some: { cycleOrdinal: { not: null } } },
+    OR: [
+      {
+        appointmentParticipants: {
+          none: { role: "LEARNER", status: { in: [...LIVE_SEAT] } },
+        },
       },
-    },
+      {
+        appointment: {
+          class: { status: { in: [...ENDED_CLASS] } },
+          occurrences: { none: EARNINGS_HOLDING_MISS },
+        },
+      },
+    ],
   },
+} satisfies Prisma.ExpertEarningsWhereInput &
+  Prisma.OrganizationEarningsWhereInput;
+
+export const UNDATED_ENDED_SEAT = {
+  ...UNDATED_ENDED,
+  cycleOrdinal: { not: null },
 } satisfies Prisma.ExpertEarningsWhereInput;
+
+/** The organisation's row can be the only one left undated, when a refund took the seat's last rows whole. */
+export const UNDATED_ENDED_ORG_SEAT = UNDATED_ENDED;
 
 /**
  * Dates what every ended seat keeps, whichever door ended it: a leave, a removal, a cancelled or
@@ -309,13 +348,22 @@ export async function dateEndedClassSeats(
   now: Date,
   limit = 100,
 ): Promise<{ classes: number; errors: string[] }> {
-  const rows = await prisma.expertEarnings.findMany({
-    where: UNDATED_ENDED_SEAT,
-    distinct: ["paymentId"],
+  const oldest = {
+    distinct: ["paymentId" as const],
     select: { payment: { select: { appointmentId: true } } },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "asc" as const },
     take: limit,
-  });
+  };
+  const rows = [
+    ...(await prisma.expertEarnings.findMany({
+      where: UNDATED_ENDED_SEAT,
+      ...oldest,
+    })),
+    ...(await prisma.organizationEarnings.findMany({
+      where: UNDATED_ENDED_ORG_SEAT,
+      ...oldest,
+    })),
+  ];
   const ids = [...new Set(rows.flatMap((r) => r.payment.appointmentId ?? []))];
   const errors: string[] = [];
   for (const appointmentId of ids) {
