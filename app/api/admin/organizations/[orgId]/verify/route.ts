@@ -13,7 +13,7 @@
 
 import { z } from "zod";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
-import { endTeamsAfterDeactivation } from "@/lib/collaborators/closed-organisation";
+import { endClosedOrganisationTeams } from "@/lib/collaborators/closed-organisation";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { purgeOrgSurfaces } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -194,7 +194,7 @@ export const POST = withOpsAction(
         afterCommit: async () => {
           purgeOrgSurfaces(updated.slug);
           if (nextStatus === "DEACTIVATED") {
-            await endTeamsAfterDeactivation(orgId);
+            await endClosedOrganisationTeams({ organizationId: orgId });
           }
         },
       };

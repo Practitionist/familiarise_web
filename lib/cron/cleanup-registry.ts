@@ -1144,9 +1144,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire collaborator invites",
       description:
-        "Expire collaborator invitations nobody answered, and remind each invitee once before theirs lapses",
+        "Expire collaborator invitations nobody answered, remind each invitee once before theirs lapses, and end teams left on a closed organisation's plans",
       operatorDescription:
-        "Expires collaborator invitations nobody answered, after one reminder to the invitee",
+        "Expires collaborator invitations nobody answered, after one reminder to the invitee, and ends teams left on a closed organisation's plans",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1157,15 +1157,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       cleanupRoute({
         job: "expire-stale-collaborator-invites",
         run: async (req) => {
-          const { expireStaleCollaboratorInvites } =
+          const { sweepCollaborations } =
             await import("@/lib/collaborators/cleanup");
-          return expireStaleCollaboratorInvites(
-            parseLimitParamOrDefault(req, 50),
-          );
+          return sweepCollaborations(parseLimitParamOrDefault(req, 50));
         },
         summarize: (r) => ({
           expired: r.expired,
           reminded: r.reminded,
+          closedTeams: r.closedTeams,
           scanned: r.scanned,
           failed: r.failed,
           hasMore: r.hasMore,
@@ -3388,9 +3387,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Wind down organisations",
       description:
-        "End leftover plan teams and queue Stream access and recording cleanup for deactivated organisations",
+        "Queue Stream access and recording cleanup for deactivated organisations",
       operatorDescription:
-        "Ends plan teams, removes chat and video access and cleans up recordings for deactivated organisations",
+        "Removes chat and video access and cleans up recordings for deactivated organisations",
       category: "Cleanup",
       manualRun: "inline",
     },

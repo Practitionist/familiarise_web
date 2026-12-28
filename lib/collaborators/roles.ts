@@ -37,7 +37,7 @@ export type CollaboratorRoleInfo = {
 };
 
 const PRESENTER_CAN = [
-  "Presents with the host, and can record or end the session",
+  "Presents with the host and can record or end the session",
   "Can start the session from its booked time; only the host can start it earlier",
   "Sees who is attending and the attendance record",
   "Joins the team chat and moderates each session's chat",

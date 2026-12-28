@@ -237,7 +237,7 @@ A collaborator also receives the booking notices of the plan's events (session r
 
 ### The expiry sweep and the reminder
 
-`expireStaleCollaboratorInvites` (`lib/collaborators/cleanup.ts`) is the job `expire-stale-collaborator-invites` in `lib/cron/cleanup-registry.ts`. It is due once a day and runs under a job lock.
+`expireStaleCollaboratorInvites` (`lib/collaborators/cleanup.ts`) is the first half of the job `expire-stale-collaborator-invites` in `lib/cron/cleanup-registry.ts` (`sweepCollaborations`). It is due once a day and runs under a job lock. With the time that is left, the job then ends the teams still standing on a [closed organisation's plans](02-permissions-and-roles.md#when-the-organisation-closes), and reports them as `closedTeams`.
 
 1. **Expire.** It reads up to 50 `PENDING` rows whose `updatedAt` is more than fourteen days old (`INVITE_TTL_DAYS`), oldest first, and ends each as `EXPIRED` through `endCollaboration` in a transaction of its own, conditional on the row still being that old. A row answered or edited since the read is left alone. Both sides are told.
 2. **Remind.** If time remains, it reads the pending rows that lapse within three days (`INVITE_REMINDER_DAYS_BEFORE`) a page of 200 at a time, in `(updatedAt, id)` order, dropping those already claimed, until it holds a run's worth of unreminded rows or the window or the time budget ends. It stages the reminder for each in its own transaction.

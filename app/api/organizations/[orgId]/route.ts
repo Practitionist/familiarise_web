@@ -29,7 +29,7 @@ import {
 } from "@/lib/data/org-details-include";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { endTeamsAfterDeactivation } from "@/lib/collaborators/closed-organisation";
+import { endClosedOrganisationTeams } from "@/lib/collaborators/closed-organisation";
 import { readUnbilledLicence } from "@/lib/enterprise/licence-closing";
 import { CLOSING_BLOCKER_KEYS } from "@/lib/enterprise/closing-blockers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -1034,7 +1034,7 @@ export async function DELETE(
     // A DEACTIVATED organisation sells nothing: drop its page and its products from the public caches.
     purgeOrgSurfaces(outcome.slug);
     void scheduleAfter(
-      () => endTeamsAfterDeactivation(orgId),
+      () => endClosedOrganisationTeams({ organizationId: orgId }),
       "org.deactivated.teams",
     );
     return NextResponse.json({ softDeleted: true }, { status: 200 });

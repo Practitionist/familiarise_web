@@ -140,8 +140,6 @@ Postgres knows who is entitled, so the door that ends an entitlement pushes that
 
 `wind-down-deactivated-orgs` (`jobs/stream/wind-down-deactivated-orgs.ts`) finishes a deactivated or deleted organisation. It runs at 03:55, 04:55 and 05:55 UTC, and each run takes at most 2 organisations and 10 recently removed members, in turn, within 5 minutes.
 
-Before those, a run spends up to a minute ending the plan teams a deactivation left ([when the organisation closes](../../collaborators/02-permissions-and-roles.md#when-the-organisation-closes)), of every closed organisation and with no marker, so a row can't be missed.
-
 1. **Calls and chats.** It ends the organisation's live calls. It writes `STREAM_ORG_WOUND_DOWN` only when there was no error and every chat tagged with the organisation reads read-only or deleted with nothing pending. The deactivation marked those chats; the reconciler freezes them, and this job never freezes one itself.
 2. **Recordings.** At the organisation's retention (90 days by default) it claims recordings as `EXPIRED` and deletes the files, 10 at a time. It writes `STREAM_ORG_RETENTION_COMPLETE` only when retention has passed and nothing is left: a full batch, an active transfer, a lost claim or a failed delete all withhold it.
 3. **Removed members** of the last 72 hours have their removal repeated, with the same token cut-off.

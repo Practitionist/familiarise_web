@@ -9,6 +9,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { endClosedOrganisationTeams } from "./closed-organisation";
 import {
   afterCollaborationEnded,
   endCollaboration,
@@ -61,6 +62,24 @@ export async function expireStaleCollaboratorInvites(
       }
     },
   );
+}
+
+/**
+ * The daily job: the invitations above, then the teams a deactivation door left on its
+ * organisation's plans. One start budget covers both.
+ */
+export async function sweepCollaborations(
+  limit?: number,
+): Promise<ExpireStaleCollaboratorInvitesResult & { closedTeams: number }> {
+  const outOfTime = startDeadlineShare(START_BUDGET_SHARE);
+  const invites = await expireStaleCollaboratorInvites(limit);
+  const closed = await endClosedOrganisationTeams({ outOfTime });
+  return {
+    ...invites,
+    closedTeams: closed.ended,
+    failed: invites.failed + closed.failed,
+    hasMore: invites.hasMore || closed.hasMore,
+  };
 }
 
 /** One run of the sweep; the caller flushes `failures` once when it ends. */
