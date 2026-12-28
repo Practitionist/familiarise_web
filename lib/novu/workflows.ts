@@ -228,6 +228,8 @@ export type EventSeatOpenedPayload = NotificationScope & {
   checkoutUrl: string;
   /** The class was published without times and now has them all. */
   datesSet?: true;
+  /** Why the seat that opened is not for this waiter, who keeps their place. */
+  passedOver?: string;
 };
 
 /** Rung once per session to its paid seats when the host first joins through the app. */

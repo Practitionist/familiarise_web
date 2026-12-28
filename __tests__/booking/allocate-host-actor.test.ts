@@ -248,7 +248,7 @@ describe("allocate rule-waiving flags", () => {
     const orgAuditLog = { create: vi.fn() };
     await request.inTx(
       { orgAuditLog },
-      { expertProfileId: "cp-host", freedWindows: [], placed: [] },
+      { expertProfileId: "cp-host", freedWindows: [] },
     );
     expect(orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -378,7 +378,7 @@ describe("sponsor-org allocate", () => {
 
   describe("the organisation's audit row", () => {
     type InTx = (tx: unknown, moved: unknown) => Promise<void>;
-    const MOVED = { expertProfileId: "cp-host", freedWindows: [], placed: [] };
+    const MOVED = { expertProfileId: "cp-host", freedWindows: [] };
     const txAudit = vi.fn();
     const tx = { orgAuditLog: { create: (...a: unknown[]) => txAudit(...a) } };
     beforeEach(() => {
@@ -495,7 +495,6 @@ describe("a booking re-placed through the allocate route", () => {
         await req.inTx?.(tx, {
           expertProfileId: "cp-host",
           freedWindows: [FREED],
-          placed: [PLACED],
         });
         return { success: true, appointments: [] };
       },
@@ -511,7 +510,7 @@ describe("a booking re-placed through the allocate route", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(stageFreed).toHaveBeenCalledWith(tx, "cp-host", [FREED], [PLACED]);
+    expect(stageFreed).toHaveBeenCalledWith(tx, "cp-host", [FREED]);
     expect(flushFreed).toHaveBeenCalledWith({
       bells: [{ id: "bell_1" }],
       emails: [],
