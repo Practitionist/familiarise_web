@@ -243,6 +243,7 @@ export async function addExtraSession(args: {
         learners,
         soldEndsAt: state.endsAt,
         now,
+        actorUserId,
         viewer,
       });
       const added = await createExtra(tx, parent, {
@@ -346,6 +347,7 @@ async function assertExtraTime(
     learners: string[];
     soldEndsAt: Date;
     now: Date;
+    actorUserId: string;
     viewer?: ViewerZone;
   },
 ): Promise<string[]> {
@@ -368,7 +370,12 @@ async function assertExtraTime(
     });
   }
   if (plan.expertProfileId) {
-    await verifyWithinHostHours(tx, plan.expertProfileId, [window], viewer);
+    await verifyWithinHostHours(tx, {
+      expertProfileId: plan.expertProfileId,
+      windows: [window],
+      actorUserId: args.actorUserId,
+      viewer,
+    });
     await verifyHostFreeForMove(tx, {
       expertProfileId: plan.expertProfileId,
       expertUserId: plan.expertProfile?.user.id ?? "",
@@ -497,6 +504,7 @@ export async function moveExtraSession(args: {
       learners,
       soldEndsAt: state.endsAt,
       now,
+      actorUserId,
       viewer,
     });
     const moved = await orTaken(() =>
