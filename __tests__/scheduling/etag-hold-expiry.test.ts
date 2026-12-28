@@ -52,6 +52,12 @@ const key = (
 });
 
 describe("availabilityGridEtag clock folds", () => {
+  it("a grid that leaves out the caller's own seats is a different tag", () => {
+    expect(availabilityGridEtag(marker(), key())).not.toBe(
+      availabilityGridEtag(marker(), key({ overOwnSeats: true })),
+    );
+  });
+
   it("a different purpose's lead time is a different tag", () => {
     expect(availabilityGridEtag(marker(), key())).not.toBe(
       availabilityGridEtag(marker(), key({ leadMs: 24 * 60 * 60_000 })),

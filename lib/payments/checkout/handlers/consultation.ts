@@ -9,6 +9,7 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType, AppointmentStatus } from "@prisma/client";
 import { buildOccurrenceForWindow } from "@/lib/appointments/occurrences";
 import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-validate";
+import { SEAT_CLASH_CONFIRMED_REASON } from "@/lib/booking/seat-clash";
 
 export async function handleConsultationCheckout(
   tx: Tx,
@@ -122,7 +123,12 @@ export async function handleConsultationCheckout(
     "CONSULTATION",
     consultation.id,
     initialStatus,
-    { appointmentId: appointment.id, actorUserId: userId, organizationId },
+    {
+      appointmentId: appointment.id,
+      actorUserId: userId,
+      organizationId,
+      reason: data.acceptSeatClash ? SEAT_CLASH_CONFIRMED_REASON : null,
+    },
   );
 
   return { appointment, plan, amount: plan.pricePaise };

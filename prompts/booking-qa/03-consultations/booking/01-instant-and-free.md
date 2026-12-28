@@ -150,6 +150,25 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 
 **Probe further:** does the expert page even show Book Now to its own owner? (MISSED-OPPORTUNITY to explain "this is your page".)
 
+## CO-08b — Booking over a class or webinar seat needs a yes
+
+**Why it matters:** a learner may choose to miss part of a class, but never by accident, and their payment must not bounce over it.
+
+**Setup:** B1 holds a paid seat in a webinar at Wed D+3 11:00 IST. H1 is open then.
+
+**Steps:**
+
+1. As B1 open H1's plan and pick Wed D+3 11:00. The time is offered.
+2. On checkout press Pay without ticking the box. Then tick it and pay.
+3. Call `POST /api/checkout` with the same body and no `acceptSeatClash`.
+4. Repeat 1 and 2 for a trial with another expert, and for a time at which B1 has a 1:1.
+
+**Expect:**
+
+- UI: "You have a seat in a class or webinar during this time", a link to it and the box "Book this session as well. I know the two overlap." Pay without the tick shows "Confirm the overlap first" and opens no payment.
+- After paying: the consultation is confirmed, the webinar seat stays, and no refund starts.
+- Step 3: 409 `SEAT_CLASH_UNCONFIRMED`, no rows. Step 4: the trial asks the same way; over a 1:1 the time is not offered and the server refuses even with `acceptSeatClash: true`.
+
 ## CO-09 — The learner can't allocate their own booking
 
 **Why it matters:** salvaged from old 014 Phase 1. Allocation is host-side only.

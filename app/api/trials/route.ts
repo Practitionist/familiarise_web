@@ -374,6 +374,7 @@ export async function POST(request: NextRequest) {
       expertProfileId,
       mentorshipPlanId,
       notes,
+      acceptSeatClash,
       organizationId,
       slot,
     } = result.data;
@@ -694,6 +695,9 @@ export async function POST(request: NextRequest) {
                 agreedPricePaise: mentorshipPlan.trialPricePaise,
                 startsAt,
                 endsAt,
+                // Only the learner can confirm their own overlap.
+                acceptSeatClash:
+                  acceptSeatClash === true && session.user.id === learnerUserId,
                 now: decidedAt,
               });
               await recordOperatorChange(tx, session.user, {

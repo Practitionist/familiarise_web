@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle, Loader2 } from "lucide-react";
 import { z } from "zod";
 
+import { SeatClashConfirm } from "@/components/booking/SeatClashConfirm";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import {
   SingleTimePicker,
@@ -93,6 +94,14 @@ export function MentorshipTrialStep({
   const queryClient = useQueryClient();
   const [notes, setNotes] = useState("");
   const [pick, setPick] = useState<SingleTimeValue | null>(null);
+  // Set when the server answered that the learner holds a seat at the picked time.
+  const [seatClash, setSeatClash] = useState<{ accepted: boolean } | null>(
+    null,
+  );
+  const choose = (next: SingleTimeValue | null) => {
+    setPick(next);
+    setSeatClash(null);
+  };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -160,6 +169,7 @@ export function MentorshipTrialStep({
             mentorshipPlanId,
             notes: notes.trim() || undefined,
             pick,
+            acceptSeatClash: seatClash?.accepted ? true : undefined,
           }),
         ),
       });
@@ -182,6 +192,13 @@ export function MentorshipTrialStep({
       });
       void invalidateAvailability(queryClient, expertProfileId);
     } catch (error) {
+      if (
+        error instanceof ApiResponseError &&
+        error.code === "SEAT_CLASH_UNCONFIRMED"
+      ) {
+        setSeatClash({ accepted: false });
+        return;
+      }
       console.warn("Trial request failed", error);
       // A modelled refusal is an answer, not a fault: it carries a sentence
       // written for the buyer and is not a Sentry event.
@@ -191,7 +208,7 @@ export function MentorshipTrialStep({
         error instanceof ApiResponseError &&
         (error.status === 409 || error.status === 423 || error.status === 400)
       ) {
-        setPick(null);
+        choose(null);
         void invalidateAvailability(queryClient, expertProfileId);
       }
       if (!expected) {
@@ -269,9 +286,22 @@ export function MentorshipTrialStep({
               purpose="request"
               settled={!isPaidTrial}
               learnerUserId={session.user.id}
+              overOwnSeats
               value={pick}
-              onChange={setPick}
+              onChange={choose}
             />
+            {seatClash && (
+              <div
+                role="alert"
+                className="space-y-2 rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm"
+              >
+                <p>You have a seat in a class or webinar during this time.</p>
+                <SeatClashConfirm
+                  checked={seatClash.accepted}
+                  onChange={(accepted) => setSeatClash({ accepted })}
+                />
+              </div>
+            )}
             <div className="space-y-2">
               <label htmlFor="trial-notes" className="font-semibold">
                 Notes for your expert (optional)
@@ -312,7 +342,7 @@ export function MentorshipTrialStep({
           <button
             type="button"
             onClick={() => void handleSubmit()}
-            disabled={isSubmitting || !pick}
+            disabled={isSubmitting || !pick || seatClash?.accepted === false}
             className={DIALOG_PRIMARY}
           >
             {isSubmitting ? (
