@@ -50,6 +50,7 @@ import {
 import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
+  type FooterContext,
 } from "../components/PlanCheckoutShell";
 import { firstCycleWindow, planTotalHours } from "@/lib/booking/entitlement";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
