@@ -416,7 +416,11 @@ export function useConsultationCheckout(
         ? {
             title: "This time can't be booked",
             label: "Choose another time",
-            href: chooseAnotherTimeHref(expertProfileId, planId, validatedSearchParams?.startsAt),
+            href: chooseAnotherTimeHref(
+              expertProfileId,
+              planId,
+              validatedSearchParams?.startsAt,
+            ),
           }
         : null,
     missingMessage: null,
@@ -462,7 +466,11 @@ export function useConsultationCheckout(
             expertProfileId && clashes.length === 0
               ? {
                   label: "Choose another time",
-                  href: chooseAnotherTimeHref(expertProfileId, planId, validatedSearchParams?.startsAt),
+                  href: chooseAnotherTimeHref(
+                    expertProfileId,
+                    planId,
+                    validatedSearchParams?.startsAt,
+                  ),
                 }
               : null
           }
@@ -474,7 +482,11 @@ export function useConsultationCheckout(
             expertProfileId
               ? {
                   label: "Choose another time",
-                  href: chooseAnotherTimeHref(expertProfileId, planId, validatedSearchParams?.startsAt),
+                  href: chooseAnotherTimeHref(
+                    expertProfileId,
+                    planId,
+                    validatedSearchParams?.startsAt,
+                  ),
                 }
               : null
           }
