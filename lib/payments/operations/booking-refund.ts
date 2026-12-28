@@ -58,7 +58,11 @@ async function settleLegacySeat(
           actorUserId: input.initiatedByUserId,
           fallbackIntent: legacySeatIntent(input.keepSeat),
         }),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 15_000,
+      },
     ),
   );
 }
@@ -169,6 +173,7 @@ function refundReceiptArgs(
   amountPaise: number,
   rail: FundingRail,
   reason: string | null | undefined,
+  bookingOver?: boolean,
 ) {
   return {
     userId: payment.userId,
@@ -177,6 +182,7 @@ function refundReceiptArgs(
     currency: SETTLEMENT_CURRENCY,
     rail,
     reason,
+    bookingOver,
   };
 }
 
@@ -191,6 +197,7 @@ async function stageRefundNotice(
   amountPaise: number,
   rail: FundingRail,
   reason: string | null | undefined,
+  bookingOver: boolean,
   receipt?: PreparedSpecEmails | null,
 ): Promise<StagedRefundNotice> {
   const bell = await notifyRefundProcessed(
@@ -200,7 +207,7 @@ async function stageRefundNotice(
       refundRowId,
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
-      note: refundNote(reason, amountPaise),
+      note: refundNote(reason, amountPaise, bookingOver),
       returnedTo: REFUND_RETURNED_TO[rail],
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -213,8 +220,9 @@ async function stageRefundNotice(
   );
   const emails = await stageRefundProcessedEmail(
     tx,
-    refundReceiptArgs(payment, amountPaise, rail, reason),
-    receipt,
+    refundReceiptArgs(payment, amountPaise, rail, reason, bookingOver),
+    // The receipt rendered ahead does not know the refund ended the booking.
+    bookingOver ? null : receipt,
   );
   return { bell: bell?.staged ?? null, emails };
 }
@@ -615,6 +623,7 @@ async function refundFreeCreditPayment(
           "REFUNDED",
           refundedSeat(input.initiatedByUserId),
         );
+        let bookingOver = false;
         if (payment.appointmentId) {
           await syncExtraSeats(tx, payment.appointmentId);
           const ending = {
@@ -622,7 +631,11 @@ async function refundFreeCreditPayment(
             actorUserId: input.initiatedByUserId,
           };
           await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
-          await endPaidBackBooking(tx, payment.appointmentId, ending);
+          bookingOver = await endPaidBackBooking(
+            tx,
+            payment.appointmentId,
+            ending,
+          );
         }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
@@ -636,6 +649,7 @@ async function refundFreeCreditPayment(
           restoredPaise,
           "CREDITS",
           noticeReason(settledOwed, input.reason),
+          bookingOver,
         );
         return {
           result: {
@@ -843,6 +857,7 @@ export async function restoreSessionCredits(input: {
             payment.id,
             input.initiatedByUserId,
           );
+          let bookingOver = false;
           if (completes) {
             await transitionParticipant(
               tx,
@@ -856,7 +871,7 @@ export async function restoreSessionCredits(input: {
               actorUserId: input.initiatedByUserId,
             };
             await endExtrasOfPaidBackPlan(tx, appointmentId, ending);
-            await endPaidBackBooking(tx, appointmentId, ending);
+            bookingOver = await endPaidBackBooking(tx, appointmentId, ending);
             revocationGeneration = await persistRefundRevocationInTx(tx, {
               refundId: refundRow.id,
               payerUserId: payment.userId,
@@ -877,6 +892,7 @@ export async function restoreSessionCredits(input: {
             restoredPaise,
             "CREDITS",
             noticeReason(settledOwed, input.reason),
+            bookingOver,
           );
           return {
             refundId: refundRow.id,
@@ -1653,6 +1669,7 @@ async function refundInternalFundedPayment(
           requested,
           "INTERNAL",
           noticeReason(settledOwed, input.reason),
+          seat.bookingOver === true,
           receipt,
         );
         return {

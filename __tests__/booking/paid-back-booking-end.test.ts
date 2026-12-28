@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** A 1:1 booking or a mentorship ends once all the money paid for it went back, and only then. */
+/** A 1:1 booking, a mentorship or a trial ends once all the money paid for it went back, and only then. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockWaiters = vi.hoisted(() => vi.fn(async () => ({})));
@@ -15,6 +15,7 @@ vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: mockEmail,
 }));
 
+import { refundNote } from "../../lib/payments/operations/refund-cause";
 import { endPaidBackBooking } from "../../lib/booking/paid-back-booking-end";
 
 const HOUR = 3_600_000;
@@ -44,7 +45,7 @@ const paid = (over: object = {}) => ({
 
 /** The booking as the ending reads it, and a transaction that records what it wrote. */
 function world(shape: {
-  kind?: "consultation" | "mentorship";
+  kind?: "consultation" | "mentorship" | "trial";
   /** The status another door may have written since the read. */
   status?: string;
   sessions?: Session[];
@@ -65,6 +66,7 @@ function world(shape: {
     requestedBy: { user: { name: "Asha" } },
     consultationPlan: plan,
     mentorshipPlan: plan,
+    learnerProfile: { user: { name: "Asha" } },
   };
   const parent = {
     findUnique: async () => ({ status: request.status, appointment: null }),
@@ -90,13 +92,20 @@ function world(shape: {
         organizationId: null,
         consultation: kind === "consultation" ? request : null,
         mentorship: kind === "mentorship" ? request : null,
+        trial: kind === "trial" ? request : null,
         payments: shape.payments ?? [paid()],
         occurrences: sessions,
         rescheduleRequests: proposals,
       }),
+      updateMany: async () => ({ count: 1 }),
+    },
+    appointmentParticipant: {
+      findMany: async () => [],
+      updateMany: async () => ({ count: 0 }),
     },
     consultation: parent,
     mentorship: parent,
+    trial: parent,
     rescheduleRequest: {
       findMany: async () => proposals,
       findUnique: async () => proposals[0],
@@ -137,7 +146,7 @@ beforeEach(() => vi.clearAllMocks());
 
 const untouched = async (w: ReturnType<typeof world>) => {
   const before = structuredClone([w.request, w.sessions]);
-  await w.end();
+  await expect(w.end()).resolves.toBe(false);
   expect([w.request, w.sessions]).toEqual(before);
   expect(mockWaiters).not.toHaveBeenCalled();
   expect(mockBell).not.toHaveBeenCalled();
@@ -197,6 +206,18 @@ describe("a booking whose whole price went back", () => {
     ]);
   });
 
+  it("cancels a trial through its own machine and answers that the booking is over", async () => {
+    const w = world({ kind: "trial", status: "SCHEDULED" });
+    await expect(w.end()).resolves.toBe(true);
+    expect(w.request.status).toBe("CANCELLED");
+    expect(w.sessions[0].completionStatus).toBe("CANCELLED");
+    expect(mockBell).toHaveBeenCalledWith(
+      ["expert"],
+      expect.objectContaining({ appointmentType: "TRIAL" }),
+      expect.anything(),
+    );
+  });
+
   it("ends a mentorship with nothing placed yet", async () => {
     const w = world({ kind: "mentorship", sessions: [] });
     await w.end();
@@ -246,6 +267,15 @@ describe("a booking whose whole price went back", () => {
     const w = world({ payments: [credit("free-credit")] });
     await w.end();
     expect(w.request.status).toBe("CANCELLED");
+  });
+});
+
+describe("the refund notice", () => {
+  it("says the booking is over, after what the money is for", () => {
+    expect(refundNote("ops refund: asked", 50_000)).toBeUndefined();
+    expect(refundNote("ops refund: asked", 50_000, true)).toBe(
+      "This booking is now over, and none of its remaining sessions will take place.",
+    );
   });
 });
 

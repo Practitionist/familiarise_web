@@ -1,8 +1,9 @@
 /**
- * A refund that returned everything paid ends the 1:1 booking or mentorship in the transaction that settles it:
+ * A refund that returned everything paid ends the 1:1 booking, mentorship or trial in the transaction that settles it:
  *  - a consultation is cancelled, its time freed, the learner waiting for that time and the expert told, with no strike;
  *  - a pending refund changes nothing until the bank confirms it, and neither does a partial one;
  *  - a mentorship keeps its past session, and stays on while a second payment for it stands;
+ *  - a paid trial is cancelled, which frees the learner to book that expert's trial again;
  *  - returning the credit that paid for a booking ends it too, through the real credit door.
  */
 import { randomUUID } from "node:crypto";
@@ -23,6 +24,8 @@ import {
 } from "./harness";
 import { bellRows, emailRows } from "./harness-email-commit";
 import { seedWaiter } from "./harness-waiters";
+import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
+import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 
 vi.mock("../../../lib/payments/index", async () =>
   (
@@ -244,4 +247,43 @@ describe("a mentorship refunded in full", () => {
     expect(await mentorshipStatus(plan.mentorshipId)).toBe("CANCELLED");
     expect(await session(next.id)).toEqual(ENDED);
   });
+});
+
+it("a paid trial refunded in full is cancelled and its session released", async () => {
+  const host = await seedHost();
+  await publishEveryHour(host);
+  const plan = await prisma.mentorshipPlan.create({
+    data: {
+      title: "Refunded trial plan",
+      pricePaise: BigInt(400_000),
+      expertProfileId: host.expertProfileId,
+      trialEnabled: true,
+      trialDurationMinutes: 30,
+      trialPricePaise: BigInt(20_000),
+    },
+  });
+  const { trial, payment, buyer } = await seedPaidTrialHold(
+    host,
+    plan.id,
+    new Date(Date.now() + HOUR_MS),
+  );
+  expect(
+    await handlePaymentSuccess(
+      payment.paymentIntent,
+      { appointmentType: "TRIAL", userId: buyer.userId },
+      20_000,
+    ),
+  ).toBe("confirmed");
+
+  const decision = await settle((await refundOf(payment.id, 20_000)).id);
+
+  expect(decision).toMatchObject({ endsSeat: true, bookingOver: true });
+  expect(
+    (await prisma.trial.findUniqueOrThrow({ where: { id: trial.id } })).status,
+  ).toBe("CANCELLED");
+  expect(
+    await prisma.appointmentOccurrence.count({
+      where: { appointmentId: trial.appointmentId, deletedAt: null },
+    }),
+  ).toBe(0);
 });

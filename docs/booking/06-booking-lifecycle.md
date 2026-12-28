@@ -96,9 +96,9 @@ The capture is applied by one writer, and a second delivery changes nothing ([ca
 
 ### A full refund ends a 1:1 booking
 
-A refund that ends the learner's place on a consultation or mentorship also ends the booking, in the transaction that records the bank's confirmation (`endPaidBackBooking`, `lib/booking/paid-back-booking-end.ts`). It applies on every rail, credit included, once nothing paid for the booking is left with the platform; a refund still pending changes nothing, and a second payment that stands keeps the booking on.
+A refund that ends the learner's place on a consultation, mentorship or trial also ends the booking, in the transaction that records the bank's confirmation (`endPaidBackBooking`, `lib/booking/paid-back-booking-end.ts`). It applies on every rail, credit included, once nothing paid for the booking is left with the platform; a refund still pending changes nothing, and a second payment that stands keeps the booking on.
 
-The booking becomes `CANCELLED`, its sessions still to come are released, an open reschedule proposal is closed, people waiting for those times are told, and the expert gets a bell and an email. The expert takes no strike. Sessions that have started stay as they are, so a consultation whose session has begun, or a plan with every session used, is not cancelled. A booking another door ended is left alone. A class or webinar goes on for its other learners.
+The booking becomes `CANCELLED`, its sessions still to come are released, an open reschedule proposal is closed, people waiting for those times are told, and the expert gets a bell and an email. The learner's refund notice says the booking is over. The expert takes no strike, and the learner may book that expert's trial again. Sessions that have started stay as they are, so a consultation whose session has begun, or a plan with every session used, is not cancelled. A booking another door ended is left alone. A class or webinar goes on for its other learners.
 
 There is no "unschedule" action, on purpose: a learner moves a session, or returns a plan session. Parallel requests for one time, with automatic decline, were deferred.
 

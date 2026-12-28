@@ -576,7 +576,7 @@ delivered must leave that session's row live, or no later door can find it
 door that ends a plan on its own terms stores its quote too. The plan-end
 settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
-Once nothing stays paid on a consultation or mentorship, the booking ends too: a path that
+Once nothing stays paid on a consultation, mentorship or trial, the booking ends too: a path that
 stamps a learner `REFUNDED` calls `endPaidBackBooking` in the same transaction, with no strike.
 Never add a refund-key family without teaching `returnsUndeliveredSessionsOf`
 (per session and per seat: `occ:`, `seat-leave:`, `seat-exit:`, `class-end:`) or

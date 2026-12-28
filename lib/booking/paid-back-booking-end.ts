@@ -1,4 +1,4 @@
-/** The end of a 1:1 booking or a mentorship once all the money paid for it went back. */
+/** The end of a 1:1 booking, a mentorship or a trial once all the money paid for it went back. */
 import {
   CancellationReason,
   type AppointmentStatus,
@@ -18,6 +18,10 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
 import type { Tx } from "@/lib/prisma";
+import {
+  softCancelTrialAppointmentInTx,
+  stampTrialEarningsOnCancel,
+} from "@/lib/trials/cancellation";
 import { stageNoticesForFreedWindows } from "./backup-interest";
 import { sessionsTotalOf } from "./entitlement";
 import { stampTranchesOnCancel } from "./mentorship-cycle";
@@ -27,6 +31,7 @@ import {
   transitionConsultationRequest,
   transitionMentorshipRequest,
   transitionOccurrenceCompletion,
+  transitionTrial,
 } from "./transitions";
 
 const PLAN = {
@@ -49,6 +54,13 @@ const PAID_BACK_SELECT = {
       ...REQUEST,
       sessionsTotal: true,
       mentorshipPlan: { select: { ...PLAN, totalSessions: true } },
+    },
+  },
+  trial: {
+    select: {
+      id: true,
+      mentorshipPlan: { select: PLAN },
+      learnerProfile: { select: { user: { select: { name: true } } } },
     },
   },
   payments: {
@@ -112,25 +124,27 @@ const stillToCome =
 const PAID_BACK_REASON = "The payment went back to the learner in full";
 
 /**
- * Cancels a live 1:1 booking or mentorship in the transaction that settled its last refund: its sessions still to come
- * are released, the learners waiting for those times are told, and so is the expert, who gets no strike. Does nothing
+ * Cancels a live 1:1 booking, mentorship or trial in the transaction that settled its last refund: its sessions still
+ * to come are released, the learners waiting for those times are told, and so is the expert, who gets no strike. False
  * for an event, a booking another door ended, one with nothing left to hold, or while another payment for it stands.
  */
 export async function endPaidBackBooking(
   tx: Tx,
   appointmentId: string,
   { at, actorUserId = null }: { at: Date; actorUserId?: string | null },
-): Promise<void> {
+): Promise<boolean> {
   const booking = await readBooking(tx, appointmentId);
   const request = booking?.consultation ?? booking?.mentorship;
-  if (!booking || !request || booking.payments.some(stillPaid)) return;
+  const trial = booking?.trial;
+  if (!booking || !(request || trial) || booking.payments.some(stillPaid))
+    return false;
 
   const { consultation, mentorship, organizationId } = booking;
   const ahead = booking.occurrences.filter(stillToCome(at));
   const placed = ahead.filter((s) => s.completionStatus === "SCHEDULED");
   const used = booking.occurrences.length - ahead.length;
   const unused = mentorship ? sessionsTotalOf(mentorship) > used : false;
-  if (ahead.length === 0 && !unused) return;
+  if (ahead.length === 0 && !unused) return false;
 
   const audit = {
     actorUserId,
@@ -145,7 +159,6 @@ export async function endPaidBackBooking(
       : ["APPROVED"];
   const cancel = {
     ...audit,
-    where: { id: request.id },
     to: "CANCELLED" as const,
     fromIn,
     data: {
@@ -156,11 +169,27 @@ export async function endPaidBackBooking(
     },
   };
   try {
-    if (consultation) await transitionConsultationRequest(tx, cancel);
-    else await transitionMentorshipRequest(tx, cancel);
+    if (consultation) {
+      await transitionConsultationRequest(tx, {
+        ...cancel,
+        where: { id: consultation.id },
+      });
+    } else if (mentorship) {
+      await transitionMentorshipRequest(tx, {
+        ...cancel,
+        where: { id: mentorship.id },
+      });
+    } else if (trial) {
+      await transitionTrial(tx, {
+        ...audit,
+        where: { id: trial.id },
+        to: "CANCELLED",
+        fromIn: ["SCHEDULED"],
+      });
+    }
   } catch (error) {
     // Another door ended it first, with its own notices.
-    if (error instanceof IllegalTransitionError) return;
+    if (error instanceof IllegalTransitionError) return false;
     throw error;
   }
   await declineOpenReschedules(tx, appointmentId, audit);
@@ -174,11 +203,13 @@ export async function endPaidBackBooking(
   });
   const host = placed[0]?.expertProfileId;
   if (host) await stageNoticesForFreedWindows(tx, host, placed);
-  if (mentorship) {
-    for (const { id } of booking.payments)
-      await stampTranchesOnCancel(tx, { paymentId: id, now: at });
+  for (const { id: paymentId } of booking.payments) {
+    if (mentorship) await stampTranchesOnCancel(tx, { paymentId, now: at });
+    if (trial) await stampTrialEarningsOnCancel(tx, { paymentId, now: at });
   }
+  if (trial) await softCancelTrialAppointmentInTx(tx, appointmentId);
   await tellExpert(tx, appointmentId, booking, ahead[0]?.startsAt ?? null);
+  return true;
 }
 
 /** The expert's bell and email, staged with the cancel; the outbox relay delivers them. */
@@ -190,11 +221,16 @@ async function tellExpert(
 ): Promise<void> {
   const plan =
     booking.consultation?.consultationPlan ??
-    booking.mentorship?.mentorshipPlan;
+    booking.mentorship?.mentorshipPlan ??
+    booking.trial?.mentorshipPlan;
   const expert = plan?.expertProfile?.user;
   if (!expert) return;
-  const appointmentType = booking.consultation ? "CONSULTATION" : "MENTORSHIP";
-  const learner = (booking.consultation ?? booking.mentorship)?.requestedBy;
+  let appointmentType: "CONSULTATION" | "MENTORSHIP" | "TRIAL" = "MENTORSHIP";
+  if (booking.consultation) appointmentType = "CONSULTATION";
+  if (booking.trial) appointmentType = "TRIAL";
+  const learner =
+    (booking.consultation ?? booking.mentorship)?.requestedBy ??
+    booking.trial?.learnerProfile;
   const dashboardUrl = appointmentItemHref(appointmentId);
   await notifyAppointmentCancelled(
     [expert.id],

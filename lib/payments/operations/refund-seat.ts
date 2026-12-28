@@ -69,6 +69,8 @@ export const refundedSeat = (actorUserId: string | null | undefined) => ({
 export type SeatDecision = {
   endsSeat: boolean;
   revocationGeneration: Date | null;
+  /** Set when ending the seat also ended its 1:1 booking, so the refund notice says so. */
+  bookingOver?: true;
 };
 
 const KEEP_SEAT: SeatDecision = { endsSeat: false, revocationGeneration: null };
@@ -130,15 +132,20 @@ export async function settleRefundSeatTx(
     "REFUNDED",
     refundedSeat(opts.actorUserId),
   );
+  let bookingOver = false;
   if (payment.appointmentId) {
     await syncExtraSeats(tx, payment.appointmentId);
     const ending = { at: new Date(), actorUserId: opts.actorUserId };
     await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
-    await endPaidBackBooking(tx, payment.appointmentId, ending);
+    bookingOver = await endPaidBackBooking(tx, payment.appointmentId, ending);
   }
   const revocationGeneration = await persistRefundRevocationInTx(tx, {
     refundId: refundRowId,
     payerUserId: payment.userId,
   });
-  return { endsSeat, revocationGeneration };
+  return {
+    endsSeat,
+    revocationGeneration,
+    ...(bookingOver ? { bookingOver: true as const } : {}),
+  };
 }
