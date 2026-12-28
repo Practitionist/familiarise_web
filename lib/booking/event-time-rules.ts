@@ -7,7 +7,8 @@
  * - The start is on the UTC half-hour lattice every slot lock and the overlap
  *   constraint use (which also keeps a UTC+05:45 host on the grid).
  * - It is far enough ahead for its purpose: an hour to publish or schedule a
- *   make-up, the 24-hour reschedule notice to move a sold event.
+ *   make-up, the 24-hour reschedule notice to move a sold event, 7 days to add
+ *   a date to a sold class.
  * - The end is the start plus whole minutes, never wall-clock hour arithmetic,
  *   so a 90-minute webinar ends 90 minutes later in every zone.
  */
@@ -15,15 +16,23 @@
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { RESCHEDULE_LEAD_TIME_MS } from "@/lib/booking/lead-time";
 
-export type EventTimePurpose = "create" | "makeup" | "retime";
+export type EventTimePurpose = "create" | "makeup" | "retime" | "add";
 
 /** How far ahead a newly published webinar or a class make-up may start. */
 export const EVENT_SCHEDULE_LEAD_MS = 60 * 60_000;
 
+/** How far ahead a date added to a sold class must start. */
+export const ADDED_SESSION_LEAD_MS = 7 * 24 * 60 * 60_000;
+
+const LEAD_MS: Record<EventTimePurpose, number> = {
+  create: EVENT_SCHEDULE_LEAD_MS,
+  makeup: EVENT_SCHEDULE_LEAD_MS,
+  retime: RESCHEDULE_LEAD_TIME_MS,
+  add: ADDED_SESSION_LEAD_MS,
+};
+
 export function eventLeadMs(purpose: EventTimePurpose): number {
-  return purpose === "retime"
-    ? RESCHEDULE_LEAD_TIME_MS
-    : EVENT_SCHEDULE_LEAD_MS;
+  return LEAD_MS[purpose];
 }
 
 export interface EventTimeRefusal {
@@ -35,6 +44,7 @@ const LEAD_WORDS: Record<EventTimePurpose, string> = {
   create: "at least 1 hour from now",
   makeup: "at least 1 hour from now",
   retime: "at least 24 hours from now",
+  add: "at least 7 days from now",
 };
 
 /** True when `startsAt` is a real instant on the UTC half-hour lattice. */

@@ -10,7 +10,9 @@ import {
 import { moveClassSessions } from "@/lib/booking/class-session-move";
 import { readHostedClass } from "@/lib/booking/class-sessions";
 import {
+  readAddedSessions,
   readMovedSessions,
+  readSeatAddedSessions,
   readSeatMovedSessions,
 } from "@/lib/booking/moved-session-share";
 import { readSeatOrder } from "@/lib/booking/seat-session-refund";
@@ -36,7 +38,8 @@ type Params = Promise<{ appointmentId: string }>;
 /**
  * GET — the class's sessions the host moved one by one, each with its old
  * start. A seat holder gets only those moved after they bought, with their own
- * share of each; the host side gets every one and no money.
+ * share of each; the host side gets every one and no money. `added` is the same
+ * for the dates the host added after the sale.
  */
 export async function GET(_request: Request, { params }: { params: Params }) {
   const { appointmentId } = await params;
@@ -69,8 +72,17 @@ export async function GET(_request: Request, { params }: { params: Params }) {
         movedFrom: s.movedFrom,
         share: null,
       }));
+  const added = order.seat
+    ? await readSeatAddedSessions(prisma, appointmentId, order)
+    : (await readAddedSessions(prisma, appointmentId)).map((s) => ({
+        occurrenceId: s.id,
+        ordinal: s.ordinal,
+        startsAt: s.startsAt,
+        giveBackUntil: null,
+        share: null,
+      }));
   return NextResponse.json(
-    { sessions },
+    { sessions, added },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }

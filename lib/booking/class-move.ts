@@ -391,7 +391,7 @@ export async function commitClassMove<Outcome>(
 }
 
 /** Co-hosts free and open, the host open to anyone else who moves it, and the host free, at every new time. */
-async function assertTimesOpen(
+export async function assertTimesOpen(
   tx: Tx,
   move: Pick<ClassMove<unknown>, "hosted" | "viewer" | "actorUserId"> & {
     windows: readonly { startsAt: Date; endsAt: Date }[];

@@ -25,6 +25,7 @@ export const NOVU_WORKFLOWS = {
   EVENT_SEAT_OPENED: "event-seat-opened",
   EVENT_SEATS_SOLD: "event-seats-sold",
   CLASS_DATES_LOW: "class-dates-low",
+  CLASS_DATES_ADDED: "class-dates-added",
   APPOINTMENT_RESCHEDULED: "appointment-rescheduled",
   APPOINTMENT_REMINDER: "appointment-reminder",
   SESSION_HOST_LIVE: "session-host-live",

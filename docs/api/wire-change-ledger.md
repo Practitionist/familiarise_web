@@ -1132,6 +1132,15 @@ Nothing is renamed. One refusal is added.
 | `POST /api/trials`                  | res | absent                 | 409 `FREE_TRIAL_LIMIT` with `error` (say it as it is) and `retryAt`                     |
 | `GET /api/trials/check-eligibility` | res | did not know the limit | `isEligible: false` and the same sentence in `reason`, for a free trial of a named plan |
 
+### 6.42 Dates added to a sold class (`feat/add-dates-to-a-sold-class`)
+
+Nothing is renamed. One route and one key are added.
+
+| Route                                                 | Dir  | Old        | New                                                                                         |
+| ----------------------------------------------------- | ---- | ---------- | ------------------------------------------------------------------------------------------- |
+| `POST /api/appointments/[appointmentId]/add-sessions` | both | absent     | `{ starts }` in; `{ added: [{ occurrenceId, ordinal, startsAt }], attendeesWithClash }` out |
+| `GET /api/appointments/[appointmentId]/move-sessions` | res  | no `added` | `added: [{ occurrenceId, ordinal, startsAt, giveBackUntil, share }]`, beside `sessions`     |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
