@@ -41,12 +41,19 @@ const ORG_SELECT = {
   holds: { select: { id: true }, take: 1 },
 } satisfies Prisma.OrganizationEarningsSelect;
 
-type ExpertRow = Prisma.ExpertEarningsGetPayload<{
-  select: typeof EXPERT_SELECT;
-}>;
-type OrgRow = Prisma.OrganizationEarningsGetPayload<{
-  select: typeof ORG_SELECT;
-}>;
+const readExpertRows = (tx: Tx, paymentIds: string[]) =>
+  tx.expertEarnings.findMany({
+    where: { paymentId: { in: paymentIds } },
+    select: EXPERT_SELECT,
+  });
+const readOrgRows = (tx: Tx, paymentIds: string[]) =>
+  tx.organizationEarnings.findMany({
+    where: { paymentId: { in: paymentIds } },
+    select: ORG_SELECT,
+  });
+
+type ExpertRow = Awaited<ReturnType<typeof readExpertRows>>[number];
+type OrgRow = Awaited<ReturnType<typeof readOrgRows>>[number];
 
 /** Why a seat keeps its one row, as staff read it on the event. */
 export type LeftReason =
@@ -73,10 +80,8 @@ function reasonToLeave(
     return "released or in a payout";
   }
   if (
-    expert.some(
-      (r) => Number(r.refundedSharePaise) > 0 || r.reversals.length > 0,
-    ) ||
-    org.some((r) => Number(r.refundedAmountPaise) > 0)
+    expert.some((r) => r.refundedSharePaise > 0 || r.reversals.length > 0) ||
+    org.some((r) => r.refundedAmountPaise > 0)
   ) {
     return "refunded in part";
   }
@@ -86,9 +91,9 @@ function reasonToLeave(
 /** Splits one payee's row: it becomes the first session's share, and the rest are written beside it. */
 async function splitRow(tx: Tx, row: ExpertRow, sessions: number) {
   const [first, ...rest] = amountsPerTranche(sessionTranches(sessions), {
-    gross: Number(row.grossAmountPaise),
-    fee: Number(row.platformFeePaise),
-    share: Number(row.expertSharePaise),
+    gross: row.grossAmountPaise,
+    fee: row.platformFeePaise,
+    share: row.expertSharePaise,
   }).map((amounts) => ({
     grossAmountPaise: amounts.gross,
     platformFeePaise: amounts.fee,
@@ -172,14 +177,8 @@ export async function convertWholeSeats(
   const ids = args.seats.map((s) => s.paymentId);
   // A refund, a hold or a release of these rows either committed before this lock or waits for it.
   await tx.$queryRaw`SELECT id FROM "ExpertEarnings" WHERE "paymentId" = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
-  const expert = await tx.expertEarnings.findMany({
-    where: { paymentId: { in: ids } },
-    select: EXPERT_SELECT,
-  });
-  const org = await tx.organizationEarnings.findMany({
-    where: { paymentId: { in: ids } },
-    select: ORG_SELECT,
-  });
+  const expert = await readExpertRows(tx, ids);
+  const org = await readOrgRows(tx, ids);
   const clear = new Set(
     (
       await tx.payment.findMany({
