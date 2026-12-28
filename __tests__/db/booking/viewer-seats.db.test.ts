@@ -3,6 +3,7 @@
  * read it as the viewer's own open order, and the explore cards leave it out.
  */
 import { expect, it, vi } from "vitest";
+import prisma from "../../../lib/prisma";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
 const viewer = vi.hoisted(() => ({ id: "" }));
@@ -15,6 +16,7 @@ vi.mock("../../../lib/auth-helpers", async () => ({
 
 import { GET as eventSeats } from "../../../app/api/participants/event-seats/route";
 import { viewerSeats } from "../../../lib/data/viewer-seats";
+import { resolvePayPage } from "../../../lib/payments/pay-page";
 
 const MIN = 60_000;
 
@@ -58,3 +60,30 @@ it.each([
   },
   30_000,
 );
+
+it("the pay page opens a held seat as checkout does, and never once the webinar is cancelled", async () => {
+  const webinar = await seedWebinar();
+  const expiresAt = new Date(Date.now() + 15 * MIN);
+  const { buyer, payment } = await seedHeldSeat(webinar, {
+    status: "PENDING",
+    expiresAt,
+  });
+  const { title } = await prisma.webinarPlan.findUniqueOrThrow({
+    where: { id: webinar.planId },
+    select: { title: true },
+  });
+
+  expect(await resolvePayPage(payment.id, buyer.userId)).toMatchObject({
+    kind: "open",
+    summary: { title, payBy: new Date(expiresAt.getTime() - 3 * MIN) },
+  });
+
+  await prisma.webinar.update({
+    where: { id: webinar.webinarId },
+    data: { status: "CANCELLED" },
+  });
+  expect(await resolvePayPage(payment.id, buyer.userId)).toMatchObject({
+    kind: "unpayable",
+    doneHref: `/explore/programs/plans/webinars/${webinar.planId}`,
+  });
+}, 30_000);

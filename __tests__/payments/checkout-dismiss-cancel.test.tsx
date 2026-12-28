@@ -154,8 +154,8 @@ describe("says how long the booking is held after the window is closed", () => {
     ).dismissToast.description;
 
   it.each([
-    ["minutes", 10 * MIN, /held until 3:10 PM\. /],
-    ["a day", 24 * 60 * MIN, /held until 29 Dec, 3:00 PM\. /],
+    ["minutes", 10 * MIN, /held until 3:10 PM IST\. /],
+    ["a day", 24 * 60 * MIN, /held until 29 Dec, 3:00 PM IST\. /],
   ])("a hold of %s names its end", async (_name, ms, text) => {
     expect(await said(new Date(NOW.getTime() + ms))).toMatch(text);
   });

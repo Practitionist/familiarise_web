@@ -26,6 +26,8 @@ import { ClientClassRegistration } from "@/app/explore/programs/plans/classes/[c
 import { ClientWebinarRegistration } from "@/app/explore/programs/plans/webinars/[webinarPlanId]/components/ClientWebinarRegistration";
 import { deriveBatchCards } from "@/lib/booking/batch-cards";
 import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
+import { seatGatewayDeadline } from "@/lib/payments/constants";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 const MIN = 60_000;
 const DAY = 1440 * MIN;
@@ -61,10 +63,17 @@ function showWebinar(viewer: {
 }
 
 it("tells a buyer with a running hold that the payment is not finished, and leads to it", () => {
-  showWebinar({ unfinished: held() });
+  const seat = held();
+  showWebinar({ unfinished: seat });
 
   expect(screen.getByText("Your payment is not finished")).toBeVisible();
-  expect(screen.getByText(/^We hold your seat until .+/)).toBeVisible();
+  // The same last moment to pay as the pay page: the hold less the time kept for a slow payment.
+  const payBy = seatGatewayDeadline(seat.heldUntil!);
+  expect(
+    screen.getByText(
+      `We hold your seat until ${formatInViewerZone(payBy, Intl.DateTimeFormat().resolvedOptions().timeZone, "d MMM, h:mm a zzz")}. Finish paying to keep it.`,
+    ),
+  ).toBeVisible();
   expect(
     screen.getByRole("link", { name: "Finish your payment" }),
   ).toHaveAttribute("href", "/checkout/pay/pay-1");

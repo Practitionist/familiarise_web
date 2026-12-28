@@ -12,15 +12,15 @@ import {
 } from "@/app/checkout/components/CheckoutSplit";
 import { getSession } from "@/lib/auth-server";
 import { resolvePayPage } from "@/lib/payments/pay-page";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
-import { ViewerLocalTime } from "../../plans/trial/[trialId]/ViewerLocalTime";
 import { PayExistingOrder } from "./PayExistingOrder";
 
 /**
- * #1775 P-1 — the pay page for an order that already exists (an approval
- * pay-link or a paid trial). The Razorpay "link" is the order id, so this page
- * is where every Pay button and the pay-link email land.
+ * The pay page for an order that already exists: an approval pay link, a paid
+ * trial, or a webinar or class seat whose payment is not finished.
  */
 
 export const dynamic = "force-dynamic";
@@ -62,7 +62,9 @@ export default async function PayExistingOrderPage({
               variant={state.pickHref ? "outline" : "default"}
               className="min-h-11"
             >
-              <Link href={state.doneHref}>Go to your booking</Link>
+              <Link href={state.doneHref}>
+                {state.doneLabel ?? "Go to your booking"}
+              </Link>
             </Button>
           </>
         }
@@ -71,6 +73,7 @@ export default async function PayExistingOrderPage({
   }
 
   const { summary } = state;
+  const { zone } = await getViewerZone();
   const money = (paise: number) =>
     formatCurrencyAmount(paise, summary.currency);
 
@@ -78,23 +81,27 @@ export default async function PayExistingOrderPage({
     <PayExistingOrder
       order={{
         ...state.order,
-        holdExpiresAt: summary.expiresAt?.toISOString() ?? null,
+        holdExpiresAt: summary.payBy?.toISOString() ?? null,
       }}
-      description={summary.description ?? "Booking payment"}
+      description={summary.title}
       needsBuyerState={state.needsBuyerState}
       taxContext={state.taxContext}
       back={back}
       details={
         <CheckoutSection>
           <h1 className="text-xl font-semibold">Complete your payment</h1>
-          {summary.description && (
-            <CheckoutDetailRow label="You are paying for">
-              {summary.description}
-            </CheckoutDetailRow>
-          )}
-          {summary.expiresAt && (
-            <CheckoutDetailRow label="This payment link is open until">
-              <ViewerLocalTime value={summary.expiresAt.toISOString()} />
+          <CheckoutDetailRow label="You are paying for">
+            {summary.title}
+          </CheckoutDetailRow>
+          {summary.payBy && (
+            <CheckoutDetailRow
+              label={
+                summary.isSeat
+                  ? "Your seat is held until"
+                  : "This payment link is open until"
+              }
+            >
+              {formatInViewerZone(summary.payBy, zone, "d MMM, h:mm a zzz")}
             </CheckoutDetailRow>
           )}
         </CheckoutSection>
@@ -104,8 +111,26 @@ export default async function PayExistingOrderPage({
           <h2 className="font-semibold">Price</h2>
           <div className="grid gap-2">
             <PriceRow label="Price">{money(summary.originalAmount)}</PriceRow>
+            {summary.codeDiscount > 0 && (
+              <PriceRow
+                label={`Discount (${summary.discountCode})`}
+                className="text-emerald-800"
+              >
+                -{money(summary.codeDiscount)}
+              </PriceRow>
+            )}
+            {summary.welcomeDiscount > 0 && (
+              <PriceRow label="Welcome discount" className="text-emerald-800">
+                -{money(summary.welcomeDiscount)}
+              </PriceRow>
+            )}
             {summary.taxAmount > 0 && (
               <PriceRow label="GST">{money(summary.taxAmount)}</PriceRow>
+            )}
+            {summary.credits > 0 && (
+              <PriceRow label="Referral credits" className="text-emerald-800">
+                -{money(summary.credits)}
+              </PriceRow>
             )}
           </div>
           <PriceTotal>{money(summary.amount)}</PriceTotal>

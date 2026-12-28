@@ -12,7 +12,7 @@ import {
   holdTimeoutSeconds,
 } from "@/lib/payments/client/checkout-options";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
+import { formatInViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
 import { useCheckoutFlags } from "./CheckoutFlags";
 import type { CheckoutProblem } from "./use-checkout-problem";
 import {
@@ -190,8 +190,9 @@ function heldAfterClosing(
     return `${closed} The hold on your booking has run out, so choose it again to continue.`;
   }
   // A pay link stays open for hours or days, so its day matters.
-  const pattern = secondsToPay > 12 * 3_600 ? "d MMM, h:mm a" : "h:mm a";
-  return `${closed} Your booking is held until ${formatForViewer(holdExpiresAt, viewer, pattern)}. You can try again before then.`;
+  const pattern =
+    secondsToPay > 12 * 3_600 ? "d MMM, h:mm a zzz" : "h:mm a zzz";
+  return `${closed} Your booking is held until ${formatInViewerZone(holdExpiresAt, viewer.zone, pattern)}. You can try again before then.`;
 }
 
 export default function RazorpayCheckout({

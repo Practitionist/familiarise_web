@@ -13,6 +13,7 @@ import {
   AppointmentStatus,
   PaymentGateway,
   PaymentStatus,
+  ScheduledEventStatus,
   TrialStatus,
 } from "@prisma/client";
 
@@ -26,6 +27,10 @@ import {
   isPreMintIntent,
 } from "@/lib/payments/pre-mint-intent";
 import { remintTrialPayLink } from "@/lib/trials/pay-link";
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+import { paymentDiscountBreakdown } from "@/lib/appointments/payment-display";
+import { RELEASED_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
+import { checkoutGatewayDeadline } from "@/lib/payments/constants";
 import { goHref } from "@/lib/dashboard/go";
 import { consumerStateCodeSchema } from "@/schemas/checkout";
 import {
@@ -51,9 +56,17 @@ export interface PayPageSummary {
   amount: number;
   taxAmount: number;
   originalAmount: number;
+  discountCode: string | null;
+  codeDiscount: number;
+  welcomeDiscount: number;
+  credits: number;
   currency: string;
-  description: string | null;
-  expiresAt: Date | null;
+  /** What is bought, as the buyer knows it; never the row's own description. */
+  title: string;
+  /** A webinar or class seat, which is held, rather than a link that is open. */
+  isSeat: boolean;
+  /** The last moment to pay, as checkout gives it; a seat's comes before its hold ends. */
+  payBy: Date | null;
 }
 
 export type PayPageState =
@@ -71,6 +84,8 @@ export type PayPageState =
   | {
       kind: "unpayable";
       doneHref: string;
+      /** What the way on is called when it is not the booking. */
+      doneLabel?: string;
       message: string;
       /** The expert's page, when another time is what the payer needs. */
       pickHref?: string;
@@ -80,12 +95,30 @@ export type PayPageState =
 export const UNPAYABLE_MESSAGE =
   "This booking can no longer be paid for here. It may have been cancelled, or its payment window may have closed. You can request it again from the expert's page.";
 
-/** Another booking took the hour after this request's pay window closed. */
+/** The hour went after this request's pay window closed: to another booking, or to one of the learner's own. */
 export const TIME_TAKEN_MESSAGE =
-  "Your payment window closed, and the time you asked for has since been booked. No new payment was started. You can pick another time.";
+  "Your payment window closed, and the time you asked for is no longer free for both you and the expert. No new payment was started. You can pick another time.";
 
-const EXPERT_FACTS = {
-  select: { expertProfile: { select: { id: true, ...publicProfileFacts } } },
+type SeatKind = "webinar" | "class";
+
+/** The time to pay for a seat has passed; a late capture still confirms it when a place is free. */
+export const seatClosedMessage = (kind: SeatKind): string =>
+  `The time to pay for this seat has ended. If you already paid, don't pay again: we confirm your seat if one is still free, or refund you in full. If you didn't pay, you can take a seat again from the ${kind}'s page.`;
+
+/** The seat was given back, so nothing can confirm it: a capture on it is refunded. */
+export const seatReleasedMessage = (kind: SeatKind): string =>
+  `This seat is no longer held for you. If you were charged, the money is refunded automatically. You can take a seat again from the ${kind}'s page.`;
+
+/** The host called the event off, or it is over. */
+export const eventClosedMessage = (kind: SeatKind): string =>
+  `This ${kind} was cancelled or has ended, so you can't pay for it. If you were charged, the money is refunded automatically.`;
+
+const PLAN_FACTS = {
+  select: {
+    id: true,
+    title: true,
+    expertProfile: { select: { id: true, ...publicProfileFacts } },
+  },
 } as const;
 
 const PAY_PAGE_SELECT = {
@@ -98,7 +131,13 @@ const PAY_PAGE_SELECT = {
   amountPaise: true,
   originalAmountPaise: true,
   taxAmountPaise: true,
-  description: true,
+  welcomeDiscountPaise: true,
+  discountCode: { select: { code: true } },
+  legs: {
+    where: { source: "REFERRAL_CREDIT" as const },
+    select: { source: true, amountPaise: true },
+  },
+  appointmentParticipants: { select: { status: true } },
   expiresAt: true,
   consumerStateCode: true,
   appointmentId: true,
@@ -109,12 +148,26 @@ const PAY_PAGE_SELECT = {
   },
   appointment: {
     select: {
+      appointmentType: true,
+      webinar: {
+        select: { status: true, deletedAt: true, webinarPlan: PLAN_FACTS },
+      },
+      class: {
+        select: { status: true, deletedAt: true, classPlan: PLAN_FACTS },
+      },
+      // The event's last live session: none left to run means nothing to sell.
+      occurrences: {
+        where: liveOccurrenceWhere,
+        orderBy: { endsAt: "desc" as const },
+        take: 1,
+        select: { endsAt: true },
+      },
       consultation: {
         select: {
           id: true,
           status: true,
           pendingPaymentUrl: true,
-          consultationPlan: EXPERT_FACTS,
+          consultationPlan: PLAN_FACTS,
         },
       },
       mentorship: {
@@ -122,7 +175,7 @@ const PAY_PAGE_SELECT = {
           id: true,
           status: true,
           pendingPaymentUrl: true,
-          mentorshipPlan: EXPERT_FACTS,
+          mentorshipPlan: PLAN_FACTS,
         },
       },
       trial: {
@@ -133,7 +186,7 @@ const PAY_PAGE_SELECT = {
           pendingPaymentUrl: true,
           paymentDueAt: true,
           mentorshipPlanId: true,
-          mentorshipPlan: EXPERT_FACTS,
+          mentorshipPlan: PLAN_FACTS,
           learnerProfile: { select: { userId: true } },
           appointment: {
             select: {
@@ -167,6 +220,7 @@ type PayPageRow = NonNullable<Awaited<ReturnType<typeof readPayPageRow>>>;
 
 function readPayPageRow(paymentId: string) {
   return prisma.payment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: paymentId },
     select: PAY_PAGE_SELECT,
   });
@@ -181,15 +235,54 @@ function detailHref(row: PayPageRow): string {
     : goHref("auto", "payments");
 }
 
-/** The booking's expert facts; never sent to the browser. */
-function expertOf(row: PayPageRow) {
+/** The webinar or class whose seat this order pays for; null for every other sale. */
+function seatOf(row: PayPageRow) {
+  const { webinar, class: batch } = row.appointment ?? {};
+  if (webinar) {
+    return {
+      kind: "webinar" as const,
+      status: webinar.status,
+      deletedAt: webinar.deletedAt,
+      plan: webinar.webinarPlan,
+      href: `/explore/programs/plans/webinars/${webinar.webinarPlan.id}`,
+    };
+  }
+  if (batch) {
+    return {
+      kind: "class" as const,
+      status: batch.status,
+      deletedAt: batch.deletedAt,
+      plan: batch.classPlan,
+      href: `/explore/programs/plans/classes/${batch.classPlan.id}`,
+    };
+  }
+  return null;
+}
+
+/** The plan behind the order; its expert facts never reach the browser. */
+function planOf(row: PayPageRow) {
   const booking = row.appointment;
   return (
-    booking?.consultation?.consultationPlan.expertProfile ??
-    booking?.mentorship?.mentorshipPlan.expertProfile ??
-    booking?.trial?.mentorshipPlan.expertProfile ??
+    booking?.consultation?.consultationPlan ??
+    booking?.mentorship?.mentorshipPlan ??
+    booking?.trial?.mentorshipPlan ??
+    seatOf(row)?.plan ??
     null
   );
+}
+
+const expertOf = (row: PayPageRow) => planOf(row)?.expertProfile ?? null;
+
+function titleOf(row: PayPageRow): string {
+  const title = planOf(row)?.title;
+  if (!title) return "Your booking";
+  return row.appointment?.trial ? `Trial session: ${title}` : title;
+}
+
+function payByOf(row: PayPageRow): Date | null {
+  return row.expiresAt
+    ? checkoutGatewayDeadline(row.expiresAt, row.appointment?.appointmentType)
+    : null;
 }
 
 /** The expert takes no bookings, so the order is never opened again, captured or not. */
@@ -199,7 +292,9 @@ function expertUnavailable(row: PayPageRow): boolean {
 }
 
 /** The unpayable answer; an expert who takes no bookings is named as such, with no way back offered. */
-function unpayable(row: PayPageRow): PayPageState {
+function unpayable(
+  row: PayPageRow,
+): Extract<PayPageState, { kind: "unpayable" }> {
   return {
     kind: "unpayable",
     doneHref: detailHref(row),
@@ -230,6 +325,55 @@ function isLive(row: PayPageRow, now: Date): boolean {
     (!row.expiresAt || row.expiresAt > now) &&
     !isPreMintIntent(row.paymentIntent)
   );
+}
+
+/** Why a seat's order opens nothing now, as the buyer reads it; null while it can still be paid. */
+function seatRefusal(
+  row: PayPageRow,
+  seat: NonNullable<ReturnType<typeof seatOf>>,
+  now: Date,
+): string | null {
+  const lastSession = row.appointment?.occurrences[0];
+  if (
+    seat.status !== ScheduledEventStatus.SCHEDULED ||
+    seat.deletedAt ||
+    !lastSession ||
+    lastSession.endsAt < now
+  ) {
+    return eventClosedMessage(seat.kind);
+  }
+  const released = row.appointmentParticipants.some(({ status }) =>
+    RELEASED_PARTICIPANT_STATUSES.includes(status),
+  );
+  if (released) return seatReleasedMessage(seat.kind);
+  const payBy = payByOf(row);
+  return isLive(row, now) && (!payBy || payBy > now)
+    ? null
+    : seatClosedMessage(seat.kind);
+}
+
+/** A seat's order: opened as it stands, or closed with the way back to its event. It is never re-minted. */
+function seatState(
+  row: PayPageRow,
+  seat: NonNullable<ReturnType<typeof seatOf>>,
+  now: Date,
+): PayPageState {
+  const message = seatRefusal(row, seat, now);
+  if (!message) return openState(row);
+  // An expert who takes no bookings has no public event page to go to.
+  if (expertUnavailable(row)) {
+    return {
+      ...unpayable(row),
+      doneHref: goHref("auto", "payments"),
+      doneLabel: "Go to your payments",
+    };
+  }
+  return {
+    kind: "unpayable",
+    doneHref: seat.href,
+    doneLabel: `Go to the ${seat.kind}`,
+    message,
+  };
 }
 
 /** What a re-mint came to: a live order, none, or none because the hour is taken. */
@@ -304,6 +448,10 @@ function openState(row: PayPageRow): PayPageState {
   const savedState = consumerStateCodeSchema.safeParse(
     row.user.learnerProfile?.billingStateCode,
   );
+  const discounts = paymentDiscountBreakdown({
+    ...row,
+    hasDiscountCode: row.discountCode !== null,
+  });
   return {
     kind: "open",
     order: {
@@ -317,9 +465,14 @@ function openState(row: PayPageRow): PayPageState {
       amount: row.amountPaise,
       taxAmount: row.taxAmountPaise,
       originalAmount: row.originalAmountPaise,
+      discountCode: row.discountCode?.code ?? null,
+      codeDiscount: discounts.codeDiscountPaise,
+      welcomeDiscount: discounts.welcomeDiscountPaise,
+      credits: row.legs.reduce((sum, leg) => sum + leg.amountPaise, 0),
       currency: SETTLEMENT_CURRENCY,
-      description: row.description,
-      expiresAt: row.expiresAt,
+      title: titleOf(row),
+      isSeat: seatOf(row) !== null,
+      payBy: payByOf(row),
     },
     needsBuyerState: payNeedsBuyerState(row),
     taxContext: {
@@ -403,6 +556,8 @@ export async function resolvePayPage(
       ? { kind: "redirect", href: hosted }
       : unpayable(row);
   }
+  const seat = seatOf(row);
+  if (seat) return seatState(row, seat, now);
   if (isLive(row, now)) return openState(row);
   return deadOrderState(row, now);
 }
