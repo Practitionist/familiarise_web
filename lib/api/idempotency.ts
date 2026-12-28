@@ -45,6 +45,7 @@ import { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { REQUEST_DEADLINE_MS } from "@/lib/api/request-budget";
+import { newId } from "@/lib/ids/new-id";
 
 /** How long a key is honoured. Longer than any sane client retry window. */
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -66,6 +67,16 @@ const CLAIM_ATTEMPTS = 2;
 
 /** A held key: its identity and the instant this request claimed it. */
 type Claim = { scope: string; key: string; userId: string; createdAt: Date };
+
+/**
+ * `operationId` names this use of the key: a retry that takes over a crashed
+ * run gets the same one, and a use after the key was freed or expired gets a
+ * new one. A handler that stores it can find what its first run committed.
+ */
+type KeyedHandler = (
+  body: unknown,
+  operationId: string | null,
+) => Promise<NextResponse>;
 
 export type IdempotencyOptions = {
   /** Route-owned namespace, e.g. "admin.refund". Must be stable. */
@@ -94,7 +105,7 @@ function hashBody(body: string): string {
 export async function withIdempotency(
   req: NextRequest,
   opts: IdempotencyOptions,
-  handler: (body: unknown) => Promise<NextResponse>,
+  handler: KeyedHandler,
 ): Promise<NextResponse> {
   const rawBody = await req.text();
   let parsedBody: unknown = undefined;
@@ -112,7 +123,7 @@ export async function withIdempotency(
   // would break every existing client, and a route with no key is no worse off
   // than it is today.
   if (!key) {
-    return handler(parsedBody);
+    return handler(parsedBody, null);
   }
 
   if (key.length < MIN_KEY_LENGTH || key.length > MAX_KEY_LENGTH) {
@@ -130,6 +141,7 @@ export async function withIdempotency(
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
     const now = new Date();
     const claim: Claim = { ...identity, createdAt: now };
+    const freshId = newId();
     const expiresAt = new Date(now.getTime() + TTL_MS);
     const lockedUntilAt = opts.rerunSafe
       ? new Date(now.getTime() + IN_FLIGHT_LEASE_MS)
@@ -139,9 +151,9 @@ export async function withIdempotency(
     // requests with one key, exactly one insert lands.
     try {
       await prisma.idempotencyRecord.create({
-        data: { ...claim, requestHash, expiresAt, lockedUntilAt },
+        data: { id: freshId, ...claim, requestHash, expiresAt, lockedUntilAt },
       });
-      return runAndRecord(handler, parsedBody, claim);
+      return runAndRecord(handler, parsedBody, claim, freshId);
     } catch (err) {
       if (
         typeof err !== "object" ||
@@ -167,6 +179,7 @@ export async function withIdempotency(
       const taken = await prisma.idempotencyRecord.updateMany({
         where: { ...identity, expiresAt: existing.expiresAt },
         data: {
+          id: freshId,
           requestHash,
           responseBody: Prisma.JsonNull,
           responseStatus: null,
@@ -176,7 +189,9 @@ export async function withIdempotency(
           lockedUntilAt,
         },
       });
-      if (taken.count === 1) return runAndRecord(handler, parsedBody, claim);
+      if (taken.count === 1) {
+        return runAndRecord(handler, parsedBody, claim, freshId);
+      }
       continue;
     }
 
@@ -212,7 +227,9 @@ export async function withIdempotency(
         },
         data: { createdAt: now, expiresAt, lockedUntilAt },
       });
-      if (taken.count === 1) return runAndRecord(handler, parsedBody, claim);
+      if (taken.count === 1) {
+        return runAndRecord(handler, parsedBody, claim, existing.id);
+      }
       continue;
     }
 
@@ -251,16 +268,17 @@ function inFlightResponse(): NextResponse {
  * a retry after that takes the claim over and runs the handler again.
  */
 async function runAndRecord(
-  handler: (body: unknown) => Promise<NextResponse>,
+  handler: KeyedHandler,
   body: unknown,
   claim: Claim,
+  operationId: string,
 ): Promise<NextResponse> {
   const free = () =>
     prisma.idempotencyRecord.deleteMany({ where: claim }).catch(() => {});
 
   let response: NextResponse;
   try {
-    response = await handler(body);
+    response = await handler(body, operationId);
   } catch (err) {
     await free();
     throw err;

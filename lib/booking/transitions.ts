@@ -71,6 +71,8 @@ interface HistoryMeta {
   appointmentId?: string | null;
   /** One instant for every row a single act writes, so the act is countable as one. */
   at?: Date;
+  /** The row's own id, for a caller that writes one row and finds it again by that id. */
+  historyId?: string;
 }
 async function appendHistory(
   tx: HistoryTx,
@@ -107,6 +109,7 @@ async function appendHistory(
   }
   await tx.bookingStatusHistory.create({
     data: {
+      ...(meta.historyId ? { id: meta.historyId } : {}),
       entity,
       entityId,
       fromStatus: fromStatus ?? HISTORY_FROM_UNKNOWN,
