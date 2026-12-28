@@ -28,8 +28,20 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const REASON = "Every session that can be scheduled now already has a time.";
 
+/** Picked half-hours: this many one-hour sessions, a day apart. */
+const picks = (sessions: number) =>
+  Array.from({ length: sessions * 2 }, (_, i) => {
+    const start = Date.now() + 2 * DAY + Math.floor(i / 2) * DAY;
+    const startTime = new Date(start + (i % 2) * (DAY / 48));
+    return {
+      id: `pick-${i}`,
+      startTime,
+      endTime: new Date(startTime.getTime() + DAY / 48),
+    };
+  });
+
 /** A 2-a-week, 12-session plan that started yesterday, with these days held. */
-function show(daysHeld: number[]) {
+function show(daysHeld: number[], picked = 0, onSaved?: () => void) {
   const start = new Date(Date.now() - DAY);
   calendarData = calendarAtRest({
     mentorshipMeta: {
@@ -52,6 +64,7 @@ function show(daysHeld: number[]) {
   allocation.mockReturnValue(
     allocationAtRest({
       requiredSlots: 4,
+      selectedSlots: picks(picked),
       slotLimits: { slotsPerSession: 2, maxSlots: 4, totalSessions: 2 },
     }),
   );
@@ -65,6 +78,7 @@ function show(daysHeld: number[]) {
       sessionsPerWeek={2}
       viewerZone="UTC"
       showAllocationButtons
+      onAllocationComplete={onSaved}
     />,
   );
   return screen.getByText("Auto-schedule this week");
@@ -78,6 +92,30 @@ it("asks for no pick and switches Auto-schedule off with its reason when both we
   expect(tray).toHaveTextContent(/Week 2 of \d+ is set · next opens/);
   expect(tray).not.toHaveTextContent("choose a free time on the grid");
   expect(tray).toHaveTextContent(REASON);
+});
+
+it.each([
+  [1, [], "1 of 2 picked for week 1, not saved yet · 0 of 12 placed"],
+  [2, [], "2 of 2 picked for week 1, not saved yet · 0 of 12 placed"],
+  [1, [2, 3], "1 of 2 picked for week 2, not saved yet · 2 of 12 placed"],
+])(
+  "with %i picked and %j held, the footer names the week and says nothing is saved",
+  (picked, held, footer) => {
+    show(held, picked);
+    expect(screen.getByText(footer)).toBeVisible();
+  },
+);
+
+it("tells the page at once that the times are saved, never waiting for the grid's own reads", () => {
+  const onSaved = vi.fn();
+  show([], 0, onSaved);
+  const refetch = vi.fn(() => new Promise<void>(() => {}));
+  calendarData.refetchEventSlots = refetch;
+  const [{ onSuccess }] = allocation.mock.lastCall as [
+    { onSuccess: (result: object) => void },
+  ];
+  onSuccess({ allocated: 2 });
+  expect(onSaved).toHaveBeenCalledTimes(1);
 });
 
 it("keeps both while the open week has room, and hands the save the sessions sold", () => {

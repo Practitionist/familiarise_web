@@ -346,8 +346,8 @@ function placedValue(placed: number, total: number, picked: number): string {
 }
 
 /**
- * The mentorship footer reads the one entitlement counter: the cycle
- * heading while nothing is selected, then the selection against this cycle.
+ * The mentorship footer reads the one entitlement counter: the week's
+ * heading while nothing is selected, then the picks against the open week.
  */
 function cycleFooterText(
   entitlement: MentorshipEntitlement,
@@ -357,12 +357,10 @@ function cycleFooterText(
   if (selectedSessions === 0) {
     return mentorshipCycleHeading(entitlement, { zone });
   }
-  const { nextBatch } = entitlement.cycle;
-  const plan = `not saved yet · ${entitlement.held} of ${entitlement.total} scheduled`;
-  if (selectedSessions >= nextBatch) {
-    return `This cycle's ${sessionsPhrase(nextBatch)} picked, ${plan}`;
-  }
-  return `${selectedSessions} of ${nextBatch} picked for this cycle, ${plan}`;
+  const { cycle, rescheduling, held, total } = entitlement;
+  // A released session is placed before anything new.
+  const asked = Math.max(rescheduling || cycle.nextBatch, selectedSessions);
+  return `${selectedSessions} of ${asked} picked for week ${cycle.ordinal + 1}, not saved yet · ${held} of ${total} placed`;
 }
 
 function computeMentorshipFooter(
@@ -785,20 +783,22 @@ export function UnifiedCalendar({
   const onRequestRefreshRef = useLatest(onRequestRefresh);
 
   const handleAllocationSuccess = useCallback(
-    async (result: AllocationResponse) => {
-      try {
+    (result: AllocationResponse) => {
+      // The page moves on at once; the grid's own reads follow while it is still shown.
+      onAllocationCompleteRef.current?.(result);
+      const readAgain = async () => {
         // Own sessions first: availability then reads them as this booking's.
         await refetchEventSlots();
         await refetchAvailability();
-      } catch (refetchError) {
+      };
+      void readAgain().catch((refetchError: unknown) => {
         captureClientException(
           refetchError instanceof Error
             ? refetchError
             : new Error(String(refetchError)),
           { tags: { subsystem: "client" } },
         );
-      }
-      onAllocationCompleteRef.current?.(result);
+      });
     },
     [refetchEventSlots, refetchAvailability, onAllocationCompleteRef],
   );
@@ -2135,7 +2135,8 @@ export function UnifiedCalendar({
     ...(quota
       ? [
           {
-            label: "This week",
+            // The week taking picks: the next one once this one is full.
+            label: "Open week",
             value: quotaFooterText(quota, gridZone),
             fraction: quota.capacity > 0 ? quota.filled / quota.capacity : 0,
           },
