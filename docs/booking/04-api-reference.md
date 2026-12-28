@@ -185,11 +185,7 @@ The body does not say whether a save adds or re-plans; the server decides from s
 
 `topUp: true` forces the add. It is needed only to append sessions to a class that has sold a seat, or beyond the plan's total; it is honoured for the expert and staff, as `allowPartial` and `override` are.
 
-A repeated `Idempotency-Key` replays the batch whose key the booking row carries, which is always the latest one: the first plan, a later plan week, an add or a whole re-plan. So when the answer to a save is lost, sending it again reports the save instead of an error. A mentorship's replay is judged by its plan week: a full week 2 answers as whole although weeks 3 and 4 are still to come.
-
-A batch that is no longer the latest is not replayed: its key was given up when the next batch was saved. The screens send a new key after every known answer (a save or a 4xx refusal) and the same key after a lost one or a 5xx.
-
-**Example.** Meera places week 2 of Arjun's plan and the answer is lost. She presses the button again; the same key finds week 2 on the booking and the page says the times are saved. Nothing is placed twice.
+A repeated `Idempotency-Key` replays the latest batch: a first plan, a later plan week, an add or a re-plan. An older batch is not replayed. The screens change the key after every known answer (a save or a 4xx) and keep it after a lost one or a 5xx.
 
 A re-plan never changes the booking's id: the `Appointment` row is kept and only its replaceable sessions are replaced.
 
@@ -478,7 +474,7 @@ Validates URL path parameter `{id}`. Accepts UUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxx
 
 ## Deprecated & Superseded Approaches
 
-- **A booking kept the first batch's `Idempotency-Key`.** Only the first plan or a whole re-plan replayed; a later plan week or an add answered an error, or placed more, when its lost answer was retried.
+- **Only the first batch's `Idempotency-Key` was kept,** so a retried later week answered an error.
 - **A co-host's closed hours as a nameless 400.** The allocate routes answered `VALIDATION_ERROR` naming neither the co-host nor the time, and did not read the hours again at the write.
 - **Moves that ignored a co-host's published hours.** The series move, the webinar move and the make-up checked only whether a co-host was busy, so they saved a time the co-host had not published. They now answer 409 `COHOST_OUTSIDE_HOURS`.
 - **A booked pick refused with a sentence only.** The pre-save check's 400 named no time, so the grid showed a toast and left the refused picks selected and saveable until the next poll. The refusal now carries `takenSlotStarts`, and the grid drops those picks and refetches.
