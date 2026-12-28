@@ -335,6 +335,8 @@ describe("platform reschedule door — the shared reschedule path", () => {
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
       expect.arrayContaining(["expert-user", "learner-user"]),
       expect.anything(),
+      // An operator's release opens no request, so its notice has no key of its own.
+      undefined,
       expect.anything(),
     );
 

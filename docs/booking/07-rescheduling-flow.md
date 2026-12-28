@@ -90,7 +90,7 @@ In one transaction, under the appointment lock:
 
 **Platform operators** who are not a party are refused (403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`) and use `POST /api/staff/appointments/[appointmentId]/reschedule`, which needs step-up and a typed reason and writes one audit row. It opens no proposal, so for a one-to-one the operator must place the time.
 
-A repeated `Idempotency-Key` replays the first answer. One user may make 10 booking changes a minute, and 5 moves of one booking in 10 minutes. Locks and time budgets are on [concurrency](./12-concurrency-and-locking.md#request-budgets).
+A repeated `Idempotency-Key` replays the first answer. After a crash, a retry 44 seconds later finishes the first move (`committed-release.ts`). One user may make 10 booking changes a minute, and 5 moves of one booking in 10 minutes. Locks and time budgets are on [concurrency](./12-concurrency-and-locking.md#request-budgets).
 
 ## 4. Answering a proposal
 
