@@ -151,7 +151,7 @@ With no proposal to accept, the expert places the time on the allocate page or b
 - Placing closes every open request on those sessions: `ACCEPTED` if it named no times, `DECLINED` if it named others.
 - A second tab is refused when the released rows no longer match what its page counted.
 
-A 1:1 with a confirmed session cannot be allocated at all (409 `ALREADY_ALLOCATED`); only a reschedule moves it. Turning that allocation into a reschedule was rejected: that door asks nobody. Every placement records who made it, and a staff placement writes a `booking.allocate` row in the same transaction.
+A 1:1 with a confirmed session cannot be allocated at all (409 `ALREADY_ALLOCATED`); only a reschedule moves it. Every placement records who made it, and a staff placement writes a `booking.allocate` row in the same transaction.
 
 Changing published hours never moves a booking. Before saving, the settings page lists the bookings the new hours would no longer cover, counts the custom dates a weekly save removes, and links to reschedule or cancel them only after the save.
 
