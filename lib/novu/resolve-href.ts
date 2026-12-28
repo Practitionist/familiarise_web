@@ -108,6 +108,11 @@ export function orgRequestHref(
   return `${getAppUrl()}/dashboard/organization/${organizationId}/requests?${query}`;
 }
 
+/** An organisation's bookings nobody has put times on ("No time yet"), for the members who oversee them. */
+export function orgUnscheduledHref(organizationId: string): string {
+  return `${getAppUrl()}/dashboard/organization/${organizationId}/appointments?tab=unscheduled`;
+}
+
 /**
  * Single-recipient variant: when the trigger targets exactly one person and we
  * know which personal dashboard is theirs, link straight to it.

@@ -25,6 +25,9 @@ import {
 import { notifyUnplacedWeekNudge } from "@/lib/novu/service";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { deriveTransactionId } from "@/lib/novu/outbox";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
+import { payingOrgOperatorIds } from "@/lib/booking/org-operators";
 import { DEFAULT_NOTIFICATION_TIMEZONE } from "@/lib/novu/humanize";
 import { formatDateRangeLabel } from "@/lib/time/display";
 import { getAppUrl } from "@/lib/url";
@@ -35,6 +38,8 @@ import {
 
 /** Days after the week's first morning on which the expert is reminded. */
 export const WEEK_NUDGE_DAYS = [0, 1, 3] as const;
+/** The expert's last reminder of a week, on which the organisation that pays hears too. */
+const OPERATOR_LADDER_DAY = Math.max(...WEEK_NUDGE_DAYS);
 /** The ladder's first reminder, local time on the week's first day. */
 const LADDER_START_HOUR = 9;
 /** Reminders go out only inside these local hours [start, end). */
@@ -49,6 +54,8 @@ export interface WeekNudge {
   sessionsToPlace: number;
   weekStartsAt: Date;
   weekEndsAt: Date;
+  /** Which of {@link WEEK_NUDGE_DAYS} today is. */
+  ladderDay: number;
 }
 
 const localHour = (instant: Date, zone: string) =>
@@ -106,6 +113,7 @@ export function weekNudgeFor(
     sessionsToPlace: nextBatch,
     weekStartsAt,
     weekEndsAt: windowEnd,
+    ladderDay: daysIn,
   };
 }
 
@@ -118,6 +126,13 @@ export function weekNudgeDedupeKey(
 }
 
 interface DuePlan {
+  mentorshipId: string;
+  /** The booking and the parties, when an organisation paid for it. */
+  paidByOrg: {
+    organizationId: string;
+    appointmentId: string;
+    parties: string[];
+  } | null;
   learnerName: string;
   planTitle: string;
   url: string;
@@ -161,7 +176,7 @@ const NUDGE_PLAN_SELECT = {
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
   planEndsAt: true,
-  requestedBy: { select: { user: { select: { name: true } } } },
+  requestedBy: { select: { userId: true, user: { select: { name: true } } } },
   mentorshipPlan: {
     select: {
       title: true,
@@ -175,6 +190,12 @@ const NUDGE_PLAN_SELECT = {
   },
   appointment: {
     select: {
+      id: true,
+      organizationId: true,
+      payments: {
+        where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+        select: { legs: { select: { source: true } } },
+      },
       occurrences: {
         select: {
           startsAt: true,
@@ -277,11 +298,23 @@ function dueNudgeFor(
     zone,
   );
   if (!nudge) return null;
+  const { appointment } = sub;
+  const paidByOrg =
+    appointment?.organizationId &&
+    appointment.payments.some((payment) => isOrgFundedLegs(payment.legs))
+      ? {
+          organizationId: appointment.organizationId,
+          appointmentId: appointment.id,
+          parties: [expert.user.id, sub.requestedBy.userId],
+        }
+      : null;
   return {
     expertProfileId: expert.id,
     userId: expert.user.id,
     zone,
     plan: {
+      mentorshipId: sub.id,
+      paidByOrg,
       learnerName: sub.requestedBy.user.name ?? "Your client",
       planTitle: plan.title,
       // The allocate page, where "Auto-schedule this week" is one tap.
@@ -409,6 +442,73 @@ async function sendExpertNudge(
 }
 
 /**
+ * On the expert's last reminder of a week, one bell to each operator of the organisation that paid for the plan, once
+ * per plan week. An operator inside their quiet hours hears on a later run that day.
+ */
+async function tellPayingOrgs(
+  plans: readonly DuePlan[],
+  now: Date,
+): Promise<void> {
+  const notices: {
+    userId: string;
+    plan: DuePlan;
+    paidBy: NonNullable<DuePlan["paidByOrg"]>;
+    dedupeKey: string;
+    transactionId: string;
+  }[] = [];
+  for (const plan of plans) {
+    const paidBy = plan.paidByOrg;
+    if (!paidBy || plan.nudge.ladderDay !== OPERATOR_LADDER_DAY) continue;
+    const dedupeKey = `mentorship-week-operators:${plan.mentorshipId}:${plan.nudge.weekNumber}`;
+    const operators = await payingOrgOperatorIds(
+      paidBy.organizationId,
+      paidBy.parties,
+    );
+    for (const userId of operators) {
+      const transactionId = deriveTransactionId(
+        NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
+        [userId],
+        {},
+        dedupeKey,
+      );
+      notices.push({ userId, plan, paidBy, dedupeKey, transactionId });
+    }
+  }
+  if (notices.length === 0) return;
+  const [quiet, staged] = await Promise.all([
+    usersInQuietHours([...new Set(notices.map((n) => n.userId))], now),
+    prisma.notificationOutbox
+      .findMany({
+        where: { transactionId: { in: notices.map((n) => n.transactionId) } },
+        select: { transactionId: true },
+      })
+      .then((rows) => new Set(rows.map((row) => row.transactionId))),
+  ]);
+  for (const n of notices) {
+    if (quiet.has(n.userId) || staged.has(n.transactionId)) continue;
+    await notifyUnplacedWeekNudge(
+      n.userId,
+      {
+        ...notificationScope(n.paidBy.organizationId),
+        learnerName: n.plan.learnerName,
+        planTitle: n.plan.planTitle,
+        appointmentType: "MENTORSHIP",
+        dashboardUrl: appointmentItemHref(n.paidBy.appointmentId),
+        weekSummary: weekSummary([
+          {
+            learnerName: n.plan.learnerName,
+            number: n.plan.nudge.weekNumber,
+            sessions: n.plan.nudge.sessionsToPlace,
+          },
+        ]),
+        forOperators: true,
+      },
+      n.dedupeKey,
+    );
+  }
+}
+
+/**
  * Remind experts whose plans have an open week with sessions left to
  * place. Plans never scheduled are the 48 h cohort's; a plan with a move in
  * flight (a tentative row) waits for it. Reads at most a budget of plans
@@ -459,6 +559,16 @@ async function runWeekNudges(
     return { nudged: 0, errors };
   }
   if (byExpert.size === 0) return { nudged: 0, errors };
+
+  try {
+    await tellPayingOrgs(
+      [...byExpert.values()].flatMap((expert) => expert.plans),
+      now,
+    );
+  } catch (error) {
+    // The experts' own reminders still go out.
+    errors.push(`Failed to tell organisations about plan weeks: ${error}`);
+  }
 
   // Quiet hours on top of the waking window, for the email as for the bell.
   const quiet = await usersInQuietHours(

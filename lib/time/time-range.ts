@@ -8,8 +8,8 @@ import { formatInViewerZone, repeatsClock, zoneLabel } from "./viewer-zone";
 import { gridClock } from "./display";
 
 export interface TimeRangeOpts {
-  /** "1:30 AM" on pages, "1:30 am" (the display locale) on grids, "01:30" as the hours editor types it. */
-  clock?: "page" | "grid" | "editor";
+  /** "1:30 AM" on pages, "1:30 am" (the display locale) on grids. */
+  clock?: "page" | "grid";
   /** Names the zone once even when no time is ambiguous. */
   named?: boolean;
 }
@@ -20,7 +20,6 @@ const pageClock = (at: Date, zone: string) =>
 const CLOCKS = {
   page: pageClock,
   grid: gridClock,
-  editor: (at: Date, zone: string) => formatInViewerZone(at, zone, "HH:mm"),
 };
 
 /** Both halves in full, for a line that tones the end down. */
