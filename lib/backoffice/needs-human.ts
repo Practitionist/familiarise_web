@@ -261,19 +261,24 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
     const decided = formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE });
     const record =
       "Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the dispute is then settled on it once.";
-    const owed = payment?.refundOwedKey
-      ? payment.refundOwedPaise === null
-        ? "the full balance"
-        : inr(Number(payment.refundOwedPaise))
-      : null;
-    const receipt = payment
-      ? null
-      : `The dispute on ${row.invoiceReceipt ? `the payment for invoice ${row.invoiceReceipt.invoice.invoiceNumber}` : "a wallet top-up or a held payment"}${row.organization ? ` from ${row.organization.name}` : ""}`;
-    const message = receipt
-      ? `${receipt} was decided against the platform on ${decided} with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days: nothing is booked, and any wallet money stays on hold, until it is recorded. ${record}`
-      : owed
-        ? `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute decided against the platform on ${decided}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`
-        : `${who}'s dispute on ${booking} was decided against the platform on ${decided} with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
+    const lateFigure = `with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days`;
+    let message: string;
+    if (!payment) {
+      const invoice = row.invoiceReceipt?.invoice.invoiceNumber;
+      const what = invoice
+        ? `the payment for invoice ${invoice}`
+        : "a wallet top-up or a held payment";
+      const from = row.organization ? ` from ${row.organization.name}` : "";
+      message = `The dispute on ${what}${from} was decided against the platform on ${decided} ${lateFigure}: nothing is booked, and any wallet money stays on hold, until it is recorded. ${record}`;
+    } else if (payment.refundOwedKey) {
+      const owed =
+        payment.refundOwedPaise === null
+          ? "the full balance"
+          : inr(Number(payment.refundOwedPaise));
+      message = `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute decided against the platform on ${decided}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`;
+    } else {
+      message = `${who}'s dispute on ${booking} was decided against the platform on ${decided} ${lateFigure}: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
+    }
     return [
       {
         id: `dispute-figure:${row.id}`,

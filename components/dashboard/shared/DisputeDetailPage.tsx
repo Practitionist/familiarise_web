@@ -118,6 +118,16 @@ function paymentLines(
   ];
 }
 
+const IF_LOST: Record<NonNullable<DisputeDetails["receipt"]>["kind"], string> =
+  {
+    WALLET_TOP_UP:
+      "What is unspent leaves their wallet and they owe us the rest. Their new bookings wait until it’s paid.",
+    INVOICE:
+      "The invoice is due again, and their new bookings wait until it’s paid.",
+    HELD_PAYMENT:
+      "The money we hold goes back through the bank, so there is nothing left to refund.",
+  };
+
 /** What the disputed money was, when no booking's payment carries it, and what the dispute does to its organisation. */
 function receiptLines(
   dispute: DisputeDetails,
@@ -129,12 +139,6 @@ function receiptLines(
   const { organization, gatewayPaymentId } = receipt;
   const state = disputeStateOf(dispute.status);
   const open = state === "needs_response" || state === "under_review";
-  const ifLost =
-    receipt.kind === "WALLET_TOP_UP"
-      ? "What is unspent leaves their wallet and they owe us the rest. Their new bookings wait until it’s paid."
-      : receipt.kind === "INVOICE"
-        ? "The invoice is due again, and their new bookings wait until it’s paid."
-        : "The money we hold goes back through the bank, so there is nothing left to refund.";
   return [
     ["For", disputeReceiptText(receipt)],
     [
@@ -164,7 +168,7 @@ function receiptLines(
       inr(dispute.walletOwedPaise),
       "Their next money added to the wallet pays it first",
     ],
-    open && ["If we lose", ifLost],
+    open && ["If we lose", IF_LOST[receipt.kind]],
   ];
 }
 
@@ -173,16 +177,19 @@ const FEE_STAGE: Record<DisputeDetails["fees"][number]["phase"], string> = {
   ARBITRATION: "Final round",
 };
 
+function feePayer(fee: DisputeDetails["fees"][number]): string {
+  if (fee.reversedAt) return "The bank gave it back";
+  return fee.paidBy
+    ? `${fee.paidBy} pays it, because they missed or cut short a session`
+    : "We pay it";
+}
+
 /** Each fee the bank charged past the first round, and who pays it. */
 function feeLines(dispute: DisputeDetails): Line[] {
   return dispute.fees.map((fee) => [
     `${FEE_STAGE[fee.phase]} fee`,
     formatCurrencyAmountDroppingZeroFraction(fee.amountPaise, dispute.currency),
-    fee.reversedAt
-      ? "The bank gave it back"
-      : fee.paidBy
-        ? `${fee.paidBy} pays it, because they missed or cut short a session`
-        : "We pay it",
+    feePayer(fee),
   ]);
 }
 
