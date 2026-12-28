@@ -192,7 +192,7 @@ Checkout refuses a time that overlaps another booking the buyer holds or hosts: 
 - **The way out.** A consultation offers "Choose another time". A webinar or class offers its other dates or batches when one is on sale. The trial page links only to the other booking, because its time is already held and can't be moved while a payment is open.
 - **After a refusal** the page reads again, so a booking made while it was open shows in the same place.
 - **Over a seat of their own.** A consultation or a trial may be booked over a class or webinar the buyer only attends, once they confirm it. The picker offers those times (`overOwnSeats`), the page shows a box to tick, and the body carries `acceptSeatClash`. Without it the server answers 409 `SEAT_CLASH_UNCONFIRMED`, whatever the page showed (`lib/booking/seat-clash.ts`). A seat not paid for yet, a session they host or co-host, and any 1:1 are still refused. So is a seat bought over a 1:1.
-- **The answer is kept.** The booking's opening history row carries `SEAT_CLASH_CONFIRMED_REASON`, and capture reads it, so the payment is not refunded over that seat. The expert's own clashes still refund it.
+- **The answer is kept.** The booking's history carries `SEAT_CLASH_CONFIRMED_REASON`, from its opening row or, when an open order is reused, from one added then, and capture reads it, so the payment is not refunded over that seat. The expert's own clashes still refund it.
 - **A request for approval still refuses the overlap**, because approving it checks both calendars again.
 
 #### Why it only warns

@@ -33,24 +33,30 @@ vi.mock("../../../lib/novu", async () =>
   ).noopModule(),
 );
 
+import { SEAT_CLASH_CONFIRMED_REASON } from "../../../lib/booking/seat-clash";
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
 import { bookTrialInTx } from "../../../lib/trials/book-trial";
 
 const STARTS_AT = futureAt(6, 9);
 
-/** A buyer with a confirmed webinar seat at `STARTS_AT`, and another expert open then. */
-async function seedSeatAndExpert() {
-  const buyer = await seedBuyer();
+/** A confirmed webinar seat of this user at `STARTS_AT`. */
+async function seedSeat(userId: string) {
   const webinar = await seedWebinar({ capacity: 5, startsAt: STARTS_AT });
   await prisma.appointmentParticipant.create({
     data: {
       appointmentId: webinar.appointmentId,
-      userId: buyer.userId,
+      userId,
       role: "LEARNER",
       status: "CONFIRMED",
     },
   });
+}
+
+/** A buyer with that seat, and another expert open then. */
+async function seedSeatAndExpert() {
+  const buyer = await seedBuyer();
+  await seedSeat(buyer.userId);
   const host = await seedHost();
   await publishEveryHour(host);
   return { buyer, host };
@@ -84,6 +90,41 @@ it("a consultation: asked first, then held, and the payment confirms it", async 
       select: { isTentative: true },
     }),
   ).resolves.toEqual({ isTentative: false });
+});
+
+it("an open order reused after the learner took the seat keeps their confirmation, once", async () => {
+  const buyer = await seedBuyer();
+  const host = await seedHost();
+  await publishEveryHour(host);
+  const plan = await seedConsultationPlan(host, "Reused over a seat");
+  const pay = (acceptSeatClash?: boolean) =>
+    handleCheckout(
+      {
+        ...consultationCheckout(plan.id, STARTS_AT, `seat-${randomUUID()}`),
+        acceptSeatClash,
+      },
+      buyer.userId,
+    );
+  const first = await pay();
+  await seedSeat(buyer.userId);
+
+  await expect(pay(true)).resolves.toMatchObject({
+    reused: true,
+    paymentId: first.paymentId,
+  });
+  await pay(true);
+
+  const booked = await prisma.appointment.findFirstOrThrow({
+    where: { consultation: { consultationPlanId: plan.id } },
+    select: { id: true },
+  });
+  await expect(
+    prisma.bookingStatusHistory.count({
+      where: { appointmentId: booked.id, reason: SEAT_CLASH_CONFIRMED_REASON },
+    }),
+  ).resolves.toBe(1);
+  const result = await confirm(booked.id, buyer.userId);
+  expect(result.doubleBookingBlocked).toBeUndefined();
 });
 
 it("a held 1:1 nobody confirmed over the seat is still not double-booked", async () => {
