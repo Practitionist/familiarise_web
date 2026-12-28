@@ -157,7 +157,7 @@ export function NotificationInbox() {
           colorPrimaryForeground: "#ffffff",
           colorSecondary: "#f4f4f5",
           colorSecondaryForeground: "#3f3f46",
-          colorCounter: "#ef4444",
+          colorCounter: "#b91c1c",
           colorCounterForeground: "#ffffff",
           colorNeutral: "#a1a1aa",
           colorShadow: "rgba(0, 0, 0, 0.08)",

@@ -32,7 +32,7 @@ export function ReviewReportMenu({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7 text-muted-foreground"
+            className="h-11 w-11 flex-none text-white hover:bg-white/10 hover:text-white focus-visible:ring-white"
             aria-label="Review options"
           >
             <MoreHorizontal className="h-4 w-4" aria-hidden />

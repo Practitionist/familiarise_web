@@ -81,7 +81,7 @@ For every non-trivial technical design choice and every business or product dire
    - sources or examples (links, named companies or projects) where they help
 
    Batch related questions. Don't ask what the code or evidence can answer. Never proceed on assumptions for decisions that change money flows, vendors, data retention, safety, compliance or user-visible behaviour.
-3. Record each decision beside the part it explains, as the documentation skill says (section 2.3): the choice, rejected options, an example, the enforcer, when to look again.
+3. Record each decision beside the part it explains, as the documentation skill says (`references/decisions.md`): the choice, rejected options, an example, the enforcer, when to look again.
 
 ## 6. Design deliverables (Mermaid diagrams in markdown)
 

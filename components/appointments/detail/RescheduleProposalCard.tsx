@@ -15,7 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { type OpenRescheduleProposal } from "@/lib/appointments/learner-affordances";
@@ -175,7 +175,7 @@ export function useRescheduleAnswer(
           <AlertDialogCancel disabled={busy}>Keep deciding</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy}
-            className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600"
+            className={buttonVariants({ variant: "destructive" })}
             onClick={(event) => {
               // Keep the dialog open while in flight; onSuccess closes it.
               event.preventDefault();

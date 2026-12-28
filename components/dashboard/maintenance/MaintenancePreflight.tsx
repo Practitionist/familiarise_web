@@ -1,15 +1,17 @@
 "use client";
 
-import { AlertTriangle, Loader2, Shield } from "lucide-react";
 import Link from "next/link";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { Section } from "@/components/dashboard/Section";
+import {
+  Lines,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
+import { Panel } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { toneTextClass, type Tone } from "@/lib/ui/tone";
-import { cn } from "@/utils/tailwind";
+import type { Tone } from "@/lib/ui/tone";
 
 import type { Preflight } from "./maintenance-schemas";
 
@@ -26,21 +28,21 @@ type FigureKey =
  * is of sessions, so neither has a list that matches.
  */
 const FIGURES: { key: FigureKey; label: string; path?: string }[] = [
-  { key: "activeCalls", label: "Active calls" },
+  { key: "activeCalls", label: "Calls going on" },
   {
     key: "pendingPayments",
-    label: "Pending payments",
+    label: "Payments not finished",
     path: "money/payments?status=PENDING",
   },
   { key: "upcomingAppointments", label: "Sessions in the next 4 hours" },
   {
     key: "pendingPayouts",
-    label: "Pending payouts",
+    label: "Payouts waiting",
     path: "money/payouts?status=awaiting",
   },
   {
     key: "openDisputes",
-    label: "Disputes needing a response",
+    label: "Disputes that need our evidence",
     path: "money/disputes?state=needs_response",
   },
 ];
@@ -49,43 +51,12 @@ const RECOMMENDATION: Record<
   Preflight["recommendation"],
   { label: string; tone: Tone }
 > = {
-  SAFE: { label: "Safe to start", tone: "success" },
-  CAUTION: { label: "Caution", tone: "warning" },
-  RISKY: { label: "Risky", tone: "critical" },
+  SAFE: { label: "A good moment", tone: "success" },
+  CAUTION: { label: "Better to wait", tone: "warning" },
+  RISKY: { label: "Wait if you can", tone: "critical" },
 };
 
-function Figure({
-  label,
-  value,
-  href,
-}: Readonly<{ label: string; value: number; href?: string }>) {
-  const number = (
-    <span
-      className={cn(
-        "text-lg font-semibold tabular-nums",
-        toneTextClass(value > 0 ? "warning" : "neutral"),
-      )}
-    >
-      {value}
-    </span>
-  );
-  return (
-    <div className="rounded-md border border-border px-3 py-2 text-center">
-      <p>
-        {href ? (
-          <Link href={href} className="underline underline-offset-2">
-            {number}
-          </Link>
-        ) : (
-          number
-        )}
-      </p>
-      <p className="text-xs text-muted-foreground">{label}</p>
-    </div>
-  );
-}
-
-/** What is in flight right now, so the operator can decide whether to wait. */
+/** What is going on right now, so the operator can decide whether to wait. */
 export function MaintenancePreflight({
   preflight,
   loading,
@@ -97,57 +68,64 @@ export function MaintenancePreflight({
 }>) {
   const { basePath } = useBackofficeCapability();
   return (
-    <Section
-      variant="card"
-      title="Pre-flight check"
-      actions={
-        <Button onClick={onRun} disabled={loading} variant="outline" size="sm">
-          {loading ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Shield className="mr-2 h-4 w-4" />
-          )}
-          Run check
+    <Panel
+      title="Is it a good moment?"
+      action={
+        <Button
+          onClick={onRun}
+          disabled={loading}
+          variant="outline"
+          className="min-h-10"
+        >
+          {loading ? "Looking…" : "Look now"}
         </Button>
       }
     >
       {preflight ? (
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <StatusBadge {...RECOMMENDATION[preflight.recommendation]} />
-            <span className="text-xs text-muted-foreground">
-              Checked <OperatorTime value={preflight.checkedAt} kind="time" />
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {FIGURES.map((figure) => (
-              <Figure
-                key={figure.key}
-                label={figure.label}
-                value={preflight[figure.key]}
-                href={figure.path && `${basePath}/${figure.path}`}
-              />
-            ))}
-          </div>
+        <>
+          <Lines
+            items={[
+              [
+                "Our advice",
+                <StatusBadge
+                  key="advice"
+                  {...RECOMMENDATION[preflight.recommendation]}
+                />,
+                <>
+                  Looked at{" "}
+                  <OperatorTime value={preflight.checkedAt} kind="time" />
+                </>,
+              ],
+              ...FIGURES.map((figure): Line => [
+                figure.label,
+                figure.path && preflight[figure.key] > 0 ? (
+                  <Link
+                    key={figure.key}
+                    href={`${basePath}/${figure.path}`}
+                    className="font-medium underline underline-offset-4"
+                  >
+                    {preflight[figure.key]}
+                  </Link>
+                ) : (
+                  preflight[figure.key]
+                ),
+              ]),
+            ]}
+          />
           {preflight.warnings.length > 0 && (
-            <ul className="space-y-1 text-sm text-muted-foreground">
+            <ul className="space-y-1 border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5">
               {preflight.warnings.map((warning) => (
-                <li key={warning} className="flex items-start gap-1.5">
-                  <AlertTriangle
-                    className="mt-0.5 h-4 w-4 shrink-0"
-                    aria-hidden
-                  />
-                  {warning}
-                </li>
+                <li key={warning}>{warning}</li>
               ))}
             </ul>
           )}
-        </div>
+        </>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          Run the check to see what is in flight before you start.
+        <p className="p-4 text-sm text-muted-foreground sm:p-5">
+          Shows the calls, payments and payouts going on right now, before you
+          pause or close anything.
         </p>
       )}
-    </Section>
+    </Panel>
   );
 }

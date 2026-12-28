@@ -32,7 +32,7 @@ const SECTIONS: Record<MoneyTabKey, Omit<MoneyTab, "key">> = {
   disputes: { label: "Disputes", surface: "disputes.read" },
   // Its Earnings and Organisations tabs each check their own surface.
   payouts: { label: "Payouts", surface: "payouts.read" },
-  audit: { label: "Audit log", surface: "opsLog.read" },
+  audit: { label: "Activity log", surface: "opsLog.read" },
 };
 
 export function moneyTab(key: MoneyTabKey): MoneyTab {

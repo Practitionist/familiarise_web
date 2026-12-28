@@ -35,6 +35,9 @@ vi.mock("../../../lib/auth-helpers", async () =>
     )
   ).authAsSessionUser(),
 );
+vi.mock("../../../lib/time/viewer-zone-server", () => ({
+  getViewerZone: async () => ({ zone: "Asia/Kolkata", own: true }),
+}));
 vi.mock("../../../lib/rate-limit", async () =>
   (
     await vi.importActual<typeof import("./harness-session")>(

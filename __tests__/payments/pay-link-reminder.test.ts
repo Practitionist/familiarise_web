@@ -239,6 +239,14 @@ describe("remindApprovalPaymentsDue", () => {
   });
 });
 
+/** What the sweep asks the gateway about. */
+const lapsedOrder = (id: string) => ({
+  id,
+  paymentIntent: `order_${id}`,
+  paymentGateway: "RAZORPAY",
+  description: null,
+});
+
 describe("the 24 h expiry tells the learner", () => {
   it("notifies once the lapsed request has committed as EXPIRED", async () => {
     db.consultation.findMany.mockResolvedValue([
@@ -249,7 +257,7 @@ describe("the 24 h expiry tells the learner", () => {
         appointment: {
           id: "apt_1",
           organizationId: null,
-          payments: [{ id: "pay_1" }],
+          payments: [lapsedOrder("pay_1")],
           occurrences: [{ startsAt: inSixHours }],
         },
       },
@@ -289,7 +297,7 @@ describe("the 24 h expiry tells the learner", () => {
         appointment: {
           id: "apt_s1",
           organizationId: null,
-          payments: [{ id: "pay_s1" }],
+          payments: [lapsedOrder("pay_s1")],
           occurrences: [],
         },
       },
@@ -334,7 +342,7 @@ describe("the 24 h expiry tells the learner", () => {
         appointment: {
           id: "apt_s2",
           organizationId: null,
-          payments: [{ id: "pay_s2" }],
+          payments: [lapsedOrder("pay_s2")],
           occurrences: [],
         },
       },

@@ -390,6 +390,8 @@ describe("retryModerationEnforcement", () => {
     expect(enforce).toHaveBeenCalledWith(
       "USER_BANNED",
       expect.objectContaining({ targetUserId: "u1" }),
+      // Dates the ban, so an account Stream never held settles once its tokens expire.
+      expect.any(Date),
     );
     expect(update.mock.calls[0][0].data.sideEffects).toMatchObject({
       stream: "ok",
@@ -489,6 +491,7 @@ describe("retryModerationEnforcement", () => {
         // only the id passed while the sweep forwarded neither.
         streamChannelCid: "messaging:chan-1",
       }),
+      expect.any(Date),
     );
     // The ban state is irrelevant to a message delete, so it is not consulted.
     expect(findUser).not.toHaveBeenCalled();
@@ -567,6 +570,7 @@ describe("retryModerationEnforcement", () => {
               "COLLAB_REVOKE",
               "RECORDING_STOP",
               "RECORDING_START_CHECK",
+              "CLASS_VOICE_CHECK",
             ],
           },
         },
@@ -574,7 +578,10 @@ describe("retryModerationEnforcement", () => {
     });
     expect(redriveAccessRevocation).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "DM_REMOVE", userId: "client-1" }),
-      { deadlineMs: expect.any(Number) },
+      {
+        deadlineMs: expect.any(Number),
+        failures: expect.objectContaining({ add: expect.any(Function) }),
+      },
     );
     expect(outboxUpdateMany).toHaveBeenCalledWith({
       where: {
@@ -627,7 +634,10 @@ describe("retryModerationEnforcement", () => {
     expect(redriveAccessRevocation).toHaveBeenCalledTimes(1);
     expect(redriveAccessRevocation).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "SEAT_ACCESS_REVOKE" }),
-      { deadlineMs: 5_000_000 + 16_000 },
+      {
+        deadlineMs: 5_000_000 + 16_000,
+        failures: expect.objectContaining({ add: expect.any(Function) }),
+      },
     );
     expect(outboxUpdateMany).toHaveBeenCalledTimes(1);
     expect(outboxUpdateMany).toHaveBeenCalledWith(

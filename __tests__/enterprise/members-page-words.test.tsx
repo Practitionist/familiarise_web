@@ -38,7 +38,7 @@ vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
 import { JoinConsentGate } from "@/app/dashboard/organization/[orgId]/JoinConsentGate";
 import { HostedSessionsList } from "@/app/dashboard/organization/[orgId]/members/HostedSessionsList";
 import { AddPeopleDialog } from "@/app/dashboard/organization/[orgId]/members/AddPeopleDialog";
-import { MembersPageClient } from "@/app/dashboard/organization/[orgId]/members/MembersPageClient";
+import { MemberDrawer } from "@/app/dashboard/organization/[orgId]/members/MemberDrawer";
 
 const show = (page: ReactElement) =>
   render(
@@ -93,22 +93,18 @@ it("the consent step names the organisation and no company sign-in", async () =>
 it("a member's joined date reads in one format and zone whatever the browser's locale", async () => {
   vi.stubGlobal("fetch", async () =>
     Response.json({
-      data: [
-        {
-          id: "m-1",
-          role: "MEMBER",
-          persona: "LEARNER",
-          status: "ACTIVE",
-          createdAt: "2027-01-04T20:30:00.000Z",
-          user: { id: "u-2", name: "Asha", email: "a@x.test", image: null },
-        },
-      ],
-      counts: { MEMBER: 1 },
-      meta: { total: 1, page: 1, perPage: 25 },
+      membership: {
+        id: "m-1",
+        role: "MEMBER",
+        persona: "LEARNER",
+        status: "ACTIVE",
+        createdAt: "2027-01-04T20:30:00.000Z",
+        user: { id: "u-2", name: "Asha", email: "a@x.test", image: null },
+      },
     }),
   );
   viewer.timezone = "Asia/Kolkata";
-  show(<MembersPageClient orgId="org-1" />);
+  show(<MemberDrawer orgId="org-1" memberId="m-1" onClose={() => undefined} />);
 
   expect((await screen.findAllByText("5 Jan 2027")).length).toBeGreaterThan(0);
 });
@@ -136,11 +132,11 @@ it.each([
       }),
     );
     show(<AddPeopleDialog orgId="org-1" canSponsor canHost />);
-    fireEvent.click(screen.getByRole("button", { name: "Add people" }));
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.click(screen.getByRole("button", { name: "Invite people" }));
+    fireEvent.change(screen.getByLabelText("Email addresses"), {
       target: { value: "a@x.test" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /invit/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
 
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith({

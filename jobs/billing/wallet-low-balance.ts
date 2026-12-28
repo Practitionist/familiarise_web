@@ -93,7 +93,7 @@ async function walletLowBalance(opts: {
         balancePaise: balance,
         minimumPaise: minimum,
         currency: SETTLEMENT_CURRENCY,
-        topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
+        topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing?tab=wallet`,
       },
       // A balance that has not moved is reminded again: the claim, not the figures, is the notice.
       { dedupeKey: `walletLow:${ba.id}:${now.getTime()}` },
@@ -113,7 +113,7 @@ async function walletLowBalance(opts: {
       balancePaise: balance,
       minimumPaise: minimum,
       currency: SETTLEMENT_CURRENCY,
-      topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
+      topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing?tab=wallet`,
     });
   }
 

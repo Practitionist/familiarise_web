@@ -16,6 +16,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { applyRateLimit, gstRegisterDownloadLimiter } from "@/lib/rate-limit";
 import { gstOutwardRegisterCsvStoragePath } from "@/lib/compliance/gst-outward-register";
 import {
@@ -83,6 +84,8 @@ export async function GET(req: NextRequest) {
   try {
     const auth = await requireBackofficeSurface("compliance.manage");
     if (auth.error) return auth.error;
+    const refused = refuseListExport(auth.session);
+    if (refused) return refused;
 
     const limited = await applyRateLimit(
       gstRegisterDownloadLimiter,

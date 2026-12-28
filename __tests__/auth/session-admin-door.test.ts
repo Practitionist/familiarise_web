@@ -3,7 +3,7 @@
  */
 
 /**
- * Staff/admin session doors (#1856, ADR 35).
+ * Staff/admin session doors.
  *
  * - GET (users.read, OPERATORS): visibility into a user's devices.
  * - POST (users.moderate, ADMIN_ONLY): revoke one or all sessions with

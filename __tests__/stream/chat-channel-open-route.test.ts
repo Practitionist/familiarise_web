@@ -270,6 +270,51 @@ describe("POST /api/stream/channels/open", () => {
     expect(channel.addMembers).not.toHaveBeenCalledWith([C]);
   });
 
+  it.each([
+    ["staff who were not in it are added and leave one row", C, "STAFF", 1],
+    ["staff already in it leave none", A, "STAFF", 0],
+    ["its own co-host leaves none", C, "USER", 0],
+  ])("opening a team chat: %s", async (_case, userId, role, rows) => {
+    as(userId, role);
+    const channel = fakeChannel(
+      "messaging:collab-webinar-p1",
+      {},
+      { [A]: "channel_moderator" },
+    );
+    const state = desired({
+      required: new Map([[B, "moderator" as const]]),
+      permitted: new Set(role === "USER" ? [C] : []),
+    });
+    world(
+      [record("collab-webinar-p1", { kind: "PLAN_TEAM", webinarPlanId: "p1" })],
+      { "collab-webinar-p1": state },
+      [channel],
+    );
+    fakes.desired.mockImplementation(
+      async (asked: { id: string }[]) =>
+        new Map(asked.map((r) => [r.id, state])),
+    );
+    fakes.staff.mockResolvedValue([{ id: A }]);
+
+    expect((await post({ kind: "collab", webinarPlanId: "p1" })).status).toBe(
+      200,
+    );
+
+    expect(fakes.opsLog).toHaveBeenCalledTimes(rows);
+    if (rows > 0) {
+      expect(fakes.opsLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actorUserId: C,
+            actorRole: "STAFF",
+            action: "chat.team.join",
+            targetId: "collab-webinar-p1",
+          }),
+        }),
+      );
+    }
+  });
+
   it("does not open a cancelled or deleted event's chat", async () => {
     as(A);
     fakes.events.set("w-cancelled", { status: "CANCELLED", deletedAt: null });

@@ -44,6 +44,7 @@ const mockRoom: { people: Person[]; capabilities: string[] } = vi.hoisted(
   }),
 );
 vi.mock("@stream-io/video-react-sdk", () => ({
+  hasAudio: () => false,
   OwnCapability: { SEND_AUDIO: "send-audio", SEND_VIDEO: "send-video" },
   useCall: () => mockCall,
   useCallStateHooks: () => ({
@@ -56,7 +57,27 @@ vi.mock("@stream-io/video-react-sdk", () => ({
 }));
 
 import { AttendeeModeration } from "@/app/meetings/[id]/components/AttendeeModeration";
-import { StageControls } from "@/app/meetings/[id]/components/StageControls";
+import {
+  AskToSpeakDialog,
+  StageRequestList,
+} from "@/app/meetings/[id]/components/StageControls";
+import { useStageControls } from "@/app/meetings/[id]/components/useStageControls";
+
+/** The bar's hand, the question before it and the host's list, on the room's own stage hook. */
+function StageControls(props: Parameters<typeof useStageControls>[0]) {
+  const stage = useStageControls(props);
+  return (
+    <>
+      {stage.needsStageRequest && (
+        <button data-testid="raise-hand-button" onClick={stage.toggleHand}>
+          Hand
+        </button>
+      )}
+      <AskToSpeakDialog stage={stage} />
+      <StageRequestList stage={stage} />
+    </>
+  );
+}
 
 const person = (
   userId: string,
@@ -163,7 +184,7 @@ it("drops a raised hand from every host's list once any host has answered it", (
     raise("muted-1", "Asha");
     raise("silent-1", "Bilal");
   });
-  expect(screen.getByText("Stage Requests (2)")).toBeInTheDocument();
+  expect(screen.getByText("Would like to speak (2)")).toBeInTheDocument();
 
   act(() => {
     mockListeners.get("custom")?.({
@@ -174,8 +195,10 @@ it("drops a raised hand from every host's list once any host has answered it", (
     });
   });
 
-  expect(screen.getByText("Stage Requests (1)")).toBeInTheDocument();
-  expect(screen.queryByText("Asha wants to speak")).toBeNull();
+  expect(screen.getByText("Would like to speak (1)")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Let them speak: Asha" }),
+  ).toBeNull();
 });
 
 it("sends a full revoke the route accepts, waits, and drops the control once it lands", async () => {

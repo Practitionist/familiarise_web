@@ -32,6 +32,7 @@ export function ManageTimingsClient({
   title,
   contextChips,
   laterHref,
+  actsForHost = false,
 }: Readonly<{
   subject: TimePickerSubject;
   backHref: string;
@@ -39,6 +40,8 @@ export function ManageTimingsClient({
   contextChips?: ContextChip[];
   /** Set when the class editor opened this page: where "Do this later" leads. */
   laterHref?: string;
+  /** The owning organisation plans for the expert: their hours only, and no week grid, which reads the expert's own calendar. */
+  actsForHost?: boolean;
 }>) {
   const router = useRouter();
   const { zone: viewerZone } = useViewerZone();
@@ -57,9 +60,9 @@ export function ManageTimingsClient({
   // Read once: a rotated phone must not swap the picker and lose its picks.
   const [narrow, setNarrow] = useState<boolean | null>(null);
   useEffect(() => {
-    setNarrow(!window.matchMedia("(min-width: 1024px)").matches);
+    setNarrow(actsForHost || !window.matchMedia("(min-width: 1024px)").matches);
     if (opensOnCalendar) setCalendarView(true);
-  }, [opensOnCalendar]);
+  }, [opensOnCalendar, actsForHost]);
 
   const goBack = () => {
     router.push(backHref);
@@ -113,6 +116,7 @@ export function ManageTimingsClient({
           totalSessions={subject.totalSessions ?? subject.sessionsPerWeek ?? 1}
           sessionsPerWeek={subject.sessionsPerWeek ?? 1}
           hasSessions={(subject.slots?.length ?? 0) > 0}
+          ownHoursOnly={actsForHost}
           onSaved={goBack}
           onUseCalendar={() => setCalendarView(true)}
         />

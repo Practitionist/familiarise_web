@@ -170,6 +170,19 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(tx.organization.create).not.toHaveBeenCalled();
   });
 
+  it("takes a website only as an http or https link", async () => {
+    const res = await POST(
+      createRequest({
+        canSponsor: true,
+        canHost: false,
+        gstStateCode: "29",
+        website: "ftp://acme.test",
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
   it("refuses the onboarding block without consent", async () => {
     const res = await POST(
       createRequest({

@@ -1,9 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Video } from "lucide-react";
-
-import { Button } from "@/components/ui/button";
 import type {
   ConsentAudience,
   ConsentDecision,
@@ -12,6 +9,7 @@ import type {
 import { cn } from "@/utils/tailwind";
 
 import type { RecordingChoice } from "../hooks/useRecordingNotice";
+import { FOCUS } from "./ui";
 
 /** What saying yes or no means for each person; the in-call choice shows the same words. */
 export const CONSENT_COPY: Record<ConsentAudience, string> = {
@@ -35,8 +33,14 @@ const CHOICES: { decision: ConsentDecision; label: string }[] = [
 ];
 
 /** What the lobby says to someone who can't be heard: a viewer, or a host or speaker a running recording keeps silent. */
-export function silentLobbyText(notice: RecordingNotice | null): string {
+export function silentLobbyText(
+  notice: RecordingNotice | null,
+  isClassRoom = false,
+): string {
   if (!notice?.required || notice.audience === "VIEWER") {
+    if (isClassRoom) {
+      return "You’ll join with your microphone and camera off. Once the class starts, you can turn them on, or raise your hand if the room is locked.";
+    }
     return "You'll join to listen and watch. Raise your hand in the room to ask to speak.";
   }
   return notice.decision === "GRANTED"
@@ -53,10 +57,7 @@ export function RecordingConsentNotice({
 
   if (status === "failed") {
     return (
-      <p
-        role="status"
-        className="mt-4 rounded-xl border border-border bg-muted/40 p-4 text-xs text-muted-foreground"
-      >
+      <p role="status" className="text-zinc-700">
         We could not load the recording choice. Unless you allowed recording
         earlier, you will not be recorded.
       </p>
@@ -71,59 +72,41 @@ export function RecordingConsentNotice({
   };
 
   return (
-    <div
-      className={cn(
-        "mt-4 rounded-xl border p-4",
-        notice.decision
-          ? "border-border bg-muted/40"
-          : "border-amber-500/40 bg-amber-500/10",
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <Video
-          className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground">
-            This session may be recorded
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {CONSENT_COPY[notice.audience]}
-          </p>
+    <div>
+      <h2 className="text-lg font-bold">This session may be recorded</h2>
+      <p className="mt-1.5 text-zinc-700">{CONSENT_COPY[notice.audience]}</p>
 
-          {/* Both answers look the same, so neither one is nudged. */}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {CHOICES.map(({ decision, label }) => (
-              <Button
-                key={decision}
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving || !notice.canChange}
-                aria-pressed={notice.decision === decision}
-                className="aria-pressed:border-foreground aria-pressed:bg-muted"
-                onClick={() => void choose(decision)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-
-          {notice.decision && (
-            <p role="status" className="mt-2 text-xs text-muted-foreground">
-              {notice.canChange
-                ? ANSWERED[notice.decision]
-                : "You will not be recorded, and this can't be changed now: part of this session was already recorded when you said no."}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="mt-2 text-xs text-red-500">
-              {error}
-            </p>
-          )}
-        </div>
+      {/* Both answers look the same, so neither one is nudged. */}
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        {CHOICES.map(({ decision, label }) => (
+          <button
+            key={decision}
+            type="button"
+            disabled={saving || !notice.canChange}
+            aria-pressed={notice.decision === decision}
+            className={cn(
+              "min-h-12 rounded-xl border-2 border-zinc-500 px-4 font-bold disabled:opacity-60 aria-pressed:border-zinc-950 aria-pressed:bg-zinc-950 aria-pressed:text-white",
+              FOCUS,
+            )}
+            onClick={() => void choose(decision)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
+
+      {notice.decision && (
+        <p role="status" className="mt-2.5 text-zinc-700">
+          {notice.canChange
+            ? ANSWERED[notice.decision]
+            : "You will not be recorded, and this can't be changed now: part of this session was already recorded when you said no."}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 font-semibold text-red-700">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

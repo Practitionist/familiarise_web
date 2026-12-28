@@ -186,9 +186,12 @@ it("the Set outcome dialog says expert absent on a 1:1 consultation refunds in f
       })
     )[0],
   );
+  fireEvent.change(await screen.findByLabelText("Outcome"), {
+    target: { value: "HOST_ABSENT" },
+  });
   expect(
-    await screen.findByText(
-      /On a 1:1 consultation, "Expert never joined" records a strike for the expert and refunds the booking in full now\..*A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now/,
+    screen.getByText(
+      /On a one-to-one consultation the expert gets a strike and the booking is refunded in full now\..*A consultation that already completed, or whose session was already voided, is not cancelled: the session is voided and the booking is refunded in full now/,
     ),
   ).toBeTruthy();
 });
@@ -393,13 +396,14 @@ it.each([
       canConfirm: true,
     };
     fetchMock.mockImplementation(async function (url: string) {
-      return {
-        ok: true,
-        json: async (): Promise<never> =>
-          (url.endsWith("/occ-1/outcome")
-            ? { refundedSeats: 3, reviewSeats: 1 }
-            : { items: [row], total: 1, page: 1, pageSize: 20 }) as never,
+      const answer = () => {
+        if (url.endsWith("/occ-1/outcome"))
+          return { refundedSeats: 3, reviewSeats: 1 };
+        if (url.includes("/occ-1/refund?"))
+          return { refundPaise: 300_000, refusal: null };
+        return { items: [row], total: 1, page: 1, pageSize: 20 };
       };
+      return { ok: true, json: async () => answer() as never };
     });
     renderCard();
     fireEvent.click((await screen.findAllByRole("button", { name: open }))[0]);
@@ -409,14 +413,18 @@ it.each([
         /3 paid seats refunded for it, 1 left for a person to decide/,
       ),
     ).toBeInTheDocument();
-    fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
-      target: { value: "The host never joined" },
-    });
+    fireEvent.change(
+      dialog.getByLabelText("Reason (kept in the activity log)"),
+      {
+        target: { value: "The host never joined" },
+      },
+    );
     const send = dialog.getByRole("button", { name: submit });
     expect(send).toBeDisabled();
     fireEvent.change(dialog.getByLabelText(/to confirm/), {
       target: { value: "REFUND" },
     });
+    await waitFor(() => expect(send).toBeEnabled());
     fireEvent.click(send);
     const posted = () =>
       (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(

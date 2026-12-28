@@ -16,7 +16,7 @@ import { expect, it } from "vitest";
 const TESTS = path.join(__dirname, "..");
 
 /** Lower it when a suite stops faking Prisma; never raise it. */
-const LIMIT = 1063;
+const LIMIT = 1062;
 
 const FAKES_PRISMA =
   /\bvi\s*\.\s*(?:mock|doMock)\(\s*(?:import\(\s*)?["'][^"']*\blib\/prisma["']/;

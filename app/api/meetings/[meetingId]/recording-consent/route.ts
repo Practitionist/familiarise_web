@@ -96,12 +96,17 @@ async function applyAnswer(
   if (notice.audience === "LEARNER") return null;
   if (notice.audience === "VIEWER") {
     if (!declined) return null;
-    // An unreadable stage list counts as on stage. Off it, nobody could have brought them on.
+    // An unreadable stage list counts as on stage. Off both lists, nobody could have brought them on.
     const onStage = await readStageHolders(streamCallId).then(
       (ids) => ids.includes(userId),
       () => true,
     );
-    if (!onStage) return null;
+    const mayBeHeard =
+      onStage ||
+      (await prisma.meeting.count({
+        where: { id: meetingId, speakingUserIds: { has: userId } },
+      })) > 0;
+    if (!mayBeHeard) return null;
     return silenceMembers(streamCallId, [userId]).then(
       () => null,
       (error: unknown) => error,

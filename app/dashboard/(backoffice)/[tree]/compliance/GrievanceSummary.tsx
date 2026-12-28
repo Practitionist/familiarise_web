@@ -5,8 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { z } from "zod";
 
-import { Section } from "@/components/dashboard/Section";
-import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
+import {
+  Lines,
+  RowsLoading,
+} from "@/components/dashboard/backoffice/record-parts";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -97,86 +101,80 @@ export function GrievanceSummary() {
   });
   const data = report.data;
 
+  const of = (count: number) => `${count} of ${data?.received ?? 0}`;
   return (
-    <Section
-      title="Grievance summary"
-      description="IT Rules 2021, rule 3(2); Consumer Protection (E-Commerce) Rules 2020."
-      actions={
-        <>
-          <Select
-            value={String(month)}
-            onValueChange={(value) => setMonth(Number(value))}
+    <Panel title={`${MONTHS[month - 1]} ${year}`}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-5">
+        <Select
+          value={String(month)}
+          onValueChange={(value) => setMonth(Number(value))}
+        >
+          <SelectTrigger
+            className="min-h-10 w-auto min-w-[140px] text-sm"
+            aria-label="Month"
           >
-            <SelectTrigger className="h-9 w-auto text-sm" aria-label="Month">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MONTHS.map((name, at) => (
-                <SelectItem key={name} value={String(at + 1)}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={String(year)}
-            onValueChange={(value) => setYear(Number(value))}
-          >
-            <SelectTrigger className="h-9 w-auto text-sm" aria-label="Year">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[thisYear - 1, thisYear].map((option) => (
-                <SelectItem key={option} value={String(option)}>
-                  {option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-9"
-            disabled={!data?.cases.length}
-            onClick={() => {
-              if (data) downloadCsv(data);
-            }}
-          >
-            <Download className="mr-1.5 h-4 w-4" aria-hidden /> Download CSV
-          </Button>
-        </>
-      }
-    >
-      {report.isError ? (
-        <p className="text-sm text-muted-foreground">
-          The grievance summary could not be loaded.
-        </p>
-      ) : (
-        <StatRow>
-          {!data ? (
-            [1, 2, 3, 4].map((i) => <StatSkeleton key={i} />)
-          ) : (
-            <>
-              <Stat label="Received" value={data.received} />
-              <Stat
-                label="Acknowledged within 24 hours"
-                value={data.acknowledgedWithin24h}
-              />
-              <Stat
-                label="Resolved by the deadline"
-                value={data.resolvedWithinDeadline}
-              />
-              <Stat label="Appeals" value={data.appealed} />
-            </>
-          )}
-        </StatRow>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {MONTHS.map((name, at) => (
+              <SelectItem key={name} value={String(at + 1)}>
+                {name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={String(year)}
+          onValueChange={(value) => setYear(Number(value))}
+        >
+          <SelectTrigger className="min-h-10 w-auto text-sm" aria-label="Year">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[thisYear - 1, thisYear].map((option) => (
+              <SelectItem key={option} value={String(option)}>
+                {option}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-10 sm:ml-auto"
+          disabled={!data?.cases.length}
+          onClick={() => {
+            if (data) downloadCsv(data);
+          }}
+        >
+          <Download className="mr-1.5 h-4 w-4" aria-hidden /> Download the cases
+        </Button>
+      </div>
+      {report.isError && (
+        <ErrorState
+          title="The complaints report could not be loaded"
+          onRetry={() => void report.refetch()}
+        />
+      )}
+      {!report.isError && !data && <RowsLoading />}
+      {!report.isError && data && (
+        <Lines
+          items={[
+            ["Received", String(data.received)],
+            ["Acknowledged within 24 hours", of(data.acknowledgedWithin24h)],
+            ["Resolved by the deadline", of(data.resolvedWithinDeadline)],
+            ["Appeals", String(data.appealed)],
+          ]}
+        />
       )}
       {data && data.legacyGrievances > 0 && (
-        <p className="mt-3 text-sm text-destructive">
+        <p className="border-t border-border px-4 py-3 text-sm text-destructive sm:px-5">
           {`${data.legacyGrievances} ${data.legacyGrievances === 1 ? "complaint" : "complaints"} from the old form, not in the queue.`}
         </p>
       )}
-    </Section>
+      <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground sm:px-5">
+        IT Rules 2021, rule 3(2); Consumer Protection (E-Commerce) Rules 2020.
+      </p>
+    </Panel>
   );
 }

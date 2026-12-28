@@ -1,10 +1,12 @@
-import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { notFound } from "next/navigation";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getOptionalSession } from "@/lib/auth-server";
 import { reportSentryError } from "@/lib/observability/report";
 import type { Metadata } from "next";
-import { hiddenPlanMetadata } from "@/lib/seo/event-plan-share";
+import {
+  hiddenPlanMetadata,
+  personPlanMetadata,
+} from "@/lib/seo/event-plan-share";
 import {
   getPlanBuyBlockedFor,
   getMentorshipPlanDetail,
@@ -31,14 +33,7 @@ export async function generateMetadata({
   if (!plan || !(await canViewPlanDetail(plan, session))) {
     return hiddenPlanMetadata();
   }
-  const mentor = plan.expertProfile?.user?.name;
-  return {
-    title: `${plan.title}${mentor ? ` with ${mentor}` : ""} — Familiarise`,
-    description:
-      plan.subtitle ??
-      plan.description?.slice(0, 155) ??
-      `${plan.durationInMonths}-month mentorship programme on Familiarise.`,
-  };
+  return personPlanMetadata(plan, "mentorship");
 }
 
 export default async function MentorshipDetailsPage({
@@ -75,13 +70,10 @@ export default async function MentorshipDetailsPage({
   ]);
 
   return (
-    <>
-      <PlanBreadcrumb plan={plan} />
-      <MentorshipDetails
-        plan={plan}
-        fullyBooked={fullyBooked}
-        trialOffer={trialOffer}
-      />
-    </>
+    <MentorshipDetails
+      plan={plan}
+      fullyBooked={fullyBooked}
+      trialOffer={trialOffer}
+    />
   );
 }

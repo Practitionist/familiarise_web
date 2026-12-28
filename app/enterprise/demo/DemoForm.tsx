@@ -105,7 +105,7 @@ export function DemoForm({
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const captcha = useTurnstile({ theme: "light" });
+  const captcha = useTurnstile();
 
   const inFlight = useRef(false);
 

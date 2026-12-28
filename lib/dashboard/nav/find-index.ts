@@ -27,6 +27,8 @@ export interface FindSettingsGroup {
 const SYNONYMS: Record<string, string[]> = {
   home: ["overview", "dashboard", "start"],
   appointments: ["sessions", "bookings", "calendar", "schedule"],
+  announcements: ["newsletter"],
+  maintenance: ["video quality", "call quality"],
   messages: ["chat", "inbox", "conversations"],
   billing: ["invoice", "invoices", "payment", "payments", "spend", "wallet"],
   payouts: ["earnings", "withdraw", "bank"],
@@ -40,7 +42,7 @@ const SYNONYMS: Record<string, string[]> = {
   recordings: ["recordings", "videos", "replays"],
   library: [
     "purchases",
-    "products",
+    "digital products",
     "recordings",
     "documents",
     "downloads",
@@ -77,19 +79,42 @@ const SYNONYMS: Record<string, string[]> = {
     "outage",
   ],
   availability: ["schedule", "hours", "calendar"],
+  studio: ["studio", "files to review"],
 };
 
 // A tree's own words replace the shared ones for that page: an organization
 // sponsors programs rather than selling webinars, its Library holds only
 // session documents and recordings, a learner's credits live in Billing, and
 // the staff console's System health holds the Incidents tab alone.
+// The console's Appointments page also holds the recordings.
+const OPERATOR_APPOINTMENTS = [...SYNONYMS.appointments, "recordings"];
+
 const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
+  admin: {
+    appointments: OPERATOR_APPOINTMENTS,
+  },
   staff: {
+    appointments: OPERATOR_APPOINTMENTS,
     "system-jobs": ["incidents", "outage"],
   },
   organization: {
     programs: ["sponsorship", "sponsor", "seats"],
+    catalog: ["catalog", "co-hosts", "collaborations", "collaborators"],
+    compensation: ["compensation", "pay", "rates", "earnings"],
+    analytics: ["analytics", "metrics", "stats"],
+    audit: [
+      "audit",
+      "history",
+      "data permissions",
+      "consent",
+      "privacy",
+      "dpdp",
+    ],
     library: ["purchases", "recordings", "documents", "downloads"],
+  },
+  // The expert's own session files live in Studio; this page holds what they bought.
+  expert: {
+    library: ["library", "purchases", "downloads", "ebooks", "templates"],
   },
   learner: {
     payments: ["invoice", "receipts", "charges", "credits"],

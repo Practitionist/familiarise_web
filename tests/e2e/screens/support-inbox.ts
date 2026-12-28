@@ -1,9 +1,12 @@
 import type { Page } from "@playwright/test";
 
-/** `/dashboard/staff/support`: the Support inbox and the case opened beside it. */
+/** `/dashboard/staff/support`: the list of cases and the conversation beside it. */
 export function supportInboxScreen(page: Page) {
   return {
-    heading: page.getByRole("heading", { name: "Support inbox" }),
+    async open() {
+      await page.goto("/dashboard/staff/support");
+    },
+    heading: page.getByRole("heading", { name: "Support", level: 1 }),
     async openCase(subject: string) {
       await page
         .getByRole("listitem")

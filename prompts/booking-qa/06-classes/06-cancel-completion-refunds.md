@@ -150,6 +150,32 @@ Money depth (GST credit notes, collaborator splits, gateway failures) is 08's (`
 
 **Probe further:** if the class-end refund came out as 20000 (counting session 4 again), report **DATA-INTEGRITY** (P0).
 
+## CL-73b — The host ends a class early [local]
+
+**Why it matters:** the class was partly taught. Learners get back only what they missed and keep what they had.
+
+**Docs under test:** `docs/booking/08-cancellation-flow.md` ("A class its host ends early"); `lib/booking/class-end-early.ts`.
+
+**Setup:** a published class of 8 sessions at ₹8,000 with B1 (paid) and B3 (free); 2 sessions held, session 3 cancelled by H2 with no make-up, one extra session ahead.
+
+**Steps:**
+
+1. On a class with no session held, look for **End class early**. Then open the one above as H2 and as H3 (co-host).
+2. As H2, choose **End class early** and read the dialog. Refund B1 one session as support in another tab, then confirm.
+3. Read the new figure and confirm. POST the same request again.
+4. As B1 and B3, open the class, a recording and the review form. Read the notices.
+5. Shift session 3's `hostCancelledAt` 15 days back (owner-approved) and run `settle-cancelled-sessions`.
+6. Repeat with a session that has just ended, and with one voided and not confirmed.
+
+**Expect:**
+
+- Step 1: no button before a session was held, and none for H3.
+- Step 2: "2 of 8 sessions ran", ₹6,000 to 1 learner, the extra goes too, and it counts once against reliability. The confirm answers 409 `CLASS_END_QUOTE_CHANGED` and the dialog reads again.
+- Step 3: `Class.status = COMPLETED`; sessions 4 to 8 and the extra `CANCELLED`; one `Refund` keyed `class-end:<classId>:pay:<payment>`; one strike. The repeat changes nothing.
+- Step 4: both seats stay `CONFIRMED`. The page reads "This class ended early: 2 of 8 sessions ran." B1's notice names the amount, B3's names no money. Recordings and the review work.
+- Step 5: session 3 is not paid again. Σ refunds for B1 = ₹6,000 in all; more is **DATA-INTEGRITY** (P0).
+- Step 6: refused, with the reason, in the dialog.
+
 ## CL-74 — Folder cleanup
 
 **Steps:** cancel through the product every `qa-CL-` class still scheduled; archive their plans; remove collaborator rows you created; R-09 for mock-payment rows only, with owner approval; restore H2/H3/H4 availability and profile zones (R-01, R-02).

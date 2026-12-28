@@ -33,6 +33,6 @@ it("sends the IST window as instants the route accepts", () => {
 
 it("refuses a half-filled window before sending", () => {
   expect(() => previewBody("window", "2026-04-01T05:30", "")).toThrow(
-    "Enter both times in full (IST).",
+    "Enter both times in full.",
   );
 });

@@ -267,52 +267,49 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Account",
     slug: "account",
     description:
-      "Your details, password, sessions, connected accounts and data rights",
+      "Name, email, phone, password, signed-in devices and data rights",
   },
   {
     group: "Account",
     key: "notifications",
     label: "Notifications",
     slug: "notifications",
-    description: "Which updates reach you, and on which channel",
+    description: "What we send you, and quiet hours",
   },
   {
     group: "Public profile",
     key: "profile",
     label: "Profile",
     slug: "profile",
-    description: "Your expertise, background and the links on your public page",
+    description: "Headline, skills, languages and links",
   },
   {
     group: "Public profile",
     key: "experience",
     label: "Experience & education",
     slug: "experience",
-    description:
-      "Work history, education, certifications and achievements on your page",
+    description: "Work, education, certificates and achievements",
   },
   {
     group: "Public profile",
     key: "verification",
     label: "Verification",
     slug: "verification",
-    description: "The documents that put the verified mark on your profile",
+    description: "Proof that you are who you say you are",
   },
   {
     group: "Business",
     key: "booking",
     label: "Booking mode",
     slug: "booking",
-    description:
-      "Whether people book you instantly or ask first, and how many can wait",
+    description: "How people book you, and how many at once",
   },
   {
     group: "Business",
     key: "get-paid",
     label: "Get paid",
     slug: "get-paid",
-    description:
-      "Where your earnings go, and the tax details the law asks us to hold",
+    description: "Bank account and tax details",
   },
 ];
 

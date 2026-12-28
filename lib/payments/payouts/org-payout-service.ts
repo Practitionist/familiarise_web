@@ -93,6 +93,7 @@ import {
   payoutNoticeReason,
 } from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
@@ -132,6 +133,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export class PayoutLockError extends Error {
   readonly code = "PAYOUT_LOCK_CONFLICT" as const;
+  readonly httpStatus = 409;
   constructor(message?: string) {
     super(
       message ??
@@ -1213,6 +1215,7 @@ async function authorizeOrgFirstSendTx(
   await lockMemberOveragesForSend(tx, {
     organizationEarnings: { some: { orgPayoutId: payoutId } },
   });
+  await lockEarningsForSend(tx, "org", payoutId);
   // The first submission's instant is the TDS deduction date; a payout parked or moved meanwhile is not sent.
   const dated = await tx.organizationPayout.updateMany({
     where: {
@@ -1462,7 +1465,9 @@ function orgMoneyChecks(
     })) !== null;
   return {
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
-    refundInFlightOrOwed: () => gated(REFUND_GATED_PAYMENT_WHERE),
+    refundInFlightOrOwed: async () =>
+      (await gated(REFUND_GATED_PAYMENT_WHERE)) ||
+      awaitsPersonsAnswer(tx, "org", payout.id),
     memberOverageUnpaid: () => gated(MEMBER_OVERAGE_GATED_PAYMENT_WHERE),
     shortfall: async () => {
       const owedAgg = await tx.organizationEarnings.aggregate({
@@ -1686,6 +1691,7 @@ export async function retryStagedOrgPayout(
           await lockMemberOveragesForSend(tx, {
             organizationEarnings: { some: { orgPayoutId: payoutId } },
           });
+          await lockEarningsForSend(tx, "org", payoutId);
           const retryCount = row.retryCount;
           const attempt = await tx.organizationPayout.updateMany({
             where: {

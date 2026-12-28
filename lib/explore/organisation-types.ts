@@ -1,69 +1,106 @@
-import type { OrgDirectoryType, OrgSizeBucket } from "@prisma/client";
+import { OrgDirectoryType } from "@prisma/client";
+import { z } from "zod";
 
-/**
- * Client-safe types and constants for the organisations directory.
- *
- * Deliberately separate from `lib/data/explore-organisations.ts`: that module
- * imports `@/lib/prisma`, so importing any *value* from it in a client
- * component (`DEFAULT_ORGANISATION_FILTERS`, for instance) drags the pg driver
- * into the browser bundle and the build fails on `Can't resolve 'fs'`. Type-only
- * imports are erased and would be fine; values are not. Keeping them here makes
- * the boundary impossible to get wrong by accident.
- */
+/** Client-safe types for the organisation directory: nothing here may import the database. */
 
-export const ORGANISATIONS_PER_PAGE = 24;
+export const ORGANISATIONS_PER_PAGE = 8;
+/** From this many listed organisations, the list has a search box, filters and a sort. */
+export const ORG_TOOLS_FROM = 12;
+/** How many people a row of the list shows. */
+export const ORG_PEOPLE_ON_A_ROW = 4;
 
-export type OrgCapabilityFilter = "host" | "sponsor" | "hybrid";
+export const ORG_BOOKABLE = [
+  "call",
+  "mentorship",
+  "class",
+  "webinar",
+  "product",
+] as const;
+export type OrgBookable = (typeof ORG_BOOKABLE)[number];
 
-export type OrgSortOption = "nameAsc" | "nameDesc" | "expertsDesc" | "newest";
+export const ORG_SORT_OPTIONS = ["best", "people", "az"] as const;
+export type OrgSortOption = (typeof ORG_SORT_OPTIONS)[number];
 
 export interface IOrganisationFilters {
   search: string;
   types: OrgDirectoryType[];
-  industries: string[];
-  sizes: OrgSizeBucket[];
-  capability: OrgCapabilityFilter | null;
-  hasExperts: boolean;
+  book: OrgBookable | null;
   sort: OrgSortOption;
 }
 
 export const DEFAULT_ORGANISATION_FILTERS: IOrganisationFilters = {
   search: "",
   types: [],
-  industries: [],
-  sizes: [],
-  capability: null,
-  hasExperts: false,
-  sort: "nameAsc",
+  book: null,
+  sort: "best",
 };
 
-export interface OrganisationListItem {
-  id: string;
-  name: string;
-  slug: string;
-  logo: string | null;
-  bannerImage: string | null;
-  description: string | null;
-  industry: string | null;
-  website: string | null;
-  sizeBucket: OrgSizeBucket | null;
-  directoryType: OrgDirectoryType | null;
-  capability: OrgCapabilityFilter | "inert";
-  isVerified: boolean;
-  expertCount: number;
-}
+const callPriceSchema = z.object({
+  pricePaise: z.number(),
+  durationInHours: z.number(),
+});
+/** The cheapest one-to-one call a visitor can book with a person. */
+export type OrgCallPrice = z.infer<typeof callPriceSchema>;
 
-export interface OrganisationsMetadata {
-  industries: { value: string; count: number }[];
-  types: { value: OrgDirectoryType; count: number }[];
-  sizes: { value: OrgSizeBucket; count: number }[];
-  capabilities: { value: OrgCapabilityFilter; count: number }[];
-  total: number;
-}
+const offerSchema = z.object({
+  kind: z.enum(ORG_BOOKABLE),
+  /** The organisation's own plans or products of this kind; 0 when only its people offer it. */
+  count: z.number(),
+});
+export type OrgOffer = z.infer<typeof offerSchema>;
 
-export interface OrganisationsPage {
-  items: OrganisationListItem[];
-  total: number;
-  page: number;
-  totalPages: number;
+const rowPersonSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  image: z.string().nullable(),
+  job: z.string(),
+  call: callPriceSchema.nullable(),
+});
+export type OrgRowPerson = z.infer<typeof rowPersonSchema>;
+
+const listItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  logo: z.string().nullable(),
+  description: z.string().nullable(),
+  directoryType: z.nativeEnum(OrgDirectoryType).nullable(),
+  peopleCount: z.number(),
+  people: z.array(rowPersonSchema),
+  offers: z.array(offerSchema),
+  callFromPaise: z.number().nullable(),
+});
+export type OrganisationListItem = z.infer<typeof listItemSchema>;
+
+/** The body of `GET /api/organizations/public`. */
+export const organisationsResponseSchema = z.object({
+  data: z.array(listItemSchema),
+  meta: z.object({
+    /** Organisations matching the filters. */
+    total: z.number(),
+    page: z.number(),
+    limit: z.number(),
+    totalPages: z.number(),
+    /** Every listed organisation, whatever the filters. */
+    directoryTotal: z.number(),
+    /** The types stored on listed organisations. */
+    types: z.array(z.nativeEnum(OrgDirectoryType)),
+  }),
+});
+export type OrganisationsResponse = z.infer<typeof organisationsResponseSchema>;
+
+const plural = (count: number, one: string, many: string) =>
+  `${count}\u00a0${count === 1 ? one : many}`;
+
+/** What can be booked, in words. */
+export function offerLabel({ kind, count }: OrgOffer): string {
+  if (kind === "call") return "One-to-one calls";
+  if (kind === "mentorship") return "Mentorship";
+  if (kind === "class") {
+    return count ? plural(count, "class", "classes") : "Classes";
+  }
+  if (kind === "webinar") {
+    return count ? plural(count, "webinar", "webinars") : "Webinars";
+  }
+  return plural(count, "digital product", "digital products");
 }

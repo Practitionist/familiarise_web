@@ -60,6 +60,7 @@ import {
   MESSAGE_MAX,
   auditReason,
 } from "../../components/dashboard/backoffice/verification/verification-decision";
+import { VERIFICATION_DOCUMENT_ISSUE_LABEL } from "../../lib/labels/verification-labels";
 import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
 import type { VerificationItem } from "../../lib/backoffice/people-list-schemas";
 import { ReviewVerificationSchema } from "../../schemas/verifications";
@@ -73,7 +74,9 @@ import {
   refused,
 } from "../fixtures/verification-applications";
 
-// jsdom has no ResizeObserver; the Radix checkbox only needs it to exist.
+// jsdom lacks these; the Radix checkbox and select only need them to exist.
+window.HTMLElement.prototype.hasPointerCapture = () => false;
+window.HTMLElement.prototype.scrollIntoView = () => {};
 globalThis.ResizeObserver = class {
   observe() {}
   unobserve() {}
@@ -135,8 +138,13 @@ afterEach(() => {
 });
 
 const button = (name: string) => screen.getByRole("button", { name });
+const choose = (name: string) =>
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${name}`) }));
+/** The chosen decision's message field; choose a decision first. */
 const messageField = () =>
-  screen.getByRole("textbox", { name: "Message to the applicant" });
+  screen.getByRole("textbox", {
+    name: /^(What Aarav will read|Note for the activity log)/,
+  });
 const write = (text: string) =>
   fireEvent.change(messageField(), { target: { value: text } });
 const tickAll = () => {
@@ -144,11 +152,19 @@ const tickAll = () => {
     fireEvent.click(screen.getByRole("checkbox", { name: item.label }));
   }
 };
-const markDocument = (issue: string) =>
-  fireEvent.change(
-    screen.getByRole("combobox", { name: "Problem with this document" }),
-    { target: { value: issue } },
+const markDocument = (
+  issue: keyof typeof VERIFICATION_DOCUMENT_ISSUE_LABEL,
+) => {
+  fireEvent.click(button("Has a problem"));
+  fireEvent.keyDown(screen.getByRole("combobox", { name: /^What is wrong/ }), {
+    key: "Enter",
+  });
+  fireEvent.click(
+    screen.getByRole("option", {
+      name: VERIFICATION_DOCUMENT_ISSUE_LABEL[issue],
+    }),
   );
+};
 /** Waits until the list the page came from has loaded, so "next" is known. */
 const listLoaded = () =>
   waitFor(() =>
@@ -163,7 +179,7 @@ const ALL_CHECKS =
   "Approved. Checked: the name matches the profile; the credential is readable and current; the documents support the claimed experience.";
 
 describe("an application's page", () => {
-  it("shows the documents, the claimed details, one message field and three decisions", () => {
+  it("shows the documents, what they say and three decisions, none chosen", () => {
     renderApplication({
       item: application({
         expert: { linkedinUrl: "https://www.linkedin.com/in/aarav" },
@@ -172,30 +188,23 @@ describe("an application's page", () => {
     expect(
       screen.getByRole("heading", { name: "Aarav Anderson" }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("textbox")).toEqual([messageField()]);
-    const decision = screen
-      .getByRole("heading", { name: "Decision" })
-      .closest("section");
-    expect(decision).not.toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(
-      within(decision as HTMLElement)
-        .getAllByRole("button")
-        .map((b) => b.textContent)
-        .filter((label) =>
-          ["Approve", "Ask for more", "Reject"].includes(label ?? ""),
-        ),
-    ).toEqual(["Approve", "Ask for more", "Reject"]);
-    expect(screen.getAllByRole("checkbox")).toHaveLength(CHECKLIST.length);
-    expect(screen.getByText("Claimed details")).toBeInTheDocument();
+      screen
+        .getAllByRole("radio")
+        .map((radio) => radio.closest("label")?.textContent),
+    ).toEqual([
+      expect.stringMatching(/^Approve/),
+      expect.stringMatching(/^Ask for more/),
+      expect.stringMatching(/^Turn down/),
+    ]);
+    expect(button("Choose a decision")).toBeDisabled();
+    expect(screen.getByText("What Aarav says")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "LinkedIn profile" }),
     ).toHaveAttribute("href", "https://www.linkedin.com/in/aarav");
-    expect(screen.getByTitle("Degree certificate")).toHaveAttribute(
-      "src",
-      "/api/verification/documents/doc-degree/download?disposition=inline",
-    );
     expect(
-      screen.getByRole("link", { name: "Open in new tab" }),
+      screen.getByRole("link", { name: "Degree certificate" }),
     ).toHaveAttribute(
       "href",
       "/api/verification/documents/doc-degree/download?disposition=inline",
@@ -220,20 +229,23 @@ describe("an application's page", () => {
     expect(document.body.textContent).not.toMatch(/consultant/i);
   });
 
-  it("shows one document at a time and switches between them", () => {
+  it("lists every document, each opening in a new tab through the download route", () => {
     renderApplication({
       item: application({
         documents: [pdf("doc-a", "Degree"), pdf("doc-b", "Licence")],
       }),
     });
-    expect(screen.getByTitle("Degree")).toBeInTheDocument();
-    expect(screen.queryByTitle("Licence")).toBeNull();
-    fireEvent.click(button("Licence"));
-    expect(screen.getByTitle("Licence")).toHaveAttribute(
-      "src",
-      "/api/verification/documents/doc-b/download?disposition=inline",
-    );
-    expect(screen.queryByTitle("Degree")).toBeNull();
+    for (const [name, id] of [
+      ["Degree", "doc-a"],
+      ["Licence", "doc-b"],
+    ]) {
+      const link = screen.getByRole("link", { name });
+      expect(link).toHaveAttribute(
+        "href",
+        `/api/verification/documents/${id}/download?disposition=inline`,
+      );
+      expect(link).toHaveAttribute("target", "_blank");
+    }
   });
 
   it.each([
@@ -286,7 +298,6 @@ describe("an application's page", () => {
         el.getAttribute("href") ??
         "",
     );
-    expect(loaded.length).toBeGreaterThan(0);
     for (const url of loaded) expect(url).toMatch(/^\/(?!\/)/);
     for (const [url] of mockFetch.mock.calls) {
       expect(String(url)).toMatch(/^\/(?!\/)/);
@@ -305,23 +316,26 @@ describe("an application's page", () => {
 });
 
 describe("the decision", () => {
-  it("refuses Reject and Ask for more with an empty or too-short message", () => {
+  it("refuses Turn down and Ask for more with an empty or too-short message", () => {
     renderApplication();
-    expect(button("Reject")).toBeDisabled();
-    expect(button("Ask for more")).toBeDisabled();
-    write("no");
-    expect(button("Reject")).toBeDisabled();
-    fireEvent.click(button("Reject"));
-    expect(writes()).toEqual([]);
-    write("The licence has expired.");
-    expect(button("Reject")).toBeEnabled();
-    expect(button("Ask for more")).toBeEnabled();
+    for (const decision of ["Turn down", "Ask for more"]) {
+      choose(decision);
+      write("");
+      expect(button(decision)).toBeDisabled();
+      write("no");
+      expect(button(decision)).toBeDisabled();
+      fireEvent.click(button(decision));
+      expect(writes()).toEqual([]);
+      write("The licence has expired.");
+      expect(button(decision)).toBeEnabled();
+    }
   });
 
   it("sends a rejection's one message as the audit reason and as what the applicant reads", async () => {
     renderApplication();
+    choose("Turn down");
     write("  The licence has expired.  ");
-    fireEvent.click(button("Reject"));
+    fireEvent.click(button("Turn down"));
     await waitFor(() => expect(writes()).toHaveLength(1));
     const [sent] = writes();
     expect(sent.method).toBe("PATCH");
@@ -337,6 +351,7 @@ describe("the decision", () => {
 
   it("keeps Approve off with a blank message and an unticked checklist", () => {
     renderApplication();
+    choose("Approve");
     expect(button("Approve")).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: CHECKLIST[0].label }));
     expect(button("Approve")).toBeDisabled();
@@ -346,6 +361,7 @@ describe("the decision", () => {
 
   it("approves on a full checklist alone, with the audit reason built from the checks and nothing for the applicant", async () => {
     renderApplication();
+    choose("Approve");
     tickAll();
     expect(button("Approve")).toBeEnabled();
     fireEvent.click(button("Approve"));
@@ -358,6 +374,7 @@ describe("the decision", () => {
 
   it("approves on a message alone, appending the ticked checks to the audit reason only", async () => {
     renderApplication();
+    choose("Approve");
     write("Verified against the university register.");
     fireEvent.click(screen.getByRole("checkbox", { name: CHECKLIST[1].label }));
     fireEvent.click(button("Approve"));
@@ -383,6 +400,7 @@ describe("the decision", () => {
   it("sends a marked document with its reason code and no note", async () => {
     renderApplication();
     markDocument("EXPIRED");
+    choose("Ask for more");
     write("The licence has expired. Upload the current one.");
     fireEvent.click(button("Ask for more"));
     await waitFor(() => expect(writes()).toHaveLength(1));
@@ -399,12 +417,13 @@ describe("the decision", () => {
 
   it("requires the message once a document is marked Other, even on a full checklist", () => {
     renderApplication();
+    choose("Approve");
     tickAll();
     expect(button("Approve")).toBeEnabled();
     markDocument("OTHER");
     expect(button("Approve")).toBeDisabled();
     expect(screen.getByRole("note")).toHaveTextContent(
-      "A document is marked Other: name it in the message",
+      "A document is marked Other: name it here",
     );
     write("The degree certificate is a photo of a screen.");
     expect(button("Approve")).toBeEnabled();
@@ -412,23 +431,22 @@ describe("the decision", () => {
 
   it("cannot approve an application with no documents", () => {
     renderApplication({ item: application({ documents: [] }) });
+    choose("Approve");
     tickAll();
     write("Looks fine to me.");
     expect(button("Approve")).toBeDisabled();
-    expect(button("Ask for more")).toBeEnabled();
     expect(screen.getByText(/No documents are attached/)).toBeInTheDocument();
   });
 
-  it("offers Approve and Reject, not Ask for more, while waiting on the applicant", () => {
+  it("offers Approve and Turn down, not Ask for more, while waiting on the applicant", () => {
     renderApplication({
       item: application({
         status: "NEEDS_INFO",
         rejectionReason: "Upload the current licence.",
       }),
     });
-    expect(button("Approve")).toBeInTheDocument();
-    expect(button("Reject")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Ask for more" })).toBeNull();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    expect(screen.queryByRole("radio", { name: /^Ask for more/ })).toBeNull();
   });
 
   it("shows a decided application with no form", () => {
@@ -444,9 +462,7 @@ describe("the decision", () => {
     expect(
       screen.getByText("Message sent: The licence has expired."),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("combobox", { name: "Problem with this document" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Has a problem" })).toBeNull();
   });
 });
 
@@ -468,6 +484,7 @@ describe("after a decision", () => {
     await screen.findByText(
       "The next pending application opens after your decision.",
     );
+    choose("Approve");
     tickAll();
     fireEvent.click(button("Approve"));
     await waitFor(() =>
@@ -483,6 +500,7 @@ describe("after a decision", () => {
     await screen.findByText(
       "The next pending application opens after your decision.",
     );
+    choose("Ask for more");
     write("The licence has expired.");
     fireEvent.click(button("Ask for more"));
     await waitFor(() =>
@@ -501,6 +519,7 @@ describe("after a decision", () => {
     expect(
       screen.getByText("You go back to the list after your decision."),
     ).toBeInTheDocument();
+    choose("Approve");
     tickAll();
     fireEvent.click(button("Approve"));
     await waitFor(() =>
@@ -517,6 +536,7 @@ describe("after a decision", () => {
         "This request is approved and cannot be decided again",
       ),
     });
+    choose("Approve");
     tickAll();
     fireEvent.click(button("Approve"));
     await waitFor(() =>

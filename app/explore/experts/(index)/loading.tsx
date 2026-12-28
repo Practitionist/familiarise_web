@@ -1,19 +1,21 @@
+import { WRAP } from "@/components/marketing/Section";
+import { cn } from "@/utils/tailwind";
+
 export default function Loading() {
   return (
-    <main className="min-h-screen bg-background">
-      <section className="relative pt-32 pb-20 bg-zinc-950">
-        <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12">
-          <div className="max-w-4xl mx-auto text-center">
-            <div className="h-8 w-48 bg-zinc-800 rounded-full mx-auto mb-8 animate-pulse" />
-            <div className="h-12 w-96 bg-zinc-800 rounded-lg mx-auto mb-6 animate-pulse" />
-            <div className="h-6 w-64 bg-zinc-800 rounded-lg mx-auto animate-pulse" />
-          </div>
-        </div>
-      </section>
-      <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="h-72 bg-muted rounded-2xl animate-pulse" />
+    <main className="w-full bg-white" aria-busy="true">
+      <div
+        className={cn(
+          WRAP,
+          "animate-pulse pb-7 pt-8 motion-reduce:animate-none",
+        )}
+      >
+        <div className="h-14 w-4/5 max-w-[30rem] rounded-xl bg-zinc-100" />
+        <div className="mt-3 h-6 w-3/4 max-w-[26rem] rounded-lg bg-zinc-100" />
+        <div className="mt-5 h-[3.75rem] rounded-xl bg-zinc-100" />
+        <div className="mt-10 space-y-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="h-44 rounded-[20px] bg-zinc-100" />
           ))}
         </div>
       </div>

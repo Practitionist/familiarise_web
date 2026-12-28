@@ -2,7 +2,7 @@
 
 - **Status**: Accepted
 - **Date**: 2026-10-12
-- **Related**: [Session documents architecture](../documents/README.md), [Recordings lifecycle and access](../stream/19-recordings-lifecycle-and-access.md), [Recording storage, retention and visibility](2026-10-09-recording-storage-retention-visibility.md) (partly superseded by ADR-11 and ADR-17 below)
+- **Related**: [Session documents architecture](../documents/README.md), [who may watch a recording](../stream/30-recordings/03-who-may-watch.md), [Recording storage, retention and visibility](2026-10-09-recording-storage-retention-visibility.md) (partly superseded by ADR-11 and ADR-17 below)
 
 This record holds twenty decisions about the files attached to a booking: how a review thread behaves, when uploads close, how long files live, how they are opened, which pages own which actions, which recordings a learner of a multi-batch plan may watch, how a removed recording is recorded, and how retries, refunds, erasure and storage provisioning stay truthful. Each decision has its own Status, Context, Decision, Alternatives and Consequences. The 2026-10-09 record stays authoritative for where recordings are stored (pulled into R2), the consent-based discard of declined 1:1 recordings and the platform retention schedule; its visibility rules for webinar and class recordings are superseded by ADR-11, and its treatment of cancelled bookings is refined by ADR-17.
 

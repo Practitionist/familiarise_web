@@ -24,12 +24,12 @@ const COPY: Record<
 > = {
   VERIFY: {
     label: "Verify",
-    title: "Verify this organization?",
+    title: "Verify this organisation?",
     description:
       "It becomes active: it can sign contracts, invite members and receive payouts.",
   },
   REJECT: {
-    label: "Reject",
+    label: "Turn down",
     title: "Send the verification back?",
     description:
       "It stays pending; the owner sees your reason and can fix and resubmit.",
@@ -37,19 +37,19 @@ const COPY: Record<
   },
   SUSPEND: {
     label: "Suspend",
-    title: "Suspend this organization?",
+    title: "Suspend this organisation?",
     description: "Members lose access until it is reactivated.",
     destructive: true,
   },
   REACTIVATE: {
     label: "Reactivate",
-    title: "Reactivate this organization?",
+    title: "Reactivate this organisation?",
     description: "Members get their access back.",
   },
   DEACTIVATE: {
-    label: "Deactivate",
-    title: "Deactivate this organization for good?",
-    description: "Deactivation is terminal and cannot be undone from here.",
+    label: "Close it",
+    title: "Close this organisation for good?",
+    description: "This can't be undone from here.",
     destructive: true,
   },
 };
@@ -96,7 +96,7 @@ export function OrgLifecycleActions({
           <ConfirmDialog
             key={action}
             trigger={
-              <Button size={size} variant="outline">
+              <Button size={size} variant="outline" className="min-h-10">
                 {copy.label}
               </Button>
             }
@@ -108,7 +108,7 @@ export function OrgLifecycleActions({
               label:
                 action === "REJECT"
                   ? "What the owner needs to fix"
-                  : "Reason (kept in the org audit log)",
+                  : "Reason (kept in the organisation's activity log)",
             }}
             requireTyped={action === "DEACTIVATE" ? org.slug : undefined}
             onConfirm={({ reason }) => run(action, reason)}
