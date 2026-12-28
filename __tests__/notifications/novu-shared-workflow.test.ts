@@ -180,13 +180,13 @@ describe.each([
   });
 });
 
-it("carries all 21 booking and mentorship events in one document", () => {
+it("carries all 22 booking and mentorship events in one document", () => {
   const shared = allWorkflowDtos().find(
     (dto) => dto.workflowId === "subscription",
   )!;
   const { body } = shared.steps[0]!.controlValues as { body: string };
 
-  expect(body.match(/\{% when '/g)).toHaveLength(21);
+  expect(body.match(/\{% when '/g)).toHaveLength(22);
 });
 
 it.each<NovuWorkflowId>(["appointment-booked", "mentorship-started"])(

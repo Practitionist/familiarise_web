@@ -25,9 +25,13 @@ const ALLOWED: Record<string, string> = {
   "lib/appointments/session-schedule.ts":
     "day keys in the scheduling zone and UTC date-range labels",
   "lib/booking/batch-cards.ts": "batch weekday and day labels in the plan zone",
+  "lib/booking/seats-sold-summary.ts":
+    "the day a summary closes, in the host zone",
   "lib/booking/week-nudge.ts": "the week a nudge counts, in the host zone",
   "lib/dashboard/earnings-state.ts":
     "payout-day labels in the payout zone (IST)",
+  "lib/notifications/quiet-hours.ts":
+    "the recipient's local hour, for waking and quiet hours",
   "lib/scheduling/grid-quota.ts": "per-day and per-week quota keys",
   "lib/stream/search-date.ts": "parses a typed search date in a zone",
   "utils/schedule/weekly-projection.ts":

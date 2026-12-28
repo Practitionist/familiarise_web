@@ -195,7 +195,7 @@ function addUser(id: string, prefs: Prefs | null = null, erasedAt?: Date) {
 const received = (id: string) =>
   outbox.filter((m) => m.to === email(id)).map((m) => m.ref ?? m.emailType);
 
-/** A class with a co-host, read in the shape `APPOINTMENT_FOR_EMAILS_INCLUDE` returns. */
+/** A class, read in the shape `APPOINTMENT_FOR_EMAILS_INCLUDE` returns. */
 function classAppointment(organizationId: string | null): AppointmentForEmails {
   return {
     id: "apt_1",
@@ -212,7 +212,6 @@ function classAppointment(organizationId: string | null): AppointmentForEmails {
       classPlan: {
         title: "Deep work",
         expertProfile: { user: { id: HOST, name: "Hannah" } },
-        collaborators: [{ expertProfile: { user: { id: COHOST } } }],
       },
     },
   } as unknown as AppointmentForEmails;
@@ -376,7 +375,7 @@ it("the 1-hour and 15-minute reminders stay optional for the attendee", async ()
   expect(received(LEARNER)).toEqual([ref("24h")]);
 });
 
-it("a host's and a co-host's copies of the booked notice and the 24-hour reminder keep their link and obey their category", async () => {
+it("a class seat emails its host and co-host nothing, and their 24-hour reminder keeps its link and obeys their category", async () => {
   addUser(LEARNER);
   addHosts({ appointmentReminders: false });
   await booked(LEARNER);
@@ -384,10 +383,7 @@ it("a host's and a co-host's copies of the booked notice and the 24-hour reminde
 
   expect(received(COHOST)).toEqual([]);
   const hostMail = outbox.filter((m) => m.to === email(HOST));
-  expect(hostMail.map((m) => m.emailType)).toEqual([
-    "APPOINTMENT_BOOKED",
-    "APPOINTMENT_REMINDER",
-  ]);
+  expect(hostMail.map((m) => m.emailType)).toEqual(["APPOINTMENT_REMINDER"]);
   for (const m of hostMail) {
     expect(m.category).toBe("APPOINTMENTS");
     expect(m.headers?.["List-Unsubscribe"]).toContain("c=APPOINTMENTS");

@@ -20,12 +20,24 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
     description:
-      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
+      "Both parties, once a booking is confirmed (the buyer alone for a webinar or class seat); `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
         "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
       body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.EVENT_SEATS_SOLD,
+    name: "Seats sold",
+    description:
+      "The host and each co-host of a webinar or class, once a day at 20:00 their time, on a day people joined: one line per event.",
+    category: "APPOINTMENTS",
+    inApp: {
+      subject: "{{payload.subject}}",
+      body: "{{payload.summary}}",
       redirect: "dashboardUrl",
     },
   },
