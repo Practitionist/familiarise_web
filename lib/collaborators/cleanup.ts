@@ -1,6 +1,6 @@
 import prisma from "@/lib/prisma";
-import { startDeadlineShare } from "@/lib/cron/run-deadline";
-import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { startDeadlineShare, type RunDeadline } from "@/lib/cron/run-deadline";
+import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   flushNotificationsAfter,
   type StagedNotificationBundle,
@@ -9,7 +9,10 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
-import { endClosedOrganisationTeams } from "./closed-organisation";
+import {
+  endClosedOrganisationTeams,
+  onClosedPlanWhere,
+} from "./closed-organisation";
 import {
   afterCollaborationEnded,
   endCollaboration,
@@ -34,6 +37,10 @@ export interface ExpireStaleCollaboratorInvitesResult {
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The ticker aborts this job at 15 s, so no row starts after half the shared start budget (8 s). */
 const START_BUDGET_SHARE = 0.5;
+/** The closed organisations' teams, which go first, stop at half of that, so the invitations get the rest. */
+const TEAMS_BUDGET_SHARE = START_BUDGET_SHARE / 2;
+/** An invitation on a closed organisation's plan is withdrawn by the team pass, never lapsed or reminded. */
+const NOT_ON_CLOSED_PLAN = { NOT: onClosedPlanWhere() };
 /** The one op every failed row of a run is reported under. */
 const SWEEP_OP = "expireStaleCollaboratorInvites";
 /** Invitations inside the reminder window that one read returns. */
@@ -44,50 +51,62 @@ const REMINDER_PAGE = 200;
  * and reminds each invitee once shortly before theirs lapses. Every row has a
  * transaction of its own, so its change and notices commit together and a row
  * answered or edited in the meantime is left alone. No row starts past the
- * time budget, and whatever failed is reported once for the run.
+ * time budget, and whatever failed is reported once for the run. The caller
+ * holds the job's lease.
  */
 export async function expireStaleCollaboratorInvites(
   limit = 50,
+  outOfTime: RunDeadline = startDeadlineShare(START_BUDGET_SHARE),
 ): Promise<ExpireStaleCollaboratorInvitesResult> {
   const effectiveLimit = Math.min(Math.max(1, limit), 50);
+  const failures = createRunFailureReporter("collaborators");
+  try {
+    return await runExpirySweep(effectiveLimit, failures, outOfTime);
+  } finally {
+    failures.flush();
+  }
+}
+
+/**
+ * The daily job, under one lease: the teams a deactivation door left on its organisation's plans,
+ * going on from the last run's checkpoint, then the invitations above.
+ */
+export async function sweepCollaborations(limit?: number): Promise<
+  ExpireStaleCollaboratorInvitesResult & {
+    closedTeams: number;
+    checkpoint: string | null;
+  }
+> {
   return withCronLock(
     "expire-stale-collaborator-invites",
     { failMode: "open" },
     async () => {
-      const failures = createRunFailureReporter("collaborators");
-      try {
-        return await runExpirySweep(effectiveLimit, failures);
-      } finally {
-        failures.flush();
-      }
+      const startedAt = Date.now();
+      const closed = await endClosedOrganisationTeams({
+        outOfTime: startDeadlineShare(TEAMS_BUDGET_SHARE, startedAt),
+        after: await readJobCheckpoint("expire-stale-collaborator-invites"),
+      });
+      const invites = await expireStaleCollaboratorInvites(
+        limit,
+        startDeadlineShare(START_BUDGET_SHARE, startedAt),
+      );
+      return {
+        ...invites,
+        closedTeams: closed.ended,
+        failed: invites.failed + closed.failed,
+        hasMore: invites.hasMore || closed.hasMore,
+        checkpoint: closed.checkpoint,
+      };
     },
   );
-}
-
-/**
- * The daily job: the invitations above, then the teams a deactivation door left on its
- * organisation's plans. One start budget covers both.
- */
-export async function sweepCollaborations(
-  limit?: number,
-): Promise<ExpireStaleCollaboratorInvitesResult & { closedTeams: number }> {
-  const outOfTime = startDeadlineShare(START_BUDGET_SHARE);
-  const invites = await expireStaleCollaboratorInvites(limit);
-  const closed = await endClosedOrganisationTeams({ outOfTime });
-  return {
-    ...invites,
-    closedTeams: closed.ended,
-    failed: invites.failed + closed.failed,
-    hasMore: invites.hasMore || closed.hasMore,
-  };
 }
 
 /** One run of the sweep; the caller flushes `failures` once when it ends. */
 async function runExpirySweep(
   effectiveLimit: number,
   failures: RunFailureReporter,
+  outOfTime: RunDeadline,
 ): Promise<ExpireStaleCollaboratorInvitesResult> {
-  const outOfTime = startDeadlineShare(START_BUDGET_SHARE);
   const cutoff = inviteLapsedBefore(new Date());
   let failed = 0;
   const fail = (id: string, error: unknown) => {
@@ -97,7 +116,11 @@ async function runExpirySweep(
   let hasMore = false;
 
   const lapsed = await prisma.collaborator.findMany({
-    where: { status: "PENDING", updatedAt: { lt: cutoff } },
+    where: {
+      ...NOT_ON_CLOSED_PLAN,
+      status: "PENDING",
+      updatedAt: { lt: cutoff },
+    },
     take: effectiveLimit,
     orderBy: { updatedAt: "asc" },
     select: { id: true },
@@ -114,7 +137,7 @@ async function runExpirySweep(
           collaboratorId: id,
           to: "EXPIRED",
           endedByUserId: null,
-          where: { updatedAt: { lt: cutoff } },
+          where: { ...NOT_ON_CLOSED_PLAN, updatedAt: { lt: cutoff } },
         }),
       );
       if (one) ended.push(one);
@@ -137,7 +160,7 @@ async function runExpirySweep(
     try {
       const notices = await prisma.$transaction(async (tx) => {
         const current = await tx.collaborator.findFirst({
-          where: { id, status: "PENDING", updatedAt },
+          where: { ...NOT_ON_CLOSED_PLAN, id, status: "PENDING", updatedAt },
         });
         return current
           ? stageCollaboratorNotifications(tx, "EXPIRING_SOON", current)
@@ -192,6 +215,7 @@ async function invitationsToRemind(
     if (outOfTime()) return { due, hasMore: true };
     const page = await prisma.collaborator.findMany({
       where: {
+        ...NOT_ON_CLOSED_PLAN,
         status: "PENDING",
         updatedAt: { gte: cutoff, lt: windowEnd },
         ...(after && {

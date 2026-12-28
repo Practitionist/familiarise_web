@@ -1168,6 +1168,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           failed: r.failed,
           hasMore: r.hasMore,
+          checkpoint: r.checkpoint,
         }),
         failureMessage: "Failed to expire stale collaborator invites",
       }),

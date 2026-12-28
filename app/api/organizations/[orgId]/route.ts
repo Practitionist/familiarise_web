@@ -772,6 +772,7 @@ async function assertNoLiveOrgObligations(
     where: { id: orgId },
     select: {
       deletedAt: true,
+      status: true,
       billingAccount: { select: { walletBalancePaise: true } },
       _count: {
         select: {
@@ -798,6 +799,12 @@ async function assertNoLiveOrgObligations(
   if (!current || current.deletedAt) {
     throw Object.assign(new Error("Organization not found"), {
       httpStatus: 404,
+    });
+  }
+  // Its row is what the daily sweep finds the teams it still has to end by.
+  if (current.status === "DEACTIVATED") {
+    throw Object.assign(new Error("Organization has been deactivated"), {
+      httpStatus: 403,
     });
   }
   // #1744 row 6 — money not yet on any invoice blocks too: an unbilled
