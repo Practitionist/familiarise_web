@@ -166,6 +166,24 @@ describe("a consultation refunded in full", () => {
     expect(await session(booking.occurrenceId)).toEqual(LIVE);
   });
 
+  it("stays on when a refund from before this rule is replayed", async () => {
+    const booking = await paidConsultation();
+    const old = await refundOf(booking.payment.id, PRICE);
+    await prisma.refund.update({
+      where: { id: old.id },
+      data: { metadata: { source: "app" } },
+    });
+    const decision = await prisma.$transaction(
+      (tx) =>
+        settleRefundSeatTx(tx, old.id, { fallbackIntent: seatIntentOf({}) }),
+      { isolationLevel: "Serializable", timeout: 15_000 },
+    );
+
+    expect(decision.endsSeat).toBe(true);
+    expect(await consultationStatus(booking.consultationId)).toBe("APPROVED");
+    expect(await session(booking.occurrenceId)).toEqual(LIVE);
+  });
+
   it("ends through the credit door when credit paid for it", async () => {
     const booking = await paidConsultation();
     const payment = await prisma.payment.create({

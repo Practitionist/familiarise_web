@@ -108,7 +108,8 @@ export async function settleRefundSeatTx(
   if (!row || row.status !== RefundStatus.SUCCEEDED) return KEEP_SEAT;
   if (typeof row.endsSeat === "boolean")
     return { endsSeat: row.endsSeat, revocationGeneration: null };
-  const intent = storedSeatIntent(row.metadata) ?? opts.fallbackIntent;
+  const stored = storedSeatIntent(row.metadata);
+  const intent = stored ?? opts.fallbackIntent;
   // A refund no booking door asked for (a dashboard refund, a capture auto-refund) leaves the seat alone.
   if (!intent) return KEEP_SEAT;
   const { payment } = row;
@@ -137,7 +138,9 @@ export async function settleRefundSeatTx(
     await syncExtraSeats(tx, payment.appointmentId);
     const ending = { at: new Date(), actorUserId: opts.actorUserId };
     await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
-    bookingOver = await endPaidBackBooking(tx, payment.appointmentId, ending);
+    // Replaying a refund from before its intent was stored settles the seat, never the booking.
+    if (stored)
+      bookingOver = await endPaidBackBooking(tx, payment.appointmentId, ending);
   }
   const revocationGeneration = await persistRefundRevocationInTx(tx, {
     refundId: refundRowId,
