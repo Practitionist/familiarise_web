@@ -45,7 +45,10 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
+const expertHasLeftOrg = vi.hoisted(() => vi.fn(async () => false));
 vi.mock("../../lib/booking/org-actor", () => ({
+  EXPERT_LEFT_ORG_MESSAGE: "left",
+  expertHasLeftOrg,
   isActForOrgBooking: () => true,
   isOrgFundedByOrg: async () => true,
 }));
@@ -315,7 +318,10 @@ const APPROVED_BOOKING = {
   organizationId: "org-payer",
   consultationId: "c1",
   mentorshipId: null,
-  consultation: { status: "APPROVED" },
+  consultation: {
+    status: "APPROVED",
+    consultationPlan: { expertProfileId: "cp-host" },
+  },
   mentorship: null,
 };
 const SPONSOR_PARAMS = {
@@ -331,7 +337,7 @@ describe("sponsor-org allocate", () => {
   const post = (status: string) => {
     appointmentFindFirst.mockResolvedValue({
       ...APPROVED_BOOKING,
-      consultation: { status },
+      consultation: { ...APPROVED_BOOKING.consultation, status },
     });
     return orgAllocate(
       sponsorRequest({ isAuto: true, overrideReason: "ops request" }),
@@ -344,6 +350,17 @@ describe("sponsor-org allocate", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
       code: "EXPERT_APPROVAL_REQUIRED",
+    });
+    expect(allocate).not.toHaveBeenCalled();
+  });
+
+  it("sets no time once the expert has left the organisation that paid", async () => {
+    expertHasLeftOrg.mockResolvedValueOnce(true);
+    const res = await post("APPROVED");
+    expect(expertHasLeftOrg).toHaveBeenCalledWith("org-payer", "cp-host");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "EXPERT_LEFT_ORGANISATION",
     });
     expect(allocate).not.toHaveBeenCalled();
   });

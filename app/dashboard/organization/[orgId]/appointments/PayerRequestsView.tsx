@@ -68,6 +68,7 @@ export function PayerRequestsView({
               "ORG_ADMIN",
             );
             const ready = !row.awaitingExpertApproval;
+            const settable = ready && !row.expertLeft;
             return (
               <PanelRow
                 key={`${row.kind}:${row.id}`}
@@ -75,8 +76,11 @@ export function PayerRequestsView({
                 detail={[
                   `${row.learnerName ?? "A member"}, with ${row.expertName ?? "the expert"}`,
                   `asked ${dayAndMonth(new Date(row.requestedAt).toISOString())}`,
-                  ready && !canAllocate
+                  settable && !canAllocate
                     ? "an owner or maintainer can set the time"
+                    : null,
+                  ready && row.expertLeft
+                    ? `${row.expertName ?? "the expert"} has left your organisation, so only they can set the time`
                     : null,
                 ]
                   .filter(Boolean)
@@ -87,7 +91,7 @@ export function PayerRequestsView({
                   )
                 }
                 actions={
-                  ready && canAllocate && orgId ? (
+                  settable && canAllocate && orgId ? (
                     <AllocateOrgBookingDialog
                       orgId={orgId}
                       appointmentId={row.appointmentId ?? row.id}

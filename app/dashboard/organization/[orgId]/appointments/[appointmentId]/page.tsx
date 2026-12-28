@@ -10,6 +10,7 @@ import {
   hasOrgPermission,
 } from "@/lib/auth/org-permissions";
 import {
+  expertHasLeftOrg,
   canActForOrg,
   isOrgFundedByOrg,
   mayCancelForOrg,
@@ -255,6 +256,18 @@ export default async function OrgAppointmentDetailPage({
     (o) => !o.isTentative && !isDeadOccurrence(o),
   );
 
+  const awaitsTime =
+    mayAllocate &&
+    status === "APPROVED" &&
+    fundedByOrg &&
+    booking !== null &&
+    !hasConfirmedLiveSession;
+  const meta = toMetadata(appointment);
+  const expertLeft =
+    awaitsTime &&
+    meta.expertProfileId !== null &&
+    (await expertHasLeftOrg(orgId, meta.expertProfileId));
+
   // Each fact behind its own grant: the program's name for `programs.read`,
   // the counts of files and recordings for `operations.read`.
   const [program, shared] = await Promise.all([
@@ -274,7 +287,7 @@ export default async function OrgAppointmentDetailPage({
       shared={shared}
       orgName={access.org.name}
       appointmentId={appointmentId}
-      meta={toMetadata(appointment)}
+      meta={meta}
       canCancel={mayCancelForOrg(access.member, {
         status,
         eventStatus: (appointment.webinar ?? appointment.class)?.status ?? null,
@@ -314,13 +327,8 @@ export default async function OrgAppointmentDetailPage({
           ? orgEventMove(appointment, new Date())
           : null
       }
-      canAllocate={
-        mayAllocate &&
-        status === "APPROVED" &&
-        fundedByOrg &&
-        booking !== null &&
-        !hasConfirmedLiveSession
-      }
+      canAllocate={awaitsTime && !expertLeft}
+      expertLeft={expertLeft}
       isMentorship={appointment.mentorship !== null}
       trialId={appointment.trial?.id ?? null}
       // Branches 1 and 2 returned every party, so an operator here is not one.
