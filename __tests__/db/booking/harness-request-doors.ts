@@ -9,8 +9,10 @@ vi.mock("@sentry/nextjs", async () => ({
   ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
   captureException: vi.fn(),
 }));
-vi.mock("../../../lib/compliance/dpdp", () => ({
-  __esModule: true,
+vi.mock("../../../lib/compliance/dpdp", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/compliance/dpdp")>(
+    "../../../lib/compliance/dpdp",
+  )),
   checkConsent: vi.fn(async () => true),
 }));
 vi.mock("../../../lib/auth-helpers", async () =>

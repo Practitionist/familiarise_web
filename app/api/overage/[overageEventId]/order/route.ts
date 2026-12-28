@@ -7,6 +7,8 @@ import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
+import { GATEWAY_ORDER_MAX_MS } from "@/lib/payments/constants";
+import { orderTimeoutAnswer } from "@/lib/payments/core/order-timeout-answer";
 import { PaymentStatus } from "@prisma/client";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { recarveOverageBase } from "@/lib/payments/billing/overage-base-carve";
@@ -150,8 +152,10 @@ export async function POST(
   const razorpayClient = getRazorpayClient();
   if (razorpayClient && existingOrderId?.startsWith("order_")) {
     try {
-      const existingOrder = await withRazorpaySdkTimeout("orders.fetch", () =>
-        razorpayClient.orders.fetch(existingOrderId),
+      const existingOrder = await withRazorpaySdkTimeout(
+        "orders.fetch",
+        () => razorpayClient.orders.fetch(existingOrderId),
+        GATEWAY_ORDER_MAX_MS,
       );
       // An order in any other currency throws, so it is neither reused nor replaced.
       const currency = toSettlementCurrency(existingOrder.currency);
@@ -219,21 +223,29 @@ export async function POST(
     }
   }
 
-  const order = await createRazorpayOrder({
-    amount: event.marginalPaise,
-    currency: SETTLEMENT_CURRENCY,
-    paymentGateway: "RAZORPAY",
-    metadata: {
-      // appointmentId/appointmentType are required by the shared order-metadata
-      // type but unused on this path — the webhook routes on `type` before any
-      // appointment-metadata validation.
-      appointmentId: "",
-      appointmentType: "",
-      type: "overage_member",
-      overageEventId: event.id,
-      sidePaymentId: event.payment.id,
-    },
-  });
+  let order: Awaited<ReturnType<typeof createRazorpayOrder>>;
+  try {
+    order = await createRazorpayOrder({
+      amount: event.marginalPaise,
+      currency: SETTLEMENT_CURRENCY,
+      paymentGateway: "RAZORPAY",
+      metadata: {
+        // appointmentId/appointmentType are required by the shared order-metadata
+        // type but unused on this path — the webhook routes on `type` before any
+        // appointment-metadata validation.
+        appointmentId: "",
+        appointmentType: "",
+        type: "overage_member",
+        overageEventId: event.id,
+        sidePaymentId: event.payment.id,
+      },
+    });
+  } catch (mintError) {
+    // Nothing is stamped yet: the charge keeps its stored order, so a retry starts from the same place.
+    const timedOut = orderTimeoutAnswer(mintError);
+    if (timedOut) return timedOut;
+    throw mintError;
+  }
 
   // Re-point the side-Payment to the new order (FAILED resets to PENDING) by CAS on its prior
   // gateway ids and "not settled"; the tombstone takes those unique ids, so the live row drops them.

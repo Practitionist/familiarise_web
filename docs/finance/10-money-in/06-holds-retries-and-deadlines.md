@@ -3,7 +3,7 @@ title: Holds, retries and deadlines
 type: explanation
 audience: engineers changing checkout locks, retries or unpaid-order cleanup
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Holds, retries and deadlines
@@ -80,6 +80,17 @@ A seat whose gateway order fails after its commit is released at once. If that r
 
 **Known limit.** The 22 s bounds when a stage may start, not when the answer leaves. A rollback waits behind a statement still running, so the answer can arrive after the host's 504. Nothing is charged: the commit is rolled back.
 
+### Orders created outside checkout
+
+A pay link, a digital product, an organisation's wallet top-up and a member's overage charge each create one Razorpay order, and each waits at most 6 s for it (`GATEWAY_ORDER_MAX_MS`, the default of `createRazorpayOrder`). An invoice payment sets its own 5 s. Our timeout does not cancel the order at Razorpay, so each door is safe when one is created late: its id reached nobody, so nobody can pay it, and the failure is logged with the order's receipt, which finds it in Razorpay with our ids in its notes.
+
+| Door            | On a timeout                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| Pay link        | Its placeholder payment becomes `EXPIRED`, and the next attempt creates an order on the same row |
+| Digital product | 503 `GATEWAY_TIMEOUT`; no purchase row exists yet                                                |
+| Wallet top-up   | 503 `GATEWAY_TIMEOUT`; a new row is removed, and a retried one gives its claim back              |
+| Member overage  | 503 `GATEWAY_TIMEOUT`; the charge keeps its stored order                                         |
+
 ### When the browser gets no answer
 
 A dropped connection, an unreadable body or a gateway error page may still follow a successful commit, which on the wallet, invoice, licence and credit rails includes the debit. The page treats all three as unknown (`isOutcomeUnknown`), shows "Still confirming your payment", and never says it failed. The next press sends the same key, which finds the booking if there is one.
@@ -102,16 +113,20 @@ flowchart TB
   J -->|"no"| X["expire old,<br/>then new order"]
 ```
 
-**The key.** `Payment.clientIdempotencyKey` is unique, and the route makes one if the client sent none. It belongs to one set of priced inputs (`requestFingerprint`), so a changed input is a new attempt. The tombstone of an aborted order carries no key, so a retry with the same key can still book once (`tombstoneAbortedGatewayOrder`). Two concurrent requests with one key produce one row, and the loser is given the winner's answer.
+**The key.** `Payment.clientIdempotencyKey` is unique, and a request without one is refused (400 `IDEMPOTENCY_KEY_REQUIRED`). It belongs to one set of priced inputs (`requestFingerprint`), so a changed input is a new attempt. The tombstone of an aborted order carries no key, so a retry with the same key can still book once (`tombstoneAbortedGatewayOrder`). Two concurrent requests with one key produce one row, and the loser is given the winner's answer.
 
 | Stored payment                | Answer                                                          |
 | ----------------------------- | --------------------------------------------------------------- |
 | `PENDING`                     | The same order, marked `reused`                                 |
+| `PENDING`, above the total    | A new attempt: the page now shows less than that order charges  |
 | Seat still awaiting its order | 409 `CHECKOUT_IN_PROGRESS`, retried after 2 s                   |
+| The same, 22 s into its hold  | A new attempt: that request is over, so no order is coming      |
 | Past the gateway's deadline   | 409 `CHECKOUT_HOLD_EXPIRED`; the next press uses a new key      |
 | `SUCCEEDED`, booking live     | Success                                                         |
 | `SUCCEEDED`, no live booking  | 409 saying refunded, being refunded, ended, or contact support  |
 | Any other state               | 409 `IDEMPOTENT_REPLAY_TERMINAL`; the next press uses a new key |
+
+A server that dies between the seat's commit and its order leaves such a row. `seatOrderAbandoned` dates it from the hold, because a re-bought seat keeps its first row and `createdAt`. The next press releases the seat first, because on a full event it would count against its own buyer, and sells it to them again on the same payment row and key. That release names the dead attempt (its payment intent), so of two presses that both saw it, the slower one releases nothing and is answered with the faster one's order. If the first server was only slow, its write finds the row no longer `PENDING`, voids its order and hands nobody its id.
 
 A `SUCCEEDED` row is read, not assumed: an auto-refund marker speaks first, then refunds, then whether the buyer's seat is still live (`replayByIdempotencyKey`).
 
@@ -124,6 +139,14 @@ A `SUCCEEDED` row is read, not assumed: an auto-refund marker speaks first, then
 A trial is never matched. A live order for another time is another booking and is left alone. A resumed order must also match the amount, the discount code and, for a class, the session numbers (`findReusablePendingOrderPayment`).
 
 **Why the old order is judged last.** Releasing it commits on its own. A second tab that released first and was then refused, for a full plan or a started webinar, would have cost the buyer the order they could still pay (`assertNewSaleStands`). A failure after the release, such as a silent gateway, still leaves the old order `EXPIRED`.
+
+### Why a key sent again with other inputs is a new attempt
+
+**Decided** 28 December 2026 by the owner, on the model of a taxi fare that changed before the ride was confirmed. **Enforced by** `replayByIdempotencyKey` and `assertShownTotalStillHolds`.
+
+The request is priced afresh under a new key instead of being refused. If the new total is higher than the one the buyer last saw, checkout answers 409 `DISCOUNT_PRICE_CHANGED` with both totals, the page shows "The price changed from ₹1,800.00 to ₹2,000.00." and nothing is charged until they confirm. If it is the same or lower, the order goes through and the payment window shows the amount. "Last saw" is `shownTotalPaise`, or, when the body names none, what the key's own payment charged.
+
+Our page never needs this branch: `useCheckoutAttemptKey` makes a new key when a priced input or the shown total changes. So each time it runs the route logs one `checkout_key_reused_for_new_attempt` line, which counts faulty clients, and sends nothing to Sentry. Refusing the reused key was considered, but it would only stop an honest buyer whose client was wrong.
 
 ### What a reload or second tab counts
 

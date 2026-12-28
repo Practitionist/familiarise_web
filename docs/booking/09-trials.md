@@ -95,6 +95,7 @@ sequenceDiagram
 | Outside the expert's hours, or just taken                 | 400 `OUTSIDE_AVAILABILITY`, 409 `SLOT_TAKEN`                   | Nothing         |
 | A class or webinar seat of theirs then, unconfirmed       | 409 `SEAT_CLASH_UNCONFIRMED`                                   | Nothing         |
 | Someone else is booking that time right now               | 423 `SLOT_BUSY`                                                | Nothing         |
+| The learner's account is erased or its erasure is open    | 409 `ACCOUNT_CLOSING`                                          | Nothing         |
 | Redis unreachable                                         | 503, never an unlocked write                                   | Nothing         |
 
 The transaction re-checks everything that can change: the database try-locks over the half hours, the expert's request cap, the organisation's host and membership, the expert's standing and pause, the lead at one decision time, then the daily count, the pair's blocking trial, the open hours and both calendars (`trialWindowRefusal`). An organisation tag needs an `ACTIVE` learner membership (403 `ORG_LEARNER_REQUIRED`). A staff account names the learner. A learner who is also an expert has their own calendar locked too.

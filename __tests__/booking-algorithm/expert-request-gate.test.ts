@@ -230,6 +230,7 @@ import { POST } from "../../app/api/scheduling/request-for-approval/route";
 import { PROFILE_WITH_USER_SELECT } from "../../lib/booking/list-selects";
 import { AllocationConflictError } from "../../utils/scheduling-engine/errors";
 import { freezeDateAt } from "../fixtures/frozen-date";
+import { closingAccountRead } from "../fixtures/closing-account";
 import { isOrganisationRowLock } from "../fixtures/organisation-row-lock";
 import { assertSlotsStillPublished } from "../../lib/booking/allocation/coverage";
 import {
@@ -240,6 +241,7 @@ import {
 const mockedPrisma = prisma as unknown as {
   consultation: { create: Mock; findUnique: Mock };
   $executeRaw: Mock;
+  $queryRaw: Mock;
 };
 
 function request(
@@ -284,6 +286,16 @@ describe("expert request gate", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("EXPERT_PAUSED");
     expect(mockLockSlotBooking).not.toHaveBeenCalled();
+  });
+
+  it("a learner whose account is being erased sends no request → 409 ACCOUNT_CLOSING", async () => {
+    const standing = mockedPrisma.$queryRaw.getMockImplementation();
+    mockedPrisma.$queryRaw.mockImplementation(closingAccountRead(standing));
+    const res = await POST(request());
+    mockedPrisma.$queryRaw.mockImplementation(standing ?? (async () => []));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("ACCOUNT_CLOSING");
+    expect(mockedPrisma.consultation.create).not.toHaveBeenCalled();
   });
 
   it("an instant-booking expert takes no request → 409 REQUEST_NOT_OFFERED", async () => {

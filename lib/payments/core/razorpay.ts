@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { reportSentryError } from "@/lib/observability/report";
+import { GATEWAY_ORDER_MAX_MS } from "@/lib/payments/constants";
 import { isUnknownIdAnswer } from "@/lib/payments/core/razorpay-unknown-id";
 import Razorpay from "razorpay";
 import { createHash, randomInt } from "node:crypto";
@@ -369,7 +370,8 @@ export function sanitizeRazorpayNotes(
 
 /**
  * Create a Razorpay Order. `timeoutMs` is one wait for the whole call, the
- * stale-customer second attempt included.
+ * stale-customer second attempt included. Our timeout does not cancel the order at the
+ * gateway, so a failure is logged with the receipt that finds it there.
  */
 export async function createRazorpayOrder(
   {
@@ -379,7 +381,7 @@ export async function createRazorpayOrder(
     customerId,
     holdExpiresAt,
   }: PaymentIntentParams,
-  timeoutMs: number = SDK_CALL_TIMEOUT_MS,
+  timeoutMs: number = GATEWAY_ORDER_MAX_MS,
 ): Promise<PaymentIntent> {
   // Normalise settlement currency before client initialisation so non-INR orders
   // never reach Razorpay on any call path.
@@ -407,6 +409,8 @@ export async function createRazorpayOrder(
   }
 
   const sanitizedNotes = sanitizeRazorpayNotes(metadata);
+  // The last attempt's; each attempt has its own, because Razorpay reads a receipt as an idempotency key.
+  let receipt = "";
   const waitEndsAt = Date.now() + timeoutMs;
   const submitOrder = (resolvedCustomerId?: string) => {
     const wait = waitEndsAt - Date.now();
@@ -415,13 +419,14 @@ export async function createRazorpayOrder(
         new GatewayCallTimeoutError("orders.create", timeoutMs),
       );
     }
+    // Random v4, not newId(): the receipt keeps 8 random hex digits, and a v7 starts with the clock.
+    receipt = `receipt_${Date.now()}_${globalThis.crypto.randomUUID().slice(0, 8)}`;
     const call = () =>
       razorpayClient.orders.create({
         amount,
         currency: settlementCurrency,
         notes: sanitizedNotes,
-        // Random v4, not newId(): the receipt keeps 8 random hex digits, and a v7 starts with the clock.
-        receipt: `receipt_${Date.now()}_${globalThis.crypto.randomUUID().slice(0, 8)}`,
+        receipt,
         ...(resolvedCustomerId ? { customer_id: resolvedCustomerId } : {}),
         ...(holdExpiresAt
           ? { payment: holdCaptureSettings(holdExpiresAt) }
@@ -481,11 +486,11 @@ export async function createRazorpayOrder(
       ...(effectiveCustomerId ? { customerId: effectiveCustomerId } : {}),
     };
   } catch (error) {
-    console.error("Razorpay order creation failed:", error);
+    console.error(`Razorpay order creation failed (${receipt}):`, error);
     reportSentryError(error, {
       subsystem: "payments",
       tags: { provider: "razorpay" },
-      contexts: { payment: { amount, currency } },
+      contexts: { payment: { amount, currency, receipt } },
     });
     throw handleRazorpayError(error);
   }

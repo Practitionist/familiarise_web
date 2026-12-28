@@ -113,7 +113,7 @@ Every price shown is the INR amount charged. There is no currency selector or ex
 
 ## 5. Gateway behaviour
 
-- **Bounded calls.** SDK calls time out after 30 s behind a circuit breaker; checkout gives the order [much less](06-holds-retries-and-deadlines.md#3-one-deadline-per-request). A 4xx other than 429 never opens the breaker.
+- **Bounded calls.** SDK calls time out after 30 s behind a circuit breaker; creating an order waits at most 6 s, in [checkout](06-holds-retries-and-deadlines.md#3-one-deadline-per-request) and [outside it](06-holds-retries-and-deadlines.md#orders-created-outside-checkout). A 4xx other than 429 never opens the breaker.
 - **Refunds** always ask for normal speed and require an idempotency key. An invalid key is refused rather than cleaned up, since two cleaned keys could collide and the second refund would return the first.
 - **Saved cards** are offered only with `ENABLE_SAVED_CARDS`; if the customer call fails, checkout goes on without the offer. A customer id from the other key mode is cleared and the order retried. Razorpay takes the card consent, so we keep no consent table.
 - **EMI** shows only with `ENABLE_CHECKOUT_EMI`, from ₹3,000.00. The amount charged does not change.
