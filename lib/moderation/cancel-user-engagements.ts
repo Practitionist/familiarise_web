@@ -585,6 +585,7 @@ async function quoteModerationRefund(
     nowMs: bookingCtx.quotedAtMs,
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
     outageVoids: bookingCtx.outageVoids,
+    expertAbsentVoids: bookingCtx.expertAbsentVoids,
     isMentorship: kind === "mentorship",
     isExpertInitiated: true,
     isFreeCreditFunded:

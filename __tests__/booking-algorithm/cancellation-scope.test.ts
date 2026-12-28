@@ -764,6 +764,34 @@ describe("resolveBookingRefundContext", () => {
       expect(ctx.awaitingVerdictIds).toEqual(["occ-8"]);
     });
 
+    it("the expert's confirmed absence comes back in full, not at the lower top step of an organisation's ladder", async () => {
+      mockAppointmentFindFirst.mockResolvedValueOnce({
+        ...planRow({
+          completionStatus: "VOIDED",
+          outcome: "HOST_ABSENT",
+          outcomeConfirmedAt: hoursFromNow(-0.5),
+        }),
+        cancellationPolicy: policyRow("org", [
+          { hoursBefore: 0, refundBps: 5_000 },
+        ]),
+      });
+      const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
+      const { paidPayment, quotedAtMs: nowMs, ...inputs } = ctx;
+      const quote = quoteBookingRefund({
+        ...inputs,
+        nowMs,
+        isMentorship: true,
+        isExpertInitiated: false,
+        isFreeCreditFunded: false,
+        grossPaise: paidPayment?.amountPaise ?? 0,
+        refundablePaise: paidPayment?.refundablePaise ?? 0,
+      });
+
+      // Half of the 16 ahead, and all of session 8, which is not called a problem on our side.
+      expect(quote.refundPaise).toBe(1_200_000 + 150_000);
+      expect(quote.outage).toEqual({ sessions: 0, paise: 0 });
+    });
+
     it("is refunded with the rest once its void is confirmed", async () => {
       const { ctx, refundPaise } = await quoteOf(
         {

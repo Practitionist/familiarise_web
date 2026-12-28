@@ -186,6 +186,7 @@ async function quoteIndividualBooking(
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
     outageVoids: ctx.outageVoids,
+    expertAbsentVoids: ctx.expertAbsentVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
     isMentorship: !!appointment.mentorshipId,
     isExpertInitiated,

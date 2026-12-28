@@ -40,7 +40,7 @@ const paise = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 const planCancelQuoteSchema = z.object({
   paymentId: z.string(),
-  /** Sessions the quote already priced as lost to a platform problem. */
+  /** Sessions the quote already priced in full: each outage, and each the expert missed. */
   outageVoidIds: z.array(z.string()),
   quote: z.object({
     policy: z.object({
@@ -68,6 +68,7 @@ const planCancelQuoteSchema = z.object({
     ),
     alreadyRefundedPaise: paise,
     outageVoids: count,
+    expertAbsentVoids: count.optional(),
     nowMs: z.number(),
   }) satisfies z.ZodType<BookingRefundQuoteInput>,
 });

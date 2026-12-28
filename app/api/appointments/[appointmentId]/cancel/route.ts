@@ -1083,6 +1083,7 @@ export async function POST(
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
                       outageVoids: bookingCtx.outageVoids,
+                      expertAbsentVoids: bookingCtx.expertAbsentVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
                       isMentorship: !!appointment.mentorship,
                       isExpertInitiated,
@@ -1251,7 +1252,7 @@ export async function POST(
                 await recordPlanCancelQuote(tx, {
                   appointmentId,
                   paymentId: paidPayment.id,
-                  outageVoidIds: bookingCtx?.outageVoidIds ?? [],
+                  outageVoidIds: bookingCtx?.fullPriceVoidIds ?? [],
                   quote: quoteInput,
                 });
               }
