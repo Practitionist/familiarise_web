@@ -16,8 +16,11 @@ import {
   futureAt,
   gate,
   HOUR_MS,
+  seedDualRole,
   seedHost,
+  seedLearner,
   seedOneToOne,
+  seedPaidMentorship,
   type SeededHost,
   type SeededLearner,
 } from "./harness";
@@ -42,6 +45,7 @@ const gates = vi.hoisted(() => ({
   checkout: null as Gate | null,
   trial: null as Gate | null,
   approval: null as Gate | null,
+  extra: null as Gate | null,
 }));
 type GateName = keyof typeof gates;
 /** The first caller to reach an armed point waits there, once. */
@@ -164,6 +168,21 @@ vi.mock("../../../lib/payments/checkout/booked-notice", async () => {
     },
   };
 });
+vi.mock("../../../lib/booking/extra-session-seats", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/extra-session-seats")
+  >("../../../lib/booking/extra-session-seats");
+  return {
+    ...actual,
+    syncExtraSeats: async (
+      ...args: Parameters<typeof actual.syncExtraSeats>
+    ) => {
+      const synced = await actual.syncExtraSeats(...args);
+      await pass("extra");
+      return synced;
+    },
+  };
+});
 vi.mock("../../../lib/booking/mentorship-started", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/mentorship-started")
@@ -181,7 +200,10 @@ vi.mock("../../../lib/booking/mentorship-started", async () => {
 });
 
 import { allocate } from "../../../lib/booking/allocation";
+import { addExtraSession } from "../../../lib/booking/extra-session-doors";
+import { readExtraParent } from "../../../lib/booking/extra-session-parent";
 import { acceptProposal } from "../../../lib/booking/reschedule-respond";
+import { SEAT_CLASH_CONFIRMED_REASON } from "../../../lib/booking/seat-clash";
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { isCaptureDeferred } from "../../../lib/payments/webhooks/capture-time";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
@@ -445,9 +467,10 @@ const lapsedRequest =
 
 /** The learner's card hold with one expert, a minute past its half hour, and the capture that lands for it. */
 async function lapsedHold(learner: SeededLearner, startsAt: Date) {
+  const host = await seedHost();
   const booking = await seedOneToOne(
     "consultation",
-    await seedHost(),
+    host,
     learner,
     window(startsAt),
     {
@@ -465,7 +488,7 @@ async function lapsedHold(learner: SeededLearner, startsAt: Date) {
       Number(payment.amountPaise),
       `pay_${payment.id}`,
     );
-  return { booking, payment, capture };
+  return { host, booking, payment, capture };
 }
 
 const captured =
@@ -746,3 +769,247 @@ it("a webinar seat captured while a 1:1 is placed over it: both stand, a group s
     }),
   ).toBe(1);
 }, 45_000);
+
+/** A confirmed session its host is known by only through the session row and the plan: no participant row is theirs. */
+const HOSTED: ReadonlyArray<
+  [string, (host: SeededHost, startsAt: Date) => Promise<void>]
+> = [
+  [
+    "an extra session of a mentorship",
+    async (host, startsAt) => {
+      const sold = await seedOneToOne(
+        "mentorship",
+        host,
+        await seedLearner(),
+        window(new Date(startsAt.getTime() - 24 * HOUR_MS)),
+        { status: "APPROVED", isTentative: false },
+      );
+      await prisma.appointment.create({
+        data: {
+          appointmentType: "EXTRA_SESSION",
+          extraOfAppointmentId: sold.appointmentId,
+          occurrences: {
+            create: {
+              ordinal: 1,
+              ...window(startsAt),
+              isTentative: false,
+              expertProfileId: host.expertProfileId,
+            },
+          },
+        },
+      });
+    },
+  ],
+  [
+    "a webinar",
+    async (host, startsAt) => {
+      const plan = await prisma.webinarPlan.create({
+        data: {
+          title: "Hosted webinar",
+          pricePaise: BigInt(50_000),
+          maxParticipants: 5,
+          expertProfileId: host.expertProfileId,
+        },
+      });
+      await prisma.appointment.create({
+        data: {
+          appointmentType: "WEBINAR",
+          webinar: {
+            create: { webinarPlanId: plan.id, status: "SCHEDULED" },
+          },
+          occurrences: {
+            create: {
+              ordinal: 1,
+              ...window(startsAt),
+              isTentative: false,
+              expertProfileId: host.expertProfileId,
+            },
+          },
+        },
+      });
+    },
+  ],
+  [
+    "a class",
+    async (host, startsAt) => {
+      const plan = await prisma.classPlan.create({
+        data: {
+          title: "Hosted class",
+          pricePaise: BigInt(50_000),
+          maxParticipants: 5,
+          expertProfileId: host.expertProfileId,
+          durationInMonths: 1,
+          sessionsPerWeek: 1,
+          totalSessions: 1,
+          sessionDurationInHours: 1,
+        },
+      });
+      await prisma.appointment.create({
+        data: {
+          appointmentType: "CLASS",
+          class: { create: { classPlanId: plan.id, status: "SCHEDULED" } },
+          occurrences: {
+            create: {
+              ordinal: 1,
+              ...window(startsAt),
+              isTentative: false,
+              expertProfileId: host.expertProfileId,
+            },
+          },
+        },
+      });
+    },
+  ],
+];
+
+it.each(HOSTED)(
+  "an expert who buys is refunded in full when they host %s at that time",
+  async (_name, host) => {
+    const buyer = await seedDualRole();
+    const startsAt = futureAt(6, 10);
+    const hold = await lapsedHold(buyer, startsAt);
+    await host(buyer, startsAt);
+
+    await hold.capture();
+
+    expect(await confirmedAt(buyer, startsAt)).toBe(0);
+    await expectMoneySettled(hold, true);
+  },
+  45_000,
+);
+
+it("the booking's own expert hosting an extra session then: refunded in full, and told as a double booking", async () => {
+  const learner = await seedBuyer();
+  const startsAt = futureAt(6, 10);
+  const hold = await lapsedHold(learner, startsAt);
+  await HOSTED[0][1](hold.host, startsAt);
+
+  expect(await hold.capture()).toBe("confirmed");
+
+  await expectMoneySettled(hold, true);
+  const { description } = await prisma.payment.findUniqueOrThrow({
+    where: { id: hold.payment.id },
+    select: { description: true },
+  });
+  expect(description).toContain("double-booking blocked");
+}, 45_000);
+
+it("an expert who buys over a webinar they only attend, and said so, keeps both", async () => {
+  const buyer = await seedDualRole();
+  const startsAt = futureAt(6, 10);
+  const webinar = await seedWebinar({ capacity: 5, startsAt });
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId: webinar.appointmentId,
+      userId: buyer.userId,
+      role: "LEARNER",
+      status: "CONFIRMED",
+    },
+  });
+  const hold = await lapsedHold(buyer, startsAt);
+  await prisma.bookingStatusHistory.create({
+    data: {
+      entity: "CONSULTATION",
+      fromStatus: "CREATED",
+      entityId: hold.booking.consultationId!,
+      toStatus: "PENDING",
+      appointmentId: hold.booking.appointmentId,
+      reason: SEAT_CLASH_CONFIRMED_REASON,
+    },
+  });
+
+  expect(await hold.capture()).toBe("confirmed");
+
+  expect(await confirmedAt(buyer, startsAt)).toBe(1);
+  await expectMoneySettled(hold, false);
+}, 45_000);
+
+describe("an extra session of a mentorship whose learner is an expert too", () => {
+  /** The mentorship's host adding an extra at `startsAt` for that learner. */
+  async function extraFor(
+    learner: SeededLearner,
+    startsAt: Date,
+  ): Promise<Writer> {
+    const host = await publishedHost();
+    const plan = await seedPaidMentorship(host, learner, new Date());
+    await prisma.mentorship.update({
+      where: { id: plan.mentorshipId },
+      data: { status: "APPROVED" },
+    });
+    const parent = await readExtraParent(plan.appointmentId);
+    if (!parent) throw new Error("no mentorship seeded");
+    return {
+      at: "extra",
+      run: () =>
+        addExtraSession({
+          parent,
+          startsAt,
+          minutes: 60,
+          actorUserId: host.userId,
+        }).then(
+          (answer) => ({ booked: true, answer }),
+          (error: unknown) => ({ booked: false, answer: String(error) }),
+        ),
+    };
+  }
+
+  /** Sessions this expert is in over [startsAt, startsAt + 1h), as host or as the extra's learner. */
+  const liveFor = (person: SeededHost, startsAt: Date) =>
+    prisma.appointmentOccurrence.count({
+      where: {
+        isTentative: false,
+        deletedAt: null,
+        startsAt: { lt: window(startsAt).endsAt },
+        endsAt: { gt: startsAt },
+        OR: [
+          { expertProfileId: person.expertProfileId },
+          {
+            appointment: { participants: { some: { userId: person.userId } } },
+          },
+        ],
+      },
+    });
+
+  it.each(["the extra first", "their own hosting first"])(
+    "%s: one of the two stands",
+    async (order) => {
+      const learner = await seedDualRole();
+      await publishEveryHour(learner);
+      const startsAt = futureAt(6, 10);
+      const extra = await extraFor(learner, startsAt);
+      const { consultationId } = await freeRequest(learner, await seedBuyer());
+      const hosting: Writer = {
+        at: "allocator",
+        run: () =>
+          allocated(
+            allocate({
+              eventType: "consultation",
+              eventId: consultationId,
+              mode: "manual",
+              slots: halfHourStarts(startsAt),
+            }),
+          ),
+      };
+
+      const answers =
+        order === "the extra first"
+          ? await race(extra, hosting)
+          : await race(hosting, extra);
+
+      expect(answers.filter((a) => a.booked)).toHaveLength(1);
+      expect(await liveFor(learner, startsAt)).toBe(1);
+    },
+    45_000,
+  );
+
+  it("is refused at a time they already host", async () => {
+    const learner = await seedDualRole();
+    const startsAt = futureAt(6, 10);
+    await HOSTED[0][1](learner, startsAt);
+
+    const { booked, answer } = await (await extraFor(learner, startsAt)).run();
+
+    expect(booked).toBe(false);
+    expect(answer).toContain("Your learner already has another booking");
+  });
+});

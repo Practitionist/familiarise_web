@@ -2757,17 +2757,21 @@ export async function confirmExistingAppointment(
       appointment.consultation?.consultationPlan?.expertProfileId ??
       appointment.mentorship?.mentorshipPlan?.expertProfileId ??
       appointment.trial?.expertProfileId;
-    // Co-host seats of the host, and of the payer when the payer is an expert too.
+    // What the host, and a payer who is an expert too, host or co-host: an extra session, webinar or class seats no host.
     const payerProfile = userId
       ? await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })
       : null;
-    const cohostCommitments = [
-      ...(expertProfileId ? buildCohostCommitmentFilter(expertProfileId) : []),
-      ...(payerProfile ? buildCohostCommitmentFilter(payerProfile.id) : []),
-    ];
+    const hostCommitments = [expertProfileId, payerProfile?.id].flatMap((id) =>
+      id
+        ? [
+            ...buildOccupiedAppointmentFilter(id),
+            ...buildCohostCommitmentFilter(id),
+          ]
+        : [],
+    );
     const holdExpired = opts?.holdExpired === true;
     // Nobody pays for a session that has already started: the request
     // closes (EXPIRED, holds released) in this commit and the capture takes
@@ -2811,7 +2815,7 @@ export async function confirmExistingAppointment(
         }
       : { isTentative: false, ...OCCUPYING_OCCURRENCE_WHERE };
     for (const slot of mySlots) {
-      if (participantIds.length === 0 && cohostCommitments.length === 0) {
+      if (participantIds.length === 0 && hostCommitments.length === 0) {
         continue;
       }
       const conflict = await tx.appointmentOccurrence.findFirst({
@@ -2822,7 +2826,7 @@ export async function confirmExistingAppointment(
           appointment: {
             AND: [
               { OR: buildOccupiedAppointmentFilter() },
-              { OR: [...heldByParty, ...cohostCommitments] },
+              { OR: [...heldByParty, ...hostCommitments] },
             ],
           },
         },
