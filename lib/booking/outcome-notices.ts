@@ -51,6 +51,7 @@ import {
 import { learnerSeatForVerdict } from "./participants";
 import { planNoShowReopens } from "./plan-no-show-rules";
 import { occurrenceRefundKey } from "./class-sessions";
+import { sessionsTotalOf } from "./entitlement";
 import {
   SEAT_HELD_SESSION_SELECT,
   seatHeldSession,
@@ -86,7 +87,12 @@ const PARTIES_SELECT = {
   organizationId: true,
   consultation: { select: { consultationPlan: { select: TITLED_PLAN } } },
   mentorship: {
-    select: { status: true, mentorshipPlan: { select: TITLED_PLAN } },
+    select: {
+      status: true,
+      sessionsTotal: true,
+      sessionsRefunded: true,
+      mentorshipPlan: { select: { ...TITLED_PLAN, totalSessions: true } },
+    },
   },
   trial: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
   webinar: {
@@ -393,6 +399,31 @@ export interface OutcomeNoticeSession {
   endsAt: Date;
 }
 
+/** How many of the plan's sessions in a row the learner missed, the one being judged included, and how many are not held yet. */
+async function learnerAbsenceStreak(
+  session: OutcomeNoticeSession,
+  plan: NonNullable<OutcomePartiesRow["mentorship"]>,
+): Promise<{ missedInARow: number; sessionsLeft: number }> {
+  const others = await prisma.appointmentOccurrence.findMany({
+    where: {
+      appointmentId: session.appointmentId,
+      id: { not: session.occurrenceId },
+      isTentative: false,
+      deletedAt: null,
+      completionStatus: { in: ["COMPLETED", "UNVERIFIED"] },
+    },
+    orderBy: { startsAt: "desc" },
+    select: { startsAt: true, outcome: true },
+  });
+  const before = others.filter((o) => o.startsAt < session.startsAt);
+  const held = before.findIndex((o) => o.outcome !== "LEARNER_ABSENT");
+  return {
+    missedInARow: 1 + (held === -1 ? before.length : held),
+    sessionsLeft:
+      sessionsTotalOf(plan) - plan.sessionsRefunded - others.length - 1,
+  };
+}
+
 /**
  * The proposed-verdict notice to every host and learner seat it concerns: what was
  * recorded, the window's close in their zone, what silence does and the report link.
@@ -424,6 +455,10 @@ export async function prepareProposedOutcomeNotices(
         status: { in: ["READY", "AVAILABLE"] },
       },
     })) > 0;
+  const streak =
+    mentorship?.status === "APPROVED" && session.outcome === "LEARNER_ABSENT"
+      ? await learnerAbsenceStreak(session, mentorship)
+      : {};
   const newDateUsed =
     booking === "webinar" &&
     session.outcome === "HOST_ABSENT" &&
@@ -440,6 +475,8 @@ export async function prepareProposedOutcomeNotices(
       priorRefund: party.priorRefund,
       hasRecording,
       planReopens,
+      planCancelled: mentorship?.status === "CANCELLED",
+      ...streak,
       classCancelled: read.row.class?.status === "CANCELLED",
       newDateUsed,
     }),

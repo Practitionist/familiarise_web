@@ -64,6 +64,13 @@ const stampTranchesOnCancel = vi.hoisted(() =>
 vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
+const tellPlanLearner = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => true),
+);
+vi.mock("../../lib/booking/plan-learner-notice", () => ({
+  planInReviewNotice: (planTitle: string) => ({ title: planTitle }),
+  tellPlanLearner: (...a: unknown[]) => tellPlanLearner(...a),
+}));
 const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
 vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (
@@ -159,6 +166,7 @@ const state = vi.hoisted(() => ({
   reread: null as Plan | null,
   rows: [] as { id: string; completionStatus: string; seatsSettledAt: null }[],
   undecided: 0,
+  inReview: 0,
   refunds: [] as { amountPaise: number; status: string }[],
   payment: { amountPaise: 120_000, paymentIntent: "order_1" },
   /** Referral credit the plan's payment still holds consumed. */
@@ -231,7 +239,11 @@ vi.mock("../../lib/prisma", () => {
           : [];
       },
       findFirst: async () => null,
-      count: async () => state.undecided,
+      // The second count leaves out a session that only waits to be judged.
+      count: async ({ where }: { where: object }) =>
+        JSON.stringify(where).includes('"SCHEDULED"')
+          ? state.undecided
+          : state.inReview,
       updateMany: (...a: unknown[]) => occurrenceUpdateMany(...a),
     },
     mentorship: {
@@ -317,6 +329,7 @@ beforeEach(() => {
     { id: "v1", completionStatus: "VOIDED", seatsSettledAt: null },
   ];
   state.undecided = 0;
+  state.inReview = 0;
   state.unsentRemedy = null;
   state.refunds = [];
   state.payment = { amountPaise: 120_000, paymentIntent: "order_1" };
@@ -424,6 +437,26 @@ it("derives the end of a plan with no stored end from its start", async () => {
   await settleCancelledSessions();
   expect(transitionMentorshipRequest).toHaveBeenCalled();
 });
+
+it.each([
+  ["a session's result is open", 1, 1],
+  ["a session only waits to be judged", 0, 0],
+])(
+  "an ended plan waits when %s, and the learner is told %i time(s) under the plan's own key",
+  async (_why, inReview, told) => {
+    state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
+    state.undecided = 1;
+    state.inReview = inReview;
+    await settleCancelledSessions();
+    expect(transitionMentorshipRequest).not.toHaveBeenCalled();
+    expect(tellPlanLearner).toHaveBeenCalledTimes(told);
+    if (told > 0) {
+      expect(tellPlanLearner).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "plan-end-review:sub-1" }),
+      );
+    }
+  },
+);
 
 it("waits while a session is undecided, writing nothing to the plan", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });

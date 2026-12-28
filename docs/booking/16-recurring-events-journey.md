@@ -69,6 +69,8 @@ The weekly reminder reads only `APPROVED` plans with a confirmed session. A new 
 | "I can't make this session"  | Expert   | Before it starts, the end moves 7 days; a strike inside 24 hours and from the third on                                        |
 | Expert does not turn up      | Outcomes | A strike once confirmed; a live plan whose money is held reopens until 7 days after the later of its end and the confirmation |
 
+**What the learner is told about the plan** (`tellPlanLearner`, `lib/booking/plan-learner-notice.ts`), once each and always with what to do: a week that ended with sessions never placed (operations too after two such weeks in a row, `closedWeekShort`), every second absence of theirs in a row (in the absence notice itself), and a plan whose end waits for a session's result.
+
 None of these refunds at once. Who may do what is in [rescheduling](./07-rescheduling-flow.md) and [cancellation](./08-cancellation-flow.md).
 
 ### How a plan ends
