@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { matchesWhere, memTable, type Row } from "../fixtures/mem-db";
 
-vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
   __esModule: true,
   releaseClawbackRecovery: vi.fn(async () => undefined),

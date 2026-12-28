@@ -102,13 +102,18 @@ describe("ops overturn to VOIDED on a plan", () => {
       // One tenured payee, so the re-dated tranche takes no new-expert days.
       expertEarnings: {
         updateMany: unstamp,
-        findMany: async () => [{ expertProfileId: "cp-1" }],
+        // The read of released shares (its `AND`) finds none.
+        findMany: async ({ where }: { where: object }) =>
+          "AND" in where ? [] : [{ expertProfileId: "cp-1" }],
         findFirst: async () => ({ createdAt: new Date("2020-01-01") }),
         aggregate: async () => ({
           _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
         }),
       },
-      organizationEarnings: { updateMany: unstampOrg },
+      organizationEarnings: {
+        findMany: async () => [],
+        updateMany: unstampOrg,
+      },
       appointmentOccurrence: {
         findUnique: async () => ({
           id: "occ-1",

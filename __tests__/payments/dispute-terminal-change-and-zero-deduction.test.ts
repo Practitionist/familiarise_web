@@ -126,7 +126,10 @@ vi.mock("@/lib/observability/betterstack-telemetry", async () => ({
     return "skipped";
   },
 }));
-vi.mock("@/lib/payments/payouts/cancel-open-payouts", () => ({
+vi.mock("@/lib/payments/payouts/cancel-open-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/payments/payouts/cancel-open-payouts")
+  >("@/lib/payments/payouts/cancel-open-payouts")),
   cancelOpenPayoutsForPayment: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/payments/operations/reversal-engine", () => ({
