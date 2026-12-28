@@ -183,12 +183,12 @@ flowchart TD
 In all three:
 
 - Starts are on the half hour. The session keeps its length, number, room and recordings. A move is never a host miss.
-- The host and every accepted co-host must be free, and each co-host must have published the time (409 `SCHEDULE_CONFLICT`, `COHOST_OUTSIDE_HOURS`). The host's own hours only warn on the screen.
+- The host and every accepted co-host must be free, and each co-host must have published the time (409 `SCHEDULE_CONFLICT`, `COHOST_OUTSIDE_HOURS`). The host's own hours only warn them.
 - A learner who is busy at the new time is told and never blocks the move.
 - A class keeps its two-a-day cap. A make-up cannot be moved one session at a time.
 - Every seat holder gets one required notice with the old and new times, staged with the move.
 
-An organisation operator picks a webinar's new time only from the expert's published hours. Platform staff get 403 and cancel instead. A removed or suspended expert gets 404 `RETIME_HOST_ONLY` on a webinar and 403 on a series move. Moving chosen sessions of a class with no seat sold is refused in favour of Set times (409 `USE_TIMINGS`); a series move is not refused. A session the series move already moved may still be moved once on its own. The move's notice offers a share back only while the payment holds money and no dispute is open. What a learner may take back is on [leaving and freezes](./27-leaving-removal-and-freezes.md). The `GET` routes answer how many moves are left, and the screens say to cancel when none is.
+An organisation's move must sit inside the expert's published hours (409 `HOST_OUTSIDE_HOURS`). Platform staff get 403 and cancel instead. A removed or suspended expert gets 404 `RETIME_HOST_ONLY` on a webinar and 403 on a series move. Moving chosen sessions of a class with no seat sold is refused in favour of Set times (409 `USE_TIMINGS`); a series move is not refused. A session the series move already moved may still be moved once on its own. The move's notice offers a share back only while the payment holds money and no dispute is open. What a learner may take back is on [leaving and freezes](./27-leaving-removal-and-freezes.md). The `GET` routes answer how many moves are left, and the screens say to cancel when none is.
 
 ### Why a missed webinar gets one new date
 

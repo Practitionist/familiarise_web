@@ -267,6 +267,7 @@ Before the first case, read the org setup with SQL (no writes): `BillingAccount.
 
 - If step 2 also refuses, the sponsor door can **never** schedule a direct-checkout mentorship: it is `PENDING` until the expert's first allocation, then "already allocated". Report this as an **UNEXPECTED** finding for the owner, with both responses.
 - Does the org UI explain the refusal, or show a raw code?
+- After the expert has left the organisation: 409 `EXPERT_LEFT_ORGANISATION`, no "Set a time" button, and a line saying only the expert can set the time. Cancelling still works.
 - Check the `OrgAuditLog` for a row on refusal (there should be none for a refused write).
 
 ## SU-33 — No program assignment: refused, never billed to the learner's card

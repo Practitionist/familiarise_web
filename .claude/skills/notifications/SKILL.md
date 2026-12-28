@@ -96,7 +96,7 @@ The plan, its monthly run allowance and its activity retention are stated once, 
 ## Announcements and quiet hours
 
 - An announcement reaches inboxes only with `postToInbox` on create; the dialog shows the eligible count (`GET /api/announcements/audience`) and asks for confirmation. Staging takes no advisory lock; each post is keyed `announcement:<id>`. `linkUrl` is `http(s)` only (`schemas/announcements.ts`); `PATCH /api/announcements/[id]` parses a strict `UpdateAnnouncementSchema`; admins list every row through `GET /api/announcements/manage`.
-- `event-seat-opened` (notify-me): stage with `stageSeatOpenedNotices` inside the releasing transaction (one `stageScopedPages` set per scope: an ORG_ONLY plan's bell carries the plan's organisation, any other is personal) and call `finishSeatOpenedNotices` after the commit. It ignores quiet hours on purpose.
+- `event-seat-opened` (notify-me): stage with `stageSeatOpenedNotices` inside the releasing transaction (one `stageScopedPages` set per scope: an ORG_ONLY plan's bell carries the plan's organisation, any other is personal; a waiter the seat is not for gets a personal `passedOver` bell with the reason) and call `finishSeatOpenedNotices` after the commit. It ignores quiet hours on purpose.
 - There are no maintenance bells. Live state is `components/banners/MaintenanceBanner.tsx` (`DEGRADED`) and the middleware page (`OFFLINE`).
 - In-app quiet hours are removed. Only the expert planning reminder (`lib/booking/week-nudge.ts`) reads `quietHours*` (22:00 to 08:00 when unset), for both its email and its bell.
 

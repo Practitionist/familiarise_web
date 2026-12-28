@@ -45,7 +45,7 @@ const row = (id: string, status: string) => ({
     title: "Plan",
     expertProfileId: "cp-1",
     durationInHours: 1,
-    expertProfile: { user: { name: "Expert" } },
+    expertProfile: { user: { name: "Expert" }, orgMemberships: [] },
   },
   requestedBy: { user: { name: "Learner" } },
 });
@@ -112,6 +112,31 @@ it("sizes a pick from the booked session, not a plan edited since", async () => 
   ]);
   const [approved] = await readOrgPendingRequests("o1");
   expect(approved.sessionMinutes).toBe(60);
+});
+
+it("offers no Allocate for an expert who has left, and says who sets the time", async () => {
+  const left = row("left", "APPROVED");
+  consultationFindMany.mockResolvedValue([
+    {
+      ...left,
+      consultationPlan: {
+        ...left.consultationPlan,
+        expertProfile: {
+          user: { name: "Expert" },
+          orgMemberships: [{ id: "m-1" }],
+        },
+      },
+    },
+  ]);
+  const rows = await readOrgPendingRequests("o1");
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<PayerRequestsView orgId="o1" requests={rows} />));
+  expect(host.querySelector("[data-allocate]")).toBeNull();
+  expect(host.textContent).toContain(
+    "Expert has left your organisation, so only they can set the time",
+  );
+  act(() => root.unmount());
 });
 
 it("offers Allocate only on the approved row", async () => {

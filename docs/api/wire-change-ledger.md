@@ -1096,6 +1096,14 @@ Nothing is renamed. These doors ask for more than before; all of them are for `S
 | the same route                                                                                                                                           | res | a refusal for a closed or missing request had no `code` | `ERASURE_REQUEST_CLOSED`, `ERASURE_ACCOUNT_REMOVED`, `NOT_FOUND`, `ERASURE_FAILED` or `ERASURE_UNFINISHED`; every success also carries `opsActionId` |
 | `POST /api/admin/erasure-requests/[id]/reject`                                                                                                           | req | `reason` of 1 to 2,000 characters                       | `reason` of 5 to 1,000 characters                                                                                                                    |
 
+### 6.38 Why an open seat is not for the caller (`fix/waiters-told-the-truth`)
+
+Nothing is renamed. One key is added.
+
+| Route                                | Dir | Old    | New                                                                                                             |
+| ------------------------------------ | --- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/scheduling/event-waitlist` | res | absent | `notForYou`: a sentence when a seat is free but not for this caller, else null. Show it instead of a buy button |
+
 ### 6.39 A checkout must name its attempt (`fix/seat-opened-email-and-checkout-words`)
 
 Nothing is renamed. `POST /api/checkout` used to make a key for a body that had none, which protected nothing against a retry.
