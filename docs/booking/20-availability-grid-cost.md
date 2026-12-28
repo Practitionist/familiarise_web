@@ -80,8 +80,9 @@ whenever the tuple's or the body's shape changes: window scoping was `av3`, the
 seat arm described under "The change marker" was `av5`, the two host-only cell
 flags (`outsidePublishedHours`, `onHold`) on a detail viewer's body were `av6`,
 a draft's confirmed sessions counted as busy, with `draft` on a detail viewer's
-booking entry, were `av7`, and it is `av8` today, the version that frees an
-unpaid trial's time once its pay deadline passes.
+booking entry, were `av7`, freeing an unpaid trial's time once its pay deadline
+passes was `av8`, and it is `av9` today, the version that reads an unanswered
+request's hold window and the calendar of a learner who is an expert too.
 
 ## A conditional GET that computes the right tag and still never 304s (#1723)
 
@@ -190,9 +191,12 @@ parameters into a strong ETag:
 5. The maximum `Payment.updatedAt` over those same appointments, so a capture
    that flips a payment without rewriting the slot or the request still moves
    the tag.
-6. The earliest still-future `Payment.expiresAt` among `PENDING` payments on
-   those appointments. This is the clock fold, and it is the only entry that
-   is not a row version.
+6. The earliest still-future hold deadline on those appointments: a `PENDING`
+   payment's `expiresAt`, an unpaid trial's `paymentDueAt`, or the end of an
+   unanswered request's hold window (48 hours for a consultation, 30 days for a
+   mentorship). A request that is being moved is left out, as
+   `buildDeadHoldFilter` leaves it out, because it keeps its time. This is the
+   clock fold, and it is the only entry that is not a row version.
 7. The maximum `AppointmentParticipant.updatedAt` over the seat rows of this
    expert, and of the learner when the request names one, on those same
    appointments. A free seat given up or taken back writes no other row, so
@@ -205,13 +209,17 @@ carries the half-hour bucket that `now` plus the horizon falls in
 response sends `Vary: Cookie` beside `Cache-Control: private, max-age=30`,
 because the body depends on the signed-in viewer.
 
+A learner who is an expert too is busy on their own calendar, so when the
+request names one, the appointments they host or co-host and their co-host rows
+are read beside the grid's expert (the `calendars` set in the statement). Their
+published hours are not read: those do not change this grid.
+
 ### Why the clock fold works
 
-A payment hold lapsing is the one input that changes the answer without
-changing a row: `isOccupiedByLiveAppointment` compares `expiresAt` against
-`now`, so a slot can free itself while the database sits still. Carrying the
-raw earliest deadline in the ETag would not help, because that value does not
-change when the clock passes it. Carrying the earliest deadline **that is still
+A hold lapsing is the one input that changes the answer without changing a row:
+the occupancy read compares its deadline against `now`, so a slot can free
+itself while the database sits still. Carrying the raw earliest deadline in the
+ETag would not help, because that value does not change when the clock passes it. Carrying the earliest deadline **that is still
 in the future** does: the moment `now()` crosses it, that row falls out of the
 subquery, the minimum moves to the next hold or to null, and the ETag changes.
 
