@@ -54,6 +54,7 @@ function wrapper(
       receiptUrl: null,
       expiresAt: p.expiresAt,
       createdAt: hoursAgo(2),
+      deletedAt: null,
       consumerInvoice: null,
       legs: [],
       refunds: [],

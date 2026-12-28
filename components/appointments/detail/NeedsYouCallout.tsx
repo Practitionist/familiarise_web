@@ -280,7 +280,7 @@ function ApproveOrDecline({
         result.awaitingPayment
           ? {
               title: result.payExpiresAt
-                ? `Awaiting payment — the client has until ${format(result.payExpiresAt, "EEE d MMM HH:mm")} to pay`
+                ? `Awaiting payment — the client has until ${format(result.payExpiresAt, "EEE d MMM, h:mm a")} to pay`
                 : "Awaiting payment — the client was sent the pay link",
               description: `${names.payer} was sent the payment link; the times are held until it is paid.`,
             }
@@ -599,7 +599,7 @@ function RemindOrWithdraw({
         <>
           {names.payer} has the payment link
           {linkDeadline
-            ? ` until ${format(linkDeadline, "EEE d MMM HH:mm")}`
+            ? ` until ${format(linkDeadline, "EEE d MMM, h:mm a")}`
             : ""}
           .{heldLine}
         </>
@@ -796,7 +796,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
       const amount = pending
         ? `${formatCurrencyAmount(Number(pending.amountPaise), SETTLEMENT_CURRENCY)}${gstSplit(pending)}`
         : "";
-      const by = deadline ? format(deadline, "EEE d MMM HH:mm") : null;
+      const by = deadline ? format(deadline, "EEE d MMM, h:mm a") : null;
       let line: string;
       if (payFirst) {
         const what = payFirst === "trial" ? "trial time" : "time";

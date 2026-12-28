@@ -133,7 +133,7 @@ async function resolveInboxScope(
 
 export async function GET(request: NextRequest) {
   try {
-    const authResult = await requireApiAuth();
+    const authResult = await requireApiAuth({ expectUser: true });
     if (authResult.error) return authResult.error;
     const { session } = authResult;
 

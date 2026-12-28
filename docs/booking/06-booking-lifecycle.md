@@ -144,7 +144,7 @@ The stored statuses belong to four different machines, so one function, `booking
 
 ### The expert's Requests inbox
 
-One read, `readRequestsInbox` (`lib/data/requests-inbox.ts`), feeds the expert's Requests page, `/api/bookings/inbox` and Home's preview, so they agree; an organisation's Requests page shows the same component, scoped to that organisation's rows, to the expert who delivers them. It has a tab each for consultations, mentorships and trials, chips to narrow it (Answer today, Awaiting payment, Next cycle, Declined) and four buckets: **Answer today** (under 24 hours left or overdue), **This week**, **Later** and **Waiting on the client**, where the next step is the other side's.
+One read, `readRequestsInbox` (`lib/data/requests-inbox.ts`), feeds the expert's Requests page, `/api/bookings/inbox` and Home's preview, so they agree; an organisation's Requests page shows the same component, scoped to that organisation's rows, to the expert who delivers them. It has a tab each for consultations, mentorships and trials, chips to narrow it (Answer today, Awaiting payment, Next cycle, Declined) and four buckets: **Answer today** (under 24 hours left or overdue), **This week**, **Later** and **Waiting on the client**, where the next step is the other side's. A deleted order is left out, so a row never shows its amount. The refetch names the account the page was opened for, and is refused once another account signs in.
 
 A row's main action mirrors the detail page. A request offers Approve or the allocate page, with Decline behind a confirmation, and rows that need no dialog can be approved in a batch. An unpaid approval offers **Remind** only while a live pay order exists, once in 24 hours (429 `REMIND_RATE_LIMITED`, else 409 `NOT_AWAITING_PAYMENT`), and **Withdraw approval** always. A trial never waits on the expert, so only an unpaid paid trial is listed.
 
@@ -190,6 +190,7 @@ A request or trial holds its time from creation, so the held session already rec
 
 ## Deprecated & Superseded Approaches
 
+- Inbox rows that showed a deleted order's amount, and refetches that named no account.
 - A pending request priced from the live plan, and published hours re-checked at approval.
 - A plan approved before payment, with its own pay link, and a placeholder appointment per plan session.
 - A trial the expert accepted or declined.

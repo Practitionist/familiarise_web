@@ -261,7 +261,7 @@ async function screens() {
 }
 
 const day = (d: Date) => formatInViewerZone(d, ZONE, "EEE d MMM");
-const dayTime = (d: Date) => formatInViewerZone(d, ZONE, "EEE d MMM HH:mm");
+const dayTime = (d: Date) => formatInViewerZone(d, ZONE, "EEE d MMM, h:mm a");
 const windowOpen = later(15 * MIN);
 const windowClosed = later(-5 * MIN);
 
@@ -482,7 +482,11 @@ describe("the expert's Requests row and booking page agree on a checkout hold", 
   };
 
   it("an open checkout reads due with its window, never Not due yet", async () => {
-    const until = formatInViewerZone(hoursAhead(0.25), ZONE, "EEE d MMM HH:mm");
+    const until = formatInViewerZone(
+      hoursAhead(0.25),
+      ZONE,
+      "EEE d MMM, h:mm a",
+    );
     expect(await inboxMoney("EXPERT", INBOX_NOW)).toBe(
       `₹1,500.00 due · Razorpay · link valid until ${until}`,
     );
