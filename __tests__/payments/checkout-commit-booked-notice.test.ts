@@ -296,7 +296,7 @@ it.each(["CONSULTATION", "MENTORSHIP", "WEBINAR"] as const)(
       httpStatus: 409,
       isBusinessError: true,
       errorMessage:
-        "This account is being deleted, so it can't take new bookings. Contact support if you want to keep it. You have not been charged.",
+        "This account is being deleted, so it can't take new bookings. To keep it, open Settings, then Account, or contact support. You have not been charged.",
     });
     expect(refusal).toMatchObject({ code: "ACCOUNT_CLOSING" });
     expect(writeCheckoutPayment).not.toHaveBeenCalled();

@@ -464,7 +464,7 @@ describe("recordings", () => {
 });
 
 describe("trials", () => {
-  it("booking one for a learner and editing its notes leave a row each; a refused booking leaves none", async () => {
+  it("editing its notes leaves a row; the learner's own booking and the expert's own edit leave none", async () => {
     const host = await seedHost();
     await publishEveryHour(host);
     const plan = await prisma.mentorshipPlan.create({
@@ -488,23 +488,26 @@ describe("trials", () => {
       expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
     };
-    const book = () =>
-      bookTrial(
-        req("POST", {
-          ...who,
-          notes: PRIVATE,
-          slot: {
-            startsAt: startsAt.toISOString(),
-            endsAt: new Date(startsAt.getTime() + HOUR_MS / 2).toISOString(),
-          },
-        }),
-      );
-
+    const operator = signedIn.current;
+    signedIn.current = {
+      id: buyer.userId,
+      role: "USER",
+      learnerProfileId: buyer.learnerProfileId,
+    };
     const before = await countRows();
-    const booked = await book();
+    const booked = await bookTrial(
+      req("POST", {
+        ...who,
+        notes: PRIVATE,
+        slot: {
+          startsAt: startsAt.toISOString(),
+          endsAt: new Date(startsAt.getTime() + HOUR_MS / 2).toISOString(),
+        },
+      }),
+    );
     expect(booked.status).toBe(201);
     const { data } = (await booked.json()) as { data: { id: string } };
-    expect((await book()).status).toBe(409);
+    signedIn.current = operator;
 
     const patch = (body: object) =>
       updateTrial(req("PATCH", body), at("trialId", data.id));
@@ -521,17 +524,12 @@ describe("trials", () => {
     expect(rows).toMatchObject([
       {
         actorUserId: operatorId,
-        action: "trial.book",
-        after: { ...who, startsAt: startsAt.toISOString(), paid: false },
-      },
-      {
-        actorUserId: operatorId,
         action: "trial.update",
         after: { fields: ["notes"] },
       },
     ]);
     expect(JSON.stringify(rows)).not.toContain(PRIVATE);
-    expect(await countRows()).toBe(before + 2);
+    expect(await countRows()).toBe(before + 1);
   });
 });
 

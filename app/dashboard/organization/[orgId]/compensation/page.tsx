@@ -186,6 +186,11 @@ export default async function MyPayPage({
                     </Link>
                   ) : undefined,
               },
+              {
+                label: "Co-hosting elsewhere",
+                value: "Paid to you",
+                hint: `Your share of a webinar or class that ${org.name} doesn’t own is yours. ${org.name} takes no part of it.`,
+              },
               ...scopedRateCards.map((card) => ({
                 label: scopedLabel(card),
                 value: `${percent(card.expertBps)} to you`,
