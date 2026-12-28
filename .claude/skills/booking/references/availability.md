@@ -681,15 +681,8 @@ owns it. Rules an agent must keep:
 - Busy and picked runs render as `aria-hidden` blocks from `buildGridBlocks`
   (`lib/scheduling/grid-blocks.ts`) over cells that keep their names, focus and
   `data-slot-*` attributes; cells carry no visible text.
-- The click, the hover ghost and the cell's name and tooltip (`pickNotes`) share
-  `expandToSession`: a start names the range it picks, or why no session fits
-  (`noRoomForSession`). A click on a picked session removes the whole session
-  (`splitIntoSessions`).
-- A class's weekly pattern opens on the host's own open hours
-  (`lib/booking/class-pattern-open-hours.ts`) and never overwrites a changed
-  row. Its preview counts fit, outside hours, clash and not checked apart; an
-  unread calendar is "not checked", never "outside your hours". The pattern and
-  the calendar stay mounted once opened, so a switch loses nothing.
+- The click, the ghost and the cell's name share `expandToSession`, and a class's
+  pattern opens on the host's hours: `docs/calendar/picking-a-session.md`.
 - Picks, meters, the shortage, the ways forward and the actions live in
   `SessionTray`; the legend opens from the "Key" button (`SlotKeyButton`);
   facts about the plan live in `SchedulingContextBar`, never in stacked
