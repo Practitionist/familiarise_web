@@ -332,13 +332,13 @@ const UNDATED_ENDED = {
 } satisfies Prisma.ExpertEarningsWhereInput &
   Prisma.OrganizationEarningsWhereInput;
 
-export const UNDATED_ENDED_SEAT = {
+export const UNDATED_ENDED_SEAT_WHERE = {
   ...UNDATED_ENDED,
   cycleOrdinal: { not: null },
 } satisfies Prisma.ExpertEarningsWhereInput;
 
 /** The organisation's row can be the only one left undated, when a refund took the seat's last rows whole. */
-export const UNDATED_ENDED_ORG_SEAT = UNDATED_ENDED;
+export const UNDATED_ENDED_ORG_SEAT_WHERE = UNDATED_ENDED;
 
 /**
  * Dates what every ended seat keeps, whichever door ended it: a leave, a removal, a cancelled or
@@ -356,11 +356,11 @@ export async function dateEndedClassSeats(
   };
   const rows = [
     ...(await prisma.expertEarnings.findMany({
-      where: UNDATED_ENDED_SEAT,
+      where: UNDATED_ENDED_SEAT_WHERE,
       ...oldest,
     })),
     ...(await prisma.organizationEarnings.findMany({
-      where: UNDATED_ENDED_ORG_SEAT,
+      where: UNDATED_ENDED_ORG_SEAT_WHERE,
       ...oldest,
     })),
   ];

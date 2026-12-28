@@ -33,8 +33,8 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import {
   dateEndedClassSeats,
-  UNDATED_ENDED_ORG_SEAT,
-  UNDATED_ENDED_SEAT,
+  UNDATED_ENDED_ORG_SEAT_WHERE,
+  UNDATED_ENDED_SEAT_WHERE,
 } from "@/lib/payments/payouts/class-seat-pay";
 import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-available-notice";
 
@@ -254,14 +254,14 @@ export async function hasReleasableEarningsWork(
   if (outOfTime()) return true;
   // The probe skips the incident read: at worst it dispatches a run that an undecided incident then holds.
   const expert = await db.expertEarnings.findFirst({
-    where: { OR: [releasableEarningsWhere(now, []), UNDATED_ENDED_SEAT] },
+    where: { OR: [releasableEarningsWhere(now, []), UNDATED_ENDED_SEAT_WHERE] },
     select: { id: true },
   });
   if (expert) return true;
   if (outOfTime()) return true;
   const org = await db.organizationEarnings.findFirst({
     where: {
-      OR: [releasableOrgEarningsWhere(now, []), UNDATED_ENDED_ORG_SEAT],
+      OR: [releasableOrgEarningsWhere(now, []), UNDATED_ENDED_ORG_SEAT_WHERE],
     },
     select: { id: true },
   });
