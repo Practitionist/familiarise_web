@@ -114,7 +114,7 @@ describe("where allowSuspended is used", () => {
     const src = read(`${DASH}/appointments/[appointmentId]/page.tsx`);
     expect(src).toContain("readOnly={suspended}");
     expect(src).toContain(
-      "if (suspended || !(ownedByOrg || managesTrial)) notFound();",
+      "if (suspended || !(ownedByOrg || onOrgTrial)) notFound();",
     );
   });
 

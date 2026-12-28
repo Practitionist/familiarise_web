@@ -853,6 +853,7 @@ async function notifyExclusiveCancellation(
         userIds,
         // Required only for the learner; the expert's copy follows their switch, unlike the bell.
         attendeeUserIds: [engagement.learnerUser?.id],
+        onCalendar: true,
         cancelledBy: "Familiarise",
         reason: reasonWithExtras("Account moderation", hadExtras),
         dashboardUrl: appointmentItemHref(engagementAppointmentId),
@@ -1187,6 +1188,7 @@ async function cancelGroupEvent(
           userIds: attendeeIds,
           // Required only for seat holders; collaborators' copies follow their switch, unlike the bell.
           attendeeUserIds: attendees.map((p) => p.userId),
+          onCalendar: true,
           cancelledBy: "Familiarise",
           reason: reasonWithExtras("Account moderation", hadExtras),
           dashboardUrl: notificationHref(eventOrgId, "appointments"),

@@ -1387,6 +1387,7 @@ async function requestReschedule(
               {
                 appointmentId,
                 userIds: uniqueUserIds,
+                attendeeUserIds: [requestedBy?.userId],
                 outcome: variant.outcome,
                 appointmentType,
                 oldStartsAt: result.releasedAt,
