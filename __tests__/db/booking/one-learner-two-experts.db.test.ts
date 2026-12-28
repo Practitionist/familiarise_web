@@ -924,6 +924,39 @@ it("an expert who buys over a webinar they only attend, and said so, keeps both"
   await expectMoneySettled(hold, false);
 }, 45_000);
 
+it("a session confirmed for the same expert after the capture's snapshot: the database refuses, the hold ends and the money goes back", async () => {
+  const startsAt = futureAt(6, 10);
+  const hold = await lapsedHold(await seedBuyer(), startsAt);
+  const { host } = hold;
+
+  // A Read Committed writer that commits between the capture's snapshot and its own time lock.
+  await race(
+    { at: "captureStart", run: captured(hold) },
+    {
+      at: "allocator",
+      run: async () => ({
+        booked: true,
+        answer: await seedOneToOne(
+          "consultation",
+          host,
+          await seedBuyer(),
+          window(startsAt),
+          { status: "APPROVED", isTentative: false },
+        ),
+      }),
+    },
+  );
+
+  await expectMoneySettled(hold, true);
+  const { description } = await prisma.payment.findUniqueOrThrow({
+    where: { id: hold.payment.id },
+    select: { description: true },
+  });
+  expect(description).toBe(
+    "Auto-refunded: capture overlapped a confirmed booking (occurrence_no_confirmed_overlap). Booking NOT confirmed.",
+  );
+}, 45_000);
+
 describe("an extra session of a mentorship whose learner is an expert too", () => {
   /** The mentorship's host adding an extra at `startsAt` for that learner. */
   async function extraFor(

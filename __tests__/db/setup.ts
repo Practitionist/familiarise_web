@@ -51,8 +51,9 @@ beforeAll(async () => {
     WHERE "refundOwedKey" IS NOT NULL`;
   await prisma.$executeRaw`UPDATE "Payment" SET description = 'left by an earlier suite'
     WHERE starts_with(description, ${AUTO_REFUND_PENDING_PREFIX})`;
-  await prisma.$executeRaw`UPDATE "Payment" SET "paymentStatus" = 'FAILED'
-    WHERE "paymentStatus" IN ('PENDING', 'EXPIRED')`;
+  // Closed long ago, so the reconcile pass no longer re-reads them at the gateway.
+  await prisma.$executeRaw`UPDATE "Payment" SET "paymentStatus" = 'FAILED', "updatedAt" = now() - interval '1 year'
+    WHERE "paymentStatus" IN ('PENDING', 'EXPIRED', 'FAILED')`;
 });
 
 afterAll(async () => {

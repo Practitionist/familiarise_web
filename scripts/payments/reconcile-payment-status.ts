@@ -919,47 +919,6 @@ async function reconcilePaymentStatusUnlocked(
               notes.appointmentType = payment.appointment.appointmentType;
             }
           }
-          // Only a booking the capture must create needs its notes; a side
-          // payment settles on its own rows.
-          if (
-            !payment.parentPaymentId &&
-            !payment.appointment?.id &&
-            !notes.appointmentType
-          ) {
-            const msg = `Cannot reconcile booking payment ${payment.id} to SUCCEEDED without linked appointment or creation notes`;
-            console.error(`   ${msg}`);
-            const missingCtxCorrelationId = `reconcile-missing-context:${payment.id}`;
-            const alreadyReportedMissingCtx =
-              typeof prisma.systemEvent?.findFirst === "function"
-                ? await prisma.systemEvent
-                    .findFirst({
-                      where: {
-                        correlationId: missingCtxCorrelationId,
-                        createdAt: {
-                          gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
-                        },
-                      },
-                      select: { id: true },
-                    })
-                    .catch(() => null)
-                : null;
-            if (!alreadyReportedMissingCtx) {
-              await recordSystemEvent({
-                category: "PAYMENT",
-                severity: "ERROR",
-                message: `PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT: ${msg}`,
-                correlationId: missingCtxCorrelationId,
-                context: {
-                  paymentId: payment.id,
-                  paymentGateway: payment.paymentGateway,
-                  paymentIntent: payment.paymentIntent,
-                },
-              });
-            }
-            if (!outsideWindow) errors.push(`Payment ${payment.id}: ${msg}`);
-            rowFailures.push({ id: payment.id, error: msg });
-            continue;
-          }
           try {
             const disposition = await routeCapturedPayment({
               orderId: payment.paymentIntent,
@@ -1083,7 +1042,7 @@ async function reconcilePaymentStatusUnlocked(
   console.log("\n📊 Payment Reconciliation Summary:");
   console.log(`   Total processed: ${cohort.length}`);
   console.log(`   Reconciled: ${reconciledCount}`);
-  console.log(`   Succeeded (needs review): ${succeededCount}`);
+  console.log(`   Succeeded: ${succeededCount}`);
   console.log(`   Failed: ${failedCount}`);
   console.log(`   Expired: ${expiredCount}`);
   console.log(`   Skipped: ${skippedCount}`);
@@ -1138,13 +1097,6 @@ async function reconcilePaymentStatusUnlocked(
           extra: { unresolvable },
         }),
     );
-  }
-
-  if (succeededCount > 0) {
-    console.log(
-      `\n⚠️ WARNING: ${succeededCount} payments were found to have succeeded!`,
-    );
-    console.log("   These may need manual appointment creation.");
   }
 
   if (credsSkipped > 0) {

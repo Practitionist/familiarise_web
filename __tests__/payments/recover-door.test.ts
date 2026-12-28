@@ -3,8 +3,8 @@
  */
 
 /**
- * `/recover` is an ADMIN, step-up, reasoned door, and it only books the plan,
- * event and appointment type the buyer's Razorpay order was minted for.
+ * `/recover` is an ADMIN, step-up, reasoned door that refunds a booking payment with no booking linked. It never
+ * books. The refund itself is proved on Postgres in `payment-without-booking.db.test.ts`.
  */
 
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
@@ -47,161 +47,104 @@ vi.mock("../../lib/prisma", () => ({
       findUnique: (a: unknown) => paymentFindUnique(a),
       count: (a: unknown) => paymentCount(a),
     },
+    digitalProductPurchase: { findUnique: async () => null },
     opsActionLog: { create: (a: unknown) => opsLogCreate(a) },
   },
 }));
-
-const fetchRazorpayOrder = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/payments/core/razorpay", () => ({
-  fetchRazorpayOrder: (...a: unknown[]) => fetchRazorpayOrder(...a),
+vi.mock("../../lib/backoffice/money-limit", () => ({
+  assertMoneyOpsBudget: vi.fn(async () => undefined),
 }));
-const handlePaymentSuccess = vi.hoisted(() =>
-  vi.fn(async (..._a: unknown[]) => "confirmed"),
-);
-vi.mock("../../lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: (...a: unknown[]) => handlePaymentSuccess(...a),
-  RecoveryAlreadyDoneError: class extends Error {},
-  RecoveryRefusedError: class extends Error {},
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: (a: unknown) => refundBookingPayment(a),
 }));
 
 import { POST } from "@/app/api/payments/[paymentId]/recover/route";
-import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
-import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 
-const PLAN = "0193b2c4-33c2-755a-8353-9e9c37389503";
-const OTHER_PLAN = "0193b2c4-e35f-7eb1-8293-7b1d0703350f";
-const CHECKOUT_NOTES = {
-  appointmentId: "pending",
-  appointmentType: "CONSULTATION",
-  userId: "0193b2c4-58c6-7457-869c-c710fcd2eed6",
-  planId: PLAN,
-  startsAt: "2026-06-12T10:00:00.000Z",
-  endsAt: "2026-06-12T10:30:00.000Z",
-};
-
-const recover = (metadata: Record<string, string>) =>
+const recover = (confirm?: string) =>
   POST(
     new NextRequest("https://x.test/api/payments/pay_1/recover", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ metadata, reason: "notes failed validation" }),
+      body: JSON.stringify({ reason: "paid with no booking", confirm }),
     }),
     { params: Promise.resolve({ paymentId: "pay_1" }) },
   );
+
+const PAYMENT = {
+  id: "pay_1",
+  paymentIntent: "order_abc",
+  paymentStatus: "SUCCEEDED",
+  amountPaise: 180_000,
+  appointmentId: null as string | null,
+  parentPaymentId: null as string | null,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockRole = "ADMIN";
   mockSessionCreatedAt = new Date();
   paymentCount.mockResolvedValue(1);
-  paymentFindUnique.mockResolvedValue({
-    id: "pay_1",
-    paymentIntent: "order_abc",
-    paymentGateway: "RAZORPAY",
-    paymentStatus: "SUCCEEDED",
-    appointmentId: null,
-  });
-  fetchRazorpayOrder.mockResolvedValue({
-    id: "order_abc",
-    amount: 50_000,
-    currency: "INR",
-    status: "paid",
-    notes: CHECKOUT_NOTES,
+  paymentFindUnique.mockResolvedValue(PAYMENT);
+  refundBookingPayment.mockResolvedValue({
+    refundId: "rf_1",
+    amountRefundedPaise: 180_000,
+    rail: "GATEWAY",
+    status: "SUCCEEDED",
   });
 });
 
-it("refuses STAFF", async () => {
+it("refuses STAFF, and an ADMIN session that has not re-authenticated", async () => {
   mockRole = "STAFF";
-  expect((await recover(CHECKOUT_NOTES)).status).toBe(403);
-  expect(handlePaymentSuccess).not.toHaveBeenCalled();
-});
-
-it("refuses an ADMIN session that has not re-authenticated", async () => {
+  expect((await recover()).status).toBe(403);
+  mockRole = "ADMIN";
   mockSessionCreatedAt = new Date(Date.now() - 60 * 60 * 1000);
-  const res = await recover(CHECKOUT_NOTES);
-  expect(res.status).toBe(403);
-  expect((await res.json()).code).toBe("REAUTH_REQUIRED");
-  expect(handlePaymentSuccess).not.toHaveBeenCalled();
-});
-
-it("refuses a plan the buyer did not pay for, before any earnings are written", async () => {
-  const res = await recover({ ...CHECKOUT_NOTES, planId: OTHER_PLAN });
-  expect(res.status).toBe(409);
-  expect((await res.json()).code).toBe("RECOVER_TARGET_MISMATCH");
-  expect(handlePaymentSuccess).not.toHaveBeenCalled();
-});
-
-it("refuses a capture that was refunded, marked for refund or disputed", async () => {
-  paymentCount.mockResolvedValue(0);
-  const res = await recover(CHECKOUT_NOTES);
-  expect(res.status).toBe(409);
-  expect((await res.json()).code).toBe("PAYMENT_RETURNED");
-  expect(handlePaymentSuccess).not.toHaveBeenCalled();
-});
-
-it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
-  paymentFindUnique
-    .mockResolvedValueOnce({
-      id: "pay_1",
-      paymentIntent: "order_abc",
-      paymentGateway: "RAZORPAY",
-      paymentStatus: "SUCCEEDED",
-      appointmentId: null,
-    })
-    .mockResolvedValueOnce({
-      id: "pay_1",
-      appointmentId: "appt_1",
-      paymentStatus: "SUCCEEDED",
-      appointment: { id: "appt_1" },
-    });
-  const res = await recover(CHECKOUT_NOTES);
-  expect(res.status).toBe(200);
-  expect(handlePaymentSuccess).toHaveBeenCalledWith(
-    "order_abc",
-    CHECKOUT_NOTES,
-    undefined,
-    undefined,
-    {
-      recover: true,
-      captureTime: { kind: "payment_started", decidesLate: true },
-    },
-  );
-  expect(opsLogCreate).toHaveBeenCalledWith(
-    expect.objectContaining({
-      data: expect.objectContaining({
-        surface: "payments.manage",
-        action: "payment.recover",
-        targetKind: "Payment",
-        targetId: "pay_1",
-        reason: "notes failed validation",
-      }),
-    }),
-  );
+  expect((await (await recover()).json()).code).toBe("REAUTH_REQUIRED");
+  expect(refundBookingPayment).not.toHaveBeenCalled();
 });
 
 it.each([
-  [
-    "another door holds the order's capture lock",
-    new CaptureLockBusyError("order_abc"),
-  ],
-  [
-    "the capture time that decides the seat is unproven",
-    new CaptureTimeUnknownError("order_abc"),
-  ],
-])("answers 409 CAPTURE_IN_PROGRESS while %s", async (_label, error) => {
-  handlePaymentSuccess.mockRejectedValueOnce(error);
-  const res = await recover(CHECKOUT_NOTES);
-  expect(res.status).toBe(409);
-  expect((await res.json()).code).toBe("CAPTURE_IN_PROGRESS");
+  ["PAYMENT_NOT_SUCCEEDED", { paymentStatus: "PENDING" }, 1],
+  ["PAYMENT_HAS_BOOKING", { appointmentId: "appt_1" }, 1],
+  ["NOT_A_BOOKING_PAYMENT", { parentPaymentId: "pay_0" }, 1],
+  ["PAYMENT_RETURNED", {}, 0],
+])("answers %s and sends nothing", async (code, change, unreturned) => {
+  paymentFindUnique.mockResolvedValue({ ...PAYMENT, ...change });
+  paymentCount.mockResolvedValue(unreturned);
+
+  expect((await (await recover()).json()).code).toBe(code);
+  expect(refundBookingPayment).not.toHaveBeenCalled();
 });
 
-it("does not answer CAPTURE_IN_PROGRESS for a lock timeout from a later statement", async () => {
-  handlePaymentSuccess.mockRejectedValueOnce(
-    Object.assign(new Error("canceling statement due to lock timeout"), {
-      name: "DriverAdapterError",
-      cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
-    }),
+it("asks for the word REFUND from ₹10,000, as the refund door does", async () => {
+  paymentFindUnique.mockResolvedValue({ ...PAYMENT, amountPaise: 1_000_000 });
+
+  expect((await (await recover()).json()).code).toBe("CONFIRM_WORD_REQUIRED");
+  expect(refundBookingPayment).not.toHaveBeenCalled();
+  expect((await recover("REFUND")).status).toBe(200);
+});
+
+it("refunds the whole payment under its own key and writes an OpsActionLog row", async () => {
+  const res = await recover();
+
+  expect(res.status).toBe(200);
+  expect((await res.json()).message).toBe(
+    "Refunded in full. The payment had no booking.",
   );
-  const res = await recover(CHECKOUT_NOTES);
-  expect(res.status).toBe(500);
+  expect(refundBookingPayment).toHaveBeenCalledWith({
+    paymentId: "pay_1",
+    reason: "no booking linked: paid with no booking",
+    initiatedByUserId: "admin_1",
+    dedupeKey: "recover-refund:pay_1",
+  });
+  expect(opsLogCreate).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      surface: "payments.manage",
+      action: "payment.recover",
+      targetKind: "Payment",
+      targetId: "pay_1",
+      reason: "paid with no booking",
+    }),
+    select: { id: true },
+  });
 });

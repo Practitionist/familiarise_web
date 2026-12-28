@@ -63,7 +63,6 @@ const mockParityState = vi.hoisted(() => ({
   ),
   refundBookingPayment: vi.fn((..._a: unknown[]): unknown => undefined),
   recordSystemEvent: vi.fn(async (..._a: unknown[]) => undefined),
-  validateWebhookMetadata: vi.fn((..._a: unknown[]): unknown => undefined),
 }));
 
 const mockParityTx = vi.hoisted(() => ({
@@ -169,11 +168,6 @@ vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEventSafe: (...a: unknown[]) =>
     mockParityState.recordSystemEvent(...(a as [never])),
 }));
-vi.mock("../../schemas/webhooks/metadata", () => ({
-  normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: (...a: unknown[]) =>
-    mockParityState.validateWebhookMetadata(...a),
-}));
 vi.mock("../../lib/payments/core/razorpay", () => ({}));
 vi.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberSuccess: vi.fn(),
@@ -217,7 +211,6 @@ const {
   appointmentFindUnique,
   createEarningsFromPayment,
   refundPayment,
-  validateWebhookMetadata,
 } = mockParityState;
 
 const pendingPayment = {
@@ -281,7 +274,6 @@ beforeEach(() => {
   paymentUpdateMany.mockImplementation(async function () {
     return { count: 1 };
   });
-  validateWebhookMetadata.mockImplementation(() => undefined);
   refundPayment.mockResolvedValue({ id: "rfnd1" });
   appointmentFindUnique.mockResolvedValue(null);
   paymentFindUnique.mockResolvedValue(pendingPayment);

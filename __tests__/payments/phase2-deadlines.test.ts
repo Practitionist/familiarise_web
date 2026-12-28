@@ -49,8 +49,6 @@ const LEARNER_USER = "user-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T10:00:00.000Z");
 
-const consultationCreate = vi.hoisted(() => vi.fn());
-const webhookAppointmentCreate = vi.hoisted(() => vi.fn());
 const webhookTx = vi.hoisted(() => ({
   $executeRaw: vi.fn(async () => 0),
   $queryRaw: vi.fn(async () => [{ prior: "0" }]),
@@ -60,21 +58,11 @@ const webhookTx = vi.hoisted(() => ({
     updateMany: vi.fn(),
     count: vi.fn().mockResolvedValue(1),
   },
-  consultationPlan: {
-    findUnique: vi.fn(async function () {
-      return {
-        expertProfileId: "expert-profile-1",
-        expertProfile: { userId: "expert-user-1" },
-      };
-    }),
-  },
   consultation: {
-    create: consultationCreate,
     updateMany: vi.fn(),
     findUnique: vi.fn(),
   },
   appointment: {
-    create: webhookAppointmentCreate,
     findUnique: vi.fn(),
     update: vi.fn(),
   },
@@ -92,7 +80,6 @@ const webhookTx = vi.hoisted(() => ({
     findMany: vi.fn().mockResolvedValue([]),
   },
   chatChannelDirtyMark: { createMany: vi.fn() },
-  // #1583 A-P1-06 — the legacy creator now opens the request's timeline.
   bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
 }));
 
@@ -139,7 +126,6 @@ vi.mock("../../lib/payments/payouts", () => ({
 vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   __esModule: true,
   postUnappliedReceipt: vi.fn(async () => undefined),
-  releaseUnappliedReceipt: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/email", () => ({
   renderPaymentSuccessEmail: undefined,
@@ -194,11 +180,6 @@ vi.mock("../../lib/enterprise/system-events", () => {
     recordSystemErrorSafe: () => Promise.resolve(),
   };
 });
-vi.mock("../../schemas/webhooks/metadata", () => ({
-  __esModule: true,
-  normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: vi.fn(),
-}));
 // #1846 — a capture can now be refused for a full room (the group-event
 // creators replay the checkout capacity gate), so the reading must be a real
 // one. A bare `vi.fn()` reads as "no reading", which the production gate must
@@ -242,7 +223,6 @@ import {
   createEarningsFromPayment,
   resolvePaymentForEarnings,
 } from "../../lib/payments/payouts";
-import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
 
 const PLAN_TITLE = "Career Strategy Deep Dive";
 
@@ -279,7 +259,7 @@ function primePhase1() {
     paymentStatus: "PENDING",
     userId: LEARNER_USER,
     currency: "INR",
-    appointmentId: null,
+    appointmentId: "appt-1",
     user: {
       id: LEARNER_USER,
       email: "b@x.com",
@@ -287,19 +267,9 @@ function primePhase1() {
       learnerProfile: { id: "learner-profile-1" },
     },
   });
-  consultationCreate.mockResolvedValue({
-    id: "cons-1",
-    consultationPlan: {
-      expertProfileId: "expert-profile-1",
-      expertProfile: { userId: EXPERT_USER },
-    },
-  });
-  webhookAppointmentCreate.mockResolvedValue({
-    id: "appt-1",
-    occurrences: [{ id: "slot-0" }],
-  });
   webhookTx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
+    appointmentType: "CONSULTATION",
     consultation: { id: "cons-1" },
     mentorship: null,
     webinar: null,
@@ -321,7 +291,6 @@ function primePhase1() {
     class: null,
   });
   baseSlotFindFirst.mockResolvedValue({ startsAt: START });
-  (validateWebhookMetadata as Mock).mockReturnValue(METADATA);
 }
 
 /**
@@ -452,18 +421,6 @@ describe("credits-applied bell on capture", () => {
       null,
     );
   });
-
-  it("does not bell again when an operator recovers the payment", async () => {
-    await handlePaymentSuccess(
-      "order1",
-      METADATA as unknown as Record<string, string>,
-      undefined,
-      undefined,
-      { recover: true },
-    );
-
-    expect(stageCreditsApplied).not.toHaveBeenCalled();
-  });
 });
 
 describe("the split time a capture hands to earnings", () => {
@@ -502,53 +459,6 @@ describe("the split time a capture hands to earnings", () => {
     expect(createEarnings).toHaveBeenCalledTimes(1);
     expect(createEarnings).toHaveBeenCalledWith(
       expect.objectContaining({ tx: webhookTx, teamAt: stamped }),
-    );
-  });
-
-  it("parks a capture whose notes fail validation with its capture time, and its recovery splits as of that time", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    (validateWebhookMetadata as Mock).mockImplementationOnce(() => {
-      throw new Error("planId: Required");
-    });
-    await handlePaymentSuccess(
-      "order1",
-      METADATA as unknown as Record<string, string>,
-      10000,
-    );
-    errorSpy.mockRestore();
-
-    const parked = webhookTx.payment.updateMany.mock.calls
-      .map(([args]) => args.data)
-      .find((data) =>
-        String(data.description).startsWith("REQUIRES_MANUAL_RECOVERY"),
-      );
-    expect(parked).toMatchObject({
-      paymentStatus: "SUCCEEDED",
-      capturedAt: expect.any(Date),
-    });
-    expect(createEarnings).not.toHaveBeenCalled();
-
-    // Staff recover the parked row later: the seat is split by the team at the capture.
-    const capturedAt: Date = parked.capturedAt;
-    const createdAt = new Date(capturedAt.getTime() - 3_600_000);
-    const pending = await webhookTx.payment.findUnique();
-    webhookTx.payment.findUnique.mockResolvedValue({
-      ...pending,
-      paymentStatus: "SUCCEEDED",
-      createdAt,
-      capturedAt,
-    });
-    await handlePaymentSuccess(
-      "order1",
-      METADATA as unknown as Record<string, string>,
-      undefined,
-      undefined,
-      { recover: true },
-    );
-
-    expect(createEarnings).toHaveBeenCalledTimes(1);
-    expect(createEarnings).toHaveBeenCalledWith(
-      expect.objectContaining({ tx: webhookTx, teamAt: capturedAt }),
     );
   });
 

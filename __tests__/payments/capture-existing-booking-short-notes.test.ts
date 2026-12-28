@@ -135,7 +135,6 @@ const postUnappliedReceipt = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   __esModule: true,
   postUnappliedReceipt: (...a: unknown[]) => postUnappliedReceipt(...(a as [])),
-  releaseUnappliedReceipt: vi.fn(async () => undefined),
 }));
 const transitionTrial = vi.hoisted(() => vi.fn(async () => undefined));
 const transitionOccurrenceCompletion = vi.hoisted(() => vi.fn());
@@ -203,15 +202,6 @@ vi.mock("../../lib/payments/webhooks/staged-emails", () => ({
   stagePaymentFailedEmail: vi.fn(),
   stagePaymentSuccessBells: vi.fn(),
   stagePaymentSuccessEmail: vi.fn(),
-}));
-const createAppointmentFromWebhook = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/payments/webhooks/legacy-appointment-creation", () => ({
-  __esModule: true,
-  createAppointmentFromWebhook: (...a: unknown[]) =>
-    createAppointmentFromWebhook(...a),
-  LegacyHostTimeHeldError: class extends Error {},
-  RecoveryAlreadyDoneError: class extends Error {},
-  RecoveryRefusedError: class extends Error {},
 }));
 vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
@@ -400,7 +390,6 @@ function expectConfirmed(outcome: unknown) {
   expect(createEarningsFromPayment).toHaveBeenCalledWith(
     expect.objectContaining({ tx }),
   );
-  expect(createAppointmentFromWebhook).not.toHaveBeenCalled();
   expectNoGatewayRead();
 }
 
@@ -856,7 +845,13 @@ describe("a paid trial whose time went to someone else", () => {
     const row = await globalPaymentFindUnique();
     globalPaymentFindUnique.mockResolvedValue({
       ...row,
-      appointment: { ...row.appointment, id: "appt-1", trial: { id: TRIAL } },
+      appointmentId: "appt-1",
+    });
+    tx.appointment.findUnique.mockResolvedValue({
+      id: "appt-1",
+      appointmentType: "TRIAL",
+      trial: { id: TRIAL, status: TrialStatus.AWAITING_PAYMENT },
+      payments: [],
     });
     runTransaction.mockRejectedValueOnce(
       Object.assign(new Error("exclusion"), {
@@ -955,27 +950,19 @@ describe("a capture of the wrong amount", () => {
   });
 });
 
-describe("a capture with no booking yet", () => {
-  it("still parks the same short mentorship notes: the create path needs the period", async () => {
-    // The Payment row exists and has no booking: the create path, not a pre-mint adoption.
+describe("a capture with no booking linked", () => {
+  it("is refunded whatever its notes say, and books nothing", async () => {
+    // The Payment row exists and has no booking; it is not a pre-mint adoption.
     primePayment(null);
 
     expect(
       await handlePaymentSuccess("order_1", mentorshipNotes(), 599400, "pay_1"),
-    ).toBeNull();
-    expect(stampDescriptions()[0]).toMatch(
-      /^REQUIRES_MANUAL_RECOVERY: Metadata validation failed: .*Customer charged but appointment NOT created\.$/,
-    );
+    ).toBe("captured_after_release");
+    expect(stampDescriptions()).toEqual([
+      "Auto-refund pending: payment with no booking linked. Booking NOT confirmed.",
+    ]);
     expect(postUnappliedReceipt).toHaveBeenCalledTimes(1);
-    expect(createAppointmentFromWebhook).not.toHaveBeenCalled();
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
     expectNoGatewayRead();
-    expectOneParkedEvent(/^Metadata validation failed: /);
-    expect(parkedLogLine()).toEqual(
-      expect.objectContaining({
-        event: "CRITICAL_PAYMENT_WITHOUT_APPOINTMENT",
-        appointment_id: null,
-      }),
-    );
   });
 });

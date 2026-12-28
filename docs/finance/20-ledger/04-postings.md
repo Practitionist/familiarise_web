@@ -26,7 +26,7 @@ Every journal the platform posts, by key and lines. All amounts are integer pais
 | `ORG_PAYOUT`            | `orgpayout:<payoutId>`, `orgpayout-reversal:<payoutId>`, and the clawback keys for the organisation rail                                                                  |
 | `EXPERT_DEBT`           | `expert-debt-repayment:<expertProfileId>:<UTR>`, `expert-debt-write-off:<uuid>`                                                                                           |
 | `REFERRAL_CREDIT`       | `referral-vest:`, `referral-redeem:`, `referral-restore:`, `referral-breakage:`, `referral-reverse:`, `referral-issue:` ([credits](07-referral-credits.md#4-the-journal)) |
-| `UNAPPLIED_RECEIPT`     | `unapplied:<paymentId or pay_id>`, `unapplied-released:<paymentId>`                                                                                                       |
+| `UNAPPLIED_RECEIPT`     | `unapplied:<paymentId or pay_id>`                                                                                                                                         |
 | `GATEWAY_FEE`           | `gatewayfee:<pay_id>`                                                                                                                                                     |
 | `GATEWAY_SETTLEMENT`    | `settlement:<settlementId>`                                                                                                                                               |
 | `WALLET_ADJUSTMENT`     | `walletadj:<billingAccountId>:<key>`                                                                                                                                      |

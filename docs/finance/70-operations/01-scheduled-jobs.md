@@ -74,7 +74,7 @@ The capture and refund rules are in [capture confirmation](../10-money-in/02-cap
 | Job (slug)                       | When                      | Bite       | Held | What it does                                                             |
 | -------------------------------- | ------------------------- | ---------- | ---- | ------------------------------------------------------------------------ |
 | `vest-referral-credits`          | :05 and :35               | 10, 20 s   | yes  | Vests or voids referrals after the session and its refund window         |
-| `reconcile-orphaned-payments`    | :10 and :40               | 10, 20 s   | yes  | Links, refunds or escalates a paid payment with no booking               |
+| `reconcile-orphaned-payments`    | :10 and :40               | 10, 20 s   | yes  | Refunds a paid payment with no booking, or lists an old one              |
 | `support-sla-sweep`              | :10 and :40               | 20, 15 s   | no   | SLA and dispute-deadline alerts, 28-day auto-close, conduct auto-refunds |
 | `auto-complete-appointments`     | :15 and :45               | 25, 24 s   | yes  | Completes finished sessions, which lets the earnings hold run out        |
 | `detect-expert-no-shows`         | :20 and :50               | 10, 24 s   | yes  | Proposes an expert no-show, for a person or the window-close pass        |

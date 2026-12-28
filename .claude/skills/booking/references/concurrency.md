@@ -167,11 +167,11 @@ statement, and check with `coversSessions` that the sessions they confirm are
 the ones they locked. An approval that finds an atom held answers its 409
 `SCHEDULE_CONFLICT`. A capture is never decided by a held atom: it throws
 `CaptureLockBusyError`, writes nothing, every door answers pending, and the
-next pass either confirms the booking or finds the clash and refunds it. A
+next pass either confirms the booking or finds the clash and refunds it (one
+whose session has started is refunded at once). A
 confirmation of a payment recorded earlier takes none, because a paid hold
-always reads as busy. The one exception to "first statement" is the legacy capture fallback
-(`createAppointmentFromWebhook`): it locks inside the capture transaction,
-before it writes the 1:1, and a held atom is captured, not booked, refunded. Order inside a
+always reads as busy. A payment with no booking linked is never booked: its
+capture is refunded in full. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
 allocation lock, the per-plan tranche lock, the request and trial doors'
 per-expert `lockRequestCapInTx`), then row locks, then

@@ -73,11 +73,6 @@ vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemError: vi.fn(),
   recordSystemErrorSafe: vi.fn(),
 }));
-vi.mock("../../schemas/webhooks/metadata", () => ({
-  normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: vi.fn(),
-}));
-
 import * as Sentry from "@sentry/nextjs";
 import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
 import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";

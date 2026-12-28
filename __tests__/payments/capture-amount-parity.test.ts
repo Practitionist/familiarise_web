@@ -193,12 +193,6 @@ vi.mock("../../lib/enterprise/system-events", () => {
       recordSystemError(...(a as [never])),
   };
 });
-const validateWebhookMetadata = vi.hoisted(() => vi.fn());
-vi.mock("../../schemas/webhooks/metadata", () => ({
-  normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: (...a: unknown[]) => validateWebhookMetadata(...a),
-}));
-
 import {
   handlePaymentFailure,
   handlePaymentSuccess,
@@ -212,7 +206,6 @@ beforeEach(() => {
   paymentUpdateMany.mockImplementation(async function () {
     return { count: 1 };
   });
-  validateWebhookMetadata.mockImplementation(() => undefined);
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
