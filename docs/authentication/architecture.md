@@ -22,7 +22,7 @@ Words used in this folder:
 
 `middleware.ts` runs at the edge. It stamps the client's IP address on the request, applies the maintenance gate, applies rate limits to routes BetterAuth does not serve ([rate limiting](./rate-limiting-and-abuse.md)) and routes on whether a session cookie is **present**. It cannot validate a session, because `getSession` needs Node-only modules, so a present cookie means "probably signed in" and nothing more. Validation happens in the Node runtime, in BetterAuth and in the [guards](../authorization/README.md).
 
-Under `/api/mobile/v1` it also drops the caller's cookie and puts the app's bearer token in its place, so every reader below works unchanged ([the app's API](../api/mobile-v1.md)). A bearer token on any other path is ignored.
+Under `/api/mobile/v1` it puts the app's bearer token in place of the cookie ([the app's API](../api/mobile-v1.md)).
 
 `/api/auth/*` is public at the edge and served by `app/api/auth/[...all]/route.ts`. That route wraps BetterAuth twice: it copies `X-Retry-After` to `Retry-After` on a 429, and it corrects the answer of `GET /get-session` when the lookup failed (section 3.3). A page guard that finds a cookie but no live session redirects through `/api/auth/clear-stale-session`, because only a route handler can delete a cookie.
 
