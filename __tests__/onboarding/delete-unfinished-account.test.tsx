@@ -25,11 +25,12 @@ vi.mock("@/actions/onboarding-gate.action", () => ({
   completeOnboardingGateAction: vi.fn(),
 }));
 
+import { stubResizeObserver } from "../fixtures/availability-editor";
 import { OnboardingGateForm } from "@/components/onboarding/OnboardingGateForm";
-
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stubResizeObserver();
   // The dialog reads the screen width, which jsdom does not answer.
   vi.stubGlobal("matchMedia", () => ({
     matches: true,
