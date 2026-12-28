@@ -2,7 +2,7 @@
 
 **Needs:** F-AV2 (H2), F-AV4 (H4), F-AV1 (H1). Preview OK.
 **Personas:** H2 (IST), H4 (Asia/Kathmandu), H1 (IST), B2 (Europe/London) for the GET endpoint.
-**Docs under test:** decision 6 in `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/feasibility.ts` (`assessFeasibility`, `planPublishFeasibility`, `buyerFeasibilityNotice`); `app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route.ts`.
+**Docs under test:** decision 6 in `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/feasibility.ts` (`assessFeasibility`, `planPublishFeasibility`, `planRoom`, `nextOpenWeekStart`); `schemas/plan-feasibility.ts` (`planRoomWarning`); `app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route.ts`.
 
 **How the gate counts (so you can predict every number):** the expert's published hours for the next 4 plan weeks, cut on the expert's zone days, snapped inward to the UTC half hour, at most **1 session per day** for a mentorship. Existing bookings are **ignored** when publishing (they are counted at checkout). `impossible` → 422 on publish; `tight` → saved with warnings.
 
@@ -175,15 +175,15 @@ Every case: after a refusal, R-02 shows **no** new plan row; after a save, recor
 
 **Expect:**
 
-- 1 and 2 → 200 `{ verdict, firstWeekPlaceable, sessionsPerWeek: 3, notice }` with header `Cache-Control: private, no-store`. For H1, `verdict` is `ok` (or `tight` only if 03/07 filled H1's weeks), `notice: null` when `ok`. No times, no ids, no names in the body.
-- 3 → 400 "startsAt must be an ISO date-time".
-- 4 → 404 "Plan not found".
+- 1 and 2 → 200 `{ fits, needed, weeks, nextStartsAt, fullyBooked, alreadyHeld, zone, renewalStartsAt }` with header `Cache-Control: private, no-store`. For H1, `needed: 12`, `weeks: 4`, `fits: 12` (lower only if 03/07 filled H1's weeks) and `nextStartsAt: null`. No session times, no ids, no names in the body.
+- 3 → 400 "Invalid feasibility query".
+- 4 → 400, because the id is not an id. An unknown but valid UUID → 404 "Plan not found".
 - 5 → 401 "Unauthorized".
 
 **Probe further:**
 
 - Call step 1 thirty times quickly: when does the rate limiter answer, and with what status and copy?
-- `startsAt` 200 days ahead: accepted? (Checkout refuses starts past 90 days, SU-27; the endpoint doesn't.) Report the mismatch if the checkout page lets you pick such a date and shows a notice for it.
+- `startsAt` 200 days ahead: accepted? (Checkout refuses starts past 90 days, SU-27; the endpoint doesn't.) Report the mismatch if the checkout page lets you pick such a date and shows a warning for it. `nextStartsAt` must be null there: it is never past 90 days.
 
 ## SU-20 — The endpoint counts today's bookings; the publish gate does not
 
@@ -198,10 +198,10 @@ Every case: after a refusal, R-02 shows **no** new plan row; after a save, recor
 
 **Expect:**
 
-- Step 1: `verdict: "tight"`, `firstWeekPlaceable` 2 or 3 depending on which week holds the booking, `notice` = "This expert currently has room for about 2 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded."
+- Step 1: `needed: 12`, `weeks: 4`, `fits: 11` (one evening is taken; fewer when H2 has other bookings or sold plans still to place) and `nextStartsAt: null`. Checkout turns the two numbers into its warning (SU-27).
 - Step 2: 200; `feasibilityWarnings` contains only `LOW_HEADROOM` (no `WEEKS_SHORT`, because publishing ignores bookings).
 
-**Probe further:** "about 2 of 3" is the worst of 4 weeks, not the typical week. If only one week is short, is "currently has room for about 2" fair to the expert? Note it as a copy question for the owner, not a bug.
+**Probe further:** H2 attends a session as a learner on one of those evenings: `fits` drops by one more, because time the expert spends as a learner is busy too.
 
 ## SU-21 — The publish gate reads the expert's zone, not the browser's
 

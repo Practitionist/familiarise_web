@@ -121,7 +121,7 @@
 
 - Three spellings of one action: "Renew now", "Renew Mentorship", "Renew mentorship". **COPY** (P3).
 - The nudge says "You've completed all sessions" for a plan that ended with sessions **not held** (SU-78)? That would be **FALSE-INFO** (P2); check the detail page of SU-78's plan.
-- Does the renewal checkout run the room hint (SU-27) for its own first week, which is in the future?
+- The room warning (SU-27) on a renewal counts the renewal's own first weeks, from the prior plan's end, with the renewed plan left out. Renew `qa-SU-14` on H2: the numbers match the GET with `renewsMentorshipId`, the tick is asked, and no "Start on … instead" is offered, even when its first week has no room. An unpaid renewal of B2's own never adds to the count.
 
 ## SU-84 — The expert has no time left for the remaining weeks
 
@@ -142,7 +142,7 @@
 - Step 1: warnings "No availability is published, so no session can be placed." and "Sessions that never get a time are refunded to the client when the plan ends." Grid cells closed.
 - Step 2: 400 `SLOT_SHORTAGE` with `placeableSessions: 0`; no partial dialog (nothing fits).
 - Step 3: B3 sees the plan as active, with weeks 1–2 delivered or upcoming. Record whether anything tells B3 that the expert has no hours, that unheld sessions are refunded at plan end, or that cancelling now refunds the never-scheduled sessions at 100%.
-- Step 4: red alert and 409 `NOT_PLACEABLE` (week 1 holds nothing).
+- Step 4: "None of your N sessions in the first 4 weeks can get a time right now. …" with a box to tick, and 409 `ROOM_UNCONFIRMED` without the tick. No "Start on … instead" link, because no counted week has room. The tick lets B1 pay, so don't.
 
 **Probe further:**
 

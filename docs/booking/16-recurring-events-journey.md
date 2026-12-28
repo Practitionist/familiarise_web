@@ -27,7 +27,11 @@ No certificate is issued for either. A plan's columns for one stay unused.
 
 `purchaseTermsOf()` stamps the sessions sold (`sessionsTotal`, weeks times sessions a week, a month counting as four weeks), the weekly cap, the session length and the fixed plan end (`planEndsAt`) on the mentorship. A later plan edit applies to new buyers only. A weeks plan ends at the midnight closing its last week, so a 26-week plan of 3 sessions sells 78.
 
-The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`), an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`) and a first week that the expert's hours, minus other sold plans' unplaced sessions, cannot hold at all (409 `NOT_PLACEABLE`). A thin week still sells, after the buyer is told how many sessions fit. Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends. Its first week is judged from its own start, with the renewed plan left out; the page blocks Pay only when that read judged the renewal's start, and the server refuses either way.
+The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`) and an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`). Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends. Its first weeks are counted from its own start, with the renewed plan left out.
+
+**Too few open hours never refuse a sale.** Checkout counts how many sessions of the first weeks (four, or fewer for a shorter plan) can get a time in the expert's hours, after booked time and other sold plans' unplaced sessions. When some can't, the page says so above Pay and asks for a tick. The tick stands only for that start and that count, so a changed start or a new count clears it. The page sends the missing number as `acceptedUnplacedSessions`. `assertMentorshipDemandRoom()` counts again before the gateway order and in the commit, and answers 409 `ROOM_UNCONFIRMED` when more sessions lack a time than were accepted. The booking's opening history row keeps what was accepted. When the first week has no room but a later counted week does, the page also offers "Start on 18 January instead", never for a renewal.
+
+**Example.** Priya picks a 4-week plan of 3 sessions a week, and Hannah's hours still fit 6 of its 12 sessions. Priya reads "Only 6 of your 12 sessions in the first 4 weeks can get a time right now." If she pays without the tick, no order is made. With it, the request carries `acceptedUnplacedSessions: 6` and she pays for all 12. If another buyer takes one of those times first, 7 are missing, so the server asks her again and charges nothing. If no session gets a time within 48 hours she is refunded in full; if some do, the rest is refunded when the plan ends.
 
 **Example.** Priya buys Hannah's plan of 12 weeks, 2 sessions of an hour a week, for ₹12,000.00 (1,200,000 paise), starting Monday 11 January 2027 IST. The mentorship records 24 sessions and ends at midnight after 4 April.
 
@@ -187,6 +191,7 @@ The card sits under the title, beside the content on a wide screen and before it
 
 ## Deprecated & Superseded Approaches
 
+- A checkout that refused a mentorship when the expert's first weeks had too little room.
 - A cycle of 7 days that opened only after the previous one was delivered, and a background job that placed weeks or filled classes.
 - One `Appointment` per plan session, and class learners linked to each session.
 - A class's second save re-planning it unless a flag said to add, session numbers in save order, and counts over only the sessions that exist.

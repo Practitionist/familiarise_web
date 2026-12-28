@@ -114,7 +114,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Trigger:** SU-45 (Auto finds 2 of 3).
 
-**Expect:** the partial dialog "Only 2 of 3 sessions fit" with "Schedule 2 now"; the toast after "Some sessions scheduled" / "2 of 3 sessions now have times. The remaining 1 session stays unscheduled until more availability opens."
+**Expect:** the partial dialog "Only 2 of 3 sessions fit" with "Schedule 2 now"; the toast after "Some sessions scheduled" / "2 of 12 sessions now have times. …" (the whole plan is counted, and the sentence after it says why the third session has no time)
 
 **Probe further:** the manual sentence "You picked 2 of 3 sessions." reads as a count, not a refusal. Does the page say what to do with the third?
 
@@ -144,19 +144,23 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 ## UX-61 — `PLAN_NOT_FEASIBLE` (422) and the feasibility reasons
 
-**Trigger:** SU-11, SU-12, SU-16 (publish); SU-14 (tight, 201 with warnings); SU-27 (checkout room hint).
+**Trigger:** SU-11, SU-12, SU-16 (publish); SU-14 (tight, 201 with warnings); SU-27 (checkout room warning).
 
 **Expect:** reasons: "No availability is published, so no session can be placed."; "Each session is N minutes, but the longest published window is M minutes."; "The plan needs S sessions a week (at most C a day), but the published hours fit at most B in any week."; "K of the next W weeks can't fit S sessions around existing bookings."; "The published hours fit only B sessions in the best week, so one busy day can leave a week short."
 
 **Probe further:** "minutes" for 210 ("Each session is 210 minutes") vs hours elsewhere in the editor. Do warnings (LOW_HEADROOM, WEEKS_SHORT) show anywhere after a 201? (Writer report: no component reads them.)
 
-## UX-62 — `NOT_PLACEABLE`: one code, two meanings
+## UX-62 — `ROOM_UNCONFIRMED` at checkout, `NOT_PLACEABLE` on a reschedule
 
-**Trigger:** SU-28 (checkout with nothing free in week 1); CO-47 style learner proposal whose auto-confirm was refused (reschedule outcome).
+**Trigger:** SU-27 and SU-28 (a mentorship bought without the tick); CO-47 style learner proposal whose auto-confirm was refused (reschedule outcome).
 
-**Expect:** checkout 409, toast "Not enough open time for this plan", sentence "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours."; reschedule 200 outcome `NOT_PLACEABLE` with "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time."
+**Expect:**
 
-**Probe further:** the second is a success response reusing an error code's name. Clients that branch on `code` can't tell them apart. **COPY** (P3, code naming). Is the second sentence true (is the original time still restorable by withdrawing)?
+- Checkout page, Pay without the tick: nothing is sent; "Tick this box before you pay." at the box.
+- Checkout 409 `ROOM_UNCONFIRMED` with `fits`, `needed`, `weeks`. The page keeps the refusal at the box ("These are the latest numbers. Tick this box before you pay. You have not been charged.") and shows no toast. Its own title, for a page that can't read the counts, is "Some sessions may not get a time".
+- Reschedule 200 outcome `NOT_PLACEABLE` with "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time."
+
+**Probe further:** does a buyer understand from the warning alone what they pay today, and when money comes back? For the reschedule: is the second sentence true (is the original time still restorable by withdrawing)?
 
 ## UX-63 — `SLOT_TOO_SOON` and `SLOT_NOT_ON_GRID`
 

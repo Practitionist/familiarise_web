@@ -96,6 +96,8 @@ A webinar or class buyer has one payment per shared appointment, so a second pur
 
 The buyer's own held seat counts as taken, so an event can read full to the person holding its last seat. Opening that checkout again asks `POST /api/checkout/own-open-order` and goes to their open payment (`useOwnSeatOrder` in `app/checkout/plans/useOwnSeatOrder.ts`). A page where they already pressed Pay stays, so the payment window is not lost, and Pay resumes the same order. Everyone else reads "Sold out", with no word of who holds the seat.
 
+A buyer who comes back to their own open mentorship order resumes it without a new count of the expert's hours. A new order counts them first, and asks the buyer to accept the sessions that have no time yet (409 `ROOM_UNCONFIRMED`, [plans](./16-recurring-events-journey.md#what-is-frozen-at-purchase)). The accepted number is part of the attempt's fingerprint (`lib/payments/operations/checkout-replay.ts`), so a request with a new number is a new attempt, never a replay of the old one.
+
 ## 5. Notices for a booking no capture will announce
 
 A card booking is announced at capture. A booking checkout confirms itself (the no-gateway rails) stages its booked bell and email on the same transaction (`lib/payments/checkout/booked-notice.ts`), so a committed booking always has them owed. A mentorship has no session yet, so only its expert hears that sessions need scheduling, keyed `mentorship-bought:<paymentId>` on either rail. On an organisation rail the learner's notice names the organisation that paid, unless the booking is over the programme's limit and an extra charge is due.
