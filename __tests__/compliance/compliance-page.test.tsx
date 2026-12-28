@@ -62,6 +62,7 @@ const ERASURE = {
   id: "er-1",
   status: "PENDING",
   requestedAt: "2026-12-01T08:40:00.000Z",
+  completedAt: null,
   reason: "I no longer use the service",
   owedSteps: [],
   selfService: false,
@@ -78,7 +79,7 @@ const posts = () =>
     .filter(([, init]) => init?.method === "POST")
     .map(([url, init]) => ({ url: String(url), body: JSON.parse(init.body) }));
 
-function renderPage(search = "") {
+function renderPage(search = "", erasure: object = ERASURE) {
   window.history.replaceState(null, "", `/dashboard/admin/compliance${search}`);
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const path = String(url);
@@ -98,7 +99,7 @@ function renderPage(search = "") {
         };
       }
       if (path.startsWith("/api/admin/erasure-requests")) {
-        return { data: [ERASURE], total: 1, page: 1, pageSize: 20 };
+        return { data: [erasure], total: 1, page: 1, pageSize: 20 };
       }
       return { data: [], total: 0, page: 1, pageSize: 20 };
     };
@@ -206,6 +207,24 @@ describe("erasure requests", () => {
       expect(gets()).toContain("/api/admin/erasure-requests?page=2&limit=20"),
     );
   });
+});
+
+it("a request its owner took back says when and offers no decision", async () => {
+  renderPage("?status=WITHDRAWN", {
+    ...ERASURE,
+    status: "WITHDRAWN",
+    completedAt: "2026-12-02T08:40:00.000Z",
+  });
+  const row = within(
+    (await screen.findByText("Olivia Rao wants their data erased")).closest(
+      "li",
+    ) as HTMLElement,
+  );
+  expect(row.getByText("Withdrawn")).toBeTruthy();
+  expect(row.getByText(/Taken back by the account holder/)).toHaveTextContent(
+    "2 Dec 2026, 2:10 pm IST",
+  );
+  expect(row.queryByRole("button")).toBeNull();
 });
 
 describe("deciding an erasure request", () => {

@@ -90,7 +90,7 @@ async function openRequestUserId(id: string): Promise<string> {
   if (!request) {
     throw new OpsRefusal("NOT_FOUND", "Request not found", 404);
   }
-  if (request.status === "COMPLETED" || request.status === "REJECTED") {
+  if (!OPEN_STATUSES.includes(request.status)) {
     throw closedRefusal(request.status);
   }
   if (!request.userId) {
@@ -219,7 +219,7 @@ async function erasureStopped(
       409,
     );
   }
-  // Rejected or completed meanwhile: the scrub rolled back whole.
+  // Closed meanwhile: the scrub rolled back whole.
   if (err instanceof ErasureRequestClosedError) return settledElsewhere(id);
   // Back to PENDING only while nothing is scrubbed: the retry sweep completes a scrubbed
   // request, and only from IN_PROGRESS. `notes` shows the admin what blew up either way.
