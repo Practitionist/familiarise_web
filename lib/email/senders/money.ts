@@ -118,6 +118,8 @@ export interface RefundProcessedEmailArgs {
   rail?: FundingRail;
   /** The refund's own reason; the receipt names the sessions a platform problem took. */
   reason?: string | null;
+  /** The refund ended the booking it paid for. */
+  bookingOver?: boolean;
 }
 
 function refundProcessedSpec(
@@ -141,7 +143,11 @@ function refundProcessedSpec(
         returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
-        note: refundNote(args.reason, Number(args.amountPaise)),
+        note: refundNote(
+          args.reason,
+          Number(args.amountPaise),
+          args.bookingOver,
+        ),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,

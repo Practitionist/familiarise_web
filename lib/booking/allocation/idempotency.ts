@@ -16,7 +16,11 @@ import {
   intervalStartsOf,
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
-import { sessionsTotalOf } from "@/lib/booking/entitlement";
+import {
+  mentorshipEntitlement,
+  soldTermsOf,
+  type EntitlementOccurrence,
+} from "@/lib/booking/entitlement";
 import { mentorshipUnpaidError } from "@/lib/booking/booking-rule-error";
 import { AllocationIdempotencyMismatchError } from "@/utils/scheduling-engine/errors";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
@@ -331,39 +335,21 @@ export async function replayPartialCounts(
   eventId: string,
   appointments: {
     deletedAt?: Date | null;
-    occurrences?: {
-      deletedAt?: Date | null;
-      isTentative?: boolean;
-      completionStatus?: string;
-    }[];
+    occurrences?: EntitlementOccurrence[];
   }[],
   db: PrismaLike = prisma,
 ): Promise<Partial<AllocationResult>> {
   if (!isRecurringEventType(eventType)) return {};
 
-  // a mentorship's total is the frozen entitlement, not the plan.
-  const mentorshipRow =
-    eventType === "mentorship"
-      ? await db.mentorship.findUnique({
-          where: { id: eventId },
-          select: {
-            sessionsTotal: true,
-            sessionsRefunded: true,
-            mentorshipPlan: { select: { totalSessions: true } },
-          },
-        })
-      : null;
-  // A mentorship needs the sessions sold less those a support refund removed.
-  const requiredSessions =
-    eventType === "mentorship"
-      ? mentorshipRow &&
-        sessionsTotalOf(mentorshipRow) - mentorshipRow.sessionsRefunded
-      : (
-          await db.class.findUnique({
-            where: { id: eventId },
-            select: { classPlan: { select: { totalSessions: true } } },
-          })
-        )?.classPlan?.totalSessions;
+  if (eventType === "mentorship") {
+    return replayPlanWeekCounts(eventId, appointments, db);
+  }
+  const requiredSessions = (
+    await db.class.findUnique({
+      where: { id: eventId },
+      select: { classPlan: { select: { totalSessions: true } } },
+    })
+  )?.classPlan?.totalSessions;
 
   if (!requiredSessions || requiredSessions <= 0) return {};
 
@@ -379,5 +365,54 @@ export async function replayPartialCounts(
     placedSessions,
     requiredSessions,
     unplacedSessions: Math.max(0, requiredSessions - placedSessions),
+  };
+}
+
+/**
+ * A mentorship is placed a plan week at a time, so its replay is short only
+ * when the open week already holds some of its sessions and has room for more.
+ */
+async function replayPlanWeekCounts(
+  mentorshipId: string,
+  appointments: {
+    deletedAt?: Date | null;
+    occurrences?: EntitlementOccurrence[];
+  }[],
+  db: PrismaLike,
+): Promise<Partial<AllocationResult>> {
+  const sold = await db.mentorship.findUnique({
+    where: { id: mentorshipId },
+    select: {
+      sessionsTotal: true,
+      sessionsRefunded: true,
+      sessionsPerWeek: true,
+      schedulingPeriodStartsAt: true,
+      schedulingTimezone: true,
+      planEndsAt: true,
+      mentorshipPlan: {
+        select: {
+          totalSessions: true,
+          sessionsPerWeek: true,
+          durationInMonths: true,
+        },
+      },
+    },
+  });
+  if (!sold) return {};
+  const { cycle } = mentorshipEntitlement({
+    ...soldTermsOf(sold),
+    occurrences: appointments
+      .filter((a) => !a.deletedAt)
+      .flatMap((a) => a.occurrences ?? []),
+    schedulingPeriodStartsAt: sold.schedulingPeriodStartsAt,
+    schedulingTimezone: sold.schedulingTimezone,
+    planEndsAt: sold.planEndsAt,
+  });
+  if (cycle.filled === 0 || cycle.nextBatch === 0) return {};
+  return {
+    partial: true,
+    placedSessions: cycle.filled,
+    requiredSessions: cycle.filled + cycle.nextBatch,
+    unplacedSessions: cycle.nextBatch,
   };
 }

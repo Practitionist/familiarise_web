@@ -142,7 +142,7 @@ sequenceDiagram
   end
 ```
 
-The refund uses `refundBookingPayment()`, the same function a cancellation uses. It goes back the way the money came (card, organisation wallet or invoice, or platform credits) and reverses earnings, TDS, GST and the journal ([refunds](../finance/30-refunds-disputes/README.md)). By default the buyer **keeps their seat**. "Also release the customer's seat" ends their access, but cancels no booking; for that staff use **Cancel booking** on the Ops panel. A credit refund always releases the seat.
+The refund uses `refundBookingPayment()`, the same function a cancellation uses. It goes back the way the money came (card, organisation wallet or invoice, or platform credits) and reverses earnings, TDS, GST and the journal ([refunds](../finance/30-refunds-disputes/README.md)). The buyer **keeps their place** while money is left; giving back the whole price ends the booking. "Also take away their place" ends their access on a part refund, but cancels no booking; for that staff use **Cancel booking** on the Ops panel. A credit refund always takes the place.
 
 | Rule                 | Limit                                                                                                                                                     | Enforced by                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |

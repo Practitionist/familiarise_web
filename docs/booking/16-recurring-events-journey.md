@@ -126,7 +126,7 @@ The re-plan count is `T` less the sessions already delivered or imminent.
 | Two saves at once                    | The second waits on the event, booking and expert locks, then is judged afresh |
 | A class that is not whole            | Cannot be sold: 409 `CLASS_NOT_SCHEDULED`                                      |
 
-Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. The repeated `Idempotency-Key` replays the first plan or a whole re-plan, never an add.
+Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. A repeated `Idempotency-Key` replays the latest save, an add included ([the replay rule](04-api-reference.md)).
 
 Only a live, unsold class inside its dates is counted against its plan, as in "25 of 36 scheduled". A sold, completed, cancelled or ended class counts the sessions it has (`classTakesSessions`).
 

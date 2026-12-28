@@ -1149,7 +1149,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                   refundRowId: boundRefundRowId,
                   amount: requested,
                   currency: SETTLEMENT_CURRENCY,
-                  note: refundNote(cause, requested),
+                  note: refundNote(cause, requested, seat.bookingOver),
                   ...(input.customerReason
                     ? { reason: input.customerReason }
                     : {}),
@@ -1169,8 +1169,9 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             ) {
               stagedEmails = await stageRefundProcessedEmail(
                 tx,
-                receiptArgs,
-                receipt,
+                { ...receiptArgs, bookingOver: seat.bookingOver },
+                // The receipt rendered ahead does not know the refund ended the booking.
+                seat.bookingOver ? null : receipt,
               );
             }
           }

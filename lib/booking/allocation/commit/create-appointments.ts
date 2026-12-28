@@ -190,11 +190,11 @@ export async function createAppointments(
         : row;
     });
 
-    // A reused wrapper keeps the key its first batch stamped, so a retry of
-    // that batch still replays; a later batch stamps only a wrapper with none.
+    // The wrapper carries its latest batch's key: the batch whose answer can
+    // still be lost and sent again.
     if (wrapperId && idempotencyKey) {
       await tx.appointment.updateMany({
-        where: { id: wrapperId, allocationIdempotencyKey: null },
+        where: { id: wrapperId },
         data: { allocationIdempotencyKey: idempotencyKey },
       });
     }

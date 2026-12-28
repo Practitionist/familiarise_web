@@ -13,6 +13,7 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
+import { endPaidBackBooking } from "@/lib/booking/paid-back-booking-end";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import {
   disputeReturnedPaise,
@@ -68,13 +69,16 @@ export const refundedSeat = (actorUserId: string | null | undefined) => ({
 export type SeatDecision = {
   endsSeat: boolean;
   revocationGeneration: Date | null;
+  /** Set when ending the seat also ended its 1:1 booking, so the refund notice says so. */
+  bookingOver?: true;
 };
 
 const KEEP_SEAT: SeatDecision = { endsSeat: false, revocationGeneration: null };
 
 /**
  * Decides a SUCCEEDED refund's seat once, in the Serializable transaction that settled it, counting only SUCCEEDED
- * refunds and what the bank took through disputes; ending it stamps the seat REFUNDED and writes the payer's revocation intent there too.
+ * refunds and what the bank took through disputes; ending it stamps the seat REFUNDED, cancels a 1:1 or plan whose
+ * whole price went back, and writes the payer's revocation intent there too.
  */
 export async function settleRefundSeatTx(
   tx: Tx,
@@ -104,7 +108,8 @@ export async function settleRefundSeatTx(
   if (!row || row.status !== RefundStatus.SUCCEEDED) return KEEP_SEAT;
   if (typeof row.endsSeat === "boolean")
     return { endsSeat: row.endsSeat, revocationGeneration: null };
-  const intent = storedSeatIntent(row.metadata) ?? opts.fallbackIntent;
+  const stored = storedSeatIntent(row.metadata);
+  const intent = stored ?? opts.fallbackIntent;
   // A refund no booking door asked for (a dashboard refund, a capture auto-refund) leaves the seat alone.
   if (!intent) return KEEP_SEAT;
   const { payment } = row;
@@ -128,16 +133,22 @@ export async function settleRefundSeatTx(
     "REFUNDED",
     refundedSeat(opts.actorUserId),
   );
+  let bookingOver = false;
   if (payment.appointmentId) {
     await syncExtraSeats(tx, payment.appointmentId);
-    await endExtrasOfPaidBackPlan(tx, payment.appointmentId, {
-      at: new Date(),
-      actorUserId: opts.actorUserId,
-    });
+    const ending = { at: new Date(), actorUserId: opts.actorUserId };
+    await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
+    // Replaying a refund from before its intent was stored settles the seat, never the booking.
+    if (stored)
+      bookingOver = await endPaidBackBooking(tx, payment.appointmentId, ending);
   }
   const revocationGeneration = await persistRefundRevocationInTx(tx, {
     refundId: refundRowId,
     payerUserId: payment.userId,
   });
-  return { endsSeat, revocationGeneration };
+  return {
+    endsSeat,
+    revocationGeneration,
+    ...(bookingOver ? { bookingOver: true as const } : {}),
+  };
 }

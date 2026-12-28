@@ -289,6 +289,21 @@ describe("a class saved in parts", () => {
     expect(await sessionsOf(classId)).toEqual(saved);
   });
 
+  it("the add sent again with its own key answers the save and places nothing more", async () => {
+    const { classId } = await classWithFourSaved();
+    const missing = sessionsOn([7, 8]);
+    const key = `add-${randomUUID()}`;
+
+    const added = await save(classId, missing, { idempotencyKey: key });
+    expect(added).toMatchObject({ success: true });
+    const whole = await sessionsOf(classId);
+    expect(whole).toHaveLength(PLAN_SESSIONS);
+
+    const again = await save(classId, missing, { idempotencyKey: key });
+    expect(again).toMatchObject({ success: true });
+    expect(await sessionsOf(classId)).toEqual(whole);
+  });
+
   it("a class with a live seat refuses the add and keeps its sessions", async () => {
     const { classId, saved, bookingId } = await classWithFourSaved();
     const buyer = await seedSeatBuyer();
