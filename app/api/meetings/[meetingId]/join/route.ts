@@ -267,6 +267,9 @@ export async function POST(
       callId: resolvedCallId,
       role: access.role,
       ...(access.coPresenter ? { coPresenter: true } : {}),
+      ...(access.startsLiveAtBookedTime
+        ? { startsLiveAtBookedTime: true }
+        : {}),
     });
   } catch (error) {
     if (error instanceof StreamUnavailableError) {

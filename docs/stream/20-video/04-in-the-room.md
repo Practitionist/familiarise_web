@@ -20,7 +20,7 @@ In a webinar or class only people who can be seen or heard get a tile, and alway
 
 ## Backstage and Go Live
 
-A webinar or class room starts in backstage. Attendees see "We start when your expert is ready" (with the expert's first name), and a host or co-presenter presses **Start the webinar** or **Start the class** (`POST …/live`, `403 not_host` for anyone else). When the host's first join succeeds, the browser also calls `POST …/host-live`, which rings the paid seats once for the session: it is for the plan's host, not a co-presenter, and a repeat rings nobody.
+A webinar or class room starts in backstage. Attendees see "We start when your expert is ready" (with the expert's first name), and the host presses **Start the webinar** or **Start the class** (`POST …/live`, `403 not_host` for anyone who is not a host or co-presenter). A co-presenter gets the button at the booked start time; before it the line names who can start and from when they can, and the route answers `403 before_start` with `startsAt` ([the rule](../../collaborators/02-permissions-and-roles.md#what-each-role-may-do)). When the host's first join succeeds, the browser also calls `POST …/host-live`, which rings the paid seats once for the session: it is for the plan's host, not a co-presenter, and a repeat rings nobody.
 
 A voice that arrives mid-session (on stage, or to a host or speaker who has just allowed the recording) does not publish by itself: the SDK publishes a device only when it is switched on or at join. So the room switches the microphone off and says to turn it on.
 

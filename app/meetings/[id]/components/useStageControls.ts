@@ -18,6 +18,7 @@ import { stageChangedEventSchema } from "@/lib/meetings/stage-qa";
 import { filterStreamPublishPermissions } from "@/lib/stream/video-contracts";
 
 import type { RecordingChoice } from "../hooks/useRecordingNotice";
+import { formatTimeOfDay } from "../session-info";
 import {
   DEVICE_WORD,
   type LockReader,
@@ -32,6 +33,10 @@ import { useRoomLock } from "./useRoomLock";
 interface StageControlsArgs {
   appointmentType: string | null;
   isHost: boolean;
+  /** Set for a host who may start the broadcast only from this time on. */
+  startsLiveFrom?: Date | null;
+  /** The viewer's time zone, for the times these controls name. */
+  zone?: string | null;
   /** This person's recording answer; absent where the session is never recorded. */
   recordingChoice?: RecordingChoice;
 }
@@ -47,6 +52,26 @@ const useDefaultUndefined = () => undefined;
 
 const refusalReason = z.object({ reason: z.string() });
 
+const beforeStart = z.object({
+  reason: z.literal("before_start"),
+  startsAt: z.coerce.date(),
+});
+
+/** Whether a time is still ahead; turns false by itself when it comes. */
+function useIsAhead(at: Date | null): boolean {
+  const atMs = at?.getTime() ?? null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (atMs === null) return;
+    const left = atMs - Date.now();
+    if (left <= 0) return setNow(Date.now());
+    // A timer may fire a moment early, so the time itself is the floor.
+    const id = setTimeout(() => setNow(Math.max(Date.now(), atMs)), left);
+    return () => clearTimeout(id);
+  }, [atMs]);
+  return atMs !== null && now < atMs;
+}
+
 const stageUrl = (callId: string) =>
   `/api/meetings/${encodeURIComponent(callId)}/stage`;
 
@@ -58,6 +83,8 @@ const isShareRequest = ({ permissions }: PermissionRequestEvent) =>
 export function useStageControls({
   appointmentType,
   isHost,
+  startsLiveFrom = null,
+  zone = null,
   recordingChoice,
 }: StageControlsArgs) {
   const call = useCall();
@@ -137,6 +164,8 @@ export function useStageControls({
     isCallLive,
     isBackstageEnabled: Boolean(settings?.backstage?.enabled),
   });
+
+  const waitsForStart = useIsAhead(startsLiveFrom);
 
   const canSendAudio = Boolean(
     ownCapabilities?.includes(OwnCapability.SEND_AUDIO),
@@ -273,7 +302,12 @@ export function useStageControls({
       );
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || "Could not start the live session.");
+        const early = beforeStart.safeParse(body);
+        throw new Error(
+          early.success
+            ? `${body.error} You can start it from ${formatTimeOfDay(early.data.startsAt, zone)}.`
+            : body.error || "Could not start the live session.",
+        );
       }
       toast({
         title: "Session is now live",
@@ -429,6 +463,10 @@ export function useStageControls({
     awaitingGoLive,
     isGoingLive,
     goLive,
+    /** The time a co-host may start from, while it is still ahead; null when they may start now. */
+    startsLiveFrom: waitsForStart
+      ? formatTimeOfDay(startsLiveFrom, zone)
+      : null,
     /** Requests to speak that a host has not answered. */
     requests: isHost ? requests : [],
     approve: (request: PermissionRequestEvent) => answer(request, "grant"),
