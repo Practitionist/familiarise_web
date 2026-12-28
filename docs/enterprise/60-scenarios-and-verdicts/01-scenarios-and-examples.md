@@ -146,8 +146,8 @@ For a salaried expert, the shape a consulting firm wants, `ORG_PAYABLE` would be
 - With `ENABLE_HOST_ORGS` off there is no host share: the sale splits like an independent expert's.
 - A platform-funded discount code is refused on a hosted expert's sale (`DISCOUNT_NOT_APPLICABLE`), because the host split leaves nothing to fund it from.
 - Changing the rate card does not move money already earned. The split is resolved as of the booking time and stamped on the earnings row.
-- A webinar or class co-hosted by an expert of another host pays that co-host themself; their own organisation gets a row only on a plan it owns.
-- An expert at two hosts earns through the one that owns the plan sold, and otherwise through the oldest membership. The next section shows the effect.
+- A webinar or class co-hosted by someone who is not an active expert of the organisation that owns it pays that co-host themself; their own organisation gets a row only on a plan it owns.
+- The expert who sells the plan, when at two hosts, earns through the one that owns the plan, and otherwise through the oldest membership. A co-host never falls back to a membership. The next section shows the effect.
 
 ## Grace and Arjun: when the organisation layer does nothing
 

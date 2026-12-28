@@ -14,25 +14,34 @@ vi.mock("@/hooks/use-toast", () => ({
 vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
 
 import {
+  EXPECTED_USER_HEADER,
+  setExpectedUser,
+} from "@/lib/auth/identity-header";
+import { DisplayZoneProvider } from "@/lib/time/zoned-format";
+import {
+  ErasureRequestUnread,
   KeepAccount,
   useOpenErasureRequest,
 } from "@/components/dashboard/account/KeepAccount";
 
 const REQUESTS = "/api/users/me/erasure-requests";
 let status = "PENDING";
-let refusal: string | null = null;
+let refusal: { status: number; error: string } | null = null;
+let readable = true;
 /** The withdraw door: it settles the request, or refuses with a sentence. */
 function withdraw() {
   if (!refusal) status = "WITHDRAWN";
   return {
     ok: !refusal,
-    json: async () => (refusal ? { error: refusal, code: "X" } : {}),
+    status: refusal?.status ?? 200,
+    clone: () => ({ json: async () => ({}) }),
+    json: async () => (refusal ? { error: refusal.error, code: "X" } : {}),
   };
 }
 const send = vi.fn(async (url: string, _init?: RequestInit) =>
   url === REQUESTS
     ? {
-        ok: true,
+        ok: readable,
         json: async () => ({
           // What GET answers: every stored column, newest request first.
           data: [
@@ -57,6 +66,8 @@ const original = globalThis.fetch;
 beforeEach(() => {
   status = "PENDING";
   refusal = null;
+  readable = true;
+  setExpectedUser("u-1");
   vi.clearAllMocks();
   globalThis.fetch = send as unknown as typeof fetch;
 });
@@ -65,13 +76,20 @@ afterEach(() => {
 });
 
 function Row() {
-  const request = useOpenErasureRequest();
+  const { request, retry } = useOpenErasureRequest();
+  if (retry) return <ErasureRequestUnread retry={retry} />;
   return request ? <KeepAccount request={request} /> : <p>No request</p>;
 }
 const open = () =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Row />
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <DisplayZoneProvider zone="UTC">
+        <Row />
+      </DisplayZoneProvider>
     </QueryClientProvider>,
   );
 
@@ -94,9 +112,10 @@ it("asks once more, withdraws the request and then shows none", async () => {
   ).toHaveTextContent("We have not started yet, so you can still keep it.");
   await pressKeep();
   await waitFor(() =>
-    expect(send).toHaveBeenCalledWith(`${REQUESTS}/withdraw`, {
-      method: "POST",
-    }),
+    expect(send).toHaveBeenCalledWith(
+      `${REQUESTS}/withdraw`,
+      expect.objectContaining({ method: "POST" }),
+    ),
   );
   expect(await screen.findByText("No request")).toBeTruthy();
   expect(mockToast).toHaveBeenCalledWith(
@@ -104,12 +123,46 @@ it("asks once more, withdraws the request and then shows none", async () => {
   );
 });
 
-it("shows the server's sentence when staff started meanwhile", async () => {
-  refusal = "We have already started.";
+it("names the account it was opened for, so another tab's sign-in is refused", async () => {
   open();
   await pressKeep();
-  expect(await screen.findByText("We have already started.")).toBeTruthy();
+  await waitFor(() => expect(status).toBe("WITHDRAWN"));
+  const init = send.mock.calls.find(([url]) => url !== REQUESTS)![1]!;
+  expect(new Headers(init.headers).get(EXPECTED_USER_HEADER)).toBe("u-1");
+});
+
+it("says that staff started meanwhile, and shows the request as it stands now", async () => {
+  refusal = { status: 409, error: "We have already started." };
+  open();
+  await screen.findByRole("button", { name: "Keep my account" });
+  status = "IN_PROGRESS";
+  await pressKeep();
+  expect(
+    await screen.findByRole("link", { name: "Contact support" }),
+  ).toBeTruthy();
+  expect(mockToast).toHaveBeenCalledWith(
+    expect.objectContaining({ description: "We have already started." }),
+  );
+});
+
+it("keeps the dialog open with the sentence when the server failed", async () => {
+  refusal = { status: 500, error: "Something broke." };
+  open();
+  await pressKeep();
+  expect(await screen.findByText("Something broke.")).toBeTruthy();
   expect(mockToast).not.toHaveBeenCalled();
+});
+
+it("does not read a failed load as having no request, and offers another try", async () => {
+  readable = false;
+  open();
+  const again = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("No request")).toBeNull();
+  readable = true;
+  fireEvent.click(again);
+  expect(
+    await screen.findByRole("button", { name: "Keep my account" }),
+  ).toBeTruthy();
 });
 
 it("offers no way back once staff have started, only support", async () => {

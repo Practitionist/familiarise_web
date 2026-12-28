@@ -12,11 +12,14 @@ import {
 } from "@/lib/compliance/erasure/notices";
 
 export async function POST() {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth({ expectUser: true });
   if (auth.error) return auth.error;
   const userId = auth.session.user.id;
 
   const done = await prisma.$transaction(async (tx) => {
+    // The person's row first, as an erasure takes it, or the receipt could keep an address already
+    // cleared. NO KEY: staff's doors hold the request while they key-share this row.
+    await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
     // One conditional write, as staff's doors and the self-service deletion make: whoever moves the
     // request first has it, and the others match nothing.
     const [request] = await tx.erasureRequest.updateManyAndReturn({

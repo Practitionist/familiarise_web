@@ -128,7 +128,7 @@ A ₹1,000 webinar seat (100,000 paise) on a plan whose organisation has the 30%
 | Host         | 70,000 | 10,500       | 52,500       | 7,000                |
 | Collaborator | 30,000 | 3,600        | 24,000       | 2,400                |
 
-Test: `__tests__/payments/multi-party-split.test.ts`, case 2 (the two organisation shares sum to 9,400 and the journal balances at 100,000).
+Test: `__tests__/payments/multi-party-split.test.ts`, case 2, for the amounts (the two organisation shares sum to 9,400 and the journal balances at 100,000). Which organisation takes a share is proven on real rows in `__tests__/db/collaborators/cohost-pay.db.test.ts`.
 
 ### A plan owned by an organisation alone
 

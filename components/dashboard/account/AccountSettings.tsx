@@ -10,7 +10,11 @@ import { DATA_CONSENT_ANCHOR } from "@/lib/dashboard/account-href";
 import { AccountDetailsSection, zoneName } from "./AccountDetailsSection";
 import { AccountRow } from "./AccountRow";
 import { ConsentSection } from "./ConsentSection";
-import { KeepAccount, useOpenErasureRequest } from "./KeepAccount";
+import {
+  ErasureRequestUnread,
+  KeepAccount,
+  useOpenErasureRequest,
+} from "./KeepAccount";
 import {
   ConnectedAccountsSection,
   PasswordSection,
@@ -109,7 +113,7 @@ export function AccountSettings({
   // Stable per row: a row with an anchor listens for the hash through it.
   const [openConsent] = useState(() => setRow("consent"));
   const [openDelete] = useState(() => setRow("delete"));
-  const erasure = useOpenErasureRequest();
+  const { request: erasure, retry: retryErasure } = useOpenErasureRequest();
 
   const closeAccount = () => {
     openDelete(true);
@@ -185,6 +189,7 @@ export function AccountSettings({
           >
             <div className="space-y-6">
               {erasure && <KeepAccount request={erasure} />}
+              {retryErasure && <ErasureRequestUnread retry={retryErasure} />}
               <DeleteAccountSection bare />
             </div>
           </AccountRow>

@@ -275,6 +275,10 @@ describe.each(ORDERS)("two at the same request, %s", (order) => {
 
   it("the person deleting the account: it is erased on a request that was never withdrawn", async () => {
     const { id } = await ask();
+    const { email } = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true },
+    });
     const { kept, rival } = await race(id, deleteOwn);
     expect(rival.status).toBe(202);
     expect(kept.status).toBe(keptFirst ? 200 : 409);
@@ -287,5 +291,13 @@ describe.each(ORDERS)("two at the same request, %s", (order) => {
         where: { userId, status: "IN_PROGRESS" },
       }),
     ).toBe(1);
+    // The withdrawal's receipt does not outlive the erasure with the address on it.
+    expect(
+      (await noticesOf(id)).filter(
+        (row) =>
+          row.emailType === "ERASURE_REQUEST_WITHDRAWN" &&
+          row.recipient === email,
+      ),
+    ).toEqual([]);
   });
 });

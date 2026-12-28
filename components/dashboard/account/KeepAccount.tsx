@@ -8,6 +8,7 @@ import { z } from "zod";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 
@@ -31,9 +32,12 @@ type OpenErasureRequest = ErasureRequest & {
 const isOpen = (request: ErasureRequest): request is OpenErasureRequest =>
   request.status === "PENDING" || request.status === "IN_PROGRESS";
 
-/** The signed-in person's deletion request that nobody has settled yet, or undefined. */
-export function useOpenErasureRequest(): OpenErasureRequest | undefined {
-  const { data } = useQuery({
+/** The signed-in person's deletion request that nobody has settled yet; `retry` only when it could not be read. */
+export function useOpenErasureRequest(): {
+  request?: OpenErasureRequest;
+  retry?: () => void;
+} {
+  const { data, isError, refetch } = useQuery({
     queryKey: QUERY_KEY,
     queryFn: async () => {
       const res = await fetch(ERASURE_REQUESTS);
@@ -41,7 +45,27 @@ export function useOpenErasureRequest(): OpenErasureRequest | undefined {
       return requestsSchema.parse(await res.json()).data;
     },
   });
-  return data?.find(isOpen);
+  return {
+    request: data?.find(isOpen),
+    retry: isError && !data ? () => void refetch() : undefined,
+  };
+}
+
+/** The request could not be read, which is not the same as having none. */
+export function ErasureRequestUnread({
+  retry,
+}: Readonly<{ retry: () => void }>) {
+  return (
+    <div role="alert" className="space-y-3 text-sm">
+      <p>
+        We couldn&apos;t check whether you already asked us to delete this
+        account.
+      </p>
+      <Button variant="outline" className="h-10" onClick={retry}>
+        Try again
+      </Button>
+    </div>
+  );
 }
 
 /** What stands on an open deletion request, and the way back while staff have not started. */
@@ -79,16 +103,23 @@ export function KeepAccount({
         confirmLabel="Keep my account"
         cancelLabel="Not now"
         onConfirm={async () => {
-          const res = await fetch(`${ERASURE_REQUESTS}/withdraw`, {
+          const res = await fetchWithIdentity(`${ERASURE_REQUESTS}/withdraw`, {
             method: "POST",
           });
           if (!res.ok) {
-            throw new Error(
-              errorMessageFromBody(
-                await res.json().catch(() => null),
-                "We couldn't take back your request. Please try again.",
-              ),
+            const message = errorMessageFromBody(
+              await res.json().catch(() => null),
+              "We couldn't take back your request. Please try again.",
             );
+            if (res.status !== 409) throw new Error(message);
+            // Someone moved the request first: say so, and show where it stands now.
+            toast({
+              title: "Your request has changed",
+              description: message,
+              variant: "destructive",
+            });
+            void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+            return;
           }
           toast({
             title: "Your account stays open",
