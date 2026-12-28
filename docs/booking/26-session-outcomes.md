@@ -178,7 +178,7 @@ flowchart TD
 - While a void's negative verdict is unconfirmed, the paid cancel of a consultation, plan or class (the platform cancel door included), a paid seat leave, the class exit and a make-up skip refuse (`CANCEL_WAITS_FOR_VERDICT`, `EXIT_WAITS_FOR_VERDICT`, `MAKEUP_SKIP_WAITS_FOR_VERDICT`). A moderation cancel still runs, and leaves that session to its confirmation.
 - A plan cancelled while a session waited for its verdict owes that session's share as soon as it is found not held, for any cause ([the rule](./08-cancellation-flow.md#mentorship-cancellation-detailed)).
 - A class cancelled after a session ended and then judged a miss is [decided by staff](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-staff-decide-a-session-judged-after-its-class-was-cancelled).
-- A strike is private to the expert and staff, one per session, and none is written inside a declared incident or a maintenance window.
+- A strike is private to the expert and staff, one per session, and none is written inside a declared incident or a maintenance window. A strike for dropping a session stays: it is about the drop, before the session's time.
 
 ### A consultation the expert never joined
 

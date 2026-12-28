@@ -563,12 +563,10 @@ the platform's cost, so a door that caps what a plan owes at its balance also ca
 keeps the share of sessions never held; goodwill of the whole price is such a close
 itself (`endPaidBackBooking`). Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
-refund keeps an `ops:` key and names the session in its record. A class
-seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every
-door that names a class session a `PLATFORM_OUTAGE` calls it, since a released seat
-gets no make-up. It prices every seat of a cancelled class too, as released at the
-cancel, and each seat on its own payment: never skip an occurrence because one
-payment was refunded for it (`answeredSeats`). A session of a cancelled class
+refund keeps an `ops:` key and names the session in its record. A class seat's
+counterpart is `oweReleasedSeats` (`lib/booking/released-seat-outage.ts`): every
+door that makes a class session's void final calls it, and each seat is priced on
+its own payment (`docs/booking/30-pay-for-a-session-not-held.md`). A session of a cancelled class
 judged `HOST_ABSENT` or `CUT_SHORT` is never refunded automatically: every door that
 writes or confirms a class verdict calls `settleCancelledClassMissTx`
 (`lib/booking/cancelled-class-miss.ts`), which leaves each seat's share to a person
@@ -809,7 +807,8 @@ returns `PLATFORM_OUTAGE` first when the booked interval overlaps a declared
 window at all (`overlapsDeclaredIncident` in `lib/booking/session-outcome.ts`);
 the no-show detector claims only `HOST_ABSENT`, and `countExpertStrikes` and
 `readOwnStrikes` drop any strike on an appointment that has a session
-overlapping a declared incident, even one recorded before the declaration.
+overlapping a declared incident, even one recorded before the declaration,
+but never a strike for a drop (`DROP_STRIKE_CAUSES`).
 
 ## 12. A doubtful session holds its money for a human
 

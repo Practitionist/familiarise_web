@@ -26,6 +26,8 @@ A sent share past the standing sessions loses its date too. If its payout then f
 
 Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`openVoidsOfReleased`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
 
+The learner gets that session's price back once the void is final: a verdict against the expert when it is confirmed, any other at once (`oweReleasedSeats` in `lib/booking/released-seat-outage.ts`). It is sent once, under the session's own key. A ban or a lapsed conduct removal counts a void nobody confirmed as attended and leaves it to that confirmation. On a class cancelled as a whole, what the expert missed stays with staff (`lib/booking/cancelled-class-miss.ts`).
+
 The organisation's share of that seat is dated once the seat has left, not when the class ends. Those sessions were held, so the share is earned, and the expert is paid for them on the same basis.
 
 ## Pay the bank already has goes by fault
@@ -38,6 +40,14 @@ The organisation's share of that seat is dated once the seat has left, not when 
 If the bank hands that payout back, the share is reversed after all (`kept-pay-returned:`). Example: ₹1,200 for session 1 was paid and a platform problem voids session 1; sessions 2 to 4 are held. The learner gets ₹1,500, and the expert is paid four shares, one at the platform's cost. Had the expert cut session 1 short, they would be paid three.
 
 A refund at a plan's end or on a cancel prices many sessions at once and names none, so it takes sent pay back as before.
+
+## A second refund waits for the first
+
+**Decided** 28 December 2026 by the owner. One refund at a time owns a payment's owed marker. A session's refund that falls due meanwhile waits: the transaction that would make the ruling final rolls back whole (`heldMarkerRefusal`). The sweep leaves the verdict as it was and tries again on its next pass (`waitsForOtherRefund`). A person is told the outcome was not changed and to try again in a few minutes. If the first refund is stuck, staff are already alerted to it.
+
+Example: the expert cancels a plan and ₹24,000 is being sent. Session 8's absence would be confirmed now, but stays unconfirmed. The next pass after the ₹24,000 is done confirms it, records the strike and sends its ₹1,500.
+
+A plan paid in referral credit cannot be split, so one session's credit is a person's to return. When that session is found not held after the plan's shares were dated, the item holds them until it is answered (`queuePartialCreditReturn`).
 
 ## The lock order
 

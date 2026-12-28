@@ -42,6 +42,10 @@ An expert who cancels a confirmed booking gets one strike. Their organisation an
 | The expert was absent or cut it short             | Comes back from later payouts; each payout still sends at least ₹250 | The expert owes ₹1,200                              |
 | A platform problem, or any cause not the expert's | The expert keeps it; the platform bears it                           | The platform bears ₹1,200                           |
 
+**A learner who left, was removed or was banned** and paid for a session later ruled not held gets that session's price back once the ruling is final, by itself and once. On a class cancelled as a whole, staff decide each seat. Example: a learner keeps session 1 (₹1,500) and leaves; session 1 is confirmed cut short, so ₹1,500 goes back and the expert's unsent ₹1,200 is taken back.
+
+**A second refund waits for the first.** While one refund is being sent, the next on the same payment waits and is then paid by itself. Example: ₹24,000 is being sent when session 8 is confirmed as missed; its ₹1,500 follows.
+
 **An organisation's share of a learner who left** is paid after that learner's own sessions, not after the class: the sessions were held, so the share is earned, and the expert is paid for them on the same basis. Example: the learner keeps session 1 (₹1,500) and leaves; the organisation's ₹300 is dated then, while the class runs on.
 
 ## 2. One-to-one sessions
