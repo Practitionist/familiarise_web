@@ -7,6 +7,7 @@ import {
   type LibraryQuery,
   type LibraryScope,
 } from "@/lib/library/library-query";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 
 /** Scope + filters for an org Library route, or its 403 (#1527). */
 export function libraryRequest(
@@ -34,7 +35,10 @@ export function libraryRequest(
     args: {
       userId: access.session.user.id,
       scope,
-      query: parseLibraryQuery((key) => sp.get(key)),
+      query: parseLibraryQuery(
+        (key) => sp.get(key),
+        describeViewerZone({ userTimezone: access.session.user.timezone }).zone,
+      ),
     },
   };
 }
