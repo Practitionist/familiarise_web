@@ -541,7 +541,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
         const joined = await joinPOST(req, { params });
         expect(await joined.json()).toMatchObject({
           coPresenter: true,
-          startsLiveAtBookedTime: true,
+          startsLiveFrom: body.startsAt,
         });
       });
 
@@ -555,9 +555,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
         row(5 * MINUTE, null);
         expect((await livePOST(req, { params })).status).toBe(200);
         const joined = await joinPOST(req, { params });
-        expect(await joined.json()).not.toHaveProperty(
-          "startsLiveAtBookedTime",
-        );
+        expect(await joined.json()).not.toHaveProperty("startsLiveFrom");
       });
 
       it("leaves the plan's host free to start it early", async () => {

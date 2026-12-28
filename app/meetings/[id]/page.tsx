@@ -182,7 +182,7 @@ const MeetingPage = () => {
             <MeetingRoom
               onRejoin={rejoin}
               role={access?.role ?? null}
-              startsLiveAtBookedTime={access?.startsLiveAtBookedTime === true}
+              startsLiveFrom={access?.startsLiveFrom ?? null}
             />
           )}
         </StreamTheme>

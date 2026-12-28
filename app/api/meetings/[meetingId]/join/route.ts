@@ -267,8 +267,8 @@ export async function POST(
       callId: resolvedCallId,
       role: access.role,
       ...(access.coPresenter ? { coPresenter: true } : {}),
-      ...(access.startsLiveAtBookedTime
-        ? { startsLiveAtBookedTime: true }
+      ...(access.startsLiveAtBookedTime && access.occurrence?.startsAt
+        ? { startsLiveFrom: access.occurrence.startsAt.toISOString() }
         : {}),
     });
   } catch (error) {

@@ -20,8 +20,8 @@ export interface MeetingAccessResult {
   role: "host" | "participant" | null;
   /** A host-side presenter who is not the plan's host. */
   coPresenter?: boolean;
-  /** They may start the broadcast only from the booked start on. */
-  startsLiveAtBookedTime?: boolean;
+  /** Set when they may start the broadcast only from this time on: the session's booked start now. */
+  startsLiveFrom?: string | null;
   message: string;
   code?: "CONSENT_REQUIRED" | "TOO_EARLY" | "SESSION_ENDED";
   startsAt?: string | null;
@@ -346,7 +346,7 @@ export const useGetCallById = (callId: string) => {
           callId: string;
           role: "host" | "participant";
           coPresenter?: boolean;
-          startsLiveAtBookedTime?: boolean;
+          startsLiveFrom?: string;
         };
 
         if (cancelled) return;
@@ -375,7 +375,7 @@ export const useGetCallById = (callId: string) => {
           hasAccess: true,
           role: data.role,
           coPresenter: data.coPresenter === true,
-          startsLiveAtBookedTime: data.startsLiveAtBookedTime === true,
+          startsLiveFrom: data.startsLiveFrom ?? null,
           message: "Access granted",
         });
         previousCall.current = callInstance;

@@ -99,8 +99,8 @@ function WaitingToStart({ hostName }: Readonly<{ hostName: string | null }>) {
 interface MeetingRoomProps {
   onRejoin: () => void;
   role?: "host" | "participant" | null;
-  /** A co-presenter who may start the broadcast only from the booked start on. */
-  startsLiveAtBookedTime?: boolean;
+  /** When a co-presenter may start the broadcast, as the join answered it; Stream's copy of the start can be old. */
+  startsLiveFrom?: string | null;
 }
 
 const lockSlot = (stage: StageState) =>
@@ -111,7 +111,7 @@ const lockSlot = (stage: StageState) =>
 const MeetingRoom = ({
   onRejoin,
   role,
-  startsLiveAtBookedTime = false,
+  startsLiveFrom = null,
 }: MeetingRoomProps) => {
   const router = useRouter();
   const { data: session } = useSession();
@@ -184,7 +184,7 @@ const MeetingRoom = ({
   const stage = useStageControls({
     appointmentType: info.appointmentType,
     isHost,
-    startsLiveFrom: startsLiveAtBookedTime ? info.startsAt : null,
+    startsLiveFrom: startsLiveFrom ? new Date(startsLiveFrom) : null,
     zone: session?.user?.timezone ?? null,
     recordingChoice: recordingEnabled ? recordingChoice : undefined,
   });
