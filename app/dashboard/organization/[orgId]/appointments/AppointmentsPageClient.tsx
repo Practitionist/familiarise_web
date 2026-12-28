@@ -38,6 +38,7 @@ import {
   missedSessionOf,
   type OpenRescheduleInput,
 } from "@/lib/appointments/booking-status";
+import { moveSide } from "@/lib/appointments/move-side";
 
 interface AppointmentSlot {
   id: string;
@@ -91,6 +92,15 @@ export interface AppointmentRow {
     status: string;
     classPlan: { title: string; expertProfile?: ExpertOf };
   } | null;
+  /** A trial on one of this organisation's mentorship plans. */
+  trial?: {
+    status: string;
+    mentorshipPlan: { title: string };
+    expertProfile: ExpertOf;
+    learnerProfile: {
+      user: { id: string; name: string | null; email: string };
+    };
+  } | null;
   /**
    * Seats in this session that THIS org funded, pre-filtered server-side to the
    * viewing org. Present on the "Everyone" scope only; a group event shares one
@@ -114,12 +124,12 @@ interface AppointmentsResponse {
   perPage: number;
 }
 
-// No TRIAL: checkout never stamps an organisation on a trial, so none is ever listed.
 const APPOINTMENT_TYPES = [
   "CONSULTATION",
   "MENTORSHIP",
   "WEBINAR",
   "CLASS",
+  "TRIAL",
 ] as const;
 
 const KIND: Record<string, string> = {
@@ -127,6 +137,7 @@ const KIND: Record<string, string> = {
   MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
+  TRIAL: "Trial",
 };
 
 const TYPE_OPTIONS = [
@@ -148,6 +159,7 @@ function getPlanTitle(row: AppointmentRow): string {
     row.mentorship?.mentorshipPlan?.title ??
     row.webinar?.webinarPlan?.title ??
     row.class?.classPlan?.title ??
+    row.trial?.mentorshipPlan.title ??
     "—"
   );
 }
@@ -158,13 +170,15 @@ function expertName(row: AppointmentRow): string | null {
     row.mentorship?.mentorshipPlan ??
     row.webinar?.webinarPlan ??
     row.class?.classPlan;
-  return plan?.expertProfile?.user?.name ?? null;
+  return (plan ?? row.trial)?.expertProfile?.user?.name ?? null;
 }
 
 /** Who the row is with: a one-to-one's member and expert, or an event's expert and our own seats. */
 function whoLine(row: AppointmentRow): string {
   const member =
-    row.consultation?.requestedBy?.user ?? row.mentorship?.requestedBy?.user;
+    row.consultation?.requestedBy?.user ??
+    row.mentorship?.requestedBy?.user ??
+    row.trial?.learnerProfile.user;
   const expert = expertName(row);
   if (member) {
     const name = member.name || member.email;
@@ -204,7 +218,7 @@ function openMove(row: AppointmentRow): OpenRescheduleInput | null {
   const open = row.rescheduleRequests?.[0];
   if (!open) return null;
   return {
-    by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
+    by: moveSide(open.initiatorRole),
     proposedStartsAt: null,
     originalStartsAt: null,
     expiresAt: open.expiresAt,
@@ -232,7 +246,8 @@ export function rowStatus(stored: AppointmentRow): {
         row.consultation?.status ??
         row.mentorship?.status ??
         row.webinar?.status ??
-        row.class?.status,
+        row.class?.status ??
+        row.trial?.status,
       source: row.consultation?.bookingSource ?? row.mentorship?.bookingSource,
       paid: (row._count?.payments ?? 0) > 0,
       reschedule: openMove(row),

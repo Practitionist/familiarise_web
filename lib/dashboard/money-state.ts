@@ -424,7 +424,7 @@ const defaultViewerZone = () =>
 const day = (d: Date, zone?: string | null) =>
   formatInViewerZone(d, zone ?? defaultViewerZone(), "EEE d MMM");
 const dayTime = (d: Date, zone?: string | null) =>
-  formatInViewerZone(d, zone ?? defaultViewerZone(), "EEE d MMM HH:mm");
+  formatInViewerZone(d, zone ?? defaultViewerZone(), "EEE d MMM, h:mm a");
 
 function occurrenceEnd(o: OccurrenceInput): number {
   return (

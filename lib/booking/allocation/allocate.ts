@@ -150,7 +150,7 @@ export async function allocate(
       });
     }
   }
-  if (datesSet?.email) {
+  if (datesSet) {
     try {
       const { finishSeatOpenedNotices } =
         await import("@/lib/booking/event-waitlist");

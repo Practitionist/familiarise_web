@@ -121,7 +121,9 @@ const INBOX_APPOINTMENT_SELECT = {
     },
     deletedAt: true,
     // The order id is read only to say whether a gateway order ever existed.
+    // A deleted order says nothing of what is owed or when.
     payments: {
+      where: { deletedAt: null },
       select: {
         ...BUYER_PAYMENT_DISPLAY_SELECT,
         deletedAt: true,

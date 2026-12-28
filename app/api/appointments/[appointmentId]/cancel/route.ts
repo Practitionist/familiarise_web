@@ -798,9 +798,8 @@ export async function POST(
         // this row's earliest slot is the wrong answer for a mentorship.
         occurrences: {
           where: LIVE_SLOT_WHERE,
-          take: 1,
           orderBy: { startsAt: "asc" },
-          select: { startsAt: true },
+          select: { startsAt: true, completionStatus: true },
         },
       },
     });
@@ -853,7 +852,11 @@ export async function POST(
     let learnerName: string | undefined;
     let planTitle: string | undefined;
     const appointmentType: string = appointment.appointmentType;
-    const dateTime = appointment.occurrences?.[0]?.startsAt?.toISOString();
+    // One session's time says nothing true about a whole mentorship or class.
+    const isPlan = !!appointment.mentorship || !!appointment.class;
+    const startsAt = isPlan
+      ? null
+      : (appointment.occurrences?.[0]?.startsAt ?? null);
 
     if (appointment.consultation) {
       expertUserId =
@@ -1600,7 +1603,7 @@ export async function POST(
       learnerName,
       planTitle,
       appointmentType,
-      dateTime,
+      dateTime: startsAt?.toISOString(),
     };
 
     // #1003 — every paid attendee of a cancelled group event has to hear about
@@ -1689,9 +1692,27 @@ export async function POST(
               },
             }
           : undefined;
+      const now = Date.now();
+      const endedPlan = isPlan && {
+        plan: {
+          kind: appointment.class
+            ? ("class" as const)
+            : ("mentorship" as const),
+          title: bellPayload.planTitle,
+          // A released session has no time of its own to list.
+          sessions: (appointment.occurrences ?? [])
+            .filter(
+              (s) =>
+                s.completionStatus === "SCHEDULED" &&
+                s.startsAt.getTime() > now,
+            )
+            .map((s) => s.startsAt),
+        },
+      };
       const emailArgs = {
         appointmentId,
-        startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
+        startsAt,
+        ...endedPlan,
         cancelledBy: cancellerName(canceller, notificationMeta),
         reason: shownReason,
         dashboardUrl: listUrl,
@@ -1753,6 +1774,7 @@ export async function POST(
             ...emailArgs,
             userIds: group.userIds,
             attendeeUserIds: group.userIds,
+            onCalendar: true,
             refundText: group.refundText,
             refundUserIds: group.refundText ? group.userIds : [],
           }).catch(() => []),
@@ -1761,7 +1783,9 @@ export async function POST(
           appointmentId,
           userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
           attendeeUserIds: [learnerUserId],
-          startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
+          startsAt,
+          ...endedPlan,
+          onCalendar: true,
           cancelledBy: cancellerName(canceller, notificationMeta),
           reason: shownReason,
           refundText: outageNote

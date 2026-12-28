@@ -229,7 +229,6 @@ beforeEach(() => {
       await args.inTx?.(state.tx, {
         expertProfileId: "cp-1",
         freedWindows: [],
-        placed: [],
       });
       return { success: true };
     },

@@ -27,6 +27,7 @@ import {
 } from "@/lib/appointments/reschedule-answer";
 import { timeRangeParts } from "@/lib/time/time-range";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 
 /**
  * The open reschedule proposal on an appointment, with its answers (#1163).
@@ -237,7 +238,8 @@ export function RescheduleProposalCard({
   // Before the session loads, the page's side stands in for the viewer.
   const isInitiator = viewerId
     ? viewerId === proposal.initiatedById
-    : (role === "expert") === (proposal.initiatorRole === "EXPERT");
+    : proposal.initiatorRole !== "OPERATOR" &&
+      (role === "expert") === (proposal.initiatorRole === "EXPERT");
   // The viewer's own side, moved by their organisation: the server said the
   // withdraw route takes it back from them too.
   const keepsOwnTime =
@@ -250,6 +252,8 @@ export function RescheduleProposalCard({
     heading = "You asked to reschedule";
   } else if (keepsOwnTime) {
     heading = "Your organisation asked to move this booking";
+  } else if (proposal.initiatorRole === "OPERATOR") {
+    heading = `${SUPPORT_NAME} asked for a new time`;
   } else if (proposal.initiatorRole === "EXPERT") {
     heading =
       role === "learner"

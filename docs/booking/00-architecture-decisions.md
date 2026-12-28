@@ -142,7 +142,7 @@ A row stores the day and minutes the expert published, in the expert's IANA zone
 
 ### ADR B7: Redis locks remove contention, constraints back them up
 
-**Enforced by** `utils/appointmentlock.ts` and the constraints in `prisma/migrations/`. Relying on either alone was rejected. An allocation also takes an `Idempotency-Key`, stored once on `Appointment.allocationIdempotencyKey`, so a double submit replays that batch. A later batch stamps only an appointment with no key, so its retry is not replayed: a re-plan of a full event is refused, and an automatic top-up may place more. Stamping each later batch would not work, because the grid keeps its key after a success, so next week's click would replay, answer "saved" and place nothing. A re-plan that keeps nothing of the old plan clears the key, unless a payment points at the appointment.
+**Enforced by** `utils/appointmentlock.ts` and the constraints in `prisma/migrations/`. Relying on either alone was rejected. An allocation also takes an `Idempotency-Key`, stored once on `Appointment.allocationIdempotencyKey`, so a double submit replays that batch. The booking row carries the latest batch's key, so a later plan week, an add or a re-plan whose answer was lost replays too, and a batch that is no longer the latest does not. The screens spend a key on every known answer and keep it only after a lost one or a 5xx, so next week's click never replays this week's. A re-plan that keeps nothing of the old plan clears the key, unless a payment points at the appointment.
 
 ### ADR B8: Jobs run on one ticker
 

@@ -56,7 +56,11 @@ const mockFindMany = vi.hoisted(() =>
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findMany: (args: never) => mockFindMany(args) },
+    user: {
+      findMany: (args: never) => mockFindMany(args),
+      findUnique: async ({ where }: { where: { email: string } }) =>
+        [...store.values()].find((user) => user.email === where.email) ?? null,
+    },
     notificationPreference: { upsert: (args: never) => mockUpsert(args) },
   },
 }));
@@ -133,6 +137,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { NextRequest } from "next/server";
 import { signToken } from "@/lib/auth/link-signing";
 import { renderPaymentSuccessEmail, sendPaymentLinkEmail } from "@/lib/email";
+import { renderEmail } from "@/lib/email/render";
 import {
   prepareTrialScheduledEmail,
   sendAppointmentReminderEmail,
@@ -151,6 +156,7 @@ import {
   stageRefundFailedEmail,
   stageRefundProcessedEmail,
 } from "@/lib/email/senders/money";
+import { whenText } from "@/lib/email/senders/shared";
 import prisma from "@/lib/prisma";
 import {
   stageBookedEmails,
@@ -189,7 +195,7 @@ function addUser(id: string, prefs: Prefs | null = null, erasedAt?: Date) {
 const received = (id: string) =>
   outbox.filter((m) => m.to === email(id)).map((m) => m.ref ?? m.emailType);
 
-/** A class with a co-host, read in the shape `APPOINTMENT_FOR_EMAILS_INCLUDE` returns. */
+/** A class, read in the shape `APPOINTMENT_FOR_EMAILS_INCLUDE` returns. */
 function classAppointment(organizationId: string | null): AppointmentForEmails {
   return {
     id: "apt_1",
@@ -206,7 +212,6 @@ function classAppointment(organizationId: string | null): AppointmentForEmails {
       classPlan: {
         title: "Deep work",
         expertProfile: { user: { id: HOST, name: "Hannah" } },
-        collaborators: [{ expertProfile: { user: { id: COHOST } } }],
       },
     },
   } as unknown as AppointmentForEmails;
@@ -370,7 +375,7 @@ it("the 1-hour and 15-minute reminders stay optional for the attendee", async ()
   expect(received(LEARNER)).toEqual([ref("24h")]);
 });
 
-it("a host's and a co-host's copies of the booked notice and the 24-hour reminder keep their link and obey their category", async () => {
+it("a class seat emails its host and co-host nothing, and their 24-hour reminder keeps its link and obeys their category", async () => {
   addUser(LEARNER);
   addHosts({ appointmentReminders: false });
   await booked(LEARNER);
@@ -378,10 +383,7 @@ it("a host's and a co-host's copies of the booked notice and the 24-hour reminde
 
   expect(received(COHOST)).toEqual([]);
   const hostMail = outbox.filter((m) => m.to === email(HOST));
-  expect(hostMail.map((m) => m.emailType)).toEqual([
-    "APPOINTMENT_BOOKED",
-    "APPOINTMENT_REMINDER",
-  ]);
+  expect(hostMail.map((m) => m.emailType)).toEqual(["APPOINTMENT_REMINDER"]);
   for (const m of hostMail) {
     expect(m.category).toBe("APPOINTMENTS");
     expect(m.headers?.["List-Unsubscribe"]).toContain("c=APPOINTMENTS");
@@ -591,3 +593,37 @@ it.each(JOINED)(
     ).toEqual(hostCopy ? [true] : []);
   },
 );
+
+it("the payment link's deadline is written in the learner's own time zone", async () => {
+  addUser(LEARNER);
+  const learner = store.get(LEARNER);
+  if (learner) learner.timezone = "America/New_York";
+  await paymentLink(LEARNER);
+  const element = vi.mocked(renderEmail).mock.lastCall?.[0] as {
+    props: { children?: unknown };
+  };
+  const words = JSON.stringify(element, (key, value) =>
+    key === "_owner" || key === "_store" ? undefined : value,
+  );
+  expect(words).toContain(whenText(startsAt, "America/New_York"));
+});
+
+it("a cancelled plan's email is about the plan, not its first session", async () => {
+  addUser(LEARNER);
+  const sessions = [startsAt, new Date(startsAt.getTime() + 7 * 86_400_000)];
+  await stageAppointmentCancelledEmail(tx, {
+    appointmentId: "appt_plan",
+    userIds: [LEARNER],
+    attendeeUserIds: [LEARNER],
+    plan: { kind: "mentorship", title: "Deep work", sessions },
+    startsAt: null,
+    cancelledBy: "Ravi",
+    dashboardUrl: "/dashboard",
+  });
+  const element = vi.mocked(renderEmail).mock.lastCall?.[0] as {
+    props: { plan: { sessionTexts: string[] } };
+  };
+  expect(element.props.plan.sessionTexts).toEqual(
+    sessions.map((at) => whenText(at, "Asia/Kolkata")),
+  );
+});

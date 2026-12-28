@@ -2,12 +2,13 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle, Loader2 } from "lucide-react";
 import { z } from "zod";
 
+import { SeatClashConfirm } from "@/components/booking/SeatClashConfirm";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import {
   SingleTimePicker,
@@ -37,6 +38,20 @@ const eligibilityAnswerSchema = z.object({
     reason: z.string().nullish(),
   }),
 });
+/** Whether this learner may book this plan's trial now, in the server's words when not. */
+async function readEligibility(ids: {
+  learnerProfileId: string;
+  expertProfileId: string;
+  mentorshipPlanId: string;
+}) {
+  const response = await fetch(
+    `/api/trials/check-eligibility?${new URLSearchParams(ids).toString()}`,
+  );
+  return eligibilityAnswerSchema.parse(
+    await requireJsonResponse(response, "Eligibility check failed"),
+  ).data;
+}
+
 const createdAnswerSchema = z.object({
   checkoutUrl: z.string().nullish(),
 });
@@ -93,8 +108,36 @@ export function MentorshipTrialStep({
   const queryClient = useQueryClient();
   const [notes, setNotes] = useState("");
   const [pick, setPick] = useState<SingleTimeValue | null>(null);
+  // Set when the server answered that the learner holds a seat at the picked time.
+  const [seatClash, setSeatClash] = useState<{ accepted: boolean } | null>(
+    null,
+  );
+  const choose = (next: SingleTimeValue | null) => {
+    setPick(next);
+    setSeatClash(null);
+  };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  // Asked before a time is picked; if it can't be read, the booking itself answers.
+  const ownLearnerProfileId = session?.user?.learnerProfileId;
+  const { data: early } = useQuery({
+    queryKey: [
+      "trial-eligibility",
+      ownLearnerProfileId,
+      expertProfileId,
+      mentorshipPlanId,
+    ],
+    queryFn: () =>
+      readEligibility({
+        learnerProfileId: ownLearnerProfileId ?? "",
+        expertProfileId,
+        mentorshipPlanId,
+      }),
+    enabled: Boolean(ownLearnerProfileId) && !isSuccess,
+    retry: false,
+  });
+  const refusedReason = early && !early.isEligible ? early.reason : null;
 
   // Back on this expert with this plan's trial step open after sign-in.
   const signInHref = useMemo(() => {
@@ -130,14 +173,11 @@ export function MentorshipTrialStep({
             ).data?.id ?? undefined);
 
       if (learnerProfileId) {
-        const eligibility = eligibilityAnswerSchema.parse(
-          await requireJsonResponse(
-            await fetch(
-              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&expertProfileId=${expertProfileId}&mentorshipPlanId=${mentorshipPlanId}`,
-            ),
-            "Eligibility check failed",
-          ),
-        ).data;
+        const eligibility = await readEligibility({
+          learnerProfileId,
+          expertProfileId,
+          mentorshipPlanId,
+        });
         if (!eligibility.isEligible) {
           toast({
             title: "Not eligible",
@@ -160,6 +200,7 @@ export function MentorshipTrialStep({
             mentorshipPlanId,
             notes: notes.trim() || undefined,
             pick,
+            acceptSeatClash: seatClash?.accepted ? true : undefined,
           }),
         ),
       });
@@ -182,6 +223,13 @@ export function MentorshipTrialStep({
       });
       void invalidateAvailability(queryClient, expertProfileId);
     } catch (error) {
+      if (
+        error instanceof ApiResponseError &&
+        error.code === "SEAT_CLASH_UNCONFIRMED"
+      ) {
+        setSeatClash({ accepted: false });
+        return;
+      }
       console.warn("Trial request failed", error);
       // A modelled refusal is an answer, not a fault: it carries a sentence
       // written for the buyer and is not a Sentry event.
@@ -191,7 +239,7 @@ export function MentorshipTrialStep({
         error instanceof ApiResponseError &&
         (error.status === 409 || error.status === 423 || error.status === 400)
       ) {
-        setPick(null);
+        choose(null);
         void invalidateAvailability(queryClient, expertProfileId);
       }
       if (!expected) {
@@ -258,7 +306,14 @@ export function MentorshipTrialStep({
             {priceLabel}
           </span>
         </div>
-        {session?.user?.id ? (
+        {refusedReason ? (
+          <p
+            role="status"
+            className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm"
+          >
+            {refusedReason}
+          </p>
+        ) : session?.user?.id ? (
           <>
             <SingleTimePicker
               expertId={expertProfileId}
@@ -269,9 +324,22 @@ export function MentorshipTrialStep({
               purpose="request"
               settled={!isPaidTrial}
               learnerUserId={session.user.id}
+              overOwnSeats
               value={pick}
-              onChange={setPick}
+              onChange={choose}
             />
+            {seatClash && (
+              <div
+                role="alert"
+                className="space-y-2 rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm"
+              >
+                <p>You have a seat in a class or webinar during this time.</p>
+                <SeatClashConfirm
+                  checked={seatClash.accepted}
+                  onChange={(accepted) => setSeatClash({ accepted })}
+                />
+              </div>
+            )}
             <div className="space-y-2">
               <label htmlFor="trial-notes" className="font-semibold">
                 Notes for your expert (optional)
@@ -308,11 +376,11 @@ export function MentorshipTrialStep({
         >
           Back
         </button>
-        {session?.user?.id && (
+        {session?.user?.id && !refusedReason && (
           <button
             type="button"
             onClick={() => void handleSubmit()}
-            disabled={isSubmitting || !pick}
+            disabled={isSubmitting || !pick || seatClash?.accepted === false}
             className={DIALOG_PRIMARY}
           >
             {isSubmitting ? (

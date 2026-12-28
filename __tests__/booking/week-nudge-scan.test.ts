@@ -15,6 +15,7 @@ const mockPrisma = vi.hoisted(() => ({
   notificationPreference: { findMany: vi.fn() },
   notificationOutbox: { findMany: vi.fn() },
   emailOutbox: { findMany: vi.fn() },
+  orgMembership: { findMany: vi.fn() },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -67,7 +68,7 @@ const sub = (id: string, learnerName: string, startDayOffset = 0) => ({
   ),
   schedulingTimezone: "Asia/Kolkata",
   planEndsAt: null,
-  requestedBy: { user: { name: learnerName } },
+  requestedBy: { userId: `learner-${id}`, user: { name: learnerName } },
   mentorshipPlan: {
     title: "Weekly coaching",
     totalSessions: 72,
@@ -78,8 +79,26 @@ const sub = (id: string, learnerName: string, startDayOffset = 0) => ({
       user: { id: "user-1", timezone: "Europe/London" },
     },
   },
-  appointment: { occurrences: delivered },
+  appointment: {
+    id: `appt-${id}`,
+    organizationId: null as string | null,
+    payments: [{ legs: [{ source: "CARD" }] }],
+    occurrences: delivered,
+  },
 });
+
+/** The same plan, tagged to an organisation and paid from `source`. */
+const orgPlan = (source: string) => {
+  const plan = sub("sub-a", "Priya");
+  return {
+    ...plan,
+    appointment: {
+      ...plan.appointment,
+      organizationId: "org-1",
+      payments: [{ legs: [{ source }] }],
+    },
+  };
+};
 
 function runAt(iso: string) {
   vi.useFakeTimers({
@@ -101,6 +120,10 @@ beforeEach(() => {
   mockPrisma.notificationOutbox.findMany.mockResolvedValue([]);
   mockPrisma.emailOutbox.findMany.mockResolvedValue([]);
   mockSendEmail.mockResolvedValue({ sent: 1, failed: 0 });
+  mockPrisma.orgMembership.findMany.mockResolvedValue([
+    { userId: "manager" },
+    { userId: "owner" },
+  ]);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -247,4 +270,76 @@ it("reports a failed read instead of throwing into the expiry job", async () => 
   expect(result.errors).toEqual([
     expect.stringContaining("Week reminders stopped: Error: db down"),
   ]);
+});
+
+describe("the organisation that paid for the plan", () => {
+  // The expert's third and last reminder of week 2: three days after 9 March.
+  const LAST = "2026-03-12T10:00:00.000Z";
+  const toldOperators = () =>
+    mockNotify.mock.calls.filter(([, payload]) => payload.forOperators);
+
+  it("tells each operator once, on the expert's last reminder of the week", async () => {
+    mockPrisma.mentorship.findMany.mockResolvedValue([orgPlan("WALLET")]);
+    await runAt("2026-03-09T10:00:00.000Z");
+    expect(toldOperators()).toEqual([]);
+
+    await runAt(LAST);
+    expect(toldOperators()).toEqual(
+      ["manager", "owner"].map((userId) => [
+        userId,
+        expect.objectContaining({
+          scope: "org",
+          organizationId: "org-1",
+          weekSummary: "Priya's week 2 (3 sessions) still needs session times.",
+          dashboardUrl: expect.stringContaining("/appointments/appt-sub-a"),
+        }),
+        "mentorship-week-operators:sub-a:2",
+      ]),
+    );
+    // The booking's own expert and learner hear on their side, so they are never read as operators.
+    expect(mockPrisma.orgMembership.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          organizationId: "org-1",
+          organization: { status: "ACTIVE", deletedAt: null },
+          userId: { notIn: ["user-1", "learner-sub-a"] },
+        }),
+      }),
+    );
+  });
+
+  it("leaves out an operator already told and one inside their quiet hours", async () => {
+    mockPrisma.mentorship.findMany.mockResolvedValue([orgPlan("INVOICE")]);
+    mockPrisma.notificationPreference.findMany.mockResolvedValue([
+      {
+        userId: "manager",
+        quietHoursStart: "09:30",
+        quietHoursEnd: "11:00",
+        quietHoursTimezone: "Europe/London",
+      },
+    ]);
+    mockPrisma.notificationOutbox.findMany.mockImplementation(
+      async ({ where }: { where: { transactionId: { in: string[] } } }) =>
+        where.transactionId.in
+          .filter((id) => id.includes("owner"))
+          .map((transactionId) => ({ transactionId })),
+    );
+    await runAt(LAST);
+    expect(toldOperators()).toEqual([]);
+  });
+
+  it("tells nobody when the learner's own card paid, whatever the booking is tagged", async () => {
+    mockPrisma.mentorship.findMany.mockResolvedValue([orgPlan("CARD")]);
+    await runAt(LAST);
+    expect(toldOperators()).toEqual([]);
+    expect(mockPrisma.orgMembership.findMany).not.toHaveBeenCalled();
+  });
+
+  it("still reminds the expert when the organisation's operators can't be read", async () => {
+    mockPrisma.mentorship.findMany.mockResolvedValue([orgPlan("WALLET")]);
+    mockPrisma.orgMembership.findMany.mockRejectedValue(new Error("down"));
+    const run = await runAt(LAST);
+    expect(run.nudged).toBe(1);
+    expect(run.errors).toHaveLength(1);
+  });
 });

@@ -73,6 +73,7 @@ export function trialCreateBody(args: {
   mentorshipPlanId: string;
   notes?: string;
   pick: PickedTime;
+  acceptSeatClash?: boolean;
 }) {
   return {
     learnerProfileId: args.learnerProfileId,
@@ -80,5 +81,6 @@ export function trialCreateBody(args: {
     mentorshipPlanId: args.mentorshipPlanId,
     notes: args.notes,
     slot: { startsAt: args.pick.startsAt, endsAt: args.pick.endsAt },
+    acceptSeatClash: args.acceptSeatClash,
   };
 }

@@ -452,12 +452,12 @@ it("hides Void from staff without the admin permission", () => {
   client.clear();
 });
 
-it("keeps the seat unless staff explicitly release it, and says the booking is not cancelled", async () => {
+it("keeps the seat unless staff explicitly release it, and says what a full refund ends", async () => {
   const client = renderPanel(base, "pay_1");
   const seat = screen.getByLabelText("Also take away their place");
   expect(seat).not.toBeChecked();
   expect(seat).toHaveAccessibleDescription(
-    /only money goes back.*lose the sessions and recordings.*does not cancel the booking/,
+    /they keep their place, unless this gives back everything left.*lose the sessions and recordings.*A part refund does not cancel the booking/,
   );
   fireEvent.change(screen.getByLabelText("Amount (₹)"), {
     target: { value: "1500" },
@@ -476,6 +476,23 @@ it("keeps the seat unless staff explicitly release it, and says the booking is n
   });
   client.clear();
 });
+
+it.each([
+  ["everything left", 300_000, true],
+  ["part of it", 200_000, false],
+])(
+  "the review of %s says before confirming whether the booking ends",
+  async (_case, amountPaise, ends) => {
+    preview.amountPaise = amountPaise;
+    const client = renderPanel(base, "pay_1");
+    fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+    await screen.findByRole("button", { name: "Confirm refund review" });
+    const line = screen.queryByText(/everything left, so it ends/);
+    if (ends) expect(line).toHaveTextContent(/still to come is cancelled/);
+    else expect(line).toBeNull();
+    client.clear();
+  },
+);
 
 it("keeps a hold reason out of the refund recommendation and explains an empty hold", () => {
   const client = renderPanel(

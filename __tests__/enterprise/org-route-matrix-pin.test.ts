@@ -145,10 +145,20 @@ describe("the retired rank gates keep their resolved roles (#1851)", () => {
     ["members.payoutRecipient.change", ownerOrBillingAdmin],
     ["payouts.approve", ownerOrBillingAdmin],
     ["appointments.allocate.calendarRead", floor("MAINTAINER")],
+    ["appointments.allocate", floor("MAINTAINER")],
     ["webhooks.subscribe.memberEvents", ["OWNER"]],
   ])("%s", (key, roles) => {
     expect([...ORG_PERMISSIONS[key]].sort()).toEqual(roles);
   });
+});
+
+it("placing a booking's times reads its own key, not the calendar's", () => {
+  const route = readFileSync(
+    "app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts",
+    "utf8",
+  );
+  expect(route).toContain('permission: "appointments.allocate"');
+  expect(route).not.toContain("calendarRead");
 });
 
 describe("no org role deletes member content (#1851 decision 9)", () => {

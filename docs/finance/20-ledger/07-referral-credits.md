@@ -96,7 +96,7 @@ flowchart TB
   E -->|"no"| SAME
 ```
 
-- The cause is read from the refund row's `metadata.initiatedByUserId`. The buyer's own id, or an unreadable value, counts as a buyer cancel, and so does an order that simply ended unpaid.
+- The cause is read from the refund row's `metadata.initiatedByUserId`. The buyer's own id, or an unreadable value, counts as a buyer cancel, and so does an order that simply ended unpaid. A refund our team makes in the Razorpay dashboard counts as ours: the webhook records it with a null initiator when its notes carry no reservation of our app's.
 - A seller-caused refund leaves the returned value spendable for at least 30 days, extending the expiry if needed.
 - The new credit records its origin in `sourceCreditId`.
 - A class seat paid with credit alone has ₹0 refund rows, so `restoreCreditsForPaymentUpTo` returns a stated amount, oldest draw first, and keeps the usage rows.

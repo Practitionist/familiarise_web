@@ -25,20 +25,22 @@ import {
 import { notifyUnplacedWeekNudge } from "@/lib/novu/service";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { deriveTransactionId } from "@/lib/novu/outbox";
-import { DEFAULT_NOTIFICATION_TIMEZONE } from "@/lib/novu/humanize";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
+import { payingOrgOperatorIds } from "@/lib/booking/org-operators";
 import { formatDateRangeLabel } from "@/lib/time/display";
 import { getAppUrl } from "@/lib/url";
 import {
-  QUIET_HOURS_DEFAULT_END,
-  QUIET_HOURS_DEFAULT_START,
-} from "@/schemas/user";
+  inWakingHours,
+  usersInQuietHours,
+} from "@/lib/notifications/quiet-hours";
 
 /** Days after the week's first morning on which the expert is reminded. */
 export const WEEK_NUDGE_DAYS = [0, 1, 3] as const;
+/** The expert's last reminder of a week, on which the organisation that pays hears too. */
+const OPERATOR_LADDER_DAY = Math.max(...WEEK_NUDGE_DAYS);
 /** The ladder's first reminder, local time on the week's first day. */
 const LADDER_START_HOUR = 9;
-/** Reminders go out only inside these local hours [start, end). */
-export const WAKING_HOURS = { start: 8, end: 21 } as const;
 /** Experts read per page and pages per run (keyset over id, a fair rotation). */
 const NUDGE_PAGE = 200;
 const NUDGE_PAGES = 5;
@@ -49,16 +51,12 @@ export interface WeekNudge {
   sessionsToPlace: number;
   weekStartsAt: Date;
   weekEndsAt: Date;
+  /** Which of {@link WEEK_NUDGE_DAYS} today is. */
+  ladderDay: number;
 }
 
 const localHour = (instant: Date, zone: string) =>
   Number(formatInTimeZone(instant, zone, "H"));
-
-/** Whether `now` is inside the waking hours of `zone`. */
-export function inWakingHours(now: Date, zone: string): boolean {
-  const hour = localHour(now, zone);
-  return hour >= WAKING_HOURS.start && hour < WAKING_HOURS.end;
-}
 
 /**
  * The plan week the expert is reminded about today, or null. Only the
@@ -106,6 +104,7 @@ export function weekNudgeFor(
     sessionsToPlace: nextBatch,
     weekStartsAt,
     weekEndsAt: windowEnd,
+    ladderDay: daysIn,
   };
 }
 
@@ -118,6 +117,13 @@ export function weekNudgeDedupeKey(
 }
 
 interface DuePlan {
+  mentorshipId: string;
+  /** The booking and the parties, when an organisation paid for it. */
+  paidByOrg: {
+    organizationId: string;
+    appointmentId: string;
+    parties: string[];
+  } | null;
   learnerName: string;
   planTitle: string;
   url: string;
@@ -161,7 +167,7 @@ const NUDGE_PLAN_SELECT = {
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
   planEndsAt: true,
-  requestedBy: { select: { user: { select: { name: true } } } },
+  requestedBy: { select: { userId: true, user: { select: { name: true } } } },
   mentorshipPlan: {
     select: {
       title: true,
@@ -175,6 +181,12 @@ const NUDGE_PLAN_SELECT = {
   },
   appointment: {
     select: {
+      id: true,
+      organizationId: true,
+      payments: {
+        where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+        select: { legs: { select: { source: true } } },
+      },
       occurrences: {
         select: {
           startsAt: true,
@@ -277,11 +289,23 @@ function dueNudgeFor(
     zone,
   );
   if (!nudge) return null;
+  const { appointment } = sub;
+  const paidByOrg =
+    appointment?.organizationId &&
+    appointment.payments.some((payment) => isOrgFundedLegs(payment.legs))
+      ? {
+          organizationId: appointment.organizationId,
+          appointmentId: appointment.id,
+          parties: [expert.user.id, sub.requestedBy.userId],
+        }
+      : null;
   return {
     expertProfileId: expert.id,
     userId: expert.user.id,
     zone,
     plan: {
+      mentorshipId: sub.id,
+      paidByOrg,
       learnerName: sub.requestedBy.user.name ?? "Your client",
       planTitle: plan.title,
       // The allocate page, where "Auto-schedule this week" is one tap.
@@ -290,60 +314,6 @@ function dueNudgeFor(
       zone: sub.schedulingTimezone,
     },
   };
-}
-
-/** "HH:MM" as minutes past midnight, or null when malformed. */
-function wallMinutes(value: string | null): number | null {
-  const match = value ? /^(\d{1,2}):(\d{2})$/.exec(value.trim()) : null;
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  return hours > 23 || minutes > 59 ? null : hours * 60 + minutes;
-}
-
-function minutesNowIn(zone: string | null, now: Date): number {
-  let clock: string;
-  try {
-    clock = formatInTimeZone(
-      now,
-      zone?.trim() || DEFAULT_NOTIFICATION_TIMEZONE,
-      "HH:mm",
-    );
-  } catch {
-    clock = formatInTimeZone(now, DEFAULT_NOTIFICATION_TIMEZONE, "HH:mm");
-  }
-  return wallMinutes(clock) ?? 0;
-}
-
-/** Users inside their quiet hours now (an overnight window wraps midnight). */
-async function usersInQuietHours(
-  userIds: string[],
-  now: Date,
-): Promise<Set<string>> {
-  const prefs = await prisma.notificationPreference.findMany({
-    where: { userId: { in: userIds }, quietHoursEnabled: true },
-    select: {
-      userId: true,
-      quietHoursStart: true,
-      quietHoursEnd: true,
-      quietHoursTimezone: true,
-    },
-  });
-  const quiet = new Set<string>();
-  for (const pref of prefs) {
-    const start = wallMinutes(
-      pref.quietHoursStart ?? QUIET_HOURS_DEFAULT_START,
-    );
-    const end = wallMinutes(pref.quietHoursEnd ?? QUIET_HOURS_DEFAULT_END);
-    if (start === null || end === null || start === end) continue;
-    const current = minutesNowIn(pref.quietHoursTimezone, now);
-    const inside =
-      start < end
-        ? current >= start && current < end
-        : current >= start || current < end;
-    if (inside) quiet.add(pref.userId);
-  }
-  return quiet;
 }
 
 interface DueExpert {
@@ -409,6 +379,73 @@ async function sendExpertNudge(
 }
 
 /**
+ * On the expert's last reminder of a week, one bell to each operator of the organisation that paid for the plan, once
+ * per plan week. An operator inside their quiet hours hears on a later run that day.
+ */
+async function tellPayingOrgs(
+  plans: readonly DuePlan[],
+  now: Date,
+): Promise<void> {
+  const notices: {
+    userId: string;
+    plan: DuePlan;
+    paidBy: NonNullable<DuePlan["paidByOrg"]>;
+    dedupeKey: string;
+    transactionId: string;
+  }[] = [];
+  for (const plan of plans) {
+    const paidBy = plan.paidByOrg;
+    if (!paidBy || plan.nudge.ladderDay !== OPERATOR_LADDER_DAY) continue;
+    const dedupeKey = `mentorship-week-operators:${plan.mentorshipId}:${plan.nudge.weekNumber}`;
+    const operators = await payingOrgOperatorIds(
+      paidBy.organizationId,
+      paidBy.parties,
+    );
+    for (const userId of operators) {
+      const transactionId = deriveTransactionId(
+        NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
+        [userId],
+        {},
+        dedupeKey,
+      );
+      notices.push({ userId, plan, paidBy, dedupeKey, transactionId });
+    }
+  }
+  if (notices.length === 0) return;
+  const [quiet, staged] = await Promise.all([
+    usersInQuietHours(prisma, [...new Set(notices.map((n) => n.userId))], now),
+    prisma.notificationOutbox
+      .findMany({
+        where: { transactionId: { in: notices.map((n) => n.transactionId) } },
+        select: { transactionId: true },
+      })
+      .then((rows) => new Set(rows.map((row) => row.transactionId))),
+  ]);
+  for (const n of notices) {
+    if (quiet.has(n.userId) || staged.has(n.transactionId)) continue;
+    await notifyUnplacedWeekNudge(
+      n.userId,
+      {
+        ...notificationScope(n.paidBy.organizationId),
+        learnerName: n.plan.learnerName,
+        planTitle: n.plan.planTitle,
+        appointmentType: "MENTORSHIP",
+        dashboardUrl: appointmentItemHref(n.paidBy.appointmentId),
+        weekSummary: weekSummary([
+          {
+            learnerName: n.plan.learnerName,
+            number: n.plan.nudge.weekNumber,
+            sessions: n.plan.nudge.sessionsToPlace,
+          },
+        ]),
+        forOperators: true,
+      },
+      n.dedupeKey,
+    );
+  }
+}
+
+/**
  * Remind experts whose plans have an open week with sessions left to
  * place. Plans never scheduled are the 48 h cohort's; a plan with a move in
  * flight (a tentative row) waits for it. Reads at most a budget of plans
@@ -460,8 +497,19 @@ async function runWeekNudges(
   }
   if (byExpert.size === 0) return { nudged: 0, errors };
 
+  try {
+    await tellPayingOrgs(
+      [...byExpert.values()].flatMap((expert) => expert.plans),
+      now,
+    );
+  } catch (error) {
+    // The experts' own reminders still go out.
+    errors.push(`Failed to tell organisations about plan weeks: ${error}`);
+  }
+
   // Quiet hours on top of the waking window, for the email as for the bell.
   const quiet = await usersInQuietHours(
+    prisma,
     [...byExpert.values()].map((c) => c.userId),
     now,
   );

@@ -84,13 +84,13 @@ In one transaction, under the appointment lock:
 | The side's cap for a session is used                                  | 422 `MAX_RESCHEDULES_EXCEEDED`, 409 `EXPERT_RESCHEDULE_CAP` |
 | Held by another action, or not committed within the request budget    | 423 `APPOINTMENT_BUSY`, nothing changed                     |
 
-**Caps.** Each side moves each session, by its number, at most twice, and a trial once. A request that moved nothing costs nothing: withdrawn, restored, or closed by a dispute freeze (`countedReleases`). On a 24-session plan, an expert who has moved session 3 twice can still move session 12, and is pointed to "I can't make this session" for session 3.
+**Caps.** Each side moves each session, by its number, at most twice, and a trial once. A request that moved nothing costs nothing: withdrawn, restored, or closed by a dispute freeze (`countedReleases`). An expert at the cap is pointed to "I can't make this session".
 
 **Who is which side.** On an organisation's plan the named expert acts only while an active member, and an operator with `catalog.manage` acts as the expert side. An operator of the organisation that funds the booking acts as the learner side; its page releases without times, one plan week at a time, never inside 24 hours. A learner suspended in the funding organisation is refused. A trial takes only its two parties (403 `TRIAL_PARTY_ONLY`).
 
-**Platform operators** who are not a party are refused (403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`) and use `POST /api/staff/appointments/[appointmentId]/reschedule`, which needs step-up and a typed reason and writes one audit row. It opens no proposal, so for a one-to-one the operator must place the time.
+**Platform operators** who are not a party are refused (403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`) and use `POST /api/staff/appointments/[appointmentId]/reschedule`, which needs step-up and a typed reason and writes one audit row. It opens an `OPERATOR` request with no times: the expert places a new one or keeps the original, and the expiry puts it back if nobody acts. It counts on neither side's limit, and only staff see the typed reason.
 
-A repeated `Idempotency-Key` replays the first answer. One user may make 10 booking changes a minute, and 5 moves of one booking in 10 minutes. Locks and time budgets are on [concurrency](./12-concurrency-and-locking.md#request-budgets).
+A repeated `Idempotency-Key` replays the first answer. After a crash, a retry 44 seconds later finishes the first move (`committed-release.ts`). One user may make 10 booking changes a minute, and 5 moves of one booking in 10 minutes. Locks and time budgets are on [concurrency](./12-concurrency-and-locking.md#request-budgets).
 
 ## 4. Answering a proposal
 
@@ -124,7 +124,7 @@ sequenceDiagram
 
 **Accept and auto-confirm** run the allocator, so published hours, caps and both calendars are checked again; a trial moves its one session in place. The proposal closes in the same transaction, with its deadline in the `WHERE`. If it was answered or expired meanwhile, the whole move rolls back (409 `RESCHEDULE_NO_LONGER_OPEN` or `PROPOSAL_EXPIRED`). An accept is also refused during a dispute, or when a lock or the request budget runs out (409 `LOCK_CONTENTION`, the proposal stays open). A booking held by another action answers 423 `APPOINTMENT_BUSY`, and an unreachable lock service 503 `BOOKING_LOCK_UNAVAILABLE`.
 
-**Only the other side may respond**, and everyone else gets the same 404. The proposer may withdraw. When an organisation actor opened the move, anyone acting for that side may withdraw too.
+**Only the other side may respond**, and everyone else gets the same 404. The proposer may withdraw. When an organisation actor opened the move, anyone acting for that side may withdraw too. Each asks again under the lock.
 
 **Restore** (`restoreRescheduledBooking`) puts each session back as it was: confirmed, or still an unpaid hold unless it was paid meanwhile. The booking returns to its recorded status; an unknown origin writes nothing and is reported once, because guessing `APPROVED` could confirm an unpaid booking. Showing such a booking as parked is undecided. If a dispute has frozen the booking, the released sessions are cancelled instead, which returns them to a plan's allowance. A lapsed proposal is settled on the spot by the join gate and the booking page, lists already show it restored, and `reschedule-proposals` (every 15 minutes) writes the rest.
 
@@ -136,7 +136,7 @@ sequenceDiagram
 | Decline  | `DECLINED` still commits, the answer reads `RELEASED`, and a system event asks for a person           |
 | Expiry   | `EXPIRED` commits without the restore (`proposalsExpiredUnrestored`); only the system event is raised |
 
-After a decline or expiry the booking is **parked**: the request goes back to its origin status, so it is not taken for a paid booking that was never scheduled, and the sessions stay released in the expert's queue. On an approved plan, a released session left for 30 days goes back to the plan (`staleRescheduledHoldWhere`). A paid consultation left parked is cancelled with a full refund 7 days after the park or 48 hours after the old start, whichever is first ([sweeps](./13-cron-jobs-and-background-tasks.md)), with a strike only if the expert started the move.
+After a decline or expiry the booking is **parked**: the request goes back to its origin status, so it is not taken for a paid booking that was never scheduled, and the sessions stay released in the expert's queue. On an approved plan, a released session left for 30 days goes back to the plan (`staleRescheduledHoldWhere`). A paid consultation left parked is cancelled with a full refund 7 days after the park or 48 hours after the old start, whichever is first ([sweeps](./13-cron-jobs-and-background-tasks.md)), with a strike only if the expert started the move. A trial left parked ends 7 days after the park, under the same strike rule ([trials](./09-trials.md#6-moving-a-trial)).
 
 A whole-booking move is listed by who answers next: the proposer under Waiting, the other side under Needs you ("Answer the new time"). A single plan session being moved leaves its plan under Upcoming.
 
@@ -151,7 +151,7 @@ With no proposal to accept, the expert places the time on the allocate page or b
 - Placing closes every open request on those sessions: `ACCEPTED` if it named no times, `DECLINED` if it named others.
 - A second tab is refused when the released rows no longer match what its page counted.
 
-A 1:1 with a confirmed session cannot be allocated at all (409 `ALREADY_ALLOCATED`); only a reschedule moves it. Turning that allocation into a reschedule was rejected: that door asks nobody. Every placement records who made it, and a staff placement writes a `booking.allocate` row in the same transaction.
+A 1:1 with a confirmed session cannot be allocated at all (409 `ALREADY_ALLOCATED`); only a reschedule moves it. Every placement records who made it, and a staff placement writes a `booking.allocate` row in the same transaction.
 
 Changing published hours never moves a booking. Before saving, the settings page lists the bookings the new hours would no longer cover, counts the custom dates a weekly save removes, and links to reschedule or cancel them only after the save.
 
@@ -183,12 +183,12 @@ flowchart TD
 In all three:
 
 - Starts are on the half hour. The session keeps its length, number, room and recordings. A move is never a host miss.
-- The host and every accepted co-host must be free, and each co-host must have published the time (409 `SCHEDULE_CONFLICT`, `COHOST_OUTSIDE_HOURS`). The host's own hours only warn on the screen.
+- The host and every accepted co-host must be free, and each co-host must have published the time (409 `SCHEDULE_CONFLICT`, `COHOST_OUTSIDE_HOURS`). The host's own hours only warn them.
 - A learner who is busy at the new time is told and never blocks the move.
 - A class keeps its two-a-day cap. A make-up cannot be moved one session at a time.
 - Every seat holder gets one required notice with the old and new times, staged with the move.
 
-An organisation operator picks a webinar's new time only from the expert's published hours. Platform staff get 403 and cancel instead. A removed or suspended expert gets 404 `RETIME_HOST_ONLY` on a webinar and 403 on a series move. Moving chosen sessions of a class with no seat sold is refused in favour of Set times (409 `USE_TIMINGS`); a series move is not refused. A session the series move already moved may still be moved once on its own. The move's notice offers a share back only while the payment holds money and no dispute is open. What a learner may take back is on [leaving and freezes](./27-leaving-removal-and-freezes.md). The `GET` routes answer how many moves are left, and the screens say to cancel when none is.
+An organisation's move, or the class make-up it places, must sit inside the expert's published hours (409 `HOST_OUTSIDE_HOURS`). Platform staff get 403 and cancel instead. A removed or suspended expert gets 404 `RETIME_HOST_ONLY` on a webinar and 403 on a series move. Moving chosen sessions of a class with no seat sold is refused in favour of Set times (409 `USE_TIMINGS`); a series move is not refused. A session the series move already moved may still be moved once on its own. The move's notice offers a share back only while the payment holds money and no dispute is open. What a learner may take back is on [leaving and freezes](./27-leaving-removal-and-freezes.md). The `GET` routes answer how many moves are left, and the screens say to cancel when none is.
 
 ### Why a missed webinar gets one new date
 
@@ -266,8 +266,6 @@ A class that shifts from Tuesday to Wednesday once should not have to re-pattern
 | Wait until learners accept      | The host decides, and an absent learner gets the share back |
 | A column that records the move  | The history row already has the session and both instants   |
 
-**Example.** Hannah moves session 5 by a day. Priya, who bought before, may take back that session's price and keep the rest.
-
 ## Where in code
 
 - `app/api/appointments/[appointmentId]/{reschedule,retime,retime-series,move-sessions}/`, `app/api/staff/appointments/[appointmentId]/reschedule/route.ts`
@@ -282,8 +280,6 @@ A class that shifts from Tuesday to Wednesday once should not have to re-pattern
 - Webinars and classes moved through `reschedule`, or re-planned by Set times after a sale.
 - Every 1:1 move inside 24 hours refused.
 - The proposal closed in a second transaction, an unknown origin restored to `APPROVED`, an expired proposal left released, and a decline that reported success but did not save.
-- Reschedules detected by counting tentative rows.
 - An expert cap per booking, which let a long plan's expert move only two sessions ever.
-- Every open move listed as a request, and only the initiator able to withdraw.
 - A re-plan that deleted the booking row and gave it a new id.
-- Unlimited moves of a sold event, and the host's own hours blocking a one-session move.
+- Unlimited moves of a sold event.

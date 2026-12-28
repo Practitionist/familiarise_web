@@ -623,11 +623,12 @@ describe("statements in each approval's transaction", () => {
     const viaDetail = await requestedPlan();
     const detail = await largestTransactionOf(() => detailApprove(viaDetail));
 
-    // Before this change: 41, 69 and 45. A later allocation pays one history read.
+    // Before this change: 41, 69 and 45. A later allocation pays one history read,
+    // and each pays one read of extended rooms in the busy check.
     expect({ firstApproval, later, detail }).toEqual({
-      firstApproval: 41 + 10,
-      later: 69 + 1,
-      detail: 45 + 8,
+      firstApproval: 41 + 11,
+      later: 69 + 2,
+      detail: 45 + 9,
     });
   });
 });

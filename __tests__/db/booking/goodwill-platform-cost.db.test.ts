@@ -2,7 +2,8 @@
  * Goodwill costs the expert and the host organisation nothing: after goodwill and a close, their share is what the
  * same close leaves without the goodwill, also where goodwill had used up the money the close owed. Real Postgres,
  * the real refund writer. A ₹6,000 plan of four ₹1,500 sessions; the expert's part is ₹1,200 a session, a host
- * organisation's ₹100, the platform's ₹200.
+ * organisation's ₹100, the platform's ₹200. Goodwill of the whole price is itself the close: the plan ends in the
+ * refund's own transaction, and the shares of the sessions held are all that is left.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
@@ -12,6 +13,7 @@ import prisma from "../../../lib/prisma";
 import { seedCase } from "../seed";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { failRefund } from "../../../lib/payments/operations/refund-owed";
+import { placeEarningsHolds } from "../../../lib/payments/payouts/earnings-holds";
 import {
   handleRefundCreated,
   settleDisputeVerdict,
@@ -145,12 +147,16 @@ async function sale(seeded: SeededPlan, held: number, gstPaise = 0) {
   });
 }
 
-const gives = (p: SeededPlan, amountPaise: number) =>
+const gives = (
+  p: SeededPlan,
+  amountPaise: number,
+  dedupeKey = `ops:${randomUUID()}`,
+) =>
   writer()({
     paymentId: p.paymentId,
     amountPaise,
     reason: "ops refund: sorry",
-    dedupeKey: `ops:${randomUUID()}`,
+    dedupeKey,
     initiatedByUserId: p.host.userId,
     keepSeatIfPartial: true,
     settlesOwedByHand: true,
@@ -232,6 +238,17 @@ const CLOSES: Record<string, (p: SeededPlan) => Promise<unknown>> = {
         deductedAmountPaise: BigInt(PRICE),
       },
     });
+    // As the dispute's opening does: a loss takes back only what it froze.
+    const unpaid = {
+      where: { paymentId: p.paymentId, status: "PENDING" as const },
+      select: { id: true },
+    };
+    const expert = await prisma.expertEarnings.findMany(unpaid);
+    const org = await prisma.organizationEarnings.findMany(unpaid);
+    const hold = { reason: "DISPUTE" as const, sourceRef: dispute.id };
+    const idsOf = (rows: { id: string }[]) => rows.map((row) => row.id);
+    await placeEarningsHolds(prisma, "expert", idsOf(expert), hold);
+    await placeEarningsHolds(prisma, "org", idsOf(org), hold);
     await prisma.$transaction((tx) =>
       settleDisputeVerdict(
         tx,
@@ -254,8 +271,6 @@ const CASES = Object.keys(CLOSES).flatMap((close) =>
     [
       [50_000, 0],
       [200_000, 1],
-      [600_000, 0],
-      [600_000, 1],
       [33_333, 2],
     ] as const
   ).map(([goodwill, held]) => [close, goodwill, held] as const),
@@ -283,6 +298,151 @@ it.each(CASES)(
     );
   },
 );
+
+/** The plan's status, and the sessions of it still on the calendar. */
+const standing = async (p: SeededPlan) => {
+  const { status } = await prisma.mentorship.findUniqueOrThrow({
+    where: { id: p.mentorshipId },
+    select: { status: true },
+  });
+  const placed = await prisma.appointmentOccurrence.count({
+    where: {
+      appointmentId: p.appointmentId,
+      deletedAt: null,
+      completionStatus: "SCHEDULED",
+    },
+  });
+  return { status, placed };
+};
+const coversOf = (p: SeededPlan) =>
+  prisma.ledgerTransaction.count({
+    where: {
+      paymentId: p.paymentId,
+      idempotencyKey: { startsWith: "goodwill-covered:" },
+    },
+  });
+
+describe("goodwill of the whole price", () => {
+  const RAILS = ["card", "wallet", "invoice"] as const;
+
+  it.each(
+    RAILS.flatMap((rail) =>
+      ([0, 1, 2] as const).map((held) => [rail, held] as const),
+    ),
+  )(
+    "on a %s payment ends the plan with %i held: the expert and the organisation keep those sessions' shares, and the ledger balances",
+    async (rail, held) => {
+      const p = await plan(held, rail);
+      const key = `ops:${randomUUID()}`;
+
+      await gives(p, PRICE, key);
+
+      expect((await standing(p)).status).toBe("CANCELLED");
+      expect(await refundedPaise(p.paymentId)).toBe(PRICE);
+      const after = {
+        kept: { expert: held * SPLIT.expert, org: held * SPLIT.org },
+        books: await balances(p),
+      };
+      expect(await kept(p)).toEqual(after.kept);
+      expect(after.books).toMatchObject({
+        PLATFORM_GOODWILL: held * (PRICE / 4),
+        EXPERT_PAYABLE: 0 - held * SPLIT.expert,
+        ORG_PAYABLE: 0 - held * SPLIT.org,
+        PLATFORM_FEE: 0 - held * SPLIT.fee,
+      });
+      expect(
+        Object.values(after.books).reduce((sum, paise) => sum + paise, 0),
+      ).toBe(0);
+
+      // The same request again, then every door that could close the plan once more.
+      await gives(p, PRICE, key);
+      await expect(gives(p, 100)).rejects.toThrow();
+      await CLOSES["the plan's end"](p);
+      await CLOSES["a ban"](p);
+      expect(await kept(p)).toEqual(after.kept);
+      expect(await balances(p)).toEqual(after.books);
+      expect(await coversOf(p)).toBe(1);
+      expect((await standing(p)).status).toBe("CANCELLED");
+    },
+  );
+
+  it("given in two parts ends the plan with the second, and leaves the same shares", async () => {
+    const p = await plan(1);
+    await gives(p, 200_000);
+    expect((await standing(p)).status).toBe("APPROVED");
+    expect(await kept(p)).toEqual({
+      expert: 4 * SPLIT.expert,
+      org: 4 * SPLIT.org,
+    });
+    expect(await coversOf(p)).toBe(0);
+
+    await gives(p, 400_000);
+
+    expect((await standing(p)).status).toBe("CANCELLED");
+    expect(await kept(p)).toEqual({ expert: SPLIT.expert, org: SPLIT.org });
+  });
+
+  it("after part of what was owed takes back only what that part had left", async () => {
+    const p = await plan(1);
+    await writer()({
+      paymentId: p.paymentId,
+      amountPaise: 150_000,
+      reason: "ops refund: part of it",
+      dedupeKey: `ops:${randomUUID()}`,
+      initiatedByUserId: p.host.userId,
+      keepSeatIfPartial: true,
+      settlesOwedByHand: true,
+      purpose: "PART_OF_OWED",
+    });
+
+    await gives(p, 450_000);
+
+    expect((await standing(p)).status).toBe("CANCELLED");
+    expect(await kept(p)).toEqual({ expert: SPLIT.expert, org: SPLIT.org });
+  });
+
+  it("releases a session still to come, and counts none of it as held", async () => {
+    const p = await plan(1);
+    await prisma.appointmentOccurrence.update({
+      where: { id: p.occurrenceIds[1] },
+      data: {
+        deletedAt: null,
+        completionStatus: "SCHEDULED",
+        startsAt: new Date(Date.now() + 3 * DAY_MS),
+        endsAt: new Date(Date.now() + 3 * DAY_MS + HOUR_MS),
+      },
+    });
+    await gives(p, PRICE);
+
+    expect(await standing(p)).toEqual({ status: "CANCELLED", placed: 0 });
+    expect(await kept(p)).toEqual({ expert: SPLIT.expert, org: SPLIT.org });
+  });
+
+  it("then a lost chargeback of it takes back the rest, as the chargeback alone does", async () => {
+    const close = "a lost chargeback of the whole payment";
+    const without = await plan(1);
+    await CLOSES[close](without);
+    const p = await plan(1);
+    await gives(p, PRICE);
+
+    await CLOSES[close](p);
+
+    expect(await kept(without)).toEqual({ expert: 0, org: 0 });
+    expect(await kept(p)).toEqual({ expert: 0, org: 0 });
+  });
+
+  it("then an outage found in the one session held takes back its share too", async () => {
+    const p = await plan(1);
+    await gives(p, PRICE);
+    expect(await kept(p)).toEqual({ expert: SPLIT.expert, org: SPLIT.org });
+
+    await declareOver(p.hit, p.host.userId);
+    await settleOwed(p);
+
+    expect(await kept(p)).toEqual({ expert: 0, org: 0 });
+    expect(await refundedPaise(p.paymentId)).toBe(PRICE);
+  });
+});
 
 it.each(["card", "wallet", "invoice"] as const)(
   "₹500 of goodwill on a %s payment is the platform's cost on its own ledger line",
@@ -314,33 +474,7 @@ it("goodwill that a full cancel owed anyway costs the platform nothing in the en
   });
 });
 
-it.each(["the learner's cancel", "the plan's end"])(
-  "%s with nothing left to send takes the share back once, however often it is retried",
-  async (close) => {
-    const p = await plan(1);
-    await gives(p, PRICE);
-    await CLOSES[close](p);
-    const once = await kept(p);
-    expect(once).toEqual({ expert: SPLIT.expert, org: SPLIT.org });
-
-    if (close === "the plan's end")
-      await settleCancelledSessions({ limit: 200 });
-    else await learnerCancels(p.learner, p.appointmentId);
-
-    expect(await kept(p)).toEqual(once);
-    expect(await refundedPaise(p.paymentId)).toBe(PRICE);
-    expect(
-      await prisma.ledgerTransaction.count({
-        where: {
-          paymentId: p.paymentId,
-          idempotencyKey: { startsWith: "goodwill-covered:" },
-        },
-      }),
-    ).toBe(1);
-  },
-);
-
-it("a share already paid out becomes the expert's debt when goodwill had used up the close's money", async () => {
+it("a share already paid out becomes the expert's debt when goodwill returns the whole price", async () => {
   const p = await plan(0);
   const payoutId = await seedCompletedPayout(
     p.host.expertProfileId,
@@ -350,10 +484,10 @@ it("a share already paid out becomes the expert's debt when goodwill had used up
     where: { paymentId: p.paymentId },
     data: { status: "PAID", payoutId, paidAt: new Date() },
   });
-  await gives(p, PRICE);
+  await gives(p, 50_000);
   expect(await clawbacksAgainst(payoutId)).toEqual([]);
 
-  await CLOSES["the learner's cancel"](p);
+  await gives(p, PRICE - 50_000);
 
   expect(await clawbacksAgainst(payoutId)).toEqual([
     [
@@ -456,7 +590,7 @@ it("a session support chose to refund in part keeps its price: goodwill is no re
 
 it.each(
   ["the learner's cancel", "the plan's end"].flatMap((close) =>
-    [50_000, 500_000, PRICE].map((goodwill) => [close, goodwill] as const),
+    [50_000, 500_000].map((goodwill) => [close, goodwill] as const),
   ),
 )(
   "an outage found after %s and %i paise of goodwill takes back its session's share as without the goodwill",
@@ -514,8 +648,8 @@ it.each([
 it("a sale whose earnings were never recorded still earns in full after goodwill, unless the goodwill covered money owed", async () => {
   const [onTop, covered] = [await seeds(2), await seeds(1)];
   await gives(onTop, 50_000);
+  // The whole price: the refund closes the plan, and its goodwill covers what that close owes.
   await gives(covered, PRICE);
-  await CLOSES["the learner's cancel"](covered);
   // The job reads gateway sales only.
   await prisma.payment.updateMany({
     where: { id: { in: [onTop.paymentId, covered.paymentId] } },

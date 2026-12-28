@@ -93,6 +93,7 @@ async function readBookingMoney(db: Tx, appointmentId: string) {
       class: { select: { status: true } },
       webinar: { select: { status: true } },
       consultation: { select: { status: true } },
+      trial: { select: { id: true } },
       mentorship: {
         select: {
           id: true,
@@ -115,7 +116,7 @@ async function readBookingMoney(db: Tx, appointmentId: string) {
   const isClass = booking.classId !== null;
   return {
     ...booking,
-    /** The class, webinar or consultation; none for a plan, or a trial, whose refund is a person's to decide. */
+    /** The class, webinar or consultation; none for a plan or a trial. */
     parent: booking.class ?? booking.webinar ?? booking.consultation,
     isClass,
     payments,
@@ -380,7 +381,7 @@ export function chargeOn(
 
 type Share = { paymentId: string; newPaise: number };
 
-/** An expert absent from a consultation refunds the whole booking at once, unless an earlier ruling already did. */
+/** An expert absent from a consultation or a paid trial refunds the whole booking at once, unless an earlier ruling already did. */
 async function absentExpertShares(
   db: Tx,
   money: BookingMoney,
@@ -448,6 +449,9 @@ async function sharesOf(
 ): Promise<Share[]> {
   const { mentorship, parent, isClass } = money;
   if (mentorship) return planShares(db, money, mentorship, session, decision);
+  if (money.trial && decision === "HOST_ABSENT") {
+    return absentExpertShares(db, money, session);
+  }
   if (!parent) return [];
   // A class outage also owes each seat released after the session its share.
   const released =
