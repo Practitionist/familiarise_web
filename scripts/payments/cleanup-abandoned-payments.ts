@@ -828,7 +828,7 @@ async function cleanupAbandonedAppointment(
 
   const now = new Date();
   try {
-    const txOut = await prisma.$transaction(async (tx) => {
+    const releaseInTx = async (tx: Tx) => {
       if (await anyPaymentSucceeded(tx, appointment)) {
         return {
           outcome: "skipped" as const,
@@ -872,6 +872,11 @@ async function cleanupAbandonedAppointment(
         holdNotices,
         seatOpened: null,
       };
+    };
+    // A freed seat renders one email per waiter inside, too long for the default 5 s.
+    const txOut = await prisma.$transaction(releaseInTx, {
+      maxWait: 10_000,
+      timeout: 15_000,
     });
     await flushBackupInterestNotices(txOut.holdNotices);
     await finishSeatOpenedNotices(txOut.seatOpened);

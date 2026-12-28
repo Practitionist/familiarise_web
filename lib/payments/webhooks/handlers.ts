@@ -17,8 +17,16 @@ import {
   RELEASED_PARTICIPANT_STATUSES,
 } from "@/lib/booking/participants";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
-import { markAppointmentWindowsBooked } from "@/lib/booking/backup-interest";
-import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
+import {
+  flushBackupInterestNotices,
+  markAppointmentWindowsBooked,
+  stageNoticesForAppointmentHolds,
+} from "@/lib/booking/backup-interest";
+import {
+  finishSeatOpenedNotices,
+  markEventWaitlistBooked,
+  stageSeatOpenedNotices,
+} from "@/lib/booking/event-waitlist";
 import prisma, { type Tx } from "@/lib/prisma";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import { orderNotesPaymentIdSchema } from "@/schemas/webhooks/razorpay";
@@ -1897,7 +1905,7 @@ export async function handlePaymentFailure(
     preRenderedFailedEmail = undefined;
   }
 
-  const staged = await prisma.$transaction(async (tx) => {
+  const failInTx = async (tx: Tx) => {
     const expertUserSelect = {
       select: {
         expertProfile: {
@@ -2023,9 +2031,9 @@ export async function handlePaymentFailure(
       reason: "Payment failed",
     });
 
-    if (payment.appointment) {
-      await cleanupFailedPaymentAppointment(tx, payment.appointment.id);
-    }
+    const freed = payment.appointment
+      ? await releaseFailedPaymentHold(tx, payment.appointment, payment.userId)
+      : null;
 
     const failedEmail = await stagePaymentFailedEmail(
       tx,
@@ -2062,7 +2070,12 @@ export async function handlePaymentFailure(
     console.log(
       `📧 Payment failure notification staged for payment ${paymentIntentId}`,
     );
-    return { failedEmail, bell: bell?.staged ?? null };
+    return { failedEmail, bell: bell?.staged ?? null, freed };
+  };
+  // A freed seat renders one email per waiter inside, too long for the default 5 s.
+  const staged = await prisma.$transaction(failInTx, {
+    maxWait: 10_000,
+    timeout: 15_000,
   });
 
   if (staged?.failedEmail) {
@@ -2074,6 +2087,8 @@ export async function handlePaymentFailure(
     );
   }
   if (staged?.bell) await attemptTrigger(staged.bell);
+  await finishSeatOpenedNotices(staged?.freed?.seatOpened);
+  await flushBackupInterestNotices(staged?.freed?.holds);
 }
 
 /** CAS liveness re-stamp on a class or webinar so a capture after event cancellation is detected. */
@@ -3061,6 +3076,39 @@ export async function expireGatewayRefundedOrder(
       },
     ),
   );
+}
+
+/**
+ * Frees what a payment that failed for good was holding, and tells the learners
+ * waiting for it in the same transaction: the payer's own held seat on a shared
+ * event (never another buyer's), or a one-to-one booking's tentative times.
+ */
+async function releaseFailedPaymentHold(
+  tx: Tx,
+  appointment: { id: string; appointmentType: AppointmentsType },
+  payerUserId: string,
+) {
+  const isEvent =
+    appointment.appointmentType === "WEBINAR" ||
+    appointment.appointmentType === "CLASS";
+  const released = isEvent
+    ? await transitionParticipant(
+        tx,
+        { appointmentId: appointment.id, userId: payerUserId },
+        "CANCELLED",
+        { fromIn: ["HELD"] },
+      )
+    : 0;
+  const seatOpened =
+    released > 0
+      ? await stageSeatOpenedNotices(tx, appointment.id, new Date())
+      : null;
+  // Read before the cleanup below stops these times counting as held.
+  const holds = isEvent
+    ? null
+    : await stageNoticesForAppointmentHolds(tx, appointment.id);
+  await cleanupFailedPaymentAppointment(tx, appointment.id);
+  return { seatOpened, holds };
 }
 
 export async function cleanupFailedPaymentAppointment(

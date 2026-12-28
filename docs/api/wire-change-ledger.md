@@ -1104,6 +1104,16 @@ Nothing is renamed. One key is added.
 | ------------------------------------ | --- | ------ | --------------------------------------------------------------------------------------------------------------- |
 | `GET /api/scheduling/event-waitlist` | res | absent | `notForYou`: a sentence when a seat is free but not for this caller, else null. Show it instead of a buy button |
 
+### 6.39 A checkout must name its attempt (`fix/seat-opened-email-and-checkout-words`)
+
+Nothing is renamed. `POST /api/checkout` used to make a key for a body that had none, which protected nothing against a retry.
+
+| Route                | Dir | Old                                                   | New                                                                                                                             |
+| -------------------- | --- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/checkout` | req | `clientIdempotencyKey` optional (8 to 128 characters) | required; without it 400 with `errorType: "IDEMPOTENCY_KEY_REQUIRED"` and `yourCardWasNotCharged: true`, and nothing is written |
+
+Send one key per attempt and the same key on every retry of it. The other checkout reads (`own-open-order`, `buyer-clashes`, the discount check) still take a body without it.
+
 ### 6.40 Trials on an organisation's appointments (`feat/organisation-sees-trials-on-its-plans`)
 
 Nothing is renamed. One value and one key are added.
