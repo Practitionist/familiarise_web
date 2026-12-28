@@ -121,6 +121,36 @@ const ready = (appointmentId: string, sharePaise: number) =>
   row({ appointmentId, status: "READY", sharePaise });
 
 describe("deriveEarningsSchedule", () => {
+  it("reads a class's sessions by date, never as weeks, with one line for those still ahead", () => {
+    const session = (ordinal: number, over: Partial<EarningsScheduleRow>) =>
+      row({
+        planType: "class",
+        appointmentId: "class",
+        ordinal,
+        sharePaise: 50_000,
+        ...over,
+      });
+    const [group] = derive(
+      [
+        session(0, { holdUntilAt: WEEK_ONE_DATED }),
+        session(1, {}),
+        session(2, {}),
+      ],
+      "2027-01-10T10:00:00Z",
+    ).groups;
+    expect(
+      group.lines.map((l) => [l.partLabel, l.state, l.amountPaise, l.line]),
+    ).toEqual([
+      [
+        null,
+        "NOT_DELIVERED",
+        100_000,
+        "Available 7 days after each session is held.",
+      ],
+      [null, "IN_HOLD", 50_000, expect.stringContaining("Available on")],
+    ]);
+  });
+
   it("dates a delivered week's hold and its Tuesday batch; later weeks carry no date", () => {
     const [group] = derive(mentorship({}), "2027-01-10T10:00:00Z").groups;
     expect(group.title).toBe("Career mentorship");
