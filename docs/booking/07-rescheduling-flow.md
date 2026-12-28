@@ -284,4 +284,4 @@ A class that shifts from Tuesday to Wednesday once should not have to re-pattern
 - The proposal closed in a second transaction, an unknown origin restored to `APPROVED`, an expired proposal left released, and a decline that reported success but did not save.
 - An expert cap per booking, which let a long plan's expert move only two sessions ever.
 - A re-plan that deleted the booking row and gave it a new id.
-- Unlimited moves of a sold event, and the host's own hours blocking a one-session move.
+- Unlimited moves of a sold event.
