@@ -295,8 +295,8 @@ describe("expire-unpaid-trials tombstones the held call", () => {
       ([, opts]) => opts.op === "expire-unpaid-trials-expire",
     );
     expect(expiry).toHaveLength(1);
-    // Lapse batch, then the repair arm.
-    expect(db.trial.findMany).toHaveBeenCalledTimes(2);
+    // Lapse batch, then the repair arm and the trials without a time.
+    expect(db.trial.findMany).toHaveBeenCalledTimes(3);
   });
 
   it("touches nothing when the trial was paid or scheduled in between", async () => {

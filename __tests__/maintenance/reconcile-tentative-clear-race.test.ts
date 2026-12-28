@@ -62,6 +62,16 @@ vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) => recordSystemErrorSafe(...a),
 }));
 
+const revalidateConflicts = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => ({ isValid: true })),
+);
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  __esModule: true,
+  ScheduleValidationService: class {
+    revalidateConflicts = (...a: unknown[]) => revalidateConflicts(...a);
+  },
+}));
+
 // This job reads and repairs; it never places a session. Loading the
 // allocator from it fails every test in this file.
 vi.mock("../../lib/booking/allocation", () => {
@@ -86,6 +96,54 @@ import { freezeDateAt } from "../fixtures/frozen-date";
 import type { Row } from "../fixtures/mem-db";
 
 describe("reconcile-occurrence-availability × tentative-clear race (#1424)", () => {
+  it("reports a paid session whose time someone else holds, and confirms only the free one", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const row = (id: string) => ({
+      id,
+      appointmentId: `apt-${id}`,
+      startsAt: new Date("2026-10-01T10:00:00Z"),
+      endsAt: new Date("2026-10-01T10:30:00Z"),
+      expertProfileId: "p-host",
+      appointment: {
+        participants: [
+          { userId: "u-host", role: "EXPERT" },
+          { userId: "u-learner", role: "LEARNER" },
+        ],
+      },
+    });
+    (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
+      row("held"),
+      row("free"),
+    ]);
+    (prisma.appointmentOccurrence.updateMany as Mock).mockResolvedValueOnce({
+      count: 1,
+    });
+    revalidateConflicts.mockResolvedValueOnce({ isValid: false });
+
+    const result = await reconcileOccurrenceAvailability();
+
+    expect(result).toMatchObject({ tentativeFlagsCleared: 1, errors: [] });
+    expect(revalidateConflicts).toHaveBeenCalledWith(
+      [new Date("2026-10-01T10:00:00Z")],
+      "u-host",
+      ["apt-held"],
+      "u-learner",
+      undefined,
+      "p-host",
+    );
+    expect(
+      (prisma.appointmentOccurrence.updateMany as Mock).mock.calls.map(
+        (c) => c[0].where.id,
+      ),
+    ).toEqual(["free"]);
+    expect(reportSentryMessage).toHaveBeenCalledWith(
+      expect.stringContaining("another booking holds their time"),
+      expect.objectContaining({
+        extra: { count: 1, occurrenceIds: ["held"] },
+      }),
+    );
+  });
+
   it("skips a slot whose completion status changed after the cohort read", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     // Two slots read; one is moved to RESCHEDULED by a partial reschedule
@@ -96,12 +154,14 @@ describe("reconcile-occurrence-availability × tentative-clear race (#1424)", ()
         appointmentId: "apt-1",
         startsAt: new Date("2026-10-01T10:00:00Z"),
         endsAt: new Date("2026-10-01T10:30:00Z"),
+        appointment: { participants: [] },
       },
       {
         id: "slot-rescheduled",
         appointmentId: "apt-2",
         startsAt: new Date("2026-10-01T11:00:00Z"),
         endsAt: new Date("2026-10-01T11:30:00Z"),
+        appointment: { participants: [] },
       },
     ]);
     (prisma.appointmentOccurrence.updateMany as Mock)
@@ -151,12 +211,14 @@ describe("reconcile-occurrence-availability × overlapping tentative rows", () =
         appointmentId: "apt-1",
         startsAt: new Date("2026-10-01T10:00:00Z"),
         endsAt: new Date("2026-10-01T10:30:00Z"),
+        appointment: { participants: [] },
       },
       {
         id: "slot-clean",
         appointmentId: "apt-2",
         startsAt: new Date("2026-10-01T11:00:00Z"),
         endsAt: new Date("2026-10-01T11:30:00Z"),
+        appointment: { participants: [] },
       },
     ]);
     const exclusion = Object.assign(
@@ -172,8 +234,11 @@ describe("reconcile-occurrence-availability × overlapping tentative rows", () =
     const result = await reconcileOccurrenceAvailability();
 
     expect(result.tentativeFlagsCleared).toBe(1);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("reconcile_tentative_clear_overlap"),
+    expect(reportSentryMessage).toHaveBeenCalledWith(
+      expect.stringContaining("another booking holds their time"),
+      expect.objectContaining({
+        extra: { count: 1, occurrenceIds: ["slot-overlap"] },
+      }),
     );
     warn.mockRestore();
   });

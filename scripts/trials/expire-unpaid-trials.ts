@@ -13,6 +13,8 @@
  * learner-expert pair, so they can request again. See
  * lib/trials/eligibility.ts.
  *
+ * The run also ends trials left without a time (lib/trials/parked-trial.ts).
+ *
  * Registered as `expire-unpaid-trials` in lib/cron/cleanup-registry.ts and run by
  * the ticker every 15 minutes (`TARGET_EVERY_MINUTES` in lib/cron/schedule.ts).
  */
@@ -29,6 +31,7 @@ import {
 import { cancelPaymentIntent } from "@/scripts/payments/cleanup-abandoned-payments";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { softCancelTrialAppointment } from "@/lib/trials/cancellation";
+import { endParkedTrials, hasParkedTrial } from "@/lib/trials/parked-trial";
 import {
   prepareTrialLifecycleEmail,
   stageTrialLifecycleEmail,
@@ -50,6 +53,8 @@ const runFailures = createRunFailureReporter("trials");
 export interface ExpireUnpaidTrialsResult {
   success: boolean;
   trialsExpired: number;
+  /** Trials ended after 7 days without a time. */
+  parkedTrialsEnded: number;
   errors: string[];
   timestamp: string;
 }
@@ -312,7 +317,7 @@ function unpaidLapsedWhere(now: Date): Prisma.TrialWhereInput {
   };
 }
 
-/** Probes both arms: a lapsed unpaid trial, or a cancelled one whose held call is still live. */
+/** Probes every arm: a lapsed unpaid trial, a cancelled one whose held call is still live, or one 7 days without a time. */
 export async function hasUnpaidTrialWork(
   db: PrismaLike,
   now: Date,
@@ -325,7 +330,7 @@ export async function hasUnpaidTrialWork(
     },
     select: { id: true },
   });
-  return trial !== null;
+  return trial !== null || (await hasParkedTrial(db, now));
 }
 
 async function expireUnpaidTrialsUnlocked(
@@ -334,6 +339,7 @@ async function expireUnpaidTrialsUnlocked(
 ): Promise<ExpireUnpaidTrialsResult> {
   const errors: string[] = [];
   let trialsExpired = 0;
+  let parkedTrialsEnded = 0;
   const now = new Date();
 
   console.log("🧹 Starting unpaid trial expiry...");
@@ -389,6 +395,19 @@ async function expireUnpaidTrialsUnlocked(
     errors.push(`Repair arm failed: ${describe(error)}`);
   }
 
+  try {
+    const parked = await endParkedTrials({
+      now,
+      signal,
+      failures: runFailures,
+    });
+    parkedTrialsEnded = parked.ended;
+    errors.push(...parked.errors);
+    console.log(`   Trials without a time ended: ${parkedTrialsEnded}`);
+  } catch (error) {
+    errors.push(`Trials without a time arm failed: ${describe(error)}`);
+  }
+
   runFailures.flush();
   if (errors.length > 0) {
     console.error("❌ Unpaid trial expiry finished with errors:", errors);
@@ -397,6 +416,7 @@ async function expireUnpaidTrialsUnlocked(
   return {
     success: errors.length === 0,
     trialsExpired,
+    parkedTrialsEnded,
     errors,
     timestamp: now.toISOString(),
   };
