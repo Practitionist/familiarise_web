@@ -177,6 +177,13 @@ function makeTx(opts: {
             payment.amountPaise -= data.amountPaise?.decrement ?? 0;
           },
         ),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        // Nothing of the booking was returned.
+        findUniqueOrThrow: vi.fn(async () => ({
+          amountPaise: payment.amountPaise,
+          refunds: [],
+          disputes: [],
+        })),
         findUnique: vi.fn<
           (...args: [unknown?]) => Promise<{
             amountPaise: number;
@@ -757,6 +764,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", (
       recordOverageAtCheckout({ tx: txDouble(tx), ...callArgs(100_000) });
     await run();
     state.legs[0].amountPaise = 100_000;
+    state.payment.amountPaise = 100_000;
 
     await expect(run()).rejects.toMatchObject({ code: "P2002" });
     expect(tx.payment.create.mock.calls[1][0].data.paymentIntent).toBe(

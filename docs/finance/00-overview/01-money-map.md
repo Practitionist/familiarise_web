@@ -102,6 +102,7 @@ flowchart TB
 | Funding legs add up to `Payment.amountPaise`; referral-credit, licence and reversal legs are outside the sum | triggers `payment_legs_sum_to_amount`, `payment_amount_vs_legs`                    |
 | Every journal's debits equal its credits                                                                     | trigger `ledger_txn_balanced`                                                      |
 | Refunds issued plus chargebacks lost never exceed the payment                                                | trigger `payment_refunds_within_amount`, which still records a refund already paid |
+| A payment is never lowered below what was refunded or charged back                                           | trigger `payment_amount_vs_refunds`                                                |
 | One expert never has two confirmed sessions at the same time                                                 | constraint `occurrence_no_confirmed_overlap`                                       |
 | A status moves only from the status the writer read                                                          | conditional `updateMany` in the app                                                |
 | A wrong amount or a non-INR capture never confirms a booking                                                 | `handlePaymentSuccess`, `parkUnappliedCapture()`                                   |

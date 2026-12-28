@@ -2,6 +2,10 @@ import { EarningStatus, EarningsHoldReason, type Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import type { Posting } from "@/lib/payments/ledger/post";
+import {
+  REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
+} from "@/lib/payments/refundable-balance";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   placeEarningsHolds,
@@ -482,6 +486,68 @@ export async function carveAccrualLeg(
   }
 }
 
+/** The part of a wallet parent's restored base the wallet could not cover, booked as ORG_RECEIVABLE. */
+async function restoredReceivablePaise(
+  tx: Pick<Tx, "ledgerEntry">,
+  overageEventId: string,
+): Promise<number> {
+  const entry = await tx.ledgerEntry.findFirst({
+    where: {
+      direction: "DEBIT",
+      account: { kind: "ORG_RECEIVABLE" },
+      transaction: { idempotencyKey: `overage-restore:${overageEventId}` },
+    },
+    select: { amountPaise: true },
+  });
+  return sumPaise(entry?.amountPaise);
+}
+
+/**
+ * What refunds and lost disputes leave of a payment's amount. The no-op write locks
+ * the row first, so a refund committing meanwhile is counted or waits for this one.
+ */
+export async function unreturnedPaise(
+  tx: Pick<Tx, "payment">,
+  paymentId: string,
+): Promise<number> {
+  await tx.payment.updateMany({
+    where: { id: paymentId },
+    data: { amountPaise: { increment: 0 } },
+  });
+  const payment = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+  });
+  return refundableBalancePaise(payment.amountPaise, payment);
+}
+
+/**
+ * True when refunds and lost disputes already exceed what the parent would be
+ * carved to, so the base can no longer come off it: a retry is then refused, and a
+ * payment that arrives anyway goes back whole.
+ */
+export async function restoredBaseWasRefunded(
+  tx: Pick<Tx, "overageEvent" | "payment" | "paymentLeg" | "ledgerEntry">,
+  ref: CarveRef,
+): Promise<boolean> {
+  const ctx = await loadCarveContext(tx, ref);
+  if (!ctx || ctx.event.basePaise <= 0) return false;
+  const legs = await tx.paymentLeg.findMany({
+    where: {
+      paymentId: ctx.parent.id,
+      source: { in: ["LICENSE", "WALLET"] },
+    },
+    select: { source: true },
+  });
+  // A LICENSE parent never took the base back.
+  if (legs.some((leg) => leg.source === "LICENSE")) return false;
+  const onReceivable = legs.some((leg) => leg.source === "WALLET")
+    ? await restoredReceivablePaise(tx, ctx.event.id)
+    : 0;
+  const cutPaise = ctx.event.basePaise - onReceivable;
+  return cutPaise > 0 && cutPaise > (await unreturnedPaise(tx, ctx.parent.id));
+}
+
 /**
  * Undoes a wallet restore: the base the restore put on the WALLET leg goes back
  * to the wallet, and its ORG_RECEIVABLE part is cancelled, or refunded to the
@@ -492,15 +558,7 @@ async function recarveWalletBase(
   ctx: NonNullable<Awaited<ReturnType<typeof loadCarveContext>>>,
 ): Promise<CarveOutcome> {
   const { event, parent } = ctx;
-  const restoreReceivable = await tx.ledgerEntry.findFirst({
-    where: {
-      direction: "DEBIT",
-      account: { kind: "ORG_RECEIVABLE" },
-      transaction: { idempotencyKey: `overage-restore:${event.id}` },
-    },
-    select: { amountPaise: true },
-  });
-  const receivablePaise = sumPaise(restoreReceivable?.amountPaise);
+  const receivablePaise = await restoredReceivablePaise(tx, event.id);
   const legPaise = event.basePaise - receivablePaise;
 
   if (legPaise > 0) {
@@ -591,8 +649,8 @@ async function recarveWalletBase(
 
 /**
  * Recovery edges (FAILED→PENDING retry, FAILED→CHARGED late capture): carve
- * basePaise back out of the leg the restore put it on. Call ONLY after a
- * successful CAS from FAILED, in the same tx. "invoiced" = the parent rolled
+ * basePaise back out of the leg the restore put it on. Call ONLY after
+ * `restoredBaseWasRefunded` answered false and a successful CAS from FAILED, in the same tx. "invoiced" = the parent rolled
  * onto an invoice while FAILED (restored base was billed) — the caller must
  * refuse the retry / flag the capture, because the member paying now would
  * double-collect basePaise.

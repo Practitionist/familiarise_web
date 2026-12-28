@@ -124,6 +124,11 @@ function makeWorld(legPaise: number) {
           billingAccountId: "ba-iitm",
         };
       }),
+      findUniqueOrThrow: vi.fn(async () => ({
+        amountPaise: payment.amountPaise,
+        refunds: [],
+        disputes: [],
+      })),
       create: vi.fn(async function () {
         return { id: "side-1" };
       }),

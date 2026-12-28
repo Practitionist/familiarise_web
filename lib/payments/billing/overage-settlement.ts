@@ -27,6 +27,7 @@ import { overageAccrualKey } from "@/lib/payments/billing/overage-accrual-void";
 import {
   holdParentEarningsForMemberOverage,
   releaseOverageHeldParentEarnings,
+  unreturnedPaise,
 } from "@/lib/payments/billing/overage-base-carve";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -305,7 +306,11 @@ async function carveParentBaseForMemberOverage(
     where: { paymentId_source: { paymentId, source: "INVOICE_ACCRUAL" } },
     select: { amountPaise: true },
   });
-  if (parentBase && parentBase.amountPaise >= basePaise) {
+  // A booking under way may be partly refunded: the base comes off only what that left.
+  const carvable = async (legPaise: number) =>
+    Math.min(legPaise, await unreturnedPaise(tx, paymentId));
+  const accrualPaise = parentBase ? await carvable(parentBase.amountPaise) : 0;
+  if (parentBase && accrualPaise >= basePaise) {
     await tx.paymentLeg.update({
       where: {
         paymentId_source: { paymentId, source: "INVOICE_ACCRUAL" },
@@ -320,7 +325,7 @@ async function carveParentBaseForMemberOverage(
   }
 
   if (parentBase && isLazyAllocation) {
-    const lazyCarve = Math.min(parentBase.amountPaise, basePaise);
+    const lazyCarve = Math.min(accrualPaise, basePaise);
     if (lazyCarve > 0) {
       await tx.paymentLeg.update({
         where: {
@@ -341,8 +346,9 @@ async function carveParentBaseForMemberOverage(
       where: { paymentId_source: { paymentId, source: "WALLET" } },
       select: { amountPaise: true },
     });
-    if (walletLeg && (walletLeg.amountPaise >= basePaise || isLazyAllocation)) {
-      const carved = Math.min(walletLeg.amountPaise, basePaise);
+    const walletPaise = walletLeg ? await carvable(walletLeg.amountPaise) : 0;
+    if (walletLeg && (walletPaise >= basePaise || isLazyAllocation)) {
+      const carved = Math.min(walletPaise, basePaise);
       if (carved <= 0) return carvedOnly(0);
       const parentRow = await tx.payment.findUnique({
         where: { id: paymentId },

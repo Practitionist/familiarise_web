@@ -9,7 +9,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import type { Tx } from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { carveAccrualLeg } from "./overage-base-carve";
+import { carveAccrualLeg, unreturnedPaise } from "./overage-base-carve";
 import { transitionOverage } from "./overage-transitions";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -64,7 +64,8 @@ type ReleaseTx = Pick<
 /**
  * Takes off each booking's accrual the overage bases members paid after the
  * invoice was issued, which only its credit notes recorded. A booking already
- * off the invoice is left alone, and none goes below what it still accrues.
+ * off the invoice is left alone, and none goes below what it still accrues or
+ * what its refunds, one still on its way included, have returned.
  */
 async function carveMemberPaidBases(
   tx: ReleaseTx,
@@ -89,7 +90,11 @@ async function carveMemberPaidBases(
       },
       _sum: { amountPaise: true },
     });
-    const paise = Math.min(note.totalPaise, sumPaise(accrued._sum.amountPaise));
+    const paise = Math.min(
+      note.totalPaise,
+      sumPaise(accrued._sum.amountPaise),
+      await unreturnedPaise(tx, bookingId),
+    );
     if (paise <= 0) continue;
     const cut = await tx.payment.updateMany({
       where: { id: bookingId, billableToOrgInvoiceId: invoiceId },

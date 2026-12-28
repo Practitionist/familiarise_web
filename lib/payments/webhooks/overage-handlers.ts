@@ -30,6 +30,7 @@ import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import {
   recarveOverageBase,
   releaseOverageHeldParentEarnings,
+  restoredBaseWasRefunded,
   restoreOverageBaseCarve,
 } from "@/lib/payments/billing/overage-base-carve";
 import {
@@ -372,7 +373,19 @@ async function settleOverageSidePaymentInTx(
     { settledAt },
     { fromIn: ["PENDING", "ACCRUED"] },
   );
-  if (moved === 0) {
+  // The booking's refunds already used the restored base up: the payment goes back
+  // whole and the overage closes, so the member owes nothing and is never asked again.
+  const refundedBase =
+    moved === 0 &&
+    (await restoredBaseWasRefunded(tx, { sidePaymentId: side.id })) &&
+    (await transitionOverage(
+      tx,
+      { paymentId: side.id },
+      "REVERSED",
+      { chargeFailureReason: "Paid after the booking was refunded; returned" },
+      { fromIn: ["FAILED"] },
+    )) > 0;
+  if (moved === 0 && !refundedBase) {
     moved = await transitionOverage(
       tx,
       { paymentId: side.id },
@@ -391,24 +404,30 @@ async function settleOverageSidePaymentInTx(
   }
 
   if (moved === 0) {
-    // The overage is no longer the member's to pay (reversed, or settled to the
-    // org): park the cash and auto-refund it after commit; the marker re-drives it.
+    // The overage is no longer the member's to pay (reversed, settled to the org,
+    // or its base already refunded): park the cash and auto-refund it after commit; the marker re-drives it.
     await tx.payment.update({
       where: { id: side.id },
       data: {
         description: autoRefundPendingDescription(
-          "captured after its overage was reversed",
+          refundedBase
+            ? "captured after its booking's refunds used the base up"
+            : "captured after its overage was reversed",
         ),
       },
     });
     await postUnappliedReceipt(tx, { paymentId: side.id, capturedPaise });
+    if (refundedBase) {
+      await releaseOverageHeldParentEarnings(tx, side.parentPaymentId, side.id);
+    }
     return {
       kind: "mismatch_refund",
       sideId: side.id,
       capturedPaise,
       organizationId: side.organizationId,
-      reason:
-        "Overage side-payment captured after its overage was reversed; auto-refunding",
+      reason: refundedBase
+        ? "Paid after most of the booking was already refunded"
+        : "Overage side-payment captured after its overage was reversed; auto-refunding",
     };
   }
 

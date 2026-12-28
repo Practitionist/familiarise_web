@@ -117,7 +117,7 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 
 A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A wallet carve after the booking journal posted also writes `overage-carve-credit:<eventId>`; a wallet surcharge after it writes `overage-accrual:<eventId>`.
 
-A carve never takes more than the leg holds. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A child accrual is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
+A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A child accrual is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
 
 ### Lazy mentorship sessions
 
@@ -153,7 +153,7 @@ stateDiagram-v2
   FAILED --> CHARGED: late capture
   PENDING --> REVERSED: refund
   ACCRUED --> REVERSED: refund
-  FAILED --> REVERSED: refund or settle to org
+  FAILED --> REVERSED: refund, settle to org,<br/>or late payment returned
   CHARGED --> REVERSED: full refund
 ```
 
@@ -170,6 +170,25 @@ Both restore the carved base to the parent in the same transaction as the `FAILE
 - a `LICENSE` parent has nothing to take it, so the earnings stay held.
 
 The two jobs cannot both take a row, because a failed event is no longer `PENDING`. A retry or a late capture carves it back out (`overage-recarve:<eventId>`), also from a booking on a draft invoice, which must then be cancelled and generated again. The wallet-covered part returns to the wallet; a receivable is cancelled, or credited to the wallet where a top-up already paid it; a `LICENSE` parent has nothing to take back. A late capture after the parent was invoiced also posts `Dr DISCOUNT / Cr ORG_RECEIVABLE` for the base (`overage-recarve-invoice:<childPaymentId>`). A retry after the base was billed is refused (409). Where the base cannot be restored, an admin settles the overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, `invoices.manage`, one admin with step-up). It accrues base, surcharge and GST to the next invoice, closes the member's event `REVERSED` and releases the hold. See [the runbook](../70-operations/05-money-runbooks.md#6-a-member-overage-is-stuck-pending).
+
+### When the booking was refunded while the base was back
+
+**Decided** 28 December 2026 by the owner. **Enforced by** `restoredBaseWasRefunded` (`lib/payments/billing/overage-base-carve.ts`), asked by the retry route and by the capture, and by the trigger `payment_amount_vs_refunds`.
+
+The base can come off the booking again only while refunds and lost chargebacks fit in what is left. Once they exceed the carved amount:
+
+- a retry is refused (409) before a charge is made: "You don’t need to pay this. Most of this booking was already refunded.";
+- a payment that arrives anyway is parked and goes back to the member in full, once, through the automatic refund. The member's event closes `REVERSED`, so nothing is asked again;
+- the booking, its legs, the wallet or receivable, the journals and the earnings stay as they were, on a wallet, an accrual, a draft or an issued invoice.
+
+| Step                                                         | Booking payment | Refunded  |
+| ------------------------------------------------------------ | --------------- | --------- |
+| A ₹3,000.00 seat carved at checkout; the member owes ₹600.00 | ₹2,400.00       | none      |
+| The member's charge fails and the base goes back             | ₹3,000.00       | none      |
+| The learner leaves                                           | ₹3,000.00       | ₹2,800.00 |
+| The member's ₹600.00 arrives late and is returned            | ₹3,000.00       | ₹2,800.00 |
+
+The organisation bears the ₹200.00 that was not refunded. The simple rule was chosen because money can never go out twice; an exact split of the late payment is kept for later. With ₹2,400.00 or less refunded the payment is kept and the base comes off as before.
 
 ## Where in code
 

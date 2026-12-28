@@ -2,7 +2,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { DisputeStatus } from "@prisma/client";
 import { isCheckViolation } from "../../lib/db/pg-errors";
+import { isTransientTransactionAbort } from "../../lib/db/serializable-retry";
 import prisma from "../../lib/prisma";
+import type { Tx } from "../../lib/prisma";
+import { gate } from "./booking/harness";
 import { seedUser } from "./seed";
 
 // The cap function pins search_path to public, so each case writes real rows and
@@ -208,4 +211,147 @@ describe("payment_refunds_within_amount counts what the bank took on a dispute",
   ])("refuses the refund when %s", async (_name, c) => {
     expect(isCheckViolation(await capOn(c))).toBe(true);
   });
+});
+
+/** A SUCCEEDED ₹100 payment with one accrual leg, committed. */
+async function seedPayment(): Promise<string> {
+  const { id } = await prisma.payment.create({
+    data: {
+      amountPaise: rupees(100),
+      originalAmountPaise: rupees(100),
+      paymentMethod: "NONE",
+      paymentIntent: `org_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId: buyerId,
+      legs: { create: { source: "INVOICE_ACCRUAL", amountPaise: rupees(100) } },
+    },
+    select: { id: true },
+  });
+  return id;
+}
+
+const refundOf = (
+  paymentId: string,
+  amountPaise: number,
+  refundId = `internal_${randomUUID()}`,
+  db: Pick<Tx, "refund"> = prisma,
+) =>
+  db.refund.create({
+    data: {
+      paymentId,
+      amountPaise,
+      refundId,
+      status: "SUCCEEDED",
+      paymentGateway: "RAZORPAY",
+    },
+  });
+
+/** The payment and its leg both go to `amountPaise`, so only the refunds can object. */
+async function setAmount(
+  tx: Pick<Tx, "payment" | "paymentLeg">,
+  paymentId: string,
+  amountPaise: number,
+) {
+  await tx.payment.update({ where: { id: paymentId }, data: { amountPaise } });
+  await tx.paymentLeg.updateMany({
+    where: { paymentId, source: "INVOICE_ACCRUAL" },
+    data: { amountPaise },
+  });
+}
+
+const cutTo = (paymentId: string, amountPaise: number) =>
+  prisma
+    .$transaction((tx) => setAmount(tx, paymentId, amountPaise))
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+const amountOf = async (id: string) =>
+  Number(
+    (
+      await prisma.payment.findUniqueOrThrow({
+        where: { id },
+        select: { amountPaise: true },
+      })
+    ).amountPaise,
+  );
+
+describe("a payment's amount is never lowered below what was returned", () => {
+  it("refuses ₹50 on ₹80 refunded, and allows ₹80", async () => {
+    const id = await seedPayment();
+    await refundOf(id, rupees(80));
+
+    expect(isCheckViolation(await cutTo(id, rupees(50)))).toBe(true);
+    expect(await amountOf(id)).toBe(rupees(100));
+    expect(await cutTo(id, rupees(80))).toBeNull();
+    // Raising it back is no cut.
+    expect(await cutTo(id, rupees(100))).toBeNull();
+  });
+
+  it("counts a lost dispute, and not a failed refund", async () => {
+    const id = await seedPayment();
+    await prisma.refund.create({
+      data: {
+        paymentId: id,
+        amountPaise: rupees(80),
+        refundId: `internal_${randomUUID()}`,
+        status: "FAILED",
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    expect(await cutTo(id, rupees(70))).toBeNull();
+    await prisma.dispute.create({
+      data: {
+        paymentId: id,
+        amountPaise: rupees(60),
+        status: "LOST",
+        reason: "fraud",
+        disputeId: `disp_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    expect(isCheckViolation(await cutTo(id, rupees(50)))).toBe(true);
+  });
+
+  it("still records a refund the gateway already made past the amount", async () => {
+    const id = await seedPayment();
+    expect(await cutTo(id, rupees(50))).toBeNull();
+    await expect(
+      refundOf(id, rupees(80), `rfnd_dbtier_${randomUUID()}`),
+    ).resolves.toBeDefined();
+    // The payment can still be written while over its cap, but never cut again.
+    await expect(
+      prisma.payment.update({ where: { id }, data: { description: "x" } }),
+    ).resolves.toBeDefined();
+    expect(isCheckViolation(await cutTo(id, rupees(40)))).toBe(true);
+  });
+
+  it.each(["RepeatableRead", "Serializable"] as const)(
+    "makes a %s cut retry when a refund committed after its snapshot",
+    async (isolationLevel) => {
+      const id = await seedPayment();
+      const seen = gate();
+      const cut = prisma
+        .$transaction(
+          async (tx) => {
+            await tx.refund.count({ where: { paymentId: id } });
+            await seen.park();
+            await setAmount(tx, id, rupees(50));
+          },
+          { isolationLevel, timeout: 20_000 },
+        )
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+      await seen.arrived;
+      await refundOf(id, rupees(80));
+      seen.open();
+
+      expect(isTransientTransactionAbort(await cut)).toBe(true);
+      expect(await amountOf(id)).toBe(rupees(100));
+    },
+  );
 });
