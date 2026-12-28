@@ -324,7 +324,7 @@ The expert Home checklist (`deriveExpertChecklist`) stores nothing and has five 
 
 ## Deprecated & Superseded Approaches
 
-- Consent recorded when the address was verified, before the person had seen the purposes.
+- Consent recorded when the address was verified.
 - Provisional organisation-owner actions that saved the role first and the flag after launch.
 - `STAFF` and `ADMIN` branches in the wizard, and `PATCH /api/form/onboarding/[id]`. Operators are created by `createBackofficeUser()`.
 - Invitation accept setting `onboardingCompleted`; the gate replaced it.
