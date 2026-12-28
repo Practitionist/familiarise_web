@@ -18,7 +18,7 @@ vi.mock("../../../lib/auth-helpers", async () => ({
     "../../../lib/auth-helpers",
   )),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
-  isPrivileged: () => false,
+  isPrivileged: (role: unknown) => role === "STAFF",
 }));
 vi.mock("../../../lib/rate-limit", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
@@ -61,6 +61,7 @@ vi.mock("../../../lib/booking/reschedule-restore", async () => {
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as withdraw } from "../../../app/api/appointments/[appointmentId]/reschedule/withdraw/route";
 import { expireRescheduleProposals } from "../../../scripts/appointments/expire-reschedule-proposals";
+import { grantPlatformReschedule } from "../../../lib/booking/platform-reschedule";
 import { parkParentForUnrestoredEnding } from "../../../lib/booking/reschedule-restore";
 import { RELEASE_ONE_WEEK_MESSAGE } from "../../../lib/booking/release-weeks";
 
@@ -188,6 +189,58 @@ describe("1:1 reschedule lifecycle on the database", () => {
       select: { restoredAt: true },
     });
     expect(expired.restoredAt).not.toBeNull();
+  });
+
+  it("a staff release opens one request on nobody's limit, and the expiry puts the original time back", async () => {
+    const { booking } = await paidConsultation();
+    const staff = await seedLearner();
+    sessionUser.current = {
+      id: staff.userId,
+      role: "STAFF",
+      learnerProfileId: null,
+      expertProfileId: null,
+      name: "Support",
+    };
+    const release = () => {
+      const request = new NextRequest(
+        `http://localhost/api/appointments/${booking.appointmentId}/reschedule`,
+        {
+          method: "POST",
+          body: JSON.stringify({ reason: "The learner rang us" }),
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      grantPlatformReschedule(request, randomUUID());
+      return reschedule(request, {
+        params: Promise.resolve({ appointmentId: booking.appointmentId }),
+      });
+    };
+    expect((await release()).status).toBe(200);
+    const again = await release();
+    expect(again.status).toBe(409);
+    expect((await again.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
+
+    await expect(
+      prisma.rescheduleRequest.findMany({
+        where: { appointmentId: booking.appointmentId },
+        select: { initiatorRole: true, initiatedById: true, reason: true },
+      }),
+    ).resolves.toEqual([
+      { initiatorRole: "OPERATOR", initiatedById: staff.userId, reason: null },
+    ]);
+
+    await prisma.rescheduleRequest.updateMany({
+      where: { appointmentId: booking.appointmentId },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    await expireRescheduleProposals({ maxPerRun: 25 });
+    await expect(
+      bookingState(booking.appointmentId, booking.consultationId!),
+    ).resolves.toMatchObject({
+      status: "APPROVED",
+      occurrences: [{ completionStatus: "SCHEDULED", isTentative: false }],
+      requests: [{ status: "EXPIRED", openForAppointmentId: null }],
+    });
   });
 
   it("a release that stopped after its commit is finished by the retry, never repeated", async () => {

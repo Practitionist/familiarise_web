@@ -25,7 +25,7 @@ import {
 
 import { handleCheckout } from "../../lib/payments/checkout";
 import { calls, resetDouble } from "./repro/checkout-harness/setup";
-import type { CheckoutInput } from "../../schemas/checkout";
+import type { CheckoutInput, CheckoutRequest } from "../../schemas/checkout";
 
 const START = new Date(Date.now() + 72 * 3600_000);
 const slot = {
@@ -70,7 +70,7 @@ function stage(bookingMode: "REQUEST" | "INSTANT", price?: number, extra = {}) {
   });
 }
 
-const codeOf = (input: CheckoutInput) =>
+const codeOf = (input: CheckoutRequest) =>
   handleCheckout(input, "buyer").then(
     () => null,
     (caught: unknown) =>

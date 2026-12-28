@@ -8,6 +8,7 @@ import prisma from "@/lib/prisma";
 import {
   consumerBuyerStateSchema,
   type CheckoutInput,
+  type CheckoutRequest,
 } from "@/schemas/checkout";
 import { PaymentGateway } from "@prisma/client";
 import {
@@ -164,7 +165,7 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
  * 5. Appointment will be created via webhook after payment success
  */
 export async function handleCheckout(
-  validatedData: CheckoutInput,
+  validatedData: CheckoutRequest,
   userId: string,
   isMockPayment: boolean = false,
   /** The `fam_via` own-link cookie, read by the route. */
