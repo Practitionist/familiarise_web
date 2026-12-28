@@ -8,6 +8,7 @@ import {
   isPrivileged,
   requireApiAuth,
 } from "@/lib/auth-helpers";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 import { parseLibraryQuery, type LibraryQuery } from "./library-query";
 
 /** Auth and filters for a personal Library route: the profile's owner, or staff inspecting it. */
@@ -53,6 +54,9 @@ export async function personalLibraryRequest(
   return {
     ok: true,
     userId: profile.userId,
-    query: parseLibraryQuery((key) => sp.get(key)),
+    query: parseLibraryQuery(
+      (key) => sp.get(key),
+      describeViewerZone({ userTimezone: user.timezone }).zone,
+    ),
   };
 }
