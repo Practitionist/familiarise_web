@@ -1,4 +1,4 @@
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import type {
   AppointmentStatus,
   OrgRole,
@@ -37,6 +37,33 @@ export async function expertHasLeftOrg(
     where: { ...leftOrgMembershipWhere(organizationId), expertProfileId },
   });
   return left > 0;
+}
+
+type NamedExpertPlan = {
+  organizationId: string | null;
+  expertProfile: { id: string; userId: string } | null;
+};
+
+/** The name of the organisation whose webinar or class plan still names this user as its expert after they left it. */
+export async function organisationLeftByNamedExpert(
+  db: PrismaLike,
+  booking: {
+    webinar?: { webinarPlan: NamedExpertPlan } | null;
+    class?: { classPlan: NamedExpertPlan } | null;
+  },
+  userId: string,
+): Promise<string | null> {
+  const plan = booking.webinar?.webinarPlan ?? booking.class?.classPlan;
+  const expert = plan?.expertProfile;
+  if (!plan?.organizationId || expert?.userId !== userId) return null;
+  const left = await db.orgMembership.findFirst({
+    where: {
+      ...leftOrgMembershipWhere(plan.organizationId),
+      expertProfileId: expert.id,
+    },
+    select: { organization: { select: { name: true } } },
+  });
+  return left?.organization.name ?? null;
 }
 
 /** The history reason on a cancel an organisation's member made for it, so it is never shown as the expert's own. */

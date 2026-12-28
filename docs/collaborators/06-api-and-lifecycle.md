@@ -181,7 +181,7 @@ Together with the accept's second schedule read, this closes the pair of races b
 
 ## Endings
 
-Removal, leaving, declining, expiry and loss of standing all call `endCollaboration` (`lib/collaborators/ending.ts`) inside their transaction and `afterCollaborationEnded` after it. The sequence, including the Stream revocation, is in [04 — Stream chat](04-stream-chat-integration.md#revocation). The function returns null when the row was not in a status the ending applies to, so a second removal, or a removal racing a departure, changes nothing and the caller answers `NOT_FOUND` or `NOT_PENDING`.
+Removal, leaving, declining, expiry, loss of standing and an organisation's closing all call `endCollaboration` (`lib/collaborators/ending.ts`) inside their transaction and `afterCollaborationEnded` after it. The sequence, including the Stream revocation, is in [04 — Stream chat](04-stream-chat-integration.md#revocation). The function returns null when the row was not in a status the ending applies to, so a second removal, or a removal racing a departure, changes nothing and the caller answers `NOT_FOUND` or `NOT_PENDING`.
 
 ## Concurrency and failure
 
@@ -220,7 +220,7 @@ Removal, leaving, declining, expiry and loss of standing all call `endCollaborat
 | The plan's presenter joined or left | Not applicable                                    | Not applicable | Yes, to learners who hold a paid seat on the plan |
 
 - **Required** means the notice is sent whatever the recipient's notification switches say. The lifecycle notices carry the required kind `COLLABORATION_CHANGED` and the learners' notice carries `COHOST_CHANGED` (`lib/notifications/required-notices.ts`). The reminder is the one optional notice.
-- **The host side** is the plan's owning expert. On a plan with none it is the organisation's active members who hold `catalog.manage` (`hostSideUserIds`). The collaborator and whoever ended the row are left off it, because they already know. On an organisation's plan the host's link opens the organisation's Collaborations page and the bell is filed under that organisation.
+- **The host side** is the plan's owning expert. On a plan with none it is the organisation's active members who hold `catalog.manage` (`hostSideUserIds`) while the organisation itself is active. The collaborator and whoever ended the row are left off it, because they already know. On an organisation's plan the host's link opens the organisation's Collaborations page and the bell is filed under that organisation.
 - **A manager who ends their own row** has left or declined; the host side is told that, and nobody is told they were "removed".
 - **Loss of standing** is told to the host side as an unnamed collaborator leaving, because the account may be leaving the platform (`endCollaborationsForUser`). Removal from an organisation is told to the host side per plan; the member hears of the removal itself from the organisation's own notice.
 - **Learners.** When a presenter (`CO_HOST`, `CO_INSTRUCTOR`) is accepted, or one who was on the team leaves or is removed, every user holding a paid seat on one of the plan's live events is told by bell and email (`stageCohostChange`). The notice states the fact and nothing more. Crew changes are not announced. The two halves are staged at different times:
@@ -237,12 +237,12 @@ A collaborator also receives the booking notices of the plan's events (session r
 
 ### The expiry sweep and the reminder
 
-`expireStaleCollaboratorInvites` (`lib/collaborators/cleanup.ts`) is the job `expire-stale-collaborator-invites` in `lib/cron/cleanup-registry.ts`. It is due once a day and runs under a job lock.
+`sweepCollaborations` (`lib/collaborators/cleanup.ts`) is the job `expire-stale-collaborator-invites` in `lib/cron/cleanup-registry.ts`, due once a day. Under one job lock it ends teams left on a [closed organisation's plans](02-permissions-and-roles.md#when-the-organisation-closes), then runs `expireStaleCollaboratorInvites` on every other plan's invitations.
 
-1. **Expire.** It reads up to 50 `PENDING` rows whose `updatedAt` is more than fourteen days old (`INVITE_TTL_DAYS`), oldest first, and ends each as `EXPIRED` through `endCollaboration` in a transaction of its own, conditional on the row still being that old. A row answered or edited since the read is left alone. Both sides are told.
-2. **Remind.** If time remains, it reads the pending rows that lapse within three days (`INVITE_REMINDER_DAYS_BEFORE`) a page of 200 at a time, in `(updatedAt, id)` order, dropping those already claimed, until it holds a run's worth of unreminded rows or the window or the time budget ends. It stages the reminder for each in its own transaction.
-3. **Time budget.** No row is started after half of the job's start budget (about eight seconds). What is left is reported as `hasMore` and taken by the next run.
-4. **One report.** Failures are collected in the run failure reporter (`createRunFailureReporter` in `lib/observability/run-failures.ts`) and flushed once when the run ends, as one event with the `collaborators` tag, a stable fingerprint, the count and a sample of up to ten ids; the rest of the run carries on. The job's summary is `{ expired, reminded, scanned, failed, hasMore }`.
+1. **Expire.** It reads up to 50 `PENDING` rows whose `updatedAt` is more than fourteen days old (`INVITE_TTL_DAYS`), oldest first, and ends each as `EXPIRED` through `endCollaboration` in a transaction of its own, conditional on the row still being that old. One answered or edited since is left alone. Both sides are told.
+2. **Remind.** If time remains, it pages through the rows that lapse within three days (`INVITE_REMINDER_DAYS_BEFORE`), 200 at a time in `(updatedAt, id)` order, dropping those already claimed, until it holds a run's worth or the window or the time ends. It stages the reminder for each in its own transaction.
+3. **Time budget.** No team row starts after four seconds, no invitation after eight; `hasMore` says rows are left. The teams go on from the last run's `checkpoint`, past rows that failed, and start over at the end.
+4. **One report.** Each half collects its failures (`createRunFailureReporter` in `lib/observability/run-failures.ts`) and reports them as one event with the `collaborators` tag, a stable fingerprint, the count and up to ten ids; the rest carries on. The job's summary is `{ expired, reminded, closedTeams, scanned, failed, hasMore, checkpoint }`.
 
 Worked example: an invitation is sent on 1 March at 10:00 IST and never answered. It lapses on 15 March at 10:00, so the first run after 12 March 10:00 finds it inside the reminder window and reminds the invitee once. The first run after 15 March 10:00 ends it as `EXPIRED` and tells the invitee and the host side. Had the host changed the share on 10 March, the window would start again from that day: the reminder would be due from 21 March and the lapse on 24 March.
 

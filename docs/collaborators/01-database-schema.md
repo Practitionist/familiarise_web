@@ -72,7 +72,7 @@ Every arrow, who may cause it and the function that writes it:
 | `ACCEPTED` | `REMOVED`   | A manager, or the platform when the collaborator loses their standing.                      | The same three.                                                                               |
 | `ACCEPTED` | `WITHDRAWN` | The collaborator.                                                                           | `leaveCollaboration`.                                                                         |
 
-"Loses their standing" means a permanent ban, a profile un-verified by moderation, erasure, account deletion, the expert deactivating or deleting their profile, or removal from the plan's organisation. A suspension with an end date does not end a collaboration. The list of callers is in [02 — Permissions and roles](02-permissions-and-roles.md#standing).
+"Loses their standing" means a permanent ban, a profile un-verified by moderation, erasure, account deletion, the expert deactivating or deleting their profile, or removal from the plan's organisation. A suspension with an end date does not end a collaboration. The platform also removes a plan's whole team when its organisation is deactivated (`endClosedOrganisationTeams`). The list of callers is in [02 — Permissions and roles](02-permissions-and-roles.md#standing).
 
 Three consequences follow from the machine:
 

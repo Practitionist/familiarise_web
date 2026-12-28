@@ -265,20 +265,62 @@ function removedAttendee(
   return { ...seat.user, removal: lastRemovalKind(seatTrail), seatTrail };
 }
 
-async function readsAttendeePayments(
+type RosterCollaborator = NonNullable<
+  Awaited<ReturnType<typeof queryGroupEventForRead>>
+>["collaborators"][number];
+
+/** A collaborator as anyone but the plan's manager reads them: no email address. */
+function withoutContact(row: RosterCollaborator) {
+  const { user, ...profile } = row.expertProfile;
+  return {
+    ...row,
+    expertProfile: {
+      ...profile,
+      user: { id: user.id, name: user.name, image: user.image },
+    },
+  };
+}
+
+/** The roster's event and team; the plan inside the event carries the same team, so both are cut together. */
+function teamForReader(
+  loaded: NonNullable<Awaited<ReturnType<typeof queryGroupEventForRead>>>,
+  managesPlan: boolean,
+) {
+  const { event, collaborators } = loaded;
+  if (managesPlan) return { event, collaborators };
+  const team = collaborators.map(withoutContact);
+  return {
+    event:
+      "webinarPlan" in event
+        ? {
+            ...event,
+            webinarPlan: { ...event.webinarPlan, collaborators: team },
+          }
+        : { ...event, classPlan: { ...event.classPlan, collaborators: team } },
+    collaborators: team,
+  };
+}
+
+/** What the roster sends this reader beyond the attendees: their payments, and the team's email addresses. */
+async function rosterReach(
   planRef: PlanRef,
   userId: string,
-): Promise<boolean> {
+): Promise<{ payments: boolean; managesPlan: boolean }> {
   const { viewer, plan } = await resolveCollaborationViewer(
     prisma,
     planRef,
     userId,
   );
-  if (seesAttendeePayments(viewer)) return true;
-  return seesAttendeePayments(
-    viewer,
-    await activeOrgRole(prisma, plan?.organizationId ?? null, userId),
+  if (viewer.kind === "manager") return { payments: true, managesPlan: true };
+  const orgRole = await activeOrgRole(
+    prisma,
+    plan?.organizationId ?? null,
+    userId,
   );
+  return {
+    payments: seesAttendeePayments(viewer, orgRole),
+    managesPlan: false,
+  };
 }
 
 export async function handleGroupParticipantsGet(
@@ -304,12 +346,14 @@ export async function handleGroupParticipantsGet(
     const participants = deduplicateParticipants(loaded.appointment);
     const appointmentId = loaded.appointment?.id;
     // Everyone the gate above admitted reads the roster; what an attendee
-    // paid goes to platform staff and to whoever `seesAttendeePayments` names.
-    const sendsPayments =
-      isPrivileged(session.user.role) ||
-      (await readsAttendeePayments(loaded.planRef, session.user.id));
+    // paid goes to platform staff and to whoever `seesAttendeePayments` names,
+    // and the team's email addresses to the plan's manager alone.
+    const reach = isPrivileged(session.user.role)
+      ? { payments: true, managesPlan: false }
+      : await rosterReach(loaded.planRef, session.user.id);
+    const { event, collaborators } = teamForReader(loaded, reach.managesPlan);
     const [seatPayments, waitingCount, removedSeats] = await Promise.all([
-      sendsPayments
+      reach.payments
         ? readSeatPayments(
             appointmentId ? [appointmentId] : [],
             participants.map((u) => u.id),
@@ -329,7 +373,7 @@ export async function handleGroupParticipantsGet(
     ]);
 
     return NextResponse.json({
-      [loaded.key]: loaded.event,
+      [loaded.key]: event,
       participants: participants.map(({ participantId, ...p }) => ({
         ...p,
         seatTrail: trails.get(participantId) ?? [],
@@ -337,7 +381,7 @@ export async function handleGroupParticipantsGet(
       removedAttendees: removedSeats.map((seat) =>
         removedAttendee(seat, trails.get(seat.id) ?? []),
       ),
-      collaborators: loaded.collaborators,
+      collaborators,
       ...(seatPayments && { seatPayments }),
       waitingCount,
     });
