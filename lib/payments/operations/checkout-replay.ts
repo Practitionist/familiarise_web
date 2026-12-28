@@ -8,6 +8,7 @@ import {
   isUnimplementedGateway,
 } from "@/lib/payments/constants";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { seatOrderAbandoned } from "@/lib/payments/checkout/request-deadline";
 import { exceedsShownTotal } from "@/lib/payments/checkout/shown-total";
 import { liveParticipant } from "@/lib/booking/participants";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
@@ -96,11 +97,14 @@ const UNBOOKED_REPLAY: Record<
   },
 };
 
-/** The key names an attempt this request is not: the caller checks out afresh under a new key. */
+/** The key's own attempt is not this request, or died before its order: the caller checks out afresh. */
 export interface NewCheckoutAttempt {
-  newAttempt: "inputs_changed" | "order_above_shown_total";
+  newAttempt:
+    "inputs_changed" | "order_above_shown_total" | "order_never_created";
   /** What the key's own payment charges: the last total this checkout asked the buyer for. */
   lastTotalPaise: number;
+  /** The key's own payment. */
+  paymentId: string;
 }
 
 // #828 — replay the original checkout response for a duplicate attempt. The
@@ -150,11 +154,18 @@ export async function replayByIdempotencyKey(
   });
   if (!existing) return null;
   const lastTotalPaise = Number(existing.amountPaise);
+  const newAttempt = (
+    reason: NewCheckoutAttempt["newAttempt"],
+  ): NewCheckoutAttempt => ({
+    newAttempt: reason,
+    lastTotalPaise,
+    paymentId: existing.id,
+  });
   if (
     existing.requestFingerprint &&
     existing.requestFingerprint !== fingerprint
   ) {
-    return { newAttempt: "inputs_changed", lastTotalPaise };
+    return newAttempt("inputs_changed");
   }
   if (existing.paymentStatus === "SUCCEEDED") {
     const outcome = paidReplayOutcome({
@@ -185,6 +196,8 @@ export async function replayByIdempotencyKey(
     existing.paymentStatus === "PENDING" &&
     isPreMintIntent(existing.paymentIntent)
   ) {
+    // Its request died first: nothing is left to wait for.
+    if (seatOrderAbandoned(existing)) return newAttempt("order_never_created");
     return NextResponse.json(
       {
         error: "Your checkout is still being prepared. Try again in a moment.",
@@ -219,7 +232,7 @@ export async function replayByIdempotencyKey(
     }
     // The price fell since this order was created; order reuse retires it for one at the shown total.
     if (exceedsShownTotal(lastTotalPaise, shownTotalPaise)) {
-      return { newAttempt: "order_above_shown_total", lastTotalPaise };
+      return newAttempt("order_above_shown_total");
     }
     return NextResponse.json({
       success: true,

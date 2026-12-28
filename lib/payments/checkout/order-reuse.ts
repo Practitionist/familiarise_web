@@ -26,7 +26,10 @@ import { SEAT_CLASH_CONFIRMED_REASON } from "@/lib/booking/seat-clash";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
-import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
+import {
+  CHECKOUT_PRE_COMMIT_TX_OPTIONS,
+  seatOrderAbandoned,
+} from "@/lib/payments/checkout/request-deadline";
 
 /** Why a superseded open order's booking was cancelled (#1463). */
 export const SUPERSEDED_HOLD_NOTE =
@@ -430,18 +433,28 @@ async function classifyOpenOrders(
       continue;
     }
 
-    // A seat whose order is still being minted is someone's in-flight attempt.
-    if (isPreMintIntent(candidate.paymentIntent)) continue;
+    const isSeat =
+      params.appointmentType === "WEBINAR" ||
+      params.appointmentType === "CLASS";
+    if (isPreMintIntent(candidate.paymentIntent)) {
+      // A seat whose order is still being minted is someone's in-flight attempt, until that
+      // attempt is out of time. The release's CAS then voids an order its late worker mints.
+      if (isSeat && seatOrderAbandoned(candidate, now.getTime())) {
+        entries.push({
+          order: candidate,
+          verdict: "superseded",
+          reason: "order-never-created",
+          mentorshipId,
+        });
+      }
+      continue;
+    }
 
     const appt = candidate.appointment;
 
     // A group order pays for the buyer's HELD seat; one released while the
     // order stayed open (a leave, a removal) is no longer theirs to resume.
-    if (
-      (params.appointmentType === "WEBINAR" ||
-        params.appointmentType === "CLASS") &&
-      !appt?.participants.some((seat) => seat.status === "HELD")
-    ) {
+    if (isSeat && !appt?.participants.some((seat) => seat.status === "HELD")) {
       entries.push({
         order: candidate,
         verdict: "superseded",

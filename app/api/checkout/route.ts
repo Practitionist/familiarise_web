@@ -48,9 +48,11 @@ import {
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import { releaseSupersededHolds } from "@/lib/payments/checkout/order-reuse";
 import {
   checkoutDeadline,
   CheckoutDeadlineError,
+  stageTxOptions,
 } from "@/lib/payments/checkout/request-deadline";
 
 /** Contention refusals per reason; their share of checkout attempts is the slot-reservation trigger. */
@@ -158,12 +160,22 @@ export async function POST(req: NextRequest) {
     });
     if (replay instanceof NextResponse) return replay;
     if (replay) {
-      // A changed price input is a new attempt; order reuse retires the stale order.
-      // Random v4, not newId(): an idempotency key.
-      validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
+      if (replay.newAttempt === "order_never_created") {
+        // Its seat still counts as taken, on a full event against its own buyer. The seat's
+        // payment row is written again in place, so this key goes on naming it.
+        await releaseSupersededHolds({
+          paymentIds: [replay.paymentId],
+          userId: session.user.id,
+          txOptions: stageTxOptions(deadline, "the dead seat's release"),
+        });
+      } else {
+        // A changed price input is a new attempt; order reuse retires the stale order.
+        // Random v4, not newId(): an idempotency key.
+        validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
+      }
       // A body that names no total is held to the last one this key charged.
       validatedData.shownTotalPaise ??= replay.lastTotalPaise;
-      // Our own page sends a new key instead, so these lines count faulty clients.
+      // Our own page changes its key with its inputs, so `inputs_changed` counts faulty clients.
       console.warn(
         JSON.stringify({
           event: "checkout_key_reused_for_new_attempt",

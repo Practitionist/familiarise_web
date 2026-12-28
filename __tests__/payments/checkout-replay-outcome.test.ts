@@ -20,6 +20,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
+import { SEAT_CHECKOUT_HOLD_MS } from "../../lib/payments/constants";
 import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map";
 
 /** The row the replay's `select` returns for a paid checkout with a live booking. */
@@ -209,6 +210,32 @@ it("a live booking with a partial refund is still booked", async () => {
 
   expect(status).toBe(200);
   expect(body.outcome).toBe("booked");
+});
+
+/** A seat committed `ageMs` ago whose order was never filled in; a re-bought row keeps an old createdAt, so only the hold dates it. */
+const seatAwaitingOrder = (ageMs: number) => ({
+  ...pending("WEBINAR", SEAT_CHECKOUT_HOLD_MS - ageMs),
+  paymentIntent: "premint_0f8b",
+});
+
+it("a seat whose order is still being created asks for a retry", async () => {
+  const { status, body } = await replay(seatAwaitingOrder(21_000));
+
+  expect(status).toBe(409);
+  expect(body).toMatchObject({
+    errorType: "CHECKOUT_IN_PROGRESS",
+    retryAfter: 2,
+  });
+});
+
+it("a seat whose checkout ended before creating its order is a new attempt, never another retry", async () => {
+  mockPaymentFindFirst.mockResolvedValue(seatAwaitingOrder(23_000));
+
+  expect(await replayByIdempotencyKey("user-1", "ck_abc12345", "fp")).toEqual({
+    newAttempt: "order_never_created",
+    lastTotalPaise: 50_000,
+    paymentId: "pay-1",
+  });
 });
 
 it("says a charge was taken only when one was", async () => {

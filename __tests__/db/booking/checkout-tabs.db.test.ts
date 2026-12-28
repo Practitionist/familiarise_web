@@ -101,6 +101,7 @@ it("the same key with a different window is a new attempt; the same inputs repla
   ).toEqual({
     newAttempt: "inputs_changed",
     lastTotalPaise: Number(stored.amountPaise),
+    paymentId: stored.id,
   });
 
   const replay = await replayByIdempotencyKey(

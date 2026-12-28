@@ -200,6 +200,8 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Probe further:** what does B3's Payments page show for the tombstone (nothing, or a confusing failed charge)?
 
+**Also — a seat whose server died before its order (owner-approved write).** As B3 start a seat checkout on a one-seat webinar, close the payment window, then `UPDATE "Payment" SET "paymentIntent" = 'premint_' || uuidv7(), "expiresAt" = now() + interval '14 minutes 30 seconds' WHERE id = :pid`. Press Pay again in the same tab. Expect a payment window with a new order, never "still being prepared" and never "full"; R-04 shows the same `Payment.id`, `PENDING`, with the new order id, and one `HELD` seat.
+
 ## MO-14 — The checkout page and the charge agree on every number `[local]`
 
 **Why it matters:** the totals block is the buyer's contract.

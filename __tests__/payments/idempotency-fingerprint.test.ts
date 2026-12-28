@@ -114,6 +114,7 @@ async function bodyOf(
 
 describe("replayByIdempotencyKey × fingerprint", () => {
   const stored = {
+    id: "pay-1",
     paymentIntent: "order_1",
     paymentStatus: "PENDING",
     paymentGateway: "RAZORPAY",
@@ -137,6 +138,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
     expect(result).toEqual({
       newAttempt: "inputs_changed",
       lastTotalPaise: 100_000,
+      paymentId: "pay-1",
     });
   });
 
@@ -162,6 +164,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
         expect(result).toEqual({
           newAttempt: "order_above_shown_total",
           lastTotalPaise: 100_000,
+          paymentId: "pay-1",
         });
       }
     },
