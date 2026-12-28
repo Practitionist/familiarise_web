@@ -277,6 +277,11 @@ function ReviewDialog({
   const word = preview
     ? typedWordFor(TYPED_CONFIRM_WORDS.refund, preview.amountPaise)
     : undefined;
+  const givesBackAll =
+    preview !== null &&
+    preview.blockedReason === null &&
+    (preview.rail === "CREDITS" ||
+      preview.amountPaise >= preview.refundablePaise);
   const overLimit =
     preview !== null &&
     limitPaise !== null &&
@@ -316,6 +321,13 @@ function ReviewDialog({
           This sends the refund to the buyer the way they paid. A refund cannot
           be undone.
         </DestructiveNotice>
+        {givesBackAll && (
+          <p className="text-sm">
+            This gives back everything left, so it ends what they booked: a 1:1,
+            mentorship or trial with sessions still to come is cancelled, and a
+            class or webinar place is taken away.
+          </p>
+        )}
         {preview !== null && preview.committedPaise > 0 && (
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
@@ -602,10 +614,10 @@ function RecommendForm({
           >
             {creditFunded
               ? "Always on for credits. "
-              : "Unticked, only money goes back. "}
+              : "Unticked, they keep their place, unless this gives back everything left: that ends a 1:1, mentorship or trial, or their class or webinar place. "}
             Ticked, they lose the sessions and recordings once the refund is
-            sent, and someone else can take a class or webinar seat. It does not
-            cancel the booking.
+            sent, and someone else can take a class or webinar seat. A part
+            refund does not cancel the booking.
           </p>
         </div>
       </div>
