@@ -205,7 +205,16 @@ it.each(EXITS)(
     expect(Number(rows[0].expertSharePaise) - net(rows[0])).toBeLessThanOrEqual(
       4,
     );
-    expect(kept.slice(1).reduce((sum, r) => sum + net(r), 0)).toBeLessThan(5);
+    expect(
+      rows.slice(1).every((r) => net(r) < 5),
+      JSON.stringify([
+        rows.map((r) => [r.status, net(r)]),
+        await prisma.refund.findMany({
+          where: { paymentId },
+          select: { status: true, purpose: true, cascadedAt: true },
+        }),
+      ]),
+    ).toBe(true);
     expect(rows[0].holdUntilAt?.getTime()).toBe(
       w.endedAt.getTime() + EXPERT_HOLD_MS,
     );
@@ -238,8 +247,8 @@ it("a credit seat left to a person keeps its rows held, and closing the item dat
   await hostCancels(w.host, w.cls.appointmentId);
   await dateEndedClassSeats(new Date());
   await releaseEarningsFromHold();
-  expect((await expertRows(paymentId)).every((r) => r.status === "HELD")).toBe(
-    true,
+  expect((await expertRows(paymentId)).map((r) => r.status)).toEqual(
+    Array(4).fill("HELD"),
   );
 
   await prisma.$transaction(async (tx) =>
