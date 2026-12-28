@@ -12,6 +12,7 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import {
   EventCheckoutLockUnavailableError,
   BookingLockUnavailableError,
@@ -76,6 +77,21 @@ function notChargedRetryAnswer(
   );
 }
 
+/** A back-office account never buys: the operator tools expect no payment of its own. */
+function backofficeRefusal(): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        "Back-office accounts can't book. Sign in with a personal account to book. You have not been charged.",
+      errorType: ErrorTypes.BOOKING_RULE,
+      code: "PERSONAL_ACCOUNT_REQUIRED",
+      yourCardWasNotCharged: true,
+      timestamp: new Date().toISOString(),
+    },
+    { status: 403 },
+  );
+}
+
 /** A 1:1 time another buyer holds: the pre-check refusal or the overlap constraint at insert. */
 function isSlotTaken(error: unknown): boolean {
   return isExclusionViolation(error) || error instanceof SlotTakenError;
@@ -92,6 +108,8 @@ export async function POST(req: NextRequest) {
     const authResult = await requireApiAuth({ expectUser: true });
     if (authResult.error) return authResult.error;
     const session = authResult.session!;
+    // The session is read from the user's row on every request, so this is the role as it stands now.
+    if (isBackofficeRole(session.user.role)) return backofficeRefusal();
     replayUserId = session.user.id;
 
     // Rate limit: 5 checkouts per minute per user

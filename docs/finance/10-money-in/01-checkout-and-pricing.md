@@ -3,7 +3,7 @@ title: Checkout and pricing
 type: explanation
 audience: engineers changing checkout or pricing
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Checkout and pricing
@@ -159,6 +159,8 @@ These confirm in the checkout transaction, so the payment is born `SUCCEEDED`.
 A wallet debit commits only with its `Dr WALLET` journal line (`assertWalletDebitJournaled`), and a frozen wallet is refused. Referral credits are not spent on organisation-funded bookings. No capture webhook follows, so checkout itself stages the booked notice, reconciles the chat channel and mints any consumer tax invoice. Only the mock rail stores `Payment.isMockPayment` (read it with `isDevelopmentMockPayment`). Refunds of these rails never call the gateway. The refund sentence under the price is built from the priced amounts (`purchaseFundingOf`), so it names the original payment method, the credit, or both.
 
 ## 5. Who may buy what
+
+A back-office account (`STAFF` or `ADMIN`) never buys. `POST /api/checkout` answers it 403 `PERSONAL_ACCOUNT_REQUIRED` before the body is read, so nothing is priced or held, and the operator who wants to learn signs in with a personal account. The expert page hides booking for the same two roles.
 
 Pricing refuses these before any order, and the in-lock re-read repeats the expert checks.
 
