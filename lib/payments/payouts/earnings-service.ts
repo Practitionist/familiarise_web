@@ -322,8 +322,8 @@ async function resolveOrgSplit(
    *  the earnings rows it decides are read and written under one snapshot. */
   plan: { id: string; kind: "webinar" | "class" } | null = null,
   /** The booking this split settles: it names a 1:1 plan's owner and widens a
-   *  scoped rate-card lookup. Null on the collaborator leg: collaborations are
-   *  org-blind, so the seller's org and cards must not reach a collaborator. */
+   *  scoped rate-card lookup. Null on the collaborator leg, where only the
+   *  plan's own organisation takes a share: outside it the co-host is paid. */
   booking: {
     paymentId: string;
     appointmentId: string | null;
@@ -358,17 +358,19 @@ async function resolveOrgSplit(
         })
       : null) ??
     // Fallback: oldest membership wins, so multi-org experts selling their
-    // OWN plans route deterministically to the same org.
-    (await tx.orgMembership.findFirst({
-      where: {
-        expertProfileId,
-        persona: "EXPERT",
-        status: "ACTIVE",
-        organization: { canHost: true, status: "ACTIVE" },
-      },
-      orderBy: { createdAt: "asc" },
-      include: { organization: { select: { id: true } } },
-    }));
+    // OWN plans route deterministically to the same org. Never for a co-host.
+    (booking
+      ? await tx.orgMembership.findFirst({
+          where: {
+            expertProfileId,
+            persona: "EXPERT",
+            status: "ACTIVE",
+            organization: { canHost: true, status: "ACTIVE" },
+          },
+          orderBy: { createdAt: "asc" },
+          include: { organization: { select: { id: true } } },
+        })
+      : null);
 
   if (!membership) return null;
 
@@ -974,7 +976,6 @@ async function settleExpertParty(
     scope,
     settleFeeStamp,
   } = params;
-  const ownerScope = isOwner ? scope : null;
   const ownerBooking = isOwner
     ? {
         paymentId: payment.id,
@@ -989,7 +990,7 @@ async function settleExpertParty(
           split.expertProfileId,
           split.share,
           payment.createdAt,
-          ownerScope,
+          scope,
           ownerBooking,
         )
       : null;

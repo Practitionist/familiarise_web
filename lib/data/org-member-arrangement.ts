@@ -201,11 +201,7 @@ export async function getMyArrangementData(params: {
         await prisma.organizationEarnings.findMany({
           where: {
             organizationId: orgId,
-            payment: {
-              earnings: {
-                some: { expertProfileId },
-              },
-            },
+            expertProfileId,
           },
           select: { paymentId: true },
           orderBy: { createdAt: "desc" },
