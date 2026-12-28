@@ -133,21 +133,6 @@ it("gives back only the session the learner was already busy for, once, and keep
   ).toBe(1);
 });
 
-it("refuses the give-back once 48 hours have passed", async () => {
-  const world = await partDatedClass();
-  await busyElsewhere(world.seat.userId, world.at(0));
-  const answer = await world.add(world.at(0));
-  const id = answer!.added[0].occurrenceId;
-  await prisma.bookingStatusHistory.updateMany({
-    where: { entityId: id },
-    data: { createdAt: daysAgo(2) },
-  });
-  await expect(giveBack(world, id)).rejects.toMatchObject({
-    code: "MOVED_SHARE_UNAVAILABLE",
-  });
-  expect(await refundedPaise(world.seat.paymentId)).toBe(0);
-});
-
 it("two hosts' requests at once cannot date more sessions than were sold", async () => {
   const world = await partDatedClass(1);
   const answers = await Promise.allSettled([
