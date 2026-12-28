@@ -1174,7 +1174,10 @@ function unusedRelations(
   return paths;
 }
 
-/** A late joiner's floor: when the seat joined, as every seat-time reader dates it. */
+/**
+ * A late joiner's floor: when the seat joined, as every seat-time reader dates it. A learner is never let in
+ * without a seat row: a class payment commits with its seat, no seat is deleted, and a capture that finds none is sent back.
+ */
 function seatFloor(
   seat: (SeatTimes & { payment: { createdAt: Date } | null }) | undefined,
 ): Date | null {
