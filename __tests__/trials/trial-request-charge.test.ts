@@ -113,6 +113,9 @@ const membershipFindFirst = vi.hoisted(() =>
     sponsor.learnerMembership ? { id: "m-1" } : null,
   ),
 );
+const queryRaw = vi.hoisted(() =>
+  vi.fn(async (_statement: unknown): Promise<unknown> => []),
+);
 const executeRaw = vi.hoisted(() =>
   vi.fn(async (..._statement: unknown[]) => 0),
 );
@@ -156,7 +159,7 @@ vi.mock("../../lib/prisma", () => ({
     // The locks, the standing read under a share lock and the membership re-read.
     $transaction: vi.fn(async (fn: (t: unknown) => unknown) =>
       fn({
-        $queryRaw: vi.fn(async () => []),
+        $queryRaw: (statement: unknown) => queryRaw(statement),
         $executeRaw: (...a: unknown[]) => executeRaw(...a),
         orgMembership: {
           findFirst: (...a: unknown[]) => membershipFindFirst(...a),
@@ -199,6 +202,7 @@ vi.mock("../../lib/booking/request-caps", async () => {
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/trials/route";
 import { freezeDateAt } from "../fixtures/frozen-date";
+import { closingAccountRead } from "../fixtures/closing-account";
 import { isOrganisationRowLock } from "../fixtures/organisation-row-lock";
 
 const DAY_MS = 86_400_000;
@@ -237,6 +241,18 @@ it("a paused expert takes no paid trial request: 409 NOT_ACCEPTING_BOOKINGS, not
   expect((await res.json()).code).toBe("NOT_ACCEPTING_BOOKINGS");
   expect(bookTrial).not.toHaveBeenCalled();
   expect(createIntent).not.toHaveBeenCalled();
+});
+
+it("a learner whose account is being erased gets no trial: 409 ACCOUNT_CLOSING, nothing written or minted", async () => {
+  plan.trialPricePaise = 50_000;
+  queryRaw.mockImplementation(closingAccountRead());
+  const res = await post();
+  queryRaw.mockImplementation(async () => []);
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("ACCOUNT_CLOSING");
+  expect(bookTrial).not.toHaveBeenCalled();
+  expect(createIntent).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledTimes(1);
 });
 
 it("a request with no picked time is refused before anything is read or locked", async () => {

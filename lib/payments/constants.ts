@@ -4,6 +4,9 @@
 
 import { PaymentGateway } from "@prisma/client";
 
+/** The longest wait for one new gateway order on any request: the host answers 504 after about 26 s of silence. */
+export const GATEWAY_ORDER_MAX_MS = 6_000;
+
 /** Time in hours before an approval payment link expires (#1703 D2: 48 → 24). */
 export const APPROVAL_PAYMENT_EXPIRATION_HOURS = 24;
 

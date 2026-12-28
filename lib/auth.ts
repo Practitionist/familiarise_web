@@ -63,8 +63,8 @@ import {
   sessionMaxAgeMs,
 } from "@/lib/auth/session-lifetime";
 import {
-  refuseErasedAccountLink,
   refuseErasedSession,
+  removeErasedAccountLink,
 } from "@/lib/auth/refuse-erased-session";
 import { supersededSessionRevocation } from "@/lib/auth/supersede-session";
 import { breachedPasswordCheck } from "@/lib/auth/password-policy";
@@ -593,7 +593,7 @@ export const auth = betterAuth({
           }
         },
         after: async (account) => {
-          await refuseErasedAccountLink(account);
+          if (await removeErasedAccountLink(account)) return;
           await notifyAccountLinked(account);
         },
       },

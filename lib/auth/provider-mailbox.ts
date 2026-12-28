@@ -7,7 +7,7 @@ const GoogleClaimsSchema = z.object({
 
 /**
  * Whether the provider itself runs the mailbox it vouches for. Google does for
- * gmail.com and for a Workspace domain (`hd`); a Google account on any other
+ * gmail.com (googlemail.com is the same mailbox) and for a Workspace domain (`hd`); a Google account on any other
  * address, and every LinkedIn account, only once confirmed it by mail.
  */
 export function providerOwnsMailbox(
@@ -18,6 +18,6 @@ export function providerOwnsMailbox(
   const claims = GoogleClaimsSchema.safeParse(profile);
   if (!claims.success) return false;
   return (
-    !!claims.data.hd || claims.data.email.toLowerCase().endsWith("@gmail.com")
+    !!claims.data.hd || /@(gmail|googlemail)\.com$/i.test(claims.data.email)
   );
 }

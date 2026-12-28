@@ -101,7 +101,7 @@ export async function removeAttendeeForConduct(
   const note = input.note?.trim() || null;
   const done = await withEventSeatLock(input.appointmentId, (renew) => {
     // Under the lock, which every lift also takes, so no lift lands between this instant and
-    // the write; outside the retry, so a retried transaction re-stages the same notice keys.
+    // the write; outside the retry, so every attempt dates the removal alike.
     const now = new Date();
     return withSerializableRetry(async () => {
       await renew();
@@ -161,7 +161,7 @@ export async function removeAttendeeForConduct(
           const seatOpened = await stageSeatOpenedNotices(
             tx,
             input.appointmentId,
-            now,
+            new Date(),
           );
           return {
             supportCase,

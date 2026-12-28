@@ -847,8 +847,6 @@ export async function PATCH(request: NextRequest) {
       batchWindows.length > 0 && ownerForBatch
         ? [ownerForBatch, ...(await acceptedCohostProfileIds("CLASS", id))]
         : [];
-    // Outside the retry, so a retried transaction re-stages the same notice keys.
-    const seatOpenedAt = new Date();
     const result = await withEventCheckoutLock(
       classToUpdate
         ? { appointmentType: "CLASS", eventId: classToUpdate.id }
@@ -1345,7 +1343,7 @@ export async function PATCH(request: NextRequest) {
                       seatOpened = await stageSeatOpenedNotices(
                         tx,
                         raisedOnAppointment,
-                        seatOpenedAt,
+                        new Date(),
                       );
                     }
                   }

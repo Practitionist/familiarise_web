@@ -23,6 +23,10 @@ import {
 } from "vitest";
 import { NextRequest } from "next/server";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
+import {
+  expectOrderTimeoutAnswer,
+  orderTimedOut,
+} from "../fixtures/order-timeout";
 
 vi.mock("@sentry/nextjs", () => ({
   captureException: vi.fn(),
@@ -303,6 +307,15 @@ beforeEach(() => {
   product.organizationId = null;
   assetFindFirst.mockResolvedValue(asset(1, "VERIFIED"));
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
+});
+
+it("a gateway that does not answer refuses the purchase in time, keeps no row and frees the next press", async () => {
+  createRazorpayOrder.mockRejectedValueOnce(orderTimedOut());
+
+  await expectOrderTimeoutAnswer(await purchase(req(), params));
+  expect(rows).toEqual([]);
+
+  expect((await purchase(req(), params)).status).toBe(201);
 });
 
 it("mints one order at the quoted amount for overlapping purchases and refuses a second free claim", async () => {

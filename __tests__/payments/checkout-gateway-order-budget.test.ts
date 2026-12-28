@@ -27,8 +27,10 @@ vi.mock("../../lib/prisma", () => ({
 // The order's circuit breaker loads this lazily; loading it here keeps that load off the faked clock.
 import "@/lib/redis";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
+import { createPaymentIntent } from "@/lib/payments";
 import {
   GatewayCallTimeoutError,
+  isGatewayCallTimeout,
   PaymentError,
 } from "@/lib/payments/core/types";
 
@@ -150,3 +152,24 @@ it("a cleanup that finishes in time leaves the second attempt only what is left 
     GatewayCallTimeoutError,
   );
 });
+
+it.each([
+  ["an order for any money door", () => createRazorpayOrder(ORDER)],
+  ["a pay link's order", () => createPaymentIntent(ORDER)],
+])(
+  "%s that names no wait ends at 6 s too, and its receipt is kept to find the order by",
+  async (_what, create) => {
+    ordersCreate.mockReturnValue(new Promise(() => {}));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { error, after } = await settledAfter(create(), 40_000);
+
+    expect(after).toBe(6_000);
+    expect(isGatewayCallTimeout(error)).toBe(true);
+    const { receipt } = ordersCreate.mock.calls[0][0] as { receipt: string };
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining(receipt),
+      expect.anything(),
+    );
+  },
+);

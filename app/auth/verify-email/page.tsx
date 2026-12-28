@@ -341,30 +341,16 @@ function VerifyEmailContent() {
           {codeError ? affordance : null}
         </div>
         {askPassword && (
-          <div className="grid gap-1.5">
-            <Label htmlFor="password" className={AUTH_LABEL}>
-              Password you signed up with
-            </Label>
-            <PasswordInput
-              id="password"
-              name="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                setErrorCopy(null);
-              }}
-              disabled={verifying}
-              {...invalidProps(passwordError, "password-error")}
-            />
-            <FieldError
-              id="password-error"
-              message={passwordError}
-              className={AUTH_FIELD_ERROR}
-            />
-            {passwordError ? affordance : null}
-          </div>
+          <SignUpPasswordField
+            value={password}
+            onChange={(value) => {
+              setPassword(value);
+              setErrorCopy(null);
+            }}
+            disabled={verifying}
+            error={passwordError}
+            affordance={affordance}
+          />
         )}
         <button
           type="submit"
@@ -393,5 +379,44 @@ function VerifyEmailContent() {
         </Link>
       </p>
     </AuthTaskPage>
+  );
+}
+
+/** Shown when this tab no longer holds the password typed at sign-up. */
+function SignUpPasswordField({
+  value,
+  onChange,
+  disabled,
+  error,
+  affordance,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  error: string | undefined;
+  affordance: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor="password" className={AUTH_LABEL}>
+        Password you signed up with
+      </Label>
+      <PasswordInput
+        id="password"
+        name="password"
+        autoComplete="current-password"
+        required
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        {...invalidProps(error, "password-error")}
+      />
+      <FieldError
+        id="password-error"
+        message={error}
+        className={AUTH_FIELD_ERROR}
+      />
+      {error ? affordance : null}
+    </div>
   );
 }

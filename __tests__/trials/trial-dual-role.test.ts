@@ -133,6 +133,8 @@ vi.mock("../../lib/prisma", () => {
               verificationStatus: "VERIFIED",
               deletedAt: null,
               bookingMode: "INSTANT",
+              // The same double answers the learner's account read.
+              closing: false,
               ...state.lockedSettings,
             },
           ]
