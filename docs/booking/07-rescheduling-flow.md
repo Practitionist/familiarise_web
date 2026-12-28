@@ -124,7 +124,7 @@ sequenceDiagram
 
 **Accept and auto-confirm** run the allocator, so published hours, caps and both calendars are checked again; a trial moves its one session in place. The proposal closes in the same transaction, with its deadline in the `WHERE`. If it was answered or expired meanwhile, the whole move rolls back (409 `RESCHEDULE_NO_LONGER_OPEN` or `PROPOSAL_EXPIRED`). An accept is also refused during a dispute, or when a lock or the request budget runs out (409 `LOCK_CONTENTION`, the proposal stays open). A booking held by another action answers 423 `APPOINTMENT_BUSY`, and an unreachable lock service 503 `BOOKING_LOCK_UNAVAILABLE`.
 
-**Only the other side may respond**, and everyone else gets the same 404. The proposer may withdraw. When an organisation actor opened the move, anyone acting for that side may withdraw too.
+**Only the other side may respond**, and everyone else gets the same 404. The proposer may withdraw. When an organisation actor opened the move, anyone acting for that side may withdraw too. Each asks again under the lock.
 
 **Restore** (`restoreRescheduledBooking`) puts each session back as it was: confirmed, or still an unpaid hold unless it was paid meanwhile. The booking returns to its recorded status; an unknown origin writes nothing and is reported once, because guessing `APPROVED` could confirm an unpaid booking. Showing such a booking as parked is undecided. If a dispute has frozen the booking, the released sessions are cancelled instead, which returns them to a plan's allowance. A lapsed proposal is settled on the spot by the join gate and the booking page, lists already show it restored, and `reschedule-proposals` (every 15 minutes) writes the rest.
 
