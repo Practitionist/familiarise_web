@@ -133,7 +133,9 @@ Who waits and who does not:
   `withHostSlotBatch` (`lib/booking/host-slot-batch.ts`) over the host and every
   ACCEPTED co-host; a held atom is `HostTimeHeldError`, a schedule conflict. A
   meeting extension holds its extra minutes before it is saved and refuses when
-  it cannot.
+  it cannot. Afterwards only the `Meeting` carries them: a new overlap read uses
+  `holdsTimeDuring` (`utils/scheduling-engine/extendedTime.ts`), never the booked
+  end alone.
 
 **Postgres arbitrates the same atoms.** Redis is the fast refusal; the database
 decides. Every writer above calls `lockHostTimeInTx`
