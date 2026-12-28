@@ -79,9 +79,11 @@ export const LIBRARY_PAGE_SIZE = 10;
 export interface LibraryQuery {
   q: string;
   kind: LibraryKind | null;
-  /** Inclusive calendar days, `YYYY-MM-DD` (UTC). */
+  /** Inclusive calendar days in `zone`, `YYYY-MM-DD`. */
   from: string | null;
   to: string | null;
+  /** The viewer's zone. */
+  zone: string;
   source: DocumentSource | null;
   /** The other person on the booking (user id). */
   person: string | null;
@@ -131,6 +133,8 @@ export function libraryQueryString(
 /** Lenient parse: an unknown value is dropped, never a 400. */
 export function parseLibraryQuery(
   get: (key: string) => string | null,
+  /** Only the from and to days read it, so a read without dates may leave it out. */
+  zone = "UTC",
 ): LibraryQuery {
   const day = (raw: string | null) =>
     raw && DAY.test(raw) && !Number.isNaN(Date.parse(raw)) ? raw : null;
@@ -140,6 +144,7 @@ export function parseLibraryQuery(
     kind: oneOf(LIBRARY_KINDS, get("kind")),
     from: day(get("from")),
     to: day(get("to")),
+    zone,
     source: oneOf(DOCUMENT_SOURCES, get("source")),
     person: /^[\w-]{1,64}$/.test(get("person") ?? "") ? get("person") : null,
     status: oneOf(LIBRARY_DOC_STATUSES, get("status")),
