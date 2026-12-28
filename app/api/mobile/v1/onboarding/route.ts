@@ -50,10 +50,8 @@ const GATE_FIELDS = new Set([
 /** Where the person stands, what is still missing, and the rules the forms follow. */
 export const GET = mobileDoor("onboarding", async () => {
   const { user } = await requireMobileUser();
-  const [seed, stored] = [
-    await readIdentitySeed(user.id),
-    await loadOnboardingDraft(user.id),
-  ];
+  const seed = await readIdentitySeed(user.id);
+  const stored = await loadOnboardingDraft(user.id);
   if (!seed) throw unauthenticated();
   const complete = isFullyOnboarded(user);
   const canAddExpert = canAddExpertIdentity(user);
