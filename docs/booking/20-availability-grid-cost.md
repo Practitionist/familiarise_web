@@ -280,19 +280,6 @@ conditional branch. The gates' own resolved outcome — whether appointment
 details are included, and which learner id was accepted — is hashed into the
 tag, so the two payload shapes for the same URL cannot collide.
 
-### A defect found while measuring
-
-Both occupancy branches select `payment: { select: { expiresAt: true } }`, but
-`isOccupiedByLiveAppointment` reads `p.paymentStatus`, and the public branch
-also omits `consultation.bookingSource`. With those fields undefined the
-`allPaymentsDead` test can never be true, so the route's expired-hold handling
-is currently inert and the grid paints a lapsed hold as busy until the sweep
-tidies it. This is a correctness bug, not a performance one, and it is left for
-its own change. It means the clock fold described above is, today, defensive
-rather than load-bearing — the ETag will change when a hold lapses even though
-the current response would not have changed. That is over-invalidation, which
-is the harmless direction.
-
 ## Indexes
 
 No new index was added, and none was needed. The marker's plan shows every
