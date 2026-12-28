@@ -181,7 +181,7 @@ Together with the accept's second schedule read, this closes the pair of races b
 
 ## Endings
 
-Removal, leaving, declining, expiry, loss of standing and the [closing of an organisation](02-permissions-and-roles.md#when-the-organisation-closes) all call `endCollaboration` (`lib/collaborators/ending.ts`) inside their transaction and `afterCollaborationEnded` after it. The sequence, including the Stream revocation, is in [04 — Stream chat](04-stream-chat-integration.md#revocation). The function returns null when the row was not in a status the ending applies to, so a second removal, or a removal racing a departure, changes nothing and the caller answers `NOT_FOUND` or `NOT_PENDING`.
+Removal, leaving, declining, expiry, loss of standing and an organisation's closing all call `endCollaboration` (`lib/collaborators/ending.ts`) inside their transaction and `afterCollaborationEnded` after it. The sequence, including the Stream revocation, is in [04 — Stream chat](04-stream-chat-integration.md#revocation). The function returns null when the row was not in a status the ending applies to, so a second removal, or a removal racing a departure, changes nothing and the caller answers `NOT_FOUND` or `NOT_PENDING`.
 
 ## Concurrency and failure
 
@@ -220,7 +220,7 @@ Removal, leaving, declining, expiry, loss of standing and the [closing of an org
 | The plan's presenter joined or left | Not applicable                                    | Not applicable | Yes, to learners who hold a paid seat on the plan |
 
 - **Required** means the notice is sent whatever the recipient's notification switches say. The lifecycle notices carry the required kind `COLLABORATION_CHANGED` and the learners' notice carries `COHOST_CHANGED` (`lib/notifications/required-notices.ts`). The reminder is the one optional notice.
-- **The host side** is the plan's owning expert. On a plan with none it is the organisation's active members who hold `catalog.manage` (`hostSideUserIds`), and nobody while that organisation is not `ACTIVE` or is deleted, because its pages are closed to them or can change nothing. The collaborator and whoever ended the row are left off it, because they already know. On an organisation's plan the host's link opens the organisation's Collaborations page and the bell is filed under that organisation.
+- **The host side** is the plan's owning expert. On a plan with none it is the organisation's active members who hold `catalog.manage` (`hostSideUserIds`) while the organisation itself is active. The collaborator and whoever ended the row are left off it, because they already know. On an organisation's plan the host's link opens the organisation's Collaborations page and the bell is filed under that organisation.
 - **A manager who ends their own row** has left or declined; the host side is told that, and nobody is told they were "removed".
 - **Loss of standing** is told to the host side as an unnamed collaborator leaving, because the account may be leaving the platform (`endCollaborationsForUser`). Removal from an organisation is told to the host side per plan; the member hears of the removal itself from the organisation's own notice.
 - **Learners.** When a presenter (`CO_HOST`, `CO_INSTRUCTOR`) is accepted, or one who was on the team leaves or is removed, every user holding a paid seat on one of the plan's live events is told by bell and email (`stageCohostChange`). The notice states the fact and nothing more. Crew changes are not announced. The two halves are staged at different times:
@@ -237,7 +237,7 @@ A collaborator also receives the booking notices of the plan's events (session r
 
 ### The expiry sweep and the reminder
 
-`expireStaleCollaboratorInvites` (`lib/collaborators/cleanup.ts`) is the first half of the job `expire-stale-collaborator-invites` in `lib/cron/cleanup-registry.ts` (`sweepCollaborations`). It is due once a day and runs under a job lock. With the time that is left, the job then ends the teams still standing on a [closed organisation's plans](02-permissions-and-roles.md#when-the-organisation-closes), and reports them as `closedTeams`.
+`expireStaleCollaboratorInvites` (`lib/collaborators/cleanup.ts`) is the job `expire-stale-collaborator-invites` in `lib/cron/cleanup-registry.ts`, due once a day under a job lock. `sweepCollaborations` runs it, then ends teams left on a [closed organisation's plans](02-permissions-and-roles.md#when-the-organisation-closes).
 
 1. **Expire.** It reads up to 50 `PENDING` rows whose `updatedAt` is more than fourteen days old (`INVITE_TTL_DAYS`), oldest first, and ends each as `EXPIRED` through `endCollaboration` in a transaction of its own, conditional on the row still being that old. A row answered or edited since the read is left alone. Both sides are told.
 2. **Remind.** If time remains, it reads the pending rows that lapse within three days (`INVITE_REMINDER_DAYS_BEFORE`) a page of 200 at a time, in `(updatedAt, id)` order, dropping those already claimed, until it holds a run's worth of unreminded rows or the window or the time budget ends. It stages the reminder for each in its own transaction.
