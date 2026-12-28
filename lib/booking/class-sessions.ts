@@ -514,6 +514,7 @@ function seatCancelEmailArgs(args: {
     userIds: seats,
     attendeeUserIds: seats,
     requiredFor: [...args.requiredFor].sort(byId),
+    onCalendar: true,
     startsAt: args.startsAt,
     cancelledBy: args.hostName,
     dashboardUrl: goHref("client", "appointments"),
@@ -1260,6 +1261,7 @@ export async function scheduleClassMakeUp(
               groups.map((group) => ({
                 appointmentId,
                 userIds: group.userIds,
+                attendeeUserIds: group.userIds,
                 outcome: "MOVED",
                 appointmentType: "CLASS",
                 oldStartsAt: source.startsAt,

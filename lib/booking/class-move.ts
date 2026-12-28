@@ -361,6 +361,7 @@ export async function commitClassMove<Outcome>(
       stageAppointmentRescheduledEmail(prisma, {
         appointmentId,
         userIds,
+        attendeeUserIds: userIds,
         outcome: "MOVED",
         appointmentType: "class",
         oldStartsAt: moves[0].from,

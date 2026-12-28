@@ -52,6 +52,27 @@ export async function holdsCalendarSeat(
   return !seat.payment || !isFullyRefundedPurchase([seat.payment]);
 }
 
+/**
+ * When a learner's seat on the booking ended by a cancel or its refund, or null. Such a seat may still download the
+ * file that takes its sessions out of the calendar again.
+ */
+export async function calendarSeatEndedAt(
+  db: Pick<Tx, "appointmentParticipant">,
+  appointmentId: string,
+  userId: string,
+): Promise<Date | null> {
+  const seat = await db.appointmentParticipant.findFirst({
+    where: {
+      appointmentId,
+      userId,
+      role: "LEARNER",
+      status: { in: ["CANCELLED", "REFUNDED"] },
+    },
+    select: { updatedAt: true },
+  });
+  return seat?.updatedAt ?? null;
+}
+
 export interface CalendarSession {
   startsAt: Date;
   endsAt: Date | null;
@@ -94,6 +115,19 @@ export function verifyCalendarToken(
   return safeEquals(token, () => calendarToken(appointmentId, userId));
 }
 
+/** The signed .ics link alone, for a notice that updates an entry: a Google link can only add one. */
+export function calendarFileUrl(
+  appointmentId: string,
+  userId: string,
+): string | null {
+  if (!canSignLinks()) return null;
+  const query = new URLSearchParams({
+    u: userId,
+    t: calendarToken(appointmentId, userId),
+  });
+  return `${getAppUrl()}/api/calendar/${encodeURIComponent(appointmentId)}?${query}`;
+}
+
 /** Both links for `userId`, or null when links cannot be signed here. */
 export function calendarLinks(args: {
   appointmentId: string;
@@ -102,11 +136,8 @@ export function calendarLinks(args: {
   startsAt: Date;
   endsAt?: Date | null;
 }): CalendarLinks | null {
-  if (!canSignLinks()) return null;
-  const ics = new URLSearchParams({
-    u: args.userId,
-    t: calendarToken(args.appointmentId, args.userId),
-  });
+  const icsUrl = calendarFileUrl(args.appointmentId, args.userId);
+  if (!icsUrl) return null;
   const google = new URLSearchParams({
     action: "TEMPLATE",
     text: args.title,
@@ -115,6 +146,6 @@ export function calendarLinks(args: {
   });
   return {
     googleUrl: `https://calendar.google.com/calendar/render?${google}`,
-    icsUrl: `${getAppUrl()}/api/calendar/${encodeURIComponent(args.appointmentId)}?${ics}`,
+    icsUrl,
   };
 }

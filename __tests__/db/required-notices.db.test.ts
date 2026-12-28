@@ -192,6 +192,7 @@ async function stageKind(
   await stageAppointmentRescheduledEmail(prisma, {
     appointmentId,
     userIds: [userId],
+    attendeeUserIds: [userId],
     outcome,
     appointmentType: "CONSULTATION",
     dashboardUrl: "/dashboard",
