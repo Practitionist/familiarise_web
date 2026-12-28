@@ -29,6 +29,7 @@ import {
   sharesOf,
 } from "./harness-class-pay";
 import { hostCancels } from "./harness-class-series";
+import { opsAdmin } from "./harness-edges";
 import { payInCredit } from "./harness-plan-sessions";
 import {
   adminRefundsEvent,
@@ -181,7 +182,10 @@ const EXITS: [string, (w: ClassWithSeat) => Promise<unknown>][] = [
   ["the host is banned", (w) => banLearner(w.host.userId)],
   [
     "an admin refunds the class",
-    (w) => adminRefundsEvent({ classId: w.cls.classId }),
+    async (w) => {
+      opsAdmin.id = (await seedUser("ADMIN")).userId;
+      await adminRefundsEvent({ classId: w.cls.classId });
+    },
   ],
   [
     "the class ends with sessions never placed",
@@ -244,7 +248,12 @@ it("a credit seat left to a person keeps its rows held, and closing the item dat
   const w = await oneSessionHeld();
   const { paymentId } = w.seat;
   await payInCredit({ paymentId, learner: { userId: w.seat.userId } });
-  await hostCancels(w.host, w.cls.appointmentId);
+  // A seat priced at zero is free and owes nothing; this one was paid for in credit.
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: { originalAmountPaise: BigInt(SHAPE.price) },
+  });
+  expect((await hostCancels(w.host, w.cls.appointmentId)).status).toBe(200);
   await dateEndedClassSeats(new Date());
   await releaseEarningsFromHold();
   expect((await expertRows(paymentId)).map((r) => r.status)).toEqual(
