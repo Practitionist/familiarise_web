@@ -122,7 +122,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 
    Compare them with the order notes and ask the buyer. Recover the one they paid for with step 4, which builds a new booking and attaches neither hold, or refund with step 5. If you cannot tell which it was, refund.
 
-7. **Older than 7 days** and unparked, nothing heals it: a `WARN` event `orphan-escrow:<paymentId>` and one Sentry message wait for you. Use step 4 or 5.
+7. **Older than 7 days**, nothing heals it. Stuck lists it under "Paid, but the booking didn’t finish". Use step 4 or 5.
 
 **Verify.** The payment shows an appointment, or a `Refund` of the full amount reaches `SUCCEEDED`, and the next `alert-orphaned-payments` run no longer lists it. Its `SystemEvent` is written once and stays.
 
