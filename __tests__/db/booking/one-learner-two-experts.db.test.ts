@@ -35,6 +35,7 @@ import { seedWebinar } from "./harness-seats";
 
 type Gate = ReturnType<typeof gate>;
 const gates = vi.hoisted(() => ({
+  heldRead: null as Gate | null,
   capture: null as Gate | null,
   captureStart: null as Gate | null,
   allocator: null as Gate | null,
@@ -58,6 +59,19 @@ vi.mock("../../../lib/payments/index", async () => ({
   ).orderGatewayMock(),
   createRefund: undefined,
 }));
+vi.mock("../../../lib/booking/held-times", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/held-times")
+  >("../../../lib/booking/held-times");
+  return {
+    ...actual,
+    readHeldTimes: async (...args: Parameters<typeof actual.readHeldTimes>) => {
+      const held = await actual.readHeldTimes(...args);
+      await pass("heldRead");
+      return held;
+    },
+  };
+});
 vi.mock("../../../lib/payments/webhooks/capture-lock", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/payments/webhooks/capture-lock")
@@ -609,6 +623,32 @@ describe.each([
     60_000,
   );
 });
+
+it("a hold moved after the capture read its time is not confirmed on the wrong locks: the next door confirms it", async () => {
+  const learner = await seedBuyer();
+  const startsAt = futureAt(6, 10);
+  const movedTo = futureAt(6, 15);
+  const hold = await lapsedHold(learner, startsAt);
+
+  const [first] = await race(
+    { at: "heldRead", run: captured(hold) },
+    {
+      at: "heldRead",
+      run: async () => {
+        const answer = await prisma.appointmentOccurrence.update({
+          where: { id: hold.booking.occurrenceId },
+          data: window(movedTo),
+        });
+        return { booked: true, answer };
+      },
+    },
+  );
+
+  expect(first.answer).toBe("deferred");
+  expect(await paymentStatus(hold)).toBe("PENDING");
+  expect(await hold.capture()).toBe("confirmed");
+  expect(await confirmedAt(learner, movedTo)).toBe(1);
+}, 45_000);
 
 it("two late captures for one learner: one session, the other refunded", async () => {
   const learner = await seedBuyer();

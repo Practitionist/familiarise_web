@@ -355,19 +355,19 @@ export async function PATCH(
         // #1319 — re-grant the approval lock for this attempt; the retry loop
         // outlived the fixed grant.
         await renewApprovalLock(lock);
-        const approving = status === AppointmentStatus.APPROVED;
-        const held = approving ? await readHeldTimes({ consultationId }) : null;
+        const held =
+          status === AppointmentStatus.APPROVED
+            ? await readHeldTimes({ consultationId })
+            : null;
         return prisma.$transaction(
           async (tx) => {
             // A lapsed hold may be booked over, so an approval takes its time before it reads anything.
-            if (held) {
-              await lockHostTimeInTx(
-                tx,
-                held.experts,
-                heldTimeTaken,
-                held.learners,
-              );
-            }
+            await lockHostTimeInTx(
+              tx,
+              held?.experts ?? [],
+              heldTimeTaken,
+              held?.learners,
+            );
             // Fetch current state inside transaction
             const currentConsultation = await tx.consultation.findUnique({
               where: { id: consultationId },

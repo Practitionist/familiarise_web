@@ -67,7 +67,7 @@ export async function readHeldTimes(
 /** Whether every session, as the transaction reads it now, is one `held` was read for. */
 export function coversSessions(
   held: HeldTimes,
-  sessions: HeldTimes["sessions"],
+  sessions: Readonly<HeldTimes["sessions"]>,
 ): boolean {
   const windowOf = (s: HeldTimes["sessions"][number]) =>
     `${s.startsAt.getTime()}-${s.endsAt.getTime()}`;
