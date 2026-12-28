@@ -69,17 +69,18 @@ const hourWindows = (days: number): TimeSpan[] =>
     startMs: MONDAY + d * DAY + 10 * HOUR,
     endMs: MONDAY + d * DAY + 11 * HOUR,
   }));
-/** A one-hour, three-a-week buyer's first-week room around other plans' owed sessions. */
+/** A one-hour buyer's first-week room around other plans' owed sessions. */
 const room = (
   windows: TimeSpan[],
-  owed: { sessionMinutes: number; count: number }[],
+  owed: { sessionMinutes: number; count: number; placedStarts?: number[] }[],
+  sessionsPerWeek = 3,
 ) =>
   assessFeasibility({
     windows,
     busy: [],
     zone: "Asia/Kolkata",
     sessionMinutes: 60,
-    sessionsPerWeek: 3,
+    sessionsPerWeek,
     perDayCap: 1,
     notBeforeMs: MONDAY,
     weeks: 1,
@@ -145,6 +146,41 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
     // Seven one-hour windows; another plan owes a 30-minute session each day.
     expect(room(hourWindows(7), [{ sessionMinutes: 30, count: 7 }])).toBe(0);
     expect(room(hourWindows(7), [{ sessionMinutes: 30, count: 4 }])).toBe(3);
+  });
+
+  it("keeps both free hours for two plans that can share them, whichever is read first", () => {
+    const asha = { sessionMinutes: 60, count: 1 };
+    // Bilal already has a session on every day but Monday.
+    const bilal = {
+      ...asha,
+      placedStarts: [1, 2, 3, 4, 5, 6].map((d) => MONDAY + d * DAY + 8 * HOUR),
+    };
+    expect(room(hourWindows(2), [asha, bilal], 1)).toBe(0);
+    expect(room(hourWindows(2), [bilal, asha], 1)).toBe(0);
+  });
+
+  it("keeps a two-hour block for the two-hour plan, whichever plan is read first", () => {
+    const block = [{ startMs: MONDAY + 10 * HOUR, endMs: MONDAY + 12 * HOUR }];
+    const short = { sessionMinutes: 60, count: 1 };
+    const long = { sessionMinutes: 120, count: 1 };
+    expect(room(block, [short, long], 1)).toBe(0);
+    expect(room(block, [long, short], 1)).toBe(0);
+  });
+
+  it("keeps a second night's session that starts after a gap", () => {
+    // Open 21:00 to 02:00: back to back would be 21:00 and 23:00, both on Monday.
+    const night = [{ startMs: MONDAY + 21 * HOUR, endMs: MONDAY + 26 * HOUR }];
+    expect(room(night, [{ sessionMinutes: 120, count: 2 }], 1)).toBe(1);
+    expect(
+      room(
+        night,
+        [
+          { sessionMinutes: 120, count: 2 },
+          { sessionMinutes: 60, count: 1 },
+        ],
+        1,
+      ),
+    ).toBe(0);
   });
 
   it("reserves each held plan's unplaced cadence, not its placed sessions", async () => {

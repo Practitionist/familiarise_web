@@ -16,7 +16,7 @@
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
-import type { OwedWeek } from "@/lib/booking/owed-sessions";
+import { placeOwedSessions, type OwedWeek } from "@/lib/booking/owed-sessions";
 import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
 import { customRowDaySlices } from "@/lib/booking/allocation/search/recurrence";
 import { reportIncompleteWeeklyRows } from "@/lib/scheduling/incomplete-weekly-rows";
@@ -192,21 +192,6 @@ function sessionsByStartDay(
   return counts;
 }
 
-/** The earliest lattice start in `spans` that begins on [fromMs, dayEndMs) and fits `sessionMs`. */
-function earliestStart(
-  spans: readonly TimeSpan[],
-  fromMs: number,
-  dayEndMs: number,
-  sessionMs: number,
-): number | null {
-  for (const span of spans) {
-    const start = ceilAtom(Math.max(span.startMs, fromMs));
-    if (start >= dayEndMs) break;
-    if (start + sessionMs <= floorAtom(span.endMs)) return start;
-  }
-  return null;
-}
-
 /**
  * The zone-days on [fromMs, toMs) a plan can still take a session on: those
  * without one of its own, each clipped to the range.
@@ -228,36 +213,6 @@ export function openPlanDays(
       endMs: Math.min(day.endMs, plan.toMs),
     }))
     .filter((day) => day.startMs < day.endMs);
-}
-
-/**
- * Places other plans' owed sessions earliest-first, one a day per plan (the
- * allocator's auto order), and returns the time they take. A plan takes only
- * time it can use, and sessions that fit nowhere take nothing.
- */
-function placeReservedSessions(
-  free: readonly TimeSpan[],
-  reservations: readonly OwedWeek[],
-  notBeforeMs: number,
-): TimeSpan[] {
-  const taken: TimeSpan[] = [];
-  for (const reservation of reservations) {
-    const sessionMs = reservation.sessionMinutes * 60_000;
-    let left = reservation.count;
-    for (const day of openPlanDays(reservation)) {
-      if (left === 0) break;
-      const start = earliestStart(
-        subtractSpans(free, taken),
-        Math.max(day.startMs, notBeforeMs),
-        day.endMs,
-        sessionMs,
-      );
-      if (start === null || start + sessionMs > reservation.toMs) continue;
-      taken.push({ startMs: start, endMs: start + sessionMs });
-      left -= 1;
-    }
-  }
-  return taken;
 }
 
 function clip(
@@ -324,10 +279,9 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     input.perDayCap,
     input.notBeforeMs,
   );
-  const reservedTime = placeReservedSessions(
-    free,
+  const reservedTime = placeOwedSessions(
+    clip(free, input.notBeforeMs, Number.POSITIVE_INFINITY),
     input.reservedSessions ?? [],
-    input.notBeforeMs,
   );
   const placeableByDay = sessionsByStartDay(
     reservedTime.length > 0 ? subtractSpans(free, reservedTime) : free,

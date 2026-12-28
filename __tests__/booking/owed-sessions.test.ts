@@ -102,6 +102,17 @@ describe("countOwedThatFit", () => {
               }
   });
 
+  it("starts the second night's session where the first one leaves room for it", () => {
+    // Open 21:00 to 02:00: back to back is 21:00 and 23:00, both on the first day.
+    const night = {
+      startMs: at("2026-12-29T21:00:00"),
+      endMs: at("2026-12-30T02:00:00"),
+    };
+    expect(countOwedThatFit([night], [week(2, { sessionMinutes: 120 })])).toBe(
+      2,
+    );
+  });
+
   it("does not use a day the plan already has a session on", () => {
     const free = [evening("2026-12-29"), evening("2026-12-31")];
     const placed = week(2, { placedStarts: [at("2026-12-29T10:00:00")] });
@@ -122,7 +133,7 @@ describe("readOwedWeeks", () => {
     isTentative: false,
     deletedAt: null,
   });
-  const read = (occurrences: ReturnType<typeof session>[]) =>
+  const read = (occurrences: ReturnType<typeof session>[], readAt = now) =>
     readOwedWeeks(
       {
         mentorship: {
@@ -148,9 +159,9 @@ describe("readOwedWeeks", () => {
       } as unknown as Parameters<typeof readOwedWeeks>[0],
       {
         expertProfileId: "e1",
-        notBeforeMs: now.getTime(),
-        untilMs: now.getTime() + 28 * 24 * HOUR,
-        now,
+        notBeforeMs: readAt.getTime(),
+        untilMs: readAt.getTime() + 28 * 24 * HOUR,
+        now: readAt,
       },
     );
 
@@ -159,6 +170,12 @@ describe("readOwedWeeks", () => {
     expect(weeks.map((w) => w.count)).toEqual([3, 3]);
     expect(weeks[1].fromMs).toBe(at("2026-12-29T00:00:00"));
     expect(weeks[1].toMs).toBe(at("2027-01-05T00:00:00"));
+  });
+
+  it("owes no more than one session for each day left in the plan week", async () => {
+    // Sunday 3 January at noon: only Sunday and Monday are left before the plan ends.
+    const weeks = await read([], new Date(at("2027-01-03T12:00:00")));
+    expect(weeks.map((w) => w.count)).toEqual([2]);
   });
 
   it("owes only the second week once the first is placed", async () => {

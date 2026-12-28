@@ -53,13 +53,16 @@ function startsIn(
   return starts;
 }
 
-/** The days a plan week can still take a session on, each with the starts it could use. */
+/** An owed week with the days it can still take a session on. */
+type PlanWeekDays = OwedWeek & { days: readonly TimeSpan[] };
+
+/** The starts a plan week could use on each of its days; a day with none is left out. */
 function openDaysOf(
-  week: OwedWeek,
+  week: PlanWeekDays,
   starts: readonly number[],
   sessionMs: number,
 ): number[][] {
-  return openPlanDays(week)
+  return week.days
     .map((day) =>
       starts.filter(
         (at) =>
@@ -123,16 +126,13 @@ function placeSessions(
   return [...takenBy.keys()];
 }
 
-/**
- * How many owed sessions fit in `free` together, one a day per plan. Longer
- * sessions are placed first, because fewer openings can hold them.
- */
-export function countOwedThatFit(
+/** The search: one length at a time, on back-to-back starts. */
+function searchPlacement(
   free: readonly TimeSpan[],
-  owed: readonly OwedWeek[],
-): number {
+  owed: readonly PlanWeekDays[],
+): TimeSpan[] {
   let left = [...free];
-  let fits = 0;
+  const taken: TimeSpan[] = [];
   const lengths = [...new Set(owed.map((week) => week.sessionMinutes))].sort(
     (a, b) => b - a,
   );
@@ -150,15 +150,93 @@ export function countOwedThatFit(
         days: openDaysOf(week, starts, sessionMs),
       })),
     );
-    fits += placed.length;
-    left = subtractSpans(
-      left,
-      placed
-        .toSorted((a, b) => a - b)
-        .map((startMs) => ({ startMs, endMs: startMs + sessionMs })),
+    taken.push(
+      ...placed.map((startMs) => ({ startMs, endMs: startMs + sessionMs })),
     );
+    left = subtractSpans(free, taken);
   }
-  return fits;
+  return taken;
+}
+
+/** The earliest half-hour start on [fromMs, dayEndMs) that fits `sessionMs`. */
+function earliestStart(
+  spans: readonly TimeSpan[],
+  fromMs: number,
+  dayEndMs: number,
+  sessionMs: number,
+): number | null {
+  for (const span of spans) {
+    const start = ceilAtom(Math.max(span.startMs, fromMs));
+    if (start >= dayEndMs) break;
+    if (start + sessionMs <= span.endMs) return start;
+  }
+  return null;
+}
+
+/** Each plan in turn on the earliest time of each of its days; a start may follow a gap. */
+function earliestPlacement(
+  free: readonly TimeSpan[],
+  owed: readonly PlanWeekDays[],
+): TimeSpan[] {
+  const taken: TimeSpan[] = [];
+  for (const week of owed) {
+    const sessionMs = week.sessionMinutes * 60_000;
+    let due = week.count;
+    for (const day of week.days) {
+      if (due === 0) break;
+      const startMs = earliestStart(
+        subtractSpans(free, taken),
+        day.startMs,
+        day.endMs,
+        sessionMs,
+      );
+      if (startMs === null || startMs + sessionMs > week.toMs) continue;
+      taken.push({ startMs, endMs: startMs + sessionMs });
+      due -= 1;
+    }
+  }
+  return taken;
+}
+
+/** Orders owed weeks by their own facts, so the hours they take never depend on read order. */
+function byOwnFacts(a: OwedWeek, b: OwedWeek): number {
+  const rest = (week: OwedWeek) =>
+    JSON.stringify([
+      week.count,
+      week.zone,
+      week.placedStarts.toSorted((x, y) => x - y),
+    ]);
+  return (
+    b.sessionMinutes - a.sessionMinutes ||
+    a.fromMs - b.fromMs ||
+    a.toMs - b.toMs ||
+    rest(a).localeCompare(rest(b))
+  );
+}
+
+/**
+ * The time in `free` the owed sessions take together, one a day per plan and
+ * longest first, because fewer openings hold a long one. Neither placement always
+ * finds the most, so the better one counts.
+ */
+export function placeOwedSessions(
+  free: readonly TimeSpan[],
+  owed: readonly OwedWeek[],
+): TimeSpan[] {
+  const weeks = owed
+    .toSorted(byOwnFacts)
+    .map((week) => ({ ...week, days: openPlanDays(week) }));
+  const searched = searchPlacement(free, weeks);
+  const earliest = earliestPlacement(free, weeks);
+  return earliest.length > searched.length ? earliest : searched;
+}
+
+/** How many owed sessions fit in `free` together. */
+export function countOwedThatFit(
+  free: readonly TimeSpan[],
+  owed: readonly OwedWeek[],
+): number {
+  return placeOwedSessions(free, owed).length;
 }
 
 /** Every paid plan's owed weeks that start before `untilMs`. */
@@ -251,24 +329,28 @@ export async function readOwedWeeks(
       const placedStarts = heldStarts.filter(
         (at) => at >= weekStartMs && at < weekEndMs,
       );
-      const count = Math.min(
-        Math.max(0, plan.sessionsPerWeek - placedStarts.length),
-        remaining,
-      );
       const fromMs = Math.max(
         weekStartMs,
         row.schedulingPeriodStartsAt.getTime(),
         notBeforeMs,
       );
-      const toMs = Math.min(weekEndMs, planEndMs);
-      if (count > 0 && fromMs < toMs) {
+      const usable = {
+        fromMs,
+        toMs: Math.min(weekEndMs, planEndMs),
+        zone: row.schedulingTimezone,
+        placedStarts,
+      };
+      // A plan takes one session a day, so more hours never help past its open days.
+      const count = Math.min(
+        Math.max(0, plan.sessionsPerWeek - placedStarts.length),
+        remaining,
+        openPlanDays(usable).length,
+      );
+      if (count > 0) {
         weeks.push({
-          fromMs,
-          toMs,
-          zone: row.schedulingTimezone,
+          ...usable,
           sessionMinutes: soldSessionMinutes(row),
           count,
-          placedStarts,
         });
         remaining -= count;
       }
