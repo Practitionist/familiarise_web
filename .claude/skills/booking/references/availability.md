@@ -543,7 +543,7 @@ Its cards never pick a week, because only the open one can be placed.
 
 No job places sessions: nothing goes on a calendar unless a person clicks.
 `scripts/appointments/reconcile-occurrence-availability.ts` only clears stale
-tentative flags, detects double bookings and reports participant drift. Do not
+tentative flags (only where nobody else holds the time; it reports the rest), detects double bookings and reports participant drift. Do not
 add a placing pass to it or to any other job. Every allocation writes how its
 batch was placed on the approval's `BookingStatusHistory.reason` as a stable
 token (`SCHEDULE_REASON` / `scheduleReason` in

@@ -1116,8 +1116,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             maxTrials: parseLimitParamOrDefault(req, MAX_UNPAID_TRIALS),
           });
         },
-        summarize: (r) => ({ trialsExpired: r.trialsExpired }),
-        items: (r) => ({ processed: r.trialsExpired }),
+        summarize: (r) => ({
+          trialsExpired: r.trialsExpired,
+          parkedTrialsEnded: r.parkedTrialsEnded,
+        }),
+        items: (r) => ({ processed: r.trialsExpired + r.parkedTrialsEnded }),
         failureMessage: "Failed to expire unpaid trial sessions",
       }),
   },

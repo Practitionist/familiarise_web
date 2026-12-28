@@ -65,7 +65,7 @@ export const PaymentFailedEmail = ({
             </Section>
 
             <Section style={paymentDetails}>
-              <table style={detailsTable}>
+              <table role="presentation" style={detailsTable}>
                 <tbody>
                   <tr>
                     <td style={detailLabel}>Amount:</td>

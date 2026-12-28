@@ -1180,7 +1180,8 @@ export async function prepareSessionOutcomeNoticeEmails(
 }
 
 export interface PlanSessionNoticeEmailArgs {
-  emailType: "PLAN_SESSION_DROPPED" | "PLAN_SESSION_MISSED";
+  emailType:
+    "PLAN_SESSION_DROPPED" | "PLAN_SESSION_MISSED" | "TRIAL_WITHOUT_A_TIME";
   appointmentId: string;
   userIds: string[];
   /** Recipients the other party's change makes this a required notice for. */
