@@ -184,17 +184,19 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 1. As B2, open TZ-02's appointment detail → **Add to calendar**. Save the `.ics`. Read `DTSTART`, `DTEND`, `X-WR-TIMEZONE`, `UID`, any `SEQUENCE`.
 2. As H1, look for the same action on the expert detail.
 3. Move the booking (CO-46 path). Download again. Compare `UID` and `DTSTART`.
-4. Open the signed link from B2's booked email (`/api/calendar/[appointmentId]?…`) signed out.
+4. Open the signed link from B2's booked email (`/api/calendar/[appointmentId]?…`) signed out, and import it into a calendar app.
+5. Import the file from B2's "has moved" email. Then cancel the booking and import the file from the "was cancelled" email.
 
 **Expect:**
 
 - `DTSTART:20261118T113000Z` style UTC; `X-WR-TIMEZONE:Europe/London`; one `VEVENT` per upcoming booked session.
 - After the move, the new file has the new `DTSTART`.
 - The signed link works signed out and answers 404 for a tampered signature.
+- The three emailed files share one `UID`, and `SEQUENCE` rises each time. The calendar holds one entry throughout: moved to the new time, then gone or struck out. The cancel file reads `METHOD:CANCEL`. H1's copies carry no calendar link.
 
 **Probe further:**
 
-- The file has `METHOD:PUBLISH` and no `SEQUENCE`; the `UID` is the occurrence id, which a move keeps. Re-importing may not update the old event in Google or Outlook. Record what a calendar app does if you can test one; otherwise note the risk as **MISSED-OPPORTUNITY**.
+- The site's own **Add to calendar** file names the current occurrence row and has `SEQUENCE:0`. After a 1:1 move, which writes a new row, it adds a second entry beside the emailed one. Record what each calendar app does with the emailed files.
 - The expert has no Add to calendar (only the learner detail builds one; booked emails attach links only for the learner). **MISSED-OPPORTUNITY**.
 
 ## TZ-47 — One booking, five date formats

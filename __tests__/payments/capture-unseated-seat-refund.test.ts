@@ -1390,7 +1390,8 @@ describe("a legacy capture for an event with no room left", () => {
     });
     appointmentFindUnique.mockResolvedValue({
       ...liveWebinarAppointment(),
-      occurrences: [{ id: "occ-1" }],
+      // No session to name, so no booked notice is staged here.
+      occurrences: [],
     });
 
     const outcome = await handlePaymentSuccess(

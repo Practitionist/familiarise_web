@@ -16,6 +16,7 @@ import * as React from "react";
 import { Button, Section, Text } from "react-email";
 import type { Tx } from "@/lib/prisma";
 import {
+  calendarFileUrl,
   calendarLinks,
   type CalendarSession,
 } from "@/lib/appointments/calendar-links";
@@ -219,6 +220,8 @@ interface CancelledEmailFields {
   attendeeUserIds: readonly (string | null | undefined)[];
   /** Recipients the other party's change makes this a required notice for. */
   requiredFor?: readonly string[];
+  /** The session could be in the attendees' calendars: their copy carries the file that takes it out. */
+  onCalendar?: true;
   /** A host removed this one seat from a class or webinar; nothing was cancelled. */
   removedFrom?: { eventLabel: string; planTitle: string };
   dashboardUrl: string;
@@ -293,6 +296,12 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
           refundText: showRefund(r) ? args.refundText : undefined,
           removedFrom: args.removedFrom,
           declined: args.declinedRequestId !== undefined,
+          calendarUrl:
+            args.onCalendar &&
+            args.appointmentId !== undefined &&
+            args.attendeeUserIds.includes(r.userId)
+              ? calendarFileUrl(args.appointmentId, r.userId)
+              : null,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -325,6 +334,8 @@ export interface AppointmentRescheduledEmailArgs {
   oldStartsAt?: Date | null;
   newStartsAt?: Date | null;
   proposedBy?: string;
+  /** The learners among `userIds`; a MOVED copy carries the file that moves their calendar entry. */
+  attendeeUserIds: readonly (string | null | undefined)[];
   respondBy?: Date | null;
   /** MOVED by a host: the free full-refund leave ends then. */
   leaveBy?: Date | null;
@@ -389,6 +400,10 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
           onlySessions: args.onlySessions,
           shareBack: args.shareBack,
           ...movesProps(args, r.zone),
+          calendarUrl:
+            args.outcome === "MOVED" && args.attendeeUserIds.includes(r.userId)
+              ? calendarFileUrl(args.appointmentId, r.userId)
+              : null,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),

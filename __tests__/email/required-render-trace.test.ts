@@ -69,6 +69,7 @@ it.each([
       stageAppointmentRescheduledEmail({
         appointmentId: "a-1",
         userIds: ["u-1"],
+        attendeeUserIds: ["u-1"],
         requiredFor: ["u-1"],
         outcome: "PROPOSED",
         appointmentType: "CONSULTATION",
