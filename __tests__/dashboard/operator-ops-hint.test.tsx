@@ -285,6 +285,19 @@ describe("OrgActorDetail", () => {
     expect(screen.queryByRole("link", { name: "Ops panel" })).toBeNull();
   });
 
+  it("says only the expert can set the time once they have left", () => {
+    render(<OrgActorDetail {...props} expertLeft />, { wrapper });
+    expect(
+      screen.getByText(
+        /Expert has left Acme, so only they\s+can set the time\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set a time" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Cancel it" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows a platform operator the Ops panel link instead", () => {
     render(<OrgActorDetail {...props} opsHref={OPS} />, { wrapper });
     expect(screen.queryByRole("button", { name: "Ask to move it" })).toBeNull();

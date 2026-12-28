@@ -165,7 +165,13 @@ export function useMyAlerts(
   if (!enabled) return { rows: [], isLoading: false, isError: false };
   const nowMs = Date.now();
   const waitlistRows = (waitlist.data ?? []).map((alert): AlertRow => {
-    const seatOpen = alert.status === "NOTIFIED" && alert.seatAvailable;
+    const seatOpen =
+      alert.status === "NOTIFIED" && alert.seatAvailable && !alert.notForYou;
+    const seatText = alert.notForYou
+      ? `A seat is open, but not for you. ${alert.notForYou} You keep your place.`
+      : seatOpen
+        ? "A seat is open"
+        : "Waiting for a seat";
     const next = alert.nextSessionAt
       ? `Next session ${formatForViewer(new Date(alert.nextSessionAt), viewerZone, SESSION_FORMAT)}`
       : "No session scheduled";
@@ -174,7 +180,7 @@ export function useMyAlerts(
       title: alert.planTitle,
       detail: alert.awaitsDates
         ? "Dates to be announced · We'll tell you when they are set"
-        : `${next}${seatOpen ? " · A seat is open" : " · Waiting for a seat"}`,
+        : `${next} · ${seatText}`,
       openTitle: seatOpen ? `A seat opened in ${alert.planTitle}` : undefined,
       actions: (
         <div className="flex flex-wrap items-center gap-2">

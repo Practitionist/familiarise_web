@@ -72,13 +72,11 @@ export function isReleasedForReschedule(slot: {
 /**
  * Request structure for slot allocation
  */
-/** What an allocation freed and placed, handed to `inTx` in the same transaction. */
+/** What an allocation freed, handed to `inTx` in the same transaction. */
 export interface AllocationMove {
   expertProfileId: string;
   /** Released windows the allocation replaced (a reschedule); empty otherwise. */
   freedWindows: { startsAt: Date; endsAt: Date }[];
-  /** The occurrences the allocation wrote. */
-  placed: { startsAt: Date; endsAt: Date }[];
 }
 
 export interface AllocationRequest {
