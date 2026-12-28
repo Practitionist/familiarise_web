@@ -536,7 +536,7 @@ export function onboardingSubmitBody(
  * the gate fields plus the step-0 identity columns, applied in the org tx.
  */
 export const OrgOnboardingSchema = OnboardingGateSchema.extend({
-  name: z.string().trim().min(1, "Name is required").max(200),
+  name: DisplayNameSchema,
   phone: optionalE164PhoneSchema,
   timezone: timeZoneSchema.optional(),
 }).strict();

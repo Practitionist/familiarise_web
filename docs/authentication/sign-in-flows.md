@@ -19,7 +19,7 @@ Three rules hold on every page under `/auth/`. A refusal stays on the page, unde
 
 ## 1. Sign-up, the code and sign-in
 
-The code is typed into the tab that chose the password, so whoever verifies holds both the inbox and the password. Look for the two answers that do not reveal whether an address has an account.
+Verifying needs the emailed code and the password chosen at sign-up, so whoever verifies holds both. Look for the two answers that do not reveal whether an address has an account.
 
 ```mermaid
 sequenceDiagram

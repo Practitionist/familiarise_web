@@ -14,6 +14,7 @@ vi.mock("../../lib/sso/refusal-audit", () => ({
 
 import type { PrismaLike } from "@/lib/prisma";
 import {
+  assertSignUpAllowed,
   assertSsoSessionAllowed,
   lookupDomainSso,
   lookupEnforcedOrg,
@@ -258,5 +259,22 @@ describe("assertSsoSessionAllowed", () => {
       email: "asha@acme.com",
       path: "/sign-in/email",
     });
+  });
+});
+
+describe("assertSignUpAllowed", () => {
+  test("refuses an enforced domain and writes nothing a stranger typed", async () => {
+    const { recordSsoRefusal } =
+      (await import("../../lib/sso/refusal-audit")) as unknown as {
+        recordSsoRefusal: Mock;
+      };
+    recordSsoRefusal.mockClear();
+    const { prisma } = lookupPrisma([
+      { providerId: "oidc-1", domain: "acme.com", provenAt: PROVEN },
+    ]);
+    await expect(
+      assertSignUpAllowed(prisma, "asha@acme.com"),
+    ).rejects.toMatchObject({ body: { code: "SSO_REQUIRED" } });
+    expect(recordSsoRefusal).not.toHaveBeenCalled();
   });
 });

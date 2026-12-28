@@ -623,7 +623,7 @@ async function endDisputedSeat(
   if (released === 0) return false;
   await syncExtraSeats(tx, appointmentId, args.now);
   await persistSeatRevocationInTx(tx, appointmentId, [payment.userId]);
-  await stageSeatOpenedNotices(tx, appointmentId, args.now);
+  await stageSeatOpenedNotices(tx, appointmentId, new Date());
   const owed = await releasedSeatOwedTx(tx, {
     appointmentId,
     userId: payment.userId,

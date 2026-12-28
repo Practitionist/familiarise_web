@@ -14,15 +14,16 @@ export const accountGoneError = () =>
 /**
  * Removes a provider link just written for an account that has been erased. Linking from settings
  * opens no session, so `refuseErasedSession` never sees it. After the insert, for the same reason.
+ * True when the link was removed.
  */
-export async function refuseErasedAccountLink(account: {
+export async function removeErasedAccountLink(account: {
   userId: string;
   providerId: string;
-}): Promise<void> {
-  if (account.providerId === "credential") return;
-  if (await isUnerasedUser(account.userId)) return;
+}): Promise<boolean> {
+  if (account.providerId === "credential") return false;
+  if (await isUnerasedUser(account.userId)) return false;
   await prisma.account.deleteMany({ where: { userId: account.userId } });
-  throw accountGoneError();
+  return true;
 }
 
 /**

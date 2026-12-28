@@ -6,6 +6,8 @@ describe("DisplayNameSchema", () => {
     ["Dr.Meera Iyer", "Dr. Meera Iyer"],
     ["A.P.J.Abdul Kalam", "A.P.J. Abdul Kalam"],
     ["K.Raman", "K. Raman"],
+    ["Capt.Singh", "Capt. Singh"],
+    [`K.${"r".repeat(78)}`, `K. ${"r".repeat(78)}`],
     ["  Asha Rao ", "Asha Rao"],
     ["Asha R.", "Asha R."],
     // A zero-width joiner in Devanagari and Malayalam.

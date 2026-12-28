@@ -22,7 +22,7 @@ import { stripSessionToken } from "../../lib/auth/strip-session-token";
 
 const mockSso = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/sso/enforce-session", () => ({
-  assertSsoSessionAllowed: (...a: unknown[]) => mockSso(...a),
+  assertSignUpAllowed: (...a: unknown[]) => mockSso(...a),
 }));
 vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: vi.fn(),
@@ -207,9 +207,16 @@ describe("a domain whose organisation enforces SSO", () => {
     } finally {
       mockSso.mockReset();
     }
-    expect(db.user.length).toBe(users);
-    expect(otps.length).toBe(mails);
+    expect(db.user).toHaveLength(users);
+    expect(otps).toHaveLength(mails);
   });
+});
+
+it("does not judge a malformed address, however it ends", async () => {
+  mockSso.mockClear();
+  const res = await signUp("call +1 555 0100 @acme.test");
+  expect(res.status).toBe(400);
+  expect(mockSso).not.toHaveBeenCalled();
 });
 
 describe("email OTP verification", () => {
@@ -331,6 +338,21 @@ describe("display name", () => {
       "Asha Rao",
     );
   });
+});
+
+it("refuses a picture address at sign-up and on a profile update", async () => {
+  for (const path of ["/sign-up/email", "/update-user"]) {
+    const res = await call(path, {
+      email: "picture@example.test",
+      password: PASSWORD,
+      name: "Asha Rao",
+      image: "https://elsewhere.example/a.png",
+    });
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "IMAGE_NOT_ACCEPTED",
+    });
+  }
 });
 
 describe("password rules", () => {
