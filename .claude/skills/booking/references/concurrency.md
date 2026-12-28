@@ -150,7 +150,9 @@ the sorted keys and stops at the first held one, never waits, and throws the
 door's existing slot-taken 409. The locks end with the transaction. A new
 writer that makes an expert's time busy must take the Redis batch and this call
 with the same entries; `__tests__/booking/host-time-writers.test.ts` lists every
-writer and fails on one that takes the batch without the call. A 1:1 writer
+writer, fails on one that takes the batch without the call, and fails on a file
+that creates or confirms a session and is neither listed nor exempted there with
+its reason. A 1:1 writer
 passes the learner too (`learnerTimes`, keys `learner-time:<userId>:<atom>`,
 Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by

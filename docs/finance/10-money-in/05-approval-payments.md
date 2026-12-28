@@ -125,7 +125,7 @@ The rules:
 
 - Each give-back happens once, only for the order whose compare-and-set moved.
 - The re-created order returns credit and code use and clears the welcome discount, which frees the buyer's one welcome slot. It keeps the referral attribution, so paying it still counts as the first purchase (`claimRowForRemint`). Programme engagement is returned when the request lapses.
-- A credit that had already expired stays spent. A refund the platform raises for a late capture restores it; one the buyer asks for, or one made in the Razorpay dashboard, does not ([credit refund rules](../20-ledger/07-referral-credits.md#5-refunds-and-restoring-credits)).
+- A credit that had already expired stays spent. A refund the platform raises for a late capture, or one our team makes in the Razorpay dashboard, restores it; one the buyer asks for does not ([credit refund rules](../20-ledger/07-referral-credits.md#5-refunds-and-restoring-credits)).
 - Orders that lapsed before this rule were not repaired.
 
 **Example.** Charlotte Brown books a ₹1,000.00 consultation with ₹200.00 of credit and a 10 % code, does not finish paying, and Hannah approves. The new link is ₹1,000.00 (GST unregistered). Her ₹200.00 returns with its old expiry and the code's use count drops by one. A payment on the old order afterwards is refunded, and nothing is returned twice.

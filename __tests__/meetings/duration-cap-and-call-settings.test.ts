@@ -10,6 +10,7 @@ const mockCallIds: string[] = vi.hoisted(() => []);
 const mockSlotFindUnique = vi.hoisted(() => vi.fn());
 const mockMeetingFindUnique = vi.hoisted(() => vi.fn());
 const mockMeetingCreate = vi.hoisted(() => vi.fn());
+const mockCallUpdate = vi.hoisted(() => vi.fn());
 const mockMeetingFindFirst = vi.hoisted(() => vi.fn());
 const mockUpdateCallMembers = vi.hoisted(() => vi.fn());
 const mockParticipantFindMany = vi.hoisted(() => vi.fn());
@@ -60,6 +61,7 @@ vi.mock("../../lib/stream-client", () => ({
           mockCallIds.push(id);
           return {
             getOrCreate: (...a: unknown[]) => mockGetOrCreate(...a),
+            update: (...a: unknown[]) => mockCallUpdate(...a),
             updateCallMembers: (payload: unknown) =>
               mockUpdateCallMembers(id, payload),
           };
@@ -922,7 +924,16 @@ describe("provisionAppointmentMeeting", () => {
     });
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({});
-    mockGetOrCreate.mockResolvedValue({ created: true, members: [] });
+    // The call was opened for a time the session has since left.
+    const held = {
+      starts_at: new Date(startsAt.getTime() - 24 * 60 * 60 * 1000),
+      custom: { sessionStartsAt: "earlier", activeStageBanner: "kept" },
+    };
+    mockGetOrCreate.mockResolvedValue({
+      created: false,
+      members: [],
+      call: held,
+    });
 
     const res = await provisionAppointmentMeeting({
       id: "slot-2",
@@ -931,7 +942,7 @@ describe("provisionAppointmentMeeting", () => {
     });
 
     expect(res).toEqual({ ok: true, streamCallId: "seed-room-uuid" });
-    expect(mockCallIds).toEqual(["seed-room-uuid"]);
+    expect([...new Set(mockCallIds)]).toEqual(["seed-room-uuid"]);
     expect(mockGetOrCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -943,5 +954,22 @@ describe("provisionAppointmentMeeting", () => {
       }),
     );
     expect(mockMeetingCreate).not.toHaveBeenCalled();
+    expect(mockCallUpdate).toHaveBeenCalledExactlyOnceWith({
+      starts_at: startsAt,
+      custom: expect.objectContaining({
+        sessionStartsAt: startsAt.toISOString(),
+        activeStageBanner: "kept",
+      }),
+    });
+
+    // Once the call holds the session's time, opening it again writes nothing.
+    const [{ custom }] = mockCallUpdate.mock.calls[0];
+    mockCallUpdate.mockClear();
+    mockGetOrCreate.mockResolvedValue({
+      members: [],
+      call: { starts_at: startsAt, custom },
+    });
+    await provisionAppointmentMeeting({ id: "slot-2", startsAt, endsAt });
+    expect(mockCallUpdate).not.toHaveBeenCalled();
   });
 });

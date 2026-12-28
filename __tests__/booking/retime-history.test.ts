@@ -233,7 +233,6 @@ it("writes one history row for a re-timed webinar, with who moved it", async () 
     tx,
     "profile-1",
     [expect.objectContaining({ startsAt: from, endsAt: oldEnd })],
-    [{ startsAt: to, endsAt: new Date(to.getTime() + HOUR) }],
     expect.any(Date),
   );
   expect(history).toEqual([
@@ -283,7 +282,6 @@ it("writes one history row per session a class series move re-timed", async () =
     tx,
     "profile-1",
     old.map((window) => expect.objectContaining(window)),
-    starts.map((startsAt) => expect.objectContaining({ startsAt })),
     expect.any(Date),
   );
   expect(rows.map((row) => row.startsAt)).toEqual(starts);

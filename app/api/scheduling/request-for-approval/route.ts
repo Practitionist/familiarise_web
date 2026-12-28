@@ -279,8 +279,6 @@ export async function POST(req: NextRequest) {
       expertProfileId,
       startsAt,
       endsAt,
-      availabilityWindowWeeklyId,
-      availabilityWindowCustomId,
       consultationPlanId,
       organizationId,
     } = parseResult.data;
@@ -419,17 +417,6 @@ export async function POST(req: NextRequest) {
       throw err;
     }
 
-    if (availabilityWindowWeeklyId && availabilityWindowCustomId) {
-      return NextResponse.json(
-        {
-          error:
-            "Provide either availabilityWindowWeeklyId or availabilityWindowCustomId, not both.",
-          code: "AMBIGUOUS_AVAILABILITY_WINDOW",
-        },
-        { status: 400 },
-      );
-    }
-
     // The named row is not looked up: an Availability save gives every row a
     // new id, and the picked time is checked against the published hours below.
 
@@ -562,6 +549,7 @@ export async function POST(req: NextRequest) {
         );
         const preparedNotices = await prepareNewRequestNotices({
           expertUserId: consultationPlan.expertProfile.user.id,
+          learnerUserId: session.user.id,
           expertName: consultationPlan.expertProfile.user.name || "Expert",
           learnerName: learnerProfile.user.name || "A learner",
           planTitle: consultationPlan.title,
