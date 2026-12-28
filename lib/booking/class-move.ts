@@ -125,8 +125,6 @@ export interface ClassMove<Outcome> {
   now?: Date;
   /** Refuses unless the class and the sessions read before the locks may still move. */
   assertMovable: (tx: Tx, now: Date) => Promise<{ schedulingTimezone: string }>;
-  /** The host's own published hours bind this move too. */
-  withinHostHours?: true;
   /** The history reason of one moved session. */
   reasonOf: (session: MovableSession) => string;
   /** Whether the rows carry `movedAt`, which prices a later whole-class leave. */
@@ -265,7 +263,6 @@ export async function commitClassMove<Outcome>(
           tx,
           profileId,
           windows.map(({ session }) => session),
-          windows,
           now,
         );
       }
@@ -387,10 +384,10 @@ export async function commitClassMove<Outcome>(
   };
 }
 
-/** Co-hosts free and open, the host open when the move asks it, and the host free, at every new time. */
+/** Co-hosts free and open, the host open to anyone else who moves it, and the host free, at every new time. */
 async function assertTimesOpen(
   tx: Tx,
-  move: Pick<ClassMove<unknown>, "hosted" | "viewer" | "withinHostHours"> & {
+  move: Pick<ClassMove<unknown>, "hosted" | "viewer" | "actorUserId"> & {
     windows: readonly { startsAt: Date; endsAt: Date }[];
   },
   hostProfileId: string | null,
@@ -406,8 +403,14 @@ async function assertTimesOpen(
     viewer: move.viewer,
   });
   if (!hostProfileId) return;
-  if (move.withinHostHours) {
-    await verifyWithinHostHours(tx, hostProfileId, windows, move.viewer);
+  // Only the plan's expert may move a session outside published hours.
+  if (move.actorUserId !== plan.expertProfile?.user.id) {
+    await verifyWithinHostHours(tx, {
+      expertProfileId: hostProfileId,
+      windows,
+      actorUserId: move.actorUserId,
+      viewer: move.viewer,
+    });
   }
   for (const { startsAt, endsAt } of windows) {
     await verifyHostFreeForMove(tx, {

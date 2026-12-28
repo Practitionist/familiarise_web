@@ -31,7 +31,7 @@ The doors, and what each one counts:
 - A consultation whose expert was absent: the whole balance, sent at once. Any other void of a consultation or webinar: each paid seat's whole balance, which the 14-day job sends if no make-up comes.
 - A class session: each live seat's share of it (`sessionOutstandingPaise`), and for a platform outage the share of each seat released after it.
 - A mentorship session: what the plan's end would refund for it (`planEndMarker`), less what was already given back towards it. It moves no money while the plan runs, but goes back at the end if it is not taken again, so it counts now. A plan paid in credit counts its whole credit when nothing of it is left standing.
-- Nothing for what the job leaves to a person: a seat still on hold, one paid in credit in a class or webinar, part of a plan paid in credit, or a paid trial. Nothing either for a session made up already, or a void whose refund an earlier decision started.
+- Nothing for what the job leaves to a person: a seat still on hold, one paid in credit in a class or webinar, part of a plan paid in credit, or a paid trial its expert did not miss. Nothing either for a session made up already, or a void whose refund an earlier decision started.
 
 ## What is already committed on a payment
 
