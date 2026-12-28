@@ -172,7 +172,7 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
 
   it("answers a code that no longer gives the quoted total with the new total in the body", async () => {
     handleCheckout.mockRejectedValue(
-      new DiscountPriceChangedError(200_000, "INR", true, false),
+      new DiscountPriceChangedError(200_000, "INR", true, false, 180_000),
     );
 
     const res = await POST(checkoutRequest());
@@ -183,6 +183,7 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
       errorType: "DISCOUNT_PRICE_CHANGED_ERROR",
       code: "DISCOUNT_PRICE_CHANGED",
       newTotalPaise: 200_000,
+      previousTotalPaise: 180_000,
       currency: "INR",
       discountRemoved: true,
       totalUnchanged: false,
@@ -374,18 +375,18 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
       .mockResolvedValueOnce(NextResponse.json(winnerBody)); // B's catch
 
     const [winner, loser] = await Promise.all([
-      POST(checkoutRequest({ clientIdempotencyKey: KEY })),
-      POST(checkoutRequest({ clientIdempotencyKey: KEY })),
+      POST(checkoutRequest({ clientIdempotencyKey: KEY, shownTotalPaise: 7 })),
+      POST(checkoutRequest({ clientIdempotencyKey: KEY, shownTotalPaise: 7 })),
     ]);
 
     expect(winner.status).toBe(200);
     expect(loser.status).toBe(200);
     expect(await loser.json()).toEqual(winnerBody);
     // Every replay lookup — both fast paths and the loser's catch — is keyed
-    // by the one key both tabs sent, never a server-minted one.
+    // by the one key both tabs sent, never a server-minted one, and is held to the total both showed.
     expect(replayByIdempotencyKey).toHaveBeenCalledTimes(3);
     for (const call of (replayByIdempotencyKey as Mock).mock.calls) {
-      expect(call).toEqual(["user_1", KEY, "fp"]);
+      expect(call).toEqual(["user_1", KEY, "fp", 7]);
     }
   });
 });
@@ -422,9 +423,10 @@ describe("a class checkout under a key it has used before", () => {
   });
 
   it("is checked out afresh under a new key when it shows other sessions, never replayed", async () => {
-    (replayByIdempotencyKey as Mock).mockResolvedValueOnce(
-      "fingerprint-mismatch",
-    );
+    (replayByIdempotencyKey as Mock).mockResolvedValueOnce({
+      newAttempt: "inputs_changed",
+      lastTotalPaise: 50_000,
+    });
     handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
 
     const res = await retry([3, 4]);
@@ -434,6 +436,42 @@ describe("a class checkout under a key it has used before", () => {
     const [attempt] = handleCheckout.mock.calls[0];
     expect(attempt.classSessionsShown).toEqual([3, 4]);
     expect(attempt.clientIdempotencyKey).not.toBe(KEY);
+  });
+});
+
+describe("a key sent again for a new attempt", () => {
+  const reused = (body: Record<string, unknown> = {}) => {
+    (replayByIdempotencyKey as Mock).mockResolvedValueOnce({
+      newAttempt: "inputs_changed",
+      lastTotalPaise: 180_000,
+    });
+    handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
+    return POST(checkoutRequest(body));
+  };
+
+  it.each([
+    ["the total its page shows now", { shownTotalPaise: 200_000 }, 200_000],
+    ["the last total this key was charged at, when it names none", {}, 180_000],
+  ])("is held to %s", async (_what, body, ceiling) => {
+    await reused(body);
+    const [attempt] = handleCheckout.mock.calls.at(-1) ?? [];
+    expect(attempt.shownTotalPaise).toBe(ceiling);
+  });
+
+  it("leaves one log line and no Sentry event", async () => {
+    vi.mocked(console.warn).mockClear();
+    await reused();
+    const lines = vi
+      .mocked(console.warn)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(lines).toEqual([
+      {
+        event: "checkout_key_reused_for_new_attempt",
+        reason: "inputs_changed",
+        timestamp: expect.any(String),
+      },
+    ]);
+    expect(captureException).not.toHaveBeenCalled();
   });
 });
 

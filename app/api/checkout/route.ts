@@ -104,6 +104,7 @@ export async function POST(req: NextRequest) {
   let replayUserId: string | undefined;
   let replayKey: string | undefined;
   let replayFingerprint: string | undefined;
+  let replayShownTotal: number | undefined;
   try {
     const authResult = await requireApiAuth({ expectUser: true });
     if (authResult.error) return authResult.error;
@@ -151,17 +152,28 @@ export async function POST(req: NextRequest) {
       session.user.id,
       validatedData.clientIdempotencyKey,
       replayFingerprint,
+      validatedData.shownTotalPaise,
     ).catch((cause: unknown) => {
       throw new Error("Checkout replay lookup failed", { cause });
     });
-    if (replay === "fingerprint-mismatch") {
+    if (replay instanceof NextResponse) return replay;
+    if (replay) {
       // A changed price input is a new attempt; order reuse retires the stale order.
       // Random v4, not newId(): an idempotency key.
       validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
-    } else if (replay) {
-      return replay;
+      // A body that names no total is held to the last one this key charged.
+      validatedData.shownTotalPaise ??= replay.lastTotalPaise;
+      // Our own page sends a new key instead, so these lines count faulty clients.
+      console.warn(
+        JSON.stringify({
+          event: "checkout_key_reused_for_new_attempt",
+          reason: replay.newAttempt,
+          timestamp: new Date().toISOString(),
+        }),
+      );
     }
     replayKey = validatedData.clientIdempotencyKey;
+    replayShownTotal = validatedData.shownTotalPaise;
 
     // Unified checkout flow: Create payment first, then appointment via webhook
     // Supports both real and mock payments via isMockPayment flag
@@ -229,6 +241,7 @@ export async function POST(req: NextRequest) {
         replayUserId,
         replayKey,
         replayFingerprint,
+        replayShownTotal,
       );
       if (replay instanceof NextResponse) return replay;
     }
@@ -246,6 +259,7 @@ export async function POST(req: NextRequest) {
         replayUserId,
         replayKey,
         replayFingerprint,
+        replayShownTotal,
       );
       if (replay instanceof NextResponse) return replay;
     }
@@ -485,6 +499,7 @@ export async function POST(req: NextRequest) {
           ? {
               code: error.code,
               newTotalPaise: error.newTotalPaise,
+              previousTotalPaise: error.previousTotalPaise,
               currency: error.currency,
               discountRemoved: error.discountRemoved,
               totalUnchanged: error.totalUnchanged,

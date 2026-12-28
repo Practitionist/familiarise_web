@@ -8,6 +8,7 @@ import {
   isUnimplementedGateway,
 } from "@/lib/payments/constants";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { exceedsShownTotal } from "@/lib/payments/checkout/shown-total";
 import { liveParticipant } from "@/lib/booking/participants";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import {
@@ -95,6 +96,13 @@ const UNBOOKED_REPLAY: Record<
   },
 };
 
+/** The key names an attempt this request is not: the caller checks out afresh under a new key. */
+export interface NewCheckoutAttempt {
+  newAttempt: "inputs_changed" | "order_above_shown_total";
+  /** What the key's own payment charges: the last total this checkout asked the buyer for. */
+  lastTotalPaise: number;
+}
+
 // #828 — replay the original checkout response for a duplicate attempt. The
 // stored Payment carries enough for the client to reopen the gateway with the
 // SAME order instead of minting (and possibly paying) a second one. Scoped to
@@ -104,7 +112,9 @@ export async function replayByIdempotencyKey(
   userId: string,
   key: string,
   fingerprint: string,
-): Promise<NextResponse | "fingerprint-mismatch" | null> {
+  /** The total the page shows now; an open order above it is never handed back. */
+  shownTotalPaise?: number,
+): Promise<NextResponse | NewCheckoutAttempt | null> {
   // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const existing = await prisma.payment.findFirst({
     where: { clientIdempotencyKey: key, userId },
@@ -139,12 +149,12 @@ export async function replayByIdempotencyKey(
     },
   });
   if (!existing) return null;
-  // Same key, different priced inputs: the caller mints a fresh attempt.
+  const lastTotalPaise = Number(existing.amountPaise);
   if (
     existing.requestFingerprint &&
     existing.requestFingerprint !== fingerprint
   ) {
-    return "fingerprint-mismatch";
+    return { newAttempt: "inputs_changed", lastTotalPaise };
   }
   if (existing.paymentStatus === "SUCCEEDED") {
     const outcome = paidReplayOutcome({
@@ -206,6 +216,10 @@ export async function replayByIdempotencyKey(
         },
         { status: 409 },
       );
+    }
+    // The price fell since this order was created; order reuse retires it for one at the shown total.
+    if (exceedsShownTotal(lastTotalPaise, shownTotalPaise)) {
+      return { newAttempt: "order_above_shown_total", lastTotalPaise };
     }
     return NextResponse.json({
       success: true,
