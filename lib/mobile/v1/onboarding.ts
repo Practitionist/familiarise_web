@@ -74,7 +74,7 @@ function onboardingRefusal({ error, code, field }: Refused): Error {
 async function verificationOf(
   expertProfileId: string,
 ): Promise<Outcome["verification"]> {
-  const filed = await prisma.verificationRequest.count({
+  const filed = await prisma.expertProfileVerification.count({
     where: { expertProfileId },
   });
   return filed > 0 ? "SUBMITTED" : "DEFERRED";
