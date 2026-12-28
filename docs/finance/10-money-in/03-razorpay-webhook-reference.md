@@ -41,18 +41,19 @@ Any other event is stored, logged and ignored (`processRazorpayWebhookEvent`), s
 
 Razorpay does not guarantee order. A handler whose subject is missing returns `DeferSignal`, and the sweep drives the event again.
 
-| Arrives early or late                           | What happens                                                                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Refund while the payment is `PENDING`           | Deferred                                                                                          |
-| Refund that matches no booking payment          | Tried as a wallet top-up, then an invoice                                                         |
-| Refund of money that was never captured         | Recorded as a finding; nothing is booked. A refund of a different `pay_` id is treated likewise   |
-| Refund before our reservation row is bound      | `notes.reservationId` binds it to the placeholder, so no duplicate row appears                    |
-| `refund.failed` for a refund we never recorded  | Ignored: no money moved                                                                           |
-| An older refund status                          | Ignored once the row left `PENDING`; only a late success revives a `FAILED` row, and settles once |
-| Dispute before its payment, or update before it | Deferred                                                                                          |
-| Dispute status that goes backwards              | Refused by `isLegalDisputeTransition`                                                             |
-| `payment.failed` after `SUCCEEDED` or `EXPIRED` | Ignored                                                                                           |
-| `payment.failed` while the hold is open         | Nothing changes: the buyer may retry on the same order                                            |
+| Arrives early or late                           | What happens                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Refund while the payment is `PENDING`           | Deferred                                                                                                                 |
+| Refund that matches no booking payment          | Tried as a wallet top-up, then an invoice                                                                                |
+| Refund of money that was never captured         | Recorded as a finding; nothing is booked. A refund of a different `pay_` id is treated likewise                          |
+| Refund before our reservation row is bound      | `notes.reservationId` binds it to the placeholder, so no duplicate row appears                                           |
+| `refund.failed` for a refund we never recorded  | Ignored: no money moved                                                                                                  |
+| An older refund status                          | Ignored once the row left `PENDING`; only a late success revives a `FAILED` row, and settles once                        |
+| Dispute before its payment, or update before it | Deferred                                                                                                                 |
+| Dispute status that goes backwards              | Refused by `isLegalDisputeTransition`                                                                                    |
+| `payment.failed` after `SUCCEEDED` or `EXPIRED` | Ignored                                                                                                                  |
+| `payment.failed` while the hold is open         | Nothing changes: the buyer may retry on the same order                                                                   |
+| `payment.failed` after the hold ended           | `FAILED`; the payer's own held seat or tentative times are freed and anyone waiting for them is told, in one transaction |
 
 A dispute verdict releases only that dispute's `DISPUTE` hold. Holds for other disputes, moderation, an operator, an overage or a support case stay. What a verdict does to money is in [chargebacks](../30-refunds-disputes/02-chargebacks.md), payouts are in [RazorpayX](../40-payouts/04-razorpayx.md), and replaying an event is in [webhook recovery](../70-operations/04-webhook-recovery.md).
 

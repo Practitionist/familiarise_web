@@ -902,8 +902,6 @@ export const EVENT_SEAT_OPENED_EMAIL_TYPE = "EVENT_SEAT_OPENED";
 
 export interface EventSeatOpenedEmailArgs {
   appointmentId: string;
-  /** The cooldown window this notice belongs to; part of the per-recipient claim key. */
-  bucket: number;
   userIds: string[];
   planTitle: string;
   kind: "WEBINAR" | "CLASS";
@@ -913,13 +911,13 @@ export interface EventSeatOpenedEmailArgs {
   datesSet?: true;
 }
 
-/** Renders outside any transaction and stages once per recipient under `claim`; never call it inside `tx`. */
+/** Renders and stages one email per waiter in `tx`, with the flip that says they were told; a render failure stages nothing for that waiter. */
 export function stageEventSeatOpenedEmails(
+  tx: StagingTx,
   args: EventSeatOpenedEmailArgs,
-  claim: RecipientClaim,
 ): Promise<StagedRecipientEmail[]> {
   const startsAt = args.startsAt;
-  return stageSpecOncePerRecipient(
+  return stageSpecGuarded(
     {
       emailType: EVENT_SEAT_OPENED_EMAIL_TYPE,
       category: "APPOINTMENTS",
@@ -940,7 +938,7 @@ export function stageEventSeatOpenedEmails(
         }),
     },
     args.userIds,
-    claim,
+    tx,
   );
 }
 
