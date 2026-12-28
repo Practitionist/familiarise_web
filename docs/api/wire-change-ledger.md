@@ -1123,6 +1123,15 @@ Nothing is renamed. One value and one key are added.
 | `GET /api/organizations/[orgId]/appointments` | req | `appointmentType=TRIAL` was a 400 | accepted; trials on the organisation's plans are also in the full list |
 | the same route, `GET /api/appointments`       | res | `trial` had no plan               | `trial.mentorshipPlan.title`                                           |
 
+### 6.42 Dates added to a sold class (`feat/add-dates-to-a-sold-class`)
+
+Nothing is renamed. One route and one key are added.
+
+| Route                                                 | Dir  | Old        | New                                                                                         |
+| ----------------------------------------------------- | ---- | ---------- | ------------------------------------------------------------------------------------------- |
+| `POST /api/appointments/[appointmentId]/add-sessions` | both | absent     | `{ starts }` in; `{ added: [{ occurrenceId, ordinal, startsAt }], attendeesWithClash }` out |
+| `GET /api/appointments/[appointmentId]/move-sessions` | res  | no `added` | `added: [{ occurrenceId, ordinal, startsAt, giveBackUntil, share }]`, beside `sessions`     |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

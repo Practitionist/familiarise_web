@@ -11,6 +11,7 @@ import {
   type ReminderWindowLabel,
 } from "@/lib/notifications/reminder-key";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
+import ClassDatesAddedEmail from "@/emails/booking/ClassDatesAddedEmail";
 import ClassDatesLowEmail from "@/emails/booking/ClassDatesLowEmail";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
@@ -849,6 +850,48 @@ export function stageClassDatesLowEmail(
     args,
   );
 }
+
+// ── Class dates added ───────────────────────────────────────────────────────
+
+export interface ClassDatesAddedEmailArgs {
+  appointmentId: string;
+  userIds: string[];
+  planTitle: string;
+  dates: readonly Date[];
+  /** The new dates these learners already have another booking on. */
+  clashes: readonly Date[];
+  /** Until when a clashing session may be given back; absent when there is no money to return. */
+  giveBackBy?: Date;
+  dashboardUrl: string;
+}
+
+/** Staged with the new dates; a learner's render failure rolls them back. */
+export const stageClassDatesAddedEmails =
+  defineRequiredLifecycleStager<ClassDatesAddedEmailArgs>((args) => ({
+    userIds: args.userIds,
+    spec: {
+      emailType: "CLASS_DATES_ADDED",
+      category: "APPOINTMENTS",
+      ...serviceSpec(args.userIds),
+      entityRef: `appointment:${args.appointmentId}`,
+      subject: () => `New dates for ${args.planTitle}`,
+      render: (r) =>
+        React.createElement(ClassDatesAddedEmail, {
+          recipientName: greet(r),
+          planTitle: args.planTitle,
+          dates: args.dates.map((date) => ({
+            text: whenText(date, r.zone),
+            clash: args.clashes.some((c) => c.getTime() === date.getTime()),
+          })),
+          giveBackByText: args.giveBackBy
+            ? whenText(args.giveBackBy, r.zone)
+            : undefined,
+          calendarUrl: calendarFileUrl(args.appointmentId, r.userId),
+          dashboardUrl: absolute(args.dashboardUrl),
+          unsubscribeUrl: r.unsubscribeUrl,
+        }),
+    },
+  }));
 
 // ── Trial scheduled ─────────────────────────────────────────────────────────
 

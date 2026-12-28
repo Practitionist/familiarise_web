@@ -66,6 +66,7 @@ vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentRescheduledEmail: vi.fn(async () => []),
   stageAppointmentCancelledEmail: vi.fn(async () => []),
   stageAppointmentCompletedEmails: vi.fn(async () => []),
+  stageClassDatesAddedEmails: vi.fn(async () => []),
 }));
 
 import prisma from "@/lib/prisma";

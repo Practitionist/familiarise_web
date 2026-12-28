@@ -143,7 +143,7 @@ const isMiss = (o: {
  * — the transaction id covers the recipients — so the dedupe key stays
  * zone-free.
  */
-async function stageBellsByZone(
+export async function stageBellsByZone(
   tx: Tx,
   workflowId: NovuWorkflowId,
   userIds: string[],
@@ -167,7 +167,7 @@ async function stageBellsByZone(
 }
 
 /** House format in the recipient's zone (`Sat, 6 Sep 2026 · 7:53 AM IST`). */
-const zoned = (d: Date, zone: string): string =>
+export const zoned = (d: Date, zone: string): string =>
   formatNotificationDateTime(d, zone) ??
   formatNotificationDateTime(d, DEFAULT_NOTIFICATION_TIMEZONE) ??
   d.toISOString();

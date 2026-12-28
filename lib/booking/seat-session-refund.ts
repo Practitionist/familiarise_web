@@ -38,6 +38,7 @@ export async function readSeatOrder(
     },
     select: {
       id: true,
+      userId: true,
       createdAt: true,
       holdStartedAt: true,
       paymentId: true,

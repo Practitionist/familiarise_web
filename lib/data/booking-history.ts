@@ -35,6 +35,7 @@
  * a select allow-list that stops at id and name (#946 — no email, ever).
  */
 
+import { isAddedClashReason } from "@/lib/booking/session-add-record";
 import { movedFromReason } from "@/lib/booking/session-move-record";
 import { formatForViewer, UTC_ZONE } from "@/lib/time/viewer-zone";
 import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
@@ -374,6 +375,9 @@ function scheduleReasonCopy(reason: string | null): string | null {
   }
   const words = scheduleReasonWords(reason);
   if (words) return words;
+  if (isAddedClashReason(reason)) {
+    return "A learner already had a booking at this time";
+  }
   const movedFrom = movedFromReason(reason);
   if (movedFrom) {
     return `Host moved this session from ${formatForViewer(movedFrom, { zone: UTC_ZONE, own: false }, "d MMM yyyy, h:mm a")}`;

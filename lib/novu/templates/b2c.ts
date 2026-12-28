@@ -54,6 +54,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.CLASS_DATES_ADDED,
+    name: "Class dates added",
+    description:
+      "Seat holders, and the plan's team, when the host dates more sessions of a sold class: every new date, the ones a learner is already busy on, and until when those may be given back.",
+    category: "APPOINTMENTS",
+    inApp: {
+      subject: "Your class has new dates",
+      body: "New sessions of {{payload.planTitle}}: {{payload.dates}}.{% if payload.clashes != '' %} You already have a booking on {{payload.clashes}}.{% endif %}{% if payload.giveBackBy != '' %} You can give back a session you are busy for, with its refund, until {{payload.giveBackBy}}.{% endif %}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.APPOINTMENT_PARTIALLY_SCHEDULED,
     name: "Appointment partly scheduled",
     description:
