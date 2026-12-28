@@ -3,6 +3,7 @@ import type { Db } from "@/lib/prisma";
 import { MINIMUM_BOOKING_LEAD_TIME_MS } from "@/lib/payments/constants";
 import { MAX_BOOKING_HORIZON_MS } from "@/lib/booking/lead-time";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
+import { requestHoldDeadline } from "@/lib/dashboard/money-state";
 import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
@@ -28,7 +29,7 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  * Bump when the response SHAPE changes (new field, different bucketing). Every
  * previously issued ETag then misses and the next poll repaints.
  */
-const MARKER_VERSION = "av8";
+const MARKER_VERSION = "av9";
 
 export interface AvailabilityGridMarker {
   /** Null when no such expert — the caller must fall through to its 404. */
@@ -58,7 +59,7 @@ export interface AvailabilityGridMarker {
    */
   slotRowCount: number;
   /**
-   * Co-host seats held by this expert. Accepting (or losing) a co-host
+   * Co-host seats held by this expert (and the learner, if given). Accepting (or losing) a co-host
    * seat changes which appointments the grid counts as busy without touching
    * any appointment row, so membership needs its own arm — otherwise the grid
    * could 304 across the very change that added busy times to it.
@@ -73,7 +74,8 @@ export interface AvailabilityGridMarker {
   requestsUpdatedAt: Date | null;
   /**
    * Earliest still-future hold deadline among those appointments: a PENDING
-   * payment's `expiresAt` or an unpaid trial's `paymentDueAt`.
+   * payment's `expiresAt`, an unpaid trial's `paymentDueAt` or the end of an
+   * unanswered request's hold window.
    * The clock fold: when now() passes it the row drops out of the subquery and
    * this value moves to the next hold, so a lapsing hold changes the ETag even
    * though no row was written. Null when nothing is pending.
@@ -104,7 +106,8 @@ export interface AvailabilityGridWindow {
  * the ones the occupancy query reaches — the denormalized expertProfileId,
  * the expert's own seat, the learner's seat when given,
  * the expert's plan ownership (the same five arms as
- * `buildOccupiedAppointmentFilter`) and ACCEPTED co-host seats (AE-2 #784) —
+ * `buildOccupiedAppointmentFilter`) and ACCEPTED co-host seats, the last two
+ * for a learner who is an expert too (`calendars`) —
  * intersected with "has an occurrence overlapping [startsAt, endsAt)".
  *
  * Window-scoped as of item 1: scoped to the expert alone, one
@@ -120,6 +123,11 @@ export interface AvailabilityGridMarkerOptions {
   classId?: string | null;
 }
 
+/** How long an unanswered request holds its time, in seconds. */
+function requestHoldSeconds(kind: "CONSULTATION" | "MENTORSHIP"): number {
+  return (requestHoldDeadline(kind, new Date(0))?.getTime() ?? 0) / 1000;
+}
+
 export async function readAvailabilityGridMarker(
   db: Db,
   expertId: string,
@@ -130,6 +138,8 @@ export async function readAvailabilityGridMarker(
   const learnerKey = learnerUserId ?? NO_ROW_ID;
   const webinarKey = options?.webinarId ?? NO_ROW_ID;
   const classKey = options?.classId ?? NO_ROW_ID;
+  const consultationHold = requestHoldSeconds("CONSULTATION");
+  const mentorshipHold = requestHoldSeconds("MENTORSHIP");
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
     WITH event_cohosts AS (
       SELECT cb."expertProfileId" AS id
@@ -153,10 +163,17 @@ export async function readAvailabilityGridMarker(
         FROM "ExpertProfile" cp
         JOIN event_cohosts ec ON ec.id = cp.id
     ),
+    -- A learner who is an expert is busy on their own calendar too. Their
+    -- published hours do not shape this grid, so those reads stay on expert.
+    calendars AS (
+      SELECT e.id, e."userId" FROM expert e
+      UNION
+      SELECT v.id, v."userId" FROM "ExpertProfile" v WHERE v."userId" = ${learnerKey}
+    ),
     candidates AS (
       SELECT s."appointmentId" AS id
         FROM "AppointmentOccurrence" s
-        JOIN expert c ON c.id = s."expertProfileId"
+        JOIN calendars c ON c.id = s."expertProfileId"
        WHERE s."startsAt" < ${window.endsAt}
          AND s."endsAt" > ${window.startsAt}
       UNION
@@ -172,47 +189,56 @@ export async function readAvailabilityGridMarker(
         FROM "Appointment" a
         JOIN "Consultation" c ON c.id = a."consultationId"
         JOIN "ConsultationPlan" cp ON cp.id = c."consultationPlanId"
-        JOIN expert co ON co.id = cp."expertProfileId"
+        JOIN calendars co ON co.id = cp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Mentorship" sb ON sb.id = a."mentorshipId"
         JOIN "MentorshipPlan" sp ON sp.id = sb."mentorshipPlanId"
-        JOIN expert co ON co.id = sp."expertProfileId"
+        JOIN calendars co ON co.id = sp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "WebinarPlan" wp ON wp.id = w."webinarPlanId"
-        JOIN expert co ON co.id = wp."expertProfileId"
+        JOIN calendars co ON co.id = wp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" cl ON cl.id = a."classId"
         JOIN "ClassPlan" clp ON clp.id = cl."classPlanId"
-        JOIN expert co ON co.id = clp."expertProfileId"
+        JOIN calendars co ON co.id = clp."expertProfileId"
       UNION
       SELECT ts."appointmentId"
         FROM "Trial" ts
-        JOIN expert co ON co.id = ts."expertProfileId"
+        JOIN calendars co ON co.id = ts."expertProfileId"
        WHERE ts."appointmentId" IS NOT NULL
       UNION
       -- Co-host commitments: webinar/class appointments on plans where this
-      -- expert (or an event co-host) holds an ACCEPTED seat. Co-hosts are
+      -- expert, an event co-host or the learner holds an ACCEPTED seat. Co-hosts are
       -- not slot participants (AE-2 #784), so none of the arms above reach them.
       -- Enum compared as text: Prisma raw SQL has no enum literal binding for this type.
       SELECT a.id
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "Collaborator" cb ON cb."webinarPlanId" = w."webinarPlanId"
-        JOIN expert co ON co.id = cb."expertProfileId"
+        JOIN calendars co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" c ON c.id = a."classId"
         JOIN "Collaborator" cb ON cb."classPlanId" = c."classPlanId"
-        JOIN expert co ON co.id = cb."expertProfileId"
+        JOIN calendars co ON co.id = cb."expertProfileId"
+       WHERE cb.status::text = 'ACCEPTED'
+      UNION
+      -- An extra session of a co-hosted class is a booking of its own.
+      SELECT x.id
+        FROM "Appointment" x
+        JOIN "Appointment" a ON a.id = x."extraOfAppointmentId"
+        JOIN "Class" c ON c.id = a."classId"
+        JOIN "Collaborator" cb ON cb."classPlanId" = c."classPlanId"
+        JOIN calendars co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
     ),
     reach AS (
@@ -263,7 +289,7 @@ export async function readAvailabilityGridMarker(
       (SELECT count(*) FROM window_slots ws)::int AS "slotRowCount",
       (SELECT max(cb."updatedAt")
          FROM "Collaborator" cb
-         JOIN expert co ON co.id = cb."expertProfileId") AS "collaboratorsUpdatedAt",
+         JOIN calendars co ON co.id = cb."expertProfileId") AS "collaboratorsUpdatedAt",
       (SELECT max(p."updatedAt")
          FROM "AppointmentParticipant" p
          JOIN reach r ON r.id = p."appointmentId"
@@ -306,6 +332,35 @@ export async function readAvailabilityGridMarker(
             JOIN reach r ON r.id = ts."appointmentId"
            WHERE ts.status::text = 'AWAITING_PAYMENT'
              AND ts."paymentDueAt" > now()
+          UNION ALL
+          -- The unanswered arms of buildDeadHoldFilter: a booking being moved keeps its time.
+          SELECT min(d."releasesAt")
+            FROM (
+              SELECT a.id, c."requestedAt" + make_interval(secs => ${consultationHold}::float8) AS "releasesAt"
+                FROM "Consultation" c
+                JOIN "Appointment" a ON a."consultationId" = c.id
+                JOIN reach r ON r.id = a.id
+               WHERE c.status::text = 'PENDING'
+                 AND c."bookingSource"::text = 'REQUEST_SUBMITTED'
+              UNION ALL
+              SELECT a.id, sb."requestedAt" + make_interval(secs => ${mentorshipHold}::float8)
+                FROM "Mentorship" sb
+                JOIN "Appointment" a ON a."mentorshipId" = sb.id
+                JOIN reach r ON r.id = a.id
+               WHERE sb.status::text = 'PENDING'
+                 AND sb."bookingSource"::text = 'REQUEST_SUBMITTED'
+            ) d
+           WHERE d."releasesAt" > now()
+             AND NOT EXISTS (
+               SELECT 1 FROM "RescheduleRequest" rr
+                WHERE rr."appointmentId" = d.id
+                  AND rr.status::text = 'PENDING_REVIEW')
+             AND NOT EXISTS (
+               SELECT 1 FROM "AppointmentOccurrence" o
+                WHERE o."appointmentId" = d.id
+                  AND o."isTentative"
+                  AND o."completionStatus"::text = 'RESCHEDULED'
+                  AND o."deletedAt" IS NULL)
        ) h) AS "nextHoldExpiry"
   `;
 

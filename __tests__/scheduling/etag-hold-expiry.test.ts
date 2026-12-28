@@ -170,7 +170,7 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     const { sql, values } = await capturedSql();
     const hold = sql.slice(sql.indexOf('min(p."expiresAt")'));
     expect(hold).toMatch(
-      /^min\(p\."expiresAt"\) AS t FROM "Payment" p JOIN reach r ON r\.id = p\."appointmentId" WHERE p\."paymentStatus" = 'PENDING' AND p\."expiresAt" > now\(\) UNION ALL SELECT min\(ts\."paymentDueAt"\) FROM "Trial" ts JOIN reach r ON r\.id = ts\."appointmentId" WHERE ts\.status::text = 'AWAITING_PAYMENT' AND ts\."paymentDueAt" > now\(\) \) h\) AS "nextHoldExpiry"/,
+      /^min\(p\."expiresAt"\) AS t FROM "Payment" p JOIN reach r ON r\.id = p\."appointmentId" WHERE p\."paymentStatus" = 'PENDING' AND p\."expiresAt" > now\(\) UNION ALL SELECT min\(ts\."paymentDueAt"\) FROM "Trial" ts JOIN reach r ON r\.id = ts\."appointmentId" WHERE ts\.status::text = 'AWAITING_PAYMENT' AND ts\."paymentDueAt" > now\(\) UNION ALL/,
     );
     // `reach` spans the expert, learner and co-host arms, in the window.
     expect(sql).toContain('WHERE p."userId" = $?');
@@ -181,6 +181,39 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     expect(sql).toMatch(
       /reach AS \( SELECT k\.id FROM candidates k WHERE EXISTS/,
     );
+  });
+
+  it("folds an unanswered request's own deadline, 48 hours or 30 days, unless it is being moved", async () => {
+    const { sql, values } = await capturedSql();
+    const requests = sql.slice(
+      sql.indexOf('min(d."releasesAt")'),
+      sql.indexOf('AS "nextHoldExpiry"'),
+    );
+    expect(requests).toContain(`c."bookingSource"::text = 'REQUEST_SUBMITTED'`);
+    expect(requests).toContain(
+      `sb."bookingSource"::text = 'REQUEST_SUBMITTED'`,
+    );
+    expect(requests).toContain(`rr.status::text = 'PENDING_REVIEW'`);
+    expect(requests).toContain(`o."completionStatus"::text = 'RESCHEDULED'`);
+    expect(values).toEqual(
+      expect.arrayContaining([48 * 60 * 60, 30 * 24 * 60 * 60]),
+    );
+  });
+
+  it("reaches what a buyer who is also an expert hosts or co-hosts, but not their published hours", async () => {
+    const { sql } = await capturedSql();
+    expect(sql).toMatch(
+      /calendars AS \( SELECT e\.id, e\."userId" FROM expert e UNION SELECT v\.id, v\."userId" FROM "ExpertProfile" v WHERE v\."userId" = \$\? \)/,
+    );
+    const candidates = sql.slice(
+      sql.indexOf("candidates AS ("),
+      sql.indexOf("reach AS ("),
+    );
+    expect(candidates).not.toMatch(/JOIN expert co /);
+    expect(sql).toMatch(
+      /FROM "Collaborator" cb JOIN calendars co ON co\.id = cb\."expertProfileId"\) AS "collaboratorsUpdatedAt"/,
+    );
+    expect(sql).toMatch(/FROM "AvailabilityWindowWeekly" w JOIN expert co ON/);
   });
 
   it("reads the expert's tombstone", async () => {
