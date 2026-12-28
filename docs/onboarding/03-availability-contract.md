@@ -64,7 +64,7 @@ sequenceDiagram
 | ------------------------------ | -------------------------------------------------------------- | -------------------------------------------- |
 | `409 AVAILABILITY_CHANGED`     | The digest no longer matches, before or inside the transaction | Loads the latest hours and says so; no merge |
 | `400 SCHEDULE_SWITCH_BLOCKED`  | The type changes and a booking still needs the hours           | Names the bookings                           |
-| `400` with `code` and `index`  | A rule above                                                   | Names the window by its date and time        |
+| `400` with `code` and `index`  | A rule above                                                   | Names the window: date or weekday, and times |
 | `409 SCHEDULE_SWITCH_CONFLICT` | Another tab changed the type after this request read it        | Asks for a reload                            |
 | Success                        | The rows are replaced and the public pages purged              | Lists `uncoveredUpcoming`, if any            |
 

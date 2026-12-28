@@ -48,6 +48,7 @@ import {
   seatHoldingParticipant,
   timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import { holdsTimeDuring } from "@/utils/scheduling-engine/extendedTime";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import {
   REQUEST_ALLOWED_FROM,
@@ -2744,8 +2745,7 @@ export async function confirmExistingAppointment(
       const conflict = await tx.appointmentOccurrence.findFirst({
         where: {
           id: { not: slot.id },
-          startsAt: { lt: slot.endsAt },
-          endsAt: { gt: slot.startsAt },
+          ...holdsTimeDuring(slot),
           ...conflictStates,
           appointment:
             cohostCommitments.length > 0
