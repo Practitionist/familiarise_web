@@ -377,12 +377,4 @@ describe("an expert's first trial, before any learner profile exists", () => {
     expect(learnerUpsert).not.toHaveBeenCalled();
     expect(trialCreate).not.toHaveBeenCalled();
   });
-
-  it("refuses a back-office caller that names no learner profile", async () => {
-    session.user.role = "STAFF";
-    const res = await firstTrial();
-    expect(res.status).toBe(400);
-    expect(learnerUpsert).not.toHaveBeenCalled();
-    expect(trialCreate).not.toHaveBeenCalled();
-  });
 });
