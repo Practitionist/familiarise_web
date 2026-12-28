@@ -104,12 +104,14 @@ const firstShare = async (paymentId: string) => {
 };
 const TAKEN_BACK = { status: "PENDING", payoutId: null, holdUntilAt: null };
 
-const payoutsOf = (expertProfileId: string) =>
-  prisma.expertPayout.findMany({
+const payoutsOf = async (expertProfileId: string) => {
+  const rows = await prisma.expertPayout.findMany({
     where: { expertProfileId },
     orderBy: { createdAt: "asc" },
     select: { status: true, amountPaise: true },
   });
+  return rows.map(({ status, amountPaise }) => ({ status, amountPaise }));
+};
 
 /** The ruling's own writes, in a transaction the test holds open. */
 const ruling = async (w: ClassWithSeat, outcome: "HELD" | "CUT_SHORT") => {
