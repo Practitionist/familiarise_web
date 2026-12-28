@@ -80,6 +80,17 @@ A seat whose gateway order fails after its commit is released at once. If that r
 
 **Known limit.** The 22 s bounds when a stage may start, not when the answer leaves. A rollback waits behind a statement still running, so the answer can arrive after the host's 504. Nothing is charged: the commit is rolled back.
 
+### Orders created outside checkout
+
+A pay link, a digital product, an organisation's wallet top-up and a member's overage charge each create one Razorpay order, and each waits at most 6 s for it (`GATEWAY_ORDER_MAX_MS`, the default of `createRazorpayOrder`). An invoice payment sets its own 5 s. Our timeout does not cancel the order at Razorpay, so each door is safe when one is created late: its id reached nobody, so nobody can pay it, and the failure is logged with the order's receipt, which finds it in Razorpay with our ids in its notes.
+
+| Door            | On a timeout                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| Pay link        | Its placeholder payment becomes `EXPIRED`, and the next attempt creates an order on the same row |
+| Digital product | 503 `GATEWAY_TIMEOUT`; no purchase row exists yet                                                |
+| Wallet top-up   | 503 `GATEWAY_TIMEOUT`; a new row is removed, and a retried one gives its claim back              |
+| Member overage  | 503 `GATEWAY_TIMEOUT`; the charge keeps its stored order                                         |
+
 ### When the browser gets no answer
 
 A dropped connection, an unreadable body or a gateway error page may still follow a successful commit, which on the wallet, invoice, licence and credit rails includes the debit. The page treats all three as unknown (`isOutcomeUnknown`), shows "Still confirming your payment", and never says it failed. The next press sends the same key, which finds the booking if there is one.

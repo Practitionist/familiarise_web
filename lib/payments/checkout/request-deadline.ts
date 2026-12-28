@@ -14,7 +14,10 @@ import {
   writeLimits,
   type RequestDeadline,
 } from "@/lib/api/request-budget";
-import { SEAT_CHECKOUT_HOLD_MS } from "@/lib/payments/constants";
+import {
+  GATEWAY_ORDER_MAX_MS,
+  SEAT_CHECKOUT_HOLD_MS,
+} from "@/lib/payments/constants";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import type { LockRetryConfig } from "@/utils/appointmentlock";
 
@@ -25,7 +28,7 @@ export const CHECKOUT_REQUEST_DEADLINE_MS = REQUEST_DEADLINE_MS;
 export const CHECKOUT_CHECKS_DEADLINE_MS = 12_000;
 
 /** The gateway order's longest wait, its stale-customer second attempt included. */
-export const CHECKOUT_GATEWAY_ORDER_MAX_MS = 6_000;
+export const CHECKOUT_GATEWAY_ORDER_MAX_MS = GATEWAY_ORDER_MAX_MS;
 
 /** What a gateway order must leave for the write that follows it: the booking commit, or a seat's fill. */
 export const CHECKOUT_COMMIT_FLOOR_MS = WRITE_RUN_RESERVE_MS;
