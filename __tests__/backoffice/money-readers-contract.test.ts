@@ -64,6 +64,8 @@ vi.mock("../../lib/prisma", () => ({
           paymentGateway: "RAZORPAY",
           dueAt: null,
           createdAt: mockAt,
+          evidenceSubmittedAt: null,
+          assignedTo: null,
           payment: {
             id: "0190a000-0000-7000-8000-000000000001",
             paymentIntent: "order_1",
@@ -76,11 +78,19 @@ vi.mock("../../lib/prisma", () => ({
     },
     organizationPayout: {
       count: async () => 41,
+      aggregate: async () => ({ _sum: { amountPaise: 5_000_000 } }),
       findMany: mockSpy("organizationPayout", () => [
         {
           id: "op-1",
           organizationId: "0190a000-0000-7000-8000-000000000007",
-          organization: { name: "Wipro", slug: "wipro" },
+          organization: {
+            name: "Wipro",
+            slug: "wipro",
+            payoutAccount: {
+              payoutsAllowedFromAt: null,
+              payoutsFrozenAt: null,
+            },
+          },
           amountPaise: 6_000_000,
           netPayoutPaise: 5_880_000,
           tdsAmountPaise: 120_000,
@@ -96,6 +106,9 @@ vi.mock("../../lib/prisma", () => ({
           platformApprovalRequiredAt: mockAt,
           platformHeldAt: null,
           failureReason: null,
+          needsReconciliationAt: null,
+          sendStartedAt: null,
+          gatewayStatus: null,
         },
       ]),
     },
@@ -152,7 +165,14 @@ vi.mock("../../lib/prisma", () => ({
             user: mockBuyer,
             appointment: mockAppointment,
           },
-          payout: null,
+          holds: [
+            {
+              reason: "OPERATOR",
+              placedAt: mockAt,
+              note: "Asked the expert for the recording",
+              sourceRef: "admin",
+            },
+          ],
           // A column no caller reads; the body must not carry it.
           refundedSharePaise: 0,
         },
@@ -281,6 +301,11 @@ it("org payouts name the creator and approvers in one batched read", async () =>
     email: null,
   });
   expect(page.pagination).toMatchObject({ total: 41, limit: 20, offset: 20 });
+  // ₹60,000 with ₹50,000 already on its way is over the limit two approvals are asked at.
+  expect(page.payouts[0].platformReview).toEqual({
+    why: "amount",
+    recentPaise: 5_000_000,
+  });
 });
 
 describe("D10: STAFF see the emails the money rows name, as on the payment detail", () => {
@@ -314,6 +339,10 @@ describe("D10: STAFF see the emails the money rows name, as on the payment detai
       await get(earningsGet, "/api/admin/earnings"),
     );
     expect(page.earnings[0].payment?.buyer?.email).toBe("priya@example.test");
+    // What an admin typed for a hold stays with those who decide payouts.
+    expect(page.earnings[0].holds).toMatchObject([
+      { reason: "OPERATOR", note: null },
+    ]);
   });
 
   it("a payment target names the buyer with their email", async () => {
@@ -350,6 +379,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
       "expertProfileId",
       "expertSharePaise",
       "holdUntilAt",
+      "holds",
       "id",
       "payment",
       "paymentId",

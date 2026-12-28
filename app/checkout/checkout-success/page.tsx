@@ -3,22 +3,23 @@
 import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { CheckoutResultSkeleton } from "@/app/checkout/CheckoutSkeletons";
 import {
-  CheckCircle,
-  Clock,
-  Calendar,
-  CalendarPlus,
-  ArrowRight,
-} from "lucide-react";
+  CheckoutDetailRow,
+  CheckoutSection,
+  CheckoutSplit,
+  CheckoutStop,
+} from "@/app/checkout/components/CheckoutSplit";
+import { CheckoutResultSkeleton } from "@/app/checkout/CheckoutSkeletons";
+import { CheckCircle, Clock } from "lucide-react";
 import { reportPaymentsError } from "@/app/checkout/plans/utils";
 import type { BookingState, MoneyState } from "@/app/api/checkout/verify/route";
 import { useSession } from "@/lib/auth-client";
 import { supportRequestsHref } from "@/lib/dashboard/account-href";
 import { verifyResponseSchema } from "@/schemas/checkout-verify";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
 import type { z, ZodError } from "zod";
 
 type PaymentDetails = z.infer<typeof verifyResponseSchema>;
@@ -52,6 +53,18 @@ const RETRY_DELAYS_MS = [
   1500, 1500, 3000, 3000, 5000, 5000, 10000, 10000, 20000,
 ];
 const RETRY_NOW_DELAYS_MS = [2000, 2000, 3000];
+const DASHBOARD_BACK = { href: "/dashboard", label: "Your dashboard" };
+const LINK = "inline-flex min-h-11 items-center font-medium hover:underline";
+
+function OrderId({ id }: Readonly<{ id: string | null }>) {
+  if (!id) return null;
+  return (
+    <span className="mt-2 block break-all font-mono text-xs">
+      Order ID: {id}
+    </span>
+  );
+}
+
 const REFUND_MONEY_STATES = new Set<MoneyState>(["REFUND_PENDING", "REFUNDED"]);
 
 /** The headline copy for a confirmed booking, by appointment type. */
@@ -103,6 +116,7 @@ function CheckoutSuccessContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { data: session } = useSession();
+  const viewer = useViewerZone();
 
   const paymentIntent = searchParams.get("payment_intent");
 
@@ -193,8 +207,10 @@ function CheckoutSuccessContent() {
     };
   }, [paymentIntent, router, pollRun]);
 
-  const pendingIcon = <Clock className="h-6 w-6 text-yellow-500" />;
-  const confirmedIcon = <CheckCircle className="h-6 w-6 text-green-500" />;
+  const pendingIcon = <Clock aria-hidden className="h-5 w-5 text-amber-600" />;
+  const confirmedIcon = (
+    <CheckCircle aria-hidden className="h-5 w-5 text-emerald-600" />
+  );
 
   // #1586 P1-J07/J08 — headline and status follow the booking state the
   // verify route derived, never the appointment type alone.
@@ -309,64 +325,50 @@ function CheckoutSuccessContent() {
 
   if (phase === "cannotShow") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
-        <Card className="w-full max-w-md border-border shadow-lg">
-          <CardContent className="pt-6">
-            <div className="text-center">
-              <h2 className="text-lg font-semibold text-foreground mb-2">
-                We could not show this payment here
-              </h2>
-              <p className="text-muted-foreground mb-4">
-                This payment is not on the account you are signed in with, or we
-                could not find it. If your bank took money for it, it is either
-                booked or refunded automatically; your dashboard shows which.
-              </p>
-              {paymentIntent && (
-                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Order ID: {paymentIntent}
-                </p>
-              )}
-              <Button asChild>
-                <Link href="/dashboard">Go to Dashboard</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <CheckoutStop
+        back={DASHBOARD_BACK}
+        title="We could not show this payment here"
+        message={
+          <>
+            This payment is not on the account you are signed in with, or we
+            could not find it. If your bank took money for it, it is either
+            booked or refunded automatically; your dashboard shows which.
+            <OrderId id={paymentIntent} />
+          </>
+        }
+        actions={
+          <Button asChild className="min-h-11">
+            <Link href="/dashboard">Go to Dashboard</Link>
+          </Button>
+        }
+      />
     );
   }
 
   if (phase === "signedOut") {
     const backHere = `/checkout/checkout-success?payment_intent=${encodeURIComponent(paymentIntent ?? "")}`;
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
-        <Card className="w-full max-w-md border-border shadow-lg">
-          <CardContent className="pt-6">
-            <div className="text-center">
-              <h2 className="text-lg font-semibold text-foreground mb-2">
-                Sign in to see this payment
-              </h2>
-              <p className="text-muted-foreground mb-4">
-                Your session ended before we could show this payment. Sign in
-                again to see where it stands. If your bank took the money, it is
-                either booked or refunded automatically.
-              </p>
-              {paymentIntent && (
-                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Order ID: {paymentIntent}
-                </p>
-              )}
-              <Button asChild>
-                <Link
-                  href={`/auth/signin?callbackUrl=${encodeURIComponent(backHere)}`}
-                >
-                  Sign in
-                </Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <CheckoutStop
+        back={DASHBOARD_BACK}
+        title="Sign in to see this payment"
+        message={
+          <>
+            Your session ended before we could show this payment. Sign in again
+            to see where it stands. If your bank took the money, it is either
+            booked or refunded automatically.
+            <OrderId id={paymentIntent} />
+          </>
+        }
+        actions={
+          <Button asChild className="min-h-11">
+            <Link
+              href={`/auth/signin?callbackUrl=${encodeURIComponent(backHere)}`}
+            >
+              Sign in
+            </Link>
+          </Button>
+        }
+      />
     );
   }
 
@@ -374,43 +376,34 @@ function CheckoutSuccessContent() {
     // The poll ran out while the payment was still PENDING. Nothing has gone
     // wrong: the bank confirms, the webhook lands, the receipt is emailed.
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
-        <Card className="w-full max-w-md border-border shadow-lg">
-          <CardContent className="pt-6">
-            <div className="text-center">
-              <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-amber-100 flex items-center justify-center">
-                <Clock className="h-7 w-7 text-amber-600" />
-              </div>
-              <h2
-                className="text-lg font-semibold text-foreground mb-2"
-                data-testid="checkout-still-confirming"
-              >
-                Still confirming your payment
-              </h2>
-              <p className="text-muted-foreground mb-4">
-                We&apos;ll email you the receipt as soon as the bank confirms.
-                There&apos;s nothing more you need to do.
-              </p>
-              {paymentIntent && (
-                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Order ID: {paymentIntent}
-                </p>
-              )}
-              <div className="flex flex-col sm:flex-row gap-3 justify-center">
-                <Button
-                  variant="outline"
-                  onClick={() => setPollRun((run) => run + 1)}
-                >
-                  Retry now
-                </Button>
-                <Button onClick={() => router.push("/dashboard")}>
-                  Go to Dashboard
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <CheckoutStop
+        back={DASHBOARD_BACK}
+        title="Still confirming your payment"
+        message={
+          <span data-testid="checkout-still-confirming">
+            We&apos;ll email you the receipt as soon as the bank confirms.
+            There&apos;s nothing more you need to do.
+            <OrderId id={paymentIntent} />
+          </span>
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setPollRun((run) => run + 1)}
+            >
+              Retry now
+            </Button>
+            <Button
+              className="min-h-11"
+              onClick={() => router.push("/dashboard")}
+            >
+              Go to Dashboard
+            </Button>
+          </>
+        }
+      />
     );
   }
 
@@ -434,123 +427,97 @@ function CheckoutSuccessContent() {
   const supportHref =
     (session?.user && supportRequestsHref(session.user)) ?? "/support";
 
+  const startsAt = paymentDetails.startsAt;
+
   return (
-    <div className="min-h-screen bg-muted py-12">
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-8">
-          {paymentDetails.bookingState === "CONFIRMED" ? (
-            <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-emerald-100 flex items-center justify-center">
-              <CheckCircle className="h-10 w-10 text-emerald-600" />
-            </div>
-          ) : (
-            <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-amber-100 flex items-center justify-center">
-              <Clock className="h-10 w-10 text-amber-600" />
-            </div>
+    <CheckoutSplit
+      back={DASHBOARD_BACK}
+      aside={
+        <div className="m-6 grid content-start gap-4 rounded-xl border border-border bg-card p-6 shadow-sm lg:m-0">
+          <h2 className="font-semibold">What next</h2>
+          {statusInfo.nextSteps && (
+            <p className="text-sm text-muted-foreground">
+              {statusInfo.nextSteps}
+            </p>
           )}
-          <h1 className="text-fluid-3xl font-bold tracking-tight text-foreground">
-            {statusInfo.title}
-          </h1>
-        </div>
-
-        <Card className="mb-6 border-border shadow-lg">
-          <CardHeader className="border-b border-border">
-            <CardTitle className="flex items-center gap-2 text-foreground">
-              <Calendar className="h-5 w-5 text-muted-foreground" />
-              Booking Status
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-6">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-muted-foreground">Status:</span>
-              <div className="flex items-center gap-2 min-w-0">
-                {statusInfo.statusIcon}
-                <span className="font-medium text-foreground">
-                  {statusInfo.statusText}
-                </span>
-              </div>
-            </div>
-
-            <div className="border-t border-border pt-4">
-              <p className="text-muted-foreground mb-3">
-                {statusInfo.description}
-              </p>
-              {statusInfo.nextSteps && (
-                <p className="text-sm text-muted-foreground/70">
-                  {statusInfo.nextSteps}
-                </p>
-              )}
-            </div>
-
-            {paymentDetails.calendar && (
-              <div className="border-t border-border pt-4">
-                <p className="flex items-center gap-2 text-sm font-medium text-foreground mb-2">
-                  <CalendarPlus className="h-4 w-4 text-muted-foreground" />
-                  Add to your calendar
-                </p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                  <a
-                    href={paymentDetails.calendar.googleUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-foreground hover:underline"
-                  >
-                    Google Calendar
-                  </a>
-                  <a
-                    href={paymentDetails.calendar.icsUrl}
-                    className="font-medium text-foreground hover:underline"
-                  >
-                    Apple, Outlook and others (.ics)
-                  </a>
-                </div>
-              </div>
-            )}
-
-            {paymentIntent && (
-              <div className="border-t border-border pt-4">
-                <div className="text-sm text-muted-foreground/70 font-mono break-all">
-                  Order ID: {paymentIntent}
-                </div>
-                {paymentDetailHref && (
-                  <Link
-                    href={paymentDetailHref}
-                    className="mt-2 inline-block text-sm font-medium text-foreground hover:underline"
-                  >
-                    View payment details
-                  </Link>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="flex flex-col sm:flex-row gap-4 justify-center">
-          <Button variant="outline" onClick={() => router.push("/dashboard")}>
+          <Button
+            className="min-h-11"
+            onClick={() => router.push("/dashboard")}
+          >
             Go to Dashboard
           </Button>
-
-          <Button
-            onClick={() => router.push("/dashboard")}
-            className="flex items-center justify-center gap-2"
-          >
-            View Appointments
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-        </div>
-
-        <div className="mt-8 text-center text-sm text-muted-foreground">
-          <p>
-            Need help? Contact our{" "}
+          {paymentDetails.calendar && (
+            <div className="border-t border-border pt-4">
+              <p className="text-sm font-semibold">Add to your calendar</p>
+              <div className="flex flex-wrap gap-x-6 text-sm">
+                <a
+                  href={paymentDetails.calendar.googleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={LINK}
+                >
+                  Google Calendar
+                </a>
+                <a href={paymentDetails.calendar.icsUrl} className={LINK}>
+                  Apple, Outlook and others (.ics)
+                </a>
+              </div>
+            </div>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Need help?{" "}
             <Link
               href={supportHref}
-              className="text-foreground font-medium hover:underline"
+              className="font-medium text-foreground underline underline-offset-4"
             >
-              support team
+              Contact our support team
             </Link>
           </p>
         </div>
-      </div>
-    </div>
+      }
+    >
+      <CheckoutSection>
+        <h1 className="text-xl font-semibold">{statusInfo.title}</h1>
+        <p className="max-w-prose text-muted-foreground">
+          {statusInfo.description}
+        </p>
+      </CheckoutSection>
+      {paymentDetails.title && startsAt && (
+        <CheckoutSection title="Booking details" label="Booking details">
+          <CheckoutDetailRow label="Booked">
+            {paymentDetails.title}
+          </CheckoutDetailRow>
+          <CheckoutDetailRow label="Date">
+            {formatInViewerZone(startsAt, viewer.zone, "EEEE, d MMMM yyyy")}
+          </CheckoutDetailRow>
+          <CheckoutDetailRow label="Starts at">
+            {formatInViewerZone(startsAt, viewer.zone, "h:mm a")}{" "}
+            {zoneLabel(new Date(startsAt), viewer.zone)}
+          </CheckoutDetailRow>
+        </CheckoutSection>
+      )}
+      <CheckoutSection title="Payment" label="Payment">
+        <CheckoutDetailRow label="Status">
+          <span className="inline-flex items-center gap-2">
+            {statusInfo.statusIcon}
+            {statusInfo.statusText}
+          </span>
+        </CheckoutDetailRow>
+        {paymentIntent && (
+          <div className="break-all font-mono text-sm text-muted-foreground">
+            Order ID: {paymentIntent}
+          </div>
+        )}
+        {paymentDetailHref && (
+          <Link
+            href={paymentDetailHref}
+            className={`${LINK} justify-self-start`}
+          >
+            View payment details
+          </Link>
+        )}
+      </CheckoutSection>
+    </CheckoutSplit>
   );
 }
 

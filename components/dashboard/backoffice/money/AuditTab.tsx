@@ -1,22 +1,31 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import Link from "next/link";
+import { useState } from "react";
 import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { DateRangeInputs } from "@/components/dashboard/backoffice/DateRangeInputs";
+import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
+import {
+  Lines,
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar, type FilterOption } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
 import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { useListParams } from "@/hooks/useListParams";
+import { bookingHref } from "@/lib/backoffice/booking-href";
 import {
   readListBody,
   targetRefSchema,
@@ -26,6 +35,12 @@ import type {
   OpsLogOperator,
   OpsLogPage,
 } from "@/lib/backoffice/ops-log-types";
+import {
+  actionWords,
+  changesOf,
+  recordKindWords,
+} from "@/lib/backoffice/ops-log-words";
+import { formatPerson } from "@/lib/backoffice/person";
 import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { toOperatorWallTime } from "@/lib/time/operator-zone";
@@ -37,7 +52,7 @@ import {
   type OpsLogPreset,
 } from "@/schemas/ops-log";
 
-import { TargetCell } from "./TargetCell";
+import { DayFilter, ListTools, RowButton, When } from "./money-parts";
 
 const OPS_LOG_ENDPOINT = "/api/admin/ops-actions";
 const ALL = "all";
@@ -83,7 +98,11 @@ async function fetchPage(filterQuery: string, page: number) {
   const params = new URLSearchParams(filterQuery);
   params.set("page", String(page));
   const res = await fetch(`${OPS_LOG_ENDPOINT}?${params}`);
-  return readListBody(res, opsLogPageSchema, "Failed to load the audit log");
+  return readListBody(
+    res,
+    opsLogPageSchema,
+    "The activity log could not be loaded",
+  );
 }
 
 /** The India day a date input shows for a filter that may be a day or an instant. */
@@ -92,21 +111,22 @@ function dayOf(value: string | undefined): string | undefined {
   return isDateOnly(value) ? value : toOperatorWallTime(value).slice(0, 10);
 }
 
-/** A select's options under its "all" choice; a value the URL carries that the list lacks is still offered. */
+/** A select's options in words, by those words, under its "all" choice; a value the URL carries that the list lacks is still offered. */
 function selectOptions(
   allLabel: string,
-  options: FilterOption[],
+  values: readonly string[],
   current: string | undefined,
+  words: (value: string) => string,
 ): FilterOption[] {
-  const known = !current || options.some((o) => o.value === current);
+  const all =
+    current && !values.includes(current) ? [...values, current] : values;
   return [
     { value: ALL, label: allLabel },
-    ...options,
-    ...(known ? [] : [{ value: current, label: current }]),
+    ...all
+      .map((value) => ({ value, label: words(value) }))
+      .toSorted((a, b) => a.label.localeCompare(b.label)),
   ];
 }
-
-const asOption = (value: string): FilterOption => ({ value, label: value });
 
 function refundActionsLine(total: number, viewerIsAdmin: boolean): string {
   const noun = total === 1 ? "refund action" : "refund actions";
@@ -114,37 +134,103 @@ function refundActionsLine(total: number, viewerIsAdmin: boolean): string {
 }
 
 function actorLine(row: AuditRow): string {
-  const who = row.actorName ?? row.actorUserId ?? "Deleted user";
+  const who = row.actorName ?? row.actorUserId ?? "A removed user";
   return `${who} (${userRoleLabel(row.actorRole)})`;
 }
 
-const auditColumns = (basePath: string): ResponsiveColumn<AuditRow>[] => [
-  {
-    key: "when",
-    header: "When",
-    primary: true,
-    className: "whitespace-nowrap",
-    cell: (r) => <OperatorTime value={r.createdAt} />,
-  },
-  { key: "actor", header: "Who", cell: actorLine },
-  { key: "action", header: "Action", cell: (r) => r.action },
-  {
-    key: "target",
-    header: "Record",
-    cell: (r) => (
-      <TargetCell
-        kind={r.targetKind}
-        id={r.targetId}
-        target={r.target}
-        basePath={basePath}
-      />
-    ),
-  },
-  { key: "reason", header: "Reason", cell: (r) => r.reason },
-];
+/** What an action was about: its person and booking, else the kind of record. */
+function recordLine(row: AuditRow): string {
+  const { target, targetKind } = row;
+  const names = [
+    target?.person && formatPerson(target.person).primary,
+    target?.booking?.title,
+  ].filter(Boolean);
+  return names.length > 0 ? names.join(", ") : recordKindWords(targetKind);
+}
+
+/** One action in full: who, when, why, and each value it changed. */
+function ActionDrawer({
+  row,
+  onClose,
+}: Readonly<{ row: AuditRow; onClose: () => void }>) {
+  const { basePath, can } = useBackofficeCapability();
+  const changes = changesOf(row.before, row.after);
+  const { person, booking } = row.target ?? { person: null, booking: null };
+  const link = "font-medium underline underline-offset-4";
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-lg">
+        <SheetHeader className="space-y-1 border-b border-border px-5 py-4 text-left">
+          <SheetTitle>{actionWords(row.action)}</SheetTitle>
+          <SheetDescription>
+            {actorLine(row)}, <OperatorTime value={row.createdAt} />
+          </SheetDescription>
+        </SheetHeader>
+        <Lines
+          items={[
+            ["Why", row.reason],
+            person !== null && [
+              "Person",
+              person.id && can("users.read") ? (
+                <Link
+                  key="person"
+                  href={`${basePath}/users/${encodeURIComponent(person.id)}`}
+                  className={link}
+                >
+                  {formatPerson(person).primary}
+                </Link>
+              ) : (
+                formatPerson(person).primary
+              ),
+            ],
+            booking !== null && [
+              "Booking",
+              <Link
+                key="booking"
+                href={bookingHref(basePath, booking.id)}
+                className={link}
+              >
+                {booking.title}
+              </Link>,
+            ],
+            ["About", recordKindWords(row.targetKind)],
+            [
+              "Its number",
+              <CopyId key="id" value={row.targetId} label="record number" />,
+            ],
+            [
+              "Name of the action",
+              <span key="action" className="font-mono text-xs">
+                {row.action}
+              </span>,
+            ],
+          ]}
+        />
+        <h3 className="border-y border-border bg-muted/50 px-4 py-1.5 text-[13px] font-medium text-muted-foreground sm:px-5">
+          What changed
+        </h3>
+        {changes.length > 0 ? (
+          <Lines
+            items={changes.map((change) => [
+              change.label,
+              change.after ?? "Not recorded",
+              change.before !== null &&
+                change.before !== change.after &&
+                `It was ${change.before}`,
+            ])}
+          />
+        ) : (
+          <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
+            No values were written down for this one.
+          </p>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
 
 /**
- * The console's audit log, newest first, with its filters and page in the URL
+ * The activity log, newest first, with its filters and page in the URL
  * and the first page seeded by the server render. Staff see their own rows
  * only; the route enforces it too.
  */
@@ -162,9 +248,9 @@ export function AuditTab({
   operators: OpsLogOperator[];
 }>) {
   // The read scopes by the viewer's role, not the tree: an admin in the staff tree still reads every row.
-  const { role, basePath } = useBackofficeCapability();
+  const { role } = useBackofficeCapability();
   const viewerIsAdmin = role === "ADMIN";
-  const columns = useMemo(() => auditColumns(basePath), [basePath]);
+  const [reading, setReading] = useState<AuditRow | null>(null);
   const list = useListParams({ filterKeys: OPS_LOG_FILTER_KEYS });
   const filters = opsLogFiltersFrom((key) => list.filters[key]);
   const filterParams = filterQueryOf(filters);
@@ -172,7 +258,7 @@ export function AuditTab({
   // The server's page stands in only for the filters and page it was read with.
   const seeded =
     list.page === 1 && filterQuery === filterQueryOf(initialFilters).toString();
-  const { data, isError, refetch } = useQuery({
+  const { data, isError, isPlaceholderData, refetch } = useQuery({
     queryKey: ["money-audit", filterQuery, list.page],
     queryFn: () => fetchPage(filterQuery, list.page),
     initialData: seeded ? initial : undefined,
@@ -187,122 +273,152 @@ export function AuditTab({
     list.setFilter(key, value === ALL ? null : value);
   const presetActive = filters.preset === STAFF_REFUNDS;
   const filtered = filterParams.size > 0;
-  const staffNote = viewerIsAdmin
-    ? undefined
-    : "You see the actions you took yourself.";
+  const aboutLog = viewerIsAdmin
+    ? "Everything the team did here, newest first. Nothing in it can be changed."
+    : "Everything you did here, newest first. Nothing in it can be changed.";
+  const operatorName = new Map(operators.map((o) => [o.id, o.name ?? o.id]));
+
+  const rows = data?.rows ?? [];
 
   return (
-    <div className="space-y-6">
+    <>
       <PageHeader
-        title="Audit log"
+        title="Activity log"
         description={
           presetActive && data
             ? refundActionsLine(data.total, viewerIsAdmin)
-            : staffNote
+            : aboutLog
         }
       />
-      <ResponsiveTable<AuditRow>
-        toolbar={
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <FilterBar
-              search={{
-                label: "Search the audit log by record id",
-                placeholder: "Record id",
-                value: filters.targetId ?? "",
-                onChange: (value) => setFilter("targetId", value.trim()),
-              }}
-              selects={[
-                {
-                  key: "action",
-                  label: "Action",
-                  value: filters.action ?? ALL,
-                  options: selectOptions(
-                    "All actions",
-                    options.actions.map(asOption),
-                    filters.action,
-                  ),
-                  onChange: (value) => setFilter("action", value),
-                },
-                {
-                  key: "targetKind",
-                  label: "Record kind",
-                  value: filters.targetKind ?? ALL,
-                  options: selectOptions(
-                    "All record kinds",
-                    options.targetKinds.map(asOption),
-                    filters.targetKind,
-                  ),
-                  onChange: (value) => setFilter("targetKind", value),
-                },
-                ...(viewerIsAdmin
-                  ? [
-                      {
-                        key: "actorUserId",
-                        label: "Operator",
-                        value: filters.actorUserId ?? ALL,
-                        options: selectOptions(
-                          "All operators",
-                          operators.map((o) => ({
-                            value: o.id,
-                            label: o.name ?? o.id,
-                          })),
-                          filters.actorUserId,
-                        ),
-                        onChange: (value: string) =>
-                          setFilter("actorUserId", value),
-                      },
-                    ]
-                  : []),
-              ]}
-              canClear={filtered}
-              onClear={list.clear}
-            >
-              <Button
-                type="button"
-                size="sm"
-                variant={presetActive ? "default" : "outline"}
-                aria-pressed={presetActive}
-                onClick={() =>
-                  setFilter("preset", presetActive ? null : STAFF_REFUNDS)
-                }
+      <ListPanel
+        filters={
+          <ListTools
+            filters={
+              <FilterBar
+                search={{
+                  label: "Search by a record’s number",
+                  placeholder: "A record’s whole number",
+                  value: filters.targetId ?? "",
+                  onChange: (value) => setFilter("targetId", value.trim()),
+                }}
+                selects={[
+                  {
+                    key: "action",
+                    label: "What was done",
+                    value: filters.action ?? ALL,
+                    options: selectOptions(
+                      "Anything done",
+                      options.actions,
+                      filters.action,
+                      actionWords,
+                    ),
+                    onChange: (value) => setFilter("action", value),
+                  },
+                  {
+                    key: "targetKind",
+                    label: "About",
+                    value: filters.targetKind ?? ALL,
+                    options: selectOptions(
+                      "About anything",
+                      options.targetKinds,
+                      filters.targetKind,
+                      recordKindWords,
+                    ),
+                    onChange: (value) => setFilter("targetKind", value),
+                  },
+                  ...(viewerIsAdmin
+                    ? [
+                        {
+                          key: "actorUserId",
+                          label: "By",
+                          value: filters.actorUserId ?? ALL,
+                          options: selectOptions(
+                            "By anyone",
+                            operators.map((o) => o.id),
+                            filters.actorUserId,
+                            (id) => operatorName.get(id) ?? id,
+                          ),
+                          onChange: (value: string) =>
+                            setFilter("actorUserId", value),
+                        },
+                      ]
+                    : []),
+                ]}
+                canClear={filtered}
+                onClear={list.clear}
               >
-                Refunds by staff
-              </Button>
-              <DateRangeInputs
-                value={{ from: dayOf(filters.since), to: dayOf(filters.until) }}
-                onChange={(side, day) =>
-                  setFilter(side === "from" ? "since" : "until", day)
-                }
+                <Button
+                  type="button"
+                  variant={presetActive ? "default" : "outline"}
+                  aria-pressed={presetActive}
+                  onClick={() =>
+                    setFilter("preset", presetActive ? null : STAFF_REFUNDS)
+                  }
+                >
+                  Refunds by staff
+                </Button>
+                <DayFilter
+                  day={{ from: dayOf(filters.since), to: dayOf(filters.until) }}
+                  onChange={({ from, to }) =>
+                    list.setParams({ filters: { since: from, until: to } })
+                  }
+                />
+              </FilterBar>
+            }
+            download={
+              <ExportCsvButton
+                endpoint={OPS_LOG_ENDPOINT}
+                filters={filterParams}
               />
-            </FilterBar>
-            <ExportCsvButton
-              endpoint={OPS_LOG_ENDPOINT}
-              filters={filterParams}
-            />
-          </div>
+            }
+          />
         }
-        columns={columns}
-        rows={data?.rows ?? []}
-        getRowId={(r) => r.id}
-        isLoading={!data && !isError}
-        error={isError && !data}
+        loading={!data && !isError}
+        failed={isError && !data}
         onRetry={() => void refetch()}
+        errorTitle="The activity log could not be loaded"
+        isEmpty={rows.length === 0}
         empty={
           filtered ? (
             <NoResults onClear={list.clear} />
           ) : (
-            <EmptyState title="No actions recorded yet" />
+            <EmptyState title="Nothing has been done yet" />
           )
         }
-      />
-      {data && data.total > 0 && (
-        <TablePagination
-          page={list.page}
-          pageSize={data.pageSize}
-          total={data.total}
-          onPageChange={list.setPage}
-        />
+        stale={isPlaceholderData}
+        pagination={
+          data && {
+            page: list.page,
+            pageSize: data.pageSize,
+            total: data.total,
+            onPageChange: list.setPage,
+          }
+        }
+      >
+        {rows.map((row) => (
+          <ListRow
+            roomy
+            key={row.id}
+            lead={<When at={row.createdAt} />}
+            title={
+              <RowButton onClick={() => setReading(row)}>
+                {actionWords(row.action)}
+              </RowButton>
+            }
+            detail={
+              <>
+                <span className="block">
+                  {actorLine(row)} · {recordLine(row)}
+                </span>
+                <span className="block">“{row.reason}”</span>
+              </>
+            }
+          />
+        ))}
+      </ListPanel>
+      {reading && (
+        <ActionDrawer row={reading} onClose={() => setReading(null)} />
       )}
-    </div>
+    </>
   );
 }

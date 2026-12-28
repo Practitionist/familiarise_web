@@ -1,19 +1,13 @@
 /**
  * Display rules found in release QA: an unverified expert's Home offers no
- * share link that would 404, the organisation catalog's "Delivered by" picker
- * labels and blocks unverified experts, and a learner's Home in operator view
- * never claims "All caught up" for items the operator cannot read.
+ * share link that would 404, adding an organisation's offering
+ * never offers an unverified expert, and a learner's Home in operator view
+ * never claims nothing is waiting for items the operator cannot read.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const mockSessionUser = vi.hoisted(() => ({
@@ -22,8 +16,9 @@ const mockSessionUser = vi.hoisted(() => ({
   expertProfileId: "cp_expert",
   organizationMemberships: [],
 }));
+const mockPush = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: mockPush }),
   usePathname: () => "/dashboard/organization/o1/catalog",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -54,18 +49,10 @@ vi.mock("../../lib/prisma", () => ({
 vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn().mockResolvedValue({ error: null }),
 }));
-vi.mock(
-  "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
-  () => ({
-    CatalogClient: (props: { experts: unknown }) => (
-      <pre data-testid="experts">{JSON.stringify(props.experts)}</pre>
-    ),
-  }),
-);
-
 import { ShareProfilePrompt } from "../../app/dashboard/expert/[expertId]/(features)/home/ThisMonthCard";
 import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
-import OrgCatalogPage from "../../app/dashboard/organization/[orgId]/catalog/page";
+import { AddOffering } from "../../app/dashboard/organization/[orgId]/catalog/new/AddOffering";
+import { readOrgExperts } from "../../app/dashboard/organization/[orgId]/catalog/offerings-access";
 import type { TLearnerEventsResponse } from "../../types/learner-events";
 
 const originalFetch = global.fetch;
@@ -151,108 +138,56 @@ describe("organisation catalog experts", () => {
         user: { name: null, email: "b@example.com" },
       },
     ]);
-    render(await OrgCatalogPage({ params: Promise.resolve({ orgId: "o1" }) }));
-    expect(JSON.parse(screen.getByTestId("experts").textContent ?? "")).toEqual(
-      [
-        {
-          expertProfileId: "cp_a",
-          name: "Ananya Anderson",
-          isVerified: true,
-        },
-        {
-          expertProfileId: "cp_b",
-          name: "b@example.com",
-          isVerified: false,
-        },
-      ],
-    );
+    expect(await readOrgExperts("o1")).toEqual([
+      { id: "cp_a", name: "Ananya Anderson", checked: true },
+      { id: "cp_b", name: "b@example.com", checked: false },
+    ]);
   });
 });
 
-describe("Delivered by picker", () => {
-  it("labels an unverified expert and will not let it be picked", async () => {
-    const { CatalogClient } = (await vi.importActual<
-      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
-    >(
-      "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
-    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
+describe("who gives a new offering", () => {
+  const ANANYA = { id: "cp_a", name: "Ananya", checked: true };
+  const ALEX = { id: "cp_b", name: "Alex", checked: false };
+  const page = (experts: (typeof ANANYA)[]) => (
+    <AddOffering orgId="o1" orgName="Academy" experts={experts} sellsProducts />
+  );
+
+  it("never offers an expert who is still being checked, and says why", async () => {
     window.HTMLElement.prototype.hasPointerCapture = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
-    mockFetch("VERIFIED");
-    render(
-      <QueryClientProvider client={client()}>
-        <CatalogClient
-          orgId="o1"
-          experts={[
-            { expertProfileId: "cp_a", name: "Ananya", isVerified: true },
-            { expertProfileId: "cp_b", name: "Alex", isVerified: false },
-          ]}
-          materials={[]}
-          materialsTotal={0}
-          orgPlans={[]}
-        />
-      </QueryClientProvider>,
-    );
+    render(page([ANANYA, ALEX]));
+    expect(screen.getByText(/Alex is still being checked/)).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
     const options = await screen.findAllByRole("option");
-    const alex = options.find((o) => o.textContent?.includes("Alex"));
-    expect(alex?.textContent).toContain("Waiting for verification");
-    expect(alex).toHaveAttribute("aria-disabled", "true");
-    const ananya = options.find((o) => o.textContent?.includes("Ananya"));
-    expect(ananya?.textContent).not.toContain("Waiting for verification");
-    expect(ananya).not.toHaveAttribute("aria-disabled", "true");
+    expect(options.map((o) => o.textContent)).toEqual(["Ananya"]);
   });
 
-  it("drops the creation links when the picked expert is no longer verified", async () => {
-    const { CatalogClient } = (await vi.importActual<
-      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
-    >(
-      "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
-    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
-    mockFetch("VERIFIED");
-    const page = (isVerified: boolean) => (
-      <QueryClientProvider client={client()}>
-        <CatalogClient
-          orgId="o1"
-          experts={[{ expertProfileId: "cp_a", name: "Ana", isVerified }]}
-          materials={[]}
-          materialsTotal={0}
-          orgPlans={[]}
-        />
-      </QueryClientProvider>
-    );
-    const { rerender } = render(page(true));
-    expect(screen.getByRole("link", { name: /New webinar/ })).toHaveAttribute(
-      "href",
+  it("goes on to the form with the only checked expert already chosen", () => {
+    mockPush.mockClear();
+    render(page([ANANYA]));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(mockPush).toHaveBeenCalledWith(
       "/dashboard/organization/o1/catalog/webinar/new?expertId=cp_a",
     );
-    rerender(page(false));
-    expect(screen.queryByRole("link", { name: /New webinar/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: /New class/ })).toBeNull();
   });
 
-  it("does not preselect a lone unverified expert", async () => {
-    const { CatalogClient } = (await vi.importActual<
-      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
-    >(
-      "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
-    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
-    mockFetch("VERIFIED");
-    render(
-      <QueryClientProvider client={client()}>
-        <CatalogClient
-          orgId="o1"
-          experts={[
-            { expertProfileId: "cp_b", name: "Alex", isVerified: false },
-          ]}
-          materials={[]}
-          materialsTotal={0}
-          orgPlans={[]}
-        />
-      </QueryClientProvider>,
+  it("forgets a chosen expert who can no longer be chosen", () => {
+    const { rerender } = render(page([ANANYA]));
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    rerender(page([{ ...ANANYA, checked: false }]));
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
+  it("can't go on to a webinar without a checked expert, but can to a product", () => {
+    mockPush.mockClear();
+    render(page([ALEX]));
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: /A product/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(mockPush).toHaveBeenCalledWith(
+      "/dashboard/organization/o1/catalog/products/new",
     );
-    expect(within(screen.getByRole("combobox")).queryByText("Alex")).toBeNull();
-    expect(screen.getByText(/No expert is verified yet/)).toBeInTheDocument();
   });
 });
 
@@ -278,19 +213,47 @@ describe("learner Home empty state", () => {
       </QueryClientProvider>,
     );
 
-  it("tells the learner they are caught up", async () => {
+  /** Every read answers, with nothing in it. */
+  const answerEmpty = () => {
+    global.fetch = vi.fn((url: string) => {
+      let body: unknown = { success: true, data: [] };
+      if (url.includes("view=summary")) {
+        body = { data: { spentThisMonth: [], creditBalancePaise: 0 } };
+      } else if (url.includes("/documents")) {
+        body = { groups: [], total: 0, page: 1, pageSize: 10 };
+      } else if (url.includes("pending")) {
+        body = {
+          data: { pendingPayments: [], lapsedPayLinks: [], failedRefunds: [] },
+        };
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => body });
+    }) as unknown as typeof fetch;
+  };
+
+  it("never says nothing is waiting while a read is open or after one fails", async () => {
     mockFetch("VERIFIED");
     renderHome(true);
-    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
+    expect(
+      await screen.findByText(/We couldn't check everything/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting/)).toBeNull();
   });
 
-  it("never says the learner is caught up in operator view", async () => {
-    mockFetch("VERIFIED");
+  it("tells the learner nothing is waiting", async () => {
+    answerEmpty();
+    renderHome(true);
+    expect(
+      await screen.findByText("Nothing is waiting on you right now."),
+    ).toBeInTheDocument();
+  });
+
+  it("never says nothing is waiting in operator view", async () => {
+    answerEmpty();
     renderHome(false);
     expect(
       await screen.findByText(/Items only Daniel Brown can see/),
     ).toBeInTheDocument();
-    expect(screen.queryByText("All caught up")).toBeNull();
     expect(screen.queryByText(/waiting on you/)).toBeNull();
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
   });

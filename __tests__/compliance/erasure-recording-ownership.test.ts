@@ -57,6 +57,10 @@ vi.mock("../../lib/prisma", () => {
     mentorship: { count: async () => 0 },
     trial: { count: async () => 0 },
     appointment: { count: async () => 0 },
+    opsActionLog: {
+      create: async () => ({ id: "audit" }),
+      updateMany: async () => ({ count: 1 }),
+    },
     erasureRequest: {
       findFirst: async () => null,
       findUnique: async () => ({
@@ -101,7 +105,10 @@ vi.mock("../../lib/prisma", () => {
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
-    session: { user: { id: "admin" } },
+    session: {
+      user: { id: "admin", role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
   }),
 }));
 vi.mock("../../lib/novu/client", () => ({ isNovuConfigured: () => true }));
@@ -143,8 +150,8 @@ vi.mock("../../lib/supabase-storage-core", () => ({
 }));
 
 import prisma from "../../lib/prisma";
-import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";
+import { eraseRequest } from "../fixtures/erasure-door";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import { expireRecordings } from "../../lib/stream/recording-retention";
 import { transferRecording } from "../../lib/stream/recording-transfer-service";
@@ -447,15 +454,9 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
     error: "temporary storage outage",
   });
   const process = () =>
-    POST(
-      new NextRequest(
-        "http://localhost/api/admin/erasure-requests/request/process",
-        {
-          method: "POST",
-        },
-      ),
-      { params: Promise.resolve({ id: "erasure-request" }) },
-    );
+    POST(eraseRequest("0193a8b2-0000-7000-8000-0000000000e1"), {
+      params: Promise.resolve({ id: "0193a8b2-0000-7000-8000-0000000000e1" }),
+    });
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await process();

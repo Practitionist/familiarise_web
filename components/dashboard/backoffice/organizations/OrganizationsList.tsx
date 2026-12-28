@@ -84,7 +84,7 @@ function useOrganizationsList(view: OrganizationsView) {
       readListBody(
         await fetch(`/api/admin/organizations?${requestQuery}`),
         organizationListPageSchema,
-        "Organizations could not load.",
+        "Organisations could not load.",
       ),
     placeholderData: keepPreviousData,
   });

@@ -6,7 +6,7 @@ import {
 } from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
-import { deriveExpertActionItems } from "@/lib/dashboard/action-items";
+import { homeSessions } from "@/app/dashboard/expert/[expertId]/(features)/home/sessions";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
 
@@ -167,19 +167,19 @@ describe("Expert group-event counterpart resolution", () => {
     );
     expect(getConsumeeName(collabWebinar, "cp_owner")).toBeNull();
     // Two offerings of one host stay apart on the co-host's Home.
-    expect(homeRowLabels(collabWebinar, "cp_guest_speaker")).toEqual({
-      title: "Webinar - Co-hosted Workshop",
-      subtitle: "with Aarav Anderson",
+    expect(homeRowLabels(collabWebinar, "cp_guest_speaker")).toMatchObject({
+      title: "Co-hosted Workshop",
+      person: "with Aarav Anderson",
       audience: false,
     });
-    expect(homeRowLabels(collabWebinar, "cp_owner")).toEqual({
-      title: "Webinar - Co-hosted Workshop",
-      subtitle: null,
+    expect(homeRowLabels(collabWebinar, "cp_owner")).toMatchObject({
+      title: "Co-hosted Workshop",
+      person: null,
       audience: true,
     });
   });
 
-  it("retains in-progress sessions in getUpcomingAppointments so Expert Home renders 'Session in progress'", () => {
+  it("retains in-progress sessions in getUpcomingAppointments so Expert Home shows it as the next session", () => {
     const runningWebinar = {
       id: "appt_running_webinar",
       appointmentType: "WEBINAR",
@@ -211,26 +211,10 @@ describe("Expert group-event counterpart resolution", () => {
     const upcoming = getUpcomingAppointments([runningWebinar], NOW);
     expect(upcoming).toHaveLength(1);
 
-    const items = deriveExpertActionItems({
-      pendingApprovals: 0,
-      upcomingSessions: upcoming.flatMap((a) =>
-        (a.occurrences ?? []).map((slot) => ({
-          id: slot.id,
-          appointmentId: a.id,
-          startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          title: "Webinar - Live Webinar Session",
-        })),
-      ),
-      basePath: "/dashboard/expert/cp_aarav",
-      now: NOW,
-    });
-
-    expect(items[0]).toMatchObject({
-      key: "session-imminent",
-      severity: "critical",
-      title: "Session in progress",
-      body: "Webinar - Live Webinar Session",
+    const { next } = homeSessions([runningWebinar], NOW);
+    expect(next).toMatchObject({
+      key: "single-appt_running_webinar",
+      joinable: true,
     });
   });
 });

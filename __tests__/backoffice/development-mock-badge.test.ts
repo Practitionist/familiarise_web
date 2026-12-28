@@ -11,7 +11,7 @@ import { NextRequest } from "next/server";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
-    session: { user: { id: "staff-1", role: "STAFF" } },
+    session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
 

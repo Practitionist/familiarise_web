@@ -130,6 +130,7 @@ async function loadConsentRoom(meetingId: string) {
     where: { id: meetingId },
     select: {
       streamCallId: true,
+      speakingUserIds: true,
       recordingConsents: {
         select: { userId: true, decision: true, noticeVersion: true },
       },
@@ -250,7 +251,13 @@ export async function checkRecordingConsent(
     startedByUserId,
     ...answers.filter(isStandingYes).map((a) => a.userId),
   ]);
-  const unexpected = [...(await membersWithVoice(streamCallId))].filter(
+  // The stage list can lose a class learner whose silence and new grant cross; `speakingUserIds` cannot.
+  const unexpected = [
+    ...new Set([
+      ...(await membersWithVoice(streamCallId)),
+      ...room.speakingUserIds,
+    ]),
+  ].filter(
     (id) => !audible.has(id) && !agreed.has(id) && !learners.includes(id),
   );
   const withoutYes = [...audible].filter((id) => !agreed.has(id));

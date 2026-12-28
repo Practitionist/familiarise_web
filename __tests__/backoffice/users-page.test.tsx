@@ -211,12 +211,12 @@ describe("what it asks for", () => {
 });
 
 describe("what it shows", () => {
-  it("is titled Users with nothing under the title", async () => {
+  it("is titled People with nothing under the title", async () => {
     serve([user("u-1")]);
     const { container } = renderPage();
     await (await ready()).findByText("u-1@example.test");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      /^Users$/,
+      /^People$/,
     );
     expect(container.querySelector("header p")).toBeNull();
   });

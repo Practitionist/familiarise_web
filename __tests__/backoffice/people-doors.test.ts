@@ -66,6 +66,8 @@ const mockDb = vi.hoisted(() => ({
   },
   moderationAction: { create: vi.fn() },
   user: { findUnique: vi.fn(), updateMany: vi.fn() },
+  // The lock on every admin who can sign in: the one acting is among them.
+  $queryRaw: vi.fn(async () => [{ id: "op-1" }]),
   expertReview: { findUnique: vi.fn(), updateMany: vi.fn() },
 }));
 vi.mock("../../lib/prisma", () => ({

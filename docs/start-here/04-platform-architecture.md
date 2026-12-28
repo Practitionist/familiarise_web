@@ -33,7 +33,7 @@ Prisma's schema language cannot say what makes this system safe, such as a `CHEC
 
 ### 2. No message broker, and no generic outbox
 
-The state an outbox would hold already exists on the domain rows. `WebhookEvent` is the inbox. `EmailOutbox`, `NotificationOutbox` and `WebhookOutbox` hold what is still to be sent. A follow-up that must survive a crash is a **stamp on the row it belongs to**: an appointment whose chat channel is still missing has no `chatChannelEnsuredAt`, and a sweep does the step and stamps it. Money follow-ups hang off a `Payment`, `Refund` or `WalletTopUp` that already exists. What this needs is a scheduler reliable enough to re-check the rows, not a broker ([ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md), [the no-broker decision](../decisions/2026-12-08-no-message-broker.md)).
+The state an outbox would hold already exists on the domain rows. `WebhookEvent` is the inbox. `EmailOutbox`, `NotificationOutbox` and `WebhookOutbox` hold what is still to be sent. A follow-up that must survive a crash is a **stamp on the row it belongs to**: an appointment whose chat channel is still missing has no `chatChannelEnsuredAt`, and a sweep does the step and stamps it. Money follow-ups hang off a `Payment`, `Refund` or `WalletTopUp` that already exists. What this needs is a scheduler reliable enough to re-check the rows, not a broker ([why state in Postgres is the queue](../jobs/05-outboxes-and-owed-work.md#4-why-state-in-postgres-is-the-queue), [the no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker)).
 
 ### 3. One implementation, one HTTP route, one scheduler
 

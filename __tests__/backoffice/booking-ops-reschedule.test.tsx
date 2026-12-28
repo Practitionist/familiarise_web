@@ -89,7 +89,7 @@ function renderPanel() {
 
 async function confirmWithReason() {
   fireEvent.change(
-    await screen.findByLabelText("Reason (kept in the audit log)"),
+    await screen.findByLabelText("Reason (kept in the activity log)"),
     {
       target: { value: "Expert asked to move it" },
     },

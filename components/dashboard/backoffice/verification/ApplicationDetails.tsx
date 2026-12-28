@@ -1,16 +1,13 @@
 "use client";
 
 import { formatDistanceToNow } from "date-fns";
-import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import {
-  KeyValueList,
-  Section,
-  type KeyValueItem,
-} from "@/components/dashboard/Section";
-import { Button } from "@/components/ui/button";
+  Lines,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
+import { Panel } from "@/components/dashboard/Panel";
 import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { linkedinProfileUrlSchema } from "@/schemas/user";
@@ -61,132 +58,96 @@ const certificationEntries = (applicant: Applicant): BackgroundEntry[] =>
     ),
   }));
 
-/** What the applicant says about themselves, as label and value. */
-function claimedItems(application: VerificationItem): KeyValueItem[] {
-  const applicant = application.expert;
-  const items: KeyValueItem[] = [
-    {
-      label: "Email",
-      value: <CopyId value={applicant.email} label="Email" />,
-    },
-  ];
-  if (applicant.linkedinUrl) {
-    // The stored value is what the applicant typed: it is a link only as a
-    // LinkedIn profile on https, and plain text otherwise.
-    const profile = linkedinProfileUrlSchema.safeParse(applicant.linkedinUrl);
-    items.push({
-      label: "LinkedIn",
-      value: profile.success ? (
-        <a
-          href={profile.data}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-4 hover:text-foreground"
-        >
-          LinkedIn profile
-        </a>
-      ) : (
-        <span className="break-all">{applicant.linkedinUrl}</span>
-      ),
-    });
-  }
-  items.push({
-    label: "Applied as",
-    value: applicant.domain || "No field chosen",
-    hint:
-      applicant.subDomains.length > 0
-        ? applicant.subDomains.map((sub) => sub.name).join(", ")
-        : undefined,
-  });
-  if (applicant.experience !== null) {
-    items.push({
-      label: "Experience",
-      value: `${applicant.experience} years`,
-    });
-  }
-  if (applicant.headline) {
-    items.push({ label: "Headline", value: applicant.headline });
-  }
-  items.push({
-    label: "Submitted",
-    value: <OperatorTime value={application.submittedAt} />,
-    hint: `${formatDistanceToNow(new Date(application.submittedAt))} ago`,
-  });
-  return items;
+/** Work, study and certificates, every entry, as one value of its line. */
+const entryList = (entries: BackgroundEntry[]) => (
+  <span className="block space-y-1.5">
+    {entries.map((entry) => (
+      <span key={entry.id} className="block">
+        {entry.title}, {entry.where}
+        <span className="block text-xs text-muted-foreground">
+          {entry.when}
+        </span>
+      </span>
+    ))}
+  </span>
+);
+
+function linkedinValue(stored: string): ReactNode {
+  // The stored value is what the applicant typed: it is a link only as a
+  // LinkedIn profile on https, and plain text otherwise.
+  const profile = linkedinProfileUrlSchema.safeParse(stored);
+  if (!profile.success) return <span className="break-all">{stored}</span>;
+  return (
+    <a
+      href={profile.data}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="font-medium underline underline-offset-4"
+    >
+      LinkedIn profile
+    </a>
+  );
 }
 
-function TextBlock({
+/** What the applicant says about themselves, as label and value lines. */
+function claimedLines(application: VerificationItem): (Line | false | null)[] {
+  const applicant = application.expert;
+  const work = workEntries(applicant);
+  const study = educationEntries(applicant);
+  const certificates = certificationEntries(applicant);
+  return [
+    ["Applied as", applicant.domain || "No field chosen"],
+    applicant.subDomains.length > 0 && [
+      "Focus",
+      applicant.subDomains.map((sub) => sub.name).join(", "),
+    ],
+    applicant.experience !== null && [
+      "Experience",
+      `${applicant.experience} years`,
+    ],
+    applicant.headline ? ["Headline", applicant.headline] : null,
+    applicant.linkedinUrl
+      ? ["LinkedIn", linkedinValue(applicant.linkedinUrl)]
+      : null,
+    work.length > 0 && ["Work", entryList(work)],
+    study.length > 0 && ["Studied", entryList(study)],
+    certificates.length > 0 && ["Certificates", entryList(certificates)],
+    [
+      "Sent",
+      <OperatorTime key="sent" value={application.submittedAt} />,
+      `${formatDistanceToNow(new Date(application.submittedAt))} ago`,
+    ],
+  ];
+}
+
+function TextPanel({
   title,
   text,
 }: Readonly<{ title: string; text: string | null }>) {
   if (!text) return null;
   return (
-    <div className="space-y-1 text-sm">
-      <p className="font-medium text-foreground">{title}</p>
-      <p className="whitespace-pre-wrap break-words text-muted-foreground">
+    <Panel title={title} padded>
+      <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
         {text}
       </p>
-    </div>
+    </Panel>
   );
 }
 
-function Background({
-  title,
-  entries,
-}: Readonly<{ title: string; entries: BackgroundEntry[] }>) {
-  if (entries.length === 0) return null;
-  return (
-    <details className="text-sm">
-      <summary className="cursor-pointer font-medium text-foreground">
-        {title} ({entries.length})
-      </summary>
-      <ul className="mt-2 space-y-2">
-        {entries.map((entry) => (
-          <li key={entry.id}>
-            <p className="text-foreground">{entry.title}</p>
-            <p className="text-muted-foreground">{entry.where}</p>
-            <p className="text-xs text-muted-foreground">{entry.when}</p>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
-/** What the applicant claims: who they are, what they applied as, and the background on their profile. */
+/** What the applicant claims: what they applied as, their background and their own words. */
 export function ApplicationDetails({
   application,
-  accountHref,
-}: Readonly<{
-  application: VerificationItem;
-  /** The applicant's account page, when the viewer may open it. */
-  accountHref?: string;
-}>) {
+}: Readonly<{ application: VerificationItem }>) {
   const applicant = application.expert;
+  const first = (applicant.name || applicant.email).split(" ")[0];
   return (
-    <Section
-      variant="card"
-      title="Claimed details"
-      actions={
-        accountHref ? (
-          <Button variant="outline" size="sm" asChild>
-            <Link href={accountHref}>Open account</Link>
-          </Button>
-        ) : null
-      }
-    >
-      <div className="space-y-4">
-        <KeyValueList items={claimedItems(application)} />
-        <TextBlock title="Note from the applicant" text={application.notes} />
-        <TextBlock title="Bio" text={applicant.bio} />
-        <TextBlock title="Summary" text={applicant.description} />
-        <Background title="Work experience" entries={workEntries(applicant)} />
-        <Background title="Education" entries={educationEntries(applicant)} />
-        <Background
-          title="Certifications"
-          entries={certificationEntries(applicant)}
-        />
-      </div>
-    </Section>
+    <>
+      <Panel title={`What ${first} says`}>
+        <Lines items={claimedLines(application)} />
+      </Panel>
+      <TextPanel title="Their note" text={application.notes} />
+      <TextPanel title="Bio" text={applicant.bio} />
+      <TextPanel title="Summary" text={applicant.description} />
+    </>
   );
 }

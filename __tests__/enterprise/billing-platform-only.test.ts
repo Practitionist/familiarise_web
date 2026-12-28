@@ -13,6 +13,12 @@ import { NextRequest } from "next/server";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const tx = vi.hoisted(() => ({
+  $queryRaw: vi.fn(async () => []),
+  walletTopUp: { findMany: vi.fn(async () => []) },
+  refund: { count: vi.fn(async () => 0) },
+  systemEvent: { findFirst: vi.fn(async () => null) },
+  contract: { count: vi.fn(async () => 0) },
+  billingSubscription: { count: vi.fn(async () => 0) },
   billingAccount: {
     findFirst: vi.fn(),
     update: vi.fn(),
@@ -28,6 +34,7 @@ const tx = vi.hoisted(() => ({
     }),
   },
   payment: {
+    count: vi.fn(async () => 0),
     updateMany: vi.fn(async function () {
       return { count: 0 };
     }),

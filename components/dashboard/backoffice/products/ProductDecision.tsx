@@ -17,7 +17,7 @@ import {
 } from "@/lib/backoffice/product-takedown";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
-const REASON = { label: "Reason (kept in the audit log)" };
+const REASON = { label: "Reason (kept in the activity log)" };
 
 export interface OpenProductReport {
   id: string;
@@ -78,7 +78,7 @@ export function ProductDecision({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 p-4 sm:p-5">
       <div className="space-y-3">
         <p className="text-sm font-medium">
           {openReports.length === 0
@@ -103,7 +103,7 @@ export function ProductDecision({
             {canModerate && (
               <ConfirmDialog
                 trigger={
-                  <Button size="sm" variant="outline">
+                  <Button variant="outline" className="min-h-10">
                     Dismiss report
                   </Button>
                 }
@@ -130,7 +130,11 @@ export function ProductDecision({
           )}
           {canRestore && (
             <ConfirmDialog
-              trigger={<Button variant="outline">Restore</Button>}
+              trigger={
+                <Button variant="outline" className="min-h-10">
+                  Restore
+                </Button>
+              }
               title="Restore this product?"
               description={`Buyers of ${product.title} can download it again. It stays archived and off sale until its owner publishes it.`}
               confirmLabel="Restore"

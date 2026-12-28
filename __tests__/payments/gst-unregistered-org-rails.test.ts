@@ -213,7 +213,7 @@ it("the subscription invoice job issues nothing while unregistered", async () =>
   // The renewal-reminder read finds nothing; the due read finds one subscription.
   (prisma.billingSubscription.findMany as unknown as Mock)
     .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([{ id: "sub_1" }]);
+    .mockResolvedValueOnce([{ id: "sub_1", contract: { effectiveTo: null } }]);
 
   await expect(runGenerateSubscriptionInvoices({})).resolves.toEqual({
     generated: 0,

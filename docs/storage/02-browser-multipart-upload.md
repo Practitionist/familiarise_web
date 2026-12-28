@@ -8,7 +8,7 @@ last-reviewed: 2026-11-29
 
 # Browser Multipart Upload to R2
 
-This page states the rules for sending one large file from a browser straight to Cloudflare R2 in numbered parts, with no file bytes passing through a function. The first consumer is the host recording upload, described in [Uploaded recordings](../stream/20-uploaded-recordings.md). The second is any digital product file over 100 MB, whatever the product's category: a product video of up to 2 GB, or another file of up to the 250 MB cap, such as a ZIP archive ([Digital products](../digital-products/01-architecture.md#4-upload-and-verification)). The decision behind it is in [Files and media](../decisions/2026-11-29-files-and-media.md); the buckets are in [Storage map and buckets](./01-storage-map-and-buckets.md); what to do when an upload sticks is in [File runbooks](./03-file-runbooks.md).
+This page states the rules for sending one large file from a browser straight to Cloudflare R2 in numbered parts, with no file bytes passing through a function. The first consumer is the host recording upload, described in [uploaded recordings](../stream/30-recordings/05-uploaded-recordings.md). The second is any digital product file over 100 MB, whatever the product's category: a product video of up to 2 GB, or another file of up to the 250 MB cap, such as a ZIP archive ([Digital products](../digital-products/01-architecture.md#4-upload-and-verification)). The decision behind it is in [Files and media](../decisions/2026-11-29-files-and-media.md); the buckets are in [Storage map and buckets](./01-storage-map-and-buckets.md); what to do when an upload sticks is in [File runbooks](./03-file-runbooks.md).
 
 Vocabulary: a _part_ is one numbered slice of the file. An _upload id_ is the handle R2 gives a multipart upload when it is created. A _presigned part URL_ is an address the browser can `PUT` one part to, signed by the server for exactly that part number and byte count. To _assemble_ is to ask R2 to join the uploaded parts into one object. A _probe_ is a read of the first and last bytes of the file to learn its container and codecs. A _content fingerprint_ is a SHA-256 hash the browser computes over the file's size (as decimal text) followed by the SHA-256 of every whole part in order; the session stores it so that a resume can only send parts of the same file.
 
@@ -113,7 +113,7 @@ stateDiagram-v2
 
 ## The upload sequence
 
-The recording upload as the browser drives it. The routes and the gates that run at open and at verify are in [Uploaded recordings](../stream/20-uploaded-recordings.md#the-host-upload). A product file follows the same part and complete steps, then calls its asset commit route instead of verify.
+The recording upload as the browser drives it. The routes and the gates that run at open and at verify are in [uploaded recordings](../stream/30-recordings/05-uploaded-recordings.md). A product file follows the same part and complete steps, then calls its asset commit route instead of verify.
 
 ```mermaid
 sequenceDiagram
@@ -193,7 +193,7 @@ If the host had waited past `expiresAt`, the presign route would have refused, t
 | The job fleet is paused                                             | The happy path needs no job: the interface's resume calls verify. The sweeps also verify a recording upload whose browser closed after complete, so while they are paused that upload waits for its host to come back.                                                                                                                                                                                                                                                                        |
 | Erasure of the uploader mid-upload                                  | `scrubUser` moves the user's `OPEN` and `ASSEMBLED` sessions, recordings and product files alike, to `ABORTED` in its transaction, so a later verify CAS matches nothing. After the commit the upload is aborted and the object deleted. A product file whose commit finds its session already aborted is not published: the file stays `PENDING` and the commit answers 409 `UPLOAD_CLOSED`. A repeated cancel retries the storage release, and a row is removed only once storage confirms. |
 
-The cases that concern a recording's meaning (an existing live recording, no `Meeting` row, consent, loss of access, orphaned objects, shared batches) are in [Uploaded recordings](../stream/20-uploaded-recordings.md#edge-cases).
+The cases that concern a recording's meaning (an existing live recording, no `Meeting` row, consent, loss of access, orphaned objects, shared batches) are in [uploaded recordings](../stream/30-recordings/05-uploaded-recordings.md).
 
 ## R2 settings only the owner can apply
 

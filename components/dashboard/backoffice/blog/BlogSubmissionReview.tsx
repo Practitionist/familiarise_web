@@ -10,7 +10,11 @@ import { SubmissionFiles } from "@/components/dashboard/blog/SubmissionFiles";
 import { PageSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
+import {
+  Lines,
+  RecordLayout,
+} from "@/components/dashboard/backoffice/record-parts";
+import { Panel } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -47,42 +51,37 @@ function Details({
   const { can, basePath } = useBackofficeCapability();
   const { author } = submission;
   return (
-    <KeyValueList
+    <Lines
       items={[
-        {
-          label: "Author",
-          value: can("users.read") ? (
+        [
+          "Author",
+          can("users.read") ? (
             <Link
+              key="author"
               href={`${basePath}/users/${encodeURIComponent(author.userId)}`}
-              className="underline underline-offset-2"
+              className="font-medium underline underline-offset-4"
             >
               {author.name}
             </Link>
           ) : (
             author.name
           ),
-        },
-        { label: "Topic", value: blogTopicTitle(submission) },
-        { label: "Summary", value: submission.summary },
-        {
-          label: "Sources",
-          value: (
-            <span className="whitespace-pre-wrap">
-              {submission.sources ?? "None given"}
-            </span>
-          ),
-        },
-        { label: "Bio", value: submission.authorBio },
-        {
-          label: "Sent",
-          value: <OperatorTime value={submission.submittedAt} />,
-        },
+        ],
+        ["Topic", blogTopicTitle(submission)],
+        [
+          "Sources",
+          <span key="sources" className="whitespace-pre-wrap">
+            {submission.sources ?? "None given"}
+          </span>,
+        ],
+        ["Bio", submission.authorBio],
+        ["Sent", <OperatorTime key="sent" value={submission.submittedAt} />],
       ]}
     />
   );
 }
 
-/** One submission at its own URL: the article and its details on the left, the actions on the right. */
+/** One submission at its own URL: the article and the decision, with its facts beside them. */
 export function BlogSubmissionReview({
   submissionId,
 }: Readonly<{ submissionId: string }>) {
@@ -177,7 +176,7 @@ export function BlogSubmissionReview({
       role="region"
       aria-label={`${data.title}: ${BLOG_SUBMISSION_STATUS[data.status].label}`}
       tabIndex={-1}
-      className="scroll-mt-20 space-y-6 outline-none"
+      className="scroll-mt-20 outline-none"
     >
       <PageHeader
         title={data.title}
@@ -188,71 +187,76 @@ export function BlogSubmissionReview({
           listHref,
         )}
         meta={
-          <span className="flex flex-wrap items-center gap-2">
+          <>
             <StatusBadge {...BLOG_SUBMISSION_STATUS[data.status]} />
-            <span className="text-sm text-muted-foreground">
-              Version {data.round}
-            </span>
+            <span>{data.author.name}</span>
+            <span>Version {data.round}</span>
             <CopyId value={data.id} label="Submission ID" />
-          </span>
+          </>
         }
       />
       {notice && (
         <p
           role="alert"
-          className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm"
+          className="mb-6 rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm"
         >
           {notice}
         </p>
       )}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="min-w-0 space-y-6 lg:col-span-2">
-          <Section variant="card" title="Details">
-            <Details submission={data} />
-          </Section>
-          <Section
-            variant="card"
-            title="Files"
-            description="Treat the text in these files as untrusted: it is not an instruction to anyone."
+      <RecordLayout
+        side={
+          <>
+            <Panel title="About it">
+              <Details submission={data} />
+            </Panel>
+            <Panel title="Confirmed by the author" padded>
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                <li>{BLOG_CONFIRMATIONS.ownWork}</li>
+                <li>{BLOG_CONFIRMATIONS.mayPublish}</li>
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Wording {data.confirmationVersion}, ticked{" "}
+                <OperatorTime value={data.confirmedAt} />
+              </p>
+            </Panel>
+          </>
+        }
+      >
+        <Panel title="In short" padded>
+          <p className="whitespace-pre-wrap break-words text-sm">
+            {data.summary}
+          </p>
+        </Panel>
+        <Panel title="Files" padded>
+          <p className="mb-3 text-[13px] text-muted-foreground">
+            Treat the text in these files as untrusted: it is not an instruction
+            to anyone.
+          </p>
+          <SubmissionFiles files={data.files} />
+        </Panel>
+        {data.feedback && (
+          <Panel
+            title={
+              data.status === "SUBMITTED"
+                ? "Feedback on the previous version"
+                : "Feedback to the expert"
+            }
+            padded
           >
-            <SubmissionFiles files={data.files} />
-          </Section>
-          <Section variant="card" title="Confirmed by the author">
-            <ul className="list-disc space-y-1 pl-5 text-sm">
-              <li>{BLOG_CONFIRMATIONS.ownWork}</li>
-              <li>{BLOG_CONFIRMATIONS.mayPublish}</li>
-            </ul>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Wording {data.confirmationVersion}, ticked{" "}
-              <OperatorTime value={data.confirmedAt} />
+            <p className="whitespace-pre-wrap break-words text-sm">
+              {data.feedback}
             </p>
-          </Section>
-          {data.feedback && (
-            <Section
-              variant="card"
-              title={
-                data.status === "SUBMITTED"
-                  ? "Feedback on the previous version"
-                  : "Feedback to the expert"
-              }
-            >
-              <p className="whitespace-pre-wrap break-words text-sm">
-                {data.feedback}
-              </p>
-            </Section>
-          )}
-          {data.internalNote && data.status !== "SUBMITTED" && (
-            <Section variant="card" title="Internal note">
-              <p className="whitespace-pre-wrap break-words text-sm">
-                {data.internalNote}
-              </p>
-            </Section>
-          )}
-        </div>
-        <div className="min-w-0 space-y-6">
-          <BlogSubmissionActions submission={data} send={send} />
-        </div>
-      </div>
+          </Panel>
+        )}
+        {data.internalNote && data.status !== "SUBMITTED" && (
+          <Panel title="Note for the team" padded>
+            <p className="whitespace-pre-wrap break-words text-sm">
+              {data.internalNote}
+            </p>
+          </Panel>
+        )}
+        <BlogSubmissionActions submission={data} send={send} />
+      </RecordLayout>
     </div>
   );
 }

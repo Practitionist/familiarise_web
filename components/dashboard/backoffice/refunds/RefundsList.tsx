@@ -1,34 +1,43 @@
 "use client";
 
 import { RefundStatus } from "@prisma/client";
-import { usePathname } from "next/navigation";
-import { useMemo } from "react";
+import { formatDistanceToNow } from "date-fns";
+import Link from "next/link";
 import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { DateRangeInputs } from "@/components/dashboard/backoffice/DateRangeInputs";
 import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
+import {
+  DayFilter,
+  Figures,
+  ListTools,
+  When,
+} from "@/components/dashboard/backoffice/money/money-parts";
 import {
   MONEY_PAGE_SIZE,
   useMoneyList,
   type MoneyListParams,
 } from "@/components/dashboard/backoffice/money/useMoneyList";
 import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
+import {
   ShortcutsSheet,
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
-import { FilterBar, TOOLBAR_FILTERS } from "@/components/dashboard/FilterBar";
-import { Stat, StatRow } from "@/components/dashboard/Stat";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import { ResponsiveTable } from "@/components/ui/responsive-table";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import type { ListDateRange } from "@/lib/backoffice/list-date-range";
 import {
   refundListPageSchema,
   type RefundListItem,
 } from "@/lib/backoffice/money-list-schemas";
-
-import { RefundRowActions, refundColumns } from "./refund-columns";
+import { REFUND_WORDS } from "@/lib/backoffice/money-words";
+import { formatPerson } from "@/lib/backoffice/person";
+import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 const REFUNDS_ENDPOINT = "/api/admin/refunds";
 /** The refund dialog refreshes this key once a refund goes through. */
@@ -37,14 +46,6 @@ const ALL = "all";
 const FILTER_KEYS = ["status"] as const;
 
 const statusParam = z.nativeEnum(RefundStatus).nullable().catch(null);
-
-const STATUS_OPTIONS = [
-  { value: ALL, label: "All statuses" },
-  { value: "PENDING", label: "Pending" },
-  { value: "SUCCEEDED", label: "Succeeded" },
-  { value: "FAILED", label: "Failed" },
-  { value: "CANCELLED", label: "Cancelled" },
-];
 
 const SHORTCUTS: readonly Shortcut[] = [
   { keys: "j", does: "Next refund" },
@@ -67,22 +68,54 @@ function refundRequest(
   return params;
 }
 
-/** The table's renderer for a refund's actions. */
-function refundRowActions(basePath: string) {
-  return (refund: RefundListItem) => (
-    <RefundRowActions refund={refund} basePath={basePath} />
+/** What it was for, why it went back, who started it and the case it came from. */
+function RefundFacts({
+  refund,
+  basePath,
+  canOpenCases,
+}: Readonly<{
+  refund: RefundListItem;
+  basePath: string;
+  canOpenCases: boolean;
+}>) {
+  const booking = refund.payment?.booking;
+  const { supportCase, requestedBy, status } = refund;
+  return (
+    <>
+      <span className="block">
+        {booking
+          ? `${SESSION_TYPE_LABEL[booking.type]}: ${booking.title}`
+          : "No booking"}
+        {" · started by "}
+        {requestedBy ? formatPerson(requestedBy).primary : "the system"}
+        {status === "PENDING" &&
+          ` · waiting ${formatDistanceToNow(new Date(refund.createdAt))}`}
+        {supportCase && canOpenCases && (
+          <>
+            {" · "}
+            <Link
+              href={`${basePath}/support/c_${supportCase.id}`}
+              className="relative z-10 font-medium text-foreground underline underline-offset-4"
+            >
+              {supportCase.referenceNumber
+                ? `case ${supportCase.referenceNumber}`
+                : "open the case"}
+            </Link>
+          </>
+        )}
+      </span>
+      {refund.reason && <span className="block">{refund.reason}</span>}
+      <span className="block font-mono text-xs">{refund.refundId}</span>
+    </>
   );
 }
 
-/**
- * Every refund, newest first. `tabQuery` is the page's own query for this
- * list (`tab=all` under tabs), kept on the links the two counts make.
- */
-export function RefundsList({ tabQuery }: Readonly<{ tabQuery: string }>) {
+/** Every refund, newest first; a row opens the payment it came from. */
+export function RefundsList() {
   const { basePath, can } = useBackofficeCapability();
-  const pathname = usePathname();
-  const canOpenUsers = can("users.read");
   const canOpenCases = can("tickets.manage");
+  const paymentHref = (refund: RefundListItem) =>
+    refund.payment ? `${basePath}/payments/${refund.payment.id}` : undefined;
   const refunds = useMoneyList({
     endpoint: REFUNDS_ENDPOINT,
     queryKey: REFUNDS_QUERY_KEY,
@@ -92,103 +125,126 @@ export function RefundsList({ tabQuery }: Readonly<{ tabQuery: string }>) {
     toRequest: refundRequest,
     rowsOf: (page) => page.refunds,
     totalOf: (page) => page.total,
-    rowHref: (refund) =>
-      refund.payment ? `${basePath}/payments/${refund.payment.id}` : undefined,
+    rowHref: paymentHref,
   });
   const { list, day } = refunds;
-  const columns = useMemo(
-    () => refundColumns({ basePath, canOpenUsers, canOpenCases }),
-    [basePath, canOpenUsers, canOpenCases],
-  );
   const filtered = refunds.filterParams.size > 0;
   const stats = refunds.page?.stats;
-  const statusHref = (status: RefundStatus) => {
-    const query = new URLSearchParams(tabQuery);
-    query.set("status", status);
-    return `${pathname}?${query}`;
+  const counted: Partial<Record<RefundStatus, number>> = {
+    PENDING: stats?.pendingCount,
+    FAILED: stats?.failedCount,
   };
+  const options = [
+    { value: ALL, label: "All refunds" },
+    ...Object.values(RefundStatus).map((status) => {
+      const count = counted[status];
+      return {
+        value: status,
+        label: count
+          ? `${REFUND_WORDS[status].label} (${count})`
+          : REFUND_WORDS[status].label,
+      };
+    }),
+  ];
 
   return (
-    <div className="space-y-4">
-      {stats && (
-        <StatRow columns={2}>
-          <Stat
-            label="Pending"
-            value={stats.pendingCount}
-            href={statusHref("PENDING")}
-          />
-          <Stat
-            label="Failed"
-            value={stats.failedCount}
-            tone={stats.failedCount > 0 ? "critical" : "neutral"}
-            href={statusHref("FAILED")}
-          />
-        </StatRow>
-      )}
-      <ResponsiveTable<RefundListItem>
-        toolbar={
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <FilterBar
-              className={TOOLBAR_FILTERS}
-              search={{
-                label: "Search refunds",
-                placeholder: "Refund id, payment id, order id or exact email",
-                value: list.q,
-                onChange: list.setQ,
-              }}
-              selects={[
-                {
-                  key: "status",
-                  label: "Status",
-                  value: statusParam.parse(list.filters.status ?? null) ?? ALL,
-                  options: STATUS_OPTIONS,
-                  onChange: (value) =>
-                    list.setFilter("status", value === ALL ? null : value),
-                },
-              ]}
-              canClear={filtered}
-              onClear={refunds.clear}
-            >
-              <DateRangeInputs
-                value={day}
-                onChange={(side, value) => list.setFilter(side, value)}
+    <>
+      <ListPanel
+        title="All refunds"
+        filters={
+          <ListTools
+            filters={
+              <FilterBar
+                search={{
+                  label: "Search refunds",
+                  placeholder:
+                    "Refund, payment or order number, or exact email",
+                  value: list.q,
+                  onChange: list.setQ,
+                }}
+                selects={[
+                  {
+                    key: "status",
+                    label: "Status",
+                    value:
+                      statusParam.parse(list.filters.status ?? null) ?? ALL,
+                    options,
+                    onChange: (value) =>
+                      list.setFilter("status", value === ALL ? null : value),
+                  },
+                ]}
+                canClear={filtered}
+                onClear={refunds.clear}
+              >
+                <DayFilter
+                  day={day}
+                  onChange={(filters) => list.setParams({ filters })}
+                />
+              </FilterBar>
+            }
+            download={
+              <ExportCsvButton
+                endpoint={REFUNDS_ENDPOINT}
+                filters={refunds.filterParams}
               />
-            </FilterBar>
-            <ExportCsvButton
-              endpoint={REFUNDS_ENDPOINT}
-              filters={refunds.filterParams}
-            />
-          </div>
+            }
+          />
         }
-        columns={columns}
-        rows={refunds.rows}
-        getRowId={(refund) => refund.id}
-        currentRowId={refunds.currentRowId}
-        rowActions={refundRowActions(basePath)}
-        isLoading={refunds.isLoading}
-        error={refunds.isError}
+        loading={refunds.isLoading}
+        failed={refunds.isError}
         onRetry={() => void refunds.refetch()}
+        errorTitle="Refunds could not be loaded"
+        isEmpty={refunds.rows.length === 0}
         empty={
           filtered ? (
             <NoResults onClear={refunds.clear} />
           ) : (
-            <EmptyState title="No refunds yet" />
+            <EmptyState
+              title="No refunds yet"
+              description="Refunds show here as they go out."
+            />
           )
         }
-      />
-      {refunds.total > 0 && (
-        <TablePagination
-          page={list.page}
-          pageSize={MONEY_PAGE_SIZE}
-          total={refunds.total}
-          onPageChange={list.setPage}
-        />
-      )}
+        pagination={{
+          page: list.page,
+          pageSize: MONEY_PAGE_SIZE,
+          total: refunds.total,
+          onPageChange: list.setPage,
+        }}
+      >
+        {refunds.rows.map((refund) => (
+          <ListRow
+            roomy
+            key={refund.id}
+            href={paymentHref(refund)}
+            current={refund.id === refunds.currentRowId}
+            lead={<When at={refund.createdAt} />}
+            title={formatPerson(refund.payment?.buyer).primary}
+            detail={
+              <RefundFacts
+                refund={refund}
+                basePath={basePath}
+                canOpenCases={canOpenCases}
+              />
+            }
+            meta={
+              <Figures
+                amount={formatCurrencyAmountDroppingZeroFraction(
+                  refund.amountPaise,
+                  refund.currency,
+                )}
+              >
+                <StatusBadge {...REFUND_WORDS[refund.status]} />
+              </Figures>
+            }
+          />
+        ))}
+      </ListPanel>
       <ShortcutsSheet
         open={refunds.helpOpen}
         onOpenChange={refunds.setHelpOpen}
         shortcuts={SHORTCUTS}
       />
-    </div>
+    </>
   );
 }

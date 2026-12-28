@@ -9,6 +9,7 @@ import {
 import { experienceValidation } from "@/schemas/shared";
 import { timeZoneSchema } from "@/schemas/common/time-zone";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
+import { webUrlSchema } from "@/schemas/url";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { MAX_OUTSTANDING_UPLOADS } from "@/lib/verification/documents";
 import {
@@ -39,8 +40,8 @@ export const AchievementCreateInputSchema = z.object({
       `Description must be ${LONG_FORM_TEXT_MAX} characters or less`,
     )
     .optional(),
-  url: z.string().url().or(z.literal("")).optional(),
-  imageUrl: z.string().url().or(z.literal("")).optional(),
+  url: webUrlSchema().or(z.literal("")).optional(),
+  imageUrl: webUrlSchema().or(z.literal("")).optional(),
   achievementType: z.nativeEnum(AchievementType).default(AchievementType.OTHER),
 });
 

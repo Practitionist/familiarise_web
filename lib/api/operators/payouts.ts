@@ -5,7 +5,9 @@
  */
 
 import {
+  GatewayPayoutStatus,
   PaymentGateway,
+  PayoutHoldGate,
   PayoutMethod,
   PayoutStatus,
   Prisma,
@@ -64,6 +66,16 @@ export type OperatorPayout = {
   createdAt: Date;
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
   mustPayByAt: Date | null;
+  /** Every reason a person has to approve it, as recorded when it was made. */
+  holdGates: PayoutHoldGate[];
+  /** An admin paused this expert's payouts, so none is approved or sent. */
+  expertPausedAt: Date | null;
+  /** Set while the payout may have been sent and only a person can settle it. */
+  needsReconciliationAt: Date | null;
+  /** When its latest request to the gateway started. */
+  sendStartedAt: Date | null;
+  /** What the gateway itself last reported; null until it answers. */
+  gatewayStatus: GatewayPayoutStatus | null;
 };
 
 export type OperatorPayoutResult = {
@@ -148,6 +160,7 @@ const readPayouts = (
         select: {
           id: true,
           userId: true,
+          payoutsPausedAt: true,
           user: { select: { name: true, email: true } },
         },
       },
@@ -189,6 +202,11 @@ function toOperatorPayout(p: PayoutRow): OperatorPayout {
     gatewayUtr: p.gatewayUtr,
     createdAt: p.createdAt,
     mustPayByAt: p.mustPayByAt,
+    holdGates: p.holdGates,
+    expertPausedAt: p.expertProfile.payoutsPausedAt,
+    needsReconciliationAt: p.needsReconciliationAt,
+    sendStartedAt: p.sendStartedAt,
+    gatewayStatus: p.gatewayStatus,
   };
 }
 

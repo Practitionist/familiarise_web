@@ -118,12 +118,13 @@ export async function GET(
     );
   }
 
+  const readsAll = hasOrgPermission(access.member, "programs.read");
   const program = await prisma.program.findFirst({
     relationLoadStrategy: "join",
     where: {
       id: programId,
       contract: { organizationId: orgId },
-      ...(!hasOrgPermission(access.member, "programs.read") && {
+      ...(!readsAll && {
         assignments: { some: { orgMembershipId: access.member.id } },
       }),
     },
@@ -136,6 +137,7 @@ export async function GET(
           status: true,
           effectiveFrom: true,
           effectiveTo: true,
+          subscription: { select: { model: true } },
         },
       },
       _count: { select: { assignments: true } },
@@ -147,7 +149,20 @@ export async function GET(
   // Surface the in-use lock so the edit dialog can disable money fields
   // without a second round-trip (#777 §B).
   const { locked } = await getProgramLockState(programId);
-  return NextResponse.json({ program: { ...program, locked } });
+  const { subscription, ...contract } = program.contract;
+  return NextResponse.json({
+    program: {
+      ...program,
+      contract,
+      locked,
+      // How the licence is charged is for whoever runs programs, not a person on one.
+      ...(readsAll && {
+        billedPerPerson:
+          program.type === "LICENSED_SEAT" &&
+          subscription?.model === "PER_SEAT",
+      }),
+    },
+  });
 }
 
 // TODO(#1332 server-actions): kept as a Route Handler + useMutation to match the
@@ -285,6 +300,7 @@ async function applyProgramPatch(
     // status, not after it.
     let assignmentsCancelled = 0;
     if (body.status === "CANCELLED") {
+      const endedAt = new Date();
       // Only ACTIVE assignments currently occupy a billed seat — PAUSED
       // assignments already released their seat when paused.
       const activeSeatsToRelease =
@@ -294,14 +310,27 @@ async function applyProgramPatch(
             })
           : undefined;
       const cascaded = await tx.programAssignment.updateMany({
-        where: { programId, status: { in: ["ACTIVE", "PAUSED"] } },
-        data: { status: "CANCELLED", periodEnd: new Date() },
+        where: {
+          programId,
+          status: { in: ["ACTIVE", "PAUSED"] },
+          periodEnd: { gte: endedAt },
+        },
+        data: { status: "CANCELLED", periodEnd: endedAt },
       });
-      assignmentsCancelled = cascaded.count;
+      // A place already past its end keeps it, so no day is added to its bill.
+      const over = await tx.programAssignment.updateMany({
+        where: {
+          programId,
+          status: { in: ["ACTIVE", "PAUSED"] },
+          periodEnd: { lt: endedAt },
+        },
+        data: { status: "CANCELLED" },
+      });
+      assignmentsCancelled = cascaded.count + over.count;
       await releaseSeatsForClosedAssignments(
         tx,
         programId,
-        activeSeatsToRelease ?? cascaded.count,
+        activeSeatsToRelease ?? assignmentsCancelled,
       );
     }
 

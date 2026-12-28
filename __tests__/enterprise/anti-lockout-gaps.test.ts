@@ -133,6 +133,10 @@ function wireTxShim() {
       purchaseOrder: mockedPrisma.purchaseOrder,
       organizationInvoice: mockedPrisma.organizationInvoice,
       billingSubscription: mockedPrisma.billingSubscription,
+      // Signing a draft reads how the organisation pays.
+      billingAccount: {
+        findUnique: vi.fn().mockResolvedValue({ fundingSource: "INVOICE" }),
+      },
       orgAuditLog: mockedPrisma.orgAuditLog,
       notificationOutbox: { upsert: vi.fn().mockResolvedValue(null) },
       user: { findMany: vi.fn().mockResolvedValue([]) },

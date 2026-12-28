@@ -15,6 +15,7 @@ import {
 } from "@prisma/client";
 import {
   computeOverageForBooking,
+  includedTaxPaise,
   surchargeTaxPaise,
 } from "@/lib/payments/billing/overage";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
@@ -51,6 +52,8 @@ export interface RecordOverageInput {
     usageLedgerEntryId: string | null;
   };
   bookingPricePaise: number;
+  /** True for a mentorship session's pre-GST list-price share; a checkout price holds its GST. */
+  priceExcludesGst?: boolean;
   paymentId: string;
   userId: string;
   organizationId: string | null;
@@ -772,15 +775,20 @@ async function recordOrgOverageCharge(
       // violating the parent's leg-sum trigger invariant.
       const effectiveBasePaise = cardLeg ? 0 : basePaise;
       const accrualPaise = effectiveBasePaise + surchargePaise;
-      const taxPaise = await orgSurchargeTaxPaise(
+      // A licensed parent books no GST, so the GST inside its price is booked here.
+      const baseTaxPaise =
+        licenseLeg && !input.priceExcludesGst
+          ? includedTaxPaise(effectiveBasePaise)
+          : 0;
+      const surchargeTax = await orgSurchargeTaxPaise(
         tx,
         input.organizationId,
         surchargePaise,
       );
       const childAccrualPayment = await mintChildOverageAccrualPayment(
         input,
-        accrualPaise,
-        taxPaise,
+        accrualPaise - baseTaxPaise,
+        surchargeTax + baseTaxPaise,
       );
       await tx.overageEvent.create({
         data: {
@@ -790,7 +798,7 @@ async function recordOrgOverageCharge(
           overageBehavior: "CHARGE_ORG",
           basePaise: effectiveBasePaise,
           surchargePaise,
-          marginalPaise: accrualPaise + taxPaise,
+          marginalPaise: accrualPaise + surchargeTax,
           chargeStatus: "PENDING",
           paymentId: childAccrualPayment.id,
         },
@@ -896,6 +904,7 @@ export async function settleFailedMemberOverageAsOrg(
   args: { organizationId: string; overageEventId: string },
 ): Promise<{ childPaymentId: string; accruedPaise: number }> {
   const event = await tx.overageEvent.findUnique({
+    relationLoadStrategy: "join",
     where: { id: args.overageEventId },
     select: {
       id: true,
@@ -923,6 +932,7 @@ export async function settleFailedMemberOverageAsOrg(
               paymentGateway: true,
               billableToOrgInvoiceId: true,
               legs: { select: { source: true } },
+              appointment: { select: { appointmentType: true } },
             },
           },
         },
@@ -975,11 +985,15 @@ export async function settleFailedMemberOverageAsOrg(
     );
   }
 
-  const taxPaise = await orgSurchargeTaxPaise(
+  const surchargeTax = await orgSurchargeTaxPaise(
     tx,
     args.organizationId,
     event.surchargePaise,
   );
+  const baseTaxPaise =
+    licensed && parent.appointment?.appointmentType !== "MENTORSHIP"
+      ? includedTaxPaise(event.basePaise)
+      : 0;
   const accrualPaise = event.basePaise + event.surchargePaise;
   const child = await mintChildOverageAccrualPayment(
     {
@@ -990,8 +1004,8 @@ export async function settleFailedMemberOverageAsOrg(
       organizationId: args.organizationId,
       paymentGateway: parent.paymentGateway,
     },
-    accrualPaise,
-    taxPaise,
+    accrualPaise - baseTaxPaise,
+    surchargeTax + baseTaxPaise,
   );
   await tx.overageEvent.create({
     data: {
@@ -1001,13 +1015,16 @@ export async function settleFailedMemberOverageAsOrg(
       overageBehavior: "CHARGE_ORG",
       basePaise: event.basePaise,
       surchargePaise: event.surchargePaise,
-      marginalPaise: accrualPaise + taxPaise,
+      marginalPaise: accrualPaise + surchargeTax,
       chargeStatus: "PENDING",
       paymentId: child.id,
     },
   });
   await releaseOverageHeldParentEarnings(tx, parent.id);
-  return { childPaymentId: child.id, accruedPaise: accrualPaise + taxPaise };
+  return {
+    childPaymentId: child.id,
+    accruedPaise: accrualPaise + surchargeTax,
+  };
 }
 
 /**

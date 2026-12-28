@@ -938,6 +938,7 @@ export interface ClassSessionLifecycleEmailArgs {
   currency?: string;
   missedCount?: number;
   voided?: boolean;
+  endedEarlyText?: string;
   recordingUrl?: string | null;
   dashboardUrl: string;
 }
@@ -963,6 +964,7 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
           planTitle: args.planTitle,
           voided: args.voided,
           appointmentType: args.appointmentType,
+          endedEarlyText: args.endedEarlyText,
         }),
       render: (r) =>
         React.createElement(ClassSessionEmail, {
@@ -980,6 +982,7 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
           amountText,
           missedCount: args.missedCount,
           voided: args.voided,
+          endedEarlyText: args.endedEarlyText,
           recordingUrl: args.recordingUrl
             ? absolute(args.recordingUrl)
             : undefined,
@@ -1172,6 +1175,8 @@ export interface AppointmentCompletedEmailArgs {
   attendeeUserIds: readonly (string | null | undefined)[];
   planTitle: string;
   appointmentType?: string;
+  /** A class its host ended early: how many sessions ran and what comes back. */
+  endedEarlyText?: string;
   dashboardUrl: string;
 }
 
@@ -1183,6 +1188,7 @@ function buildAppointmentCompletedEmail(args: AppointmentCompletedEmailArgs) {
     kind: "COMPLETED",
     planTitle: args.planTitle,
     appointmentType: args.appointmentType,
+    endedEarlyText: args.endedEarlyText,
     dashboardUrl: absolute(args.dashboardUrl),
   });
 }

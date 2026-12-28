@@ -4,7 +4,8 @@ import { useState } from "react";
 
 import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
+import { Lines } from "@/components/dashboard/backoffice/record-parts";
+import { Panel } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,7 +36,7 @@ function PanDoor({
   return (
     <ConfirmDialog
       trigger={
-        <Button size="sm" variant="outline">
+        <Button variant="outline" className="min-h-10">
           {verify ? "Verify PAN" : "Reject PAN"}
         </Button>
       }
@@ -96,12 +97,26 @@ export function ExpertPanSection({
   canDecide: boolean;
   onDone: () => void;
 }>) {
+  const hint = holderNameHint(pan);
   return (
-    <Section
-      title="PAN"
-      variant="card"
-      actions={
-        canDecide && pan.state !== "NOT_PROVIDED" ? (
+    <Panel title="Tax">
+      <Lines
+        items={[
+          [
+            "PAN",
+            <StatusBadge key="state" {...PAN_STATE[pan.state]} />,
+            pan.panLast4 ? `Ending ${pan.panLast4}` : undefined,
+          ],
+          ["Name stated on PAN", pan.panHolderName ?? "Not stated"],
+          [
+            "Payout account holder",
+            pan.payoutHolderName ?? "No verified account",
+            hint,
+          ],
+        ]}
+      />
+      {canDecide && pan.state !== "NOT_PROVIDED" && (
+        <div className="flex justify-end border-t border-border px-4 py-3 sm:px-5">
           <PanDoor
             key={pan.state}
             userId={userId}
@@ -109,27 +124,8 @@ export function ExpertPanSection({
             pan={pan}
             onDone={onDone}
           />
-        ) : undefined
-      }
-    >
-      <KeyValueList
-        items={[
-          {
-            label: "PAN",
-            value: <StatusBadge {...PAN_STATE[pan.state]} />,
-            hint: pan.panLast4 ? `Ending ${pan.panLast4}` : undefined,
-          },
-          {
-            label: "Name stated on PAN",
-            value: pan.panHolderName ?? "Not stated",
-          },
-          {
-            label: "Payout account holder",
-            value: pan.payoutHolderName ?? "No verified account",
-            hint: holderNameHint(pan),
-          },
-        ]}
-      />
-    </Section>
+        </div>
+      )}
+    </Panel>
   );
 }

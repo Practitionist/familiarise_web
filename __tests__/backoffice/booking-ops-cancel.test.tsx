@@ -110,7 +110,7 @@ async function openCancel(typeWord = true) {
     await screen.findByRole("button", { name: "Cancel booking" }),
   );
   fireEvent.change(
-    await screen.findByLabelText("Reason (kept in the audit log)"),
+    await screen.findByLabelText("Reason (kept in the activity log)"),
     { target: { value: "Expert left the platform" } },
   );
   if (typeWord)

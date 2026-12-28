@@ -3,16 +3,9 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 
+import { TextField } from "@/components/dashboard/form/fields";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 
 /**
  * The monthly GST outward-supplies register — the GSTR-1 working file.
@@ -30,47 +23,32 @@ export function GstRegisterDownload() {
     : null;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-sm font-medium">
-          GST outward-supplies register
-        </CardTitle>
-        <CardDescription>
-          Every tax invoice and credit note issued in one India calendar month,
-          in the layout an accountant prepares GSTR-1 from, ready from the 2nd
-          of the following month.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="gst-register-period">Period (IST month)</Label>
-          <Input
-            id="gst-register-period"
-            type="month"
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="w-56"
-            aria-describedby="gst-register-period-hint"
-          />
-          <p
-            id="gst-register-period-hint"
-            className="text-xs text-muted-foreground"
-          >
-            The month the supplies belong to — October 2026 is 2026-10.
-          </p>
-        </div>
+    <Panel title="GST register for one month">
+      <div className="flex flex-wrap items-end gap-3 p-4 sm:p-5">
+        <TextField
+          id="gst-register-period"
+          label="Month (India)"
+          type="month"
+          value={period}
+          onChange={setPeriod}
+          className="w-56"
+        />
         {href ? (
-          <Button asChild size="sm">
+          <Button asChild className="min-h-10">
             <a href={href} target="_blank" rel="noopener noreferrer">
-              <Download className="mr-1.5 h-4 w-4" /> Download register
+              <Download className="mr-1.5 h-4 w-4" aria-hidden /> Download
             </a>
           </Button>
         ) : (
-          <Button size="sm" disabled>
-            <Download className="mr-1.5 h-4 w-4" /> Download register
+          <Button disabled className="min-h-10">
+            <Download className="mr-1.5 h-4 w-4" aria-hidden /> Download
           </Button>
         )}
-      </CardContent>
-    </Card>
+      </div>
+      <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground sm:px-5">
+        Every tax invoice and credit note made in that month, laid out for
+        GSTR-1. A month’s file is ready from the 2nd of the next month.
+      </p>
+    </Panel>
   );
 }

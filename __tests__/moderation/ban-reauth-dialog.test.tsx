@@ -96,11 +96,10 @@ async function sendBan() {
     </QueryClientProvider>,
   );
   await screen.findByRole("radiogroup", { name: "Decision" });
-  fireEvent.click(screen.getByRole("radio", { name: /^Suspend or ban/ }));
-  type(
-    screen.getByRole("textbox", { name: "Reason" }),
-    "Threatened the expert",
+  fireEvent.click(
+    screen.getByRole("radio", { name: /^Suspend or ban the author/ }),
   );
+  type(screen.getByRole("textbox", { name: "Why" }), "Threatened the expert");
   fireEvent.click(screen.getByRole("button", { name: "Decide" }));
   const ban = within(await screen.findByRole("dialog"));
   fireEvent.click(ban.getByRole("radio", { name: /^Ban/ }));

@@ -15,6 +15,7 @@ export const editorHandlers = () => ({
   onUpdateSlot: vi.fn(),
   onDeleteSlot: vi.fn(),
   onCopyDay: vi.fn(),
+  onSetDayOpen: vi.fn(),
 });
 
 export function editorProps(
@@ -41,9 +42,9 @@ export const validRow = (startTime: string, endTime: string) => ({
   isValid: true,
 });
 
-/** Presses a weekly day's or a custom date's "Add Slot". */
+/** Presses a weekly day's or a custom date's "Add hours". */
 export const addSlot = (day: string) =>
-  fireEvent.click(screen.getByRole("button", { name: `Add Slot for ${day}` }));
+  fireEvent.click(screen.getByRole("button", { name: `Add hours for ${day}` }));
 
 /** Types both times of one row into its labelled inputs. */
 export function typeSlot(day: string, n: number, start: string, end: string) {
@@ -71,7 +72,7 @@ const inputValue = (element: HTMLElement) =>
 export function copyHours(day: string, toDays: string[]) {
   fireEvent.click(
     screen.getByRole("button", {
-      name: `Copy these hours to other days (${day})`,
+      name: `Copy ${day}'s hours to other days`,
     }),
   );
   const panel = screen.getByRole("group", { name: `Copy ${day}'s hours to` });
@@ -81,11 +82,10 @@ export function copyHours(day: string, toDays: string[]) {
   fireEvent.click(within(panel).getByRole("button", { name: "Copy hours" }));
 }
 
-/** Chooses a schedule type by its radio. */
+/** Chooses a schedule type. */
 export const chooseScheduleType = (
-  name: "Weekly Recurring" | "Custom Schedule",
-) =>
-  fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${name}`) }));
+  name: "Same hours every week" | "Only on chosen dates",
+) => fireEvent.click(screen.getByRole("button", { name }));
 
 /**
  * The accessible name of every control a Tab press stops on under `root`, in

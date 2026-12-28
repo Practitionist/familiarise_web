@@ -126,7 +126,7 @@ vi.mock("@/lib/backoffice/products-read", async () => ({
 import { NextRequest } from "next/server";
 
 import { GET as recordingsGet } from "@/app/api/admin/recordings/route";
-import RecordingsPage from "@/app/dashboard/(backoffice)/[tree]/recordings/page";
+import AppointmentsPage from "@/app/dashboard/(backoffice)/[tree]/appointments/page";
 import ProductDetailPage from "@/app/dashboard/(backoffice)/[tree]/products/[productId]/page";
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
@@ -236,12 +236,13 @@ const detail = {
 
 const tree = (role: "ADMIN" | "STAFF") =>
   role === "ADMIN" ? "admin" : "staff";
-const recordingsPage = async () =>
-  renderToStaticMarkup(
-    await RecordingsPage({
+/** What the Appointments page hands its Recordings tab; absent without the right. */
+const recordingsTab = async (): Promise<unknown> =>
+  (
+    await AppointmentsPage({
       params: Promise.resolve({ tree: tree(mockSession().user.role) }),
-    }),
-  );
+    })
+  ).props.children.props.recordings;
 // The decision column reads the query client, as it does under the console's shell.
 const detailPage = async (productId = "dp-1") =>
   renderToStaticMarkup(
@@ -277,7 +278,7 @@ describe("access", () => {
   it("sends a non-operator to their dashboard before any loader runs", async () => {
     mockSession.mockReturnValue(learner);
     const params = Promise.resolve({ tree: "staff" });
-    await expect(RecordingsPage({ params })).rejects.toThrow(
+    await expect(AppointmentsPage({ params })).rejects.toThrow(
       "REDIRECT /dashboard",
     );
     await expect(
@@ -290,12 +291,10 @@ describe("access", () => {
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
-  it("sends an operator without recordings.read to their landing, unread and unaudited", async () => {
+  it("gives an operator without recordings.read no Recordings tab, unread and unaudited", async () => {
     mockSession.mockReturnValue(operator("STAFF"));
     mockRevoked.add("recordings.read");
-    await expect(recordingsPage()).rejects.toThrow(
-      "REDIRECT /dashboard/staff/support",
-    );
+    expect(await recordingsTab()).toBeUndefined();
     expect(mockRefusedCursors).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
@@ -304,7 +303,7 @@ describe("access", () => {
     mockSession.mockReturnValue(operator("STAFF"));
     mockRevoked.add("moderation.manage");
     await expect(detailPage()).rejects.toThrow(
-      "REDIRECT /dashboard/staff/support",
+      "REDIRECT /dashboard/staff/home",
     );
     expect(mockReadDetail).not.toHaveBeenCalled();
   });
@@ -316,35 +315,30 @@ describe("access", () => {
         .map((i) => i.path);
     for (const role of ["ADMIN", "STAFF"] as const) {
       expect(paths(role)).toEqual(
-        expect.arrayContaining(["recordings", "moderation"]),
+        expect.arrayContaining(["appointments", "moderation"]),
       );
-      // Products are a tab of Moderation, not an item of their own.
+      // Recordings are a tab of Appointments, products one of Moderation.
+      expect(paths(role)).not.toContain("recordings");
       expect(paths(role)).not.toContain("products");
     }
-    mockRevoked.add("recordings.read");
     mockRevoked.add("moderation.manage");
-    expect(paths("STAFF")).not.toContain("recordings");
     expect(paths("STAFF")).not.toContain("moderation");
   });
 });
 
-describe("Recordings page", () => {
+describe("the Recordings tab", () => {
   it("hands the client list what it found of storage files with no recording, and reads no list itself", async () => {
     mockSession.mockReturnValue(operator("STAFF"));
-    expect(await recordingsPage()).toContain(
-      JSON.stringify({ orphanFiles: "none", canDeleteOrphans: false }).replace(
-        /"/g,
-        "&quot;",
-      ),
-    );
+    expect(await recordingsTab()).toEqual({
+      orphanFiles: "none",
+      canDeleteOrphans: false,
+    });
     mockRefusedCursors.mockResolvedValue([""]);
     mockSession.mockReturnValue(operator("ADMIN"));
-    expect(await recordingsPage()).toContain(
-      JSON.stringify({ orphanFiles: "some", canDeleteOrphans: true }).replace(
-        /"/g,
-        "&quot;",
-      ),
-    );
+    expect(await recordingsTab()).toEqual({
+      orphanFiles: "some",
+      canDeleteOrphans: true,
+    });
     // The list is read, and audited, by its own route.
     expect(mockReadList).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
@@ -353,7 +347,7 @@ describe("Recordings page", () => {
   it("says so when the files with no recording cannot be checked, and reports it once", async () => {
     mockSession.mockReturnValue(operator("ADMIN"));
     mockRefusedCursors.mockRejectedValue(new Error("checkpoint unreadable"));
-    expect(await recordingsPage()).toContain("unreadable");
+    expect(await recordingsTab()).toMatchObject({ orphanFiles: "unreadable" });
     expect(mockReportError).toHaveBeenCalledTimes(1);
   });
 });

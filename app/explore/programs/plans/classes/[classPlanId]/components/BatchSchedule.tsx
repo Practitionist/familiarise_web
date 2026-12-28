@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
 import {
   buildScheduleModel,
   lengthLabel,
@@ -16,7 +15,13 @@ import {
   zoneSpanLabel,
 } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
-import { Button } from "@/components/ui/button";
+import {
+  FOCUS,
+  OUTLINE,
+  PRIMARY,
+  SUBTITLE,
+  TEXT_LINK,
+} from "@/components/explore/details/styles";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { useSession } from "@/lib/auth-client";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
@@ -86,41 +91,33 @@ function SessionRow({
   return (
     <li
       className={cn(
-        "flex items-center gap-4 py-3",
-        status === "Completed" && "opacity-70",
+        "flex items-center gap-4 border-t-[1.5px] border-page-line py-3.5 last:border-b-[1.5px]",
       )}
     >
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold tabular-nums text-muted-foreground">
+      <span className="w-7 shrink-0 font-bold tabular-nums">
         {entry.number}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-foreground">
+        <p className="font-bold">
           {formatInViewerZone(session.startsAt, zone, "EEE d MMM")}
-          <span className="ml-2 font-normal text-muted-foreground tabular-nums">
+          <span className="ml-2 text-sm font-normal tabular-nums text-zinc-600">
             {timeRange(session.startsAt, session.endsAt, zone)}
           </span>
         </p>
         {details.length > 0 && (
-          <p className="text-xs text-muted-foreground">{details.join(" · ")}</p>
+          <p className="text-sm text-zinc-600">{details.join(" · ")}</p>
         )}
       </div>
       {/* Upcoming is the default and says nothing; only a finished or
           running session carries a word. */}
       {status === "Completed" && (
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span
-            aria-hidden
-            className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40"
-          />
+        <span className="whitespace-nowrap text-sm font-bold text-zinc-600">
           Done
         </span>
       )}
       {status === "Happening Now" && (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-          <span
-            aria-hidden
-            className="h-1.5 w-1.5 rounded-full bg-emerald-500"
-          />
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-bold text-emerald-800">
+          <span aria-hidden className="h-2 w-2 rounded-full bg-emerald-600" />
           Live now
         </span>
       )}
@@ -140,7 +137,14 @@ function BatchSessions({
   batch,
   sessionsPerWeek,
   zone,
-}: Readonly<{ batch: Batch; sessionsPerWeek: number; zone: string }>) {
+  limit = Number.POSITIVE_INFINITY,
+}: Readonly<{
+  batch: Batch;
+  sessionsPerWeek: number;
+  zone: string;
+  /** How many sessions to list, earliest first. */
+  limit?: number;
+}>) {
   const sessions = buildSessionsFromAppointment(batch.appointment);
   // The panel's own title already says the dates are to come.
   if (sessions.length === 0) return null;
@@ -165,32 +169,35 @@ function BatchSessions({
   );
   // One session a week makes every "Week N" heading hold a single row.
   if (sessionsPerWeek <= 1 || !model.multiWeek) {
-    return (
-      <ul className="divide-y divide-border/70">{model.sessions.map(row)}</ul>
-    );
+    return <ul>{model.sessions.slice(0, limit).map(row)}</ul>;
   }
+  const lastShown = model.sessions[Math.min(limit, model.sessions.length) - 1];
   return (
     <div className="space-y-4">
-      {model.weeks.map((week) => (
-        <section key={week.week} aria-label={`Week ${week.week}`}>
-          <h4 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Week {week.week}
-            <span className="font-normal normal-case tracking-normal">
-              {weekRangeLabel(week.firstDay, week.lastDay)}
-            </span>
-            {week.sessions.length === 0 && (
-              <span className="font-normal normal-case tracking-normal">
-                · No sessions this week
+      {model.weeks
+        .filter((week) => week.firstDay <= lastShown.localDay)
+        .map((week) => (
+          <section key={week.week} aria-label={`Week ${week.week}`}>
+            <h4 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-sm font-bold">
+              Week {week.week}
+              <span className="font-normal text-zinc-600">
+                {weekRangeLabel(week.firstDay, week.lastDay)}
               </span>
+              {week.sessions.length === 0 && (
+                <span className="font-normal text-zinc-600">
+                  · No sessions this week
+                </span>
+              )}
+            </h4>
+            {week.sessions.length > 0 && (
+              <ul>
+                {week.sessions
+                  .filter((s) => model.sessions.indexOf(s) < limit)
+                  .map(row)}
+              </ul>
             )}
-          </h4>
-          {week.sessions.length > 0 && (
-            <ul className="divide-y divide-border/70">
-              {week.sessions.map(row)}
-            </ul>
-          )}
-        </section>
-      ))}
+          </section>
+        ))}
     </div>
   );
 }
@@ -203,6 +210,8 @@ function BatchPanel({
   userId,
   enrolledAppointmentIds,
   waitingAppointmentIds,
+  selected = false,
+  onSelect,
 }: Readonly<{
   plan: Plan;
   batch: Batch;
@@ -211,6 +220,9 @@ function BatchPanel({
   userId: string | undefined;
   enrolledAppointmentIds: readonly string[];
   waitingAppointmentIds: readonly string[];
+  /** The schedule beside the list shows this batch. */
+  selected?: boolean;
+  onSelect?: (classId: string) => void;
 }>) {
   const { formatBuyerPriceLabel } = useBuyerPrice();
   const checkoutUrl = `/checkout/plans/class/${plan.id}?eventId=${card.classId}`;
@@ -243,56 +255,120 @@ function BatchPanel({
   }, [returned]);
   const seatOpened =
     returned && !!userId && !enrolled && !waiting && card.canEnrol;
+  const past = card.phase === "completed";
+  const day = (at: Date) => formatInViewerZone(at, zone, "d MMM");
   return (
     <div
       ref={panelRef}
       className={cn(
-        "space-y-4 rounded-2xl border border-border/80 p-5",
-        returned && "border-foreground/40",
+        "grid grid-cols-1 items-start gap-x-5 gap-y-2 border-t-[1.5px] border-page-line py-5 md:grid-cols-[auto_minmax(0,1fr)]",
+        selected && "rounded-[18px] border-transparent bg-page-soft px-4",
+        returned && "outline outline-2 outline-page-deep",
       )}
     >
-      {seatOpened && (
-        <p role="status" className="text-sm font-medium text-foreground">
-          A seat is open in this batch now. You can enrol instead of waiting.
+      {card.startsAt && (
+        <p
+          aria-hidden="true"
+          className="min-w-[1.7em] font-headline text-[clamp(2.75rem,4vw,4.5rem)] font-extrabold leading-none tracking-[-0.05em] md:text-center"
+        >
+          {formatInViewerZone(card.startsAt, zone, "d")}
+          <span className="ml-2 font-sans text-sm font-semibold tracking-normal md:ml-0 md:block">
+            {formatInViewerZone(card.startsAt, zone, "MMM yyyy")}
+          </span>
         </p>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h3 className="font-medium text-foreground">{card.label}</h3>
-          <p className="text-sm text-muted-foreground">
-            {enrolmentLine(
-              card,
-              formatBuyerPriceLabel,
-              (d) => formatInViewerZone(d, zone, "EEE d MMM"),
-              sessions.length,
-            )}
+      <div
+        className={cn("min-w-0 space-y-0.5", !card.startsAt && "md:col-span-2")}
+      >
+        {seatOpened && (
+          <p role="status" className="font-bold">
+            A seat is open in this batch now. You can enrol instead of waiting.
           </p>
-          {card.phase !== "completed" && (
-            <p className="text-sm text-muted-foreground">{seatsLine(card)}</p>
+        )}
+        <h3 className="text-lg font-bold">{card.label}</h3>
+        {card.startsAt && card.endsAt && (
+          <p>
+            {day(card.startsAt)} to {day(card.endsAt)}
+          </p>
+        )}
+        <p className="text-sm">
+          {enrolmentLine(
+            card,
+            formatBuyerPriceLabel,
+            (d) => formatInViewerZone(d, zone, "EEE d MMM"),
+            sessions.length,
+          )}
+        </p>
+        {!past && <p className="text-sm">{seatsLine(card)}</p>}
+        {enrolled && <p className="font-bold">You are enrolled</p>}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1.5">
+          {onSelect &&
+            (selected ? (
+              <span className="inline-flex min-h-11 items-center font-bold">
+                Selected
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSelect(card.classId)}
+                className={cn(OUTLINE, "min-h-11 px-4")}
+              >
+                Choose this batch
+              </button>
+            ))}
+          {canWait && batch.appointment && (
+            <div className="[&_a]:h-auto [&_a]:min-h-11 [&_a]:whitespace-normal [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal">
+              <NotifyMeButton
+                kind="CLASS"
+                eventId={card.classId}
+                waiting={waiting}
+                until={card.awaitsDates ? "dates" : "seat"}
+                signedIn={!!userId}
+                compact
+              />
+            </div>
+          )}
+          {!enrolled && card.canEnrol && (
+            <Link
+              href={href}
+              className={onSelect ? TEXT_LINK : cn(PRIMARY, "min-h-11 px-4")}
+            >
+              Enrol in this batch
+            </Link>
           )}
         </div>
-        {enrolled && <Badge variant="secondary">You are enrolled</Badge>}
-        {canWait && batch.appointment && (
-          <NotifyMeButton
-            kind="CLASS"
-            eventId={card.classId}
-            waiting={waiting}
-            until={card.awaitsDates ? "dates" : "seat"}
-            signedIn={!!userId}
-            compact
-          />
-        )}
-        {!enrolled && card.canEnrol && (
-          <Button asChild size="sm">
-            <Link href={href}>Enrol in this batch</Link>
-          </Button>
+        {past && sessions.length > 0 && (
+          <div className="pt-3">
+            <BatchSessions
+              batch={batch}
+              sessionsPerWeek={plan.sessionsPerWeek}
+              zone={zone}
+            />
+          </div>
         )}
       </div>
-      {sessions.length > 0 && (
-        <p
-          className="text-xs text-muted-foreground"
-          title={canonicalZone(zone)}
-        >
+    </div>
+  );
+}
+
+/** How many sessions the schedule lists before the learner asks for the rest. */
+const FIRST_SESSIONS = 4;
+
+/** The chosen batch's sessions, every time in one named zone. */
+function WeeklySchedule({
+  plan,
+  batch,
+  zone,
+}: Readonly<{ plan: Plan; batch: Batch; zone: string }>) {
+  const [all, setAll] = useState(false);
+  const sessions = buildSessionsFromAppointment(batch.appointment);
+  return (
+    <div>
+      <h3 className={cn(SUBTITLE, "mb-1")}>Weekly schedule</h3>
+      {sessions.length === 0 ? (
+        <p className="text-zinc-600">The dates are still to come.</p>
+      ) : (
+        <p className="mb-3 text-zinc-600" title={canonicalZone(zone)}>
           Times in{" "}
           {zoneSpanLabel(
             sessions.flatMap((session) => [
@@ -307,12 +383,25 @@ function BatchPanel({
         batch={batch}
         sessionsPerWeek={plan.sessionsPerWeek}
         zone={zone}
+        limit={all ? undefined : FIRST_SESSIONS}
       />
+      {sessions.length > FIRST_SESSIONS && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+          className={cn(OUTLINE, FOCUS, "mt-4 w-full")}
+        >
+          {all
+            ? `Show the first ${FIRST_SESSIONS}`
+            : `Show all ${sessions.length}`}
+        </button>
+      )}
     </div>
   );
 }
 
-/** #1819 — the listing's batches as cards, finished batches collapsed. */
+/** The listing's batches, finished ones collapsed, beside the chosen batch's sessions. */
 export function BatchSchedule({
   plan,
   cards,
@@ -320,6 +409,8 @@ export function BatchSchedule({
   enrolledAppointmentIds,
   waitingAppointmentIds,
   viewerUserId,
+  selectedId,
+  onSelect,
 }: Readonly<{
   plan: Plan;
   cards: BatchCard[];
@@ -327,13 +418,21 @@ export function BatchSchedule({
   enrolledAppointmentIds: readonly string[];
   waitingAppointmentIds: readonly string[];
   viewerUserId: string | null;
+  /** The batch whose sessions show; the first current one when the page names none. */
+  selectedId?: string;
+  onSelect?: (classId: string) => void;
 }>) {
   useRefreshOnViewerChange(viewerUserId);
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const byId = new Map(plan.classes.map((c) => [c.id, c]));
+  const current = cards.filter((c) => c.phase !== "completed");
+  const past = cards.filter((c) => c.phase === "completed");
+  const chosenId = selectedId ?? current[0]?.classId;
+  const chosen = chosenId ? byId.get(chosenId) : undefined;
   const panel = (card: BatchCard) => {
     const batch = byId.get(card.classId);
+    const choosable = card.phase !== "completed" && current.length > 1;
     return batch ? (
       <BatchPanel
         key={card.classId}
@@ -344,24 +443,39 @@ export function BatchSchedule({
         userId={userId}
         enrolledAppointmentIds={enrolledAppointmentIds}
         waitingAppointmentIds={waitingAppointmentIds}
+        selected={choosable && card.classId === chosenId}
+        onSelect={choosable ? onSelect : undefined}
       />
     ) : null;
   };
-  const current = cards.filter((c) => c.phase !== "completed");
-  const past = cards.filter((c) => c.phase === "completed");
   if (cards.length === 0) {
-    return <p className="text-muted-foreground">Dates to be announced.</p>;
+    return <p className="text-zinc-600">Dates to be announced.</p>;
   }
   return (
-    <div className="space-y-6">
-      {current.map(panel)}
-      {past.length > 0 && (
-        <details className="rounded-xl border border-border p-4">
-          <summary className="cursor-pointer text-sm font-medium text-foreground">
-            Past batches ({past.length})
-          </summary>
-          <div className="mt-4 space-y-6">{past.map(panel)}</div>
-        </details>
+    <div className="grid gap-x-12 gap-y-8 xl:grid-cols-2 xl:items-start">
+      <div>
+        {current.map(panel)}
+        {past.length > 0 && (
+          <details className="border-y-[1.5px] border-page-line">
+            <summary
+              className={cn(
+                "flex min-h-[3.75rem] cursor-pointer items-center text-lg font-bold",
+                FOCUS,
+              )}
+            >
+              Past batches ({past.length})
+            </summary>
+            {past.map(panel)}
+          </details>
+        )}
+      </div>
+      {chosen && (
+        <WeeklySchedule
+          key={chosen.id}
+          plan={plan}
+          batch={chosen}
+          zone={zone}
+        />
       )}
     </div>
   );

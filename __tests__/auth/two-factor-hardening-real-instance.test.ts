@@ -7,10 +7,17 @@
  * instance (memory adapter), plus the real rate-limit rules.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
+}));
+
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { createAuthMiddleware } from "better-auth/api";
+import { symmetricEncrypt } from "better-auth/crypto";
 import { twoFactor } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
 import { base32 } from "@better-auth/utils/base32";
@@ -97,11 +104,11 @@ const request = (
 const post = (p: string, body: unknown, cookie?: string) =>
   request("POST", p, body, cookie);
 
-const cookieOf = (res: Response) =>
+const cookieOf = (res: Response, name = "session_token") =>
   (res.headers.get("set-cookie") ?? "")
     .split(/,(?=\s*[\w.-]+=)/)
     .map((c) => c.split(";")[0].trim())
-    .filter((c) => c.includes("session_token="))
+    .filter((c) => c.includes(`${name}=`))
     .join("; ");
 const sessionRow = (cookie: string) => {
   const token = decodeURIComponent(cookie.split("=")[1] ?? "").split(".")[0];
@@ -119,8 +126,11 @@ async function signUp(email: string, role: string) {
   return cookieOf(res);
 }
 
-/** Signs up an operator and enrols TOTP; returns the fresh enrolled cookie. */
-async function enrolledOperator(email: string) {
+const totp = (secret: string) =>
+  createOTP(secret, { period: 30, digits: 6 }).totp();
+
+/** Signs up an operator and enrols TOTP; returns the fresh cookie and the secret. */
+async function enrolOperator(email: string) {
   const cookie = await signUp(email, "STAFF");
   const enable = await post(
     "/two-factor/enable",
@@ -131,11 +141,32 @@ async function enrolledOperator(email: string) {
   const secret = new TextDecoder().decode(
     base32.decode(new URL(totpURI).searchParams.get("secret") ?? ""),
   );
-  const code = await createOTP(secret, { period: 30, digits: 6 }).totp();
+  const code = await totp(secret);
   const verify = await post("/two-factor/verify-totp", { code }, cookie);
   expect(verify.status).toBe(200);
-  return cookieOf(verify);
+  return { cookie: cookieOf(verify), secret };
 }
+
+const enrolledOperator = async (email: string) =>
+  (await enrolOperator(email)).cookie;
+
+/** An enrolled operator who has given the password and now owes a code. */
+async function challengedOperator(email: string) {
+  const { cookie, secret } = await enrolOperator(email);
+  const signIn = await post("/sign-in/email", { email, password: PASSWORD });
+  const challenge = cookieOf(signIn, "two_factor");
+  expect(challenge).not.toBe("");
+  const user = db.user.find((u) => u.email === email);
+  const row = db.twoFactor.find((r) => r.userId === user?.id);
+  if (!row) throw new Error("no two-factor row");
+  return { cookie, secret, challenge, row };
+}
+
+const underAnotherKey = () =>
+  symmetricEncrypt({
+    key: "a-different-secret-of-at-least-32-characters",
+    data: "anything",
+  });
 
 describe("two-factor hardening on a real instance", () => {
   it("refuses trustDevice on a verify endpoint", async () => {
@@ -270,6 +301,149 @@ describe("two-factor hardening on a real instance", () => {
     await expect(ok.json()).resolves.toMatchObject({
       authenticatorSelection: { userVerification: "required" },
     });
+  });
+});
+
+describe("a two-factor row this deployment cannot decrypt", () => {
+  // First, because the report is once per process and later cases would use it up.
+  it("reaches Sentry once per process, under one fixed fingerprint", async () => {
+    const { challenge, row } = await challengedOperator("once@example.test");
+    row.secret = await underAnotherKey();
+    for (let i = 0; i < 2; i++) {
+      await post("/two-factor/verify-totp", { code: "123456" }, challenge);
+    }
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(expect.any(Error), {
+      subsystem: "auth",
+      op: "two-factor-secret-unreadable",
+      fingerprint: ["two-factor-secret-unreadable"],
+    });
+  });
+
+  it.each([
+    ["/two-factor/verify-totp", "secret", "another key", underAnotherKey],
+    [
+      "/two-factor/verify-totp",
+      "secret",
+      "a key version it does not hold",
+      async () => `$ba$7$${await underAnotherKey()}`,
+    ],
+    [
+      "/two-factor/verify-backup-code",
+      "backupCodes",
+      "another key",
+      underAnotherKey,
+    ],
+  ])(
+    "answers a typed 422 on %s when %s was written under %s",
+    async (path, column, how, stored) => {
+      const { challenge, row } = await challengedOperator(
+        `${column}-${how.replace(/ /g, "-")}@example.test`.toLowerCase(),
+      );
+      row[column] = await stored();
+
+      const res = await post(path, { code: "123456" }, challenge);
+
+      expect(res.status).toBe(422);
+      await expect(res.json()).resolves.toMatchObject({
+        code: "TWO_FACTOR_SECRET_UNREADABLE",
+      });
+    },
+  );
+
+  it("spends no attempt, so the challenge still works once the row is readable", async () => {
+    const { challenge, row, secret } = await challengedOperator(
+      "spends@example.test",
+    );
+    const readable = row.secret;
+    row.secret = await underAnotherKey();
+    // One more than the plugin allows per challenge.
+    for (let i = 0; i < 6; i++) {
+      const res = await post(
+        "/two-factor/verify-totp",
+        { code: "123456" },
+        challenge,
+      );
+      expect(res.status).toBe(422);
+    }
+    expect(row.failedVerificationCount ?? 0).toBe(0);
+
+    row.secret = readable;
+    const ok = await post(
+      "/two-factor/verify-totp",
+      { code: await totp(secret) },
+      challenge,
+    );
+    expect(ok.status).toBe(200);
+  });
+
+  it("gives the step-up server call the same code", async () => {
+    const { cookie, row } = await challengedOperator("server@example.test");
+    row.secret = await underAnotherKey();
+    await expect(
+      auth.api.verifyTOTP({
+        body: { code: "123456" },
+        headers: new Headers({ cookie }),
+      }),
+    ).rejects.toMatchObject({ body: { code: "TWO_FACTOR_SECRET_UNREADABLE" } });
+  });
+
+  it("leaves the plugin's own answers alone", async () => {
+    const { challenge, row } = await challengedOperator("answers@example.test");
+    const wrong = await post(
+      "/two-factor/verify-totp",
+      { code: "000000" },
+      challenge,
+    );
+    expect(wrong.status).toBe(401);
+    await expect(wrong.json()).resolves.toMatchObject({ code: "INVALID_CODE" });
+
+    row.secret = await underAnotherKey();
+    const noChallenge = await post("/two-factor/verify-totp", {
+      code: "123456",
+    });
+    expect(noChallenge.status).toBe(401);
+    await expect(noChallenge.json()).resolves.toMatchObject({
+      code: "INVALID_TWO_FACTOR_COOKIE",
+    });
+
+    row.lockedUntil = new Date(Date.now() + MINUTE);
+    const locked = await post(
+      "/two-factor/verify-totp",
+      { code: "123456" },
+      challenge,
+    );
+    expect(locked.status).toBe(429);
+    await expect(locked.json()).resolves.toMatchObject({
+      code: "ACCOUNT_TEMPORARILY_LOCKED",
+    });
+  });
+
+  it("does not call a failed database read an unreadable secret", async () => {
+    const { challenge } = await challengedOperator("db-down@example.test");
+    const rows = db.twoFactor;
+    Object.defineProperty(db, "twoFactor", {
+      configurable: true,
+      get: () => {
+        throw new Error("database unavailable");
+      },
+    });
+    try {
+      const res = await post(
+        "/two-factor/verify-totp",
+        { code: "123456" },
+        challenge,
+      );
+      expect(res.status).toBe(500);
+      expect(await res.text()).not.toContain("TWO_FACTOR_SECRET_UNREADABLE");
+    } finally {
+      Object.defineProperty(db, "twoFactor", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: rows,
+      });
+    }
   });
 });
 

@@ -1,328 +1,371 @@
 "use client";
 
-import { useState } from "react";
+/**
+ * Payouts › Shares: how each booking is shared, and what it was before. A share
+ * for one kind of session is offered only while the server uses them.
+ */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { z } from "zod";
 
-import { Section } from "@/components/dashboard/Section";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { SelectField, TextField } from "@/components/dashboard/form/fields";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { toast } from "@/hooks/use-toast";
+import { useRerenderAfter } from "@/hooks/useRerenderAfter";
+import { longDay } from "@/lib/dashboard/org-commerce/days";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import { FieldError } from "@/components/ui/field-error";
-import { useToast } from "@/hooks/use-toast";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
-import { humanizeEnum } from "@/lib/ui/tone";
+  getJson,
+  orgApi,
+  refusalText,
+  sendJson,
+} from "@/lib/dashboard/org-commerce/request";
+import { FormDialog } from "../settings/parts";
+import { payoutsKey, refreshPayouts } from "./payout-api";
 
-interface RateCard {
-  id: string;
-  planType: string | null;
-  planId: string | null;
-  ownerContractId: string | null;
-  platformBps: number;
-  orgBps: number;
-  expertBps: number;
-  effectiveFrom: string;
-  effectiveTo: string | null;
-}
+const split = z.object({
+  platformBps: z.number(),
+  orgBps: z.number(),
+  expertBps: z.number(),
+});
+type Split = z.output<typeof split>;
 
-const PLAN_TYPES = ["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS"] as const;
-const ALL_PLANS = "ALL";
+const card = split.extend({
+  id: z.string(),
+  planType: z
+    .enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS"])
+    .nullable(),
+  planId: z.string().nullable(),
+  effectiveFrom: z.string(),
+  effectiveTo: z.string().nullable(),
+});
+type Card = z.output<typeof card>;
 
-const pct = (bps: number) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 2)}%`;
-const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+const sharesSchema = z.object({
+  data: z.array(card),
+  standard: split,
+  scopedInUse: z.boolean(),
+});
 
-function scopeLabel(card: RateCard): string {
-  if (card.ownerContractId) return "Contract";
-  if (card.planId) return "One plan";
-  if (card.planType) return `${humanizeEnum(card.planType)} plans`;
-  return "Organization default";
-}
+const EVERY = "ALL";
+const KINDS: Record<NonNullable<Card["planType"]>, string> = {
+  CONSULTATION: "One-to-one calls",
+  MENTORSHIP: "Mentorships",
+  WEBINAR: "Webinars",
+  CLASS: "Classes",
+};
 
-async function sendJson(url: string, method: string, body: unknown) {
-  const res = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(errorMessageFromBody(json, "Couldn't save."));
-  return json;
-}
+const percent = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
+const inWords = (s: Split, orgName: string) =>
+  `Familiarise ${percent(s.platformBps)}, ${orgName} ${percent(s.orgBps)}, the expert ${percent(s.expertBps)}`;
 
-function NewSplitForm({ orgId }: Readonly<{ orgId: string }>) {
-  const [platform, setPlatform] = useState("");
-  const [org, setOrg] = useState("");
-  const [expert, setExpert] = useState("");
-  const [planType, setPlanType] = useState<string>(ALL_PLANS);
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-
-  // Percent in the form, basis points on the wire (integer, sums to 10000).
-  const bps = (v: string) => Math.round(Number(v) * 100);
-
-  const create = useMutation({
-    mutationFn: () =>
-      sendJson(`/api/organizations/${orgId}/rate-cards`, "POST", {
-        platformBps: bps(platform),
-        orgBps: bps(org),
-        expertBps: bps(expert),
-        planType: planType === ALL_PLANS ? null : planType,
-        reason: reason.trim() || undefined,
-      }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["org-rate-cards", orgId],
-      });
-      toast({
-        title: "New split in effect",
-        description:
-          "Bookings from now on settle at this split; earlier ones keep theirs.",
-      });
-      setPlatform("");
-      setOrg("");
-      setExpert("");
-      setReason("");
-    },
-    onError: (e: Error) => setError(e.message),
-  });
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    // #1527 review — `Number("")` is 0, so a blank field used to pass as a
-    // silent 0% share instead of the "fill this in" error it should be.
-    const raw = [platform, org, expert];
-    if (raw.some((v) => v.trim() === "")) {
-      setError("Enter a percentage for each share.");
-      return;
-    }
-    const parts = raw.map(bps);
-    if (parts.some((p) => !Number.isFinite(p) || p < 0)) {
-      setError("Enter a percentage for each share.");
-      return;
-    }
-    if (parts.reduce((a, b) => a + b, 0) !== 10_000) {
-      setError("The three shares must add up to 100%.");
-      return;
-    }
-    create.mutate();
-  };
-
-  const pctInput = (
-    id: string,
-    label: string,
-    value: string,
-    set: (v: string) => void,
-  ) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="number"
-        min={0}
-        max={100}
-        step="0.01"
-        inputMode="decimal"
-        value={value}
-        onChange={(e) => set(e.target.value)}
-      />
+/** The three shares as one bar; the words under it say the same. */
+export function SplitBar({
+  shares,
+  orgName,
+}: Readonly<{ shares: Split; orgName: string }>) {
+  const words = inWords(shares, orgName);
+  const parts = [
+    { bps: shares.platformBps, className: "bg-foreground/15" },
+    { bps: shares.orgBps, className: "bg-foreground/35" },
+    { bps: shares.expertBps, className: "bg-foreground text-background" },
+  ];
+  return (
+    <div>
+      <div
+        role="img"
+        aria-label={words}
+        className="flex h-9 overflow-hidden rounded-lg text-xs font-semibold tabular-nums"
+      >
+        {parts
+          .filter((p) => p.bps > 0)
+          .map((p) => (
+            <span
+              key={p.className}
+              className={`grid min-w-0 place-items-center overflow-hidden ${p.className}`}
+              style={{ width: `${p.bps / 100}%` }}
+            >
+              {/* A sliver has no room for its number. */}
+              {p.bps >= 700 && percent(p.bps)}
+            </span>
+          ))}
+      </div>
+      <p className="mt-2 text-sm text-muted-foreground">{words}.</p>
     </div>
   );
+}
+
+const toBps = (value: string) =>
+  value.trim() === "" ? Number.NaN : Math.round(Number(value) * 100);
+
+function ChangeShares({
+  orgId,
+  orgName,
+  current,
+  leastPlatformBps,
+  offersKinds,
+  onClose,
+}: Readonly<{
+  orgId: string;
+  orgName: string;
+  current: Split;
+  leastPlatformBps: number;
+  offersKinds: boolean;
+  onClose: () => void;
+}>) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({
+    platform: String(current.platformBps / 100),
+    org: String(current.orgBps / 100),
+    expert: String(current.expertBps / 100),
+    kind: EVERY,
+    why: "",
+  });
+  const [problem, setProblem] = useState<string | null>(null);
+  const set = (key: keyof typeof form) => (value: string) =>
+    setForm((f) => ({ ...f, [key]: value }));
+  const next: Split = {
+    platformBps: toBps(form.platform),
+    orgBps: toBps(form.org),
+    expertBps: toBps(form.expert),
+  };
+  const shares = Object.values(next);
+  const total = shares.reduce((sum, bps) => sum + bps, 0);
+  const complete = shares.every((bps) => bps >= 0) && total === 10_000;
+
+  const wrong = (): string | null => {
+    if (shares.some((bps) => !(bps >= 0))) return "Fill in all three shares.";
+    if (total !== 10_000) {
+      return `The three shares have to make 100%. They make ${percent(total)} now.`;
+    }
+    return next.platformBps < leastPlatformBps
+      ? `Familiarise’s share is at least ${percent(leastPlatformBps)}.`
+      : null;
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      sendJson(orgApi(orgId, "rate-cards"), "POST", {
+        ...next,
+        planType: form.kind === EVERY ? null : form.kind,
+        reason: form.why.trim() || undefined,
+      }),
+    onSuccess: async () => {
+      await refreshPayouts(queryClient, orgId);
+      toast({ title: "The new shares are in use" });
+      onClose();
+    },
+    onError: (error) => setProblem(refusalText(error)),
+  });
 
   return (
-    <form
-      onSubmit={submit}
-      className="max-w-3xl space-y-4"
-      aria-label="New split"
+    <FormDialog
+      title="Change the shares"
+      description="This applies to bookings from now on. Earlier ones keep the shares they had."
+      submitLabel="Use these shares"
+      pendingLabel="Saving…"
+      isPending={save.isPending}
+      problem={problem}
+      onClose={onClose}
+      onSubmit={() => {
+        const found = wrong();
+        setProblem(found);
+        if (!found) save.mutate();
+      }}
     >
-      <div className="grid gap-4 sm:grid-cols-3">
-        {pctInput("split-platform", "Platform %", platform, setPlatform)}
-        {pctInput("split-org", "Organization %", org, setOrg)}
-        {pctInput("split-expert", "Expert %", expert, setExpert)}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField
+          label="Familiarise %"
+          type="number"
+          hint={`At least ${leastPlatformBps / 100}`}
+          value={form.platform}
+          onChange={set("platform")}
+        />
+        <TextField
+          label="You %"
+          type="number"
+          value={form.org}
+          onChange={set("org")}
+        />
+        <TextField
+          label="Expert %"
+          type="number"
+          value={form.expert}
+          onChange={set("expert")}
+        />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="split-plan-type">Applies to</Label>
-          <Select value={planType} onValueChange={setPlanType}>
-            <SelectTrigger id="split-plan-type">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_PLANS}>Every plan (default)</SelectItem>
-              {PLAN_TYPES.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {humanizeEnum(t)} plans
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="split-reason">Reason (optional)</Label>
-          <Input
-            id="split-reason"
-            value={reason}
-            maxLength={500}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </div>
-      </div>
-      <FieldError message={error} />
-      <Button type="submit" disabled={create.isPending}>
-        {create.isPending ? "Saving…" : "Start this split now"}
-      </Button>
-    </form>
+      {complete && <SplitBar shares={next} orgName={orgName} />}
+      {offersKinds && (
+        <SelectField
+          label="For"
+          value={form.kind}
+          onChange={set("kind")}
+          options={[
+            { value: EVERY, label: "Every booking" },
+            ...Object.entries(KINDS).map(([value, label]) => ({
+              value,
+              label: `${label} only`,
+            })),
+          ]}
+        />
+      )}
+      <TextField
+        label="Why"
+        optional
+        hint="Kept in the activity log."
+        value={form.why}
+        maxLength={500}
+        onChange={set("why")}
+      />
+    </FormDialog>
   );
 }
 
-/**
- * Payouts › Rate cards (#1527 Q6): the platform / organization / expert split.
- * Cards are append-only — a change starts a new card and closes the old one,
- * so settled earnings keep the split they used. Mutations are OWNER +
- * BILLING_ADMIN on the server (`payouts.manage` here).
- */
 export function RateCardsPanel({
   orgId,
+  orgName,
   canManage,
-}: Readonly<{ orgId: string; canManage: boolean }>) {
-  const [showHistory, setShowHistory] = useState(false);
+}: Readonly<{ orgId: string; orgName: string; canManage: boolean }>) {
   const queryClient = useQueryClient();
-  const { data, isPending, isError, refetch } = useQuery({
-    queryKey: ["org-rate-cards", orgId, showHistory],
-    queryFn: async (): Promise<RateCard[]> => {
-      const res = await fetch(
-        `/api/organizations/${orgId}/rate-cards?scope=${showHistory ? "all" : "current"}`,
-      );
-      if (!res.ok) throw new Error("Failed to load rate cards");
-      return ((await res.json()) as { data: RateCard[] }).data;
-    },
+  const [changing, setChanging] = useState(false);
+  const [ending, setEnding] = useState<Card | null>(null);
+  const read = useQuery({
+    queryKey: [...payoutsKey(orgId), "shares"],
+    queryFn: () => getJson(orgApi(orgId, "rate-cards?scope=all"), sharesSchema),
   });
 
-  const retire = async (card: RateCard) => {
-    // A minute ahead: the server refuses an end date in the past.
-    await sendJson(
-      `/api/organizations/${orgId}/rate-cards/${card.id}`,
-      "PATCH",
-      {
-        effectiveTo: new Date(Date.now() + 60_000).toISOString(),
-      },
-    );
-    await queryClient.invalidateQueries({
-      queryKey: ["org-rate-cards", orgId],
-    });
-  };
+  // The next moment a share starts or ends, so each moves to its place on time.
+  const [nextChange] = (read.data?.data ?? [])
+    .flatMap((c) => [c.effectiveFrom, c.effectiveTo ?? c.effectiveFrom])
+    .filter((at) => Date.parse(at) > Date.now())
+    .sort((a, b) => Date.parse(a) - Date.parse(b));
+  useRerenderAfter(nextChange ?? null);
 
-  const columns: ResponsiveColumn<RateCard>[] = [
-    {
-      key: "scope",
-      header: "Applies to",
-      primary: true,
-      cell: (c) => scopeLabel(c),
-    },
-    {
-      key: "split",
-      header: "Platform · Org · Expert",
-      className: "tabular-nums",
-      cell: (c) =>
-        `${pct(c.platformBps)} · ${pct(c.orgBps)} · ${pct(c.expertBps)}`,
-    },
-    {
-      key: "from",
-      header: "Since",
-      className: "text-muted-foreground",
-      cell: (c) => fmtDate(c.effectiveFrom),
-    },
-    {
-      key: "state",
-      header: "State",
-      cell: (c) =>
-        c.effectiveTo && new Date(c.effectiveTo) <= new Date() ? (
-          <StatusBadge
-            label={`Ended ${fmtDate(c.effectiveTo)}`}
-            tone="neutral"
-          />
-        ) : (
-          <StatusBadge label="In effect" tone="success" />
-        ),
-    },
-  ];
-
-  const renderActions = (card: RateCard) =>
-    canManage && !card.effectiveTo ? (
-      <ConfirmDialog
-        title="End this rate card?"
-        description="Bookings after this point stop using this split. Earnings already settled keep it."
-        confirmLabel="End card"
-        tone="destructive"
-        onConfirm={() => retire(card)}
-        trigger={
-          <Button size="sm" variant="ghost">
-            End
-          </Button>
-        }
+  if (read.isError && !read.data) {
+    return (
+      <ErrorState
+        title="We couldn’t load the shares"
+        description="Nothing has changed. Check your connection and try again."
+        onRetry={() => void read.refetch()}
       />
-    ) : null;
+    );
+  }
+  if (!read.data) return <PanelRowsSkeleton rows={2} />;
+
+  const { data: cards, standard, scopedInUse } = read.data;
+  const now = Date.now();
+  const inUse = (c: Card) =>
+    Date.parse(c.effectiveFrom) <= now &&
+    (c.effectiveTo === null || Date.parse(c.effectiveTo) > now);
+  const general = cards.filter((c) => c.planType === null && c.planId === null);
+  const current = general.find(inUse);
+  const upcoming = general.filter((c) => Date.parse(c.effectiveFrom) > now);
+  const earlier = general.filter(
+    (c) => c.effectiveTo !== null && Date.parse(c.effectiveTo) <= now,
+  );
+  const byKind = scopedInUse
+    ? cards.filter((c) => c.planType !== null && c.planId === null && inUse(c))
+    : [];
 
   return (
     <>
-      <Section
-        title="Splits"
-        description="How each booking's price divides between the platform, this organization and the delivering expert."
-        actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={showHistory}
-            onClick={() => setShowHistory((v) => !v)}
-          >
-            {showHistory ? "Current only" : "Show history"}
-          </Button>
+      <Panel
+        title="How each booking is shared"
+        padded
+        action={
+          canManage && (
+            <Button
+              variant="ghost"
+              className="min-h-10"
+              onClick={() => setChanging(true)}
+            >
+              Change it
+            </Button>
+          )
         }
       >
-        {isError ? (
-          <ErrorState
-            title="Couldn't load rate cards"
-            onRetry={() => void refetch()}
-          />
-        ) : (
-          <ResponsiveTable<RateCard>
-            columns={columns}
-            rows={data ?? []}
-            getRowId={(c) => c.id}
-            rowActions={renderActions}
-            isLoading={isPending}
-            empty="No rate card yet. Start one below to set how bookings split."
-          />
-        )}
-      </Section>
-      {canManage && (
-        <Section
-          title="Start a new split"
-          description="Takes effect now and closes the current card for the same scope."
-        >
-          <NewSplitForm orgId={orgId} />
-        </Section>
+        <SplitBar shares={current ?? standard} orgName={orgName} />
+        <p className="mt-1 text-sm text-muted-foreground">
+          {current
+            ? `In use since ${longDay(current.effectiveFrom)}. Earlier bookings keep the shares they had.`
+            : "These are the standard shares."}
+        </p>
+        {upcoming.map((c) => (
+          <p key={c.id} className="mt-3 text-sm">
+            From {longDay(c.effectiveFrom)}: {inWords(c, orgName)}.
+          </p>
+        ))}
+      </Panel>
+      {byKind.length > 0 && (
+        <Panel title="Different shares for one kind of session">
+          <PanelRows>
+            {byKind.map((c) => (
+              <PanelRow
+                key={c.id}
+                title={c.planType ? KINDS[c.planType] : ""}
+                detail={`${inWords(c, orgName)} · since ${longDay(c.effectiveFrom)}`}
+                actions={
+                  canManage && (
+                    <Button
+                      variant="outline"
+                      className="min-h-10"
+                      onClick={() => setEnding(c)}
+                    >
+                      End
+                    </Button>
+                  )
+                }
+              />
+            ))}
+          </PanelRows>
+        </Panel>
       )}
+      {earlier.length > 0 && (
+        <Panel title="Earlier shares">
+          <PanelRows>
+            {earlier.map((c) => (
+              <PanelRow
+                key={c.id}
+                title={inWords(c, orgName)}
+                detail={`${longDay(c.effectiveFrom)} to ${longDay(c.effectiveTo ?? c.effectiveFrom)}`}
+              />
+            ))}
+          </PanelRows>
+        </Panel>
+      )}
+      {changing && (
+        <ChangeShares
+          orgId={orgId}
+          orgName={orgName}
+          current={current ?? standard}
+          leastPlatformBps={standard.platformBps}
+          offersKinds={scopedInUse}
+          onClose={() => setChanging(false)}
+        />
+      )}
+      <ConfirmDialog
+        open={ending !== null}
+        onOpenChange={(open) => !open && setEnding(null)}
+        title={`Stop these shares for ${ending?.planType ? KINDS[ending.planType].toLowerCase() : "them"}?`}
+        description="From a minute from now, bookings use the shares above. Earlier ones keep theirs."
+        confirmLabel="Stop using them"
+        cancelLabel="Keep them"
+        onConfirm={async () => {
+          if (!ending) return;
+          try {
+            // A minute ahead: the server refuses an end that has already passed.
+            await sendJson(orgApi(orgId, `rate-cards/${ending.id}`), "PATCH", {
+              effectiveTo: new Date(Date.now() + 60_000).toISOString(),
+            });
+          } catch (error) {
+            throw new Error(refusalText(error));
+          }
+          await refreshPayouts(queryClient, orgId);
+        }}
+      />
     </>
   );
 }

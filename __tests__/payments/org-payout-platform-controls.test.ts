@@ -32,6 +32,11 @@ function matches(row: Row, where: Where): boolean {
 let payout: Row;
 let actorId = vi.hoisted(() => "admin_1");
 
+// The items a person answers are read on real Postgres in payout-person-answer.db.test.ts.
+vi.mock("../../lib/payments/payouts/person-answer-gate", () => ({
+  awaitsPersonsAnswer: async () => false,
+  lockEarningsForSend: async () => undefined,
+}));
 vi.mock("../../lib/payments/payouts/payout-controls", async () =>
   (
     await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
@@ -157,6 +162,8 @@ const db = await vi.hoisted(async () => {
       findFirst: vi.fn(async () => payout),
       findUnique: vi.fn(async (): Promise<Row | null> => payout),
       findUniqueOrThrow: vi.fn(async () => payout),
+      // Nothing else paid: the 30-day sum is tested on real Postgres.
+      aggregate: vi.fn(async () => ({ _sum: { amountPaise: null } })),
       findMany: vi.fn(async ({ where }: { where: Where }) =>
         [payout].filter((r) => matches(r, where)),
       ),

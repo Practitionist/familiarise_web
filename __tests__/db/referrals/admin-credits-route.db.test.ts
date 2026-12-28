@@ -6,8 +6,10 @@ import { Prisma } from "@prisma/client";
 
 import { GET, POST } from "../../../app/api/admin/referrals/credits/route";
 import prisma from "../../../lib/prisma";
+import { REFERRAL_CREDIT_MAX_PAISE } from "../../../lib/referrals/credit-limit";
 import { raceBehindLock, seedUser, settledValues } from "../seed";
 import { post, signInAs } from "../harness-operator";
+import { signedIn } from "../harness-signed-in";
 
 vi.mock("../../../lib/auth-server", async () =>
   (
@@ -132,6 +134,43 @@ describe("issuing a referral credit", () => {
     expect(
       await prisma.opsActionLog.count({ where: { actorUserId: admin } }),
     ).toBe(1);
+  });
+});
+
+describe("the most one credit may be", () => {
+  it("goes at the limit; one paisa more is refused in plain words, writing nothing", async () => {
+    const admin = await signInAs("ADMIN");
+    const { userId } = await seedUser();
+
+    const refused = await issue(
+      userId,
+      randomUUID(),
+      REFERRAL_CREDIT_MAX_PAISE + 1,
+    );
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      error: "One credit can be ₹10,000 at most.",
+    });
+    expect((await booksOf(userId)).credits).toEqual([]);
+    expect(
+      await prisma.opsActionLog.count({ where: { actorUserId: admin } }),
+    ).toBe(0);
+
+    expect(
+      (await issue(userId, randomUUID(), REFERRAL_CREDIT_MAX_PAISE)).status,
+    ).toBe(201);
+  });
+
+  it("asks an admin who signed in a while ago to sign in again, giving nothing", async () => {
+    await signInAs("ADMIN");
+    const { userId } = await seedUser();
+    signedIn.current!.signedInAt = new Date(Date.now() - 16 * 60_000);
+
+    const res = await issue(userId, randomUUID());
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "REAUTH_REQUIRED" });
+    expect((await booksOf(userId)).credits).toEqual([]);
   });
 });
 
