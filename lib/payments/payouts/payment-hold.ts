@@ -8,6 +8,7 @@ import { EarningsHoldReason, EarningStatus } from "@prisma/client";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
 import { cancelOpenPayoutsForPayments } from "./cancel-open-payouts";
+import { lockPayoutsOf } from "./unsent-payout";
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
@@ -116,15 +117,20 @@ export async function touchBatchedEarnings(
 
 /**
  * Holds the earnings of payments whose refund a person sizes, in the commit
- * that writes the item. An earning in a payout not yet sent leaves it, as an
- * owed refund's stamp takes it out; the hold comes first, so no batch can claim
- * a ready earning once the payouts are read.
+ * that writes the item. An earning in a payout whose send has not started leaves
+ * it, claimed or not; the hold comes first, so no batch can claim a ready
+ * earning once the payouts are read.
  */
 export async function holdForPersonsAnswer(
   tx: Tx,
   holds: readonly PaymentHold[],
 ): Promise<void> {
   if (holds.length === 0) return;
+  // Payouts first, then their earnings: the one lock order.
+  await lockPayoutsOf(
+    tx,
+    holds.map((h) => h.paymentId),
+  );
   await holdPaymentEarnings(tx, holds);
   await touchBatchedEarnings(
     tx,
@@ -134,6 +140,7 @@ export async function holdForPersonsAnswer(
     tx,
     holds.map((h) => h.paymentId),
     "Cancelled: a refund on a linked payment waits for a person",
+    { claimedUnsent: true },
   );
   if (cancelled.expert.length + cancelled.org.length > 0) {
     await holdPaymentEarnings(tx, holds);
@@ -148,7 +155,8 @@ export async function releasePaymentHolds(
   releasedById: string | null,
 ): Promise<string[]> {
   if (sourceRefs.length === 0) return [];
-  const held = await earningsOf(tx, paymentIds, [EarningStatus.HELD]);
+  // A fully reversed earning can still carry the hold; releasing it leaves the earning's status alone.
+  const held = await earningsOf(tx, paymentIds, Object.values(EarningStatus));
   const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs };
   const opts = { releasedById };
   const expert = await releaseEarningsHolds(

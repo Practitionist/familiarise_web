@@ -9,6 +9,7 @@ import { rupees } from "@/lib/dashboard/org-commerce/days";
 export const FUNDING_BLOCKER_CODES = [
   "WALLET_BALANCE_NOT_EMPTY",
   "WALLET_TOP_UP_PENDING",
+  "WALLET_TOP_UP_DISPUTED",
   "WALLET_SHORTFALL_OPEN",
   "WALLET_OVERAGE_UNSETTLED",
   "WALLET_REFUND_PENDING",
@@ -51,6 +52,11 @@ export function describeFundingBlocker(b: FundingBlocker): {
         title: `A payment of ${money} into the wallet isn’t finished`,
         detail:
           "It’s added when the bank confirms it. A payment window you closed clears in about two days.",
+      };
+    case "WALLET_TOP_UP_DISPUTED":
+      return {
+        title: `Your bank is still deciding about ${money} you added to the wallet`,
+        detail: "Try again once it has decided.",
       };
     case "WALLET_SHORTFALL_OPEN":
       return {

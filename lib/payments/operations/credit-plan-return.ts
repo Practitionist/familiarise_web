@@ -20,6 +20,7 @@ import {
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { RefundValidationError } from "./refund";
 import {
+  ENDED_PLAN_STATUSES,
   PARTIAL_CREDIT_CLOSED_PREFIX,
   PARTIAL_CREDIT_PREFIX,
 } from "./refund-purpose";
@@ -53,11 +54,9 @@ export function wholeReturnPaise(
     : owedBalancePaise(payment.amountPaise, payment);
 }
 
-const ENDED_PLAN_STATUSES = new Set<string>(["CANCELLED", "COMPLETED"]);
-
 /**
  * An operator decides a queued partial credit return owes nothing: a plan's
- * unheld tranches start their hold, a seat's earnings leave the item's, and
+ * undated tranches start their hold, earnings an item held leave its hold, and
  * the queue rows retire, in the caller's commit. A plan must have ended
  * (cancelled or run out).
  */
@@ -113,8 +112,8 @@ export async function closeCreditReturnWithoutCredit(
       "PLAN_STILL_LIVE",
     );
   }
-  // An item being queued on the seat commits first, so this close answers it with the rest.
-  if (!plan) await lockPaymentsTx(tx, [input.paymentId]);
+  // An item being queued on the payment commits first, so this close answers it with the rest.
+  await lockPaymentsTx(tx, [input.paymentId]);
   const stamped = plan
     ? await stampTranchesOnCancel(tx, {
         paymentId: input.paymentId,
@@ -136,13 +135,11 @@ export async function closeCreditReturnWithoutCredit(
     },
     correlationId: `${PARTIAL_CREDIT_CLOSED_PREFIX}${input.paymentId}`,
   });
-  if (!plan) {
-    await releasePaymentHolds(
-      tx,
-      [input.paymentId],
-      [`${PARTIAL_CREDIT_PREFIX}${input.paymentId}`],
-      input.initiatedByUserId,
-    );
-  }
+  await releasePaymentHolds(
+    tx,
+    [input.paymentId],
+    [`${PARTIAL_CREDIT_PREFIX}${input.paymentId}`],
+    input.initiatedByUserId,
+  );
   return { stamped };
 }

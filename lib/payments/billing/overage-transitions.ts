@@ -21,6 +21,8 @@ import type { Tx } from "@/lib/prisma";
  *                                             refunded / the CHARGE_ORG invoice
  *                                             is netted by a credit note —
  *                                             #715/#716, stamps reversedAt)
+ *   CHARGED ──▶ ACCRUED                      (a lost bank dispute took the CHARGE_ORG
+ *                                             invoice's payment back: `reopenInvoiceTx`)
  */
 import type { OverageChargeStatus, Prisma } from "@prisma/client";
 

@@ -81,6 +81,8 @@ const lockedTx = vi.hoisted(() => ({
   },
   // The booking's payment lock.
   $queryRaw: async () => [],
+  // The class's tranche lock.
+  $executeRaw: async () => 0,
   refund: {
     findMany: async () => [
       {

@@ -72,6 +72,7 @@ import {
 } from "@/lib/trials/slot-check";
 
 import { getSession } from "@/lib/auth-server";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import {
   assertExpertStandsInTx,
@@ -237,6 +238,8 @@ export async function POST(req: NextRequest) {
         { status: 401 },
       );
     }
+    const operator = refuseBackofficeBuyer(session.user.role, "booking");
+    if (operator) return operator;
 
     // Rate limit: 10 approval requests per hour per user
     const rl = await applyRateLimit(requestApprovalLimiter, session.user.id);

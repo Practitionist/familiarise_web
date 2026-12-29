@@ -167,7 +167,7 @@ sequenceDiagram
   A-->>A: route answers 207 partial_failure
 ```
 
-A finish write that matches no `RUNNING` row is handled the same way, which covers a takeover after the last renewal. The old run writes no finish and no checkpoint, so the new run keeps the last saved one. `withCronLock` throws `CronLeaseLostError`, so a direct caller also sees an incomplete run.
+A finish write that matches no `RUNNING` row is handled the same way, which covers a takeover after the last renewal. The old run writes no finish and no checkpoint, so the new run keeps the last saved one, which may be one the old run saved earlier with `lease.saveCheckpoint()`. `withCronLock` throws `CronLeaseLostError`, so a direct caller also sees an incomplete run.
 
 ### Why a lost lease stops the run
 

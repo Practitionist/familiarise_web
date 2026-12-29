@@ -563,34 +563,26 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
     expect(body).toMatchObject({ skippedCount: 1, reconciledCount: 0 });
   });
 
-  it("refuses to stamp SUCCEEDED and records PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT when a booking lacks appointment and notes", async () => {
-    const orphanRow = {
-      ...pendingRow,
-      id: "pay-no-ctx",
-      paymentIntent: "order_no_ctx",
-      appointmentId: null,
-      appointment: null,
-    };
+  it("routes a captured payment that has neither a booking nor notes, so the pipeline refunds it", async () => {
     (prisma.payment.findMany as Mock)
-      .mockResolvedValueOnce([orphanRow])
+      .mockResolvedValueOnce([
+        {
+          ...pendingRow,
+          id: "pay-no-ctx",
+          paymentIntent: "order_no_ctx",
+          appointmentId: null,
+          appointment: null,
+        },
+      ])
       .mockResolvedValueOnce([]);
     razorpayCaptured({ id: "pay_no_ctx", amount: 50000, notes: {} });
 
-    const res = await POST(request());
-    const body = await res.json();
+    await POST(request());
 
-    expect(res.status).toBe(500);
-    expect(body.reconciledCount).toBe(0);
-    expect(routeCapturedPayment).not.toHaveBeenCalled();
-    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
-    expect(recordSystemEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        category: "PAYMENT",
-        message: expect.stringContaining(
-          "PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT:",
-        ),
-      }),
+    expect(routeCapturedPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: "order_no_ctx", amountPaise: 50000 }),
     );
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -1177,31 +1169,6 @@ describe("reconcile-payment-status — a capture the pipeline does not confirm i
       [0, 1],
     ]);
   });
-
-  it("pages a capture with no booking context once, beside its SystemEvent", async () => {
-    const paging = acceptRowFailurePages();
-    captured({
-      ...pendingRow,
-      id: "pay-no-ctx",
-      paymentIntent: "order_no_ctx",
-    });
-
-    const res = await POST(request());
-
-    expect(res.status).toBe(500);
-    expect(routeCapturedPayment).not.toHaveBeenCalled();
-    expect(paging.pages()).toHaveLength(1);
-    expect(JSON.stringify(paging.pages()[0])).toContain("pay-no-ctx");
-    expect(paging.findings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          message: expect.stringContaining(
-            "PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT:",
-          ),
-        }),
-      ]),
-    );
-  });
 });
 
 describe("reconcile-payment-status — a capture older than the reconcile window", () => {
@@ -1427,30 +1394,6 @@ describe("reconcile-payment-status — a capture older than the reconcile window
     await reconcilePaymentStatus();
 
     expect(routeCapturedPayment).toHaveBeenCalledTimes(1);
-  });
-
-  it("pages a past-window capture with no booking context once, without failing either run", async () => {
-    const paging = acceptRowFailurePages();
-    const bodies = [];
-    for (let tick = 0; tick < 2; tick++) {
-      pastWindow([{ ...lateRow, appointment: null }]);
-      capturedLate();
-      const res = await POST(request());
-      expect(res.status).toBe(207);
-      bodies.push(await res.json());
-    }
-
-    expect(routeCapturedPayment).not.toHaveBeenCalled();
-    expect(bodies.map((b) => [b.errors, b.capturedOutsideWindow])).toEqual([
-      [[], ["pay-late"]],
-      [[], ["pay-late"]],
-    ]);
-    // The window finding and the missing-context finding repeat; neither pages again.
-    expect(bodies[1].repeatFailures).toBe(2);
-    expect(paging.pages()).toHaveLength(1);
-    expect(JSON.stringify(paging.pages()[0])).toContain(
-      "without linked appointment or creation notes",
-    );
   });
 
   it("pages a past-window capture the pipeline rejects without failing the run", async () => {

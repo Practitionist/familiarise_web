@@ -15,6 +15,8 @@ export type EarningsTable = ReturnType<typeof memTable>;
 export function cronLockModule() {
   return {
     __esModule: true,
+    // No earlier run left a place to resume from.
+    readJobCheckpoint: vi.fn(async () => null),
     withCronLock: vi.fn(
       async (
         _key: string,
@@ -30,6 +32,8 @@ export function earningsPrismaModule() {
     expertEarnings: memTable([], "ce"),
     organizationEarnings: memTable([], "oe"),
     platformIncident: memTable([], "inc"),
+    // The classes whose ended seats a run dates.
+    appointment: memTable([], "apt"),
   };
   return {
     __esModule: true,

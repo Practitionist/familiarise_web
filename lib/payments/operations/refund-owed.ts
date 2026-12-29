@@ -620,8 +620,9 @@ const STAMPABLE = {
 export const REFUND_NEEDS_SUPPORT = "REFUND_NEEDS_SUPPORT";
 export const REFUND_IN_PROGRESS = "REFUND_IN_PROGRESS";
 
-/** What the refused door was changing: a whole booking, one seat in it, or a whole class or webinar. */
-export type HeldMarkerSubject = "booking" | "seat" | "class" | "webinar";
+/** What the refused door was changing: a whole booking, one seat in it, a whole class or webinar, or one session's outcome. */
+export type HeldMarkerSubject =
+  "booking" | "seat" | "class" | "webinar" | "session";
 
 const HELD_MARKER_COPY: Record<
   HeldMarkerSubject,
@@ -650,6 +651,12 @@ const HELD_MARKER_COPY: Record<
       "This webinar couldn't be cancelled yet: a refund on one of its seats needs our support team. We've been notified and will be in touch.",
     inProgress:
       "This webinar couldn't be cancelled yet: a refund on one of its seats is still being processed. Try again once it completes.",
+  },
+  session: {
+    needsSupport:
+      "The outcome was not changed: another refund on this booking needs a person first.",
+    inProgress:
+      "The outcome was not changed: another refund on this booking is still being sent. Try again in a few minutes.",
   },
 };
 
@@ -697,6 +704,11 @@ export async function heldMarkerRefusal(
   });
 }
 
+/** Another door's refund still owns the payment, so this one waits: a job leaves its work undone and tries again on its next pass. */
+export const waitsForOtherRefund = (error: unknown): boolean =>
+  error instanceof Refusal &&
+  (error.code === REFUND_IN_PROGRESS || error.code === REFUND_NEEDS_SUPPORT);
+
 /**
  * The held-marker refusal as an operator reads it (ADMIN or STAFF): which
  * payment holds which refund, and the next step; `retry` names the operator's
@@ -717,6 +729,11 @@ export function opsHeldMarkerMessage(
   const heldKey = refusal.context?.heldKey;
   const from = typeof heldKey === "string" ? ` (${heldKey})` : "";
   const subject = refusal.context?.subject;
+  if (subject === "session") {
+    return refusal.code === REFUND_NEEDS_SUPPORT
+      ? `The outcome was not changed: payment ${paymentId} has another refund${from} that needs a person. Settle it from Refunds → Needs human, then try again.`
+      : `The outcome was not changed: payment ${paymentId} has another refund${from} still being sent. Try again in a few minutes.`;
+  }
   const event = subject === "class" || subject === "webinar";
   const payment =
     event || subject === "seat"

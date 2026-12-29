@@ -96,7 +96,11 @@ export function refundCascadeTx(
     overageEvent: { findMany: vi.fn().mockResolvedValue([]) },
     orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
     paymentLeg: { upsert: vi.fn().mockResolvedValue({}) },
-    ledgerTransaction: { findUnique: vi.fn().mockResolvedValue(null) },
+    ledgerTransaction: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      // No refund left pay with its payee.
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     ledgerEntry: { findMany: vi.fn().mockResolvedValue([]) },
     organization: { findUnique: vi.fn().mockResolvedValue(null) },
     digitalProductPurchase: {

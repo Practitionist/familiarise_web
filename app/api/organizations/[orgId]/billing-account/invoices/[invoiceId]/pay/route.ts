@@ -22,16 +22,25 @@ import {
 import {
   createRazorpayOrder,
   fetchRazorpayOrder,
-  readRazorpayOrderHolding,
 } from "@/lib/payments/core/razorpay";
 import { PaymentError } from "@/lib/payments/core/types";
 import { applyRateLimit, moneyOpsLimiter } from "@/lib/rate-limit";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 import { orderCapturesRefundedInFull } from "@/lib/payments/webhooks/unapplied-capture";
 
 const GATEWAY_BUDGET_MS = 20_000;
 const GATEWAY_CALL_TIMEOUT_MS = 5_000;
+
+const captureNeedsReview = () =>
+  NextResponse.json(
+    {
+      error: "Captured payment requires operator review",
+      code: "PAYMENT_CAPTURE_REQUIRES_REVIEW",
+    },
+    { status: 409 },
+  );
 
 function remainingGatewayTimeout(startedAt: number): number {
   return Math.min(
@@ -454,7 +463,7 @@ async function inspectStoredOrder(args: {
   }
   let holding;
   try {
-    holding = await readRazorpayOrderHolding(orderId, holdingTimeoutMs);
+    holding = await readHoldingParkingForeign(orderId, holdingTimeoutMs);
   } catch (error) {
     Sentry.captureException(error, {
       tags: {
@@ -474,6 +483,9 @@ async function inspectStoredOrder(args: {
     };
   }
 
+  if (holding.kind === "foreign_parked") {
+    return { response: captureNeedsReview() };
+  }
   if (holding.kind === "captured") {
     let outcome: InvoiceCaptureOutcome;
     try {
@@ -533,13 +545,7 @@ async function inspectStoredOrder(args: {
     return {
       response:
         outcome.kind === "UNAPPLIED"
-          ? NextResponse.json(
-              {
-                error: "Captured payment requires operator review",
-                code: "PAYMENT_CAPTURE_REQUIRES_REVIEW",
-              },
-              { status: 409 },
-            )
+          ? captureNeedsReview()
           : NextResponse.json(
               {
                 error: "Invoice payment is already captured",

@@ -17,6 +17,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { EXPERT_CANCEL_RELIABILITY_LINE } from "@/lib/booking/expert-reliability-rules";
 import { REFUND_ENDS_RECORDING_ACCESS } from "@/lib/stream/recording-copy";
 import {
+  awaitingResultLine,
   payerSentence,
   FREE_BOOKING_REFUND_LINE,
   refundRailLine,
@@ -516,6 +517,14 @@ export function CancelConfirmationDialog({
                   appointmentType === "Trial"
                     ? renderRefundLine()
                     : null}
+                  {preview &&
+                    preview.paid !== false &&
+                    !preview.freeBooking &&
+                    !!preview.sessionsAwaitingResult && (
+                      <p className="text-muted-foreground text-sm">
+                        {awaitingResultLine(preview)}
+                      </p>
+                    )}
                   {asExpert && (
                     <p className="text-muted-foreground text-sm">
                       {EXPERT_CANCEL_RELIABILITY_LINE}

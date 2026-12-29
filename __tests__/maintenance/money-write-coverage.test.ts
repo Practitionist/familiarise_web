@@ -20,6 +20,8 @@ const API_ROOT = path.join(__dirname, "..", "..", "app", "api");
 const MONEY_WORD =
   /checkout|payment|purchase|refund|payout|wallet|invoice|top-up|earning|dispute|capture|billing|overage|ledger|tds|credit|settlement/i;
 
+const PROFILE_WRITE =
+  "Saves or deletes an expert's profile; imports only the expert row's payout lock, which the deletion takes first, and a profile with any money history is never deleted. Moves no money.";
 const REMOVAL =
   "Trust-and-safety removal; releases a seat and holds earnings, moves no money out; any refund goes through the gated support case.";
 
@@ -66,6 +68,9 @@ const EXEMPT: Record<string, string> = {
   "POST /api/meetings/[meetingId]/remove": REMOVAL,
   "POST /api/participants/class/[classId]/remove": REMOVAL,
   "POST /api/participants/webinar/[webinarId]/remove": REMOVAL,
+  "PUT /api/user/experts/[id]": PROFILE_WRITE,
+  "PATCH /api/user/experts/[id]": PROFILE_WRITE,
+  "DELETE /api/user/experts/[id]": PROFILE_WRITE,
   "PUT /api/expert/tax-info":
     "Saves the expert's PAN and the name on it, which returns their payout accounts to waiting; moves no money, and the payout jobs DEGRADED holds read the result later.",
   "POST /api/admin/users/[userId]/tax-info/verify-pan":

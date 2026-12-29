@@ -86,11 +86,12 @@ export async function voidOrgInvoice(
       "This invoice changed state; reload and try again.",
     );
   }
-  const receipts = await tx.organizationInvoiceReceipt.count({
+  const receipts = await tx.organizationInvoiceReceipt.findMany({
     where: { invoiceId },
+    select: { amountPaise: true, returnedPaise: true },
   });
-  // Received money would be stranded by a void; it goes back through a refund.
-  if (receipts > 0) {
+  // Received money would be stranded by a void; it goes back through a refund, or the bank already took it back.
+  if (receipts.some((r) => r.amountPaise > r.returnedPaise)) {
     throw new OpsRefusal(
       "INVOICE_PART_PAID_USE_REFUND",
       "This invoice has recorded payments; refund them before voiding it.",
