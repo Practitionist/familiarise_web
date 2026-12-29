@@ -73,7 +73,7 @@ describe("SocialLoginButtons", () => {
         settle = resolve;
       }),
     );
-    await renderButtons(["github", "google"]);
+    await renderButtons(["linkedin", "google"]);
 
     await act(async () => {
       // Google is offered first, whatever order the server lists them in.
@@ -81,7 +81,7 @@ describe("SocialLoginButtons", () => {
     });
     expect(mockSocial).toHaveBeenCalledWith(
       expect.objectContaining({
-        provider: "github",
+        provider: "linkedin",
         errorCallbackURL: "/auth/signup",
       }),
     );
