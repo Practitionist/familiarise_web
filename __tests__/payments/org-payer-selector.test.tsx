@@ -81,6 +81,8 @@ function renderSelector(selectedOrganizationId: string | null) {
         onSelect={onSelect}
         planType="WEBINAR"
         planId="wp_1"
+        eventId="w_1"
+        discountCode="SAVE10"
       />
     </QueryClientProvider>,
   );
@@ -106,13 +108,14 @@ it("disables an organisation checkout would refuse, with the refusal, and keeps 
   fireEvent.click(accepted);
   expect(onSelect).toHaveBeenCalledWith("org_ok");
 
-  // What the picker sends is what the preview route parses.
+  // What the picker sends is what the preview route parses, the order's event and code included.
   for (const [url] of fetchMock.mock.calls) {
     const query = Object.fromEntries(new URL(url, "http://x").searchParams);
     expect(CheckoutPreviewQuerySchema.parse(query)).toEqual({
       planType: "WEBINAR",
       planId: "wp_1",
-      sessions: 1,
+      eventId: "w_1",
+      discountCode: "SAVE10",
     });
   }
 });

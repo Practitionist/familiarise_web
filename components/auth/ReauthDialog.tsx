@@ -168,7 +168,7 @@ function ReauthForm({
 
       {noPassword ? (
         <p className="py-4 text-sm">
-          Your account signs in with Google, GitHub or SSO.{" "}
+          Your account signs in with Google, LinkedIn or SSO.{" "}
           <a className="underline" href={signInAgainHref}>
             Sign in again
           </a>{" "}

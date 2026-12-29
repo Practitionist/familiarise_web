@@ -5,6 +5,7 @@ import {
 } from "@/lib/payments/core/razorpay";
 import {
   ForeignCaptureError,
+  SETTLEMENT_CURRENCY,
   type ForeignCapture,
 } from "@/lib/payments/validation/currency-guards";
 import { parkUnappliedCapture } from "@/lib/payments/webhooks/unapplied-capture";
@@ -29,6 +30,25 @@ export async function readHoldingParkingForeign(
     await parkForeign(orderId, holding.foreign);
   }
   return holding;
+}
+
+/**
+ * For a recovery that lists an order's captures itself: the one to apply, which is the first in INR, else the
+ * first, parked by the rail it is routed to. Every other capture not in INR is parked here.
+ */
+export async function captureToApply<
+  C extends { id: string; amount: number; currency?: string },
+>(orderId: string, captures: readonly C[]): Promise<C | undefined> {
+  // An absent code reads as INR, as the capture handlers read it.
+  const codeOf = (c: C) =>
+    c.currency?.trim().toUpperCase() ?? SETTLEMENT_CURRENCY;
+  const applied =
+    captures.find((c) => codeOf(c) === SETTLEMENT_CURRENCY) ?? captures[0];
+  const foreign = captures
+    .filter((c) => c !== applied && codeOf(c) !== SETTLEMENT_CURRENCY)
+    .map((c) => ({ paymentId: c.id, amount: c.amount, currency: codeOf(c) }));
+  if (foreign.length > 0) await parkForeign(orderId, foreign);
+  return applied;
 }
 
 async function parkForeign(

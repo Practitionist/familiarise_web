@@ -42,27 +42,28 @@ Turnstile, the wait and the mail cap do not depend on the IP alone, so a pool of
 
 The client IP is `x-familiarise-client-ip`, which the edge middleware overwrites on every request, so a client cannot forge it. IPv6 is keyed on the /64. Loopback is skipped outside production. BetterAuth sends only `X-Retry-After`, and `withRetryAfter` copies it into `Retry-After`.
 
-| Path                                                      | Budget per IP    | Why                                                         |
-| --------------------------------------------------------- | ---------------- | ----------------------------------------------------------- |
-| `/sign-in/email`                                          | 30 / 15 min      | Room for typos, far below a scripted sweep                  |
-| `/change-password`, `/verify-password`                    | 5 / 15 min       | Signed-in guessing                                          |
-| `/two-factor/verify-*`                                    | 5 / min          | Code guessing, on top of the account lock                   |
-| `/two-factor/*`                                           | 10 / min         | Enrolment and backup codes                                  |
-| `/passkey/verify-authentication`                          | 30 / 15 min      | A full credential                                           |
-| `/passkey/*`                                              | 20 / min         | A handful of clicks                                         |
-| `/sign-up/email`                                          | 5 / hour         | Sends mail to a typed address                               |
-| `/request-password-reset`                                 | 3 / hour         | Mails anyone's inbox                                        |
-| `/email-otp/send-verification-otp`                        | 5 / hour         | Mails anyone's inbox                                        |
-| `/two-factor-recovery/request`                            | 3 / hour         | An admin's emailed recovery link                            |
-| `/reset-password`, `/reset-password/*`                    | 20 and 10 / hour | Single-use token, the second effectively per token          |
-| `/email-otp/verify-email`, `/two-factor-recovery/confirm` | 10 / 15 min      | Code guessing and a single-use token                        |
-| `/sign-in/social`, `/callback/*`                          | 30 / 15 min      | Flaky networks retry, and a 429 reads as "Google is broken" |
-| `/sign-in/sso`                                            | 300 / 15 min     | Enforcement signs a whole office out behind one NAT address |
-| `/sso/callback/*`                                         | 1000 / 15 min    | State and PKCE are single-use, so this only stops floods    |
-| `/get-session`, `/sign-out`                               | unlimited        | Read on every focus; never strand a user signing out        |
-| anything else                                             | 100 / min        | Default                                                     |
+| Path                                   | Budget per IP    | Why                                                                   |
+| -------------------------------------- | ---------------- | --------------------------------------------------------------------- |
+| `/sign-in/email`                       | 30 / 15 min      | Room for typos, far below a scripted sweep                            |
+| `/change-password`, `/verify-password` | 5 / 15 min       | Signed-in guessing                                                    |
+| `/two-factor/verify-*`                 | 5 / min          | Code guessing, on top of the account lock                             |
+| `/two-factor/*`                        | 10 / min         | Enrolment and backup codes                                            |
+| `/passkey/verify-authentication`       | 30 / 15 min      | A full credential                                                     |
+| `/passkey/*`                           | 20 / min         | A handful of clicks                                                   |
+| `/sign-up/email`                       | 40 / hour        | Sends mail to a typed address                                         |
+| `/request-password-reset`              | 20 / hour        | Mails anyone's inbox                                                  |
+| `/email-otp/send-verification-otp`     | 40 / hour        | Mails anyone's inbox                                                  |
+| `/two-factor-recovery/request`         | 3 / hour         | An admin's emailed recovery link                                      |
+| `/reset-password`, `/reset-password/*` | 20 and 10 / hour | Single-use token, the second effectively per token                    |
+| `/email-otp/verify-email`              | 40 / 15 min      | A code dies after 5 wrong tries; the password shares the sign-in wait |
+| `/two-factor-recovery/confirm`         | 10 / 15 min      | A single-use token                                                    |
+| `/sign-in/social`, `/callback/*`       | 30 / 15 min      | Flaky networks retry, and a 429 reads as "Google is broken"           |
+| `/sign-in/sso`                         | 300 / 15 min     | Enforcement signs a whole office out behind one NAT address           |
+| `/sso/callback/*`                      | 1000 / 15 min    | State and PKCE are single-use, so this only stops floods              |
+| `/get-session`, `/sign-out`            | unlimited        | Read on every focus; never strand a user signing out                  |
+| anything else                          | 100 / min        | Default                                                               |
 
-The first matching rule wins and `*` matches one segment, so specific patterns come first. These rules replace the email-code plugin's own default.
+The first matching rule wins and `*` matches one segment, so specific patterns come first. The three mail-sending budgets are per address of a network, and a classroom, an office or a mobile carrier can share one, so they are wide: Turnstile and the daily cap per recipient are what stop abuse there. These rules replace the email-code plugin's own default.
 
 A verification code is 6 digits, lives 10 minutes and is stored hashed. Five wrong tries kill it whichever IP sent them, so a distributed guesser gets 5 guesses per code. Only `email-verification` codes can be requested over HTTP (`INVALID_OTP_TYPE` otherwise).
 
@@ -148,7 +149,7 @@ flowchart TB
 - Reset, code and existing-account sends only schedule with `scheduleAfter`, and other auth mail runs in `advanced.backgroundTasks`, so response time does not differ.
 - A code is sent only to an existing, unverified account, while the endpoint answers success.
 
-An attacker may sign up with someone else's address and a password of their own. If the owner later verifies that account with a code, the attacker's password is on it. The owner's sign-up attempt mails the existing-account notice, which leads to a password reset that rotates the password and ends every session. A never-verified account is purged after 7 days ([sign-in flows](./sign-in-flows.md#an-account-that-never-verifies)), and Turnstile makes scripted pre-registration costly.
+Someone may sign up with an address that is not theirs and a password of their own. That password never becomes usable by the owner's code alone: verifying needs **the code and the sign-up password** (`lib/auth/verification-password.ts`). An owner who did not choose the password is sent to password reset, which replaces it, verifies the address and ends every session. The password is checked before the code is spent and counts towards the same wait as a wrong password at sign-in. A never-verified account is purged after 7 days ([sign-in flows](./sign-in-flows.md#an-account-that-never-verifies)).
 
 Reset and verification identifiers are stored as SHA-256 hashes (`verification.storeIdentifier`), so a leaked table yields no usable link or code.
 
@@ -164,11 +165,10 @@ Reset and verification identifiers are stored as SHA-256 hashes (`verification.s
 
 ## 7. Accepted risks
 
-| Risk                   | What can happen                                                                                | Why it is accepted                                                                                                            |
-| ---------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| TOTP replay window     | The plugin verifies one step either side with no used-code guard, so a code lives about 90 s   | The password is still needed, and 5 codes per challenge plus 10 failures per account bound guessing. Passkeys resist phishing |
-| 2FA lockout by abuse   | Anyone with an operator's password can spend 10 wrong codes and pause their 2FA for 15 minutes | It needs the password, and the lockout email makes the attempt visible                                                        |
-| Pre-registered address | Section 5                                                                                      | The reset mail, the purge and Turnstile limit it                                                                              |
+| Risk                 | What can happen                                                                                | Why it is accepted                                                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| TOTP replay window   | The plugin verifies one step either side with no used-code guard, so a code lives about 90 s   | The password is still needed, and 5 codes per challenge plus 10 failures per account bound guessing. Passkeys resist phishing |
+| 2FA lockout by abuse | Anyone with an operator's password can spend 10 wrong codes and pause their 2FA for 15 minutes | It needs the password, and the lockout email makes the attempt visible                                                        |
 
 ## 8. Adding a limit
 

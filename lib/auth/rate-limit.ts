@@ -127,11 +127,12 @@ export const AUTH_RATE_LIMIT_RULES: NonNullable<
   "/passkey/*": { window: MINUTE, max: 20 },
 
   // Account creation and the mail-sending endpoints: each call costs sending
-  // reputation and can be aimed at anyone's inbox. One household or office
-  // NAT still fits a few sign-ups and resets an hour.
-  "/sign-up/email": { window: HOUR, max: 5 },
-  "/request-password-reset": { window: HOUR, max: 3 },
-  "/email-otp/send-verification-otp": { window: HOUR, max: 5 },
+  // reputation and can be aimed at anyone's inbox. Turnstile and the daily cap
+  // per recipient stop abuse; these fit a classroom or a mobile carrier whose
+  // customers share one address.
+  "/sign-up/email": { window: HOUR, max: 40 },
+  "/request-password-reset": { window: HOUR, max: 20 },
+  "/email-otp/send-verification-otp": { window: HOUR, max: 40 },
   // An administrator's emailed second-factor recovery link; `/two-factor/*`
   // matches one segment, so it never covers these.
   "/two-factor-recovery/request": { window: HOUR, max: 3 },
@@ -141,7 +142,7 @@ export const AUTH_RATE_LIMIT_RULES: NonNullable<
   // after 5 wrong tries (emailOTP allowedAttempts), whichever IP sent them.
   "/reset-password": { window: HOUR, max: 20 },
   "/reset-password/*": { window: HOUR, max: 10 },
-  "/email-otp/verify-email": { window: 15 * MINUTE, max: 10 },
+  "/email-otp/verify-email": { window: 15 * MINUTE, max: 40 },
   "/two-factor-recovery/confirm": { window: 15 * MINUTE, max: 10 },
 
   // Delegated sign-in. Users on flaky connections retry the IdP round trip,

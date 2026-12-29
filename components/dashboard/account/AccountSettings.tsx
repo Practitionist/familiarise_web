@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { KeyValueList } from "@/components/dashboard/Section";
@@ -110,6 +110,12 @@ export function AccountSettings({
       setOpen((rows) => (rows[key] === next ? rows : { ...rows, [key]: next })),
     [],
   );
+  // A refused connection returns here with `?error=`; its row explains it.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("error")) {
+      setRow("accounts")(true);
+    }
+  }, [setRow]);
   // Stable per row: a row with an anchor listens for the hash through it.
   const [openConsent] = useState(() => setRow("consent"));
   const [openDelete] = useState(() => setRow("delete"));
