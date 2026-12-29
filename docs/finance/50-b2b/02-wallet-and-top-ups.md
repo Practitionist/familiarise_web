@@ -162,9 +162,11 @@ A checkout on a frozen wallet throws `WalletFrozenError` (409).
 
 ## When the bank disputes a top-up
 
-A dispute on a top-up is a case like any other ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). While it is open, what is unspent of that top-up, up to the disputed amount, is held: `Dispute.walletHeldPaise`. `walletDebit` and an operator's debit refuse to take the balance below what is held, under the wallet's row lock, which the dispute takes before it places its hold. Money is spent in the order it was added and granted credit last, so what later top-ups and that credit still hold is never held. `refund-remaining` skips a disputed top-up.
+A dispute on a top-up is a case like any other ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). **The wallet pays first.** While the bank has not decided, or has not said how much it took, up to the disputed amount is held from the whole balance, whichever top-up it came from, less what other open disputes hold and less credit we granted. `walletHolds` works it out at every spend, so money added meanwhile fills it. `walletDebit` and an operator's debit never go below it, under the wallet's row lock, which a dispute takes as it opens. `refund-remaining` skips a top-up only while its dispute is open.
 
-If the dispute is lost, the held part leaves the wallet and the rest is owed (`Dispute.walletOwedPaise`), under `chargeback:<disputeId>`. The balance never goes below zero. New bookings on the organisation's money wait while it owes any of it, and its next top-ups pay that first, before any other shortfall. Sessions already booked still happen and their experts are still paid.
+If the dispute is lost, the money leaves the whole balance at once, except granted credit, under `chargeback:<disputeId>`, and only what the wallet could not cover is owed. The balance never goes below zero. New bookings on the organisation's money wait while it owes any of it, or while the amount is not known, and its next top-ups pay it first, before any other shortfall. Sessions already booked still happen and their experts are still paid.
+
+`readWalletDebt` replays the journals to tell what is owed. So when the top-up that paid a lost dispute is itself refunded, the debt and the pause come back, while a refund of other spent money pauses nothing.
 
 **Example.** IIT Madras adds ₹50,000.00 and spends ₹35,000.00. Its bank disputes the top-up: ₹15,000.00 is held. The bank wins: ₹15,000.00 leaves the wallet and ₹35,000.00 is owed. The next top-up of ₹40,000.00 pays the ₹35,000.00, bookings start again, and ₹5,000.00 reaches the wallet.
 
@@ -215,17 +217,17 @@ The case where a refund is bigger than what is left is [example 4](05-worked-exa
 
 ## Where in code
 
-| Concern                                           | File                                                                                                   |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Debit, credit, adjust, confirm, journal assertion | `lib/api/organizations/wallet.ts`                                                                      |
-| Top-up and verify routes                          | `app/api/organizations/[orgId]/billing-account/wallet/top-ups/`                                        |
-| Webhook success and failure                       | `app/api/webhooks/utils.ts`                                                                            |
-| Freeze                                            | `lib/payments/wallet-freeze.ts`                                                                        |
-| Top-up refund, late refund, granted credit        | `lib/payments/operations/wallet-refund.ts`                                                             |
-| Recovery jobs                                     | `scripts/cleanup/sweep-orphaned-topup-captures.ts`, `scripts/cleanup/cleanup-abandoned-org-top-ups.ts` |
-| Admin doors                                       | `app/api/admin/billing-accounts/[billingAccountId]/`                                                   |
-| Low-balance alert                                 | `jobs/billing/wallet-low-balance.ts`                                                                   |
-| Disputed top-ups                                  | `lib/payments/receipt-dispute.ts`, `lib/payments/wallet-dispute.ts`                                    |
+| Concern                                           | File                                                                                                      |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Debit, credit, adjust, confirm, journal assertion | `lib/api/organizations/wallet.ts`                                                                         |
+| Top-up and verify routes                          | `app/api/organizations/[orgId]/billing-account/wallet/top-ups/`                                           |
+| Webhook success and failure                       | `app/api/webhooks/utils.ts`                                                                               |
+| Freeze                                            | `lib/payments/wallet-freeze.ts`                                                                           |
+| Top-up refund, late refund, granted credit        | `lib/payments/operations/wallet-refund.ts`                                                                |
+| Recovery jobs                                     | `scripts/cleanup/sweep-orphaned-topup-captures.ts`, `scripts/cleanup/cleanup-abandoned-org-top-ups.ts`    |
+| Admin doors                                       | `app/api/admin/billing-accounts/[billingAccountId]/`                                                      |
+| Low-balance alert                                 | `jobs/billing/wallet-low-balance.ts`                                                                      |
+| Disputed top-ups                                  | `lib/payments/receipt-dispute.ts`, `lib/payments/wallet-dispute.ts`, `lib/payments/ledger/wallet-debt.ts` |
 
 See also [the chart of accounts](../20-ledger/02-chart-of-accounts.md) and [integrity and reconciliation](../20-ledger/06-integrity-and-reconciliation.md).
 

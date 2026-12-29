@@ -16,7 +16,7 @@ vi.mock("../../lib/prisma", () => {
     billingAccount: { findUniqueOrThrow: vi.fn() },
     ledgerEntry: { groupBy: vi.fn(async () => []) },
     // No open dispute holds anything in the wallet.
-    dispute: { aggregate: vi.fn(async () => ({ _sum: {} })) },
+    dispute: { findMany: vi.fn(async () => []) },
   };
   return {
     __esModule: true,
@@ -271,6 +271,7 @@ describe("org wallet journal atomicity", () => {
       billingAccountId: "ba_1",
       amountPaise: 10_000,
       clientIdempotencyKey: `we_${id}`,
+      disputes: [],
       gatewayPaymentId: `pay_${id}`,
     });
     db.walletTopUp.findMany.mockResolvedValue([topUp("new"), topUp("old")]);
@@ -314,6 +315,7 @@ describe("org wallet journal atomicity", () => {
         billingAccountId: "ba_1",
         amountPaise: 10_000,
         clientIdempotencyKey: "we_t1",
+        disputes: [],
         gatewayPaymentId: "pay_t1",
       },
     ]);
@@ -355,6 +357,7 @@ describe("org wallet journal atomicity", () => {
         billingAccountId: "ba_1",
         amountPaise: 20_000,
         clientIdempotencyKey: "we_t2",
+        disputes: [],
         gatewayPaymentId: "pay_t2",
       },
     ]);

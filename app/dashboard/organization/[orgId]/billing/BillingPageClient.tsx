@@ -105,7 +105,7 @@ function Held({
         walletFrozen={summary.walletFrozen}
         dunningSuspended={summary.dunningSuspended}
         walletHeldPaise={summary.walletHeldPaise}
-        disputedOwed={summary.disputedOwed}
+        disputePause={summary.disputePause}
         help={ask}
       />
       {status === "SUSPENDED" && (

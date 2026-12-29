@@ -529,7 +529,7 @@ describe("two concurrent wallet debits", () => {
           },
         },
         // No open dispute holds anything in the wallet.
-        dispute: { aggregate: async () => ({ _sum: {} }) },
+        dispute: { findMany: async () => [] },
       } as unknown as Tx;
     };
   }

@@ -1,8 +1,14 @@
 /**
- * What a bank dispute does to an organisation's wallet and to its new bookings: the part of a disputed top-up still
- * unspent is held while the dispute is open, and money owed after a loss is paid first and pauses new bookings.
+ * What a bank dispute does to an organisation's wallet and to its new bookings. The wallet pays a lost top-up first,
+ * so while a dispute is open the disputed amount is held from the whole balance, except credit we granted. New
+ * bookings wait while a lost dispute is still owed, or while the bank has not said how much it took.
  */
 import type { PrismaLike, Tx } from "@/lib/prisma";
+import {
+  BOOKING_FROZEN_DISPUTE_WHERE,
+  SETTLED_AGAINST,
+} from "@/lib/payments/dispute-status";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import { sumPaise } from "@/lib/payments/utils/money";
 
 /**
@@ -29,156 +35,177 @@ export async function grantedWalletCreditPaise(
   return Math.max(0, net);
 }
 
-/** Wallet money held for the organisation's open disputes, one top-up's own left out; nothing else may spend it. */
-export async function heldForOpenDisputesPaise(
-  db: Pick<Tx, "dispute">,
-  organizationId: string,
-  exceptTopUpId?: string,
-): Promise<number> {
-  const held = await db.dispute.aggregate({
-    where: {
-      organizationId,
-      walletHeldPaise: { gt: 0 },
-      ...(exceptTopUpId ? { walletTopUpId: { not: exceptTopUpId } } : {}),
-    },
-    _sum: { walletHeldPaise: true },
-  });
-  return sumPaise(held._sum.walletHeldPaise);
-}
-
 /**
- * What of one top-up is still in the wallet, under the wallet's row lock. Money is spent in the order it was added
- * and credit we granted last, so what later top-ups and that credit still hold is not this top-up's.
+ * Gives the caller's Serializable transaction a turn on the organisation's money: a booking that read it before this
+ * commits conflicts and re-reads, and one already being saved is waited for. Answers the wallet balance.
  */
-export async function unspentOfTopUpPaise(
-  tx: Tx,
-  topUp: {
-    id: string;
-    billingAccountId: string;
-    amountPaise: number;
-    returnedPaise: number;
-    confirmedAt: Date | null;
-    createdAt: Date;
-  },
+export async function lockOrgMoney(
+  tx: Pick<Tx, "billingAccount">,
   organizationId: string,
 ): Promise<number> {
   const { walletBalancePaise } = await tx.billingAccount.update({
-    where: { id: topUp.billingAccountId },
+    where: { ownerOrgId: organizationId },
     data: { walletBalancePaise: { increment: 0 } },
     select: { walletBalancePaise: true },
   });
-  const balancePaise = walletBalancePaise ?? 0;
-  if (balancePaise <= 0) return 0;
-  const later = await tx.walletTopUp.aggregate({
-    where: {
-      id: { not: topUp.id },
-      billingAccountId: topUp.billingAccountId,
-      status: "CONFIRMED",
-      confirmedAt: { gt: topUp.confirmedAt ?? topUp.createdAt },
-    },
-    _sum: { amountPaise: true, returnedPaise: true },
-  });
-  const laterPaise =
-    sumPaise(later._sum.amountPaise) - sumPaise(later._sum.returnedPaise);
-  const grantedPaise = await grantedWalletCreditPaise(tx, organizationId);
-  const heldPaise = await heldForOpenDisputesPaise(tx, organizationId);
-  return Math.max(
-    0,
-    Math.min(
-      topUp.amountPaise - topUp.returnedPaise,
-      balancePaise - laterPaise - grantedPaise,
-      balancePaise - heldPaise,
-    ),
-  );
+  return walletBalancePaise ?? 0;
+}
+
+/** What of `balancePaise` a lost top-up may take: all of it but the credit we granted. */
+export async function takeablePaise(
+  db: PrismaLike,
+  organizationId: string,
+  balancePaise: number,
+): Promise<number> {
+  const granted = await grantedWalletCreditPaise(db, organizationId);
+  return Math.max(0, balancePaise - granted);
 }
 
 /**
- * Counts money that just paid down the organisation's shortfall against its lost top-up disputes, oldest first,
- * before any other shortfall, so new bookings start again as soon as the disputes are paid. Call it in the
- * transaction that credits ORG_RECEIVABLE, under the wallet's row lock.
+ * What each dispute the bank is still deciding about, or has not given a figure for, holds of the wallet, by dispute
+ * row: the disputed part of its top-up, the oldest first, together never more than a loss could take.
  */
-export async function settleWalletDisputeDebt(
-  tx: Pick<Tx, "dispute">,
+export async function walletHolds(
+  db: PrismaLike,
   organizationId: string,
-  paidPaise: number,
-): Promise<void> {
-  if (paidPaise <= 0) return;
-  const owing = await tx.dispute.findMany({
-    where: { organizationId, walletOwedPaise: { gt: 0 } },
-    orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
-    select: { id: true, walletOwedPaise: true },
+  balancePaise: number,
+): Promise<Map<string, number>> {
+  const holds = new Map<string, number>();
+  const open = await db.dispute.findMany({
+    where: {
+      organizationId,
+      walletTopUpId: { not: null },
+      ...BOOKING_FROZEN_DISPUTE_WHERE,
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      amountPaise: true,
+      walletTopUp: {
+        select: { id: true, amountPaise: true, returnedPaise: true },
+      },
+    },
   });
-  let left = paidPaise;
-  for (const dispute of owing) {
-    if (left <= 0) return;
-    const paise = Math.min(left, dispute.walletOwedPaise);
-    const settled = await tx.dispute.updateMany({
-      where: { id: dispute.id, walletOwedPaise: dispute.walletOwedPaise },
-      data: { walletOwedPaise: dispute.walletOwedPaise - paise },
-    });
-    if (settled.count !== 1) {
-      throw new Error(`Dispute ${dispute.id} moved while its debt was paid`);
-    }
-    left -= paise;
+  if (open.length === 0) return holds;
+  let free = await takeablePaise(db, organizationId, balancePaise);
+  const leftOf = new Map<string, number>();
+  for (const { id, amountPaise, walletTopUp: topUp } of open) {
+    if (!topUp) continue;
+    const left =
+      leftOf.get(topUp.id) ?? topUp.amountPaise - topUp.returnedPaise;
+    const paise = Math.min(amountPaise, left, free);
+    leftOf.set(topUp.id, left - paise);
+    free -= paise;
+    if (paise > 0) holds.set(id, paise);
   }
+  return holds;
 }
 
-/** What a member reads when their organisation's bookings wait for money its bank took back. */
-export const DISPUTE_OWED_REFUSAL =
-  "Your organisation has a payment to settle with us, so new bookings on its account are paused. Ask your organisation admin, or book this session yourself.";
+/** The total of {@link walletHolds}: nothing else may spend it. */
+export async function heldForOpenDisputesPaise(
+  db: PrismaLike,
+  organizationId: string,
+  balancePaise: number,
+): Promise<number> {
+  const holds = await walletHolds(db, organizationId, balancePaise);
+  return [...holds.values()].reduce((sum, paise) => sum + paise, 0);
+}
+
+/** What each dispute on the organisation's own money holds of its wallet, and still leaves its wallet owing, for its pages. */
+export async function readDisputeFigures(
+  db: PrismaLike,
+  organizationId: string,
+): Promise<
+  (dispute: { id: string; disputeId: string }) => {
+    walletHeldPaise: number;
+    walletOwedPaise: number;
+  }
+> {
+  const account = await db.billingAccount.findUnique({
+    where: { ownerOrgId: organizationId },
+    select: { walletBalancePaise: true },
+  });
+  const holds = await walletHolds(
+    db,
+    organizationId,
+    account?.walletBalancePaise ?? 0,
+  );
+  const { byDispute } = await readWalletDebt(db, organizationId);
+  return ({ id, disputeId }) => ({
+    walletHeldPaise: holds.get(id) ?? 0,
+    walletOwedPaise: byDispute.get(disputeId) ?? 0,
+  });
+}
+
+export interface DisputePause {
+  /** What the wallet still owes for lost disputes. */
+  walletPaise: number;
+  /** Invoices due again because the bank took their payment back. */
+  invoiceNumbers: string[];
+  /** The bank decided a dispute and has not said how much it took. */
+  awaitingAmount: boolean;
+}
+
+/** Why new bookings on the organisation's money wait for a lost dispute; null when none does. */
+export async function readDisputePause(
+  db: PrismaLike,
+  organizationId: string,
+): Promise<DisputePause | null> {
+  const org = await db.organization.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: organizationId },
+    select: {
+      paymentDisputes: {
+        where: {
+          status: { in: SETTLED_AGAINST },
+          OR: [
+            { deductedAmountPaise: null },
+            { walletTopUpId: { not: null }, deductedAmountPaise: { gt: 0 } },
+          ],
+        },
+        select: { deductedAmountPaise: true },
+      },
+      invoices: {
+        where: {
+          status: { in: ["ISSUED", "OVERDUE"] },
+          receipts: { some: { returnedPaise: { gt: 0 } } },
+        },
+        orderBy: { dueDate: "asc" },
+        select: { invoiceNumber: true },
+      },
+    },
+  });
+  if (!org) return null;
+  const { paymentDisputes: decided, invoices } = org;
+  const walletPaise = decided.some((d) => d.deductedAmountPaise !== null)
+    ? (await readWalletDebt(db, organizationId)).disputePaise
+    : 0;
+  const awaitingAmount = decided.some((d) => d.deductedAmountPaise === null);
+  if (walletPaise === 0 && invoices.length === 0 && !awaitingAmount) {
+    return null;
+  }
+  return {
+    walletPaise,
+    invoiceNumbers: invoices.map((i) => i.invoiceNumber),
+    awaitingAmount,
+  };
+}
+
+/** What a member reads when their organisation's bookings wait for a lost dispute, whether or not its amount is known. */
+export const DISPUTE_PAUSE_REFUSAL =
+  "New bookings on your organisation’s account are paused because of a dispute with its bank. Ask your organisation admin, or book this session yourself.";
 
 /**
- * Refuses a new booking on the organisation's money while it owes a top-up or an invoice payment its bank took back
- * on a lost dispute. A booking its members pay for themselves is never refused, nor is one already made.
+ * Refuses a new booking on the organisation's money while a lost dispute pauses them. In a booking's Serializable
+ * transaction, call it after `assertFundingSourceHeld`: a loss that commits meanwhile then makes one of them retry.
  */
-export async function assertNoDisputedMoneyOwed(
-  db: Pick<PrismaLike, "organization">,
+export async function assertNoDisputePause(
+  db: PrismaLike,
   organizationId: string,
 ): Promise<void> {
-  const owing = await db.organization.findFirst({
-    where: {
-      id: organizationId,
-      billingAccount: { fundingSource: { not: "PERSONAL" } },
-      OR: [
-        { paymentDisputes: { some: { walletOwedPaise: { gt: 0 } } } },
-        {
-          invoiceReceipts: {
-            some: {
-              returnedPaise: { gt: 0 },
-              invoice: { status: { in: ["ISSUED", "OVERDUE"] } },
-            },
-          },
-        },
-      ],
-    },
-    select: { id: true },
-  });
-  if (!owing) return;
-  throw Object.assign(new Error(DISPUTE_OWED_REFUSAL), {
+  if (!(await readDisputePause(db, organizationId))) return;
+  throw Object.assign(new Error(DISPUTE_PAUSE_REFUSAL), {
     httpStatus: 403,
     code: "ORG_NOT_OPERATIONAL",
   });
-}
-
-/** The money an organisation owes again after lost disputes, as its Billing page says it; null when there is none. */
-export async function readDisputedMoneyOwed(
-  db: PrismaLike,
-  organizationId: string,
-): Promise<{ walletPaise: number; invoiceNumbers: string[] } | null> {
-  const wallet = await db.dispute.aggregate({
-    where: { organizationId, walletOwedPaise: { gt: 0 } },
-    _sum: { walletOwedPaise: true },
-  });
-  const invoices = await db.organizationInvoice.findMany({
-    where: {
-      organizationId,
-      status: { in: ["ISSUED", "OVERDUE"] },
-      receipts: { some: { returnedPaise: { gt: 0 } } },
-    },
-    orderBy: { dueDate: "asc" },
-    select: { invoiceNumber: true },
-  });
-  const walletPaise = sumPaise(wallet._sum.walletOwedPaise);
-  if (walletPaise === 0 && invoices.length === 0) return null;
-  return { walletPaise, invoiceNumbers: invoices.map((i) => i.invoiceNumber) };
 }

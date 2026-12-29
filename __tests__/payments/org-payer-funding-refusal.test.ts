@@ -16,11 +16,7 @@ vi.mock("@/lib/prisma", () => ({
     },
     billingAccount: { findUnique: vi.fn() },
     programAssignment: { findFirst: vi.fn() },
-    organization: {
-      findUnique: vi.fn(),
-      // It owes nothing its bank took back.
-      findFirst: vi.fn(async () => null),
-    },
+    organization: { findUnique: vi.fn() },
     orgMembership: { findUnique: vi.fn() },
   },
 }));
@@ -56,7 +52,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import { GET } from "@/app/api/organizations/[orgId]/checkout/overage-preview/route";
-import { DISPUTE_OWED_REFUSAL } from "@/lib/payments/wallet-dispute";
+import { DISPUTE_PAUSE_REFUSAL } from "@/lib/payments/wallet-dispute";
 import { resolveOrgFunding } from "@/lib/payments/checkout/org-funding";
 import { CheckoutPreviewResponseSchema } from "@/schemas/organizations";
 import type { CheckoutRequest } from "@/schemas/checkout";
@@ -95,6 +91,8 @@ describe("checkout preview fundingRefusal", () => {
         creditLimitPaise: null,
         walletBalancePaise: 100_000,
       },
+      paymentDisputes: [],
+      invoices: [],
     } as never);
     db.orgMembership.findUnique.mockResolvedValue({
       id: "m_1",
@@ -119,24 +117,35 @@ describe("checkout preview fundingRefusal", () => {
     );
   });
 
-  it("refuses, before anything else, an organisation that owes money its bank took back", async () => {
-    db.organization.findUnique.mockResolvedValue({
-      id: "org_1",
-      status: "ACTIVE",
-      canSponsor: true,
-      billingAccount: {
-        id: "ba_1",
-        fundingSource: "WALLET",
-        creditLimitPaise: null,
-        walletBalancePaise: 100_000,
-      },
-    } as never);
-    db.orgMembership.findUnique.mockResolvedValue({
-      id: "m_1",
-      persona: "LEARNER",
-      status: "ACTIVE",
-    } as never);
-    db.organization.findFirst.mockResolvedValueOnce({ id: "org_1" } as never);
+  /** An organisation whose bank has decided a dispute and not said how much it took. */
+  const awaitingItsBank = {
+    id: "org_1",
+    status: "ACTIVE",
+    canSponsor: true,
+    billingAccount: {
+      id: "ba_1",
+      fundingSource: "WALLET",
+      creditLimitPaise: null,
+      walletBalancePaise: 100_000,
+    },
+    paymentDisputes: [{ deductedAmountPaise: null }],
+    invoices: [],
+  };
+
+  it.each([
+    [
+      "refuses a member while a lost dispute pauses the organisation's bookings",
+      { id: "m_1", persona: "LEARNER", status: "ACTIVE" },
+      { code: "ORG_NOT_OPERATIONAL", message: DISPUTE_PAUSE_REFUSAL },
+    ],
+    [
+      "tells someone outside the organisation only that they are not in it",
+      null,
+      { code: "ORG_MEMBERSHIP_REQUIRED" },
+    ],
+  ])("%s", async (_name, membership, refusal) => {
+    db.organization.findUnique.mockResolvedValue(awaitingItsBank as never);
+    db.orgMembership.findUnique.mockResolvedValue(membership as never);
 
     await expect(
       resolveOrgFunding(
@@ -144,11 +153,7 @@ describe("checkout preview fundingRefusal", () => {
         "u_1",
         "WEBINAR",
       ),
-    ).rejects.toMatchObject({
-      code: "ORG_NOT_OPERATIONAL",
-      httpStatus: 403,
-      message: DISPUTE_OWED_REFUSAL,
-    });
+    ).rejects.toMatchObject({ httpStatus: 403, ...refusal });
   });
 
   it("names the GST refusal when the programme covers the plan but org billing is unavailable", async () => {

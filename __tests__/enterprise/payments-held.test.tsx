@@ -10,7 +10,7 @@ const show = (over: Partial<Parameters<typeof PaymentsHeld>[0]>) =>
       walletFrozen={false}
       dunningSuspended={false}
       walletHeldPaise={0}
-      disputedOwed={null}
+      disputePause={null}
       help="Write to us"
       {...over}
     />,
@@ -18,21 +18,34 @@ const show = (over: Partial<Parameters<typeof PaymentsHeld>[0]>) =>
 
 it.each([
   [
-    { walletPaise: 3_500_000, invoiceNumbers: [] },
+    { walletPaise: 3_500_000, invoiceNumbers: [], awaitingAmount: false },
     "To start them again, add ₹35,000 to your wallet.",
   ],
   [
-    { walletPaise: 0, invoiceNumbers: ["INV-7"] },
+    { walletPaise: 0, invoiceNumbers: ["INV-7"], awaitingAmount: false },
     "To start them again, pay invoice INV-7.",
   ],
   [
-    { walletPaise: 100_000, invoiceNumbers: ["INV-7", "INV-9"] },
-    "To start them again, add ₹1,000 to your wallet and pay invoices INV-7, INV-9.",
+    {
+      walletPaise: 100_000,
+      invoiceNumbers: ["INV-7", "INV-9"],
+      awaitingAmount: true,
+    },
+    "To start them again, add ₹1,000 to your wallet and pay invoices INV-7, INV-9. Your bank also closed another dispute and hasn’t told us yet how much it took back.",
   ],
 ])("says new bookings are paused and what starts them again", (owed, way) => {
-  const { container } = show({ disputedOwed: owed });
+  const { container } = show({ disputePause: owed });
   expect(container).toHaveTextContent(
     `Your bank took back money you had paid us, so new bookings are paused. ${way} Sessions already booked still happen.`,
+  );
+});
+
+it("names no amount while the bank has not given one", () => {
+  const { container } = show({
+    disputePause: { walletPaise: 0, invoiceNumbers: [], awaitingAmount: true },
+  });
+  expect(container).toHaveTextContent(
+    "Your bank closed a dispute about a payment and hasn’t told us yet how much it took back, so new bookings are paused. They start again by themselves if it took nothing, or once you’ve paid what it took. Sessions already booked still happen.",
   );
 });
 

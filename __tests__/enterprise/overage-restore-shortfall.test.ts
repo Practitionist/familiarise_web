@@ -113,9 +113,7 @@ function world(balances: Record<string, number>) {
       }),
     },
     // No open dispute holds any of the wallet.
-    dispute: {
-      aggregate: async () => ({ _sum: { walletHeldPaise: null } }),
-    },
+    dispute: { findMany: async () => [] },
     ledgerTransaction: {
       findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
         where.idempotencyKey.startsWith("booking:") ||

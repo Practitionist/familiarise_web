@@ -507,7 +507,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
           pendingCharges: null,
           walletLeftPaise: 0,
           walletHeldPaise: 0,
-          disputedOwed: null,
+          disputePause: null,
           memberPaid: false,
           invoiceAddressProblem: null,
           licenseContract: null,

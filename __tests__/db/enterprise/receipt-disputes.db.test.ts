@@ -1,10 +1,9 @@
 /**
  * A bank dispute on money an organisation paid us, on Postgres. The webhook's own handlers find the receipt by its
- * captured payment id, hold what is unspent of a disputed top-up, and settle one verdict once: a top-up's unspent
- * part leaves the wallet and the rest is owed, an invoice's payment is due again, a held capture's liability goes.
- * New bookings on the organisation's money wait until it has paid.
+ * captured payment id, hold a disputed top-up's money in the wallet, and settle one verdict once: the wallet pays
+ * and the rest is owed, an invoice's payment is due again, a held capture's liability goes. New bookings on the
+ * organisation's money wait until it has paid. What pays a loss first is in `wallet-pays-first`.
  */
-import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
@@ -25,308 +24,36 @@ vi.mock("../../../lib/payments/core/razorpay", async () =>
   ).razorpayClientMock(),
 );
 
-import {
-  confirmTopUp,
-  openShortfallReceivablePaise,
-  walletDebit,
-  WalletInsufficientFundsError,
-} from "../../../lib/api/organizations/wallet";
-import {
-  applyOrgInvoiceCapture,
-  invoiceOutstandingPaise,
-} from "../../../lib/payments/billing/org-invoice-settlement";
-import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import { WalletInsufficientFundsError } from "../../../lib/api/organizations/wallet";
+import { runDunning } from "../../../jobs/billing/dunning";
+import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
+import { invoiceOutstandingPaise } from "../../../lib/payments/billing/org-invoice-settlement";
+import { readWalletDebt } from "../../../lib/payments/ledger/wallet-debt";
 import { bookTopUpRefund } from "../../../lib/payments/operations/wallet-refund";
 import {
-  assertNoDisputedMoneyOwed,
-  heldForOpenDisputesPaise,
-} from "../../../lib/payments/wallet-dispute";
-import {
   DeferSignal,
-  handleDisputeCreated,
-  handleDisputeUpdated,
   handleRefundCreated,
   recordDisputeDeductionTx,
 } from "../../../app/api/webhooks/utils";
+import {
+  bellsOf,
+  bookingAllowed,
+  caseOf,
+  creditedTopUp,
+  expectWalletAgrees,
+  invoiceState,
+  linesOf,
+  opened,
+  paidInvoice,
+  RUPEE,
+  seedOrg,
+  spend,
+  topUp,
+  verdict,
+  walletOf,
+} from "./harness-receipt-disputes";
 
-const RUPEE = 100;
-const DAY = 86_400_000;
-
-async function seedOrg(fundingSource: "WALLET" | "INVOICE") {
-  const orgId = randomUUID();
-  const account = await prisma.billingAccount.create({
-    data: {
-      ownerOrgId: orgId,
-      billingEmail: "finance@example.test",
-      fundingSource,
-    },
-  });
-  await prisma.organization.create({
-    data: {
-      id: orgId,
-      name: `Org ${orgId.slice(0, 6)}`,
-      slug: `org-${orgId}`,
-      status: "ACTIVE",
-      billingAccountId: account.id,
-    },
-  });
-  const owner = await prisma.user.create({
-    data: {
-      name: "Owner",
-      email: `owner-${orgId}@example.test`,
-      emailVerified: true,
-    },
-  });
-  await prisma.orgMembership.create({
-    data: {
-      organizationId: orgId,
-      userId: owner.id,
-      role: "OWNER",
-      status: "ACTIVE",
-    },
-  });
-  return { orgId, billingAccountId: account.id, ownerId: owner.id };
-}
-type Org = Awaited<ReturnType<typeof seedOrg>>;
-
-/** A top-up the capture webhook credited. */
-async function topUp(org: Org, rupees: number) {
-  const key = randomUUID();
-  const gatewayPaymentId = gatewayId("pay");
-  const { id } = await prisma.walletTopUp.create({
-    data: {
-      billingAccountId: org.billingAccountId,
-      amountPaise: rupees * RUPEE,
-      clientIdempotencyKey: key,
-      gatewayOrderId: gatewayId("order"),
-    },
-  });
-  const confirm = () =>
-    confirmTopUp(prisma, {
-      clientIdempotencyKey: key,
-      gatewayPaymentId,
-      amountPaise: rupees * RUPEE,
-    });
-  return { id, key, gatewayPaymentId, confirm };
-}
-
-async function creditedTopUp(org: Org, rupees: number) {
-  const made = await topUp(org, rupees);
-  await made.confirm();
-  return made;
-}
-
-/** A booking the wallet paid for, with its journal line. */
-const spend = (org: Org, rupees: number) =>
-  prisma.$transaction(async (tx) => {
-    await walletDebit(tx, {
-      billingAccountId: org.billingAccountId,
-      amountPaise: rupees * RUPEE,
-      reason: "BOOKING",
-    });
-    await postLedgerTxn(tx, {
-      idempotencyKey: `booking:${randomUUID()}`,
-      kind: "BOOKING",
-      postings: [
-        {
-          account: { kind: "WALLET", organizationId: org.orgId },
-          direction: "DEBIT",
-          amountPaise: rupees * RUPEE,
-        },
-        {
-          account: { kind: "PLATFORM_FEE" },
-          direction: "CREDIT",
-          amountPaise: rupees * RUPEE,
-        },
-      ],
-    });
-  });
-
-const opened = (
-  gatewayPaymentId: string,
-  rupees: number,
-  over: { id?: string; status?: string; deducted?: number } = {},
-) => {
-  const disputeId = over.id ?? gatewayId("disp");
-  return handleDisputeCreated(
-    disputeId,
-    gatewayPaymentId,
-    rupees * RUPEE,
-    "INR",
-    "goods_not_received",
-    over.status ?? "open",
-    Math.floor((Date.now() + 5 * DAY) / 1000),
-    false,
-    {
-      phase: "chargeback",
-      amountDeductedPaise: over.deducted ?? 0,
-      webhookEventId: `evt_${randomUUID()}`,
-    },
-  ).then((result) => ({ disputeId, result }));
-};
-
-const verdict = (
-  disputeId: string,
-  status: "won" | "lost" | "closed" | "under_review",
-  deductedPaise: number | null,
-) =>
-  handleDisputeUpdated(
-    disputeId,
-    status,
-    null,
-    null,
-    deductedPaise,
-    "chargeback",
-    `evt_${randomUUID()}`,
-    "INR",
-  );
-
-const caseOf = async (disputeId: string) =>
-  toPlain(
-    await prisma.dispute.findUnique({
-      where: { disputeId },
-      select: {
-        status: true,
-        paymentId: true,
-        organizationId: true,
-        walletHeldPaise: true,
-        walletOwedPaise: true,
-        deductedAmountPaise: true,
-      },
-    }),
-  );
-
-const walletOf = async (org: Org) =>
-  Number(
-    (
-      await prisma.billingAccount.findUniqueOrThrow({
-        where: { id: org.billingAccountId },
-        select: { walletBalancePaise: true },
-      })
-    ).walletBalancePaise,
-  );
-
-/** One journal's lines as `DEBIT ACCOUNT`: paise, balanced by construction of the ledger. */
-async function linesOf(idempotencyKey: string) {
-  const txn = await prisma.ledgerTransaction.findUnique({
-    where: { idempotencyKey },
-    select: {
-      entries: {
-        select: {
-          direction: true,
-          amountPaise: true,
-          account: { select: { kind: true } },
-        },
-      },
-    },
-  });
-  return (
-    txn &&
-    Object.fromEntries(
-      txn.entries.map((e) => [
-        `${e.direction} ${e.account.kind}`,
-        Number(e.amountPaise),
-      ]),
-    )
-  );
-}
-
-/** The wallet cache equals the WALLET account, so no drift can freeze it. */
-async function expectWalletAgrees(org: Org) {
-  const entries = await prisma.ledgerEntry.findMany({
-    where: { account: { kind: "WALLET", organizationId: org.orgId } },
-    select: { direction: true, amountPaise: true },
-  });
-  const journal = entries.reduce(
-    (sum, e) =>
-      sum + (e.direction === "CREDIT" ? 1 : -1) * Number(e.amountPaise),
-    0,
-  );
-  expect(await walletOf(org)).toBe(journal);
-}
-
-const bookingAllowed = async (org: Org) => {
-  try {
-    await assertNoDisputedMoneyOwed(prisma, org.orgId);
-    return true;
-  } catch (err) {
-    expect(err).toMatchObject({ code: "ORG_NOT_OPERATIONAL", httpStatus: 403 });
-    return false;
-  }
-};
-
-const bellsOf = async (org: Org) =>
-  (
-    await prisma.notificationOutbox.findMany({
-      where: { workflowId: "general-announcement" },
-      select: { payload: true, recipients: true },
-    })
-  )
-    .filter((b) => JSON.stringify(b.recipients).includes(org.ownerId))
-    .map((b) => (b.payload as { content: string }).content);
-
-async function paidInvoice(rupees: number) {
-  const org = await seedOrg("INVOICE");
-  const invoice = await prisma.organizationInvoice.create({
-    data: {
-      billingAccountId: org.billingAccountId,
-      organizationId: org.orgId,
-      invoiceNumber: `INV-${randomUUID().slice(0, 8)}`,
-      status: "OVERDUE",
-      issuedAt: new Date(Date.now() - 60 * DAY),
-      supplierName: "Familiarise",
-      supplierGstin: "29AAAAA0000A1Z5",
-      supplierAddress: "1 Platform Road",
-      supplierStateCode: "29",
-      buyerLegalName: "Org Private Limited",
-      buyerAddressLine1: "1 Test Road",
-      buyerCity: "Bengaluru",
-      buyerPostalCode: "560001",
-      buyerCountryCode: "IN",
-      buyerStateCode: "29",
-      placeOfSupply: "29",
-      markedOverdueAt: new Date(Date.now() - 20 * DAY),
-      dunningReminderCount: 2,
-      lastDunningReminderAt: new Date(Date.now() - 10 * DAY),
-      subtotalPaise: rupees * RUPEE,
-      totalPaise: rupees * RUPEE,
-      dueDate: new Date(Date.now() - 30 * DAY),
-    },
-    select: { id: true, invoiceNumber: true },
-  });
-  const pay = async (paise = rupees * RUPEE) => {
-    const gatewayPaymentId = gatewayId("pay");
-    const outcome = await prisma.$transaction((tx) =>
-      applyOrgInvoiceCapture(tx, {
-        invoiceId: invoice.id,
-        gatewayPaymentId,
-        gatewayOrderId: gatewayId("order"),
-        capturedPaise: paise,
-        captureTime: { kind: "signed_event", at: new Date() },
-        notesOrganizationId: org.orgId,
-      }),
-    );
-    return { gatewayPaymentId, kind: outcome.kind };
-  };
-  const first = await pay();
-  expect(first.kind).toBe("PAID");
-  return { org, invoice, pay, gatewayPaymentId: first.gatewayPaymentId };
-}
-
-const invoiceState = async (id: string) =>
-  toPlain(
-    await prisma.organizationInvoice.findUniqueOrThrow({
-      where: { id },
-      select: {
-        status: true,
-        paidAt: true,
-        markedOverdueAt: true,
-        dunningReminderCount: true,
-      },
-    }),
-  );
-
-it("holds what is unspent of a disputed top-up, then takes it and records the rest as owed once", async () => {
+it("holds what is left in the wallet, then takes it and records the rest as owed once", async () => {
   const org = await seedOrg("WALLET");
   const paid = await creditedTopUp(org, 50_000);
   await spend(org, 35_000);
@@ -338,8 +65,8 @@ it("holds what is unspent of a disputed top-up, then takes it and records the re
     status: "NEEDS_RESPONSE",
     paymentId: null,
     organizationId: org.orgId,
-    walletHeldPaise: 15_000 * RUPEE,
-    walletOwedPaise: 0,
+    heldPaise: 15_000 * RUPEE,
+    owedPaise: 0,
   });
   // The held money buys nothing, and nothing is owed yet, so a booking is refused for the balance alone.
   await expect(spend(org, 1)).rejects.toBeInstanceOf(
@@ -358,12 +85,12 @@ it("holds what is unspent of a disputed top-up, then takes it and records the re
   });
   expect(await caseOf(disputeId)).toMatchObject({
     status: "LOST",
-    walletHeldPaise: 0,
-    walletOwedPaise: 35_000 * RUPEE,
+    heldPaise: 0,
+    owedPaise: 35_000 * RUPEE,
   });
   expect(await walletOf(org)).toBe(0);
   await expectWalletAgrees(org);
-  expect(await openShortfallReceivablePaise(prisma, org.orgId)).toBe(
+  expect((await readWalletDebt(prisma, org.orgId)).totalPaise).toBe(
     35_000 * RUPEE,
   );
   expect(await bookingAllowed(org)).toBe(false);
@@ -390,26 +117,11 @@ it("gives the hold back when the bank decides for us", async () => {
 
   expect(await caseOf(disputeId)).toMatchObject({
     status: "WON",
-    walletHeldPaise: 0,
+    heldPaise: 0,
   });
   await spend(org, 500);
   expect(await walletOf(org)).toBe(500 * RUPEE);
   expect(await linesOf(`chargeback:${disputeId}`)).toBeNull();
-});
-
-it("leaves money added later alone: only the disputed top-up's own unspent part is held", async () => {
-  const org = await seedOrg("WALLET");
-  const first = await creditedTopUp(org, 1_000);
-  await spend(org, 700);
-  await creditedTopUp(org, 2_000);
-
-  const { disputeId } = await opened(first.gatewayPaymentId, 1_000);
-
-  expect(await caseOf(disputeId)).toMatchObject({
-    walletHeldPaise: 300 * RUPEE,
-  });
-  await spend(org, 2_000);
-  await expect(spend(org, 1)).rejects.toThrow();
 });
 
 it("waits for a capture that arrives after its dispute", async () => {
@@ -424,7 +136,7 @@ it("waits for a capture that arrives after its dispute", async () => {
 
   expect(await caseOf(early.disputeId)).toMatchObject({
     status: "NEEDS_RESPONSE",
-    walletHeldPaise: 1_000 * RUPEE,
+    heldPaise: 1_000 * RUPEE,
   });
 });
 
@@ -484,7 +196,7 @@ it("books a refund that lands after the bank took the top-up back as owed by the
     "DEBIT GATEWAY_RECEIVABLE": 1_000 * RUPEE,
     "CREDIT GATEWAY_CLEARING": 1_000 * RUPEE,
   });
-  expect(await openShortfallReceivablePaise(prisma, org.orgId)).toBe(0);
+  expect((await readWalletDebt(prisma, org.orgId)).totalPaise).toBe(0);
 });
 
 it("keeps the hold on a loss with no figure until an operator gives one", async () => {
@@ -495,7 +207,7 @@ it("keeps the hold on a loss with no figure until an operator gives one", async 
   expect(await caseOf(disputeId)).toMatchObject({
     status: "LOST",
     deductedAmountPaise: null,
-    walletHeldPaise: 1_000 * RUPEE,
+    heldPaise: 1_000 * RUPEE,
   });
   const { id } = await prisma.dispute.findUniqueOrThrow({
     where: { disputeId },
@@ -508,7 +220,7 @@ it("keeps the hold on a loss with no figure until an operator gives one", async 
     "DEBIT WALLET": 250 * RUPEE,
     "CREDIT GATEWAY_CLEARING": 250 * RUPEE,
   });
-  expect(await caseOf(disputeId)).toMatchObject({ walletHeldPaise: 0 });
+  expect(await caseOf(disputeId)).toMatchObject({ heldPaise: 0 });
 });
 
 it("never lets a booking and a dispute both have the last of a top-up", async () => {
@@ -519,7 +231,11 @@ it("never lets a booking and a dispute both have the last of a top-up", async ()
       spend(org, 800),
       opened(paid.gatewayPaymentId, 1_000),
     ]);
-    const held = await heldForOpenDisputesPaise(prisma, org.orgId);
+    const [row] = await prisma.dispute.findMany({
+      where: { organizationId: org.orgId },
+      select: { disputeId: true },
+    });
+    const held = (await caseOf(row.disputeId))?.heldPaise;
     const balance = await walletOf(org);
     expect(balance).toBe(
       booked.status === "fulfilled" ? 200 * RUPEE : 1_000 * RUPEE,
@@ -540,7 +256,7 @@ it("settles a verdict delivered twice at once only once", async () => {
   ]);
   expect(await walletOf(org)).toBe(0);
   expect(await caseOf(disputeId)).toMatchObject({
-    walletOwedPaise: 400 * RUPEE,
+    owedPaise: 400 * RUPEE,
   });
   await expectWalletAgrees(org);
 });
@@ -550,7 +266,7 @@ it("makes a paid invoice due again, starts its reminders over, and lets a second
   const { disputeId } = await opened(gatewayPaymentId, 20_000);
   expect(await caseOf(disputeId)).toMatchObject({
     organizationId: org.orgId,
-    walletHeldPaise: 0,
+    heldPaise: 0,
   });
   expect(await invoiceState(invoice.id)).toMatchObject({ status: "PAID" });
   expect(await bookingAllowed(org)).toBe(true);
@@ -571,7 +287,7 @@ it("makes a paid invoice due again, starts its reminders over, and lets a second
     20_000 * RUPEE,
   );
   // An invoice debt is never paid by a wallet top-up.
-  expect(await openShortfallReceivablePaise(prisma, org.orgId)).toBe(0);
+  expect((await readWalletDebt(prisma, org.orgId)).totalPaise).toBe(0);
   expect(await bookingAllowed(org)).toBe(false);
   // No credit note: the invoice stands.
   expect(
@@ -650,7 +366,7 @@ it("a dispute about part of a top-up holds and takes only that part", async () =
   const org = await seedOrg("WALLET");
   const added = await creditedTopUp(org, 50_000);
   const { disputeId } = await opened(added.gatewayPaymentId, 10_000);
-  expect((await caseOf(disputeId))?.walletHeldPaise).toBe(10_000 * RUPEE);
+  expect((await caseOf(disputeId))?.heldPaise).toBe(10_000 * RUPEE);
 
   await spend(org, 40_000);
   await verdict(disputeId, "lost", 10_000 * RUPEE);
@@ -661,3 +377,124 @@ it("a dispute about part of a top-up holds and takes only that part", async () =
   expect(await walletOf(org)).toBe(0);
   expect(await bookingAllowed(org)).toBe(true);
 });
+
+it("books a refund of an earlier payment of an invoice its bank had taken partly back", async () => {
+  const { invoice, pay, gatewayPaymentId } = await paidInvoice(20_000);
+  const { disputeId } = await opened(gatewayPaymentId, 5_000);
+  await verdict(disputeId, "lost", 5_000 * RUPEE);
+  expect((await pay(5_000 * RUPEE)).kind).toBe("PAID");
+
+  // The invoice now names the second payment; the money goes back on the first.
+  const refundId = gatewayId("rfnd");
+  const answer = await handleRefundCreated(
+    refundId,
+    gatewayId("order"),
+    15_000 * RUPEE,
+    "INR",
+    "processed",
+    gatewayPaymentId,
+    {},
+    true,
+  );
+
+  expect(answer).not.toBeInstanceOf(DeferSignal);
+  expect(await linesOf(`invoice-refund:${refundId}`)).toMatchObject({
+    "CREDIT GATEWAY_CLEARING": 15_000 * RUPEE,
+  });
+  expect(
+    toPlain(
+      await prisma.organizationInvoiceReceipt.findFirstOrThrow({
+        where: { reference: gatewayPaymentId },
+        select: { returnedPaise: true },
+      }),
+    ),
+  ).toEqual({ returnedPaise: 20_000 * RUPEE });
+  expect(
+    await prisma.creditNote.count({ where: { invoiceId: invoice.id } }),
+  ).toBe(1);
+});
+
+it("sends the first overdue notice again after every loss, the second one on the same invoice too", async () => {
+  const { org, invoice, pay, gatewayPaymentId } = await paidInvoice(20_000);
+  const noticed = async () => {
+    await runDunning({});
+    return prisma.notificationOutbox.count({
+      where: {
+        workflowId: NOVU_WORKFLOWS.ORG_INVOICE_OVERDUE,
+        entityRef: `orgInvoice:${invoice.id}`,
+      },
+    });
+  };
+  // Two disputes about the same payment, each for a part of it: one receipt, two losses.
+  const lose = async () => {
+    const { disputeId } = await opened(gatewayPaymentId, 5_000);
+    await verdict(disputeId, "lost", 5_000 * RUPEE);
+  };
+  await lose();
+  const first = await noticed();
+  expect(first).toBeGreaterThan(0);
+  expect((await pay(5_000 * RUPEE)).kind).toBe("PAID");
+
+  await lose();
+
+  expect(await noticed()).toBe(2 * first);
+  expect(await bookingAllowed(org)).toBe(false);
+});
+
+it.each([
+  { lost: 20_000, refunded: 5_000, applied: null, twice: 5_000 },
+  { lost: 18_000, refunded: 5_000, applied: 2_000, twice: 3_000 },
+])(
+  "records a ₹$refunded refund of a held payment that lands after the bank took ₹$lost, and books only its double part as owed by the gateway",
+  async ({ lost, refunded, applied, twice }) => {
+    const { pay } = await paidInvoice(20_000);
+    const held = await pay();
+    expect(held.kind).toBe("UNAPPLIED");
+    const { disputeId } = await opened(held.gatewayPaymentId, 20_000);
+    await verdict(disputeId, "lost", lost * RUPEE);
+    const refundId = gatewayId("rfnd");
+    const deliver = () =>
+      handleRefundCreated(
+        refundId,
+        gatewayId("order"),
+        refunded * RUPEE,
+        "INR",
+        "processed",
+        held.gatewayPaymentId,
+        {},
+        true,
+      );
+
+    await deliver();
+    await deliver();
+
+    expect(await linesOf(`unapplied-refund:${refundId}`)).toEqual(
+      applied && {
+        "DEBIT UNAPPLIED_RECEIPTS": applied * RUPEE,
+        "CREDIT GATEWAY_CLEARING": applied * RUPEE,
+      },
+    );
+    expect(await linesOf(`gateway-receivable:${refundId}`)).toEqual({
+      "DEBIT GATEWAY_RECEIVABLE": twice * RUPEE,
+      "CREDIT GATEWAY_CLEARING": twice * RUPEE,
+    });
+    expect(
+      toPlain(
+        await prisma.parkedCapture.findUniqueOrThrow({
+          where: { gatewayPaymentId: held.gatewayPaymentId },
+          select: {
+            status: true,
+            refundedMinor: true,
+            takenBackMinor: true,
+            refunds: { select: { status: true, amountMinor: true } },
+          },
+        }),
+      ),
+    ).toEqual({
+      status: "REFUNDED",
+      refundedMinor: refunded * RUPEE,
+      takenBackMinor: (20_000 - refunded) * RUPEE,
+      refunds: [{ status: "SUCCEEDED", amountMinor: refunded * RUPEE }],
+    });
+  },
+);

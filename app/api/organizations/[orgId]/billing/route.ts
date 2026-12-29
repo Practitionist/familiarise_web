@@ -19,7 +19,7 @@
  *     pendingCharges: { amount: number, paymentCount: number } | null,
  *     walletLeftPaise: number,
  *     walletHeldPaise: number,
- *     disputedOwed: { walletPaise: number, invoiceNumbers: string[] } | null,
+ *     disputePause: { walletPaise: number, invoiceNumbers: string[], awaitingAmount: boolean } | null,
  *     memberPaid: boolean,
  *     paymentTermsDays: number,
  *     invoiceAddressProblem: string | null,
@@ -39,8 +39,8 @@
  * `walletLeftPaise` is wallet money on an org that pays another way (a refund that
  * came back later), and `memberPaid` keeps the pay-back list in reach after one.
  *
- * `walletHeldPaise` is wallet money an open bank dispute holds, and `disputedOwed` what the bank took
- * back that is owed again: while there is any, checkout refuses new bookings on the org's money.
+ * `walletHeldPaise` is wallet money an open bank dispute holds, and `disputePause` why a lost one stops new bookings
+ * on the org's money: what is owed again, or that the bank has not said how much it took.
  *
  * #1427/#1430 — `walletFrozen` and `dunningSuspended` were previously only
  * ever read inside checkout's own block predicates, so an org hit a wall at
@@ -71,7 +71,7 @@ import {
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
 import {
   heldForOpenDisputesPaise,
-  readDisputedMoneyOwed,
+  readDisputePause,
 } from "@/lib/payments/wallet-dispute";
 import {
   readInvoiceExposurePaise,
@@ -249,11 +249,15 @@ export async function GET(
       : Promise.resolve(null),
   ]);
 
-  const disputedOwed = await readDisputedMoneyOwed(prisma, orgId);
-  const walletHeldPaise = await heldForOpenDisputesPaise(prisma, orgId);
+  const disputePause = await readDisputePause(prisma, orgId);
+  const walletHeldPaise = await heldForOpenDisputesPaise(
+    prisma,
+    orgId,
+    billingAccount?.walletBalancePaise ?? 0,
+  );
 
   return NextResponse.json({
-    disputedOwed,
+    disputePause,
     walletHeldPaise,
     walletFrozen,
     dunningSuspended: suspendingInvoice !== null,

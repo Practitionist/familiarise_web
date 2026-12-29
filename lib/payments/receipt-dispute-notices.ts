@@ -1,6 +1,6 @@
 /**
  * What an organisation's owners and managers are told about a bank dispute on money it paid us: a bell when the bank
- * asks and when it decides, and an email when the organisation owes money again.
+ * asks, when it decides and when we learn what it took, and an email when the organisation owes money again.
  */
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
@@ -28,7 +28,10 @@ export interface ReceiptDisputeNotices {
 }
 
 type NoticeStage =
-  { stage: "OPENED" } | { stage: "KEPT" } | ({ stage: "LOST" } & BookedLoss);
+  | { stage: "OPENED"; heldPaise: number }
+  | { stage: "KEPT" }
+  | { stage: "AMOUNT_UNKNOWN" }
+  | ({ stage: "LOST" } & BookedLoss);
 
 const inr = (paise: number) => formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
 
@@ -52,8 +55,8 @@ export function receiptDisputeWords(
   const subject = subjectOf(dispute);
   if (notice.stage === "OPENED") {
     const held =
-      dispute.walletHeldPaise > 0
-        ? ` ${inr(dispute.walletHeldPaise)} of it is still in your wallet, and is on hold until the bank decides.`
+      notice.heldPaise > 0
+        ? ` ${inr(notice.heldPaise)} in your wallet is on hold until the bank decides.`
         : "";
     return {
       title: "Your bank is asking about a payment",
@@ -63,7 +66,13 @@ export function receiptDisputeWords(
   if (notice.stage === "KEPT") {
     return {
       title: "Your bank has decided",
-      content: `The ${subject} stands, and nothing changes for you.${dispute.walletHeldPaise > 0 ? " The money on hold is yours to use again." : ""}`,
+      content: `The ${subject} stands, and nothing changes for you.${dispute.walletTopUp ? " Any money on hold for it is yours to use again." : ""}`,
+    };
+  }
+  if (notice.stage === "AMOUNT_UNKNOWN") {
+    return {
+      title: "Your bank has decided about a payment",
+      content: `It closed its dispute about the ${subject}, and hasn’t told us yet how much money it took back. New bookings on your organisation’s account are paused until we know. Sessions already booked still happen.`,
     };
   }
   if (dispute.invoiceReceipt) {
@@ -76,13 +85,13 @@ export function receiptDisputeWords(
   if (notice.owedPaise === 0) {
     return {
       title: "Your bank took back a wallet top-up",
-      content: `${taken} It was all still in your wallet, so you owe nothing.`,
+      content: `${taken} It came out of your wallet, so you owe nothing.`,
     };
   }
   const left =
     notice.fromWalletPaise > 0
       ? `${inr(notice.fromWalletPaise)} came out of your wallet and your organisation owes ${inr(notice.owedPaise)}.`
-      : `It was already spent, so your organisation owes ${inr(notice.owedPaise)}.`;
+      : `None of it could come out of your wallet, so your organisation owes ${inr(notice.owedPaise)}.`;
   return {
     title: "Your bank took back a wallet top-up",
     content: `${taken} ${left} Add money to your wallet to pay it. ${PAUSED}`,

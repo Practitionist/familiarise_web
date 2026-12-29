@@ -12,6 +12,7 @@ import { GET as readBilling } from "../../../app/api/organizations/[orgId]/billi
 import { GET as listOrgDisputes } from "../../../app/api/organizations/[orgId]/disputes/route";
 import { billingSummarySchema } from "../../../app/dashboard/organization/[orgId]/billing/billing-api";
 import { disputeListPageSchema } from "../../../lib/backoffice/money-list-schemas";
+import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import prisma from "../../../lib/prisma";
 import { signInAs } from "../harness-operator";
 import { signedIn } from "../harness-signed-in";
@@ -82,9 +83,10 @@ async function seedDisputedTopUps() {
         confirmedAt: new Date(),
       },
     });
+    const disputeId = `disp_dbtier_${randomUUID()}`;
     const { id } = await prisma.dispute.create({
       data: {
-        disputeId: `disp_dbtier_${randomUUID()}`,
+        disputeId,
         paymentGateway: "RAZORPAY",
         amountPaise: 5_000_000,
         reason: "fraudulent",
@@ -97,18 +99,33 @@ async function seedDisputedTopUps() {
         ...over,
       },
     });
-    return { id, gatewayPaymentId };
+    return { id, disputeId, gatewayPaymentId };
   };
   const lost = await seed(
     {
       status: "LOST",
       decidedAt: new Date(),
       deductedAmountPaise: 5_000_000,
-      walletOwedPaise: 3_500_000,
     },
     354_000,
   );
-  const open = await seed({ walletHeldPaise: 1_000_000 });
+  await postLedgerTxn(prisma, {
+    idempotencyKey: `chargeback:${lost.disputeId}`,
+    kind: "REFUND",
+    postings: [
+      {
+        account: { kind: "ORG_RECEIVABLE", organizationId: orgId },
+        direction: "DEBIT",
+        amountPaise: 3_500_000,
+      },
+      {
+        account: { kind: "GATEWAY_CLEARING" },
+        direction: "CREDIT",
+        amountPaise: 3_500_000,
+      },
+    ],
+  });
+  const open = await seed({});
   return { orgId, ownerId: owner.id, lost, open };
 }
 
@@ -160,7 +177,11 @@ it("tells the organisation what is on hold and what it must pay before new booki
   expect(billing.status).toBe(200);
   expect(billingSummarySchema.parse(await billing.json())).toMatchObject({
     walletHeldPaise: 1_000_000,
-    disputedOwed: { walletPaise: 3_500_000, invoiceNumbers: [] },
+    disputePause: {
+      walletPaise: 3_500_000,
+      invoiceNumbers: [],
+      awaitingAmount: false,
+    },
   });
 
   const disputes = await (await listOrgDisputes(request(), at)).json();

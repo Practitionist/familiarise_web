@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { readDisputeFigures } from "@/lib/payments/wallet-dispute";
 import {
   SETTLEMENT_CURRENCY,
   withSettlementCurrency,
@@ -71,8 +72,6 @@ export async function GET(
           createdAt: true,
           updatedAt: true,
           organizationId: true,
-          walletHeldPaise: true,
-          walletOwedPaise: true,
           invoiceReceipt: {
             select: { invoice: { select: { invoiceNumber: true } } },
           },
@@ -102,11 +101,16 @@ export async function GET(
     ],
   );
 
+  const figuresOf = disputes.some((d) => !d.payment)
+    ? await readDisputeFigures(prisma, orgId)
+    : () => ({ walletHeldPaise: 0, walletOwedPaise: 0 });
+
   return NextResponse.json({
     data: disputes.map(({ payment, reason, ...row }) => {
       const { organizationId: payer, invoiceReceipt, ...dispute } = row;
       const ownMoney = {
         ...withSettlementCurrency(dispute),
+        ...figuresOf(dispute),
         invoiceNumber: invoiceReceipt?.invoice.invoiceNumber ?? null,
       };
       if (!payment) {

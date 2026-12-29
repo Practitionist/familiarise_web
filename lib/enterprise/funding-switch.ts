@@ -6,7 +6,6 @@
  */
 import type { FundingSource, Prisma } from "@prisma/client";
 
-import { openShortfallReceivablePaise } from "@/lib/api/organizations/wallet";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { RELEASED_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
@@ -19,6 +18,7 @@ import {
   fundingSourceChangedError,
   readUnbilledAccrualPaise,
 } from "@/lib/payments/checkout/org-funding";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import type { PrismaLike, Tx } from "@/lib/prisma";
@@ -187,7 +187,10 @@ async function walletBlockers(
       amountPaise: disputed.reduce((sum, d) => sum + d.amountPaise, 0),
     });
   }
-  const shortfall = await openShortfallReceivablePaise(db, account.ownerOrgId);
+  const { totalPaise: shortfall } = await readWalletDebt(
+    db,
+    account.ownerOrgId,
+  );
   if (shortfall > 0) {
     out.push({ code: "WALLET_SHORTFALL_OPEN", amountPaise: shortfall });
   }

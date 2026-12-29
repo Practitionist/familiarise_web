@@ -10,5 +10,4 @@ ALTER TABLE "Dispute" VALIDATE CONSTRAINT "Dispute_invoiceReceiptId_fkey";
 ALTER TABLE "Dispute" VALIDATE CONSTRAINT "Dispute_parkedCaptureId_fkey";
 ALTER TABLE "Dispute" VALIDATE CONSTRAINT "Dispute_organizationId_fkey";
 ALTER TABLE "Dispute" VALIDATE CONSTRAINT "dispute_one_receipt";
-ALTER TABLE "Dispute" VALIDATE CONSTRAINT "dispute_wallet_amounts";
 COMMIT;

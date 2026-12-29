@@ -3,7 +3,7 @@ import { EarningStatus, EarningsHoldReason, type Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { Posting } from "@/lib/payments/ledger/post";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { settleWalletDisputeDebt } from "@/lib/payments/wallet-dispute";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import {
   placeEarningsHolds,
   releaseEarningsHolds,
@@ -525,8 +525,7 @@ async function recarveWalletBase(
   }
   if (!parent.billingAccountId) return "recarved";
 
-  const { openShortfallReceivablePaise, walletCredit } =
-    await import("@/lib/api/organizations/wallet");
+  const { walletCredit } = await import("@/lib/api/organizations/wallet");
   // A no-op write row-locks the account, as confirmTopUp does, so a racing top-up settles first or after.
   const { ownerOrgId } = await tx.billingAccount.update({
     where: { id: parent.billingAccountId },
@@ -535,9 +534,8 @@ async function recarveWalletBase(
   });
   const receivableBackPaise = Math.min(
     receivablePaise,
-    await openShortfallReceivablePaise(tx, ownerOrgId),
+    (await readWalletDebt(tx, ownerOrgId)).totalPaise,
   );
-  await settleWalletDisputeDebt(tx, ownerOrgId, receivableBackPaise);
   const settledBackPaise = receivablePaise - receivableBackPaise;
   if (legPaise + settledBackPaise > 0) {
     await walletCredit(tx, {

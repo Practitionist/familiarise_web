@@ -134,8 +134,6 @@ export const moneyResultExtensions = {
   dispute: {
     amountPaise: f("amountPaise"),
     deductedAmountPaise: fn("deductedAmountPaise"),
-    walletHeldPaise: f("walletHeldPaise"),
-    walletOwedPaise: f("walletOwedPaise"),
   },
   disputeFee: { amountPaise: f("amountPaise") },
   expertEarnings: {

@@ -1,9 +1,9 @@
 /**
  * A bank dispute on money that paid no single booking: an organisation's wallet top-up, its invoice payment, or a
  * capture held for refund. The webhook, the discovery walk, the poll and the operator's figure door all come here,
- * so one verdict settles the same way whichever arrives first. A loss is owed again by the organisation: a top-up's
- * unspent part leaves the wallet and the rest is owed, an invoice's payment is due again. A loss never touches
- * revenue, GST or a credit note, because the bookings and the invoice stand.
+ * so one verdict settles the same way whichever arrives first. A loss is owed again by the organisation: the wallet
+ * pays a lost top-up and only the rest is owed, an invoice's payment is due again. A loss never touches revenue, GST
+ * or a credit note, because the bookings and the invoice stand.
  * See docs/finance/30-refunds-disputes/02-chargebacks.md.
  */
 import { Prisma, type DisputeStatus } from "@prisma/client";
@@ -36,7 +36,7 @@ import {
   stageReceiptDisputeNotice,
   type ReceiptDisputeNotices,
 } from "./receipt-dispute-notices";
-import { unspentOfTopUpPaise } from "./wallet-dispute";
+import { lockOrgMoney, takeablePaise, walletHolds } from "./wallet-dispute";
 
 /** The gateway's dispute as every reader reports it; amounts in paise. */
 export interface GatewayDisputeReport {
@@ -81,7 +81,6 @@ const RECEIPT_DISPUTE_SELECT = {
   status: true,
   amountPaise: true,
   deductedAmountPaise: true,
-  walletHeldPaise: true,
   organizationId: true,
   organization: { select: { name: true } },
   walletTopUp: {
@@ -90,8 +89,6 @@ const RECEIPT_DISPUTE_SELECT = {
       billingAccountId: true,
       amountPaise: true,
       returnedPaise: true,
-      confirmedAt: true,
-      createdAt: true,
     },
   },
   invoiceReceipt: {
@@ -218,8 +215,8 @@ async function settleThenNotify<T>(
 }
 
 /**
- * Opens the case for a dispute on such a receipt, holding what is unspent of a disputed top-up, or settles it at
- * once when it is first seen decided. A repeat fills a missing figure and moves nothing. Null when the payment is
+ * Opens the case for a dispute on such a receipt, from when the wallet holds a disputed top-up's money, or settles it
+ * at once when it is first seen decided. A repeat fills a missing figure and moves nothing. Null when the payment is
  * not one of these receipts.
  */
 export async function recordReceiptDispute(
@@ -267,17 +264,22 @@ export async function recordReceiptDispute(
     });
     const dispute = await readReceiptDispute(tx, report.disputeId);
     if (!dispute) throw new Error(`Dispute ${report.disputeId} was not stored`);
-    const held = await holdUnspentTopUp(tx, dispute);
     if (DISPUTE_INACTIVE_FOR_GATING.includes(status)) {
       await settleReceiptVerdictTx(
         tx,
-        held,
+        dispute,
         status,
         report.amountDeductedPaise,
         notices,
       );
     } else {
-      await stageReceiptDisputeNotice(tx, held, { stage: "OPENED" }, notices);
+      const heldPaise = await placeHold(tx, dispute);
+      await stageReceiptDisputeNotice(
+        tx,
+        dispute,
+        { stage: "OPENED", heldPaise },
+        notices,
+      );
     }
     return { ...UNCHANGED, moved: true };
   });
@@ -366,8 +368,8 @@ async function adoptReport(
       notices,
     );
   } else if (dispute.status === "WARNING_CLOSED") {
-    // The closed warning had ended the hold; a real dispute places it again.
-    await holdUnspentTopUp(tx, dispute);
+    // The closed warning had ended the hold; a real dispute starts it again.
+    await placeHold(tx, dispute);
   }
   return { ...UNCHANGED, moved: true };
 }
@@ -429,28 +431,20 @@ export async function recordReceiptDeductionTx(
   };
 }
 
-/** Holds what is unspent of a disputed top-up, up to the disputed amount, under the wallet's row lock, so no booking spends it meanwhile. */
-async function holdUnspentTopUp(
-  tx: Tx,
-  dispute: ReceiptDispute,
-): Promise<ReceiptDispute> {
-  const { walletTopUp: topUp, organizationId } = dispute;
-  if (!topUp || !organizationId) return dispute;
-  const walletHeldPaise = Math.min(
-    dispute.amountPaise,
-    await unspentOfTopUpPaise(tx, topUp, organizationId),
-  );
-  await tx.dispute.updateMany({
-    where: { id: dispute.id, walletHeldPaise: 0 },
-    data: { walletHeldPaise },
-  });
-  return { ...dispute, walletHeldPaise };
+/** Starts the hold under the wallet's row lock, so a booking being saved is counted first; answers what this dispute holds. */
+async function placeHold(tx: Tx, dispute: ReceiptDispute): Promise<number> {
+  const { walletTopUp, organizationId } = dispute;
+  if (!walletTopUp || !organizationId) return 0;
+  const balancePaise = await lockOrgMoney(tx, organizationId);
+  const holds = await walletHolds(tx, organizationId, balancePaise);
+  return holds.get(dispute.id) ?? 0;
 }
 
 /**
- * The money half of a verdict, inside the transaction whose compare-and-set recorded it. In our favour, the hold
- * ends. Against us with no figure yet, nothing is booked and the hold stays. Otherwise what the bank took is booked
- * once, up to what is left of the receipt; the rest was taken twice and is owed back by the gateway.
+ * The money half of a verdict, inside the transaction whose compare-and-set recorded it. In our favour nothing moves
+ * and the hold is over. Against us with no figure yet, nothing is booked, the hold stays and new bookings wait.
+ * Otherwise what the bank took is booked once, up to what is left of the receipt; the rest was taken twice and is
+ * owed back by the gateway.
  */
 async function settleReceiptVerdictTx(
   tx: Tx,
@@ -459,21 +453,24 @@ async function settleReceiptVerdictTx(
   reportedPaise: number | null,
   notices: ReceiptDisputeNotices,
 ): Promise<void> {
+  const balancePaise = dispute.organizationId
+    ? await lockOrgMoney(tx, dispute.organizationId)
+    : 0;
   const figure = recordedDeductionPaise(
     verdict,
     dispute.amountPaise,
     reportedPaise,
   );
-  if (figure === null) return;
-  if (figure === 0) {
-    await tx.dispute.updateMany({
-      where: { id: dispute.id },
-      data: { walletHeldPaise: 0 },
-    });
-    await stageReceiptDisputeNotice(tx, dispute, { stage: "KEPT" }, notices);
+  if (figure === null || figure === 0) {
+    await stageReceiptDisputeNotice(
+      tx,
+      dispute,
+      { stage: figure === null ? "AMOUNT_UNKNOWN" : "KEPT" },
+      notices,
+    );
     return;
   }
-  const lost = await bookLoss(tx, dispute, figure);
+  const lost = await bookLoss(tx, dispute, figure, balancePaise);
   const twicePaise = figure - lost.appliedPaise;
   if (twicePaise > 0) {
     await raiseTakenMoney(
@@ -536,11 +533,16 @@ function bookLoss(
   tx: Tx,
   dispute: ReceiptDispute,
   figurePaise: number,
+  balancePaise: number,
 ): Promise<BookedLoss> {
   const { walletTopUp, invoiceReceipt, parkedCapture, organizationId } =
     dispute;
   if (walletTopUp && organizationId) {
-    return loseTopUp(tx, dispute, walletTopUp, organizationId, figurePaise);
+    return loseTopUp(tx, dispute, walletTopUp, {
+      organizationId,
+      figurePaise,
+      balancePaise,
+    });
   }
   if (invoiceReceipt && organizationId) {
     return loseInvoicePayment(
@@ -564,34 +566,26 @@ function mustMoveOne(moved: { count: number }, what: string): void {
   }
 }
 
-/** `Dr WALLET (unspent) + Dr ORG_RECEIVABLE (rest) / Cr GATEWAY_CLEARING` under `chargeback:<dispute>`, a key the next top-up settles. */
+/**
+ * `Dr WALLET (all it has but our credit) + Dr ORG_RECEIVABLE (the rest) / Cr GATEWAY_CLEARING` under
+ * `chargeback:<dispute>`, a key the next top-up settles (`wallet-debt.ts`).
+ */
 async function loseTopUp(
   tx: Tx,
   dispute: ReceiptDispute,
   topUp: NonNullable<ReceiptDispute["walletTopUp"]>,
-  organizationId: string,
-  figurePaise: number,
+  loss: { organizationId: string; figurePaise: number; balancePaise: number },
 ): Promise<BookedLoss> {
+  const { organizationId } = loss;
   const appliedPaise = Math.min(
-    figurePaise,
+    loss.figurePaise,
     topUp.amountPaise - topUp.returnedPaise,
   );
-  const { walletBalancePaise } = await tx.billingAccount.update({
-    where: { id: topUp.billingAccountId },
-    data: { walletBalancePaise: { increment: 0 } },
-    select: { walletBalancePaise: true },
-  });
   const fromWalletPaise = Math.min(
     appliedPaise,
-    dispute.walletHeldPaise,
-    walletBalancePaise ?? 0,
+    await takeablePaise(tx, organizationId, loss.balancePaise),
   );
   const owedPaise = appliedPaise - fromWalletPaise;
-  // The hold ends in the write that records the debt, whatever was left to take.
-  await tx.dispute.updateMany({
-    where: { id: dispute.id },
-    data: { walletHeldPaise: 0, walletOwedPaise: owedPaise },
-  });
   if (appliedPaise === 0) return { appliedPaise, fromWalletPaise, owedPaise };
   if (fromWalletPaise > 0) {
     mustMoveOne(

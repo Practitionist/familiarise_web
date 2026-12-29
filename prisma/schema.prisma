@@ -1294,6 +1294,7 @@ model Organization {
   creditNotes     CreditNote[]
   invoiceReceipts OrganizationInvoiceReceipt[]
   paymentDisputes Dispute[]
+  disputeFees     DisputeFee[]
 
   // #appt-support — org-scoped read views over members' per-appointment support
   // threads + CSAT (denormalized org tag; org admins triage / see quality).
@@ -6487,7 +6488,7 @@ model ParkedCapture {
   amountMinor      BigInt
   /// What SUCCEEDED refunds returned; with takenBackMinor it equals amountMinor exactly when the row is REFUNDED.
   refundedMinor    BigInt              @default(0)
-  /// What the bank took back on lost disputes.
+  /// What the bank took back on lost disputes and no refund also returned.
   takenBackMinor   BigInt              @default(0)
   status           ParkedCaptureStatus @default(OPEN)
   closedAt         DateTime?           @db.Timestamptz(3)
@@ -6580,11 +6581,6 @@ model Dispute {
   /// The organisation whose top-up or invoice payment is disputed; null for a booking's payment.
   organization     Organization?               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   organizationId   String?                     @db.Uuid
-  /// Wallet money no booking may spend while the dispute is open: what was unspent of the disputed top-up.
-  walletHeldPaise  BigInt                      @default(0)
-  /// What the organisation still owes after losing a top-up dispute; its next top-ups pay it first, and
-  /// new bookings on its account wait for it.
-  walletOwedPaise  BigInt                      @default(0)
   fees             DisputeFee[]
 
   // #269 — operator coordination. SetNull so an admin's departure never
@@ -6615,10 +6611,14 @@ model DisputeFee {
   disputeRowId    String          @db.Uuid
   phase           DisputeFeePhase
   amountPaise     BigInt
-  /// The expert who pays it, at fault for a session the payment paid for; null while the platform pays.
+  /// The expert who pays it, at fault for a session the payment paid for. At most one of the two is set (CHECK
+  /// dispute_fee_one_bearer); while neither is, the platform pays.
   expertProfile   ExpertProfile?  @relation(fields: [expertProfileId], references: [id], onDelete: Restrict)
   expertProfileId String?         @db.Uuid
-  /// When a later ruling moved it, once, to the expert or back to the platform.
+  /// The organisation that pays it: the expert at fault earned no share, because it is paid for the booking.
+  organization    Organization?   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organizationId  String?         @db.Uuid
+  /// When a later ruling moved it, once, to whoever it now blames or back to the platform.
   movedAt         DateTime?       @db.Timestamptz(3)
   /// When the bank gave it back.
   reversedAt      DateTime?       @db.Timestamptz(3)
@@ -6627,6 +6627,7 @@ model DisputeFee {
 
   @@unique([disputeRowId, phase])
   @@index([expertProfileId])
+  @@index([organizationId])
 }
 
 enum DisputeFeePhase {

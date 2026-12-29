@@ -22,7 +22,9 @@ const mockWalletCredit = vi.hoisted(() => vi.fn());
 const mockOpenShortfall = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/api/organizations/wallet", () => ({
   walletCredit: (...a: unknown[]) => mockWalletCredit(...a),
-  openShortfallReceivablePaise: (...a: unknown[]) => mockOpenShortfall(...a),
+}));
+vi.mock("../../lib/payments/ledger/wallet-debt", () => ({
+  readWalletDebt: async () => ({ totalPaise: await mockOpenShortfall() }),
 }));
 const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/ledger/post", () => ({
@@ -306,8 +308,6 @@ describe("recarveOverageBase", () => {
     };
     const accountLock = vi.fn().mockResolvedValue({ ownerOrgId: "org1" });
     t.billingAccount = { update: accountLock };
-    // Nothing is owed for a lost dispute.
-    t.dispute = { findMany: vi.fn(async () => []) };
     mockOpenShortfall.mockResolvedValue(40);
     mockWalletCredit.mockResolvedValue({ ownerOrgId: "org1" });
     mockPostLedgerTxn.mockResolvedValue({ created: true });

@@ -47,8 +47,12 @@ vi.mock("../../lib/prisma", () => {
     },
     ledgerTransaction: { findFirst: vi.fn(async () => null) },
     // No open dispute holds anything in the wallet.
-    dispute: { aggregate: vi.fn(async () => ({ _sum: {} })) },
-    ledgerEntry: { findFirst: vi.fn(), groupBy: vi.fn(async () => []) },
+    dispute: { findMany: vi.fn(async () => []) },
+    ledgerEntry: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(async () => []),
+      groupBy: vi.fn(async () => []),
+    },
     user: { count: vi.fn() },
     opsActionLog: {
       create: vi.fn(async function () {
@@ -205,6 +209,7 @@ describe("refund-remaining", () => {
         billingAccountId: "ba_1",
         amountPaise: 10_000,
         clientIdempotencyKey: "we_t1",
+        disputes: [],
         gatewayPaymentId: "pay_t1",
       },
     ]);
@@ -276,6 +281,7 @@ describe("what refund-remaining records for the large-action digest", () => {
         billingAccountId: "ba_1",
         amountPaise: 1_500_000,
         clientIdempotencyKey: `we_${id}`,
+        disputes: [],
         gatewayPaymentId: `pay_${id}`,
       })),
     );
