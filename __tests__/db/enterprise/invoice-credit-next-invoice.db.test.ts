@@ -452,14 +452,20 @@ describe("when an invoice that gave or took credit changes", () => {
     const creditPaise = await left(org);
     expect(creditPaise).toBe(CREDIT - 200_000);
     await issue(org, BIG);
-    await refunded(CREDIT - 200_000);
-    expect(
-      await prisma.systemEvent.count({
-        where: {
-          organizationId: org.orgId,
-          message: { startsWith: "INVOICE_CREDIT_REFUNDED_TWICE" },
-        },
-      }),
-    ).toBe(1);
+    await refunded(100_000);
+    await refunded(CREDIT - 300_000);
+    const warnings = await prisma.systemEvent.findMany({
+      where: {
+        organizationId: org.orgId,
+        message: { startsWith: "INVOICE_CREDIT_REFUNDED_TWICE" },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { context: true },
+    });
+    // Each names what its own refund sent, not the sum so far.
+    expect(warnings.map((w) => w.context)).toMatchObject([
+      { twicePaise: 100_000 },
+      { twicePaise: CREDIT - 300_000 },
+    ]);
   });
 });

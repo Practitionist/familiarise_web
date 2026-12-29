@@ -985,7 +985,10 @@ export async function handleRefundCreated(
                   data: { status: "REFUNDED" },
                 });
               }
-              await warnCreditRefundedTwice(tx, invoice, refundId);
+              await warnCreditRefundedTwice(tx, invoice, {
+                refundId,
+                amountPaise: bookedPaise,
+              });
               // NOTE: Booking-level utilization reversal is keyed on
               // individual Payment ids (BookingUtilization.paymentId @unique),
               // not on the invoice. Invoices that roll up many bookings do

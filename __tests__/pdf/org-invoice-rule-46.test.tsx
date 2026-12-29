@@ -90,14 +90,14 @@ it("an inter-state invoice names the place of supply, the IGST rate and no rever
   );
 });
 
-it("credit from an earlier invoice is a line under a total that does not change, with what is left to pay", async () => {
+it("credit from an earlier invoice is a line under a total that does not change, with the total after it", async () => {
   const heads = {
     placeOfSupply: "29",
     igstPaise: 1_800_000,
     cgstPaise: 0,
     sgstPaise: 0,
   };
-  expect(await linesOf(invoice(heads))).not.toContain("To pay");
+  expect(await linesOf(invoice(heads))).not.toContain("Total after credit");
   const lines = await linesOf({
     ...invoice(heads),
     creditTaken: [{ invoiceNumber: "WIPRO-2026-000", amountPaise: 1_180_000 }],
@@ -108,7 +108,7 @@ it("credit from an earlier invoice is a line under a total that does not change,
     "₹1,18,000.00",
     "Credit from earlier invoices (WIPRO-2026-000)",
     "-₹11,800.00",
-    "To pay",
+    "Total after credit",
     "₹1,06,200.00",
   ]);
 });

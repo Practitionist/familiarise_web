@@ -114,6 +114,8 @@ export async function settleOrgInvoicePaid(
     where: { invoiceId },
     _sum: { amountPaise: true, returnedPaise: true },
   });
+  const receivedPaise =
+    sumPaise(received._sum.amountPaise) - sumPaise(received._sum.returnedPaise);
   const { taken: creditTaken } = (await readCreditUses(tx, [invoiceId]))(
     invoiceId,
   );
@@ -125,9 +127,7 @@ export async function settleOrgInvoicePaid(
     payload: {
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
-      paidPaise:
-        sumPaise(received._sum.amountPaise) -
-        sumPaise(received._sum.returnedPaise),
+      paidPaise: receivedPaise,
       creditPaise: creditTaken.reduce((sum, use) => sum + use.amountPaise, 0),
       currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
@@ -162,6 +162,7 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
+          receivedPaise,
           creditTaken,
           currency: SETTLEMENT_CURRENCY,
           invoiceId,

@@ -31,6 +31,8 @@ export interface OrgBillingReceiptEmailProps {
   creditFrom?: string;
   /** That credit paid all of it, so nothing is left to pay. */
   creditPaidAll?: boolean;
+  /** Paid with no money and no earlier credit: its own credit came back from an invoice that was cancelled. */
+  creditCameBack?: boolean;
   paysByTransfer?: boolean;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
@@ -76,6 +78,7 @@ function OrgBillingBody(props: {
   creditText?: string | null;
   creditFrom?: string;
   creditPaidAll?: boolean;
+  creditCameBack?: boolean;
   paysByTransfer?: boolean;
 }) {
   const credit = `Credit from earlier invoices (${props.creditFrom})`;
@@ -111,6 +114,16 @@ function OrgBillingBody(props: {
         {credit} paid all <strong>{props.amountText}</strong> of invoice
         {props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
         <strong>{props.orgName}</strong>, so there is nothing to pay.
+      </Text>
+    );
+  }
+  if (props.kind === "INVOICE_PAID" && props.creditCameBack) {
+    return (
+      <Text style={paragraph}>
+        Nothing is left to pay for invoice
+        {props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
+        <strong>{props.orgName}</strong>. Credit it had given to another invoice
+        came back to it when that invoice was cancelled.
       </Text>
     );
   }
@@ -188,6 +201,7 @@ export const OrgBillingReceiptEmail = ({
   creditText,
   creditFrom,
   creditPaidAll = false,
+  creditCameBack = false,
   paysByTransfer = false,
   dashboardUrl,
   unsubscribeUrl,
@@ -216,6 +230,7 @@ export const OrgBillingReceiptEmail = ({
         creditText={creditText}
         creditFrom={creditFrom}
         creditPaidAll={creditPaidAll}
+        creditCameBack={creditCameBack}
         paysByTransfer={paysByTransfer}
       />
       <Section style={buttonContainer}>

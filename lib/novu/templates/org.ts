@@ -17,7 +17,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     category: "ORG_BILLING",
     inApp: {
       subject: "Invoice issued",
-      body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} is due on {{payload.dueDate}}.{% if payload.toPay %} Credit from earlier invoices leaves {{payload.toPay}} to pay.{% endif %}",
+      body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} {% if payload.paidByCredit %}was paid with credit from earlier invoices, so there is nothing to pay.{% else %}is due on {{payload.dueDate}}.{% if payload.toPay %} Credit from earlier invoices leaves {{payload.toPay}} to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },

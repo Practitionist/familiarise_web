@@ -151,6 +151,11 @@ it("org invoice emails: what earlier credit paid, and what is left to pay", asyn
   ).toContain(
     "Credit from earlier invoices (ACME-2026-0001) paid all ₹5,000.00 of invoice ACME-2026-0007 on Acme, so there is nothing to pay.",
   );
+  expect(
+    await billingWords({ kind: "INVOICE_PAID", creditCameBack: true }),
+  ).toContain(
+    "Nothing is left to pay for invoice ACME-2026-0007 on Acme. Credit it had given to another invoice came back to it when that invoice was cancelled.",
+  );
 });
 
 it("org invoice overdue: invoice, amount, reminder number and the pay CTA", async () => {

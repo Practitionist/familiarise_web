@@ -197,11 +197,13 @@ export async function releaseInvoiceCredit(
 export async function warnCreditRefundedTwice(
   tx: Tx,
   invoice: { id: string; organizationId: string; invoiceNumber: string },
-  refundId: string,
+  refund: { refundId: string; amountPaise: number },
 ): Promise<void> {
+  const { refundId } = refund;
   const { given } = (await readCreditUses(tx, [invoice.id]))(invoice.id);
   if (given.length === 0) return;
   const twicePaise = Math.min(
+    refund.amountPaise,
     await invoiceOutstandingPaise(tx, invoice.id),
     given.reduce((sum, use) => sum + use.amountPaise, 0),
   );

@@ -425,7 +425,7 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           ))}
           {data.creditTaken.length > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.grandLabel}>To pay</Text>
+              <Text style={orgStyles.grandLabel}>Total after credit</Text>
               <Text style={orgStyles.grandValue}>
                 {formatMoneyIntl(
                   data.creditTaken.reduce(
