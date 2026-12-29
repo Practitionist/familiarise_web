@@ -39,10 +39,9 @@ import {
   postLedgerTxn,
   type Posting,
 } from "@/lib/payments/ledger/post";
-import {
-  TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
-  walletEntryReason,
-} from "@/lib/labels/money-labels";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
+import { walletEntryReason } from "@/lib/labels/money-labels";
+import { heldForOpenDisputesPaise } from "@/lib/payments/wallet-dispute";
 
 /**
  * #1477 — an org that has run its wallet down is refusing a booking, not
@@ -153,8 +152,43 @@ export async function walletDebit(
     select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
+  await refuseHeldSpend(tx, {
+    billingAccountId: params.billingAccountId,
+    ownerOrgId: acct.ownerOrgId,
+    amountPaise: params.amountPaise,
+    balanceAfter,
+  });
   // Every caller must post the matching Dr WALLET line, against ownerOrgId, in this same transaction.
   return { balanceAfter, ownerOrgId: acct.ownerOrgId };
+}
+
+/**
+ * Refuses a debit that took money held for an open dispute, giving it back first for a caller that carries on.
+ * The debit holds the wallet's row lock, which a dispute takes as it opens, so neither misses the other.
+ */
+async function refuseHeldSpend(
+  tx: Tx,
+  debit: {
+    billingAccountId: string;
+    ownerOrgId: string;
+    amountPaise: number;
+    balanceAfter: number;
+  },
+): Promise<void> {
+  const heldPaise = await heldForOpenDisputesPaise(
+    tx,
+    debit.ownerOrgId,
+    debit.balanceAfter + debit.amountPaise,
+  );
+  if (debit.balanceAfter >= heldPaise) return;
+  await tx.billingAccount.updateMany({
+    where: { id: debit.billingAccountId },
+    data: { walletBalancePaise: { increment: debit.amountPaise } },
+  });
+  throw new WalletInsufficientFundsError(
+    debit.billingAccountId,
+    debit.amountPaise,
+  );
 }
 
 /** A checkout wallet debit whose booking journal carries no Dr WALLET line. */
@@ -331,11 +365,16 @@ export async function adjustWallet(
     where: { id: billingAccountId },
     select: { walletBalancePaise: true },
   });
-  return {
-    replayed: false,
-    balanceAfter: readCachedBalance(billingAccountId, acct),
-    ownerOrgId,
-  };
+  const balanceAfter = readCachedBalance(billingAccountId, acct);
+  if (!isCredit) {
+    await refuseHeldSpend(tx, {
+      billingAccountId,
+      ownerOrgId,
+      amountPaise: magnitude,
+      balanceAfter,
+    });
+  }
+  return { replayed: false, balanceAfter, ownerOrgId };
 }
 
 /**
@@ -480,7 +519,7 @@ async function settleTopUp(
     }
     const receivableSettledPaise = Math.min(
       topUp.amountPaise,
-      await openShortfallReceivablePaise(tx, ownerOrgId),
+      (await readWalletDebt(tx, ownerOrgId)).totalPaise,
     );
     const walletPaise = topUp.amountPaise - receivableSettledPaise;
     const credits: Posting[] = [
@@ -644,37 +683,6 @@ export async function confirmTopUp(
     refunds: back.refunds,
   });
   return { ...(settled ?? unchanged), ...lateCaptureRefund };
-}
-
-/**
- * Key prefixes of the ORG_RECEIVABLE shortfalls a top-up settles, and of the top-ups and late overage recarves that settled them.
- * `clawback:` stays off: a payout clawback is recovered from the host's next payout, never a funder's top-up.
- */
-const TOPUP_SETTLED_RECEIVABLE_KEYS = [
-  "overage-restore:",
-  "overage-recarve:",
-  TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
-  "chargeback:",
-  "topup:",
-];
-
-/** The org's open shortfall receivable; invoice accruals stay with the invoices that collect them. */
-export async function openShortfallReceivablePaise(
-  tx: Pick<Tx, "ledgerEntry">,
-  organizationId: string,
-): Promise<number> {
-  const rows = await tx.ledgerEntry.findMany({
-    where: {
-      account: { kind: "ORG_RECEIVABLE", organizationId },
-      transaction: {
-        OR: TOPUP_SETTLED_RECEIVABLE_KEYS.map((prefix) => ({
-          idempotencyKey: { startsWith: prefix },
-        })),
-      },
-    },
-    select: { direction: true, amountPaise: true },
-  });
-  return Math.max(0, -signedDeltaPaise(rows));
 }
 
 /**

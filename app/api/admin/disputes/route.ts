@@ -15,6 +15,11 @@ import {
   DISPUTE_STATE_BADGE,
   disputeStateOf,
 } from "@/lib/backoffice/dispute-states";
+import {
+  DISPUTE_RECEIPT_SELECT,
+  disputeReceiptOf,
+  disputeReceiptText,
+} from "@/lib/backoffice/dispute-receipt";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import {
   disputeListQuerySchema,
@@ -46,6 +51,7 @@ const disputeListSelect = (withEmail: boolean) =>
     createdAt: true,
     evidenceSubmittedAt: true,
     assignedTo: { select: { id: true, name: true } },
+    ...DISPUTE_RECEIPT_SELECT,
     payment: {
       select: {
         id: true,
@@ -146,6 +152,7 @@ function toDisputeListItem({ payment, ...d }: DisputeRow): DisputeListItem {
     createdAt: d.createdAt.toISOString(),
     evidenceSubmittedAt: d.evidenceSubmittedAt?.toISOString() ?? null,
     assignedTo: d.assignedTo,
+    receipt: disputeReceiptOf(d),
     payment: payment && {
       id: payment.id,
       paymentIntent: payment.paymentIntent,
@@ -164,9 +171,17 @@ function toDisputeListItem({ payment, ...d }: DisputeRow): DisputeListItem {
 const DISPUTE_CSV_COLUMNS: CsvColumn<DisputeListItem>[] = [
   { header: "Opened (IST)", cell: (d) => csvOperatorTime(d.createdAt) },
   { header: "Respond by (IST)", cell: (d) => csvOperatorTime(d.dueAt) },
-  { header: "Payer name", cell: (d) => d.payment?.buyer?.name },
+  {
+    header: "Payer name",
+    cell: (d) => d.payment?.buyer?.name ?? d.receipt?.organization?.name,
+  },
   { header: "Payer email", cell: (d) => d.payment?.buyer?.email },
-  { header: "Booking", cell: (d) => d.payment?.booking?.title },
+  {
+    header: "Booking",
+    cell: (d) =>
+      d.payment?.booking?.title ??
+      (d.receipt ? disputeReceiptText(d.receipt) : null),
+  },
   { header: "Amount", cell: (d) => csvRupees(d.amountPaise) },
   { header: "Currency", cell: (d) => d.currency },
   {
@@ -175,7 +190,10 @@ const DISPUTE_CSV_COLUMNS: CsvColumn<DisputeListItem>[] = [
   },
   { header: "Reason", cell: (d) => disputeReasonText(d.reason) },
   { header: "Dispute ID", cell: (d) => d.disputeId },
-  { header: "Payment ID", cell: (d) => d.payment?.gatewayPaymentId },
+  {
+    header: "Payment ID",
+    cell: (d) => d.payment?.gatewayPaymentId ?? d.receipt?.gatewayPaymentId,
+  },
   { header: "Order ID", cell: (d) => d.payment?.paymentIntent },
   { header: "Payment record ID", cell: (d) => d.payment?.id },
   { header: "Record ID", cell: (d) => d.id },

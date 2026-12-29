@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/held-times-free";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";

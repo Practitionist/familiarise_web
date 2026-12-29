@@ -8,6 +8,7 @@
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { BANK_REFERENCE } from "@/lib/backoffice/bank-reference";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
@@ -24,7 +25,7 @@ export const POST = withOpsAction(
       .string()
       .trim()
       .regex(
-        /^[A-Za-z0-9]{6,35}$/,
+        BANK_REFERENCE,
         "bankReference is the bank's reference (UTR): 6 to 35 letters and digits.",
       ),
     receivedOn: z.string().date(),

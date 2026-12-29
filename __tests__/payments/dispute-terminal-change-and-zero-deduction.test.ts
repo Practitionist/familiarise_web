@@ -10,6 +10,7 @@
  * against strict client doubles, so a missing delegate method throws.
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
@@ -1405,6 +1406,15 @@ describe("the amount a lost dispute settles on, through each caller", () => {
     creditNotes: [11_300],
   };
 
+  /** The ₹7 above the disputed amount is owed back by the gateway. */
+  const FULL_LOSS_AND_OVER = {
+    ...FULL_LOSS,
+    journals: [
+      "chargeback:disp_trial",
+      "gateway-receivable:pay_trial:disp_trial",
+    ],
+  };
+
   const NOTHING_FINAL = {
     share: ["PAID", 0],
     clawbacks: [],
@@ -1602,7 +1612,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
       seedPaidTrial();
       await verdict(caller, "lost", 12_000);
 
-      expect(settledOn()).toEqual(FULL_LOSS);
+      expect(settledOn()).toEqual(FULL_LOSS_AND_OVER);
       expect(infoEvents()).toHaveLength(1);
       expect(infoEvents()[0].context).toMatchObject({
         reportedDeductedPaise: 12_000,
@@ -1627,7 +1637,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
     seedPaidTrial();
     await verdict("webhook", "closed", 12_000);
 
-    expect(settledOn()).toEqual(FULL_LOSS);
+    expect(settledOn()).toEqual(FULL_LOSS_AND_OVER);
   });
 
   test("a partial loss prorates each share on integers", async () => {

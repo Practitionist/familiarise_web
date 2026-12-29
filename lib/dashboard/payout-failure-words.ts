@@ -86,8 +86,73 @@ export function debtWrittenOffMessage(
 
 const owedNow = (paise: number) => (paise > 0 ? rupees(paise) : "nothing");
 
+/** A bank charged a fee on a disputed payment, and the expert was at fault for a session it paid for. */
+export function disputeFeeChargedMessage(
+  feePaise: number,
+  cutShort: boolean,
+): string {
+  const why = cutShort
+    ? "a session it paid for was cut short on your side"
+    : "you didn't join a session it paid for";
+  return `A learner disputed a payment with their bank, and the bank charged a fee of ${rupees(feePaise)}. You pay it because ${why}. We take it from your next payouts, and each payout still sends you at least ₹250.`;
+}
+
+/** The same fee, for the organisation that is paid for its salaried expert's sessions. */
+export function orgDisputeFeeChargedMessage(
+  feePaise: number,
+  expertName: string | null,
+  cutShort: boolean,
+): string {
+  const who = expertName ?? "an expert on your team";
+  const why = cutShort
+    ? `a session it paid for was cut short on ${who}’s side`
+    : `${who} didn’t join a session it paid for`;
+  return `A learner disputed a payment with their bank, and the bank charged a fee of ${rupees(feePaise)}. Your organisation pays it because ${why}, and you’re paid for their sessions. We take it from your next payouts.`;
+}
+
+/** The fee is off whoever paid it: the bank gave it back, or the session no longer counts against the expert. */
+export function disputeFeeLiftedMessage(
+  feePaise: number,
+  because: "GIVEN_BACK" | "NOT_AT_FAULT",
+  lifted: {
+    organisation: boolean;
+    /** What they had paid of it, for us to send back. */
+    paidPaise: number;
+  },
+): string {
+  const { organisation, paidPaise } = lifted;
+  const who = organisation
+    ? "Your organisation no longer pays"
+    : "You no longer pay";
+  const whose = organisation ? "your expert" : "you";
+  const why =
+    because === "GIVEN_BACK"
+      ? "The bank gave it back."
+      : `The session it was for is no longer counted against ${whose}.`;
+  const back =
+    paidPaise > 0
+      ? ` ${rupees(paidPaise)} of it was already paid, so we’ll send that by bank transfer, less anything owed to us by then.`
+      : "";
+  return `${who} the ${rupees(feePaise)} bank fee on a disputed payment. ${why}${back}`;
+}
+
+/** Staff sent back a returned fee the payee had already paid. */
+export function disputeFeeSentMessage(
+  sentPaise: number,
+  organisation: boolean,
+): string {
+  return `We sent ${organisation ? "your organisation" : "you"} ${rupees(sentPaise)} by bank transfer: a bank fee on a disputed payment that had been taken from a payout and is no longer owed.`;
+}
+
 /** The Earnings page's one line while the expert owes the platform money. */
-export function expertOwesLine(owedPaise: number): string {
+export function expertOwesLine(
+  owedPaise: number,
+  /** A bank fee on a disputed payment is part of what they owe. */
+  includesDisputeFee = false,
+): string {
+  if (includesDisputeFee) {
+    return `You owe ${rupees(owedPaise)}, which includes a bank fee on a disputed payment. We take it from your next payouts, and each payout still sends you at least ₹250.`;
+  }
   return `You owe ${rupees(owedPaise)} from a session that was refunded after you were paid. We take it from your next payouts, and each payout still sends you at least ₹250.`;
 }
 

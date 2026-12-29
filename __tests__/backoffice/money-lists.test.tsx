@@ -84,6 +84,7 @@ const dispute = (over: object = {}) => ({
   evidenceSubmittedAt: null,
   assignedTo: null,
   payment: { ...paidWith, buyer: { ...buyer, email: null } },
+  receipt: null,
   ...over,
 });
 const mentorship = (over: object = {}) => ({

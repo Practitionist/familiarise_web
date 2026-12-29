@@ -107,7 +107,7 @@ A bound is never silent: `stoppedShort` in the result names it, and every bound 
 
 ## Settlement lines
 
-Each report row is a `GatewaySettlementLine`, matched to a payment, top-up, invoice, refund, dispute, parked capture or parked refund. A refund of a top-up or an invoice has no `Refund` row, so it is matched to its journal.
+Each report row is a `GatewaySettlementLine`, matched to a payment, top-up, invoice, refund, dispute, parked capture or parked refund. A refund of a top-up or an invoice has no `Refund` row, so it is matched to its journal. A dispute's line is explained by any figure the books hold for it: the disputed amount, what the bank took, a fee, or money booked as owed back by the gateway; a refund's line counts the part booked as `GATEWAY_RECEIVABLE` too.
 
 ```mermaid
 stateDiagram-v2

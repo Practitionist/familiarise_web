@@ -8,6 +8,7 @@
  * its place in the list moves. The handlers are mocked here.
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const mockReadCheckpoint = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/cron/with-cron-lock", () => ({

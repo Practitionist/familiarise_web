@@ -8,6 +8,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import {
   placeEarningsHolds,
   releaseEarningsHolds,
@@ -980,8 +981,7 @@ async function recarveWalletBase(
   }
   if (!parent.billingAccountId) return "recarved";
 
-  const { openShortfallReceivablePaise, walletCredit } =
-    await import("@/lib/api/organizations/wallet");
+  const { walletCredit } = await import("@/lib/api/organizations/wallet");
   // A no-op write row-locks the account, as confirmTopUp does, so a racing top-up settles first or after.
   const { ownerOrgId } = await tx.billingAccount.update({
     where: { id: parent.billingAccountId },
@@ -990,7 +990,7 @@ async function recarveWalletBase(
   });
   const receivableBackPaise = Math.min(
     receivablePaise,
-    await openShortfallReceivablePaise(tx, ownerOrgId),
+    (await readWalletDebt(tx, ownerOrgId)).totalPaise,
   );
   const settledBackPaise = receivablePaise - receivableBackPaise;
   if (legPaise + settledBackPaise > 0) {

@@ -709,6 +709,8 @@ export interface OrgBillingEmailArgs {
   newBalancePaise?: Paise | null;
   /** Part of a top-up that paid down what the org owed instead of reaching the wallet. */
   receivableSettledPaise?: Paise | null;
+  /** What the organisation owes after its bank took a payment back. */
+  owedPaise?: Paise | null;
   dashboardUrl: string;
 }
 
@@ -724,6 +726,10 @@ function orgBillingSubject(
       return `Invoice${invLabel} paid for ${orgName}`;
     case "WALLET_TOPUP_CONFIRMED":
       return `Wallet top-up confirmed for ${orgName}`;
+    case "INVOICE_DUE_AGAIN":
+      return `Invoice${invLabel} is due again for ${orgName}`;
+    case "WALLET_TOPUP_TAKEN_BACK":
+      return `Your bank took back a wallet top-up for ${orgName}`;
   }
 }
 
@@ -764,6 +770,9 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
           newBalanceText,
           settledText: args.receivableSettledPaise
             ? money(args.receivableSettledPaise, args.currency)
+            : null,
+          owedText: args.owedPaise
+            ? money(args.owedPaise, args.currency)
             : null,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
