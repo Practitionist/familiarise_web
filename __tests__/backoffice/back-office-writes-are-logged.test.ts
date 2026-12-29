@@ -123,6 +123,10 @@ const UNLOGGED: Record<string, string> = {
   "DELETE /api/user/[id]": OWN_ACCOUNT,
   "POST /api/user/consent": OWN_ACCOUNT,
   "POST /api/user/reauthenticate": OWN_ACCOUNT,
+  "PUT /api/mobile/v1/onboarding/draft":
+    "Back-office accounts are refused by requireMobileUser: this is a customer's own draft.",
+  "POST /api/mobile/v1/onboarding/expert":
+    "Back-office accounts are refused by requireMobileUser: a customer adds their own profile.",
   "POST /api/mobile/v1/auth/reset-password":
     "A back-office account is refused as a wrong code: it resets on the web.",
   "actions/stream/chat/user.action.ts#upsertUserToStream": STREAM_PROFILE,
