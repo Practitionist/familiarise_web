@@ -22,13 +22,14 @@ import { useWebinarCheckout } from "@/app/checkout/plans/adapters/use-webinar-ch
 const WEBINAR = "2099-03-14T06:30:00.000Z";
 const at = (iso: string, minutes: number) =>
   new Date(Date.parse(iso) + minutes * 60_000).toISOString();
-const clash = (startsAt = WEBINAR, id = "apt-9") => ({
+const clash = (startsAt = WEBINAR, id = "apt-9", isSeat = false) => ({
   startsAt,
   endsAt: at(startsAt, 60),
   own: {
     appointmentId: id,
     startsAt: at(startsAt, 30),
     endsAt: at(startsAt, 90),
+    isSeat,
   },
 });
 const TOKYO = "Asia/Tokyo";

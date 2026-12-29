@@ -45,7 +45,7 @@ flowchart LR
 
 An account holds one value. A list of roles was rejected: every check would become a set test, and the back-office session rules would have to reason about mixed sets.
 
-`ORG_OPERATOR` gives no back-office surface, no operator second-factor rule and no role inside any organisation; the `OWNER` membership does that. BetterAuth's `/admin/set-role` is disabled, and no back-office screen changes a platform role.
+`ORG_OPERATOR` gives no back-office surface, no operator second-factor rule and no role inside any organisation; the `OWNER` membership does that. BetterAuth's `/admin/set-role` is disabled. The Team page moves an operator between `STAFF` and `ADMIN`; no screen gives or takes any other platform role.
 
 **Who may create an organisation** (`POST /api/organizations`): an `ORG_OPERATOR`, an `ADMIN`, or a `USER` who is not yet onboarded and sends the onboarding block. An onboarded `USER` answers 403. Experts and learners join organisations by invitation.
 
@@ -167,6 +167,14 @@ The account and the membership ask the same question, so they share one word and
 **The two ways in differ for an expert.** Accepting an `EXPERT` invitation without a profile is refused with `NOT_AN_EXPERT`, because an expert identity needs a field, rates, verification and payout details that one click cannot supply. The person opens add mode, then accepts. An SSO sign-in that takes up the same invitation creates a placeholder expert profile instead, unverified and so unlisted. The default join persona is locked to `LEARNER`, so only a pending `EXPERT` invitation reaches that path.
 
 **Example.** Grace is invited to LearnPro Academy, a host, as `MEMBER` with persona `EXPERT`. She is new, so the gate onboards her. Accept answers `NOT_AN_EXPERT`, and the invitation page links her to `/form/onboarding?add=EXPERT`. After submitting it she accepts; her account then holds the expert side and her membership links it.
+
+## 6. What waits for onboarding
+
+An API route that creates or pays for a booking or purchase asks `requireApiAuth({ onboarded: true })`, which answers `403 ONBOARDING_REQUIRED` until the flag is set. Back-office accounts pass. The date of birth is the 18+ check, and a page guard alone covers neither a stale tab nor a direct call.
+
+`fetchWithIdentity` answers the refusal by opening the wizard with the current page as `callbackUrl`; the request and trial dialogs first put the picked time in that address. An organisation may assign a programme place to a member who has not passed the gate, who cannot use it until then.
+
+The wizard and the gate offer **Delete my account**, as Settings does. An unfinished account is [deleted after 30 days](../authentication/sign-in-flows.md#an-account-that-never-verifies-or-never-finishes).
 
 ## Where in code
 

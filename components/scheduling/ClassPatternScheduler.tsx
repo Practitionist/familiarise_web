@@ -12,9 +12,9 @@ import { useNowTick } from "@/hooks/use-now-tick";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
 import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 import {
-  PATTERN_PROBLEM_COPY,
   patternCollisionCopy,
   patternProblem,
+  patternProblemCopy,
   projectPattern,
   sessionAtoms,
   startDatePhase,
@@ -127,7 +127,11 @@ export function ClassPatternScheduler({
   const [keyFor] = useState(createSubmissionKeys);
 
   const pattern = { startDate, rows, zone };
-  const problem = patternProblem(pattern, MAX_CLASS_SESSIONS_PER_DAY);
+  const problem = patternProblem(
+    pattern,
+    MAX_CLASS_SESSIONS_PER_DAY,
+    sessionMinutes,
+  );
   const { starts, collisions } = useMemo(
     () =>
       problem
@@ -376,7 +380,7 @@ export function ClassPatternScheduler({
         <div className="flex flex-wrap items-center justify-between gap-x-3 border-b px-3 py-2 text-sm">
           <span className="font-medium">
             {problem
-              ? PATTERN_PROBLEM_COPY[problem]
+              ? patternProblemCopy(problem, pattern, sessionMinutes)
               : `${starts.length} of ${totalSessions} sessions`}
           </span>
           {busyCount > 0 && (

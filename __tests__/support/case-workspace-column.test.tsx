@@ -80,6 +80,7 @@ const data = (patch: Partial<CaseWorkspace> = {}): CaseWorkspace => ({
     status: "SUCCEEDED",
     createdAt: "2026-11-30T10:00:00.000Z",
     rail: "GATEWAY",
+    payerName: "Asha Rao",
   },
   organization: null,
   pastCases: [],

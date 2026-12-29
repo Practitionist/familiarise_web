@@ -36,8 +36,14 @@ import { AttendeeModeration } from "./AttendeeModeration";
 import { CallLayout, type CallLayoutType } from "./CallLayout";
 import CallEnded, { type CallOutcome } from "./CallEnded";
 import { ConnectionStateScreen } from "./ConnectionStateScreen";
-import { ControlBar, type RoomPanel, useRoomRights } from "./ControlBar";
+import {
+  ControlBar,
+  HandButton,
+  type RoomPanel,
+  useRoomRights,
+} from "./ControlBar";
 import CallExitButton from "./EndCallButton";
+import { LockButton, LockRoomDialog } from "./LockRoom";
 import { MorePanel } from "./MorePanel";
 import { MuteAllButton } from "./MuteAllButton";
 import { ReactionsControl } from "./ReactionsControl";
@@ -52,7 +58,7 @@ import { StagePinnedBannerOverlay } from "./StagePinnedBannerOverlay";
 import { StageQaDrawer } from "./StageQaDrawer";
 import { BarButton, HEADLINE } from "./ui";
 import { useRoomQaAndChat } from "./useRoomQaAndChat";
-import { useStageControls } from "./useStageControls";
+import { useStageControls, type StageState } from "./useStageControls";
 
 export { isInCallChatAllowed };
 
@@ -93,9 +99,20 @@ function WaitingToStart({ hostName }: Readonly<{ hostName: string | null }>) {
 interface MeetingRoomProps {
   onRejoin: () => void;
   role?: "host" | "participant" | null;
+  /** When a co-presenter may start the broadcast, as the join answered it; Stream's copy of the start can be old. */
+  startsLiveFrom?: string | null;
 }
 
-const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
+const lockSlot = (stage: StageState) =>
+  function lock(className: string) {
+    return <LockButton stage={stage} className={className} />;
+  };
+
+const MeetingRoom = ({
+  onRejoin,
+  role,
+  startsLiveFrom = null,
+}: MeetingRoomProps) => {
   const router = useRouter();
   const { data: session } = useSession();
   const call = useCall();
@@ -167,6 +184,8 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   const stage = useStageControls({
     appointmentType: info.appointmentType,
     isHost,
+    startsLiveFrom: startsLiveFrom ? new Date(startsLiveFrom) : null,
+    zone: session?.user?.timezone ?? null,
     recordingChoice: recordingEnabled ? recordingChoice : undefined,
   });
   const defaultIncomingVideoCap: IncomingVideoSetting = isGroup
@@ -300,13 +319,18 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
       }
     : undefined;
 
+  const { ownDevices } = stage;
+  const speaks = rights.speak || ownDevices !== undefined;
+
   /** The bar's controls a phone has no room for, listed in More. */
   const moreControls = (
     <>
       {rights.speak && <ScreenShareControl />}
       {record()}
-      {rights.react && (rights.speak || hand) && <ReactionsControl />}
-      {chatAllowed && isGroup && rights.speak && (
+      <LockButton stage={stage} />
+      {speaks && hand && <HandButton hand={hand} />}
+      {rights.react && (speaks || hand) && <ReactionsControl />}
+      {chatAllowed && isGroup && speaks && (
         <BarButton
           label="Questions"
           badge={openQuestions}
@@ -363,7 +387,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
           extraControls={moreControls}
           layout={layout}
           onLayoutChange={setChosenLayout}
-          listenOnly={!rights.speak}
+          listenOnly={!speaks}
           onWriteQuestion={
             chatAllowed && !isGroup ? () => setPanel("qa") : undefined
           }
@@ -383,6 +407,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
           eventTitle={info.offeringTitle ?? info.fallbackTitle}
           canRemove={!info.isExtraSession}
           canModerate={isHost && isGroup}
+          lockAnswers={stage.lockControl?.answers}
         />
         {isHost && (
           <div className="mt-4 empty:hidden">
@@ -401,6 +426,8 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
       >
         <RoomHeader
           info={info}
+          locked={stage.roomLocked}
+          readsLock={stage.awaitingGoLive || stage.isOnStage}
           recording={
             meetingId && recordingEnabled ? (
               <RecordingControls
@@ -484,6 +511,8 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
             openQuestions={openQuestions}
             handsWaiting={stage.requests.length}
             hand={hand}
+            ownDevices={ownDevices}
+            lock={stage.lockControl ? lockSlot(stage) : undefined}
             record={record}
             leave={
               <CallExitButton
@@ -496,6 +525,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
           />
         )}
         <AskToSpeakDialog stage={stage} />
+        <LockRoomDialog stage={stage} />
       </section>
     </StreamVideoErrorBoundary>
   );

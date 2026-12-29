@@ -10,10 +10,6 @@ import { sumPaise } from "@/lib/payments/utils/money";
 const unappliedReceiptKey = (paymentId: string): string =>
   `unapplied:${paymentId}`;
 
-/** An operator recovery that books the capture releases the parked cash first. */
-const releasedReceiptKey = (paymentId: string): string =>
-  `unapplied-released:${paymentId}`;
-
 /** Dr GATEWAY_CLEARING / Cr UNAPPLIED_RECEIPTS for the captured paise, in the capture's own transaction. */
 export async function postUnappliedReceipt(
   tx: Tx,
@@ -101,7 +97,7 @@ async function postGatewayKeyedReceipt(
   return created;
 }
 
-/** Whether the payment's cash is parked rather than booked (posted and not released). */
+/** Whether the payment's cash was parked rather than booked. */
 export async function hasUnappliedReceipt(
   tx: Tx,
   paymentId: string,
@@ -110,12 +106,7 @@ export async function hasUnappliedReceipt(
     where: { idempotencyKey: unappliedReceiptKey(paymentId) },
     select: { id: true },
   });
-  if (!parked) return false;
-  const released = await tx.ledgerTransaction.findUnique({
-    where: { idempotencyKey: releasedReceiptKey(paymentId) },
-    select: { id: true },
-  });
-  return released === null;
+  return parked !== null;
 }
 
 /**
@@ -142,37 +133,6 @@ export async function parkedReceiptPaise(
         : -sumPaise(e.amountPaise)),
     0,
   );
-}
-
-/**
- * Dr UNAPPLIED_RECEIPTS / Cr GATEWAY_CLEARING for the parked paise, so the
- * booking journal that follows debits the clearing once. A no-op when nothing was parked.
- */
-export async function releaseUnappliedReceipt(
-  tx: Tx,
-  paymentId: string,
-): Promise<void> {
-  // Only what is still parked: refunds of the parked capture already returned part of it.
-  const remainingPaise = (await parkedReceiptPaise(tx, paymentId)) ?? 0;
-  if (remainingPaise <= 0) return;
-  await postLedgerTxn(tx, {
-    idempotencyKey: releasedReceiptKey(paymentId),
-    kind: "UNAPPLIED_RECEIPT",
-    description: "Parked capture recovered into a booking",
-    paymentId,
-    postings: [
-      {
-        account: { kind: "UNAPPLIED_RECEIPTS" },
-        direction: "DEBIT",
-        amountPaise: remainingPaise,
-      },
-      {
-        account: gatewayCashAccount(),
-        direction: "CREDIT",
-        amountPaise: remainingPaise,
-      },
-    ],
-  });
 }
 
 /** Dr UNAPPLIED_RECEIPTS / Cr GATEWAY_CLEARING: the refund of a parked capture returns only the cash. */

@@ -12,6 +12,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { PasswordResetEmail } from "@/emails/auth/PasswordResetEmail";
+import { PasswordResetCodeEmail } from "@/emails/auth/PasswordResetCodeEmail";
 import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
@@ -85,6 +86,16 @@ describe("auth email templates", () => {
     expect(out).toContain("Hi there,");
   });
 
+  it("PasswordResetCodeEmail renders the code, its lifetime and what to do if it was not you", () => {
+    const out = html(
+      <PasswordResetCodeEmail code="482913" expiresInMinutes={10} />,
+    );
+    expect(out).toContain("Reset your password");
+    expect(out).toContain("482913");
+    expect(out).toContain("10 minutes");
+    expect(out).toContain("your password stays as it is");
+  });
+
   it("ExistingAccountEmail links to sign-in and password reset", () => {
     const out = html(
       <ExistingAccountEmail
@@ -141,7 +152,6 @@ describe("organization email templates", () => {
         orgName="Acme Academy"
         role="ADMIN"
         inviteUrl={inviteUrl}
-        expiresAt="2026-10-15T12:00:00.000Z"
       />,
     );
     expect(out).toContain("Acme Academy");
@@ -226,7 +236,7 @@ describe("payment email templates", () => {
       amount: 150000,
       currency: "INR",
       paymentUrl,
-      expiresAt: "2026-10-15T12:00:00.000Z",
+      expiresAtText: "Thu, 15 Oct 2026 at 5:30 PM",
     };
     const initial = html(<PaymentLinkEmail {...base} />);
     expect(initial).toContain("Payment Required");

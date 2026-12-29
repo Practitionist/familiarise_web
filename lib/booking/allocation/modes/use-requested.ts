@@ -480,7 +480,6 @@ export async function useRequestedSlots(
         await txOptions.inTx?.(tx, {
           expertProfileId,
           freedWindows: [],
-          placed: [],
         });
 
         return {

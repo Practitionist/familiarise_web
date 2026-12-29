@@ -45,7 +45,8 @@ export function PauseExpertDialog({
           (data) => {
             if (!pause) return `Payouts to ${name} are running again`;
             const notice = paused.safeParse(data).data?.onTheirWay.notice;
-            return `Payouts to ${name} are paused.${notice ? ` ${notice}` : ""}`;
+            const after = notice ? ` ${notice}` : "";
+            return `Payouts to ${name} are paused.${after}`;
           },
         );
       }}

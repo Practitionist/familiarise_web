@@ -41,6 +41,8 @@ export const POST = withOpsAction(
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
       await assertMoneyOpsBudget(actor.userId);
+      // A second press waits here, then finds the first one's key and replays it.
+      await tx.$executeRaw`SELECT 1 FROM "BillingAccount" WHERE "id" = ${params.billingAccountId} FOR UPDATE`;
       const account = await tx.billingAccount.findUnique({
         where: { id: params.billingAccountId },
         select: { id: true, walletBalancePaise: true },

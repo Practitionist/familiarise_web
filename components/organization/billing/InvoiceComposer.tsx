@@ -14,8 +14,10 @@ import {
   ResponsiveModalHeader,
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
-import { dayStart } from "@/lib/dashboard/org-commerce/days";
+import { istDateKey } from "@/lib/compliance/ist-period";
+import { dayStart, rupees } from "@/lib/dashboard/org-commerce/days";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { formatInvoiceDate } from "@/lib/time/invoice-date";
 import { toOperatorWallTime } from "@/lib/time/operator-zone";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
@@ -80,6 +82,70 @@ function licenceDaysBody(
   };
 }
 
+/** A run of licence days that is owed and on no invoice, before GST. */
+export interface OwedDays {
+  from: Date;
+  lastDay: Date;
+  subtotalPaise: number;
+}
+
+const owedWords = ({ from, lastDay }: OwedDays) =>
+  `${formatInvoiceDate(from)} to ${formatInvoiceDate(lastDay)}`;
+
+const owedLine = (range: OwedDays | undefined): LineItem | null =>
+  range
+    ? {
+        ...makeEmptyLine(),
+        description: `Licence, ${owedWords(range)}`,
+        unitPrice: String(range.subtotalPaise / 100),
+      }
+    : null;
+
+const owedDays = (range: OwedDays | undefined): typeof NO_DAYS | null =>
+  range
+    ? { from: istDateKey(range.from), last: istDateKey(range.lastDay) }
+    : null;
+
+function OwedLicence({
+  owed,
+  onPick,
+}: Readonly<{ owed: OwedDays[]; onPick: (range: OwedDays) => void }>) {
+  return (
+    <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+      <p>
+        {owed.length === 0
+          ? "This organisation is suspended, and its licence owes nothing now. So there is nothing to invoice."
+          : "This organisation is suspended, so it can only be invoiced for what its licence owes. The first days are filled in below."}
+      </p>
+      <ul className="space-y-2">
+        {owed.map((range) => (
+          <li
+            key={range.from.getTime()}
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="min-w-0">
+              {owedWords(range)}
+              <span className="block text-muted-foreground">
+                {rupees(range.subtotalPaise)} before GST
+              </span>
+            </span>
+            {owed.length > 1 && (
+              <Button
+                variant="outline"
+                className="min-h-10"
+                aria-label={`Fill in ${owedWords(range)}`}
+                onClick={() => onPick(range)}
+              >
+                Fill in
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /**
  * The back-office manual invoice composer: ops issue the invoice an org
  * requested through the audited admin door, with a required reason.
@@ -88,25 +154,33 @@ export function InvoiceComposer({
   orgId,
   paymentTermsDays,
   licenceContractId,
+  owedOnly,
+  onChanged,
   open,
   onOpenChange,
 }: Readonly<{
   orgId: string;
   /** The contract a licence is on; its days can then be named on the invoice. */
   licenceContractId?: string;
+  /** For a suspended organisation: what its licence owes, the only thing it can be invoiced for. */
+  owedOnly?: OwedDays[];
+  /** What the organisation owes may have changed, so the page should read it again. */
+  onChanged?: () => void;
   /** The org's own terms; the due date starts this many days after today. */
   paymentTermsDays: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }>) {
   const queryClient = useQueryClient();
-  const [lineItems, setLineItems] = useState<LineItem[]>([makeEmptyLine()]);
+  const [lineItems, setLineItems] = useState<LineItem[]>(() => [
+    owedLine(owedOnly?.[0]) ?? makeEmptyLine(),
+  ]);
   const [dueDate, setDueDate] = useState(
     () => defaultInvoiceDue(paymentTermsDays).day,
   );
   const [dueEdited, setDueEdited] = useState(false);
   const [reason, setReason] = useState("");
-  const [days, setDays] = useState(NO_DAYS);
+  const [days, setDays] = useState(() => owedDays(owedOnly?.[0]) ?? NO_DAYS);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -145,6 +219,12 @@ export function InvoiceComposer({
       setError("Give both licence days, the last on or after the first.");
       return;
     }
+    if (owedOnly && !("contractId" in licenceDays)) {
+      setError(
+        "This organisation is suspended, so give the first and last licence day.",
+      );
+      return;
+    }
     setPending(true);
     try {
       const res = await fetchWithReauth(
@@ -164,6 +244,8 @@ export function InvoiceComposer({
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(errorMessageFromBody(body, "Failed to create invoice"));
+        // What it owes may have moved on since the page loaded.
+        if (owedOnly && res.status === 409) onChanged?.();
         return;
       }
       void queryClient.invalidateQueries({
@@ -175,6 +257,7 @@ export function InvoiceComposer({
       setReason("");
       setDays(NO_DAYS);
       onOpenChange(false);
+      onChanged?.();
     } catch {
       // #1527 review — the fetch itself (network failure) had no catch, so it
       // surfaced as an unhandled rejection instead of the modal's error state.
@@ -191,6 +274,15 @@ export function InvoiceComposer({
           <ResponsiveModalTitle>Create manual invoice</ResponsiveModalTitle>
         </ResponsiveModalHeader>
         <div className="space-y-4">
+          {owedOnly && (
+            <OwedLicence
+              owed={owedOnly}
+              onPick={(range) => {
+                setLineItems([owedLine(range) ?? makeEmptyLine()]);
+                setDays(owedDays(range) ?? NO_DAYS);
+              }}
+            />
+          )}
           <div className="space-y-2">
             <Label>Line items</Label>
             {lineItems.map((li, i) => (
@@ -286,10 +378,12 @@ export function InvoiceComposer({
                   />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Fill these when this invoice is the licence fee, so it isn’t
-                billed again. Leave them empty for anything else.
-              </p>
+              {!owedOnly && (
+                <p className="text-xs text-muted-foreground">
+                  Fill these when this invoice is the licence fee, so it isn’t
+                  billed again. Leave them empty for anything else.
+                </p>
+              )}
             </fieldset>
           )}
           <div className="space-y-2">
@@ -311,7 +405,10 @@ export function InvoiceComposer({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={createInvoice} disabled={pending}>
+          <Button
+            onClick={createInvoice}
+            disabled={pending || owedOnly?.length === 0}
+          >
             Issue invoice
           </Button>
         </ResponsiveModalFooter>

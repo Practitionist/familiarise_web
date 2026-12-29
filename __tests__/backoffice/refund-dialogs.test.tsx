@@ -29,6 +29,8 @@ import { POST as closeCredits } from "@/app/api/admin/refunds/credits/close/rout
 import { POST as share } from "@/app/api/admin/refunds/unrecorded-share/route";
 import { POST as closeShare } from "@/app/api/admin/refunds/unrecorded-share/close/route";
 import { POST as liftHold } from "@/app/api/admin/earnings/top-up-hold/route";
+import { POST as feeSent } from "@/app/api/admin/dispute-fee-credits/route";
+import { POST as settleReceivable } from "@/app/api/admin/gateway-receivables/route";
 import { POST as deduction } from "@/app/api/admin/disputes/[disputeId]/deduction/route";
 
 const PAY = "0199a1b2-0000-7000-8000-0000000000aa";
@@ -344,6 +346,62 @@ describe("the refunds left for a person", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(bodyOf(deduction).parse(sent()[0].body)).toMatchObject({
       deductedAmountPaise: 400_050,
+    });
+  });
+
+  it("closes money the bank took twice as returned or as our loss, and only where it is booked", async () => {
+    openNeeds(
+      [
+        need("dispute-figure-mismatch", { receivableRef: "dsp-row-1" }),
+        need("dispute-figure-mismatch", { id: "unbooked" }),
+      ],
+      { "POST /api/admin/gateway-receivables": {} },
+    );
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "It came back" }),
+      ).toHaveLength(1),
+    );
+    press("Give up on it");
+    type("Reason", "Razorpay refused the claim");
+    await confirm("Give up on it");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(settleReceivable).parse(sent()[0].body)).toMatchObject({
+      ref: "dsp-row-1",
+      outcome: "WRITTEN_OFF",
+    });
+  });
+
+  it("records the transfer of a returned bank fee with its reference and date, for an admin", async () => {
+    openNeeds(
+      [
+        need("fee-credit", {
+          paymentId: null,
+          feeCredit: {
+            rail: "EXPERT",
+            payeeId: ROW,
+            name: "Rohan Kapoor",
+            amountPaise: 354_000,
+          },
+        }),
+      ],
+      { "POST /api/admin/dispute-fee-credits": {} },
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Rohan Kapoor")).toBeInTheDocument(),
+    );
+    press("I sent it");
+    type("Bank reference (UTR)", "HDFC0001234567");
+    type("Date you sent it", "2026-12-02");
+    type("Reason", "sent from our bank account");
+    await confirm("I sent ₹3,540.00");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(feeSent).parse(sent()[0].body)).toMatchObject({
+      rail: "EXPERT",
+      payeeId: ROW,
+      amountPaise: 354_000,
+      bankReference: "HDFC0001234567",
+      sentOn: "2026-12-02",
     });
   });
 

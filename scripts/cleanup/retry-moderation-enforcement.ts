@@ -798,6 +798,7 @@ async function dueVendorErasureSteps(
       status: true,
       attempts: true,
       nextRetryAt: true,
+      createdAt: true,
     },
     // A claim moves a step behind the others, so one whose pass never ends cannot hold them up.
     orderBy: [
@@ -857,7 +858,11 @@ async function drainVendorErasureRetries(
           streamPrincipalCalls,
         );
       } else if (row.vendor === "STORAGE") {
-        outcome = await redriveErasedUserStoredFiles(prisma, targetUserId);
+        outcome = await redriveErasedUserStoredFiles(
+          prisma,
+          targetUserId,
+          row.createdAt,
+        );
       } else if (row.vendor === "ACCOUNT") {
         outcome = await removeErasedAccount(
           prisma,

@@ -109,7 +109,7 @@ interface FetchError extends Error {
 }
 
 async function fetchInbox(query: string): Promise<RequestsInboxPayload> {
-  const response = await fetch(`/api/bookings/inbox?${query}`);
+  const response = await fetchWithIdentity(`/api/bookings/inbox?${query}`);
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
     code?: string;

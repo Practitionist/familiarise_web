@@ -520,3 +520,19 @@ describe("withdrawRescheduleRequest", () => {
     );
   });
 });
+
+it("writes nothing when the caller's role is gone by the time the lock is held", async () => {
+  seed();
+  const before = structuredClone(state);
+  await expect(
+    withdrawRescheduleRequest({
+      rescheduleRequestId: "req-1",
+      withdrawnById: INITIATOR,
+      refusalNow: async () => "NO_LONGER_A_PARTY",
+    }),
+  ).resolves.toMatchObject({
+    withdrawn: false,
+    refusal: "NO_LONGER_A_PARTY",
+  });
+  expect(state).toEqual(before);
+});

@@ -40,6 +40,7 @@ const STRIKE_CAUSE: Record<
   EXPERT_CANCEL: "Cancelled a confirmed booking",
   EXPERT_NO_SHOW: "Did not join a session",
   EXPERT_SHORT_NOTICE_DROP: "Dropped a session at short notice",
+  EXPERT_REPEAT_DROP: "Dropped more than two sessions of one plan",
 };
 
 const nothing = (words: string) => (
@@ -101,6 +102,10 @@ function Strikes({
   );
 }
 
+const strikesBody = (strikes: NonNullable<User360Expert["strikes"]>) => (
+  <Strikes strikes={strikes} />
+);
+
 /**
  * An expert's money and standing: what needs an operator, earnings, the last
  * five payouts, applications and collaborations, with reliability and PAN
@@ -137,9 +142,7 @@ export function ExpertTab({
       side={
         <>
           <Panel title="How reliable">
-            {partOrFailure(data.strikes, retry, (strikes) => (
-              <Strikes strikes={strikes} />
-            ))}
+            {partOrFailure(data.strikes, retry, strikesBody)}
           </Panel>
           {data.panFailed && (
             <Panel title="Tax">{partOrFailure(null, retry, () => null)}</Panel>

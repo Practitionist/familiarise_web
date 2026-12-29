@@ -35,7 +35,9 @@ import { POST as holdOrg } from "@/app/api/admin/org-payouts/[id]/hold/route";
 import { POST as releaseOrg } from "@/app/api/admin/org-payouts/[id]/release/route";
 import { POST as resolveOrg } from "@/app/api/admin/org-payouts/[id]/resolve/route";
 import { POST as nameCheck } from "@/app/api/admin/payout-accounts/name-checks/route";
+import { POST as readWait } from "@/app/api/admin/payout-accounts/validation-waits/route";
 import { POST as unfreeze } from "@/app/api/admin/payout-accounts/unfreeze/route";
+import { POST as skipLimit } from "@/app/api/admin/payout-controls/payouts/[payoutId]/bypass-daily-caps/route";
 import { POST as decide } from "@/app/api/admin/payouts/[id]/route";
 
 const LIST = "/api/admin/payouts";
@@ -43,6 +45,7 @@ const ORGS = "/api/admin/org-payouts";
 const CONTROLS = "/api/admin/payout-controls";
 const NAMES = "/api/admin/payout-accounts/name-checks";
 const FROZEN = "/api/admin/payout-accounts/unfreeze";
+const WAITS = "/api/admin/payout-accounts/validation-waits";
 const ID = "0199a1b2-0000-7000-8000-0000000000e1";
 const VERSION = "a".repeat(64);
 
@@ -158,6 +161,7 @@ function openTab(
     }),
     [NAMES]: { total: 1, waiting: 1, accounts: [account()] },
     [FROZEN]: { payees: [] },
+    [WAITS]: { total: 0, waits: [] },
     [CONTROLS]: controls(),
     ...routes,
   });
@@ -239,6 +243,9 @@ const detail = (over: object = {}) => ({
   autoApproveLimitPaise: 0,
   perPayoutCapPaise: null,
   payoutsStopped: false,
+  dailyCaps: [],
+  dailyCapBypassedAt: null,
+  dailyCapBypassedBy: null,
   mustPayByAt: null,
   createdAt: "2026-12-01T04:30:00.000Z",
   approvedAt: null,
@@ -300,6 +307,14 @@ async function openPayout(
   });
   await screen.findByRole("heading", { level: 1, name: /Rohan Kapoor/ });
 }
+
+const FROZEN_ACCOUNT = {
+  bankName: "HDFC Bank",
+  last4: "4417",
+  upiId: null,
+  changedAt: null,
+  frozenAt: "2026-12-02T04:30:00.000Z",
+};
 
 describe("one payout", () => {
   it("says why it waits, what is in it by booking, and that tax comes later", async () => {
@@ -403,6 +418,87 @@ describe("one payout", () => {
     });
   });
 
+  describe("held by the day's limit", () => {
+    const held = {
+      status: "APPROVED",
+      approvedAt: "2026-12-02T04:30:00.000Z",
+      dailyCaps: [
+        {
+          cap: "EXPERT_DAILY_CAP",
+          limitPaise: 1_000_000,
+          sentTodayPaise: 0,
+        },
+        {
+          cap: "PLATFORM_DAILY_CAP",
+          limitPaise: 2_500_000,
+          sentTodayPaise: 1_200_000,
+        },
+      ],
+    };
+    const DOOR = `${CONTROLS}/payouts/${ID}/bypass-daily-caps`;
+
+    it("says each limit, what went out today and if it could ever go by itself; an admin lets it go with a reason", async () => {
+      await openPayout(held, { [`POST ${DOOR}`]: {} });
+      expect(
+        screen.getByText(/The limit is ₹10,000\..*never goes by itself/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("The limit is ₹25,000. ₹12,000 has gone out today."),
+      ).toBeInTheDocument();
+      press("Let it go over the limit");
+      const shown = await dialog();
+      expect(shown.getByText("₹25,000")).toBeInTheDocument();
+      expect(shown.getByText("With an hourly payout run")).toBeInTheDocument();
+      expect(shown.getByRole("button", { name: "Let it go" })).toBeDisabled();
+      type("Why", "one large session, checked");
+      await confirm("Let it go");
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]).toMatchObject({ method: "POST", url: DOOR });
+      expect(bodyOf(skipLimit).safeParse(sent()[0].body).success).toBe(true);
+    });
+
+    it("one a whole day has room for waits for such a day", async () => {
+      await openPayout({ ...held, dailyCaps: [held.dailyCaps[1]] });
+      expect(
+        screen.getByText(/It waits for a day with enough room\./),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      [{ payoutsStopped: true }, "payouts start again"],
+      [{ account: FROZEN_ACCOUNT }, "their bank account is unfrozen"],
+      [
+        { payoutsStopped: true, account: FROZEN_ACCOUNT },
+        "payouts start again and their bank account is unfrozen",
+      ],
+    ])("names what still holds it: %o", async (over, first) => {
+      await openPayout({ ...held, ...over });
+      press("Let it go over the limit");
+      expect(
+        (await dialog()).getByText(`With an hourly payout run after ${first}`),
+      ).toBeInTheDocument();
+    });
+
+    it("is offered to no staff member, nor once an admin let it go", async () => {
+      await openPayout(held, {}, { role: "STAFF" });
+      expect(screen.getByText(/Only an admin can let a payout/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Let it go/ })).toBeNull();
+    });
+
+    it("says who let it go", async () => {
+      await openPayout({
+        ...held,
+        dailyCaps: [],
+        dailyCapBypassedAt: "2026-12-03T04:30:00.000Z",
+        dailyCapBypassedBy: "Ira Sen",
+      });
+      expect(
+        screen.getByText("Ira Sen let it go over the day’s limit"),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Let it go/ })).toBeNull();
+    });
+  });
+
   it("pauses the expert, saying what a pause can't call back", async () => {
     await openPayout(
       {},
@@ -503,11 +599,17 @@ describe("payouts to organisations", () => {
     });
     expect(
       item.getByText(
-        /With ₹50,000 in their other payouts, it takes them above/,
+        /With ₹50,000 in their other payouts, it takes them above ₹50,000\./,
       ),
     ).toBeInTheDocument();
     expect(
       item.getByText(/approved by Olivia Brown for the organisation/),
+    ).toBeInTheDocument();
+    // Unpaid money counts at any age; only what was paid stops counting.
+    expect(
+      screen.getByText(
+        /above ₹50,000, counting approved payouts not paid yet and those paid in the last 30 days/,
+      ),
     ).toBeInTheDocument();
   });
 
@@ -684,6 +786,53 @@ describe("whose bank account it is", () => {
       payee: "EXPERT",
       payeeId: ID,
     });
+  });
+});
+
+it("reads the bank's answer again for an account that has waited over a day, and says what came back", async () => {
+  const wait = (over: object) => ({
+    payee: "EXPERT",
+    payoutAccountId: ID,
+    payeeId: "u-7",
+    name: "Rajesh Kumar",
+    isUpi: false,
+    bankName: "HDFC Bank",
+    last4: "4417",
+    waitingSince: "2026-12-01T04:30:00.000Z",
+    ...over,
+  });
+  openTab("accounts", {
+    [WAITS]: {
+      total: 2,
+      waits: [
+        wait({}),
+        wait({
+          payee: "ORG",
+          payoutAccountId: "0199a1b2-0000-7000-8000-0000000000e2",
+          payeeId: "org-1",
+          name: "Wipro",
+        }),
+      ],
+    },
+    [`POST ${WAITS}`]: { answer: "NOT_YET" },
+  });
+  expect((await row("Wipro")).getByRole("link")).toHaveAttribute(
+    "href",
+    "/dashboard/admin/organizations/org-1",
+  );
+  const item = await row("Rajesh Kumar");
+  expect(item.getByText(/HDFC Bank, ends in 4417/)).toBeInTheDocument();
+  press("Read the answer", item);
+  await reasonBox("Why", "they wrote to us about it");
+  await confirm("Read the answer");
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith({
+      title: "The bank still hasn’t answered",
+    }),
+  );
+  expect(bodyOf(readWait).parse(sent()[0].body)).toMatchObject({
+    payee: "EXPERT",
+    payoutAccountId: ID,
   });
 });
 

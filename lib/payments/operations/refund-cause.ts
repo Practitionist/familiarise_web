@@ -53,15 +53,31 @@ const LATE_STARTED_SESSION =
 export const lateStartedSessionReason = (ordinal: number): string =>
   `class session ${ordinal} had started before the payment`;
 
-/** The sentence a refund's bell and receipt add to say what the money is for, read back from its reason. */
+const NO_BOOKING_PREFIX = "no booking linked: ";
+
+/** The reason of a refund whose payment has no booking: every door that sends one builds it here, so the payer is told why. */
+export const noBookingRefundReason = (detail: string): string =>
+  `${NO_BOOKING_PREFIX}${detail}`;
+
+const NO_BOOKING_NOTE =
+  "We found no booking for this payment, so nothing was booked. If you still want the session, please book it again.";
+
+const BOOKING_OVER =
+  "This booking is now over, and none of its remaining sessions will take place.";
+
+/** What a refund's bell and receipt add: what the money is for, read back from its reason, and that the booking is over. */
 export function refundNote(
   reason: string | null | undefined,
   paidPaise: number,
+  /** The refund ended the booking it paid for. */
+  bookingOver = false,
 ): string | undefined {
+  if (reason?.startsWith(NO_BOOKING_PREFIX)) return NO_BOOKING_NOTE;
   const session = LATE_STARTED_SESSION.exec(reason ?? "")?.[1];
-  return session
+  const what = session
     ? `Session ${session} had already started when your payment went through, so we returned its share. You keep your seat for the rest of the class.`
     : outageRefundNote(reason, paidPaise);
+  return bookingOver ? [what, BOOKING_OVER].filter(Boolean).join(" ") : what;
 }
 
 /** A credit-funded 1:1 cancel restores the credit in full whatever the tier. */

@@ -48,5 +48,10 @@
     "path": "emails/organizations/SsoProviderEmail.tsx",
     "field": "reason",
     "reason": "The reason is prose the platform reviewer typed for the org admin."
+  },
+  {
+    "path": "components/dashboard/maintenance/MaintenanceStateLine.tsx",
+    "field": "reason",
+    "reason": "The sentence the admin typed for visitors to read."
   }
 ]

@@ -124,6 +124,11 @@ function makeWorld(legPaise: number) {
           billingAccountId: "ba-iitm",
         };
       }),
+      findUniqueOrThrow: vi.fn(async () => ({
+        amountPaise: payment.amountPaise,
+        refunds: [],
+        disputes: [],
+      })),
       create: vi.fn(async function () {
         return { id: "side-1" };
       }),
@@ -153,6 +158,7 @@ function makeWorld(legPaise: number) {
         creditPoolConfig: null,
       }),
     },
+    programAssignment: { findUnique: vi.fn().mockResolvedValue(null) },
     overageEvent: {
       findMany: vi.fn().mockResolvedValue([]),
       aggregate: vi

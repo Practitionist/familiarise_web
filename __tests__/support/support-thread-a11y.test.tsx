@@ -11,6 +11,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
+vi.mock(
+  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({ useBackofficeCapability: () => ({ viewerId: "op-1" }) }),
+);
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";

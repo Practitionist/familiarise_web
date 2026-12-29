@@ -6,6 +6,7 @@ import "../booking-algorithm/setup";
 
 const mockFindFirst = vi.hoisted(() => vi.fn());
 const mockConfirmTrial = vi.hoisted(() => vi.fn());
+const mockAcceptProposal = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -25,7 +26,7 @@ vi.mock("@/lib/booking/reschedule-side", () => ({
 }));
 vi.mock("@/lib/booking/reschedule-respond", () => ({
   declineProposal: vi.fn(),
-  acceptProposal: vi.fn(),
+  acceptProposal: (...a: unknown[]) => mockAcceptProposal(...a),
 }));
 vi.mock("@/lib/booking/trial-reschedule", () => ({
   confirmTrialProposal: (...a: unknown[]) => mockConfirmTrial(...a),
@@ -108,5 +109,27 @@ describe("what a learner reads when a trial move is refused on Accept", () => {
         "This proposal has expired, so the session keeps its original time.",
       code: "PROPOSAL_EXPIRED",
     });
+  });
+});
+
+it("says the organisation's limit is used up when that stops a mentorship's move", async () => {
+  mockFindFirst.mockResolvedValue({
+    id: "req-1",
+    initiatedById: "learner-1",
+    initiatorRole: "LEARNER",
+    appointment: { mentorshipId: "mentorship-1" },
+  });
+  mockAcceptProposal.mockResolvedValue({
+    done: false,
+    reason: "PROGRAM_CAP_EXHAUSTED",
+  });
+
+  const res = await accept();
+
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({
+    error:
+      "The organisation paying for this booking has used up its limit for now, so the booking did not move. Decline it to keep the original time.",
+    code: "PROGRAM_CAP_EXHAUSTED",
   });
 });

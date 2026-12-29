@@ -1,7 +1,7 @@
 /**
  * This booking's own sessions outrank the server cell, so they are re-read
- * whenever a poll answers a changed body: a session cancelled elsewhere stops
- * painting "This booking" on the poll that frees its cell.
+ * whenever a poll answers a changed body and whenever another week is shown: a
+ * session cancelled or moved elsewhere stops painting "This booking".
  */
 
 import {
@@ -162,5 +162,26 @@ describe("own sessions follow the availability poll", () => {
     expect(fetchAvailabilitySlots.mock.calls.length).toBeGreaterThan(1);
     expect(fetchEventSlots).toHaveBeenCalledTimes(1);
     expect(latest?.eventSlots).toHaveLength(1);
+  });
+
+  it("re-reads them when the week shown changes", async () => {
+    await act(async () => {
+      root.render(<Probe options={OPTIONS} />);
+    });
+    expect(fetchEventSlots).toHaveBeenCalledTimes(1);
+
+    // The session was moved elsewhere while this week was off screen.
+    fetchAvailabilitySlots.mockResolvedValue(body("available", '"b"'));
+    fetchEventSlots.mockResolvedValue({ data: [] });
+    const nextWeek = {
+      ...OPTIONS,
+      currentDate: new Date(2026, 11, 2, 12, 0, 0, 0),
+    };
+    await act(async () => {
+      root.render(<Probe options={nextWeek} />);
+    });
+
+    expect(fetchEventSlots).toHaveBeenCalledTimes(2);
+    expect(latest?.eventSlots).toHaveLength(0);
   });
 });

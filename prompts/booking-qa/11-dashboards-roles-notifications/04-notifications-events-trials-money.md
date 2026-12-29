@@ -10,7 +10,7 @@ Use the notification block and N-3 from `03-notifications-consultations-mentorsh
 
 **Trigger:** WE-19 (B2 buys a seat on `qa-WE-05`).
 
-**Expect:** B2: `PAYMENT_SUCCESS` and `APPOINTMENT_BOOKED` ("Your webinar for <title> is booked for <time>."). H2: record whether the host is told a seat sold (bell or email) and what it says.
+**Expect:** B2: `PAYMENT_SUCCESS` and `APPOINTMENT_BOOKED` ("Your webinar for <title> is booked for <time>."). H2 gets no bell or email per seat; the daily `EVENT_SEATS_SOLD` bell at 20:00 H2's time says "1 person joined your webinar <title> today." (NEEDS-OWNER-RUN `send-appointment-reminders`).
 
 **Probe further:** if H2 hears nothing per seat, is there a summary anywhere (Home, earnings)? Co-host H3: told or not? Record.
 
@@ -64,7 +64,8 @@ Use the notification block and N-3 from `03-notifications-consultations-mentorsh
 **Expect:**
 
 - Every waiting learner at once: `EVENT_SEAT_OPENED` "A seat just opened" / "A seat opened in <title>. It may already be gone; first come, first served." Email "A seat just opened in <title>". A second free seat within the cooldown sends nothing new (WE-23 owns the cooldown).
-- Backup interest: `WINDOW_OPENED` "A time you wanted just opened" / "<window> with <expert> is free again — first to book gets it." Email "A time with <expert> just opened".
+- A waiter the seat is not for (for example, no longer a member on an organisation-only plan): "A seat opened, but not for you" with the reason, linking to their Appointments page. My alerts shows the same reason and no booking button. The `AppointmentWaitlist` row stays `WAITING`.
+- Backup interest: `WINDOW_OPENED` "A time you wanted just opened" / "<window> with <expert> is free again — first to book gets it." Only a learner whose whole wanted time is free hears; move a 10:00 to 11:00 session to 10:30 and a learner waiting for the full hour hears nothing. Email "A time with <expert> just opened".
 
 **Probe further:** where does each link land: the event page with the free seat, or a dashboard list? The learner needs the event page.
 

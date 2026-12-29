@@ -22,29 +22,16 @@ import { useBackofficeCapability } from "@/components/dashboard/backoffice/Backo
 import { throwSupportError } from "@/lib/support/error-copy";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { supportKeys } from "@/lib/support/support-keys";
-import { clearSentDraft, readDraft, writeDraft } from "./replyDraftStore";
+import {
+  clearSentDraft,
+  readDraft,
+  readNote,
+  writeDraft,
+  writeNote,
+} from "./replyDraftStore";
 import type { useCaseMutations } from "./useCaseMutations";
 
 export type ComposerMode = "reply" | "note";
-
-const noteKey = (caseKey: string) => `support-note-draft:${caseKey}`;
-
-function readNote(caseKey: string): string {
-  try {
-    return window.localStorage.getItem(noteKey(caseKey)) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeNote(caseKey: string, value: string) {
-  try {
-    if (value) window.localStorage.setItem(noteKey(caseKey), value);
-    else window.localStorage.removeItem(noteKey(caseKey));
-  } catch {
-    // Private mode or a full quota: the draft just isn't kept.
-  }
-}
 
 const CLOSED_HINT_ID = "support-closed-hint";
 
@@ -145,17 +132,18 @@ export function CaseConversation({
     data.nextBeforeSeq,
     data.hasMore,
   );
+  const { viewerId } = useBackofficeCapability();
   const [note, setNote] = useState("");
   const [noteSaved, setNoteSaved] = useState(false);
 
   useEffect(() => {
-    setNote(readNote(data.key));
+    setNote(readNote(viewerId, data.key));
     setNoteSaved(false);
-  }, [data.key]);
+  }, [viewerId, data.key]);
 
   const changeNote = (value: string) => {
     setNote(value);
-    writeNote(data.key, value);
+    writeNote(viewerId, data.key, value);
     setNoteSaved(true);
   };
 
@@ -196,6 +184,10 @@ export function CaseConversation({
   const promises = data.botPromises ?? [];
   const name = data.person?.name ?? "the customer";
   const firstName = data.person?.name?.split(" ")[0] ?? "the customer";
+  const recipient = name === "the customer" ? "The customer" : firstName;
+  const placeholder = isNote
+    ? "Only the team sees this."
+    : `${recipient} will see this reply.`;
 
   return (
     <div className={cn("flex min-h-0 flex-col", fill && "h-full")}>
@@ -292,11 +284,7 @@ export function CaseConversation({
           disabled={replyLocked}
           rows={fill ? 3 : 4}
           value={draft}
-          placeholder={
-            isNote
-              ? "Only the team sees this."
-              : `${name === "the customer" ? "The customer" : firstName} will see this reply.`
-          }
+          placeholder={placeholder}
           onChange={(e) => {
             if (isNote) changeNote(e.target.value);
             else onReplyDraftChange(e.target.value);
@@ -369,12 +357,12 @@ export function useCaseData(caseKey: string) {
  */
 export function useReplyDraft(caseKey: string) {
   const { viewerId } = useBackofficeCapability();
-  const [draft, setState] = useState(() => readDraft(viewerId, caseKey));
+  const [stored, setStored] = useState(() => readDraft(viewerId, caseKey));
   const setDraft = useCallback(
     (next: string | ((current: string) => string)) => {
       // A plain value is stored even if the composer has gone, so a sent reply is cleared.
       if (typeof next === "string") writeDraft(viewerId, caseKey, next);
-      setState((current) => {
+      setStored((current) => {
         const value = typeof next === "string" ? next : next(current);
         writeDraft(viewerId, caseKey, value);
         return value;
@@ -385,11 +373,11 @@ export function useReplyDraft(caseKey: string) {
   const sent = useCallback(
     (message: string) => {
       clearSentDraft(viewerId, caseKey, message);
-      setState((current) => (current.trim() === message ? "" : current));
+      setStored((current) => (current.trim() === message ? "" : current));
     },
     [viewerId, caseKey],
   );
-  return [draft, setDraft, sent] as const;
+  return [stored, setDraft, sent] as const;
 }
 
 /** The composer's state on one case: the mode, the kept reply and the saved replies. */

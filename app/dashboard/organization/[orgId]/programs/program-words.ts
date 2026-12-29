@@ -4,7 +4,7 @@ import type { FundingSource, OverageBehavior } from "@prisma/client";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
 import { getPermutationGuidance } from "@/lib/enterprise/reachable-paths";
 import type { Tone } from "@/lib/ui/tone";
-import type { ListedProgram } from "./program-api";
+import type { ListedProgram, ProgramDetail } from "./program-api";
 import {
   formOf,
   isUnlimited,
@@ -49,6 +49,20 @@ export const coversWords = (types: PlanType[]) =>
   types.length
     ? listOf(types.map((t) => PLAN_WORDS[t]))
     : "every kind of session";
+
+export const endPlaceLabel = (deletes: boolean) =>
+  deletes ? "Delete this place" : "Cancel this place";
+
+/** What ending someone's place does, and what of it is billed. */
+export function endPlaceWords(
+  deletes: boolean,
+  { name, billedPerPerson }: Pick<ProgramDetail, "name" | "billedPerPerson">,
+): string {
+  if (deletes) {
+    return `It hasn’t started yet. They can’t book on ${name} unless you add them again.${billedPerPerson ? " Nothing is billed for it." : ""}`;
+  }
+  return `They can’t book on ${name} any more. Sessions already booked and what they have used stay as they are.${billedPerPerson ? " The days they’ve had it since your last licence invoice, up to yesterday, go on your next one." : ""}`;
+}
 
 /** What each person gets: "2 sessions a month". */
 export function givesShort(f: RuleForm): string {
@@ -159,6 +173,7 @@ export function fundingNote(
   funding: FundingSource | null,
 ): string | null {
   if (!funding) return null;
+  if (funding === "PERSONAL") return MEMBERS_PAY;
   const { code } = getPermutationGuidance({
     fundingSource: funding,
     programType: f.type,
@@ -168,12 +183,13 @@ export function fundingNote(
   return NOTES[code] ?? null;
 }
 
+const MEMBERS_PAY =
+  "Members pay for their own bookings, so this limit doesn’t apply to them.";
+
 const NOTES: Record<string, string> = {
   WALLET_CHARGE_ORG_SURCHARGE:
     "The extra charge and 18% GST come out of your wallet when the session is booked.",
   LICENSE_CHARGE_ORG: "Extra sessions are invoiced on top of your licence fee.",
-  PERSONAL_CHARGE_ORG:
-    "Members pay the normal price themselves, and you’re invoiced for the extra sessions.",
   LICENSE_CREDIT_POOL:
     "Your licence fee already covers sessions, so an amount of money only limits each person.",
   SPLIT_TENDER_CHARGE_MEMBER:
@@ -183,6 +199,4 @@ const NOTES: Record<string, string> = {
   WALLET_LICENSED_SEAT:
     "Each session takes its price from your wallet. The most one session can cost limits that.",
   INVOICE_CREDIT_POOL: "Sessions are added to your invoice as they’re booked.",
-  PERSONAL_PROGRAM_ALLOWANCE:
-    "Members pay when they book. The program only limits what they can book.",
 };

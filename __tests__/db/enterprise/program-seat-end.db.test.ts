@@ -40,15 +40,19 @@ vi.mock("../../../lib/novu/stage-then-attempt", async () =>
   ).noFlushMock(),
 );
 
-async function seedTwoSeats() {
+async function seedTwoSeats(dates?: { periodStart: Date; periodEnd: Date }) {
   const org = await seedSponsorOrg();
   const program = await seedSeatProgram(org, { seats: 2 });
   const first = await addMember(org.orgId, "MEMBER");
   const second = await addMember(org.orgId, "MEMBER");
-  const seatId = await seedSeat(program.programId, first.membershipId);
-  await seedSeat(program.programId, second.membershipId);
+  const seatId = await seedSeat(program.programId, first.membershipId, dates);
+  await seedSeat(program.programId, second.membershipId, dates);
   return { org, ...program, seatId, learner: first };
 }
+
+/** A seat still to start, the only kind a per-person licence lets go. */
+const seedUnstartedSeats = () =>
+  seedTwoSeats({ periodStart: daysFromNow(5), periodEnd: daysFromNow(35) });
 
 const route = (org: SponsorOrg, programId: string, assignmentId: string) => ({
   params: Promise.resolve({ orgId: org.orgId, programId, assignmentId }),
@@ -124,7 +128,8 @@ describe("PATCH one seat", () => {
 
 describe("DELETE one seat", () => {
   it("frees one billed seat when two deletes race", async () => {
-    const { org, programId, seatId, subscriptionId } = await seedTwoSeats();
+    const { org, programId, seatId, subscriptionId } =
+      await seedUnstartedSeats();
     const remove = () =>
       DELETE(jsonRequest("DELETE"), route(org, programId, seatId));
 
@@ -138,7 +143,8 @@ describe("DELETE one seat", () => {
   });
 
   it("removes an unused seat and frees its billed seat once, even after a cancel", async () => {
-    const { org, programId, seatId, subscriptionId } = await seedTwoSeats();
+    const { org, programId, seatId, subscriptionId } =
+      await seedUnstartedSeats();
     const remove = () =>
       DELETE(jsonRequest("DELETE"), route(org, programId, seatId));
 
@@ -187,6 +193,7 @@ describe("DELETE one seat", () => {
     );
 
     expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "PLACE_USED" });
     expect(await seatRow(seatId)).toEqual(before);
     expect(await billedSeats(subscriptionId)).toBe(2);
     expect(await auditActions(org.orgId)).toEqual([]);

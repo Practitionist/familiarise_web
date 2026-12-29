@@ -190,11 +190,11 @@ export async function createAppointments(
         : row;
     });
 
-    // A reused wrapper keeps the key its first batch stamped, so a retry of
-    // that batch still replays; a later batch stamps only a wrapper with none.
+    // The wrapper carries its latest batch's key: the batch whose answer can
+    // still be lost and sent again.
     if (wrapperId && idempotencyKey) {
       await tx.appointment.updateMany({
-        where: { id: wrapperId, allocationIdempotencyKey: null },
+        where: { id: wrapperId },
         data: { allocationIdempotencyKey: idempotencyKey },
       });
     }
@@ -279,11 +279,9 @@ export async function createAppointments(
   // one-at-a-time via the Requests tab — so the cap debit must happen
   // here, once per occurrence created (#1554: the engagement is the call).
   //
-  // The original Payment carries the org tag; we re-resolve the
-  // ProgramAssignment fresh because cycles may have rolled since
-  // signup and we want today's cap, not signup-time's cap. If the
-  // booking wasn't org-sponsored (no organizationId on the original
-  // Payment) we skip silently.
+  // The ProgramAssignment is resolved fresh because cycles may have rolled
+  // since signup and today's cap counts, not signup-time's. A mentorship the
+  // organisation's own money did not pay for is not metered at all.
   const overageNotice =
     eventType === "mentorship" && learnerUserId && newOccurrenceIds.length > 0
       ? await recordMentorshipAllocationCap(

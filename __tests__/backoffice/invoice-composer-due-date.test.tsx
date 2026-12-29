@@ -168,6 +168,84 @@ it("names the licence contract and its days, the last one included", async () =>
   });
 });
 
+describe("a suspended organisation", () => {
+  const day = (key: string) => new Date(`${key}T00:00:00+05:30`);
+  const owed = [
+    {
+      from: day("2027-01-01"),
+      lastDay: day("2027-01-04"),
+      subtotalPaise: 40_050,
+    },
+    {
+      from: day("2027-01-08"),
+      lastDay: day("2027-01-12"),
+      subtotalPaise: 50_000,
+    },
+  ];
+  const suspended = (owedOnly: typeof owed, onChanged?: () => void) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <InvoiceComposer
+          orgId="org_1"
+          paymentTermsDays={30}
+          licenceContractId="contract-1"
+          owedOnly={owedOnly}
+          onChanged={onChanged}
+          open
+          onOpenChange={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+  const send = () => {
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Settling before closing" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Issue invoice" }));
+  };
+
+  it("starts from the first days its licence owes, and sends exactly those", async () => {
+    suspended(owed);
+    send();
+    expect(await sentBody()).toMatchObject({
+      contractId: "contract-1",
+      billingCycleStart: day("2027-01-01"),
+      billingCycleEnd: day("2027-01-05"),
+      items: [{ quantity: 1, unitPrice: 40_050 }],
+    });
+  });
+
+  it("fills in another run of days", async () => {
+    suspended(owed);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Fill in 8 Jan 2027 to 12 Jan 2027" }),
+    );
+    send();
+    expect(await sentBody()).toMatchObject({
+      billingCycleStart: day("2027-01-08"),
+      items: [{ quantity: 1, unitPrice: 50_000 }],
+    });
+  });
+
+  it("asks for what is owed again when the days it sent are refused", async () => {
+    const onChanged = vi.fn();
+    vi.mocked(global.fetch).mockResolvedValue(
+      Response.json({ error: "It owes other days now." }, { status: 409 }),
+    );
+    suspended(owed, onChanged);
+    send();
+    expect(await screen.findByText("It owes other days now.")).toBeVisible();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("has nothing to send when its licence owes nothing", () => {
+    suspended([]);
+    expect(screen.getByText(/owes nothing now/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Issue invoice" }),
+    ).toBeDisabled();
+  });
+});
+
 it("asks to sign in again, then issues", async () => {
   vi.mocked(global.fetch).mockResolvedValueOnce(
     Response.json({ code: "REAUTH_REQUIRED" }, { status: 403 }),

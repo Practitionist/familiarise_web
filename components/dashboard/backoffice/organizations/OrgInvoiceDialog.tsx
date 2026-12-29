@@ -94,6 +94,10 @@ export function OrgInvoiceDialog({
   const paise = rupeesToPaise(amount);
   const amountOk =
     paise !== null && paise > 0 && paise <= (outstandingPaise ?? paise);
+  const atMost =
+    outstandingPaise === undefined
+      ? ""
+      : `, at most ${rupees(outstandingPaise)}`;
   const left =
     amountOk && outstandingPaise !== undefined
       ? outstandingPaise - paise
@@ -214,7 +218,7 @@ export function OrgInvoiceDialog({
                           onChange={setAmount}
                           problem={
                             amount !== "" && !amountOk
-                              ? `Enter rupees${outstandingPaise === undefined ? "" : `, at most ${rupees(outstandingPaise)}`}.`
+                              ? `Enter rupees${atMost}.`
                               : null
                           }
                         />

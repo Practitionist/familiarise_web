@@ -1,7 +1,7 @@
 import VideoConfigPageClient from "@/components/dashboard/backoffice/VideoConfigPageClient";
 import MaintenanceControls from "@/components/dashboard/MaintenanceControls";
+import { UrlSectionTabs } from "@/components/dashboard/backoffice/money/money-parts";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { UrlTabs } from "@/components/dashboard/UrlTabs";
 import { requireBackofficePage } from "@/lib/auth-guard";
 import { can } from "@/lib/backoffice/capability";
 
@@ -14,23 +14,26 @@ export default async function BackofficeMaintenancePage({
     (await params).tree,
   );
   return (
-    <div className="space-y-6">
-      <PageHeader title="Site settings" />
-      <UrlTabs
+    <>
+      <PageHeader
+        title="Site settings"
+        description="Settings that change the site for everyone."
+      />
+      <UrlSectionTabs
         tabs={[
           {
             value: "maintenance",
-            label: "Maintenance",
+            label: "Open or closed",
             content: <MaintenanceControls />,
           },
           {
             value: "calls",
             label: "Call quality",
-            content: <VideoConfigPageClient embedded />,
+            content: <VideoConfigPageClient />,
             show: can(cap, "videoConfig.manage"),
           },
         ]}
       />
-    </div>
+    </>
   );
 }

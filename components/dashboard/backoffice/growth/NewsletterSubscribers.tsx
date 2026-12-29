@@ -5,26 +5,22 @@ import {
   NewsletterMailingListMemberStatus,
 } from "@prisma/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
 import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { ListTools } from "@/components/dashboard/backoffice/money/money-parts";
+import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 import { useListParams } from "@/hooks/useListParams";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
-import {
-  mailingListMemberPageSchema,
-  type MailingListMemberPage,
-} from "@/lib/backoffice/people-list-schemas";
+import { mailingListMemberPageSchema } from "@/lib/backoffice/people-list-schemas";
 import { mailingListMemberStatusBadge } from "@/lib/labels/session-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
@@ -34,8 +30,6 @@ import { NEWSLETTER_API, subscriberLine } from "./newsletter-requests";
 const ALL = "all";
 const PER_PAGE = 50;
 const FILTER_KEYS = ["status", "source"] as const;
-
-type MailingListMember = MailingListMemberPage["items"][number];
 
 const statusParam = z
   .nativeEnum(NewsletterMailingListMemberStatus)
@@ -47,7 +41,7 @@ const sourceParam = z
   .catch(null);
 
 const STATUS_OPTIONS = [
-  { value: ALL, label: "All statuses" },
+  { value: ALL, label: "Everyone" },
   ...Object.values(NewsletterMailingListMemberStatus).map((status) => ({
     value: status,
     label: mailingListMemberStatusBadge(status).label,
@@ -55,60 +49,11 @@ const STATUS_OPTIONS = [
 ];
 
 const SOURCE_OPTIONS = [
-  { value: ALL, label: "All sources" },
+  { value: ALL, label: "Joined anywhere" },
   ...Object.values(NewsletterMailingListMemberSource).map((source) => ({
     value: source,
     label: humanizeEnum(source),
   })),
-];
-
-const COLUMNS: ResponsiveColumn<MailingListMember>[] = [
-  {
-    key: "email",
-    header: "Email",
-    primary: true,
-    cell: (row) => (
-      <div>
-        <p className="font-medium">{row.email}</p>
-        {row.name && (
-          <p className="text-xs text-muted-foreground">{row.name}</p>
-        )}
-      </div>
-    ),
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (row) => (
-      <StatusBadge
-        {...mailingListMemberStatusBadge(row.status)}
-        withDot
-        size="sm"
-      />
-    ),
-  },
-  {
-    key: "source",
-    header: "Source",
-    className: "text-sm text-muted-foreground",
-    cell: (row) => humanizeEnum(row.source),
-  },
-  {
-    key: "tags",
-    header: "Tags",
-    className: "text-sm text-muted-foreground",
-    cell: (row) => (row.tags.length > 0 ? row.tags.join(", ") : "—"),
-  },
-  {
-    key: "joined",
-    header: "Signed up",
-    cell: (row) => <OperatorTime value={row.createdAt} kind="date" />,
-  },
-  {
-    key: "confirmed",
-    header: "Confirmed",
-    cell: (row) => <OperatorTime value={row.confirmedAt} kind="date" />,
-  },
 ];
 
 /** The list route's filters for what the URL holds; the CSV export sends the same. */
@@ -142,7 +87,7 @@ export function NewsletterSubscribers() {
       return readListBody(
         await fetch(`${NEWSLETTER_API}?${params}`),
         mailingListMemberPageSchema,
-        "Subscribers could not load.",
+        "The list could not be loaded.",
       );
     },
     // Paging or filtering keeps the totals line and the rows while the next page loads.
@@ -162,72 +107,105 @@ export function NewsletterSubscribers() {
   const exportQuery = new URLSearchParams(filters);
   exportQuery.set("format", "csv");
 
+  const members = data?.items ?? [];
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {data ? subscriberLine(data.stats) : "Counting subscribers…"}
-        </p>
-        {can("lists.export") && (
-          <Button variant="outline" size="sm" asChild>
-            <a href={`${NEWSLETTER_API}?${exportQuery}`}>
-              <Download className="mr-2 h-4 w-4" /> Export CSV
-            </a>
-          </Button>
-        )}
-      </div>
-      <ResponsiveTable<MailingListMember>
-        toolbar={
-          <FilterBar
-            search={{
-              label: "Search subscribers",
-              placeholder: "Search by email or name",
-              value: list.q,
-              onChange: list.setQ,
-            }}
-            selects={[
-              {
-                key: "status",
-                label: "Status",
-                value: status ?? ALL,
-                options: STATUS_OPTIONS,
-                onChange: setSelect("status"),
-              },
-              {
-                key: "source",
-                label: "Source",
-                value: source ?? ALL,
-                options: SOURCE_OPTIONS,
-                onChange: setSelect("source"),
-              },
-            ]}
-            canClear={filtered}
-            onClear={list.clear}
+    <ListPanel
+      title="Who is on the list"
+      filters={
+        <div className="space-y-3">
+          <ListTools
+            filters={
+              <FilterBar
+                search={{
+                  label: "Search the list",
+                  placeholder: "Email or name",
+                  value: list.q,
+                  onChange: list.setQ,
+                }}
+                selects={[
+                  {
+                    key: "status",
+                    label: "State",
+                    value: status ?? ALL,
+                    options: STATUS_OPTIONS,
+                    onChange: setSelect("status"),
+                  },
+                  {
+                    key: "source",
+                    label: "Joined through",
+                    value: source ?? ALL,
+                    options: SOURCE_OPTIONS,
+                    onChange: setSelect("source"),
+                  },
+                ]}
+                canClear={filtered}
+                onClear={list.clear}
+              />
+            }
+            download={
+              can("lists.export") && (
+                <Button variant="outline" className="min-h-10" asChild>
+                  <a href={`${NEWSLETTER_API}?${exportQuery}`}>Download CSV</a>
+                </Button>
+              )
+            }
           />
+          <p className="text-[13px] text-muted-foreground" aria-live="polite">
+            {data && subscriberLine(data.stats)}
+            {!data && !isError && "Counting who is on it…"}
+          </p>
+        </div>
+      }
+      loading={isPending}
+      failed={isError && !data}
+      onRetry={() => void refetch()}
+      errorTitle="The list could not be loaded"
+      isEmpty={members.length === 0}
+      empty={
+        filtered ? (
+          <NoResults onClear={list.clear} />
+        ) : (
+          <EmptyState title="Nobody has joined yet" />
+        )
+      }
+      stale={isPlaceholderData}
+      // Kept on an empty page, so the list can always page back.
+      pagination={
+        data && {
+          page: data.page,
+          pageSize: data.perPage,
+          total: data.total,
+          onPageChange: setPage,
         }
-        columns={COLUMNS}
-        rows={data?.items ?? []}
-        getRowId={(row) => row.id}
-        isLoading={isPending && !data}
-        error={isError && !data}
-        onRetry={() => void refetch()}
-        empty={
-          filtered ? (
-            <NoResults onClear={list.clear} />
-          ) : (
-            <EmptyState title="No one has signed up yet" />
-          )
-        }
-      />
-      {/* Kept mounted on an empty page, so the list can always page back. */}
-      {data && data.total > 0 && (
-        <TablePagination
-          page={data.page}
-          pageSize={data.perPage}
-          total={data.total}
-          onPageChange={setPage}
+      }
+    >
+      {members.map((member) => (
+        <ListRow
+          roomy
+          key={member.id}
+          title={member.name ?? member.email}
+          detail={
+            <>
+              {member.name && <span className="block">{member.email}</span>}
+              <span className="block">
+                {humanizeEnum(member.source)} · joined{" "}
+                <OperatorTime value={member.createdAt} kind="date" />
+                {member.confirmedAt && (
+                  <>
+                    , confirmed{" "}
+                    <OperatorTime value={member.confirmedAt} kind="date" />
+                  </>
+                )}
+                {member.tags.length > 0 && ` · ${member.tags.join(", ")}`}
+              </span>
+            </>
+          }
+          meta={
+            <StatusBadge {...mailingListMemberStatusBadge(member.status)} />
+          }
         />
-      )}
-    </div>
+      ))}
+    </ListPanel>
   );
 }

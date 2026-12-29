@@ -9,6 +9,17 @@ import { render, screen } from "@testing-library/react";
 
 import { NoLongerRegistered } from "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/NoLongerRegistered";
 
+it("says a free seat can be taken again only when it can", () => {
+  const { rerender } = render(
+    <NoLongerRegistered learnerId="cp_1" canRegisterAgain />,
+  );
+  expect(
+    screen.getByText(/You can register again while seats remain/),
+  ).toBeInTheDocument();
+  rerender(<NoLongerRegistered learnerId="cp_1" />);
+  expect(screen.queryByText(/register again/)).toBeNull();
+});
+
 it("offers Appointments and a way to find another event", () => {
   render(<NoLongerRegistered learnerId="cp_1" />);
   expect(

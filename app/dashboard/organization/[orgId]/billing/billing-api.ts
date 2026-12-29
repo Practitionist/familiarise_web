@@ -8,6 +8,17 @@ const funding = z.enum(["PERSONAL", "WALLET", "INVOICE", "LICENSE"]);
 export const billingSummarySchema = z.object({
   walletFrozen: z.boolean().default(false),
   dunningSuspended: z.boolean().default(false),
+  /** Wallet money on hold while the bank decides about a top-up. */
+  walletHeldPaise: z.number().default(0),
+  /** Why a lost dispute pauses new bookings: what is owed again, or an amount the bank has not given. */
+  disputePause: z
+    .object({
+      walletPaise: z.number(),
+      invoiceNumbers: z.array(z.string()),
+      awaitingAmount: z.boolean(),
+    })
+    .nullable()
+    .default(null),
   fundingSource: funding.nullable(),
   monthToDate: z.object({ net: z.number(), paymentCount: z.number() }),
   outstanding: z.object({ amount: z.number(), invoiceCount: z.number() }),

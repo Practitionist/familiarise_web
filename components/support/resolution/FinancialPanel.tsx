@@ -186,13 +186,13 @@ function RefundCause({ preview }: Readonly<{ preview: RefundPreview }>) {
 }
 
 function VoidDialog({
-  personName,
+  payerName,
   rec,
   busy,
   onClose,
   run,
 }: Readonly<{
-  personName?: string | null;
+  payerName?: string | null;
   rec: Recommendation | null;
   busy: boolean;
   onClose: () => void;
@@ -200,6 +200,7 @@ function VoidDialog({
 }>) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
+  const toPayer = payerName ? ` to ${payerName}` : "";
   return (
     <AlertDialog
       open={rec !== null}
@@ -215,7 +216,7 @@ function VoidDialog({
           <AlertDialogTitle>Void this approved refund?</AlertDialogTitle>
           <AlertDialogDescription>
             {rec &&
-              `${inr(rec.amountPaise)}${personName ? ` to ${personName}` : ""} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
+              `${inr(rec.amountPaise)}${toPayer} will not be retried. No money moves; the approval is withdrawn and recorded on the case.${voidSessionsNote(rec.sessionsRemoved)}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label htmlFor={reasonId} className="text-sm font-medium">
@@ -256,14 +257,14 @@ function VoidDialog({
 }
 
 function ReviewDialog({
-  personName,
+  payerName,
   preview,
   limitPaise,
   busy,
   onClose,
   run,
 }: Readonly<{
-  personName?: string | null;
+  payerName?: string | null;
   preview: RefundPreview | null;
   limitPaise: number | null;
   busy: boolean;
@@ -276,6 +277,11 @@ function ReviewDialog({
   const word = preview
     ? typedWordFor(TYPED_CONFIRM_WORDS.refund, preview.amountPaise)
     : undefined;
+  const givesBackAll =
+    preview !== null &&
+    preview.blockedReason === null &&
+    (preview.rail === "CREDITS" ||
+      preview.amountPaise >= preview.refundablePaise);
   const overLimit =
     preview !== null &&
     limitPaise !== null &&
@@ -300,7 +306,7 @@ function ReviewDialog({
       <AlertDialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {personName ? `Review refund to ${personName}` : "Review refund"}
+            {payerName ? `Review refund to ${payerName}` : "Review refund"}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview &&
@@ -315,6 +321,13 @@ function ReviewDialog({
           This sends the refund to the buyer the way they paid. A refund cannot
           be undone.
         </DestructiveNotice>
+        {givesBackAll && (
+          <p className="text-sm">
+            This gives back everything left, so it ends what they booked: a 1:1,
+            mentorship or trial with sessions still to come is cancelled, and a
+            class or webinar place is taken away.
+          </p>
+        )}
         {preview !== null && preview.committedPaise > 0 && (
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
@@ -601,10 +614,10 @@ function RecommendForm({
           >
             {creditFunded
               ? "Always on for credits. "
-              : "Unticked, only money goes back. "}
+              : "Unticked, they keep their place, unless this gives back everything left: that ends a 1:1, mentorship or trial, or their class or webinar place. "}
             Ticked, they lose the sessions and recordings once the refund is
-            sent, and someone else can take a class or webinar seat. It does not
-            cancel the booking.
+            sent, and someone else can take a class or webinar seat. A part
+            refund does not cancel the booking.
           </p>
         </div>
       </div>
@@ -633,7 +646,7 @@ function RecommendForm({
 /** The case's refund recommendations with their review, retry and void, and the form that recommends one. */
 export function RefundPanel({
   caseId,
-  personName,
+  payerName,
   paymentId,
   paymentRail,
   data,
@@ -641,8 +654,8 @@ export function RefundPanel({
   run,
 }: Readonly<{
   caseId: string;
-  /** Who the money goes back to, named in the review step. */
-  personName?: string | null;
+  /** Who paid `paymentId`, so who its refund goes back to. */
+  payerName?: string | null;
   paymentId?: string;
   paymentRail?: FundingRail;
   data: CaseResolution;
@@ -655,6 +668,9 @@ export function RefundPanel({
   const [previewLoading, setPreviewLoading] = useState(false);
   const canMoney = data.canExecuteMoney;
   const now = Date.now();
+  // A recommendation can be for another payment on the case, whose payer isn't known here.
+  const payerOf = (rec?: Recommendation | null) =>
+    rec?.paymentId === paymentId ? payerName : null;
   const loadPreview = async (recommendationId: string) => {
     setPreviewLoading(true);
     try {
@@ -769,7 +785,9 @@ export function RefundPanel({
         )}
       </div>
       <ReviewDialog
-        personName={personName}
+        payerName={payerOf(
+          data.recommendations.find((r) => r.id === preview?.recommendationId),
+        )}
         preview={preview}
         limitPaise={data.refundLimitPaise}
         busy={busy}
@@ -777,7 +795,7 @@ export function RefundPanel({
         run={run}
       />
       <VoidDialog
-        personName={personName}
+        payerName={payerOf(voiding)}
         rec={voiding}
         busy={busy}
         onClose={() => setVoiding(null)}

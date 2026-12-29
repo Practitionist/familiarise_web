@@ -163,6 +163,7 @@ const paymentOf = (id: string) => ({
   status: "SUCCEEDED",
   createdAt: LONG_AGO,
   rail: "GATEWAY" as const,
+  payerName: "Meera Iyer",
 });
 
 function sentBody() {
@@ -221,7 +222,9 @@ it("tells staff their per-payment limit and blocks a review past it", async () =
   ).toBeInTheDocument();
   expect(screen.getByText(/An admin sends more/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
-  await screen.findByRole("alertdialog", { name: "Review refund" });
+  await screen.findByRole("alertdialog", {
+    name: "Review refund to Meera Iyer",
+  });
   expect(screen.getByText(/past your ₹5,000(\.00)? limit/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Refund review reason"), {
     target: { value: "Session not delivered" },
@@ -237,7 +240,7 @@ it("tells a staff reviewer how much they can still refund today, from the previe
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   expect(dialog).toHaveTextContent(
     /You can refund up to ₹3,200(\.00)? more\. Your limit counts the last 24 hours\./,
@@ -250,7 +253,7 @@ it("blocks a staff review larger than what is left of the rolling limit, and nam
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   const limit = formatCurrencyAmount(STAFF_REFUND_ROLLING_PAISE, "INR");
   expect(within(dialog).getByRole("alert")).toHaveTextContent(
@@ -302,7 +305,7 @@ it("shows an admin reviewer no room-left line, since no limit binds them", async
   const client = renderPanel(base, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   expect(dialog).not.toHaveTextContent(/You can refund up to/);
   client.clear();
@@ -449,12 +452,12 @@ it("hides Void from staff without the admin permission", () => {
   client.clear();
 });
 
-it("keeps the seat unless staff explicitly release it, and says the booking is not cancelled", async () => {
+it("keeps the seat unless staff explicitly release it, and says what a full refund ends", async () => {
   const client = renderPanel(base, "pay_1");
   const seat = screen.getByLabelText("Also take away their place");
   expect(seat).not.toBeChecked();
   expect(seat).toHaveAccessibleDescription(
-    /only money goes back.*lose the sessions and recordings.*does not cancel the booking/,
+    /they keep their place, unless this gives back everything left.*lose the sessions and recordings.*A part refund does not cancel the booking/,
   );
   fireEvent.change(screen.getByLabelText("Amount (₹)"), {
     target: { value: "1500" },
@@ -473,6 +476,23 @@ it("keeps the seat unless staff explicitly release it, and says the booking is n
   });
   client.clear();
 });
+
+it.each([
+  ["everything left", 300_000, true],
+  ["part of it", 200_000, false],
+])(
+  "the review of %s says before confirming whether the booking ends",
+  async (_case, amountPaise, ends) => {
+    preview.amountPaise = amountPaise;
+    const client = renderPanel(base, "pay_1");
+    fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+    await screen.findByRole("button", { name: "Confirm refund review" });
+    const line = screen.queryByText(/everything left, so it ends/);
+    if (ends) expect(line).toHaveTextContent(/still to come is cancelled/);
+    else expect(line).toBeNull();
+    client.clear();
+  },
+);
 
 it("keeps a hold reason out of the refund recommendation and explains an empty hold", () => {
   const client = renderPanel(

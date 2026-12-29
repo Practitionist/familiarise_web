@@ -148,9 +148,33 @@ describe("requested-times approval conflicts", () => {
       expect(toast).toHaveBeenCalledTimes(1);
       expect(globalThis.fetch).toHaveBeenCalledWith(
         expect.stringContaining("/api/bookings/inbox?"),
+        expect.anything(),
       );
     },
   );
+
+  it("says in a toast that the learner's organisation is out of room, in the server's words", async () => {
+    const error =
+      "Nothing was saved. The learner's organisation has used up its limit for now. You can set these times once the limit is renewed or raised. The current period ends on 1 January 2027.";
+    allocateSlots.mockResolvedValue({
+      success: false,
+      httpStatus: 402,
+      errorCode: "PROGRAM_CAP_EXHAUSTED",
+      error,
+    });
+    mount();
+    await openAndConfirm();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Couldn't approve",
+          description: error,
+        }),
+      ),
+    );
+    expect(dialogOpen()).toBe(true);
+  });
 
   it("a retry after a refusal books with a fresh attempt key", async () => {
     allocateSlots

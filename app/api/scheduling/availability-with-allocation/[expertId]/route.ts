@@ -1,3 +1,4 @@
+import { ownSeatWhere } from "@/lib/booking/seat-clash";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
@@ -300,7 +301,8 @@ export async function GET(
       includeAppointmentDetailsRequested ||
       requestedLearnerUserId ||
       requestedMentorshipId ||
-      freesOwnSessions
+      webinarId ||
+      classId
         ? await getSession()
         : null;
     // Ownership is a fact about the database, not about the session.
@@ -326,6 +328,19 @@ export async function GET(
       if (!session?.user?.id) return Promise.resolve(false);
       orgAdminCheck ??= isOrgAdminOfExpert(session.user.id, expertId);
       return orgAdminCheck;
+    };
+
+    // Co-hosts' time is for whoever plans the event; anyone else naming it gets
+    // the expert's plain grid.
+    const plansEvent =
+      Boolean(webinarId || classId) &&
+      !!session?.user?.id &&
+      (isOwningExpert ||
+        isPrivileged(session.user.role) ||
+        (await isOrgAdmin()));
+    const plannedEvent = {
+      webinarId: plansEvent ? webinarId : null,
+      classId: plansEvent ? classId : null,
     };
 
     let includeAppointmentDetails = false;
@@ -372,6 +387,9 @@ export async function GET(
     // be a busy/free oracle for any user id. You may ask about yourself, or the
     // expert (and staff) may ask about a learner booking with them.
     let learnerUserId: string | null = null;
+    // A 1:1 door that asks before booking over the caller's own class or webinar
+    // seat offers those times; only for the caller's own calendar.
+    let overOwnSeats = false;
     if (requestedLearnerUserId) {
       // The org-admin arm belongs here too. This parameter only marks cells
       // BUSY — it carries no titles or names — so it is metadata, which ADR 20
@@ -407,6 +425,7 @@ export async function GET(
         );
       }
       learnerUserId = requestedLearnerUserId;
+      overOwnSeats = isSelf && searchParams.get("overOwnSeats") === "1";
     }
 
     if (!startDateInUtc || !endDateInUtc) {
@@ -670,7 +689,7 @@ export async function GET(
       expertId,
       learnerUserId,
       { startsAt: startDate, endsAt: endDate },
-      { webinarId, classId },
+      plannedEvent,
     );
     // A soft-deleted expert is refused before the 304, so no poller keeps
     // a stale green grid for them.
@@ -684,8 +703,8 @@ export async function GET(
           timezone,
           includeAppointmentDetails,
           learnerUserId,
-          webinarId,
-          classId,
+          overOwnSeats,
+          ...plannedEvent,
           leadBucket: leadTimeBucket(now.getTime(), leadMs),
           leadMs,
           // Only a window that reaches past the horizon has cells it can open.
@@ -760,7 +779,7 @@ export async function GET(
       }[];
     };
     const coHostProfiles: CoHostScheduleProfile[] = [];
-    if (webinarId || classId) {
+    if (plansEvent) {
       const rawCollabs = (await loadEvent())?.collaborators;
       if (Array.isArray(rawCollabs)) {
         for (const row of rawCollabs) {
@@ -878,6 +897,7 @@ export async function GET(
             AND: [
               buildExpertOccupancyWhere(learnerProfile?.id, learnerUserId, now),
               slotsInWindow,
+              ...(overOwnSeats ? [{ NOT: ownSeatWhere(learnerUserId) }] : []),
             ],
           },
           include: {

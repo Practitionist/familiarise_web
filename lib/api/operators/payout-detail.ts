@@ -6,7 +6,10 @@
 import type { PayoutDetail } from "@/lib/backoffice/payout-detail-schema";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { clawbackRecoveredPaise } from "@/lib/payments/payouts/clawback-recovery";
-import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
+import {
+  dailyCapsCrossed,
+  readPayoutControls,
+} from "@/lib/payments/payouts/payout-controls";
 import { payoutAccountChangedAt } from "@/lib/payments/payouts/payout-requirements";
 import { readCompletedPayoutFacts } from "@/lib/payments/payouts/payout-risk-gates";
 import prisma from "@/lib/prisma";
@@ -61,6 +64,8 @@ export async function readPayoutDetail(
       createdAt: true,
       approvedAt: true,
       approvedBy: true,
+      dailyCapBypassedAt: true,
+      dailyCapBypassedBy: true,
       processedAt: true,
       failedAt: true,
       failureReason: true,
@@ -98,17 +103,33 @@ export async function readPayoutDetail(
   });
   if (!row) return null;
 
-  const [recoveredPaise, before, controls, approver] = await Promise.all([
+  const deciders = [row.approvedBy, row.dailyCapBypassedBy].flatMap((id) =>
+    id && isId(id) ? [id] : [],
+  );
+  const [recoveredPaise, before, controls, people] = await Promise.all([
     clawbackRecoveredPaise(prisma, row.id),
     readCompletedPayoutFacts(prisma, row.expertProfile.id),
     readPayoutControls(prisma),
-    row.approvedBy && isId(row.approvedBy)
-      ? prisma.user.findUnique({
-          where: { id: row.approvedBy },
-          select: { name: true },
-        })
-      : null,
+    prisma.user.findMany({
+      where: { id: { in: deciders } },
+      select: { id: true, name: true },
+    }),
   ]);
+  /** Who decided it; null when the system did. */
+  const decider = (userId: string | null) =>
+    userId && isId(userId)
+      ? (people.find((person) => person.id === userId)?.name ?? "A colleague")
+      : null;
+  // Only an approved payout nobody let over the limits waits for them.
+  const dailyCaps =
+    row.status === "APPROVED" && !row.dailyCapBypassedAt
+      ? await dailyCapsCrossed(prisma, {
+          expertProfileId: row.expertProfile.id,
+          amountPaise: row.amountPaise,
+          controls,
+          now: new Date(),
+        })
+      : [];
   const { payoutAccount: account, expertProfile: expert } = row;
   const changedAt = account ? payoutAccountChangedAt(account) : null;
 
@@ -126,12 +147,13 @@ export async function readPayoutDetail(
     autoApproveLimitPaise: controls.autoApproveLimitPaise,
     perPayoutCapPaise: controls.perPayoutCapPaise,
     payoutsStopped: controls.payoutsStopped,
+    dailyCaps,
+    dailyCapBypassedAt: iso(row.dailyCapBypassedAt),
+    dailyCapBypassedBy: decider(row.dailyCapBypassedBy),
     mustPayByAt: iso(row.mustPayByAt),
     createdAt: row.createdAt.toISOString(),
     approvedAt: iso(row.approvedAt),
-    approvedBy: row.approvedAt
-      ? (approver?.name ?? (isId(row.approvedBy ?? "") ? "A colleague" : null))
-      : null,
+    approvedBy: row.approvedAt ? decider(row.approvedBy) : null,
     processedAt: iso(row.processedAt),
     failedAt: iso(row.failedAt),
     failureReason: row.failureReason,

@@ -9,8 +9,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CASE_TOPIC_LABEL, type CaseTopic } from "@/lib/support/case-topic";
 import { savedRepliesFor } from "@/lib/support/saved-replies";
 import type { ArticleLink, CaseWorkspace } from "@/types/support-case";
-import { CaseConversation } from "./CaseConversation";
-import { useCaseComposer, useCaseData } from "./CaseConversation";
+import {
+  CaseConversation,
+  useCaseComposer,
+  useCaseData,
+} from "./CaseConversation";
 import { useCaseMutations } from "./useCaseMutations";
 import { useInboxList } from "./useInboxList";
 import { SelectField } from "@/components/dashboard/form/fields";

@@ -40,7 +40,7 @@ const ORG_PAYS: Record<FundingSource, string> = {
   INVOICE: "It’s added to your invoice.",
   WALLET: "It’s taken from your wallet.",
   LICENSE: "It’s invoiced on top of your licence fee.",
-  PERSONAL: "It’s added to an invoice.",
+  PERSONAL: "Only for bookings you pay for.",
 };
 
 export function RuleFields({

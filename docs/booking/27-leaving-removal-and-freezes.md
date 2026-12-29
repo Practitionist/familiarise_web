@@ -58,7 +58,7 @@ A class host who misses too often loses the ladder. A **miss** is a session the 
 - **3 host misses in any rolling 30 days.** A host cancellation, or a `CUT_SHORT` or `HOST_ABSENT` void. Any 30 days in the class's life, not the last 30.
 - **Total misses reach max(3, ceil(15 % of N)).** That is 3 for 12 sessions and 15 for 100. An outage void counts here but never towards the 30-day window.
 
-The learner then leaves with `?mode=exit` and every undelivered session is refunded in full (`EXIT_NOT_AVAILABLE` without the right). The right stays until it is used; only an operator correcting a miss can withdraw an unused one. Seat holders are told once, when the right first trips. The same rule over host misses alone raises the host's reliability flag (`class-reliability:<classId>`), which an operator may clear and a later host miss raises again.
+The learner then leaves with `?mode=exit` and every undelivered session is refunded in full (`EXIT_NOT_AVAILABLE` without the right). The right stays until it is used; only an operator correcting a miss can withdraw an unused one. Seat holders are told once, when the right first trips. The same rule over host misses alone raises the host's reliability flag (`class-reliability:<classId>`), which an operator may clear and a later host miss raises again; it is withdrawn when a miss it needed turns out to be an outage (`withdrawReliabilityFlag`), and any host miss that brings the count back raises it again, unless an operator cleared it after that miss.
 
 Apart from classes, every strike on an expert's record is counted over 90 days, and 3 mark the expert for operations review. The expert sees their own record in Settings, Booking; no public page shows it. Softer public wording was rejected, because reviews are the public signal.
 
@@ -106,7 +106,7 @@ sequenceDiagram
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Who                     | The plan owner, an accepted presenter co-host, an organisation operator with `catalog.manage` or `appointments.actForOrg.cancel`, or staff. Re-checked inside the transaction (403 `REMOVAL_NOT_ALLOWED`)                      |
 | One transaction         | Seat released and marked, a `CONDUCT_REMOVAL` case opened, the seat's unpaid earnings held for the case, and the chat and call intents written. A failed Stream call is retried from the intent                                |
-| Call block              | Stream kicks and blocks in every room of the booking that has not ended. An overturn or a lift unblocks ([rooms and calls](../stream/20-video/01-rooms-and-calls.md))               |
+| Call block              | Stream kicks and blocks in every room of the booking that has not ended. An overturn or a lift unblocks ([rooms and calls](../stream/20-video/01-rooms-and-calls.md))                                                          |
 | The attendee            | A required notice with the reason, the case number and the deadline. They reply on the case; hosts and organisations never read their side                                                                                     |
 | Upheld                  | Nothing is refunded automatically. The attendee may appeal within 7 days                                                                                                                                                       |
 | Overturned              | The seat is not given back. Everything still unrefunded on it must be refunded **first** (409 `REFUND_FIRST`), through the bounded review ([limits](../finance/30-refunds-disputes/03-service-complaints-and-remedies.md))     |
@@ -125,7 +125,7 @@ A ban cancels what the person booked and hosts, and refunds by what was delivere
 | Booked                         | Refund                                                                               |
 | ------------------------------ | ------------------------------------------------------------------------------------ |
 | 1:1 not yet held               | The full amount                                                                      |
-| Every live plan, placed or not | Every undelivered session, nothing for delivered ones                                |
+| Every live plan, placed or not | Every undelivered session; an ended one waits for its verdict                        |
 | Class seat                     | Undelivered sessions. A host's cancelled class refunds each seat from its own ledger |
 | Webinar seat                   | Only if the webinar has not ended                                                    |
 
@@ -159,7 +159,25 @@ flowchart TD
 
 A verdict for the platform moves the plan end by the time it was paused, only if it was paused, and only when no other live dispute holds it. A late freeze (a redelivery or the poll) pauses from then, so the extension counts from then. A partly lost dispute follows the lost rule, netting what the bank took. A verdict with no figure books nothing and leaves the booking frozen. What the dispute does to money, evidence and deadlines is [chargebacks](../finance/30-refunds-disputes/02-chargebacks.md#the-booking-follows-the-money).
 
-A class pays its expert once, 24 hours after the last session ends (plus 3 days for a new expert), not session by session ([earnings](../finance/40-payouts/02-earnings-lifecycle.md)). The class form and the earnings page saying so is **(planned)**.
+### When a class pays its expert
+
+**A class pays for each session held, 7 days after it** (plus 3 days for a new expert). A session that was not held pays nothing until its make-up is held.
+
+At capture each payee, a paid co-host included, gets one earning row per session the seat was sold, with no date (`resolveClassSeatTranches`). Each session confirmed held dates one more row of every seat that bought it (`dateClassSeatPay`, in the transaction of the verdict, the staff ruling or the incident). A ruling that it was not held takes the date away, and [released pay back](../finance/40-payouts/02-earnings-lifecycle.md#pending-and-the-hold-window) until the bank has it. Rows count held sessions, so row 3 is the seat's third held session, not session number 3. A seat that left keeps its rows for the sessions it had, and one of those ruled not held later takes its pay back the same way. The learner is refunded that session once the verdict is [final](./30-pay-for-a-session-not-held.md#a-learner-who-left).
+
+| Then                                            | The expert's rows                                                                              |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| A session's share is refunded                   | The last undated rows are reversed first; each payee bears only their own share                |
+| The seat ends (leave, removal, ban, class over) | What the refund leaves is dated 7 days from the release job's next run (`dateEndedClassSeats`) |
+| A session waits for a person                    | Nothing on the class is released until it is decided                                           |
+| The host organisation's share                   | One row, released after the whole class; for a learner who left, on its own date               |
+| Extra sessions                                  | Pay nothing                                                                                    |
+
+**Example.** Priya pays for 12 sessions and Hannah's share is ₹10,000.00. After 4 sessions, 4 rows of about ₹833.33 are dated. Priya leaves and the other 8 are refunded: Hannah keeps the 4.
+
+A seat sold before this rule is split at the next verdict on its class (`convertWholeSeats`). It stays one row, paid 24 hours after the last session, when its earning is on hold, released, partly refunded or owed back, or when all its sessions were already held. The class's `class-pay-per-session:` system event counts both.
+
+**Decided** 28 December 2026 by the owner: one rule for every class, so a class sold with only its first weeks dated can never pay for sessions not held.
 
 ## 7. Decisions
 

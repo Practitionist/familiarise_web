@@ -18,7 +18,7 @@ vi.mock("../../../lib/novu", () => {
 import prisma from "../../../lib/prisma";
 import { seedLearner, seedDualRole, seedHost, seedOneToOne } from "./harness";
 import { seedWebinar } from "./harness-seats";
-import { learnerHasOverlappingSession } from "../../../lib/payments/checkout/occupancy-validate";
+import { learnerClashRefusal } from "../../../lib/payments/checkout/occupancy-validate";
 import { randomUUID } from "node:crypto";
 import { ScheduleValidationService } from "../../../utils/scheduling-engine/ScheduleValidationService";
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
@@ -57,13 +57,13 @@ async function dualRoleSeatOn(expiresAt: Date) {
 }
 
 const overlaps = (userId: string, window: { startsAt: Date; endsAt: Date }) =>
-  prisma.$transaction((tx) =>
-    learnerHasOverlappingSession(tx, {
-      userId,
-      startsAt: window.startsAt,
-      endsAt: window.endsAt,
-      selfHoldAppointmentIds: [],
-    }),
+  prisma.$transaction(
+    async (tx) =>
+      (await learnerClashRefusal(tx, {
+        userId,
+        windows: [window],
+        selfHoldAppointmentIds: [],
+      })) === "BUSY",
   );
 
 it("a lapsed seat hold does not wall a dual-role buyer out of the same time", async () => {

@@ -204,12 +204,10 @@ describe("trial reschedule on the database", () => {
 
   it("a session under 24 hours away does not move", async () => {
     const { trial, asLearner } = await scheduledTrial();
+    const startsAt = hoursAhead(10);
     await prisma.appointmentOccurrence.updateMany({
       where: { appointmentId: trial.appointmentId },
-      data: {
-        startsAt: hoursAhead(10),
-        endsAt: new Date(hoursAhead(10).getTime() + 30 * 60_000),
-      },
+      data: { startsAt, endsAt: new Date(startsAt.getTime() + 30 * 60_000) },
     });
     asLearner();
     const res = await post(

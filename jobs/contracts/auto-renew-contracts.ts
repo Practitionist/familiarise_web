@@ -257,19 +257,9 @@ async function autoRenewContracts(opts: {
               to: "ACTIVE",
             });
 
-            // Re-point the old contract's programs to the successor — without
-            // this, the cycle engine sees their contract as non-ACTIVE at the
-            // next periodEnd and CLOSEs every assignment instead of rolling,
-            // which would defeat the renewal. Invoices keep their old
-            // contractId (the money trail stays on the term that billed them).
-            await tx.program.updateMany({
-              where: { contractId: c.id },
-              data: { contractId: successor.id },
-            });
-
             // The licence moves to the successor. The old term's days are
-            // invoiced first, on the old contract; while they can't be, the
-            // billing clock carries on and they are billed later.
+            // invoiced first, on the old contract and before its places move;
+            // while they can't be, the clock carries on and they are billed later.
             const oldSubscription = await tx.billingSubscription.findUnique({
               where: { contractId: c.id },
             });
@@ -294,6 +284,16 @@ async function autoRenewContracts(opts: {
                 },
               });
             }
+
+            // Re-point the old contract's programs to the successor — without
+            // this, the cycle engine sees their contract as non-ACTIVE at the
+            // next periodEnd and CLOSEs every assignment instead of rolling,
+            // which would defeat the renewal. Invoices keep their old
+            // contractId (the money trail stays on the term that billed them).
+            await tx.program.updateMany({
+              where: { contractId: c.id },
+              data: { contractId: successor.id },
+            });
 
             await tx.orgAuditLog.create({
               data: {

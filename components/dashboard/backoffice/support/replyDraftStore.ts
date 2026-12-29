@@ -3,6 +3,8 @@ import { z } from "zod";
 // Keys carry the operator's id: a shared browser never shows one person another's unsent text.
 const draftKey = (viewerId: string, caseKey: string) =>
   `support-reply-draft:${viewerId}:${caseKey}`;
+const noteKey = (viewerId: string, caseKey: string) =>
+  `support-note-draft:${viewerId}:${caseKey}`;
 const turnKey = (viewerId: string, caseId: string) =>
   `support-reply-turn:${viewerId}:${caseId}`;
 
@@ -30,6 +32,12 @@ export const readDraft = (viewerId: string, caseKey: string) =>
 
 export const writeDraft = (viewerId: string, caseKey: string, value: string) =>
   write(draftKey(viewerId, caseKey), value);
+
+export const readNote = (viewerId: string, caseKey: string) =>
+  read(noteKey(viewerId, caseKey));
+
+export const writeNote = (viewerId: string, caseKey: string, value: string) =>
+  write(noteKey(viewerId, caseKey), value);
 
 /** Drops the kept draft only if it is still what was sent: another tab may hold a newer one. */
 export function clearSentDraft(

@@ -11,7 +11,7 @@ import {
   describeIssuePath,
   stepKeyForField,
   summarizeIssues,
-} from "../../app/form/onboarding/field-map";
+} from "../../lib/onboarding/field-map";
 import {
   OnboardingRefusedError,
   refusalFromIssues,

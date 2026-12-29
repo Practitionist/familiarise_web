@@ -23,8 +23,8 @@
  * `payouts.approve` holder exists. A one-person org self-approves by typing
  * its slug (`confirmSelfApproval`), and the audit row says so.
  *
- * A payout that takes the org above ₹50,000 approved, sent or paid in 30 days,
- * or was minted within 7 days of the payout account changing, stays PENDING
+ * A payout that takes the org above ₹50,000, counting approved payouts not paid
+ * yet at any age and those paid in the last 30 days, or was minted within 7 days of the payout account changing, stays PENDING
  * after the org's approval until a Familiarise admin co-approves it
  * (`POST /api/admin/org-payouts/[id]/approve`).
  */

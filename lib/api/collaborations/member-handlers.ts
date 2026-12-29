@@ -71,32 +71,27 @@ export async function deleteCollaborator(
       });
       return NextResponse.json({ data });
     }
-    if (
-      !access.callerProfileId ||
-      access.viewer.kind === "none" ||
-      access.viewer.collaboratorId !== id
-    ) {
-      // Only the caller's own ended row says so; any other id gets the refusal below.
-      const ownEnded =
-        access.callerProfileId &&
-        (await prisma.collaborator.findFirst({
+    // Asked of the row, not the viewer: someone the organisation suspended may still leave.
+    const own = access.callerProfileId
+      ? await prisma.collaborator.findFirst({
           where: {
             ...planWhere(ref),
             id,
             expertProfileId: access.callerProfileId,
-            status: { notIn: ["PENDING", "ACCEPTED"] },
           },
-          select: { id: true },
-        }));
-      if (ownEnded) {
-        throw new CollaborationError(
-          "NOT_FOUND",
-          "This collaboration has already ended.",
-        );
-      }
+          select: { status: true },
+        })
+      : null;
+    if (!access.callerProfileId || !own) {
       throw new CollaborationError(
         "FORBIDDEN",
         "Only the plan's host or the collaborator can end this collaboration.",
+      );
+    }
+    if (own.status !== "PENDING" && own.status !== "ACCEPTED") {
+      throw new CollaborationError(
+        "NOT_FOUND",
+        "This collaboration has already ended.",
       );
     }
     const data = await leaveCollaboration({

@@ -66,9 +66,10 @@ function paymentLine(p: PaymentDetail, leftPaise: number): string {
   const bought = p.booking
     ? `${SESSION_TYPE_LABEL[p.booking.type]}: ${p.booking.title}`
     : p.digitalProductPurchase?.product.title;
+  const forWhat = bought ? ` for ${bought}` : "";
   const back = paid - leftPaise;
   return [
-    `${money(paid)} paid on ${formatOperatorInstant(p.createdAt, "date")}${bought ? ` for ${bought}` : ""}.`,
+    `${money(paid)} paid on ${formatOperatorInstant(p.createdAt, "date")}${forWhat}.`,
     back > 0
       ? `${money(back)} is already returned or taken back, so ${money(leftPaise)} is left.`
       : "None of it has gone back.",
@@ -81,7 +82,7 @@ function bornBy(
   purpose: RefundPurposeChoice | null,
 ): string | null {
   if (purpose === "GOODWILL")
-    return "We do. Nothing comes off anyone’s pay, unless this uses up money a later refund owes";
+    return "We do. Nothing comes off anyone’s pay, unless this uses up money a later refund owes or gives back everything, which ends the booking: the expert then keeps only the sessions already held";
   const experts = [
     ...new Set((p.earnings ?? []).map((e) => e.expert.name ?? e.expert.email)),
   ];

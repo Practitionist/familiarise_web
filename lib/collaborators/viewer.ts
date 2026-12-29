@@ -1,6 +1,9 @@
 import type { OrgRole, Prisma } from "@prisma/client";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
+import {
+  isActiveOrgExpert,
+  mayHostSession,
+} from "@/lib/enterprise/membership-guards";
 import type { PrismaLike } from "@/lib/prisma";
 import { inviteExpiresAt } from "./rules";
 import { planWhere, type PlanRef } from "./team";
@@ -8,7 +11,8 @@ import { planWhere, type PlanRef } from "./team";
 /**
  * Who the caller is to a plan's collaborations. A manager is the plan's own
  * expert or an operator of its organisation; `canWrite` is false while that
- * organisation is not active. The other kinds hold one live row on the plan.
+ * organisation is not active. The other kinds hold one live row on the plan; an
+ * accepted one counts for nothing while the plan's organisation has suspended them.
  */
 export type CollaborationViewer =
   | { kind: "manager"; via: "owner" | "org"; canWrite: boolean }
@@ -119,7 +123,11 @@ export async function resolveCollaborationViewer(
       },
       select: { id: true, status: true, tier: true },
     });
-    if (own) {
+    if (
+      own &&
+      (own.status === "PENDING" ||
+        (await mayHostSession(db, row, callerProfileId)))
+    ) {
       const kind =
         own.status === "PENDING"
           ? "invitee"

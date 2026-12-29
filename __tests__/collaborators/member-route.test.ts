@@ -209,6 +209,18 @@ describe.each([
     });
 
     describe("DELETE", () => {
+      it("lets a collaborator the organisation suspended leave", async () => {
+        world.plan = orgPlan();
+        world.memberships = [member("u-crew", "EXPERT", "SUSPENDED")];
+        signIn("u-crew");
+        const res = await route.DELETE(
+          request("DELETE"),
+          ctx("plan-1", "c-crew"),
+        );
+        expect(res.status).toBe(200);
+        expect(mockLeave).toHaveBeenCalledTimes(1);
+      });
+
       it.each([
         ["signed out", null, "plan-1", "c-crew", 401, "UNAUTHORIZED"],
         [

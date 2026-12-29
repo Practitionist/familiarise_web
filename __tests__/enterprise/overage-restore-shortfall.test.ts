@@ -70,6 +70,11 @@ function world(balances: Record<string, number>) {
         billableToOrgInvoiceId: null,
         billingAccountId: `ba${n(where.id)}`,
       }),
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({
+        amountPaise: amount[where.id],
+        refunds: [],
+        disputes: [],
+      }),
       updateMany: async (a: {
         where: { id: string };
         data: { amountPaise: { increment: number } };
@@ -112,7 +117,11 @@ function world(balances: Record<string, number>) {
         ownerOrgId: "org1",
       }),
     },
+    // No open dispute holds any of the wallet.
+    dispute: { findMany: async () => [] },
     ledgerTransaction: {
+      count: async () => 0,
+      findFirst: async () => null,
       findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
         where.idempotencyKey.startsWith("booking:") ||
         posted.has(where.idempotencyKey)

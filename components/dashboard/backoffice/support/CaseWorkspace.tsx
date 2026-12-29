@@ -50,13 +50,16 @@ import type {
 
 import { AssignDialog } from "./CasePane";
 import { CaseChatRow, SupportInChatPill } from "./CaseChatPanel";
-import { CaseConversation } from "./CaseConversation";
+import {
+  CaseConversation,
+  SETTLED_CASE,
+  useCaseComposer,
+  useCaseData,
+} from "./CaseConversation";
 import { CaseDetails } from "./CaseDetails";
 import { ResolveCaseDialog } from "./ResolveCaseDialog";
-import { SETTLED_CASE, useCaseComposer, useCaseData } from "./CaseConversation";
 import { useCaseMutations } from "./useCaseMutations";
-import { useInboxList } from "./useInboxList";
-import { useSplitView } from "./useInboxList";
+import { useInboxList, useSplitView } from "./useInboxList";
 
 const DEADLINE_WORDS: Record<DeadlineKind, string> = {
   reply: "Reply by",
@@ -224,6 +227,83 @@ function PriorityDialog({
   );
 }
 
+function holderText(assignee: CaseData["assignee"], viewerId: string): string {
+  if (!assignee) return "Nobody has it";
+  if (assignee.id === viewerId) return "With you";
+  return `With ${assignee.name ?? "a teammate"}`;
+}
+
+/** The header menu's actions that this case and viewer allow. */
+function moreItems(
+  data: CaseData,
+  {
+    canEscalate,
+    onPriority,
+    onDuplicate,
+    onClose,
+  }: Readonly<{
+    canEscalate: boolean;
+    onPriority: () => void;
+    onDuplicate: () => void;
+    onClose: () => void;
+  }>,
+): MoreItem[] {
+  const items: MoreItem[] = [
+    { label: "Change priority", onSelect: onPriority },
+  ];
+  if (data.status !== "CLOSED") {
+    if (data.duplicateOpenCases?.length)
+      items.push({ label: "This is a duplicate", onSelect: onDuplicate });
+    items.push({ label: "Close without solving", onSelect: onClose });
+  }
+  if (canEscalate)
+    items.push({
+      label: "Report a fault to engineering",
+      title: "Opens a new issue with the case number",
+      onSelect: () => {
+        window.open(
+          buildEngineeringEscalationHref({
+            key: data.key,
+            reference: data.reference,
+          }),
+          "_blank",
+          "noopener,noreferrer",
+        );
+      },
+    });
+  return items;
+}
+
+function CaseNotLoaded({
+  inboxHref,
+  error,
+  failed,
+  onRetry,
+}: Readonly<{
+  inboxHref: string;
+  error: unknown;
+  failed: boolean;
+  onRetry: () => void;
+}>) {
+  return (
+    <>
+      <PageHeader
+        title="Support case"
+        back={{ href: inboxHref, label: "Support" }}
+      />
+      {failed ? (
+        <ErrorState
+          title="This case could not be loaded"
+          description={error instanceof Error ? error.message : undefined}
+          onRetry={onRetry}
+        />
+      ) : (
+        <PanelRowsSkeleton rows={5} />
+      )}
+    </>
+  );
+}
+
 /**
  * One case's own page: read, reply, then act, with the facts at the side. Each
  * action is one line that says what is true now and opens one dialog.
@@ -273,23 +353,12 @@ function Workspace({
 
   if (!data) {
     return (
-      <>
-        <PageHeader
-          title="Support case"
-          back={{ href: inbox.inboxHref, label: "Support" }}
-        />
-        {query.isError ? (
-          <ErrorState
-            title="This case could not be loaded"
-            description={
-              query.error instanceof Error ? query.error.message : undefined
-            }
-            onRetry={() => void query.refetch()}
-          />
-        ) : (
-          <PanelRowsSkeleton rows={5} />
-        )}
-      </>
+      <CaseNotLoaded
+        inboxHref={inbox.inboxHref}
+        error={query.error}
+        failed={query.isError}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
 
@@ -315,50 +384,12 @@ function Workspace({
     nextKey = inbox.rows.find((row) => row.key !== data.key)?.key ?? null;
   const nextHref = nextKey ? inbox.caseHref(nextKey) : inbox.inboxHref;
 
-  let holder = "Nobody has it";
-  if (data.assignee)
-    holder =
-      data.assignee.id === viewerId
-        ? "With you"
-        : `With ${data.assignee.name ?? "a teammate"}`;
-
-  const more: MoreItem[] = [
-    { label: "Change priority", onSelect: () => setPrioritising(true) },
-    ...(duplicates.length > 0 && data.status !== "CLOSED"
-      ? [
-          {
-            label: "This is a duplicate",
-            onSelect: () => setDuplicateTarget(duplicates[0].id),
-          },
-        ]
-      : []),
-    ...(data.status === "CLOSED"
-      ? []
-      : [
-          {
-            label: "Close without solving",
-            onSelect: () => setConfirmClose(true),
-          },
-        ]),
-    ...(can("engineering.escalate")
-      ? [
-          {
-            label: "Report a fault to engineering",
-            title: "Opens a new issue with the case number",
-            onSelect: () => {
-              window.open(
-                buildEngineeringEscalationHref({
-                  key: data.key,
-                  reference: data.reference,
-                }),
-                "_blank",
-                "noopener,noreferrer",
-              );
-            },
-          },
-        ]
-      : []),
-  ];
+  const more = moreItems(data, {
+    canEscalate: can("engineering.escalate"),
+    onPriority: () => setPrioritising(true),
+    onDuplicate: () => setDuplicateTarget(duplicates[0].id),
+    onClose: () => setConfirmClose(true),
+  });
 
   const booking = data.booking;
   return (
@@ -379,7 +410,7 @@ function Workspace({
             <span>
               {ticketPriority(data.priority ?? "MEDIUM").label} priority
             </span>
-            <span>{holder}</span>
+            <span>{holderText(data.assignee, viewerId)}</span>
             {data.person.callbackRequested && (
               <StatusBadge label="Wants a call" tone="critical" />
             )}

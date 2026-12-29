@@ -95,7 +95,8 @@ function CaseRow({
   const wantsCall = row.requester.callbackRequested && (
     <span className="font-medium text-foreground"> · wants a call</span>
   );
-  const about = `${CASE_TOPIC_LABEL[row.topic]}${row.reference ? ` · ${row.reference}` : ""}`;
+  const reference = row.reference ? ` · ${row.reference}` : "";
+  const about = `${CASE_TOPIC_LABEL[row.topic]}${reference}`;
   return (
     <li
       ref={item}

@@ -38,7 +38,7 @@ Sweeps and moderation do not go through these handlers. Party identity is judged
 
 The back office has two doors, both `withOpsAction` routes that need a fresh sign-in and a reason:
 
-- **Cancel** (`appointments.cancelForPlatform`, `POST /api/staff/appointments/[appointmentId]/cancel`). The operator types `CANCEL`. It runs the participant cancel under a grant for that one request. It is refused during maintenance, staff refunds are bounded per payment and per day, and the price is the expert-side tier, which refunds in full under the platform defaults ([cancellation](../booking/08-cancellation-flow.md)). It never cancels a trial: its learner or expert ends it.
+- **Cancel** (`appointments.cancelForPlatform`, `POST /api/staff/appointments/[appointmentId]/cancel`). The operator types `CANCEL`. It runs the participant cancel under a grant for that one request. It is refused during maintenance, staff refunds are bounded per payment and per day, and the price is the expert-side tier, which refunds in full under the platform defaults ([cancellation](../booking/08-cancellation-flow.md)). It never cancels a trial: its learner or expert ends it. On a paid trial still to be held, the booking page shows operators an **End trial** button that is switched off, with the reason beside it: "Not available yet. Ask an admin." No route stands behind it. An admin's incident refund is not a general way to end one: it applies only to a session hit by a platform problem.
 - **Reschedule** (`appointments.manage`, `.../reschedule`). It releases the time so the expert places a new one ([rescheduling](../booking/07-rescheduling-flow.md)).
 
 **Example.** Priya Anderson has a paid request with Grace Anderson, ₹1,180.00 (118,000 paise), still pending. `qa-staff-1` opens Grace's dashboard from the back office and presses Decline: 403. From the booking's Ops panel they use Cancel booking, type `CANCEL` and confirm it is them. Priya is refunded in full and an `OpsActionLog` row records who and why.
@@ -61,7 +61,8 @@ An open reschedule may be withdrawn by whoever opened it, while they still act f
 
 An organisation acts through its matrix keys on [roles and permissions](../enterprise/00-foundations/04-roles-and-permissions.md#what-an-organisation-may-reach), which lists what it may reach. Two rules matter for another person's record:
 
-- **The named expert of an organisation plan** acts as its expert only while an `ACTIVE` member there with the `EXPERT` persona (`isNamedExpertOfPlan`, `orgPlanEditRefusal`, `lib/enterprise/membership-guards.ts`). Without that, an edit of the plan answers 403 `NOT_ACTIVE_ORG_EXPERT`, and nothing is written. A personal plan is unaffected and reads no membership. Creating an organisation plan applies the same test to the expert it names.
+- **The named expert of an organisation plan** acts as its expert only while an `ACTIVE` member there with the `EXPERT` persona (`isNamedExpertOfPlan`, `orgPlanEditRefusal`, `lib/enterprise/membership-guards.ts`). Without that, an edit of the plan answers 403 `NOT_ACTIVE_ORG_EXPERT`, and nothing is written. A personal plan is unaffected and reads no membership. Creating an organisation plan applies the same test to the expert it names. The same standing decides the plan's materials (`hostMaterialWhere`), an update or delete of one webinar or class, its pinned recording source, and on a webinar or class plan every recording write: rename, delete, upload and stop.
+- **A co-host the organisation has suspended** keeps their place on the team and may leave it, and reads and changes nothing of that plan until reinstated (`mayHostSession`, `notSuspendedByPlanOrgWhere`). Who may watch a recording does not follow this rule.
 - **Materials.** A holder of `materials.manage.orgPlan` manages the materials of the organisation's own plans.
 - **A meeting room.** A call without host details gives nobody host controls (`app/meetings/[id]/session-info.ts`).
 
@@ -90,11 +91,11 @@ The learner-only fields are about me, goals, career stage, skills, budget prefer
 
 ## 4. Editing a profile
 
-| Route                                        | Who may write                                                                       |
-| -------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `PATCH` and `DELETE /api/user/learners/[id]` | The learner only. Operators erase accounts through the DPDP request queue           |
-| `PUT` and `PATCH /api/user/[id]`             | The owner, or an `ADMIN` with a fresh sign-in and an audit row. Never role or email |
-| `DELETE /api/user/[id]`                      | The owner only, with a fresh sign-in                                                |
+| Route                                        | Who may write                                                                                                                                                                                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PATCH` and `DELETE /api/user/learners/[id]` | The learner only. Operators erase accounts through the DPDP request queue                                                                                                                                                                      |
+| `PUT` and `PATCH /api/user/[id]`             | The owner, or an `ADMIN` with a fresh sign-in and an audit row. Never role or email. A new photo must be in that person's own storage folder or on a sign-in provider's photo host (`isAllowedProfileImage`); the saved one always saves again |
+| `DELETE /api/user/[id]`                      | The owner only, with a fresh sign-in                                                                                                                                                                                                           |
 
 An admin's edit of another user writes one `OpsActionLog` row (`user.profile.update` or `user.background.update`, under `users.moderate`) in the same transaction, naming the fields written and not their values. No screen sends such an edit today; the rule binds the API. Learner profiles are created by onboarding and membership joins, never by an operator posting one.
 

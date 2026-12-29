@@ -57,6 +57,7 @@ const PAYMENT = {
   status: "SUCCEEDED",
   createdAt: STALE,
   rail: "GATEWAY" as const,
+  payerName: "Meera Iyer",
 };
 
 /** Opens one line of "Put it right" by its button's name. */
@@ -498,6 +499,25 @@ describe("StaffCaseResolution lifecycle", () => {
     expect(
       screen.getByRole("link", { name: "refund from the payment page" }),
     ).toHaveAttribute("href", "/dashboard/admin/payments/pay_1?refund=1");
+    qc.clear();
+  });
+
+  it("names who paid on the refund, not who asked", () => {
+    const qc = client();
+    qc.setQueryData(supportKeys.resolution("case_1"), resolution);
+    render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution
+          caseId="case_1"
+          payment={PAYMENT}
+          personName="Asha Verma"
+        />
+      </QueryClientProvider>,
+    );
+    open("Refund");
+    expect(
+      screen.getByRole("dialog", { name: "Refund Meera Iyer" }),
+    ).toBeVisible();
     qc.clear();
   });
 

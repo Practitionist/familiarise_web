@@ -1,12 +1,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-
-// Better Auth's names: the `__Secure-` prefix rides on https origins.
-export const SESSION_TOKEN_COOKIES = [
-  "__Secure-better-auth.session_token",
-  "better-auth.session_token",
-] as const;
+import { SESSION_TOKEN_COOKIES } from "@/lib/auth/session-cookie-names";
 
 /**
  * The secret Better Auth signs cookies with: the first (current)

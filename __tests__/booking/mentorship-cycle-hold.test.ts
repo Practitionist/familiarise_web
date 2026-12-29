@@ -10,7 +10,7 @@
  * out, and the refund then consumes the newest tranches first.
  */
 
-import { describe, expect, it, vi, type Mock } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
@@ -35,6 +35,7 @@ import {
   stampTranchesOnCancel,
   redateTranchesAfterVoid,
 } from "../../lib/booking/mentorship-cycle";
+import { memTable, type Row } from "../fixtures/mem-db";
 import { allocateCycleClawback } from "../../lib/payments/payouts/earnings-reversal";
 
 const HOUR = 60 * 60 * 1000;
@@ -83,17 +84,32 @@ function makeTx(
   firstPaidAt = new Date("2020-01-01"),
   sessionsRefunded = 0,
 ) {
-  const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const rows: Row[] = [0, 1, 2].map((k) => ({
+    id: `t${k}`,
+    paymentId: "pay-1",
+    expertProfileId: "cp-1",
+    cycleOrdinal: k,
+    status: "PENDING",
+    preHoldStatus: null,
+    holdUntilAt: null,
+    refundedSharePaise: 0,
+    payout: null,
+    createdAt: firstPaidAt,
+  }));
+  const table = memTable(rows);
+  const { updateMany } = table;
   const tx = {
+    // No refund left pay with its payee.
+    ledgerTransaction: { findMany: vi.fn(async () => []) },
     $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn().mockResolvedValue([]),
     appointment: {
       findUnique: vi
         .fn()
         .mockResolvedValue(wrapperWith(statuses, sessionsRefunded)),
     },
     expertEarnings: {
-      updateMany,
-      findMany: vi.fn().mockResolvedValue([{ expertProfileId: "cp-1" }]),
+      ...table,
       findFirst: vi.fn().mockResolvedValue({ createdAt: firstPaidAt }),
       aggregate: vi.fn().mockResolvedValue({
         _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
@@ -118,18 +134,19 @@ function makeTx(
     },
     user: { findUnique: vi.fn().mockResolvedValue(null) },
   };
-  return { tx, updateMany };
+  return { tx, updateMany, rows };
 }
 
 const completed = (n: number) => Array<string>(n).fill("COMPLETED");
 
-function stampCall(updateMany: Mock) {
-  expect(updateMany).toHaveBeenCalledTimes(1);
-  return updateMany.mock.calls[0][0] as {
-    where: { cycleOrdinal: { lte: number }; holdUntilAt: null };
-    data: { holdUntilAt: Date };
-  };
-}
+/** Each week's date in days after the end of the session at `index`; null while undated. */
+const datesAfter = (rows: Row[], index: number) =>
+  rows.map((r) =>
+    r.holdUntilAt instanceof Date
+      ? (r.holdUntilAt.getTime() - row(index, "COMPLETED").endsAt.getTime()) /
+        (24 * HOUR)
+      : null,
+  );
 
 it("the plan's tranche lock is one advisory lock keyed on the appointment", async () => {
   const tx = { $executeRaw: vi.fn().mockResolvedValue(1) };
@@ -147,6 +164,7 @@ it.each([
   async (_label, write) => {
     const { tx } = makeTx(completed(4));
     const organizationEarnings = {
+      findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     };
     await write({ ...tx, organizationEarnings } as never, {
@@ -159,19 +177,13 @@ it.each([
 );
 
 it("the 4th completion stamps tranche 0 only, anchored on that session's end plus the hold", async () => {
-  const { tx, updateMany } = makeTx(completed(4));
+  const { tx, rows } = makeTx(completed(4));
   await settleMentorshipCycle(tx as never, {
     appointmentId: "apt-1",
     now: NOW,
   });
 
-  const call = stampCall(updateMany);
-  expect(call.where.cycleOrdinal).toEqual({ lte: 0 });
-  expect(call.where.holdUntilAt).toBeNull();
-  const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
-  expect(call.data.holdUntilAt).toEqual(
-    new Date(fourthEnd + HOLD_HOURS * HOUR),
-  );
+  expect(datesAfter(rows, 3)).toEqual([7, null, null]);
 });
 
 it.each([
@@ -191,16 +203,13 @@ it.each([
 });
 
 it("a new expert's tranche waits the extra new-expert days", async () => {
-  const { tx, updateMany } = makeTx(completed(4), new Date());
+  const { tx, rows } = makeTx(completed(4), new Date());
   await settleMentorshipCycle(tx as never, {
     appointmentId: "apt-1",
     now: NOW,
   });
 
-  const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
-  expect(stampCall(updateMany).data.holdUntilAt).toEqual(
-    new Date(fourthEnd + HOLD_HOURS * HOUR + 3 * 24 * HOUR),
-  );
+  expect(datesAfter(rows, 3)).toEqual([10, null, null]);
 });
 
 it("the 8th completion stamps up to tranche 1; the 3rd stamps nothing", async () => {
@@ -209,7 +218,7 @@ it("the 8th completion stamps up to tranche 1; the 3rd stamps nothing", async ()
     appointmentId: "apt-1",
     now: NOW,
   });
-  expect(stampCall(eighth.updateMany).where.cycleOrdinal).toEqual({ lte: 1 });
+  expect(datesAfter(eighth.rows, 7)).toEqual([7, 7, null]);
 
   const third = makeTx(completed(3));
   await settleMentorshipCycle(third.tx as never, {
@@ -227,7 +236,7 @@ it.each([
   async (sessionsRefunded, lastTranche) => {
     // 12 at 4 a week: refunding 2 leaves the buyer 10, so the 10th delivery
     // matures the part of tranche 2 the refund did not claw back.
-    const { tx, updateMany } = makeTx(
+    const { tx, rows } = makeTx(
       completed(10),
       new Date("2020-01-01"),
       sessionsRefunded,
@@ -236,88 +245,72 @@ it.each([
       appointmentId: "apt-1",
       now: NOW,
     });
-    expect(stampCall(updateMany).where.cycleOrdinal).toEqual({
-      lte: lastTranche,
-    });
+    expect(
+      rows.filter((r) => r.holdUntilAt).map((r) => r.cycleOrdinal),
+    ).toEqual([0, 1, 2].slice(0, lastTranche + 1));
   },
 );
 
 it("the final completion stamps the last tranche even though no bell is due", async () => {
-  const { tx, updateMany } = makeTx(completed(12));
+  const { tx, rows } = makeTx(completed(12));
   const staged = await settleMentorshipCycle(tx as never, {
     appointmentId: "apt-1",
     now: NOW,
   });
-  expect(stampCall(updateMany).where.cycleOrdinal).toEqual({ lte: 2 });
+  expect(datesAfter(rows, 11)).toEqual([7, 7, 7]);
   expect(staged).toEqual({ bells: [], emails: [] });
 });
 
-describe("a void on a plan", () => {
-  const unreleased = {
-    paymentId: { in: ["pay-1"] },
-    holdUntilAt: { not: null },
-    OR: [
-      { status: { in: ["PENDING", "PENDING_TRUST"] } },
-      { status: "HELD", preHoldStatus: { in: ["PENDING", "PENDING_TRUST"] } },
-    ],
-  };
-  const cleared = (where: object) => [[{ where, data: { holdUntilAt: null } }]];
-  /** A full hold from the end of the session at `index`. */
-  const heldFrom = (index: number) =>
-    new Date(row(index, "COMPLETED").endsAt.getTime() + HOLD_HOURS * HOUR);
-  const redated = (ordinals: number[], index: number) => [
-    {
-      where: {
-        ...unreleased,
-        cycleOrdinal: { in: ordinals },
-        expertProfileId: "cp-1",
-      },
-      data: { holdUntilAt: heldFrom(index) },
-    },
-  ];
+it("a week's share already paid out of turn takes a matured place, so only one more is dated", async () => {
+  const { tx, rows } = makeTx(completed(8));
+  Object.assign(rows[2], { status: "PAID", holdUntilAt: new Date(0) });
+  await settleMentorshipCycle(tx as never, {
+    appointmentId: "apt-1",
+    now: NOW,
+  });
+  expect(rows.map((r) => r.holdUntilAt !== null)).toEqual([true, false, true]);
+});
 
+describe("a void on a plan", () => {
   async function unstampOn(statuses: string[], planStatus = "APPROVED") {
-    const { tx, updateMany } = makeTx(statuses);
+    const { tx, updateMany, rows } = makeTx(statuses);
+    const dated = new Date(NOW.getTime() + 40 * 24 * HOUR);
+    for (const r of rows) r.holdUntilAt = dated;
+    const org: Row[] = [
+      {
+        id: "o1",
+        paymentId: "pay-1",
+        status: "PENDING",
+        preHoldStatus: null,
+        holdUntilAt: dated,
+        orgPayout: null,
+      },
+    ];
+    const orgTable = memTable(org);
     const wrapper = wrapperWith(statuses);
     tx.appointment.findUnique.mockResolvedValue({
       ...wrapper,
       mentorship: { ...wrapper.mentorship, status: planStatus },
     });
-    const orgUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
     await redateTranchesAfterVoid(
-      { ...tx, organizationEarnings: { updateMany: orgUpdateMany } } as never,
+      { ...tx, organizationEarnings: orgTable } as never,
       { appointmentId: "apt-1", now: NOW },
     );
-    return { updateMany, orgUpdateMany };
+    return { updateMany, orgUpdateMany: orgTable.updateMany, rows, org };
   }
 
   it("that leaves 7 of 8 delivered un-stamps every unreleased tranche above 0 and the organisation earning, and dates tranche 0 from the 4th session left", async () => {
-    const { updateMany, orgUpdateMany } = await unstampOn([
-      ...completed(7),
-      "VOIDED",
-    ]);
-    // READY, BATCHED and PAID are outside the status filter, so a released row keeps its date.
-    expect(updateMany.mock.calls).toEqual([
-      ...cleared({ ...unreleased, cycleOrdinal: { gt: 0 } }),
-      redated([0], 3),
-    ]);
-    expect(orgUpdateMany.mock.calls).toEqual(cleared(unreleased));
+    const { rows, org } = await unstampOn([...completed(7), "VOIDED"]);
+    expect(datesAfter(rows, 3)).toEqual([7, null, null]);
+    expect(datesAfter(org, 3)).toEqual([null]);
   });
 
   it("that leaves every session delivered dates each tranche and the organisation earning from the session that matured it", async () => {
-    const { updateMany, orgUpdateMany } = await unstampOn([
-      ...completed(12),
-      "VOIDED",
+    const { rows, org } = await unstampOn([...completed(12), "VOIDED"]);
+    expect([3, 7, 11].map((end, k) => datesAfter(rows, end)[k])).toEqual([
+      7, 7, 7,
     ]);
-    expect(updateMany.mock.calls).toEqual([
-      ...cleared({ ...unreleased, cycleOrdinal: { gt: 2 } }),
-      redated([0], 3),
-      redated([1], 7),
-      redated([2], 11),
-    ]);
-    expect(orgUpdateMany.mock.calls).toEqual([
-      [{ where: unreleased, data: { holdUntilAt: heldFrom(11) } }],
-    ]);
+    expect(datesAfter(org, 11)).toEqual([7]);
   });
 
   it("that has ended un-stamps nothing", async () => {

@@ -36,6 +36,7 @@ import {
   disputeStateBadge,
   OPEN_DISPUTES_VIEW,
 } from "@/lib/backoffice/dispute-states";
+import { disputeReceiptText } from "@/lib/backoffice/dispute-receipt";
 import type { ListDateRange } from "@/lib/backoffice/list-date-range";
 import {
   disputeListPageSchema,
@@ -99,6 +100,7 @@ function DisputeFacts({
   return (
     <>
       <span className="block">
+        {dispute.receipt && `${disputeReceiptText(dispute.receipt)} · `}
         {disputeReasonText(dispute.reason)} · {owner} · opened{" "}
         <OperatorTime value={dispute.createdAt} kind="date" />
         {dispute.evidenceSubmittedAt && (
@@ -245,7 +247,11 @@ export function DisputesPage() {
             key={dispute.id}
             href={disputeHref(dispute)}
             current={dispute.id === disputes.currentRowId}
-            title={formatPerson(dispute.payment?.buyer).primary}
+            title={
+              dispute.receipt
+                ? (dispute.receipt.organization?.name ?? "A payment we hold")
+                : formatPerson(dispute.payment?.buyer).primary
+            }
             detail={<DisputeFacts dispute={dispute} viewerId={viewerId} />}
             meta={
               <Figures

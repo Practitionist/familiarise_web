@@ -1,7 +1,7 @@
 /**
  * An incident over a session that was already void judges each seat's share on its own payment: a refund on one seat
  * says nothing about another's. Real Postgres. A class of ₹8,000 seats, eight ₹1,000 sessions, two held; Ada leaves
- * (₹6,000 back), staff then rule session 2 cut short, and Ben and Cy stay. And a ₹1,000 webinar with two seats.
+ * (₹6,000 back), staff then rule session 2 cut short, which owes her its ₹1,000, and Ben and Cy stay. And a ₹1,000 webinar with two seats.
  */
 import { expect, it } from "vitest";
 import "./harness-cancel-route";
@@ -25,6 +25,7 @@ import {
 } from "./harness-class-series";
 import { declareOver } from "./harness-incident";
 import {
+  handRefundSettlingOwed,
   paidClassSeat,
   plainRefund,
   sessionHeldDaysAgo,
@@ -100,12 +101,8 @@ async function skipsMakeUp(f: Fixture, seat: Seat) {
 }
 
 /** The session's own refund, sent by an operator. */
-const refundedByHand = (
-  f: { occurrenceId: string },
-  seat: Seat,
-  paise = UNIT,
-) =>
-  plainRefund(seat.paymentId, paise, {
+const refundedByHand = (f: { occurrenceId: string }, seat: Seat) =>
+  plainRefund(seat.paymentId, UNIT, {
     dedupeKey: occurrenceRefundKey(f.occurrenceId, seat.paymentId),
   });
 
@@ -176,9 +173,9 @@ it("the session settled for Ben and Cy at its make-up deadline: the incident ret
   expect(await total(f.cy.paymentId)).toBe(UNIT);
 });
 
-it("Ada's own session was refunded by hand: the incident sends her only what is left of its ₹1,000", async () => {
+it("an operator sent Ada ₹400 of the ₹1,000 her session is owed: the rest follows, and the incident adds nothing", async () => {
   const f = await cutShortAfterAdaLeft();
-  await refundedByHand(f, f.ada, 40_000);
+  await handRefundSettlingOwed(f.ada.paymentId, 40_000);
   await refundedByHand(f, f.ben);
 
   await incident(f);

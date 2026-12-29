@@ -56,6 +56,7 @@ const eligible = vi.hoisted(() => () => ({
   deletedAt: null as Date | null,
   verificationStatus: "VERIFIED",
   taxInfo: { isIndianResident: true } as { isIndianResident: boolean } | null,
+  orgMemberships: [] as { organizationId: string }[],
   user: {
     id: "u-guest",
     banned: false as boolean | null,
@@ -343,6 +344,10 @@ describe("inviting a collaborator", () => {
     [
       "is non-resident on their tax record",
       () => (world.invitee!.taxInfo = { isIndianResident: false }),
+    ],
+    [
+      "is held exclusively by an organisation that does not own the plan",
+      () => (world.invitee!.orgMemberships = [{ organizationId: "org-1" }]),
     ],
   ])(
     "answers the one generic sentence when the invitee %s",

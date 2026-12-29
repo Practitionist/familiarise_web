@@ -21,7 +21,9 @@ import {
   runAsUnregisteredPlatform,
 } from "../../fixtures/gst-registered";
 import {
+  addMember,
   jsonRequest,
+  seedSeat,
   seedSponsorOrg,
   type SponsorOrg,
 } from "./harness-sponsor";
@@ -295,6 +297,24 @@ describe("changing the fee", () => {
       ratePerSeatPaise: 33_333,
       activeSeatCount: 7,
     });
+    const program = await prisma.program.create({
+      data: {
+        contractId,
+        type: "LICENSED_SEAT",
+        name: "Places",
+        licensedSeatConfig: {
+          create: { cycle: "MONTHLY", ratePerSeatPaise: 33_333 },
+        },
+      },
+    });
+    for (let n = 0; n < 7; n += 1) {
+      const learner = await addMember(org.orgId, "MEMBER");
+      await seedSeat(program.id, learner.membershipId, {
+        periodStart: day("2027-01-01"),
+        periodEnd: day("2027-02-01"),
+        createdAt: day("2027-01-01"),
+      });
+    }
     await prisma.organizationTaxInfo.update({
       where: { organizationId: org.orgId },
       data: { gstStateCode: "06" },
@@ -656,12 +676,12 @@ describe("ending the contract", () => {
     expect(await blockers()).toEqual([]);
   });
 
-  it("leaves a per-person period nobody is counted on for a person to invoice", async () => {
+  it("lets a per-person period nobody held a place in pass, with nothing open", async () => {
     await licence({ model: "PER_SEAT", ratePerSeatPaise: 50_000 });
     expect(await shown()).toMatchObject({ people: 0, totalPaise: 0 });
     expect((await end({ licenceBillPaise: 0 })).status).toBe(200);
     expect(await invoices()).toEqual([]);
-    expect(await blockers()).toEqual(["LICENCE_PERIOD_NOT_INVOICED"]);
+    expect(await blockers()).toEqual([]);
   });
 });
 

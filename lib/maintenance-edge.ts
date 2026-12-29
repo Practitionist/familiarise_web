@@ -26,7 +26,13 @@ const EXEMPT_PREFIXES = [
 ];
 
 // Exact paths only: the audited fleet control must stay reachable in OFFLINE; its route checks ADMIN and production.
-const EXEMPT_PATHS = new Set(["/api/admin/system-jobs/fleet-switch"]);
+// The app learns from the three mobile doors that it is still signed in, or signs out, in any phase.
+const EXEMPT_PATHS = new Set([
+  "/api/admin/system-jobs/fleet-switch",
+  "/api/mobile/v1/config",
+  "/api/mobile/v1/auth/session",
+  "/api/mobile/v1/auth/sign-out",
+]);
 
 export interface MaintenanceState {
   phase: "OFF" | "DEGRADED" | "OFFLINE";
@@ -198,6 +204,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/appointments/*/retime",
   "/api/appointments/*/retime-series",
   "/api/appointments/*/move-sessions",
+  "/api/appointments/*/add-sessions",
   "/api/appointments/*/extra-sessions",
   "/api/appointments/*/documents",
   "/api/appointments/*/feedback",
@@ -213,6 +220,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/stream/meetings",
   "/form/onboarding",
   "/onboarding/gate",
+  "/api/mobile/v1/onboarding",
   "/api/verification/documents",
   "/api/verification/submit",
   "/api/verification/resubmit",
@@ -235,6 +243,8 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/admin/org-payouts",
   "/api/admin/earnings",
   "/api/admin/disputes",
+  "/api/admin/dispute-fee-credits",
+  "/api/admin/gateway-receivables",
   "/api/admin/payout-accounts",
   "/api/admin/experts/*/debt",
   "/api/admin/reconcile-ledgers",

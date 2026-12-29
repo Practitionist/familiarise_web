@@ -132,6 +132,32 @@ async function releaseSettledTopUpHoldsTx(
   await releasePaymentHolds(tx, free.map(paymentOf), free, null);
 }
 
+/**
+ * In the transaction that settles a dispute: a top-up settled inside a seat's figure while the dispute was open
+ * could not have its hold released then, so it is tried once more now.
+ */
+export async function releaseTopUpHoldsAfterDisputeTx(
+  tx: Tx,
+  paymentId: string,
+): Promise<void> {
+  const settlements = await tx.systemEvent.findMany({
+    where: {
+      category: "PAYMENT",
+      correlationId: {
+        startsWith: `${TOP_UP_SETTLED_PREFIX}${OWED_ALREADY_HELD_PREFIX}${paymentId}:`,
+      },
+    },
+    distinct: ["correlationId"],
+    select: { correlationId: true },
+  });
+  await releaseSettledTopUpHoldsTx(
+    tx,
+    settlements.flatMap(
+      (e) => e.correlationId?.slice(TOP_UP_SETTLED_PREFIX.length) ?? [],
+    ),
+  );
+}
+
 /** Why a top-up's hold may not be released yet, from its status alone; null when it may. */
 function topUpReleaseRefusal(status: {
   awaitsFigure: boolean;

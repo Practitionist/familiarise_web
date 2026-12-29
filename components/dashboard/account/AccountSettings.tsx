@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { KeyValueList } from "@/components/dashboard/Section";
@@ -10,6 +10,11 @@ import { DATA_CONSENT_ANCHOR } from "@/lib/dashboard/account-href";
 import { AccountDetailsSection, zoneName } from "./AccountDetailsSection";
 import { AccountRow } from "./AccountRow";
 import { ConsentSection } from "./ConsentSection";
+import {
+  ErasureRequestUnread,
+  KeepAccount,
+  useOpenErasureRequest,
+} from "./KeepAccount";
 import {
   ConnectedAccountsSection,
   PasswordSection,
@@ -75,6 +80,22 @@ function YourDetails() {
   );
 }
 
+/** What the closed "Delete account" row says, by where the person's deletion request stands. */
+const DELETE_ROW = {
+  none: {
+    detail: "Withdraw consent, close your account and erase your details",
+    action: "Delete account",
+  },
+  PENDING: {
+    detail: "You asked us to delete this account. You can still keep it.",
+    action: "Keep or delete",
+  },
+  IN_PROGRESS: {
+    detail: "We have started deleting this account",
+    action: "See details",
+  },
+};
+
 /**
  * Settings › Account, the same component in both personal trees: details,
  * sign-in and privacy, as rows that open their editors. Each editor saves on
@@ -89,9 +110,16 @@ export function AccountSettings({
       setOpen((rows) => (rows[key] === next ? rows : { ...rows, [key]: next })),
     [],
   );
+  // A refused connection returns here with `?error=`; its row explains it.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("error")) {
+      setRow("accounts")(true);
+    }
+  }, [setRow]);
   // Stable per row: a row with an anchor listens for the hash through it.
   const [openConsent] = useState(() => setRow("consent"));
   const [openDelete] = useState(() => setRow("delete"));
+  const { request: erasure, retry: retryErasure } = useOpenErasureRequest();
 
   const closeAccount = () => {
     openDelete(true);
@@ -160,13 +188,16 @@ export function AccountSettings({
           <AccountRow
             id="delete-account"
             title="Delete account"
-            detail="Withdraw consent, close your account and erase your details"
-            action="Delete account"
-            destructive
+            {...DELETE_ROW[erasure?.status ?? "none"]}
+            destructive={!erasure}
             open={!!open.delete}
             onOpenChange={openDelete}
           >
-            <DeleteAccountSection bare />
+            <div className="space-y-6">
+              {erasure && <KeepAccount request={erasure} />}
+              {retryErasure && <ErasureRequestUnread retry={retryErasure} />}
+              <DeleteAccountSection bare />
+            </div>
           </AccountRow>
         </PanelRows>
       </Panel>

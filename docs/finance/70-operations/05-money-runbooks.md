@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Money runbooks
 
-Each runbook starts from a symptom, shows how to confirm it, names the door or job that fixes it, and says what a good result looks like. The Backlog tab of System health lists most of this work already, and its "How to fix" links open these sections.
+Each runbook starts from a symptom, shows how to confirm it, names the door or job that fixes it, and says what a good result looks like. The Stuck tab of System health lists most of this work already, and its "How to fix" links open these sections.
 
 ## Before you start
 
@@ -45,8 +45,8 @@ flowchart LR
 **Confirm.** Four lists show it.
 
 - A `SystemEvent` with correlation id `orphaned-payment:<paymentId>`, filed by `alert-orphaned-payments` for payments of the last 7 days. That job answers 500 while any exist, so it shows as failed in the tick log.
-- Backlog, "Captures parked for manual recovery": the payment's `description` starts `REQUIRES_MANUAL_RECOVERY:` and no sweep will touch it. The log names `CRITICAL_PAYMENT_WITHOUT_APPOINTMENT`, or `CRITICAL_PAYMENT_BOOKING_UNCONFIRMED` when a booking exists.
-- Backlog, "Captures no booking or invoice can take": no payment can accept the money.
+- Stuck, "Paid, but the booking didn’t finish": the payment's `description` starts `REQUIRES_MANUAL_RECOVERY:` and no sweep will touch it. The log names `CRITICAL_PAYMENT_BOOKING_UNCONFIRMED`: the booking exists but could not be confirmed.
+- Stuck, "Payments with no booking": no payment can accept the money.
 - A `SystemEvent` `double-booking-blocked:<appointmentId>`: the booking exists but was never confirmed (step 2).
 
 ```sql
@@ -62,7 +62,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 
 **Fix, in order.**
 
-1. **Wait for the healers**, unless the row is parked. `reconcile-orphaned-confirmations` re-runs slot confirmation after 15 minutes. `reconcile-orphaned-payments` takes payments 60 minutes to 7 days old: it links the booking when the buyer has exactly one tentative, unpaid one, refunds when there is none, and leaves two or more alone (step 6). It links a payment to a trial only when the trial's own learner paid the trial's agreed price; any other payment beside a waiting trial stays unlinked and is listed for an operator after 7 days (step 7).
+1. **Wait for the healers**, unless the row is parked. `reconcile-orphaned-confirmations` re-runs slot confirmation after 15 minutes. `reconcile-orphaned-payments` takes payments 60 minutes to 7 days old: it refunds each in full, even beside an unpaid booking it might have been meant for.
 2. **A double booking.** Confirmation keeps the first confirmed booking and refuses the second for good, at capture and when `reconcile-orphaned-confirmations` re-runs it: the refused hold is released and the payment is marked `Auto-refund pending:` until the money is back (`retry-auto-refunds`). A booking whose session had started, or whose request, trial, event or seat had ended, is refunded the same way. One already confirmed or journalled as a sale stays, counted in the job's `stillBlocked`. Find them, then the payment:
 
    ```sql
@@ -76,59 +76,21 @@ ORDER BY "createdAt" DESC LIMIT 25;
    A `description` starting `Auto-refund pending:` or `Auto-refunded:` is being or has been refunded. With neither, and no `Refund` on the payment, check the booking and any dispute; if the buyer is still owed, use **Issue refund**.
 
 3. **Capture never recorded** (the row is not `SUCCEEDED`): see [webhook recovery](04-webhook-recovery.md).
-4. **Recover the booking** with the recover door (no button). Use it when the payment is `SUCCEEDED` with no appointment, the healers cannot book it (a parked row whose metadata failed validation is the usual case), and the buyer still wants that booking. A refused recovery refunds the money, so ask the buyer first.
-   - `GET /api/payments/[paymentId]/recover` returns the amount, status, buyer `userId`, order id and `description`. Read what was bought in the order's notes in the Razorpay dashboard.
-   - `POST` to the same path (step-up) with a body like this, every value a string:
+4. **Refund it.** A payment with no booking is refunded, never booked. Open the payment under Money and press **Issue refund**, or call the recover door (no button): `POST /api/payments/[paymentId]/recover` (step-up) with `{ "reason": "..." }`, and `"confirm": "REFUND"` from ₹10,000. Both refund in full; the door also tells the learner that no booking was found. If they still want the session, they book it again. A parked capture with no payment has **Refund it** on its row in Stuck, and "Send it again" if the gateway never answered.
 
-     ```json
-     {
-       "reason": "Capture parked; buyer confirmed the slot",
-       "metadata": {
-         "appointmentType": "CONSULTATION",
-         "userId": "<buyer user id>",
-         "planId": "<plan id>",
-         "startsAt": "2027-01-14T04:30:00.000Z",
-         "endsAt": "2027-01-14T05:30:00.000Z"
-       }
-     }
-     ```
+   | Answer                  | Meaning and next step                                                                    |
+   | ----------------------- | ---------------------------------------------------------------------------------------- |
+   | `PAYMENT_RETURNED`      | A refund, owed-refund or auto-refund marker, or open or lost dispute exists. Finish that |
+   | `PAYMENT_HAS_BOOKING`   | The booking is linked. Fix the booking, or use **Issue refund**                          |
+   | `NOT_A_BOOKING_PAYMENT` | A digital product or side payment. Use **Issue refund**                                  |
 
-   - A webinar or class takes `eventId` instead of `planId` and times. A mentorship takes `planId` with either the times or `schedulingPeriodStartsAt` and `schedulingPeriodEndsAt`. A trial cannot be rebuilt here: refund it.
-   - The door checks only `appointmentType`, `planId`, `eventId` and `trialId` against the order. **Copy the times and `userId` from the order notes exactly**, because nothing else checks them.
+5. **Older than 7 days**, no job refunds it. Stuck lists it under "Paid, but the booking didn’t finish". Use step 4.
 
-   | Answer                                                   | Meaning and next step                                                                                            |
-   | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-   | `PAYMENT_RETURNED`                                       | A refund, owed-refund or auto-refund marker, or open or lost dispute exists. Finish that; do not force a booking |
-   | `RECOVER_TARGET_MISMATCH`, `RECOVER_TARGET_UNVERIFIABLE` | The metadata differs from the order, or the order cannot prove it                                                |
-   | `RECOVERY_NOT_CONFIRMED`                                 | The booking was refused (full, overlap, amount). The money is being refunded                                     |
-   | `CAPTURE_IN_PROGRESS`                                    | Retry in a few minutes                                                                                           |
-   | `ALREADY_RECOVERED`                                      | A booking is already linked                                                                                      |
-
-5. **Or refund.** Open the payment under Money and press **Issue refund**. A parked capture with no payment has **Refund to source** on its Backlog row, and "Send refund again" if the gateway never answered.
-6. **Two or more tentative bookings.** Deal with it before day 7. List them for the buyer:
-
-   ```sql
-   SELECT a.id, a."appointmentType", o."startsAt", o."endsAt"
-   FROM "AppointmentParticipant" s
-   JOIN "Appointment" a ON a.id = s."appointmentId"
-   JOIN "AppointmentOccurrence" o ON o."appointmentId" = a.id
-   WHERE s."userId" = '<buyer user id>' AND a."deletedAt" IS NULL
-     AND o."isTentative" AND o."deletedAt" IS NULL
-     AND o."completionStatus" NOT IN ('CANCELLED', 'RESCHEDULED')
-     AND NOT EXISTS (SELECT 1 FROM "Payment" p
-                     WHERE p."appointmentId" = a.id AND p."paymentStatus" = 'SUCCEEDED')
-   ORDER BY o."startsAt";
-   ```
-
-   Compare them with the order notes and ask the buyer. Recover the one they paid for with step 4, which builds a new booking and attaches neither hold, or refund with step 5. If you cannot tell which it was, refund.
-
-7. **Older than 7 days** and unparked, nothing heals it: a `WARN` event `orphan-escrow:<paymentId>` and one Sentry message wait for you. Use step 4 or 5.
-
-**Verify.** The payment shows an appointment, or a `Refund` of the full amount reaches `SUCCEEDED`, and the next `alert-orphaned-payments` run no longer lists it. Its `SystemEvent` is written once and stays.
+**Verify.** A `Refund` of the full amount reaches `SUCCEEDED`, and the next `alert-orphaned-payments` run no longer lists it. Its `SystemEvent` is written once and stays.
 
 ## 2. A wallet top-up was paid but not credited
 
-**Confirm** on the Backlog tab, "Top-ups captured but never credited", or with:
+**Confirm** on the Stuck tab, "Wallet money that didn’t arrive", or with:
 
 ```sql
 SELECT "gatewayOrderId", "gatewayPaymentId", "amountPaise", "capturedAt", status
@@ -191,13 +153,13 @@ ORDER BY "failedAt" DESC LIMIT 5;
 
 A message saying "names a payment the gateway does not know" is this case. **Do not press Issue refund**, it fails the same way. Check `gatewayPaymentId`, and whether test or live keys captured it, in the Razorpay dashboard, and refund in that account. **Stop and ask** if you cannot find the payment.
 
-| What you see                                                                         | Who fixes it, and when to step in                                                                                                      |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `PENDING` refund row                                                                 | `reconcile-refunds` asks Razorpay, and resends a request Razorpay never got within 23 hours. A normal refund takes days                |
-| Owed marker, attempts under 3                                                        | `retry-auto-refunds`: after a failure it waits 1 hour, then 4. Leave it unless the buyer needs the money now                           |
-| Owed marker, attempts 3 (Backlog "Refunds the bookings owe")                         | Paged once. Rule out `GATEWAY_NOT_FOUND` above, then send it with **Issue refund**                                                     |
-| Capture refund that gave up (`Auto-refund stuck:`, "Automatic refunds that gave up") | Send it with **Issue refund**                                                                                                          |
-| `SUCCEEDED`, `cascadedAt` empty                                                      | `reconcile-refunds` re-drives the earnings cascade. At 3 `redrive_attempts` it stops: **stop and ask**, the refund itself has gone out |
+| What you see                                                                               | Who fixes it, and when to step in                                                                                                      |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `PENDING` refund row                                                                       | `reconcile-refunds` asks Razorpay, and resends a request Razorpay never got within 23 hours. A normal refund takes days                |
+| Owed marker, attempts under 3                                                              | `retry-auto-refunds`: after a failure it waits 1 hour, then 4. Leave it unless the buyer needs the money now                           |
+| Owed marker, attempts 3 (Stuck, "Refunds we owe")                                          | Paged once. Rule out `GATEWAY_NOT_FOUND` above, then send it with **Issue refund**                                                     |
+| Capture refund that gave up (`Auto-refund stuck:`, "Refunds that didn’t go by themselves") | Send it with **Issue refund**                                                                                                          |
+| `SUCCEEDED`, `cascadedAt` empty                                                            | `reconcile-refunds` re-drives the earnings cascade. At 3 `redrive_attempts` it stops: **stop and ask**, the refund itself has gone out |
 
 A third failure comes about 5 hours after the booking ended. A marker still open after 6 hours is also listed daily as a `WARN` event.
 
@@ -250,7 +212,7 @@ flowchart TB
 ```
 
 - **`PENDING`.** An administrator approves it; `holdGates` says why it was not approved by rule ([gates](../40-payouts/03-expert-payouts.md#risk-gates)).
-- **`APPROVED`.** Read the `notice` in the last `process-payouts` run (`result` on its `SystemJobExecution` row). Do not run the job just to read it: a run sends payouts. It names live payouts off (`ENABLE_LIVE_PAYOUTS` not `"true"`: rows stay `APPROVED` by design, and an organisation payout's claim answers `submittedToGateway: false`), an administrator's Stop, or a daily cap. A failed run means a held lock or a short RazorpayX balance. A paused expert is skipped, and an organisation payout can wait for platform co-approval or carry `platformHeldAt`.
+- **`APPROVED`.** Read the `notice` in the last `process-payouts` run (`result` on its `SystemJobExecution` row). Do not run the job just to read it: a run sends payouts. It names live payouts off (`ENABLE_LIVE_PAYOUTS` not `"true"`: rows stay `APPROVED` by design, and an organisation payout's claim answers `submittedToGateway: false`), an administrator's Stop, or a daily cap (named on the payout's page). A failed run means a held lock or a short RazorpayX balance. A paused expert is skipped, and an organisation payout can wait for platform co-approval or carry `platformHeldAt`.
 - **`PROCESSING`.** Normal for up to a day on a bank rail. After that, run the matching job (**Run now**):
   - `handle-stuck-payouts` for any row, either rail, not updated for 24 hours. It asks for the word PAY, because it can send again a staged payout RazorpayX never received.
   - `reconcile-payout-status` for an expert row with a `providerPayoutId` not updated for 48 hours. It never sends money.
@@ -330,7 +292,7 @@ WHERE "overageBehavior" = 'CHARGE_MEMBER' AND "chargeStatus" = 'PENDING'
 ORDER BY "createdAt" LIMIT 50;
 ```
 
-**Fix.** `sweep-abandoned-overage-charges` fails a charge the member never started, after 7 days, silently. `timeout-member-overages` fails one still unpaid after 14 days, stamps `chargeTimedOutAt` and tells the member. Run the matching job only for rows older than its window; younger rows are money the member really owes. If the base could not return to the organisation's accrual, an administrator settles the failed overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, step-up, reason). Never set `chargeStatus` to `CHARGED` by hand.
+**Fix.** `sweep-abandoned-overage-charges` fails a charge the member never started, after 7 days, silently. `timeout-member-overages` fails one still unpaid after 14 days, stamps `chargeTimedOutAt` and tells the member. Run the matching job only for rows older than its window; younger rows are money the member really owes. The base returns to the organisation by itself. Only on a licence-funded booking does an administrator settle the failed overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, step-up, reason). Never set `chargeStatus` to `CHARGED` by hand.
 
 **Verify.** The ceiling frees and `OVERAGE_COUNT_DRIFT` does not fire.
 
@@ -338,7 +300,7 @@ ORDER BY "createdAt" LIMIT 50;
 
 **Dunning** (`dunning`, 00:10, 01:10 and 02:10 UTC) moves a past-due `ISSUED` invoice to `OVERDUE` and notifies the organisation's finance roster, then reminds every 7 days, three times. It only chases organisations that are `ACTIVE`, `PENDING_VERIFICATION` or `SUSPENDED`. With `ENABLE_DUNNING_SUSPEND` set to `"true"`, 7 days after the last reminder it also stamps `dunningSuspendedAt`, at most 20 a day, and checkout refuses the organisation's new sponsored bookings until the invoice is paid.
 
-- **Backlog "Overdue invoice notices not sent", or no reminder:** check the invoice's `dueDate` and the organisation status, then run `dunning`.
+- **Stuck, "Late-invoice notices that didn’t go", or no reminder:** check the invoice's `dueDate` and the organisation status, then run `dunning`.
 - **Duplicate reminders:** check delivery in Novu first; the claim on `lastDunningReminderAt` makes a double claim very unlikely.
 - **Stopped after three:** by design (the count and the interval are code constants). Further collection is manual.
 
@@ -348,7 +310,7 @@ ORDER BY "createdAt" LIMIT 50;
 
 | Code                              | What to do                                                                                                                               |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `PAYMENT_CAPTURE_REQUIRES_REVIEW` | A capture did not match the debt. Refund it from "Captures no booking or invoice can take"                                               |
+| `PAYMENT_CAPTURE_REQUIRES_REVIEW` | A capture did not match the debt. Refund it from "Payments with no booking"                                                              |
 | `PAYMENT_CAPTURE_UNCONFIRMED`     | With a refund pending, wait. With none, compare the order's payments at Razorpay with the stored webhook events before anyone pays again |
 | `PAYMENT_IN_PROGRESS`             | An attempt is still processing. Wait                                                                                                     |
 
@@ -378,7 +340,7 @@ When the call platform or the app fails for everyone, an administrator declares 
    | Webinar      | The whole seat, at once                                                                                                                                                                                                                                                |
    | Class        | Only the void. The 14-day make-up window or a one-session refund applies                                                                                                                                                                                               |
 
-   A session voided before its plan ended, or before the expert or platform cancelled it, gets nothing extra, because that close already refunded it. After a learner's cancel, a session void for another reason, or ended with no verdict, gets what the cancel left of its share (₹1,500, 150,000 paise, on a no-refund plan of four ₹1,500 sessions; nothing where the terms already returned it). A session support took off the plan is not paid again when the case names that session, so name it. Money already refunded by hand counts, so nothing is paid twice.
+   A session voided before its plan ended, or before the expert or platform cancelled it, gets nothing extra, because that close already refunded it. One with no verdict gets its whole share. After a learner's cancel, a session void for another reason gets what the cancel left of its share (₹1,500, 150,000 paise, on a no-refund plan of four ₹1,500 sessions; nothing where the terms already returned it). A session support took off the plan is not paid again when the case names that session, so name it. Money already refunded by hand counts, so nothing is paid twice.
 
 3. **Settle now** on the incident's row if you cannot wait (reason and the typed REFUND).
 4. **Read the tab.** "Remedies in progress" within about an hour, "Settled" after the last refund. Refunds carry the key `incident:<incident>:<occurrence>:<user>`, learners get one digest email and operations one report.
@@ -406,7 +368,7 @@ The MSME digest, dispute-deadline alerts and support SLA alerts go through the s
 | Invoice generation stalled      | Query A below                                                                              | act     | Runbook 7                                                 |
 | Cycle engine or renewal stalled | Queries B and C below                                                                      | act     | Runbook 8                                                 |
 | Overage ceiling wedged          | Query D below                                                                              | read    | Runbook 6                                                 |
-| Dunning not moving              | Backlog "Overdue invoice notices not sent"                                                 | read    | Runbook 7                                                 |
+| Dunning not moving              | Stuck, "Late-invoice notices that didn’t go"                                               | read    | Runbook 7                                                 |
 | Wallet below its floor          | `wallet-low-balance` notice to the organisation                                            | read    | [Wallet and top-ups](../50-b2b/02-wallet-and-top-ups.md)  |
 | MSME or finance alert missing   | No digest while payouts near their deadline                                                | read    | Runbook 10                                                |
 

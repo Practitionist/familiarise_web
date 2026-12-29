@@ -19,7 +19,7 @@ In `node_modules/razorpay/dist/api.js`, `getValidHeaders()` whitelists **only** 
 `razorpay-node` exposes no socket or request timeout option. A hung connection to `api.razorpay.com` would stall an `after()` webhook callback or a cron job indefinitely.
 
 - **How we handle it**:
-  - All SDK calls in `lib/payments/core/razorpay.ts` are wrapped in `withRazorpaySdkTimeout(op, call, 30_000)` (`ensureRazorpayCustomer` uses `8_000` ms because it runs under the checkout slot lock).
+  - All SDK calls in `lib/payments/core/razorpay.ts` are wrapped in `withRazorpaySdkTimeout(op, call, 30_000)` (`createRazorpayOrder` waits `GATEWAY_ORDER_MAX_MS`, 6 s, unless its caller passes less; `ensureRazorpayCustomer` uses `8_000` ms because it runs under the checkout slot lock).
   - All raw `fetch` calls (`postRefund`, `razorpay-disputes.ts`, `razorpay-payouts.ts`) pass `signal: AbortSignal.timeout(...)`.
   - `withRazorpaySdkTimeout` also runs through the Redis circuit breaker (`getRazorpayCircuitBreaker`), using `shouldTripRazorpayCircuitBreaker` so `4xx` client/validation errors (except `429`) **never** trip the breaker (#697 INF-3).
   - The two account-wide list reads (`refunds.all`, `disputes.all`) go through `readRazorpayList`, which waits out a `429` twice inside one breaker call. Use it for reads only; never repeat a call that moves money.

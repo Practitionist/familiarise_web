@@ -1,23 +1,19 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Megaphone, Plus } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
+import { ListPanel } from "@/components/dashboard/backoffice/record-parts";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState } from "@/components/dashboard/EmptyState";
-import { ErrorState } from "@/components/dashboard/ErrorState";
-import { PageHeader, PanelHeader } from "@/components/dashboard/PageScaffold";
-import { TablePagination } from "@/components/dashboard/TablePagination";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import {
   keepPreviousPageOnly,
   usePageWithinTotal,
 } from "@/components/dashboard/shared/paged-list-filters";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useListParams } from "@/hooks/useListParams";
 import {
@@ -40,11 +36,11 @@ import {
   type Announcement,
 } from "@/lib/backoffice/people-list-schemas";
 
-import { AnnouncementCard } from "./announcements/AnnouncementCard";
 import {
   ANNOUNCEMENTS_API,
   AnnouncementForm,
 } from "./announcements/AnnouncementForm";
+import { AnnouncementRow } from "./announcements/AnnouncementRow";
 
 const PAGE_SIZE = 20;
 const QUERY_KEY = "admin-announcements";
@@ -55,19 +51,19 @@ const FILTER_KEYS = ["state"] as const;
 type AnnouncementTab = AnnouncementState | typeof ALL;
 const tabParam = z.enum([...ANNOUNCEMENT_STATES, ALL]).catch(DEFAULT_TAB);
 
-const TABS: { value: AnnouncementTab; label: string }[] = [
+const STATE_OPTIONS: { value: AnnouncementTab; label: string }[] = [
   ...ANNOUNCEMENT_STATES.map((state) => ({
     value: state,
     label: ANNOUNCEMENT_STATE_BADGE[state].label,
   })),
-  { value: ALL, label: "All" },
+  { value: ALL, label: "All announcements" },
 ];
 
 const EMPTY_TITLE: Record<AnnouncementTab, string> = {
   live: "No banner is showing right now",
-  scheduled: "No announcements are scheduled",
+  scheduled: "Nothing is planned",
   draft: "No drafts",
-  ended: "No announcements have ended",
+  ended: "None has ended",
   all: "No announcements yet",
 };
 
@@ -82,7 +78,7 @@ async function fetchAnnouncements(tab: AnnouncementTab, page: number) {
   return readListBody(
     await fetch(`${ANNOUNCEMENTS_API}/manage?${params}`),
     announcementPageSchema,
-    "Could not load announcements.",
+    "Announcements could not be loaded.",
   );
 }
 
@@ -122,67 +118,8 @@ interface PendingChange {
   run: () => Promise<void>;
 }
 
-/** The list's one state at a time: loading, failed, empty or the cards. */
-function AnnouncementList({
-  tab,
-  isLoading,
-  isError,
-  onRetry,
-  announcements,
-  onEdit,
-  onToggle,
-  onDelete,
-}: Readonly<{
-  tab: AnnouncementTab;
-  isLoading: boolean;
-  isError: boolean;
-  onRetry: () => void;
-  announcements: Announcement[];
-  onEdit: (announcement: Announcement) => void;
-  onToggle: (announcement: Announcement) => void;
-  onDelete: (announcement: Announcement) => Promise<void>;
-}>) {
-  if (isLoading) {
-    return (
-      <output aria-busy="true" className="block space-y-4">
-        <span className="sr-only">Loading…</span>
-        <Skeleton className="h-40 rounded-xl" />
-        <Skeleton className="h-40 rounded-xl" />
-      </output>
-    );
-  }
-  if (isError) {
-    return (
-      <ErrorState title="Announcements could not load" onRetry={onRetry} />
-    );
-  }
-  if (announcements.length === 0) {
-    return <EmptyState icon={Megaphone} title={EMPTY_TITLE[tab]} />;
-  }
-  const now = new Date();
-  return (
-    <div className="space-y-4">
-      {announcements.map((announcement) => (
-        <AnnouncementCard
-          key={announcement.id}
-          announcement={announcement}
-          state={announcementState(announcement, now)}
-          onEdit={() => onEdit(announcement)}
-          onToggle={() => onToggle(announcement)}
-          onDelete={() => onDelete(announcement)}
-        />
-      ))}
-    </div>
-  );
-}
-
 /** The site banner's announcements by state, with one form to create or edit one. */
-export function AnnouncementsPage({
-  embedded = false,
-}: Readonly<{
-  /** Inside a tab of a page that already has the title. */
-  embedded?: boolean;
-}>) {
+export function AnnouncementsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const list = useListParams({ filterKeys: FILTER_KEYS });
@@ -192,6 +129,7 @@ export function AnnouncementsPage({
   const [editing, setEditing] = useState<Announcement | "new" | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingChange | null>(null);
+  const [deleting, setDeleting] = useState<Announcement | null>(null);
 
   const listKey = [QUERY_KEY, tab, page] as const;
   const query = useQuery({
@@ -240,7 +178,7 @@ export function AnnouncementsPage({
       );
       closeForm();
       toast({
-        title: before ? "Announcement updated" : "Announcement created",
+        title: before ? "Announcement saved" : "Announcement made",
       });
       // The saved row may have left this tab; follow it unless every state is listed.
       if (tab !== ALL) showTab(announcementState(after, now));
@@ -256,7 +194,7 @@ export function AnnouncementsPage({
     const run = async () => {
       await save.mutateAsync({ id: announcement.id, body: { isActive } });
       toast({
-        title: isActive ? "Announcement activated" : "Announcement deactivated",
+        title: isActive ? "The announcement is on" : "The announcement is off",
       });
     };
     const ask = changeConfirm(
@@ -277,63 +215,62 @@ export function AnnouncementsPage({
     );
   };
 
-  const total = query.data?.total ?? 0;
+  const announcements = query.data?.data ?? [];
+  const now = new Date();
 
   return (
-    <div className="space-y-6">
-      {embedded ? (
-        <PanelHeader
-          actions={
-            <Button onClick={() => setEditing("new")}>
-              <Plus className="mr-2 h-4 w-4" />
-              New announcement
-            </Button>
-          }
-        />
-      ) : (
-        <PageHeader
-          title="Announcements"
-          actions={
-            <Button onClick={() => setEditing("new")}>
-              <Plus className="mr-2 h-4 w-4" />
-              New announcement
-            </Button>
-          }
-        />
-      )}
-      <Tabs
-        value={tab}
-        onValueChange={(value) => showTab(tabParam.parse(value))}
-      >
-        <TabsList>
-          {TABS.map((item) => (
-            <TabsTrigger key={item.value} value={item.value}>
-              {item.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value={tab} className="space-y-4">
-          <AnnouncementList
-            tab={tab}
-            isLoading={query.isLoading}
-            isError={query.isError}
-            onRetry={() => void query.refetch()}
-            announcements={query.data?.data ?? []}
-            onEdit={setEditing}
-            onToggle={toggle}
-            onDelete={(announcement) => remove.mutateAsync(announcement.id)}
+    <>
+      <ListPanel
+        title="Banners on the site"
+        action={
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() => setEditing("new")}
+          >
+            Write one
+          </Button>
+        }
+        filters={
+          <FilterBar
+            selects={[
+              {
+                key: "state",
+                label: "State",
+                value: tab,
+                options: STATE_OPTIONS,
+                onChange: (value) => showTab(tabParam.parse(value)),
+              },
+            ]}
+            onClear={() => showTab(DEFAULT_TAB)}
           />
-          {/* Kept mounted on an empty page, so the operator can always page back. */}
-          {!query.isError && total > 0 && (
-            <TablePagination
-              page={query.data?.page ?? page}
-              pageSize={query.data?.limit ?? PAGE_SIZE}
-              total={total}
-              onPageChange={setPage}
-            />
-          )}
-        </TabsContent>
-      </Tabs>
+        }
+        loading={query.isLoading}
+        failed={query.isError}
+        onRetry={() => void query.refetch()}
+        errorTitle="Announcements could not be loaded"
+        isEmpty={announcements.length === 0}
+        empty={<EmptyState title={EMPTY_TITLE[tab]} />}
+        stale={query.isPlaceholderData}
+        // Kept on an empty page, so the operator can always page back.
+        pagination={{
+          page: query.data?.page ?? page,
+          pageSize: query.data?.limit ?? PAGE_SIZE,
+          total: query.data?.total ?? 0,
+          onPageChange: setPage,
+        }}
+      >
+        {announcements.map((announcement) => (
+          <AnnouncementRow
+            key={announcement.id}
+            announcement={announcement}
+            state={announcementState(announcement, now)}
+            onEdit={() => setEditing(announcement)}
+            onToggle={() => toggle(announcement)}
+            onDelete={() => setDeleting(announcement)}
+          />
+        ))}
+      </ListPanel>
 
       <Dialog
         open={editing !== null}
@@ -363,6 +300,17 @@ export function AnnouncementsPage({
         tone={pending?.ask.tone}
         onConfirm={() => pending?.run()}
       />
-    </div>
+      {deleting && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title="Delete this announcement?"
+          description={`“${deleting.title}” is gone for everyone. This can’t be undone.`}
+          confirmLabel="Delete it"
+          tone="destructive"
+          onConfirm={() => remove.mutateAsync(deleting.id)}
+        />
+      )}
+    </>
   );
 }

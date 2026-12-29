@@ -51,7 +51,7 @@ A buyer can release their own hold at once (`DELETE /api/checkout/pending/[payme
 
 ### c. Expire unpaid trials
 
-`expire-unpaid-trials` cancels a paid trial still `AWAITING_PAYMENT` past `paymentDueAt`, expires its order, tells the learner in the same transaction and tombstones the session. A second arm re-tombstones a cancelled trial whose session is still live. It moves no money, and it never touches a trial with a payment on it ([trials](./09-trials.md)).
+`expire-unpaid-trials` cancels a paid trial still `AWAITING_PAYMENT` past `paymentDueAt`, expires its order, tells the learner in the same transaction and tombstones the session. A second arm re-tombstones a cancelled trial whose session is still live. A third ends a confirmed trial left 7 days without a time and sends back whatever was paid ([trials](./09-trials.md#6-moving-a-trial)). The first two move no money.
 
 ### d. Expire stale requests
 
@@ -99,12 +99,12 @@ A declared platform incident's remedy depends on the product: a 1:1 or paid tria
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `reconcile-payment-status`         | Asks Razorpay about a `PENDING` payment and applies what it says, and re-reads orders closed recently |
 | `reconcile-orphaned-confirmations` | Re-runs confirmation for a paid booking still tentative, and releases and refunds one it then refuses |
-| `reconcile-orphaned-payments`      | Links, refunds or holds aside a captured payment with no booking                                      |
+| `reconcile-orphaned-payments`      | Refunds a captured payment with no booking, or lists an old one                                       |
 | `retry-auto-refunds`               | Drives refunds still owed, without changing bookings                                                  |
 
 ### k. Check calendars
 
-`reconcile-occurrence-availability` clears a stale tentative flag on a paid 1:1 session, and reports overlaps in the next 60 days and appointments with no live participant. It reports double bookings and never resolves them. It places nothing ([why](./00-architecture-decisions.md#why-nothing-is-placed-on-a-calendar-unless-a-person-clicks)). A run that finds one answers 207, so whoever is on call resolves it by hand and checks that the next run answers 200.
+`reconcile-occurrence-availability` confirms a paid 1:1 session left tentative when nobody else holds that time on the expert's or the learner's calendar. When someone does, or the session has no expert or learner on record to check, it changes nothing and reports the session. It also reports overlaps in the next 60 days and appointments with no live participant. It reports double bookings and never resolves them. It places nothing ([why](./00-architecture-decisions.md#why-nothing-is-placed-on-a-calendar-unless-a-person-clicks)). A run that finds one answers 207, so whoever is on call resolves it by hand and checks that the next run answers 200.
 
 ## The tentative hold and its expiry sweep
 

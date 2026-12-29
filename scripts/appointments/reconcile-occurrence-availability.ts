@@ -2,7 +2,7 @@
  * Slot Availability Reconciliation - Core Logic
  *
  * Fixes slot availability inconsistencies:
- * 1. Clears isTentative flag on slots with successful payments
+ * 1. Clears isTentative flag on paid 1:1 slots whose time nobody else holds, and reports the others
  * 2. Detects double-booked slots (overlapping confirmed bookings)
  *
  * This catches cases where:
@@ -19,6 +19,7 @@
  */
 
 import prisma from "../../lib/prisma";
+import { intervalStartsOf } from "@/lib/appointments/occurrences";
 import { liveParticipant } from "@/lib/booking/participants";
 import { PaymentStatus, OccurrenceCompletionStatus } from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
@@ -32,6 +33,7 @@ import {
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
+import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 
 export interface SlotReconciliationResult {
   success: boolean;
@@ -57,6 +59,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
   errors: string[];
 }> {
   const errors: string[] = [];
+  let cleared = 0;
 
   console.log("🔍 Finding tentative slots with successful payments...");
 
@@ -126,6 +129,10 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
           include: {
             payments: { select: { id: true, paymentStatus: true } },
             consultation: { select: { id: true } },
+            participants: {
+              where: liveParticipant(),
+              select: { userId: true, role: true },
+            },
           },
         },
       },
@@ -145,34 +152,48 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
 
     if (slotsToFix.length > 0) {
       // One write per row, repeating the cohort predicate: a row that left the
-      // cohort is skipped, and an overlap with a confirmed row (23P01) skips
-      // only that row; the double-booking scan below reports it.
-      let cleared = 0;
-      let overlapping = 0;
+      // cohort is skipped, and a time someone else holds, on the expert's or the
+      // learner's calendar, is reported and left alone. The unconfirmed row
+      // already reads as busy, so nobody new takes the time in between.
+      const heldByOthers: string[] = [];
+      const unchecked: string[] = [];
       for (const slot of slotsToFix) {
         try {
+          const time = await timeOnBothCalendars(slot);
+          if (time !== "free") {
+            (time === "held" ? heldByOthers : unchecked).push(slot.id);
+            continue;
+          }
           const result = await prisma.appointmentOccurrence.updateMany({
             where: { id: slot.id, ...LIVE_TENTATIVE_SLOT },
             data: { isTentative: false },
           });
           cleared += result.count;
         } catch (error) {
-          if (!isExclusionViolation(error)) throw error;
-          overlapping += 1;
+          if (isExclusionViolation(error)) {
+            heldByOthers.push(slot.id);
+            continue;
+          }
+          // One failed read or write leaves its own row for the next run.
+          const msg = `Failed to confirm paid session ${slot.id}: ${error}`;
+          console.error(`❌ ${msg}`);
+          errors.push(msg);
         }
       }
 
       console.log(`✅ Cleared tentative flag on ${cleared} slots`);
-      if (overlapping > 0) {
-        console.warn(
-          JSON.stringify({
-            event: "reconcile_tentative_clear_overlap",
-            overlapping,
-            timestamp: new Date().toISOString(),
-          }),
-        );
-      }
-      if (cleared + overlapping < slotsToFix.length) {
+      await reportLeftUnconfirmed(
+        "paid-time-held",
+        "Paid sessions stay unconfirmed: another booking holds their time",
+        heldByOthers,
+      );
+      await reportLeftUnconfirmed(
+        "paid-time-unchecked",
+        "Paid sessions stay unconfirmed: their time could not be checked, because no expert or learner is on record",
+        unchecked,
+      );
+      const left = heldByOthers.length + unchecked.length + errors.length;
+      if (cleared + left < slotsToFix.length) {
         // Not an error: the skipped rows were rescheduled, cancelled or
         // soft-deleted mid-run and will be picked up by the cohort that owns
         // them. Logged so a persistent gap is visible rather than silent.
@@ -181,7 +202,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
             event: "reconcile_tentative_clear_raced",
             read: slotsToFix.length,
             cleared,
-            skipped: slotsToFix.length - cleared - overlapping,
+            skipped: slotsToFix.length - cleared - left,
             note: "slots left the cohort between the read and the write",
             timestamp: new Date().toISOString(),
           }),
@@ -190,13 +211,75 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       return { cleared, errors };
     }
 
-    return { cleared: 0, errors };
+    return { cleared, errors };
   } catch (error) {
     const msg = `Failed to clear tentative flags: ${error}`;
     console.error(`❌ ${msg}`);
     errors.push(msg);
-    return { cleared: 0, errors };
+    return { cleared, errors };
   }
+}
+
+/**
+ * Whether another live booking of the expert or the learner overlaps this
+ * session, read by the rule every booking door uses. A session with a party
+ * missing cannot be checked, so it is never called free.
+ */
+async function timeOnBothCalendars(slot: {
+  startsAt: Date;
+  endsAt: Date;
+  appointmentId: string;
+  expertProfileId: string | null;
+  appointment: { participants: { userId: string; role: string }[] };
+}): Promise<"free" | "held" | "unknown"> {
+  const seated = (role: string) =>
+    slot.appointment.participants.find((p) => p.role === role)?.userId;
+  const learnerUserId = seated("LEARNER");
+  const expertUserId =
+    seated("EXPERT") ?? (await expertUserIdOf(slot.expertProfileId));
+  if (!expertUserId || !learnerUserId) return "unknown";
+  const check = await new ScheduleValidationService(prisma).revalidateConflicts(
+    intervalStartsOf(slot),
+    expertUserId,
+    [slot.appointmentId],
+    learnerUserId,
+    undefined,
+    slot.expertProfileId ?? undefined,
+  );
+  return check.isValid ? "free" : "held";
+}
+
+async function expertUserIdOf(
+  expertProfileId: string | null,
+): Promise<string | undefined> {
+  if (!expertProfileId) return undefined;
+  const profile = await prisma.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { userId: true },
+  });
+  return profile?.userId;
+}
+
+/** Paid sessions this run left alone: one report per reason, quiet while the same ones stand. */
+async function reportLeftUnconfirmed(
+  reason: "paid-time-held" | "paid-time-unchecked",
+  message: string,
+  ids: string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  await reportStandingFinding(
+    { key: `reconcile-occurrence-availability:${reason}`, ids, message },
+    () =>
+      reportSentryMessage(message, {
+        subsystem: "bookings",
+        op: `reconcile-occurrence-availability.${reason}`,
+        level: "warning",
+        extra: {
+          count: ids.length,
+          occurrenceIds: ids.slice(0, DRIFT_SAMPLE_SIZE),
+        },
+      }),
+  );
 }
 
 /** Ids carried in a drift report's extras; the count carries the rest. */

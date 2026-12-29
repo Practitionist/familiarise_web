@@ -16,7 +16,7 @@ This page is the one place that lists every JSON key, query parameter, enum valu
 
 The mobile app meets the web platform in two places, and a rename can reach either one.
 
-1. **The web JSON.** The Next.js routes under `app/api/` return and accept JSON. The mobile app uses a Dart Frog backend of its own, which serves some of the same paths itself, so a key listed here matters wherever the mobile code mirrors a web contract (the guides in this folder, a Dart model, a test fixture).
+1. **The web JSON.** The Next.js routes under `app/api/` return and accept JSON. The mobile app moves from a Dart Frog backend of its own to [`/api/mobile/v1`](./mobile-v1.md), whose fields never change; until it has moved, a key listed here matters wherever the mobile code mirrors a web contract (a Dart model, a test fixture).
 2. **The database.** The mobile backend reads the same Postgres database through its own generated client, which is built from a pinned copy of `prisma/schema.prisma` and `prisma/sql/`. Prisma names changed in the schema, but on `dev` the database kept its old table, column and enum value names behind `@@map` and `@map`. Section 8 lists every mapped name; the cutover baseline removes the maps, so the database names equal the Prisma names from cutover day (section 6.17).
 
 ### 1.2 The rules the train followed
@@ -787,6 +787,13 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | The database: `ErasureRequest.userId`          | required, `ON DELETE RESTRICT`                                    | nullable, `ON DELETE SET NULL`                                                                                   |
 | The database: `ErasureVendor`                  | `STREAM`, `NOVU`, `RAZORPAY`, `STORAGE`                           | adds `ACCOUNT`                                                                                                   |
 
+Later, on `dev` (`claude/cohost-pay-and-account-rules`), a person can take a pending request back. Nothing is renamed.
+
+| Route or reader                                                                                                            | Old                                               | New                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/users/me/erasure-requests/withdraw` (new)                                                                       | absent                                            | no body; 200 with `request` (`id`, `status: "WITHDRAWN"`, `completedAt`), else 409 `ERASURE_IN_PROGRESS` or `ERASURE_REQUEST_CLOSED` with `error` |
+| `status` in `GET /api/users/me/erasure-requests` and `GET /api/admin/erasure-requests`, and the database's `ErasureStatus` | `PENDING`, `IN_PROGRESS`, `COMPLETED`, `REJECTED` | adds `WITHDRAWN`                                                                                                                                  |
+
 ### 6.19 Validation error details (after the cutover)
 
 The platform's validation library moves from zod 3 to zod 4. No request field, response field or status code changes. What changes is the text and the codes inside an error body that carries raw validation details (`details`, `detail`, `fieldErrors` or `issues`). Read the field name from `path`, or from the key of `fieldErrors`, and never match on the message.
@@ -1096,6 +1103,115 @@ Nothing is renamed. These doors ask for more than before; all of them are for `S
 | the same route                                                                                                                                           | res | a refusal for a closed or missing request had no `code` | `ERASURE_REQUEST_CLOSED`, `ERASURE_ACCOUNT_REMOVED`, `NOT_FOUND`, `ERASURE_FAILED` or `ERASURE_UNFINISHED`; every success also carries `opsActionId` |
 | `POST /api/admin/erasure-requests/[id]/reject`                                                                                                           | req | `reason` of 1 to 2,000 characters                       | `reason` of 5 to 1,000 characters                                                                                                                    |
 
+### 6.38 Why an open seat is not for the caller (`fix/waiters-told-the-truth`)
+
+Nothing is renamed. One key is added.
+
+| Route                                | Dir | Old    | New                                                                                                             |
+| ------------------------------------ | --- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/scheduling/event-waitlist` | res | absent | `notForYou`: a sentence when a seat is free but not for this caller, else null. Show it instead of a buy button |
+
+### 6.39 A checkout must name its attempt (`fix/seat-opened-email-and-checkout-words`)
+
+Nothing is renamed. `POST /api/checkout` used to make a key for a body that had none, which protected nothing against a retry.
+
+| Route                | Dir | Old                                                   | New                                                                                                                             |
+| -------------------- | --- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/checkout` | req | `clientIdempotencyKey` optional (8 to 128 characters) | required; without it 400 with `errorType: "IDEMPOTENCY_KEY_REQUIRED"` and `yourCardWasNotCharged: true`, and nothing is written |
+
+Send one key per attempt and the same key on every retry of it. The other checkout reads (`own-open-order`, `buyer-clashes`, the discount check) still take a body without it.
+
+### 6.40 Trials on an organisation's appointments (`feat/organisation-sees-trials-on-its-plans`)
+
+Nothing is renamed. One value and one key are added.
+
+| Route                                         | Dir | Old                               | New                                                                    |
+| --------------------------------------------- | --- | --------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/appointments` | req | `appointmentType=TRIAL` was a 400 | accepted; trials on the organisation's plans are also in the full list |
+| the same route, `GET /api/appointments`       | res | `trial` had no plan               | `trial.mentorshipPlan.title`                                           |
+
+### 6.41 A limit on free trials (`feat/three-free-trials-a-month`)
+
+Nothing is renamed. One refusal is added.
+
+| Route                               | Dir | Old                    | New                                                                                     |
+| ----------------------------------- | --- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `POST /api/trials`                  | res | absent                 | 409 `FREE_TRIAL_LIMIT` with `error` (say it as it is) and `retryAt`                     |
+| `GET /api/trials/check-eligibility` | res | did not know the limit | `isEligible: false` and the same sentence in `reason`, for a free trial of a named plan |
+
+Later (`claude/cohost-pay-and-account-rules`), a `STAFF` or `ADMIN` account is refused at the doors beside checkout too.
+
+| Route                                                                                                                                          | Dir | Old                                                       | New                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------------------------------------------------------- | -------------------------------------------- |
+| `POST /api/scheduling/request-for-approval`, `POST /api/digital-products/[productId]/purchase`, `POST /api/digital-products/[productId]/claim` | res | served a `STAFF` or `ADMIN` account                       | 403 `PERSONAL_ACCOUNT_REQUIRED` with `error` |
+| `POST /api/trials`                                                                                                                             | res | booked for the learner a `STAFF` or `ADMIN` account named | the same 403                                 |
+
+### 6.42 Dates added to a sold class (`feat/add-dates-to-a-sold-class`)
+
+Nothing is renamed. One route and one key are added.
+
+| Route                                                 | Dir  | Old        | New                                                                                         |
+| ----------------------------------------------------- | ---- | ---------- | ------------------------------------------------------------------------------------------- |
+| `POST /api/appointments/[appointmentId]/add-sessions` | both | absent     | `{ starts }` in; `{ added: [{ occurrenceId, ordinal, startsAt }], attendeesWithClash }` out |
+| `GET /api/appointments/[appointmentId]/move-sessions` | res  | no `added` | `added: [{ occurrenceId, ordinal, startsAt, giveBackUntil, share }]`, beside `sessions`     |
+
+### 6.43 Cancelling and missed sessions (`claude/cancel-waits-for-the-verdict`)
+
+Keys and values are added; none is renamed.
+
+| Route or reader                                                                                         | Dir | Change                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------- | --- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/user/experts/[id]/strikes`, `data.recent[].cause`                                             | res | adds `"EXPERT_REPEAT_DROP"`: the expert dropped a plan's third or later session                                                  |
+| `GET /api/appointments/[appointmentId]`, `data.appointment.mentorship.sessionsDroppedByExpert`          | res | may now pass 2                                                                                                                   |
+| `POST /api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop`                                | res | a third drop succeeds with `strike: true`; `SESSION_DROP_CAP_REACHED` is no longer answered                                      |
+| `GET /api/appointments/[appointmentId]/cancel/preview`                                                  | res | adds `sessionsAwaitingResult`: sessions that ended and wait for their result, left out of `estimatedRefundPaise`                 |
+| `POST /api/appointments/[appointmentId]/cancel`, 409 `REFUND_QUOTE_CHANGED` and `REFUND_QUOTE_REQUIRED` | res | adds `sessionsAwaitingResult`, `outageSessions` and `outageRefundPaise`, as the preview has them for the figure in `refundPaise` |
+
+### 6.44 What a payout account waits on (`claude/payout-accounts`)
+
+Nothing is renamed. One key, one refusal and one back-office route are added.
+
+| Route                                                                                                                                                                              | Dir  | Old                                                  | New                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/expert/payout-setup` (`accounts[]`), `GET`, `POST /api/expert/payout-accounts`, `PATCH /api/expert/payout-accounts/[id]` (`account`), the reverse penny drop's `account` | res  | absent                                               | `bankRefused`: the bank's last answer was that it cannot confirm the account                                    |
+| `PATCH /api/expert/payout-accounts/[id]` with `action: "reverify"`                                                                                                                 | res  | absent                                               | 429 `PAYOUT_ACCOUNT_CHECK_LIMIT` with `retryAfterSeconds`, after 3 checks of one account in 24 hours            |
+| `PUT /api/organizations/[orgId]/payout-account`                                                                                                                                    | res  | `PENDING_VERIFICATION` when the bank says no at once | `FAILED_VERIFICATION`                                                                                           |
+| `GET /api/admin/payout-accounts/validation-waits` (new)                                                                                                                            | res  | absent                                               | `total`, `waits[]`: `payee`, `payoutAccountId`, `payeeId`, `name`, `isUpi`, `bankName`, `last4`, `waitingSince` |
+| `POST /api/admin/payout-accounts/validation-waits` (new)                                                                                                                           | both | absent                                               | `{ payee, payoutAccountId, reason }` in; `{ answer }` out, one of `YES`, `NO`, `NOT_YET`                        |
+
+### 6.45 Disputes on an organisation's own money (`claude/disputes`)
+
+Nothing is renamed. A dispute can now be about a wallet top-up, an invoice payment or a held payment, so a payment that was always there can be null.
+
+| Route                                                   | Dir  | Old                                                 | New                                                                                                                                                    |
+| ------------------------------------------------------- | ---- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/admin/disputes`                               | res  | `payment` always set                                | `payment` null for these; `receipt: { kind, organization, invoiceNumber, gatewayPaymentId }`, null on a booking's dispute                              |
+| `GET /api/admin/disputes/[disputeId]`                   | res  | `payment` and `paymentId` always set                | both null for these; also `receipt`, `fees` (each with `paidBy` and `paidByOrganisation`), `deductedAmountPaise`, `walletHeldPaise`, `walletOwedPaise` |
+| `GET /api/payments/disputes`                            | res  | `payment` always set                                | null for these                                                                                                                                         |
+| `GET /api/organizations/[orgId]/disputes`               | res  | `relationship` of `BUYER`, `HOST`, `BUYER_AND_HOST` | also `WALLET_TOP_UP` and `INVOICE`, with `invoiceNumber`, `walletHeldPaise`, `walletOwedPaise`                                                         |
+| `GET /api/organizations/[orgId]/billing`                | res  | absent                                              | `walletHeldPaise`, and `disputePause: { walletPaise, invoiceNumbers, awaitingAmount }` or null                                                         |
+| `GET /api/organizations/[orgId]/billing-account/wallet` | res  | ledger `reason` had no such value                   | also `TOPUP_TAKEN_BACK`                                                                                                                                |
+| `GET /api/admin/refunds/needs-human`                    | res  | absent                                              | `receivableRef` on money the bank took twice; kind `fee-credit` with `feeCredit: { rail, payeeId, name, amountPaise }` on a returned bank fee to send  |
+| `POST /api/admin/gateway-receivables`                   | both | absent                                              | `{ ref, outcome: "RECOVERED" or "WRITTEN_OFF", reason }` in; `{ status, amountPaise }` out                                                             |
+| `POST /api/admin/dispute-fee-credits`                   | both | absent                                              | `{ rail: "EXPERT" or "ORG", payeeId, amountPaise, bankReference, sentOn, confirm?, reason }` in; `{ status, amountPaise, duePaise }` out               |
+| `POST /api/checkout`                                    | res  | not refused                                         | 403 `ORG_NOT_OPERATIONAL_ERROR` also while a lost dispute of the organisation is owed or waits for its amount                                          |
+
+In the database `Dispute.paymentId` is nullable, and `WalletTopUp` and `OrganizationInvoiceReceipt` gain `returnedPaise`, `ParkedCapture` gains `takenBackMinor`, and `DisputeFee` is new.
+
+### 6.46 A booking and the organisation's limit (`claude/mentorship-limits`)
+
+Nothing is renamed. One response key is added, a refusal comes earlier, and only what the organisation pays counts.
+
+| Route                                                     | Dir | Old                                                                                     | New                                                                                                            |
+| --------------------------------------------------------- | --- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/checkout/overage-preview` | res | absent                                                                                  | `sessionsFit: { now, total }` for a mentorship on a programme that blocks, else null. Warn while `now < total` |
+| the same route                                            | res | `fundingRefusal` was about coverage or GST only                                         | also `PROGRAM_SESSION_CAP_REACHED` when no session of the mentorship fits; its `marginalPaise` is then 0       |
+| the same route                                            | res | a booking on the member's own card quoted a charge or a refusal                         | `applicable: false`                                                                                            |
+| `POST /api/checkout`                                      | res | 402 `PROGRAM_SESSION_CAP_REACHED` for a booking on the member's own card past the limit | sold; it uses none of the limit                                                                                |
+| `PATCH /api/bookings/mentorships/[mentorshipId]/allocate` | res | past the limit: 402 with an internal sentence, or 500                                   | 402 `PROGRAM_CAP_EXHAUSTED` with a sentence for the expert                                                     |
+| `GET .../programs/[programId]/assignments/[assignmentId]` | res | `utilizations` held every booking under the place                                       | only those the organisation paid for                                                                           |
+| `POST /api/checkout`                                      | res | sold a mentorship with no session left on the organisation                              | 402 `PROGRAM_SESSION_CAP_REACHED` with `error`, before any order                                               |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
@@ -1300,4 +1416,4 @@ Related issues: #3156 (the mobile repository), #3265 (the infrastructure tracker
 
 - The old-to-new tables in the bodies of the pull requests listed in section 1.4 are superseded by this page. They remain as written for history and, where section 9 corrects them, they are wrong.
 - Every spelling in the **Old** columns is retired as a JSON or API key or value. None is accepted as an alias, and none should appear in new mobile API or JSON code. The old spelling stays valid in three cases: the identifiers that section 5.2 lists as still old on purpose, stored database values that `@map` keeps (such as `CONSULTEE`, which mobile raw SQL must still match), and any name this page marks as unchanged.
-- The two older mobile guides in this folder, `cancellation-api-mobile.md` and `support-tickets-mobile.md`, were written before the train and have not been re-checked against it; when one of them names a key listed here, trust this page.
+- Two older mobile guides in this folder, for cancellations and support tickets, were written before the train and are deleted. The app's contract is [mobile-v1.md](./mobile-v1.md).

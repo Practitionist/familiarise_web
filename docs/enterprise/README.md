@@ -30,26 +30,28 @@ A page's `status` is `live`, `partial` (some of what it covers is built but not 
 
 Platform sign-in (passwords, two-factor, sessions, staff accounts) is in [`docs/authentication/`](../authentication/README.md).
 
-| Page                                                                          | It covers                                                   |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| [01 SSO and authentication](20-iam-and-security/01-sso-and-authentication.md) | Organisation OIDC settings, providers and domain claims     |
-| [02 Joining and sessions](20-iam-and-security/02-jit-and-session-refresh.md)  | How a person joins, and when a change reaches their session |
-| [03 Rate limiting](20-iam-and-security/03-rate-limiting.md)                   | The sign-in limiter and edge rules                          |
-| [04 Security headers](20-iam-and-security/04-security-headers.md)             | The content security policy and other headers               |
-| [05 What organisations see](20-iam-and-security/05-what-organisations-see.md) | Session metadata, never content                             |
+| Page                                                                          | It covers                                                     |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [01 SSO and authentication](20-iam-and-security/01-sso-and-authentication.md) | Organisation OIDC settings, providers and domain claims       |
+| [02 Joining and sessions](20-iam-and-security/02-jit-and-session-refresh.md)  | How a person joins, and when a change reaches their session   |
+| [03 Rate limiting](20-iam-and-security/03-rate-limiting.md)                   | The sign-in limiter and edge rules                            |
+| [04 Security headers](20-iam-and-security/04-security-headers.md)             | The content security policy and other headers                 |
+| [05 What organisations see](20-iam-and-security/05-what-organisations-see.md) | Session metadata, never content                               |
+| [06 Connect Okta or Entra](20-iam-and-security/06-connect-okta-or-entra.md)   | Vendor steps, a free test tenant, and what each refusal means |
 
 ## Programmes, dashboard and lifecycle
 
-| Page                                                                                          | It covers                                               |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| [01 Concurrency and idempotency](30-programs-and-lifecycle/01-concurrency-and-idempotency.md) | Atomic write patterns and idempotency keys              |
-| [02 Programmes](30-programs-and-lifecycle/02-programs.md)                                     | Programmes, seats and booking utilisation               |
-| [03 Expert lifecycle](30-programs-and-lifecycle/03-expert-lifecycle.md)                       | How an expert joins a host, and `PayoutRecipient`       |
-| [04 Dashboard pages](30-programs-and-lifecycle/04-dashboard-pages.md)                         | The organisation dashboard pages                        |
-| [05 Public pages and discovery](30-programs-and-lifecycle/05-public-pages-and-discovery.md)   | The organisation directory, catalogue and search        |
-| [06 Feature flags and rollout](30-programs-and-lifecycle/06-feature-flags-and-rollout.md)     | Deployment flags, including `ENABLE_HOST_ORGS`          |
-| [07 Contract lifecycle](30-programs-and-lifecycle/07-contract-lifecycle.md)                   | Contract states, renewal, supersession and ending early |
-| [08 Cycle engine and rollover](30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)     | How seats roll over or close at the end of a cycle      |
+| Page                                                                                          | It covers                                                                 |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [01 Concurrency and idempotency](30-programs-and-lifecycle/01-concurrency-and-idempotency.md) | Atomic write patterns and idempotency keys                                |
+| [02 Programmes](30-programs-and-lifecycle/02-programs.md)                                     | Programmes, seats and booking utilisation                                 |
+| [03 Expert lifecycle](30-programs-and-lifecycle/03-expert-lifecycle.md)                       | How an expert joins a host, and `PayoutRecipient`                         |
+| [04 Dashboard pages](30-programs-and-lifecycle/04-dashboard-pages.md)                         | The organisation dashboard pages                                          |
+| [05 Public pages and discovery](30-programs-and-lifecycle/05-public-pages-and-discovery.md)   | The organisation directory, catalogue and search                          |
+| [06 Feature flags and rollout](30-programs-and-lifecycle/06-feature-flags-and-rollout.md)     | Deployment flags, including `ENABLE_HOST_ORGS`                            |
+| [07 Contract lifecycle](30-programs-and-lifecycle/07-contract-lifecycle.md)                   | Contract states, renewal, supersession and ending early                   |
+| [08 Cycle engine and rollover](30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)     | How seats roll over or close at the end of a cycle                        |
+| [09 Ended places and closing](30-programs-and-lifecycle/09-ended-places-and-closing.md)       | What a licence bills when a place ends, and before an organisation closes |
 
 ## Compliance, data and integrations
 

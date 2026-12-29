@@ -21,6 +21,7 @@ import {
   GrantFeeWaiverDialog,
   RevokeFeeWaiverDialog,
 } from "./FeeWaiverDialogs";
+import { FoundingPlaces } from "./FoundingPlaces";
 import {
   REFERRAL_PAGE_SIZE,
   WAIVER_KIND_LABEL,
@@ -111,6 +112,15 @@ export function FeeWaiversTab() {
 
   return (
     <>
+      <FoundingPlaces
+        canManage={canManage}
+        onSeeWho={() => {
+          setQ("");
+          setStatus(ALL);
+          setReason("FOUNDING_EXPERT");
+          setPage(1);
+        }}
+      />
       <ListPanel
         title="Free sessions for experts"
         action={

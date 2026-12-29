@@ -125,6 +125,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
     counts: { members: 42, contracts: 3, overdueInvoices: 1 },
     walletFrozen: false,
     ssoProviders: [],
+    openLicence: [],
     ...over,
   };
 }
@@ -508,9 +509,8 @@ describe("dates", () => {
 });
 
 describe("the Overview", () => {
-  it("shows the wallet balance and links overdue invoices to the Invoices tab", () => {
+  it("links overdue invoices to the Invoices tab", () => {
     renderPage();
-    expect(screen.getByText("₹1,20,000.00")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "1 invoice" })).toHaveAttribute(
       "href",
       "/dashboard/admin/organizations/org-1?tab=invoices",

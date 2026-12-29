@@ -59,7 +59,7 @@ From 1280px wide the list sits beside the chosen case (**Split**; **List** gives
 
 The case page reads top to bottom: the conversation and reply box, then **Put it right**, one line per action (decision, refund, payout hold, proof, legal hold, booking chat), each saying what is true now and opening one dialog. Facts sit at the side. **Decide and solve** opens the decision, with solving by a note alone as a choice inside it.
 
-A reply being typed is saved on the device per case (`useReplyDraft` in `CaseConversation.tsx`), as private notes are, so moving to another case, going back or reloading keeps it.
+A reply being typed is saved on the device per case and operator (`replyDraftStore.ts`), as private notes are, so moving to another case, going back or reloading keeps it.
 
 ## Deprecated & Superseded Approaches
 

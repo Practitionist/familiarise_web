@@ -159,6 +159,7 @@ vi.mock("../../../lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: async () => ({
     windowState: "BEFORE",
     unsettledVoidIds: [],
+    awaitingVerdictIds: [],
     alreadyRefundedPaise: 0,
     policy: {},
     hoursUntilNextSession: 100,

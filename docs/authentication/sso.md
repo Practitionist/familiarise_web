@@ -104,11 +104,13 @@ The checks run in this order. `user.create.before` runs checks 2 and 3 for a new
 
 A user created on `/sso/*` is marked `emailVerified`, so a later sign-in links to it. The trust basis is the approved provider and the covered domain.
 
-| Issuer                                                 | Requirement, read from the verified ID token                         | Refusal                      |
+| Issuer                                                 | Requirement                                                          | Refusal                      |
 | ------------------------------------------------------ | -------------------------------------------------------------------- | ---------------------------- |
 | `login.microsoftonline.com`, `sts.windows.net` (Entra) | `xms_edov` is true. Only when it is absent, `email_verified` is true | `SSO_EMAIL_NOT_VERIFIED`     |
 | `accounts.google.com`                                  | `email_verified` is true, and `hd` is one of the provider's domains  | `SSO_HOSTED_DOMAIN_MISMATCH` |
-| Every other issuer                                     | `email_verified` is true                                             | `SSO_EMAIL_NOT_VERIFIED`     |
+| Every other issuer                                     | `email_verified` is true, in the ID token or on `/userinfo`          | `SSO_EMAIL_NOT_VERIFIED`     |
+
+`hd` and `xms_edov` are read from the verified ID token only. Okta states `email_verified` on `/userinfo` only. The plugin fetches that with the same sign-in's access token and refuses it unless its `sub` is the ID token's; `identityPolicy` keeps the value for the account hook (`lib/sso/userinfo-claim.ts`). When both places state it, both must say true.
 
 A refusal stores no new link and leaves an old one unchanged, so a refused identity cannot block the real one. If the same callback had just created the user, that empty row is deleted (`discardUnfinishedSsoUser`).
 
@@ -148,7 +150,7 @@ The transaction is Serializable, and an invitation is marked accepted in that sa
 
 A new SSO user has no DPDP consent record, because `user.create.after` writes none on `/sso/*`. The onboarding gate collects it. The BetterAuth organization plugin is not installed.
 
-**Example.** Wipro's provider covers `wipro.com` and is approved. On Monday 11 January 2027 at 10:00 IST an employee with no account types their `wipro.com` address, sees the Wipro button and signs in at Wipro's IdP. The ID token carries `email_verified: true`. A user and an account are created, a session is made, and they join Wipro as a `MEMBER` with the `LEARNER` persona. Their first stop is the onboarding gate. Had the token lacked `email_verified`, they would land on sign-in with `SSO_EMAIL_NOT_VERIFIED` and no user row would remain.
+**Example.** Wipro's provider covers `wipro.com` and is approved. On Monday 11 January 2027 at 10:00 IST an employee with no account types their `wipro.com` address, sees the Wipro button and signs in at Wipro's IdP. The ID token carries `email_verified: true`. A user and an account are created, a session is made, and they join Wipro as a `MEMBER` with the `LEARNER` persona. Their first stop is the onboarding gate. Had neither the token nor `/userinfo` said `email_verified`, they would land on sign-in with `SSO_EMAIL_NOT_VERIFIED` and no user row would remain.
 
 ## 3. Enforcement and deprovisioning
 
@@ -203,6 +205,8 @@ The sign-in limits are generous because enforcement signs out a whole office beh
 | "Use your organisation's sign-in"       | `SSO_REQUIRED`                 | Working as designed. The organisation audit log has a row                                     |
 | Personal Google account refused         | `SSO_HOSTED_DOMAIN_MISMATCH`   | Use the Workspace account                                                                     |
 | Entra user refused                      | `SSO_EMAIL_NOT_VERIFIED`       | Add the `xms_edov` optional claim to the ID token in the app registration                     |
+| ID token for another client or issuer   | `invalid_provider`             | The client ID or issuer is wrong. `error_description` is `token_not_verified`                 |
+| Existing account, address not confirmed | `account not linked`           | **Forgot password** confirms it. Also the answer when the provider does not cover the domain  |
 | No ID token                             | `SSO_ID_TOKEN_MISSING`         | Check the app registration's scopes and response type                                         |
 | Email outside the covered domains       | `SSO_EMAIL_DOMAIN_MISMATCH`    | The IdP asserted another domain, or the organisation lost the claim                           |
 | Second identity from one IdP            | `SSO_ACCOUNT_ALREADY_LINKED`   | One identity per provider per user                                                            |
@@ -213,11 +217,11 @@ The sign-in limits are generous because enforcement signs out a whole office beh
 | Nobody can sign in through the provider | none                           | It is not approved yet: see the back-office **Needs action** tab                              |
 | The IdP is down                         | An `?error=` code, or its page | No fallback under enforcement. A platform `ADMIN` turns enforcement off until the IdP is back |
 
-The sentence a customer reads for each code is in [errors](./errors.md). Tests are in `__tests__/sso/`; `oidc-round-trip.test.ts` runs a round trip through the real plugin options.
+The sentence a customer reads for each code is in [errors](./errors.md). The vendor steps behind each are in [connect Okta or Microsoft Entra](../enterprise/20-iam-and-security/06-connect-okta-or-entra.md). Tests are in `__tests__/sso/`; `__tests__/db/enterprise/sso-sign-in.db.test.ts` runs the whole sign-in through `lib/auth.ts` on real Postgres.
 
 ## Where in code
 
-- `lib/sso/plugin-options.ts`, `jit-membership.ts`, `account-claims.ts`, `account-domain.ts`, `idp-claims.ts`, `enforce-session.ts`, `session-sweeps.ts`, `provider-proof.ts`, `provider-coverage.ts`, `provider-schemas.ts`, `oidc-discovery.ts`, `derive-urls.ts`, `secret-crypto.ts`, `refusal-audit.ts`, `redact-oidc-config.ts`, `domains.ts`.
+- `lib/sso/plugin-options.ts`, `jit-membership.ts`, `account-claims.ts`, `account-domain.ts`, `idp-claims.ts`, `userinfo-claim.ts`, `enforce-session.ts`, `session-sweeps.ts`, `provider-proof.ts`, `provider-coverage.ts`, `provider-schemas.ts`, `oidc-discovery.ts`, `derive-urls.ts`, `secret-crypto.ts`, `refusal-audit.ts`, `redact-oidc-config.ts`, `domains.ts`.
 - `app/api/organizations/[orgId]/sso/route.ts`, `app/api/organizations/[orgId]/sso/providers/`, `app/api/organizations/[orgId]/domain-claims/`, `app/api/auth/sso/domain-check/route.ts`.
 - `app/api/admin/organizations/[orgId]/sso-enforcement/route.ts` and `app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts`.
 

@@ -22,6 +22,8 @@ Words used in this folder:
 
 `middleware.ts` runs at the edge. It stamps the client's IP address on the request, applies the maintenance gate, applies rate limits to routes BetterAuth does not serve ([rate limiting](./rate-limiting-and-abuse.md)) and routes on whether a session cookie is **present**. It cannot validate a session, because `getSession` needs Node-only modules, so a present cookie means "probably signed in" and nothing more. Validation happens in the Node runtime, in BetterAuth and in the [guards](../authorization/README.md).
 
+Under `/api/mobile/v1` it puts the app's bearer token in place of the cookie ([the app's API](../api/mobile-v1.md)).
+
 `/api/auth/*` is public at the edge and served by `app/api/auth/[...all]/route.ts`. That route wraps BetterAuth twice: it copies `X-Retry-After` to `Retry-After` on a 429, and it corrects the answer of `GET /get-session` when the lookup failed (section 3.3). A page guard that finds a cookie but no live session redirects through `/api/auth/clear-stale-session`, because only a route handler can delete a cookie.
 
 ## 2. Server composition
@@ -65,7 +67,7 @@ The order in `lib/auth.ts` matters where a plugin depends on what an earlier one
 | `admin`                       | `role` and ban columns, ban check, server-side `createUser`; its HTTP surface is off |
 | `sso`                         | OIDC sign-in per organisation domain ([single sign-on](./sso.md))                    |
 | `customSession`               | Shapes every session read (section 3)                                                |
-| `nextCookies`                 | Must be last                                                                         |
+| `nextCookies`                 | Must be last; silent for the app's doors, which send no cookie                       |
 
 ### Hooks
 
@@ -74,7 +76,7 @@ The order in `lib/auth.ts` matters where a plugin depends on what an earlier one
 | `hooks.before`                                  | The 2FA, passkey, step-up and identity refusals of [sign-in flows](./sign-in-flows.md); 404 for SAML paths; 400 for `organizationSlug` on `/sign-in/sso`, as the organisation plugin is not mounted |
 | `user.create.before`, `.after`                  | Refuses an unproven social or off-domain SSO address; preference rows; consent and welcome if already proven                                                                                        |
 | `user.update.after`                             | TOTP enrolment ends every session of that user and mails the operator                                                                                                                               |
-| `session.create.before`                         | The one gate every new session passes: operator sign-in paths, SSO enforcement, lifetime cap                                                                                                        |
+| `session.create.before`                         | The one gate every new session passes: operator sign-in paths and none from the app, SSO enforcement, lifetime cap                                                                                  |
 | `session.create.after`, `.delete.after`         | Access-log start and end; refuses an account erased meanwhile                                                                                                                                       |
 | `session.update.before`                         | Idle and cap check when a read refreshes the session                                                                                                                                                |
 | `account.create.before`, `.update.before`       | No social or SSO link for an operator; SSO domain and provider claim checks                                                                                                                         |
@@ -86,17 +88,17 @@ The order in `lib/auth.ts` matters where a plugin depends on what an earlier one
 
 Each is written out so that a changed upstream default cannot move it.
 
-| Setting       | Value                                                                                                                                   |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Passwords     | bcrypt cost 12, 8 characters to 72 bytes; a proven email before any credential session                                                  |
-| Tokens        | Reset identifiers and codes stored as SHA-256; OAuth tokens encrypted                                                                   |
-| Auth mail     | Sent after the response, so timing does not reveal an account; a code or link gets one retry ([email](../email/README.md))              |
-| Social        | Google and GitHub only, each when its id and secret are set; linking on, **no `trustedProviders`**                                      |
-| Cookies       | `__Secure-`, `httpOnly`, `SameSite=Lax` (`Strict` would drop the OAuth and SSO callbacks)                                               |
-| Client IP     | Only the header middleware stamps; IPv6 keyed on the /64, which one host usually owns                                                   |
-| Session       | 30 days, refreshed at most daily, `cookieCache` off                                                                                     |
-| User fields   | `role`, `onboardingCompleted`, `phone`, `timezone`, `address` cannot be set through sign-up or `/update-user`                           |
-| Disabled HTTP | Session list and revoke, OAuth token reads, session updates, `get-totp-uri`, OTP second factor, `/admin/*`, link verification, SSO CRUD |
+| Setting       | Value                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Passwords     | bcrypt cost 12, 8 characters to 72 bytes; a proven email before any credential session                                                    |
+| Tokens        | Reset identifiers and codes stored as SHA-256; OAuth tokens encrypted                                                                     |
+| Auth mail     | Sent after the response, so timing does not reveal an account; a code or link gets one retry ([email](../email/README.md))                |
+| Social        | Google and LinkedIn only, each when its id and secret are set; linking by email only for a mailbox Google runs, **no `trustedProviders`** |
+| Cookies       | `__Secure-`, `httpOnly`, `SameSite=Lax` (`Strict` would drop the OAuth and SSO callbacks)                                                 |
+| Client IP     | Only the header middleware stamps; IPv6 keyed on the /64, which one host usually owns                                                     |
+| Session       | 30 days, refreshed at most daily, `cookieCache` off                                                                                       |
+| User fields   | `role`, `onboardingCompleted`, `phone`, `timezone`, `address` cannot be set through sign-up or `/update-user`                             |
+| Disabled HTTP | Session list and revoke, OAuth token reads, session updates, `get-totp-uri`, OTP second factor, `/admin/*`, link verification, SSO CRUD   |
 
 There is no organisation plugin: [every gate reads OrgMembership](../enterprise/00-foundations/04-roles-and-permissions.md#why-every-gate-reads-orgmembership).
 
@@ -217,13 +219,13 @@ All three need a session and are limited to 60 requests per 15 minutes per user,
 
 Every app delete of a session goes through `lib/auth/session-revoke.ts`. The one other delete is the cleanup of expired rows.
 
-| Function                    | Used by                                                                                                                                                                            |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `revokeAllUserSessions`     | Ban or suspension, erasure and self-deletion, TOTP enrolment, operator 2FA reset and recovery, staff "end all", removal or suspension of a member on the organisation's own domain |
-| `revokeUserSessionsExcept`  | Sign out other devices                                                                                                                                                             |
-| `revokeSessionById`         | Device list, staff revoke of one, the lifetime rules, the erased-account refusal                                                                                                   |
-| `revokeEmailDomainSessions` | SSO enforcement sweeps (`lib/sso/session-sweeps.ts`)                                                                                                                               |
-| `revokeSessionByToken`      | A new sign-in over a live cookie                                                                                                                                                   |
+| Function                    | Used by                                                                                                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `revokeAllUserSessions`     | Ban or suspension, an operator's role change, erasure and self-deletion, TOTP enrolment, operator 2FA reset and recovery, staff "end all", removal or suspension of a member on the organisation's own domain |
+| `revokeUserSessionsExcept`  | Sign out other devices                                                                                                                                                                                        |
+| `revokeSessionById`         | Device list, staff revoke of one, the lifetime rules, the erased-account refusal                                                                                                                              |
+| `revokeEmailDomainSessions` | SSO enforcement sweeps (`lib/sso/session-sweeps.ts`)                                                                                                                                                          |
+| `revokeSessionByToken`      | A new sign-in over a live cookie                                                                                                                                                                              |
 
 Other membership changes end no session. A role change or removal shows on the next request, because memberships are re-read every time. Ending a session would interrupt a person mid-call to reach the same result.
 

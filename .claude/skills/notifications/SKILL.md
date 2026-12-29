@@ -12,7 +12,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 ## The model
 
 - Postgres is the transactional outbox (`EmailOutbox`, `EmailBatchOutbox`, `NotificationOutbox`) and the **only** owner of notification preferences (`NotificationPreference`). Workspace routing is removed: `OrgWorkspaceProfile.notificationRoutingMode` is unread until the next schema batch drops it, so never read or write it.
-- Resend sends email. Novu is a plain in-app transport: 16 families (`lib/novu/templates/families.ts`) delivered by 15 workflows (`appointment` and `mentorship` share `subscription`), in-app only, `readOnly: true` preferences (`FAMILY_PREFERENCES` in `lib/novu/templates/index.ts`), no step `skip` conditions, no subscriber profile or preference data. 110 events: `Object.keys(NOVU_WORKFLOWS).length === Object.keys(EVENT_FAMILY).length`.
+- Resend sends email. Novu is a plain in-app transport: 16 families (`lib/novu/templates/families.ts`) delivered by 15 workflows (`appointment` and `mentorship` share `subscription`), in-app only, `readOnly: true` preferences (`FAMILY_PREFERENCES` in `lib/novu/templates/index.ts`), no step `skip` conditions, no subscriber profile or preference data. 112 events: `Object.keys(NOVU_WORKFLOWS).length === Object.keys(EVENT_FAMILY).length`.
 - The inbox mounts only with a signed HMAC (`POST /api/novu/subscriber`, `lib/novu/inbox-auth.ts`) and `hideNav`, so Novu has no preference page.
 - The server gates every bell twice: when staged (`resolveRecipientBellPolicy`, `bellAudience` in `lib/novu/policy.ts`) and at the first attempt of each generation (`currentBellRecipients`). The personal switches are the only channel control for every user, operators included: `allNotifications` and `inAppEnabled` for bells, `allNotifications` and `emailEnabled` for optional email, then the category column. A template marked `required: true` (security, account, verification, moderation and compliance notices; always `category: null`) skips the switches for bells, as a null-category email does; only erasure stops it. `general-announcement` has no category but is not required.
 - A notice about a change someone else made to the booking is required per send, only for the recipients who did not act,, not per template (decision record `docs/decisions/2026-11-15-required-notices-and-deadline-alerts.md`): pass `required: { kind, recipients }` (`TriggerOptions`, `lib/novu/service.ts`; `stageBell` takes `required: kind`) and `requiredFor` on the email args. The kinds are `REQUIRED_NOTICE_KINDS` (`lib/notifications/required-notices.ts`): an expert's, host's or staff cancel (moderation and the maintenance freeze included) and its refund, a decline, a proposal to the non-proposer, a lapsed or withdrawn proposal's restored time, a trial the expert or staff cancelled, an auto-confirmed move, a class series move or webinar re-time, a removed seat, a host-caused class session refund, and a confirmed expert no-show on a plan session (`NO_SHOW_CONFIRMED`, to both sides: the expert is told the miss is on their record, the learner what happens to the plan). A staff member's own booking stays switchable. Never add a kind without the owner, never mark a whole booking template `required`, and never use Novu's workflow-level critical flag. The bell row carries the kind as `payload.requiredNotice`, so `currentBellRecipients` honours it at the first attempt; the SQL twin `bellAllowedWhere` reads the same `gateOf`, so keep `bellAudience(..., { required })` and the JS rule in agreement. A refund's cause is read back from `Refund.reason` (`refundNoticeKind`, `lib/payments/operations/refund-cause.ts`): write a required refund reason only with its builders there, and never add a column for a cause. Erasure stops both channels (`loadEmailRecipients` drops an erased user). A refund still PENDING at cancel time is announced as started, never refunded (`refundNoticeText`); the `refund-processed` notice from the webhook or reconcile says it arrived. A required booking email traces its render failure (`traceRenderFailure` when `requiredFor` is set), and a recipient who acted themself is never in `requiredFor`.
@@ -34,6 +34,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 
 ## Deadline alerts, series moves and trials
 
+- `payingOrgOperatorIds` (`lib/booking/org-operators.ts`) is the one recipient list for a paying organisation: active members with `appointments.unscheduled.read`, never the booking's own expert or learner. It gets the new-request bell and, on the expert's last reminder, the plan-week bell (`forOperators`).
 - Expert deadline alerts are variants of `new-booking-request`, run inside `expire-stale-requests`, follow the expert's switches and are claimed once by their outbox rows: `alertExpiringRequests` (6 h before a request lapses, `REQUEST_EXPIRY_ALERT_HOURS`, email `REQUEST_EXPIRING_SOON`) and the unscheduled-plan nudge at hours 12, 24 and 36 (with `refundAt`). Their emails are claimed per recipient with the row (`stageSpecOncePerRecipientQuietly`), never sent inline, and a render failure is reported once per run. Never add a job, route or scheduler for a deadline alert; add an arm to the sweep that reads the rows.
 - A class series move is one notice per seat holder: `moves` on the rescheduled input and email, at most `MOVES_SHOWN` (10) rows then "and N more" (`lib/booking/session-moves.ts`). A proposal's bell and email carry `respondBy`.
 - A proposed negative session verdict rings `session-outcome-proposed` and emails `SESSION_OUTCOME_PROPOSED` to both sides, rendered before the sweep's write and staged in it (`prepareProposedOutcomeNotices` / `stageOutcomeNotices`, `lib/booking/outcome-notices.ts`); an ops change of one sends `session-outcome-reviewed`. The bell's subject and body are `payload.subject` and `payload.message`, written by `lib/booking/outcome-notice-copy.ts` so the email says the same words. A class or webinar seat's bell carries that seat's own `AppointmentParticipant.organizationId` as its scope (null = personal); a host's bell and a 1:1 booking's keep the appointment's. No reminder before the window closes.
@@ -96,7 +97,7 @@ The plan, its monthly run allowance and its activity retention are stated once, 
 ## Announcements and quiet hours
 
 - An announcement reaches inboxes only with `postToInbox` on create; the dialog shows the eligible count (`GET /api/announcements/audience`) and asks for confirmation. Staging takes no advisory lock; each post is keyed `announcement:<id>`. `linkUrl` is `http(s)` only (`schemas/announcements.ts`); `PATCH /api/announcements/[id]` parses a strict `UpdateAnnouncementSchema`; admins list every row through `GET /api/announcements/manage`.
-- `event-seat-opened` (notify-me): stage with `stageSeatOpenedNotices` inside the releasing transaction (one `stageScopedPages` set per scope: an ORG_ONLY plan's bell carries the plan's organisation, any other is personal) and call `finishSeatOpenedNotices` after the commit. It ignores quiet hours on purpose.
+- `event-seat-opened` (notify-me): stage with `stageSeatOpenedNotices` inside the releasing transaction (one `stageScopedPages` set per scope: an ORG_ONLY plan's bell carries the plan's organisation, any other is personal; a waiter the seat is not for gets a personal `passedOver` bell with the reason) and call `finishSeatOpenedNotices` after the commit. It ignores quiet hours on purpose.
 - There are no maintenance bells. Live state is `components/banners/MaintenanceBanner.tsx` (`DEGRADED`) and the middleware page (`OFFLINE`).
 - In-app quiet hours are removed. Only the expert planning reminder (`lib/booking/week-nudge.ts`) reads `quietHours*` (22:00 to 08:00 when unset), for both its email and its bell.
 
@@ -128,33 +129,7 @@ None are pending. The native-mute reset, the subscriber PII scrub, the Productio
 
 ### Before the learner role sync
 
-Before the Novu sync that follows the learner role rename, rewrite the staged document-share notices. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "CONSULTEE"` in its `payload`, the relay forwards the payload as stored, and the synced template (`lib/novu/templates/b2c.ts`, workflow `document-uploaded`) compares `payload.uploadedByRole == 'LEARNER'`, so the notice would name the expert as the uploader. There is no code alias for the old value, so the owner runs this once, in order:
-
-1. Count, read-only (rows that are not `SENT` are the ones that can still send or be replayed):
-
-   ```sql
-   SELECT status, count(*) FROM "NotificationOutbox"
-   WHERE "workflowId" = 'document-uploaded'
-     AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
-     AND payload ->> 'uploadedByRole' = 'CONSULTEE'
-   GROUP BY status;
-   ```
-
-2. If any count is above zero, update exactly those rows in one statement and check that the returned row count matches the sum of the counts. `transactionId` is a stored column and is not re-derived from the payload, so the dedupe key is unchanged:
-
-   ```sql
-   BEGIN;
-   UPDATE "NotificationOutbox"
-   SET payload = jsonb_set(payload, '{uploadedByRole}', '"LEARNER"')
-   WHERE "workflowId" = 'document-uploaded'
-     AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
-     AND payload ->> 'uploadedByRole' = 'CONSULTEE';
-   COMMIT;
-   ```
-
-3. Then sync: the Novu Sync workflow does it on merge, so run steps 1 and 2 before approving its `prod` run (or before merging to `dev`).
-
-No other stored payload carries a platform role value that a synced template compares: `uploadedByRole` is the only role-valued key a Novu template reads (the `role` keys on the collaborator and organisation notices are collaborator and organisation roles, not `PlatformRole`, and `cancelledByRole` is the lower-case `consultant`/`consultee` label). Rows already `SENT` are never re-sent. Stored role columns (`User.role`, `AppointmentParticipant.role` and the others) keep the value `CONSULTEE` in the database, which the Prisma client maps, so they need no update.
+The stored document-share notices must be rewritten first: [references/learner-role-sync.md](references/learner-role-sync.md).
 
 ## Vendor configuration is not in the code
 

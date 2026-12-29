@@ -6,11 +6,10 @@ import {
 } from "@/lib/compliance/purpose-codes";
 
 /**
- * DPDP consent for platform operators. A consumer's signup stamps consent and
- * an SSO member is asked by their org's JoinConsentGate, but an operator
- * account is created by an admin and has no org, so neither path applies.
- * The back-office layout asks instead, once, until any core-processing
- * artifact exists (granted or withdrawn: someone who withdrew is not nagged).
+ * DPDP consent for platform operators. Everyone else is asked during
+ * onboarding, which an operator, created by an admin, never runs. The
+ * back-office layout asks instead, once, until any core-processing artifact
+ * exists (granted or withdrawn: someone who withdrew is not nagged).
  */
 export async function operatorHasBeenAskedForConsent(
   userId: string,

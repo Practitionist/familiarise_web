@@ -68,7 +68,7 @@ A rail that changes between the two reads refuses with `ORG_CANNOT_SPONSOR` inst
 
 **The invoice credit limit.** Exposure is unbilled accruals, net of their reversal legs, plus `ISSUED` and `OVERDUE` invoices (`readInvoiceExposurePaise`). The limit is `BillingAccount.creditLimitPaise`, and an empty value means none. An organisation that is not yet `ACTIVE` is also held to the starter limit of ₹50,000.00 (5,000,000 paise, `MAX_INVOICE_BOOKING_PAISE` in `lib/enterprise/governance.ts`), whichever is lower. The check runs again inside the Serializable transaction, so two concurrent bookings cannot both pass it.
 
-**The payer picker** asks two of these questions before Pay. `orgFundingRefusal` runs the seat lookup and the GST check, and `GET /api/organizations/[orgId]/checkout/overage-preview` returns its answer as `fundingRefusal`, so an organisation that cannot fund this booking type is shown disabled. The other gates answer only at Pay.
+**The payer picker** asks three of these questions before Pay. `orgFundingRefusal` runs the seat lookup, the GST check and a mentorship's [room under the limit](03-rate-cards-and-overage.md#mentorships), and `GET /api/organizations/[orgId]/checkout/overage-preview` returns its answer as `fundingRefusal`, so an organisation that cannot fund this booking type is shown disabled. The other gates answer only at Pay.
 
 ## What a `Payment` records about the organisation
 
