@@ -24,6 +24,7 @@ import {
   type RecordingSourceOption,
   type RecordingSourceView,
 } from "@/lib/stream/recording-sharing-contract";
+import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
@@ -38,11 +39,11 @@ interface Actor {
   expertProfileId: string | null | undefined;
 }
 
-/** The plan predicate the batch and run update routes use: the owner, or ADMIN/STAFF. */
+/** The plan predicate the batch and run update routes use: its managing expert, or ADMIN/STAFF. */
 function managedPlan(actor: Actor) {
   return isPrivileged(actor.role)
     ? {}
-    : { expertProfileId: actor.expertProfileId ?? NO_ROW_ID };
+    : managedAsNamedExpertWhere(actor.expertProfileId ?? NO_ROW_ID);
 }
 
 /** A run that has started a session that was not cancelled or moved. */

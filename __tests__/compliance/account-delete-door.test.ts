@@ -21,6 +21,11 @@ vi.mock("../../lib/compliance/erasure/scrub-user", () => ({
       super("blocked");
     }
   },
+  ErasureBlockedBySoleOwnerError: class extends Error {
+    constructor(readonly organizations: unknown[]) {
+      super("blocked");
+    }
+  },
   hasMoneyInFlight: () => false,
   moneyInFlightForUser: vi.fn(async function () {
     return {};
@@ -58,7 +63,10 @@ vi.mock("../../lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import { DELETE } from "@/app/api/user/[id]/route";
-import { ErasureBlockedByBookingsError } from "@/lib/compliance/erasure/scrub-user";
+import {
+  ErasureBlockedByBookingsError,
+  ErasureBlockedBySoleOwnerError,
+} from "@/lib/compliance/erasure/scrub-user";
 
 const del = () =>
   DELETE(new NextRequest("http://localhost/api/user/me-1"), {
@@ -155,5 +163,21 @@ it("refuses when a booking lands after the check and the scrub rolls back", asyn
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({
     code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
+  });
+});
+
+it("names the organisation when its other owner left while the account was being erased", async () => {
+  const organizations = [{ id: "org-1", name: "Acme", slug: "acme" }];
+  mockScrub.mockRejectedValue(
+    new ErasureBlockedBySoleOwnerError(organizations),
+  );
+  mockUnerased.mockResolvedValue(true);
+
+  const res = await del();
+
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
+    organizations,
   });
 });

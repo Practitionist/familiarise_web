@@ -17,6 +17,7 @@ import {
 
 import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
 import { liveLearnerSeat } from "@/lib/booking/participants";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import type { FileErrorCode } from "@/lib/documents/file-errors";
 import { lockAppointment } from "@/lib/documents/upload-pipeline";
 import { resolveAppointmentOrgId } from "@/lib/meetings/call-provisioning";
@@ -383,6 +384,19 @@ async function callerProfileId(userId: string): Promise<string | null> {
   return profile?.id ?? null;
 }
 
+/** The profile the gate judges: null once the group plan's organisation no longer lets this expert host. */
+async function hostingProfileId(
+  db: PrismaLike,
+  row: UploadGateRow,
+  profileId: string | null,
+): Promise<string | null> {
+  const { webinar, class: batch } = row.appointment;
+  const groupPlan = webinar?.webinarPlan ?? batch?.classPlan;
+  return profileId && (await mayHostSession(db, groupPlan, profileId))
+    ? profileId
+    : null;
+}
+
 /**
  * Reaps the expired sessions; false, reaping nothing more, when R2 completed an OPEN one
  * or could not say. A release R2 refused leaves the row ABORTED; the expire-recordings sweep retries it.
@@ -430,7 +444,11 @@ export async function openRecordingUpload(
   const [row] = await loadUploadGates(prisma, { id: body.occurrenceId });
   if (!row) return { kind: "not-found" };
   const gateInput: UploadGateInput = {
-    expertProfileId: await callerProfileId(userId),
+    expertProfileId: await hostingProfileId(
+      prisma,
+      row,
+      await callerProfileId(userId),
+    ),
     attested: body.attested,
     now,
     retentionDeadline: await retentionOf(prisma, row, now),
@@ -651,7 +669,7 @@ export async function verifyRecordingUpload(
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
-            expertProfileId,
+            expertProfileId: await hostingProfileId(tx, row, expertProfileId),
             // Open refused a group upload without the attestation, so the session carries it.
             attested: true,
             now,
@@ -728,7 +746,10 @@ export async function loadUploadSlots(
   now: Date,
 ): Promise<UploadSlot[]> {
   const rows = await loadUploadGates(prisma, { appointmentId });
-  const expertProfileId = await callerProfileId(userId);
+  // Every row is a session of this one booking, so of one plan.
+  const expertProfileId = rows[0]
+    ? await hostingProfileId(prisma, rows[0], await callerProfileId(userId))
+    : null;
   const chainEnds = new Map<string, Promise<Date>>();
   const byOrdinal = new Map<number, UploadGateRow>();
   for (const row of rows) {

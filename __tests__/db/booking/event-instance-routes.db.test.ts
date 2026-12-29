@@ -2,10 +2,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import type { MemberStatus } from "@prisma/client";
 
 import * as classRoute from "../../../app/api/bookings/classes/[classId]/route";
 import * as webinarRoute from "../../../app/api/bookings/webinars/[webinarId]/route";
 import prisma from "../../../lib/prisma";
+import { seedOrgWithExpert } from "../enterprise/harness-org";
 import { signedIn } from "../harness-signed-in";
 import { futureAt, HOUR_MS, seedLearner, seedHost } from "./harness";
 
@@ -116,6 +118,36 @@ describe.each(["webinar", "class"] as const)(
   "the %s instance route",
   (kind) => {
     const event = KINDS[kind];
+
+    it("answers an organisation plan's expert only while they stand there", async () => {
+      const e = await event.seed();
+      const org = await seedOrgWithExpert(e.host);
+      signInExpert(e.host);
+      const owned = {
+        where: { expertProfileId: e.host.expertProfileId },
+        data: { organizationId: org.orgId },
+      };
+      await prisma.webinarPlan.updateMany(owned);
+      await prisma.classPlan.updateMany(owned);
+      const standing = (status: MemberStatus) =>
+        prisma.orgMembership.update({
+          where: { id: org.memberId },
+          data: { status },
+        });
+
+      for (const status of ["SUSPENDED", "REMOVED"] as const) {
+        await standing(status);
+        const put = await event.put(e.id, { feedbackSummary: "Late note" });
+        expect(put.status).toBe(404);
+        expect((await event.remove(e.id)).status).toBe(404);
+      }
+      expect(await event.row(e.id)).toMatchObject({ feedbackSummary: null });
+
+      await standing("ACTIVE");
+      const put = await event.put(e.id, { feedbackSummary: "Went well" });
+      expect(put.status).toBe(200);
+      expect((await event.remove(e.id)).status).toBe(200);
+    });
 
     it("saves the owner's notes, and refuses a status change or another expert", async () => {
       const e = await event.seed();

@@ -5,6 +5,8 @@ import { validateTagName } from "@/utils/contentValidation";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/api/parse";
+import { requireApiAuth } from "@/lib/auth-helpers";
+import { applyRateLimit, skillTagLimiter } from "@/lib/rate-limit";
 
 // ---------------------------------------------------------------------------
 // GET /api/user/content/tags?domainId={id}
@@ -46,7 +48,7 @@ export async function GET(request: NextRequest) {
 // Upserts a custom tag for a given domain. If a tag with the same name
 // already exists under that domain (unique constraint: name + domainId),
 // the existing record is returned. Used by the expert onboarding form
-// for free-text tag creation.
+// for free-text tag creation, so any signed-in user may call it, onboarded or not.
 // ---------------------------------------------------------------------------
 
 const CreateTagSchema = z.object({
@@ -59,6 +61,11 @@ const CreateTagSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const auth = await requireApiAuth();
+  if (auth.error) return auth.error;
+  const limited = await applyRateLimit(skillTagLimiter, auth.session.user.id);
+  if (limited) return limited;
+
   try {
     const read = await readJsonBody(request);
     if (read.error) return read.error;
