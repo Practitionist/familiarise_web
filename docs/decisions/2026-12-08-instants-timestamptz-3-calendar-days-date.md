@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner's decisions of 8 December 2026 on issue #3178; tracker issue #3265.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
-- **Related**: [dates and times](../prisma/06-dates-and-times.md), which made every reader and writer give the same answer on either type; [the schema skill's calendar-day section](../../.claude/skills/schema/references/this-repo.md); [the schema documentation](../prisma/README.md).
+- **Related**: [dates and times](../prisma/06-dates-and-times.md), the rule for every reader and writer; [the schema skill's calendar-day section](../../.claude/skills/schema/references/this-repo.md); [the schema documentation](../prisma/README.md).
 
 ## Context
 

@@ -99,7 +99,7 @@ The platform's numbering counters are keyed by their year, an `Int`.
 
 **Decided** 8 and 9 December 2026 by the owner. **Enforced by** `__tests__/schema/uuid-row-ids.test.ts`, and `scripts/ci/check-uuid-v4-mints.ts`, which counts the random ids each file makes against a list with reasons.
 
-A version 7 id starts with the millisecond it was made. New rows go to the end of the index instead of splitting pages all over it, and ids sort by creation. But it is easier to guess, and it tells its age. An id shown where no row exists is version 7 too: a sign-up with a known email answers with a `newId()`, so the id does not tell it from a new one (`lib/auth/core-policy.ts`). Tokens, nonces, idempotency keys, public object names and placeholders for a gateway's reference stay `crypto.randomUUID()`. A link never carries a row id as its proof: an invitation link holds `Invitation.token`, the one random default in the schema.
+A version 7 id starts with the millisecond it was made. New rows go to the end of the index instead of splitting pages all over it, and ids sort by creation. But it is easier to guess, and it tells its age. So tokens, nonces, idempotency keys, public object names and placeholders for a gateway's reference stay `crypto.randomUUID()`. A link never carries a row id as its proof: an invitation link holds `Invitation.token`, the one random default in the schema. An id shown where no row exists is version 7: a sign-up with a known email answers with a `newId()`, so its id looks like that of a new account (`lib/auth/core-policy.ts`).
 
 | Considered                        | Why not                                                           |
 | --------------------------------- | ----------------------------------------------------------------- |

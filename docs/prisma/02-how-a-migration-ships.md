@@ -127,7 +127,7 @@ A refused build after a merge with a folder is the system working. Approve the r
 Not built. A pull request that changes `prisma/migrations` would get its own Supabase branch, built from its folders and the seed and read only by its deploy preview. Other previews keep reading the dev project.
 
 - **The parent is always the dev project,** never production, so a branch cannot reach production data. Long-lived branches stay rejected.
-- **At most 5 at once.** A build that needs a sixth fails and names the five. This limit and the 7 days exist because Supabase's Spend Cap does not cover branches.
+- **At most 5 at once.** A build that needs a sixth fails and names the five. This limit and the 7 days keep the cost of branches small.
 - **Its two addresses go with it.** Netlify uses a value stored for a Git branch before the one for previews, so a value left behind would send later builds of that Git branch to a database that is gone.
 - **Whether a pull request has a folder is read from GitHub,** which lists at most 3,000 changed files. A full list counts as yes.
 - **The branch's password is never logged.**
