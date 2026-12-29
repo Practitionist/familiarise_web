@@ -1,6 +1,7 @@
 /**
- * A mentorship session past the organisation's limit that leaves the plan with nothing in its place, and was never
- * held, is credited to the organisation, on real Postgres. Four sessions for ₹12,000.00 are ₹3,000.00 each; one past
+ * What an organisation's limit makes of mentorship sessions that leave the plan, on real Postgres. One past the limit
+ * that goes with nothing in its place, and was never held, is credited; one that goes back to the plan keeps its use
+ * for the session set in its place, which is never counted or charged again. Four sessions for ₹12,000.00 are ₹3,000.00 each; one past
  * a limit of three costs ₹3,000.00, a 10% surcharge and its GST: ₹3,354.00.
  */
 import { randomUUID } from "node:crypto";
@@ -19,9 +20,14 @@ import {
   seatMember,
   type SeatTerms,
 } from "./harness-mentorship-limit";
+import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
+import { allocate } from "../../../lib/booking/allocation";
+import { dropSessionToPlan } from "../../../lib/booking/session-drop";
+import { returnSessionToPlan } from "../../../lib/booking/session-return";
 import { readUnusedCreditPaise } from "../../../lib/payments/billing/invoice-balance";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
+import { expireStaleRequests } from "../../../scripts/appointments/expire-stale-requests";
 import { HOUR_MS } from "../booking/harness";
 import {
   addressedOrg,
@@ -30,6 +36,7 @@ import {
   bill,
   notesOn,
   pay,
+  refund,
   startedRefund,
 } from "./harness-member-charge";
 
@@ -489,5 +496,233 @@ describe("a charge the member pays stays as it is when its session is removed", 
     });
     expect(await meters(plan)).toEqual({ used: 1, past: 1 });
     expect(await allFindingsOf(plan)).toEqual([]);
+  });
+});
+
+/** The same booking with all four sessions in one plan week, each set through the expert's own scheduling. */
+async function scheduled(
+  funding: FundingSource = "LICENSE",
+  { cap = 4, terms }: { cap?: number; terms?: SeatTerms } = {},
+) {
+  const plan = await placed(funding, { cap, batches: [], terms });
+  const { id: eventId, appointment } = await prisma.mentorship.update({
+    where: { id: await mentorshipOf(plan) },
+    data: { sessionsPerWeek: 4 },
+    select: { id: true, appointment: { select: { id: true } } },
+  });
+  const live = { ...plan, eventId, appointmentId: appointment!.id };
+  await schedule(live);
+  expect(await rowsOf(live)).toHaveLength(4);
+  return live;
+}
+type Live = Awaited<ReturnType<typeof scheduled>>;
+
+const mentorshipOf = async ({ learnerProfileId }: Plan) =>
+  (
+    await prisma.mentorship.findFirstOrThrow({
+      where: { requestedById: learnerProfileId },
+      select: { id: true },
+    })
+  ).id;
+
+/** The expert sets every session the plan still has room for. */
+const schedule = async ({ eventId }: { eventId: string }) =>
+  expect(
+    await allocate({ eventType: "mentorship", eventId, mode: "auto" }),
+  ).toMatchObject({ success: true });
+
+const standing = async (plan: Live) =>
+  prisma.appointmentOccurrence.findMany({
+    where: {
+      appointmentId: plan.appointmentId,
+      completionStatus: { in: ["SCHEDULED", "COMPLETED"] },
+    },
+    orderBy: { startsAt: "desc" },
+    select: { id: true, startsAt: true },
+  });
+
+/** The expert drops a session: the last one, or the one `back` places before it. */
+const drop = async (plan: Live, back = 0) =>
+  dropSessionToPlan({
+    appointmentId: plan.appointmentId,
+    occurrenceId: (await standing(plan))[back].id,
+    actorUserId: plan.sold.host.userId,
+    expertProfileId: plan.sold.host.expertProfileId,
+    acceptsStrike: true,
+  });
+
+/** The learner gives the last session back to the plan. */
+const giveBack = async (plan: Live) =>
+  returnSessionToPlan({
+    appointmentId: plan.appointmentId,
+    occurrenceId: (await standing(plan))[0].id,
+    actorUserId: plan.userId,
+    learnerProfileId: plan.learnerProfileId,
+  });
+
+/** The first session's hour passed, and it was ruled that `outcome` lost it. */
+async function lost(plan: Live, outcome: "HOST_ABSENT" | "PLATFORM_OUTAGE") {
+  const { id } = (await standing(plan)).at(-1)!;
+  const endsAt = new Date(Date.now() - 2 * HOUR_MS);
+  await prisma.appointmentOccurrence.update({
+    where: { id },
+    data: {
+      startsAt: new Date(endsAt.getTime() - HOUR_MS),
+      endsAt,
+      completionStatus: "UNVERIFIED",
+      outcome: "INCONCLUSIVE",
+      outcomeAt: new Date(),
+    },
+  });
+  await overturnSessionOutcome({
+    occurrenceId: id,
+    outcome,
+    actorUserId: plan.sold.host.userId,
+  });
+}
+
+/** The organisation's extra charges, in paise. */
+const charges = async (plan: Plan) =>
+  (
+    await prisma.overageEvent.findMany({
+      where: { programAssignment: ofOrg(plan.orgId) },
+      select: { marginalPaise: true },
+    })
+  ).map((e) => Number(e.marginalPaise));
+
+describe("a session that went back to the plan, and the one set in its place", () => {
+  it.each(["LICENSE", "INVOICE", "WALLET"] as const)(
+    "four on a limit of four, one dropped and one set: four uses and no charge (%s)",
+    async (funding) => {
+      const plan = await scheduled(funding);
+      const [owed, held] = [await receivable(plan), await walletOf(plan)];
+      await drop(plan);
+      // Until it is replaced, the dropped session keeps its use.
+      expect(await meters(plan)).toEqual({ used: 4, past: 0 });
+      await schedule(plan);
+      expect(await standing(plan)).toHaveLength(4);
+      expect(await meters(plan)).toEqual({ used: 4, past: 0 });
+      expect(await charges(plan)).toEqual([]);
+      expect([await receivable(plan), await walletOf(plan)]).toEqual([
+        owed,
+        held,
+      ]);
+      expect(await allFindingsOf(plan)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["the last", 0],
+    ["the first", 3],
+  ])(
+    "four on a limit of three, %s dropped and one set: still one charge",
+    async (_, back) => {
+      const plan = await scheduled("LICENSE", { cap: 3 });
+      expect(await charges(plan)).toEqual([EXTRA]);
+      await drop(plan, back);
+      await schedule(plan);
+      expect(await meters(plan)).toEqual({ used: 4, past: 1 });
+      expect(await charges(plan)).toEqual([EXTRA]);
+      expect(await allFindingsOf(plan)).toEqual([]);
+    },
+  );
+
+  it("two dropped, two set, and one of those dropped and set again", async () => {
+    const plan = await scheduled("WALLET", { cap: 3 });
+    const held = await walletOf(plan);
+    await drop(plan);
+    await drop(plan);
+    await schedule(plan);
+    await drop(plan);
+    await schedule(plan);
+    expect(await standing(plan)).toHaveLength(4);
+    expect(await meters(plan)).toEqual({ used: 4, past: 1 });
+    expect(await charges(plan)).toHaveLength(1);
+    expect(await walletOf(plan)).toBe(held);
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
+  it.each([
+    ["the learner gave it back", giveBack],
+    ["the expert missed it", (plan: Live) => lost(plan, "HOST_ABSENT")],
+    ["our outage lost it", (plan: Live) => lost(plan, "PLATFORM_OUTAGE")],
+  ])("%s", async (_, leaves) => {
+    const plan = await scheduled();
+    await leaves(plan);
+    expect(await standing(plan)).toHaveLength(3);
+    await schedule(plan);
+    expect(await standing(plan)).toHaveLength(4);
+    expect(await meters(plan)).toEqual({ used: 4, past: 0 });
+    expect(await charges(plan)).toEqual([]);
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
+  it("two moves with no new time for 30 days: the sweep returns both, and each one set takes a use back", async () => {
+    const plan = await scheduled("LICENSE", { cap: 3 });
+    const released = (await standing(plan)).slice(0, 2).map((o) => o.id);
+    await prisma.$executeRaw`UPDATE "AppointmentOccurrence" SET "isTentative" = true, "completionStatus" = 'RESCHEDULED', "updatedAt" = now() - interval '31 days' WHERE "id" = ANY(${released}::uuid[])`;
+    await expireStaleRequests();
+    for (const perWeek of [3, 4]) {
+      await prisma.mentorship.update({
+        where: { id: plan.eventId },
+        data: { sessionsPerWeek: perWeek },
+      });
+      await schedule(plan);
+      expect(await standing(plan)).toHaveLength(perWeek);
+      expect(await meters(plan)).toEqual({ used: 4, past: 1 });
+      expect(await charges(plan)).toEqual([EXTRA]);
+    }
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
+  it("a programme that blocks and is full still takes the replacement, and nothing more", async () => {
+    const plan = await scheduled("LICENSE", {
+      terms: { overageBehavior: "BLOCK" },
+    });
+    await drop(plan);
+    await schedule(plan);
+    expect(await standing(plan)).toHaveLength(4);
+    await expect(addOne(plan)).rejects.toMatchObject({
+      code: "PROGRAM_CAP_EXHAUSTED",
+    });
+  });
+
+  it("set in a later period, it takes the use of the period that counted the first", async () => {
+    const plan = await scheduled();
+    const { id, programId, orgMembershipId } =
+      await prisma.programAssignment.findFirstOrThrow({
+        where: ofOrg(plan.orgId),
+      });
+    const yesterday = new Date(Date.now() - HOUR_MS);
+    await prisma.programAssignment.update({
+      where: { id },
+      data: { periodEnd: yesterday, status: "ROLLED" },
+    });
+    const later = await prisma.programAssignment.create({
+      data: {
+        programId,
+        orgMembershipId,
+        periodStart: yesterday,
+        periodEnd: new Date(Date.now() + 30 * 24 * HOUR_MS),
+      },
+    });
+    await drop(plan);
+    await schedule(plan);
+    const used = await prisma.programAssignment.findMany({
+      where: { id: { in: [id, later.id] } },
+      orderBy: { periodStart: "asc" },
+      select: { engagementsUsed: true },
+    });
+    expect(used.map((a) => a.engagementsUsed)).toEqual([4, 0]);
+  });
+
+  it("a use that goodwill gave back is not taken for nothing: the new session counts", async () => {
+    const plan = await scheduled("WALLET");
+    await refund(plan, WITH_GST / 4, "GOODWILL");
+    expect(await meters(plan)).toEqual({ used: 3, past: 0 });
+    await drop(plan);
+    await schedule(plan);
+    expect(await standing(plan)).toHaveLength(4);
+    expect(await meters(plan)).toEqual({ used: 4, past: 0 });
   });
 });

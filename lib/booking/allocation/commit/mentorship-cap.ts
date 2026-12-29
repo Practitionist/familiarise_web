@@ -8,6 +8,10 @@ import {
   overageContextOf,
   programmeUseSelect,
 } from "@/lib/payments/billing/overage-preview";
+import {
+  holdsPlanWeek,
+  type EntitlementOccurrence,
+} from "@/lib/booking/entitlement";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { longDay } from "@/lib/dashboard/org-commerce/days";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
@@ -17,6 +21,7 @@ import {
   ProgramAssignmentLimitError,
   recordBookingUtilization,
   reverseBookingUtilization,
+  standingUses,
 } from "@/lib/api/organizations/program-helpers";
 import { WalletInsufficientFundsError } from "@/lib/api/organizations/wallet";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
@@ -50,9 +55,16 @@ export async function recordMentorshipAllocationCap(
             orderBy: { createdAt: "asc" },
             take: 1,
           },
+          // A session that went back to the plan can be kept as a tombstone, so those are read too.
           occurrences: {
-            where: { deletedAt: null },
-            select: { id: true, completionStatus: true },
+            select: {
+              id: true,
+              deletedAt: true,
+              completionStatus: true,
+              isTentative: true,
+              startsAt: true,
+              endsAt: true,
+            },
           },
         },
       },
@@ -181,64 +193,80 @@ function organisationLimitRefusal(
 }
 
 /**
- * Re-allocation deletes counted occurrences and recreates them with fresh ids.
- * Stale tracked ids (no longer live) are substituted 1:1 by incoming ids
- * without a debit. Sessions removed for good give back the uses no refund has given back yet, and what the
- * organisation was charged for those past its limit. Returns the ids still to debit.
+ * A new session takes the use of a counted one that no longer stands on the plan, with no debit and no charge: its row
+ * was deleted by a move, or the session went back to the plan (dropped, returned, missed or lost), which is when the
+ * allocator lets another be placed (`holdsPlanWeek`). A use a refund gave back is not taken again. Sessions deleted
+ * with nothing in their place give back the uses no refund has given back, and what the organisation was charged for
+ * those past its limit; one that went back to the plan keeps its use until it is replaced. Returns the ids to debit.
  */
 async function substituteReplacedSessions(
   tx: Tx,
   params: {
     existingUtil: { id: string; appointmentIds: string[] } | null;
-    occurrences: { id: string; completionStatus: string | null }[];
+    occurrences: (EntitlementOccurrence & { id: string })[];
     newOccurrenceIds: string[];
     paymentId: string;
     sessionPricePaise: number;
   },
 ): Promise<string[]> {
-  const tracked = params.existingUtil?.appointmentIds ?? [];
+  const { existingUtil, occurrences, paymentId } = params;
+  const tracked = existingUtil?.appointmentIds ?? [];
   const alreadyTracked = new Set(tracked);
   const incoming = params.newOccurrenceIds.filter(
     (id) => !alreadyTracked.has(id),
   );
-  const liveIds = new Set(params.occurrences.map((o) => o.id));
-  const staleCount = tracked.filter((id) => !liveIds.has(id)).length;
-  if (!params.existingUtil || staleCount === 0) return incoming;
-
-  const substituted = incoming.slice(0, staleCount);
-  const replacements = [...substituted];
-  // Each stands where the session it replaces stood, so a batch's sessions stay together in the list.
-  const kept = tracked.flatMap((id) =>
-    liveIds.has(id) ? [id] : replacements.splice(0, 1),
+  const present = new Set(occurrences.map((o) => o.id));
+  const standing = new Set(occurrences.filter(holdsPlanWeek).map((o) => o.id));
+  const deleted = tracked.filter((id) => !present.has(id));
+  const backOnPlan = tracked.filter(
+    (id) => present.has(id) && !standing.has(id),
   );
+  if (!existingUtil || deleted.length + backOnPlan.length === 0) {
+    return incoming;
+  }
+
+  const moved = deleted.slice(0, incoming.length);
+  const stillStanding = tracked.length - deleted.length - backOnPlan.length;
+  const freeUses =
+    backOnPlan.length === 0
+      ? 0
+      : (await standingUses(tx, paymentId)) - stillStanding - moved.length;
+  const replaced = new Set([
+    ...moved,
+    ...backOnPlan.slice(
+      0,
+      Math.max(0, Math.min(freeUses, incoming.length - moved.length)),
+    ),
+  ]);
+  const replacements = incoming.slice(0, replaced.size);
+  // Each stands where the session it replaces stood, so a batch's sessions stay together in the list.
+  const kept = tracked.flatMap((id) => {
+    if (replaced.has(id)) return replacements.splice(0, 1);
+    return present.has(id) ? [id] : [];
+  });
   await tx.bookingUtilization.update({
-    where: { id: params.existingUtil.id },
+    where: { id: existingUtil.id },
     data: { appointmentIds: kept },
   });
-  const cancelledIds = new Set(
-    params.occurrences
-      .filter((o) => o.completionStatus === "CANCELLED")
-      .map((o) => o.id),
-  );
-  const netRemoved = staleCount - substituted.length;
-  if (netRemoved > 0) {
+  const removed = deleted.length - moved.length;
+  if (removed > 0) {
     await reverseBookingUtilization(tx, {
-      paymentId: params.paymentId,
-      engagementsToReverse: netRemoved,
-      standingSessions: kept.filter((id) => !cancelledIds.has(id)).length,
+      paymentId,
+      engagementsToReverse: removed,
+      standingSessions: stillStanding + moved.length,
       reason: "Mentorship sessions removed during re-allocation",
     });
     const { creditRemovedSessions } =
       await import("@/lib/payments/billing/removed-sessions");
     await creditRemovedSessions(tx, {
-      bookingPaymentId: params.paymentId,
-      bookingUtilizationId: params.existingUtil.id,
-      removed: netRemoved,
+      bookingPaymentId: paymentId,
+      bookingUtilizationId: existingUtil.id,
+      removed,
       sessionsLeft: kept.length,
       sessionPricePaise: params.sessionPricePaise,
     });
   }
-  return incoming.slice(staleCount);
+  return incoming.slice(replaced.size);
 }
 
 interface MentorshipSessionPrice {

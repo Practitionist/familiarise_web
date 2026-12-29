@@ -57,6 +57,28 @@ An organisation that is `DEACTIVATED`, or whose billing account no longer pays b
 
 An open dispute debt, a wallet balance or a wallet debt is not taken off the amount.
 
+## A session that goes back to the plan
+
+**Enforced by** `substituteReplacedSessions` (`lib/booking/allocation/commit/mentorship-cap.ts`).
+
+An expert drops a session, a learner gives one back, the expert misses one, or an outage loses one. The session returns to the plan, and the expert sets another. The new session takes the use of the old one: no new use, no charge, and no refusal on a programme that blocks.
+
+**Example.** Four sessions on a limit of three, so one costs ₹3,354.00. The expert drops any of them and sets another: still four uses and one charge.
+
+| How it leaves                                                           | Its row                                        | Another may be set                 |
+| ----------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------- |
+| The expert drops it, or the learner gives it back                       | `CANCELLED`                                    | Yes                                |
+| The expert missed it, or our outage lost it                             | `VOIDED`                                       | Yes                                |
+| A move got no new time for 30 days, or its plan is under a bank dispute | `CANCELLED`                                    | Yes                                |
+| A move with its new time                                                | deleted when the new one is set                | It is replaced in the same step    |
+| The learner missed it, or it waits for a verdict                        | `COMPLETED` or `UNVERIFIED`: still on the plan | No                                 |
+| The plan is cancelled                                                   | `CANCELLED`                                    | No: the refund gives its uses back |
+
+- A session is on the plan by the allocator's own test (`holdsPlanWeek`), so what may be placed and what counts can't differ.
+- Until it is replaced, a session that went back keeps its use.
+- The new session takes the use in the period that counted the old one, whenever it is set.
+- A use that a refund gave back is not taken again. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
+
 ## A session removed from its plan
 
 **Enforced by** `creditRemovedSessions` (`lib/payments/billing/removed-sessions.ts`), called where a mentorship is planned again with fewer sessions.

@@ -689,6 +689,12 @@ async function currentSaleLedger(
   return sale;
 }
 
+/** The uses of a payment's current sale that no refund or removal has given back. */
+export async function standingUses(tx: Tx, paymentId: string): Promise<number> {
+  const { consumed, reversed } = await currentSaleLedger(tx, paymentId);
+  return Math.max(0, consumed - reversed);
+}
+
 type Reversal = Parameters<typeof reverseBookingUtilization>[1];
 
 /** How many of a sale's `sold` engagements this call returns: those named, else the refund's share, else all. */
