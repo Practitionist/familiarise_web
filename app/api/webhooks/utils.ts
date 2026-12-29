@@ -119,6 +119,10 @@ import {
 import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import {
+  lockPaymentsTx,
+  stopPayoutsForRefundTx,
+} from "@/lib/payments/payouts/payment-hold";
 import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
 import {
   keptPaiseOf,
@@ -1435,6 +1439,7 @@ export async function handleRefundCreated(
           }),
           ...(bookedPaise < amount && { gatewayAmountPaise: amount }),
         };
+        await stopPayoutsForRefundTx(tx, payment.id);
         const createdRefund = await tx.refund.create({
           data: {
             amountPaise: bookedPaise,
@@ -1516,9 +1521,9 @@ const DISPUTE_HOLDABLE: EarningStatus[] = [
 ];
 
 /**
- * Freezes the payment's unpaid earnings under this dispute's own hold. A share
- * batched into a payout not yet sent is pulled out first: that payout is
- * cancelled and its other earnings return to READY.
+ * Freezes the payment's unpaid earnings under this dispute's own hold. A payout
+ * whose send has not started, claimed or not, is cancelled first and its other
+ * earnings return to READY; one whose send started keeps its earnings.
  */
 async function placeDisputeHolds(
   tx: Tx,
@@ -1792,6 +1797,8 @@ export async function handleDisputeCreated(
             `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
           );
         }
+        // The payment before its payouts and earnings, as every door that moves them locks it.
+        await lockPaymentsTx(tx, [payment.id]);
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,

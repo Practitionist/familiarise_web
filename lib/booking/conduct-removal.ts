@@ -68,7 +68,7 @@ interface ConductRemovalInput {
 interface ConductRemovalResult {
   caseId: string;
   caseReference: string;
-  /** False when the seat had no payment to hold, or a payout was already being sent. */
+  /** False when the seat had no payment to hold, or its payout went to the bank, or may have. */
   earningsHeld: boolean;
 }
 
