@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../fixtures/held-times-free";
 import crypto from "node:crypto";
 import {
   disputeApi,
@@ -88,7 +89,6 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 const postUnappliedReceipt = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   postUnappliedReceipt: (...a: unknown[]) => postUnappliedReceipt(...a),
-  releaseUnappliedReceipt: vi.fn(),
 }));
 const postGatewayFee = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/ledger/gateway-fee", () => ({

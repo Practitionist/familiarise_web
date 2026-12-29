@@ -10,7 +10,7 @@
 
 At the launch cutover every primary key and foreign key moves to UUIDv7: `@default(uuid(7))`, Better Auth `generateId: "uuid"`, a reseed, then a `text` to `uuid` column retype. The spike found code that would break at one of those two steps, and live data that shows some of it is already wrong today.
 
-1. **The webhook metadata rejected uuid ids.** `schemas/webhooks/metadata.ts` checked `planId`, `eventId` and `trialId` with `z.string().cuid()`. On 8 December the live database already held uuid ids next to cuids: 4 of 152 webinars, 4 of 131 classes and 1 of 110 consultation plans. A capture for one of those would fail validation and land in manual recovery with the money taken.
+1. **The webhook metadata rejected uuid ids.** The webhook metadata schema (since deleted) checked `planId`, `eventId` and `trialId` with `z.string().cuid()`. On 8 December the live database already held uuid ids next to cuids: 4 of 152 webinars, 4 of 131 classes and 1 of 110 consultation plans. A capture for one of those would fail validation and land in manual recovery with the money taken.
 2. **Search boxes filtered id columns by substring.** Six back-office lists (learner and organisation invoices, referral credits, fee waivers, moderation reports, staff appointments) used `id: { contains: q, mode: "insensitive" }`, and three of them did the same on foreign-key columns. PostgreSQL has no `ILIKE` for `uuid`, so each search errors after the retype. The spike listed three; the sweep found the other three.
 3. **A malformed id stops matching no row.** On a `text` column `where: { id: "junk" }` returns nothing; on a `uuid` column the database refuses the value (Prisma `P2023`, Postgres `22P02`). Every route that passes a caller's id straight to Prisma then answers 500 instead of 404.
 4. **Raw SQL cast id parameters to `text`.** `= ANY(${ids}::text[])`, `unnest(${ids}::text[])` joined on `p."id"`, a row comparison with `${id}::text`, `gen_random_uuid()::text` and `SELECT ${randomUUID()}` in an `INSERT ... SELECT` all resolve to `text` and fail against a `uuid` column ("operator does not exist: uuid = text").
@@ -25,7 +25,7 @@ At the launch cutover every primary key and foreign key moves to UUIDv7: `@defau
 
 Worked example: a visitor opens `/api/user/reviews/not-an-id`. Before this change the route asked Postgres for that id and returned 404, and after the retype the same request would raise `P2023` and return 500. Now it returns 400 `INVALID_ID` before reading. `/api/user/reviews/0193a8b2-5c4e-7abc-8def-0123456789ab` still reads and returns 404 when no such review exists.
 
-Enforced by `__tests__/schemas/id-format.test.ts`, `__tests__/schemas/webhook-metadata.test.ts`, `__tests__/backoffice/id-search-exact-match.test.ts`, `__tests__/security/public-id-params.test.ts` and `__tests__/db/id-format-raw-sql.db.test.ts`. The database test captures each changed statement from its real function and runs it on the public tables and on session temp tables whose id columns are `uuid`.
+Enforced by `__tests__/schemas/id-format.test.ts`, `__tests__/backoffice/id-search-exact-match.test.ts`, `__tests__/security/public-id-params.test.ts` and `__tests__/db/id-format-raw-sql.db.test.ts`. The database test captures each changed statement from its real function and runs it on the public tables and on session temp tables whose id columns are `uuid`.
 
 ## In the cutover baseline
 

@@ -534,26 +534,20 @@ describe("capture clock", async () => {
 
   it("the confirm CAS stamps capturedAt; the replay short-circuit does not", () => {
     const confirm = handlers
-      .split("const confirmed = recoverable")[1]
+      .split("const confirmed = await tx.payment.updateMany(")[1]
       .split("if (confirmed.count === 0)")[0];
     expect(confirm).toContain("paymentStatus: PaymentStatus.PENDING");
     // The CAS writes the one instant the capture also hands to its split.
     expect(confirm).toMatch(/\bcapturedAt,/);
-    // The replay short-circuit is `if (alreadyProcessed) { … }` — named once so
-    // the parity check above and this guard are mutually exclusive (W1b). Slice
-    // THAT block, not everything from `const recoverable =`: that span now also
-    // contains the #1695 EXPIRED/FAILED claim, which is a different path and
-    // legitimately stamps `capturedAt` when it takes a terminal row back as
-    // SUCCEEDED for auto-refund.
+    // Only the replay block is read: the EXPIRED/FAILED claim also stamps `capturedAt`, on another path.
     const replay = handlers
       .split("if (alreadyProcessed) {")[1]
       .split("return null; // Signal: already processed")[0];
     expect(replay).toBeDefined();
     expect(replay).not.toContain("capturedAt");
     // …and the two guards really are distinct, or the slice proves nothing.
-    expect(handlers).toContain("const alreadyProcessed =");
-    expect(handlers).toContain(
-      "payment.paymentStatus === PaymentStatus.SUCCEEDED && !recoverable",
+    expect(handlers).toMatch(
+      /const alreadyProcessed =\s+payment\.paymentStatus === PaymentStatus\.SUCCEEDED;/,
     );
   });
 });
