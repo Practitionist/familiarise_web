@@ -18,7 +18,11 @@ import {
   isSettleableVoidVerdict,
 } from "@/lib/booking/misses";
 import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";
-import { isOwedInFull } from "@/lib/booking/late-outage";
+import {
+  isOwedInFull,
+  lateOutagePaise,
+  readPlanClose,
+} from "@/lib/booking/late-outage";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,
@@ -49,6 +53,7 @@ const SESSION_SELECT = {
   appointmentId: true,
   ordinal: true,
   startsAt: true,
+  endsAt: true,
   completionStatus: true,
   outcome: true,
   outcomeConfirmedAt: true,
@@ -406,6 +411,26 @@ async function absentExpertShares(
   return shares;
 }
 
+/** What a void the learner's cancel had priced on its terms is still owed once it is ruled owed in full: the ruling's own price. */
+async function restOfShare(
+  db: Tx,
+  plan: NonNullable<BookingMoney["mentorship"]>,
+  session: SessionRow,
+): Promise<Share[]> {
+  const close = await readPlanClose(
+    db,
+    { mentorshipId: plan.id, status: plan.status },
+    session.appointmentId,
+  );
+  if (!close?.cancel) return [];
+  const { paymentId, quote } = close.cancel;
+  const newPaise = await lateOutagePaise(db, session, close, {
+    paymentId,
+    sessionsTotal: quote.sessionsTotal,
+  });
+  return [{ paymentId, newPaise }];
+}
+
 /** What voiding one session of a plan sends: at its end while it runs, or at once on a plan that closed counting it as held. */
 async function planShares(
   db: Tx,
@@ -421,14 +446,9 @@ async function planShares(
   if (settlesAtEnd && (session.seatsSettledAt || refundStarted(session))) {
     return [];
   }
-  // A cancelled, expired or rejected plan's own refund paid its final voids; one ruled owed in full still tops one up.
-  if (
-    !settlesAtEnd &&
-    wasVoid &&
-    isSettleableVoidVerdict(session) &&
-    !isOwedInFull(decision)
-  ) {
-    return [];
+  // A cancelled, expired or rejected plan's own refund paid its final voids; one ruled owed in full tops up a cancel's.
+  if (!settlesAtEnd && wasVoid && isSettleableVoidVerdict(session)) {
+    return isOwedInFull(decision) ? restOfShare(db, plan, session) : [];
   }
   const { standing, voids } = planCounts(money, total, session);
   const shares: Share[] = [];

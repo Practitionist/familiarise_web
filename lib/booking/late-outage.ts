@@ -189,17 +189,27 @@ export type LateOutageShortfall =
   /** Referral credit cannot be split: queued for an operator on this transaction. */
   | { kind: "credit" };
 
-/**
- * What `occ`, just found owed in full, is still owed by one payment of its closed plan: what the plan
- * owes for every such session, less all it gave back towards them, and never more than this session adds. The
- * caller holds the booking's lock and the plan's payments (`lockBookingPayments`).
- */
-export async function lateOutageShortfall(
+type PricedOutage =
+  | { kind: "not-priced" | "whole" }
+  | { kind: "credit"; paymentId: string }
+  | {
+      kind: "cash";
+      paymentId: string;
+      userId: string;
+      /** What is still owed for the session. */
+      duePaise: number;
+      /** What of it the payment's balance can still send. */
+      amountPaise: number;
+      goodwillPaise: number;
+    };
+
+/** {@link lateOutageShortfall}'s price, read only. */
+async function priceLateOutage(
   tx: Tx,
   occ: RuinedSession & { appointmentId: string },
   close: PlanClose,
   plan: { paymentId: string; sessionsTotal: number },
-): Promise<LateOutageShortfall> {
+): Promise<PricedOutage> {
   if (pricedAs(occ, close) === null) return { kind: "not-priced" };
   const payment = await tx.payment.findUnique({
     where: { id: plan.paymentId },
@@ -275,13 +285,7 @@ export async function lateOutageShortfall(
     if (adds <= 0 || (await creditStillUsedPaise(tx, payment.id)) <= 0) {
       return { kind: "whole" };
     }
-    await queuePartialCreditReturn(tx, {
-      paymentId: payment.id,
-      appointmentId: occ.appointmentId,
-      occurrenceId: occ.id,
-      sessionsTotal: plan.sessionsTotal,
-    });
-    return { kind: "credit" };
+    return { kind: "credit", paymentId: payment.id };
   }
   const lateIds = others.map((o) => o.id);
   const ofOthers = (key: string) =>
@@ -310,21 +314,56 @@ export async function lateOutageShortfall(
     paidForOthers;
   const balance = owedBalancePaise(Number(payment.amountPaise), payment);
   const duePaise = Math.min(adds - paidForThis, left);
-  const amountPaise = Math.min(duePaise, balance);
-  await coverWithGoodwill(tx, {
+  return {
+    kind: "cash",
     paymentId: payment.id,
+    userId: payment.userId,
+    duePaise,
+    amountPaise: Math.min(duePaise, balance),
+    goodwillPaise: goodwillRoomPaise(payment),
+  };
+}
+
+/** What ruling `occ` owed in full would send of one payment now, writing nothing; 0 when a person returns it as credit. */
+export async function lateOutagePaise(
+  ...args: Parameters<typeof priceLateOutage>
+): Promise<number> {
+  const priced = await priceLateOutage(...args);
+  return priced.kind === "cash" ? Math.max(0, priced.amountPaise) : 0;
+}
+
+/**
+ * What `occ`, just found owed in full, is still owed by one payment of its closed plan: what the plan
+ * owes for every such session, less all it gave back towards them, and never more than this session adds. The
+ * caller holds the booking's lock and the plan's payments (`lockBookingPayments`).
+ */
+export async function lateOutageShortfall(
+  tx: Tx,
+  occ: RuinedSession & { appointmentId: string },
+  close: PlanClose,
+  plan: { paymentId: string; sessionsTotal: number },
+): Promise<LateOutageShortfall> {
+  const priced = await priceLateOutage(tx, occ, close, plan);
+  if (priced.kind === "credit") {
+    await queuePartialCreditReturn(tx, {
+      paymentId: priced.paymentId,
+      appointmentId: occ.appointmentId,
+      occurrenceId: occ.id,
+      sessionsTotal: plan.sessionsTotal,
+    });
+    return { kind: "credit" };
+  }
+  if (priced.kind !== "cash") return { kind: priced.kind };
+  const { paymentId, userId, duePaise, amountPaise, goodwillPaise } = priced;
+  await coverWithGoodwill(tx, {
+    paymentId,
     owedPaise: duePaise,
     sendsPaise: amountPaise,
-    goodwillPaise: goodwillRoomPaise(payment),
+    goodwillPaise,
     key: `outage:${occ.id}`,
     reason: "a session of a closed plan that is owed in full",
   });
   return amountPaise > 0
-    ? {
-        kind: "owed",
-        paymentId: payment.id,
-        userId: payment.userId,
-        amountPaise,
-      }
+    ? { kind: "owed", paymentId, userId, amountPaise }
     : { kind: "whole" };
 }

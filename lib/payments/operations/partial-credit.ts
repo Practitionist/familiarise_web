@@ -166,22 +166,22 @@ export async function openCreditItemsOn(
   const planStatus = new Map(
     plans.map((p) => [p.id, p.appointment?.mentorship?.status ?? ""]),
   );
-  return openCreditItems(
+  // A return answers the oldest items first, a plan's own included, so it is matched before those are left out.
+  const open = await openCreditItems(
     db,
-    items
-      .map(({ createdAt, correlationId, context }) => ({
-        createdAt,
-        ofSession: queuedForSession.safeParse(context).success,
-        paymentId: correlationId?.slice(PARTIAL_CREDIT_PREFIX.length) ?? null,
-      }))
-      .filter((item) => {
-        const status = planStatus.get(item.paymentId ?? "");
-        return (
-          status === undefined ||
-          (item.ofSession && ENDED_PLAN_STATUSES.has(status))
-        );
-      }),
+    items.map(({ createdAt, correlationId, context }) => ({
+      createdAt,
+      ofSession: queuedForSession.safeParse(context).success,
+      paymentId: correlationId?.slice(PARTIAL_CREDIT_PREFIX.length) ?? null,
+    })),
   );
+  return open.filter((item) => {
+    const status = planStatus.get(item.paymentId ?? "");
+    return (
+      status === undefined ||
+      (item.ofSession && ENDED_PLAN_STATUSES.has(status))
+    );
+  });
 }
 
 /**

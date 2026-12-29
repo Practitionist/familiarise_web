@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedCase } from "../seed";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
+import { sessionRefundCharges } from "../../../lib/backoffice/session-refund-charges";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
 import { HOUR_MS, seedLearner } from "./harness";
@@ -198,12 +199,40 @@ it("half-refund terms: a cut-short session refunded ₹750 by the cancel, then r
       actorUserId,
     });
 
+  // What the staff limits judge is what the ruling sends.
+  const charged = async (outcome: "HOST_ABSENT" | "PLATFORM_OUTAGE") =>
+    (await sessionRefundCharges(prisma, plan.occurrenceId, outcome)).map(
+      (c) => c.newPaise,
+    );
+  expect(await charged("HOST_ABSENT")).toEqual([75_000]);
+  expect(await charged("PLATFORM_OUTAGE")).toEqual([75_000]);
+
   await rule("HOST_ABSENT");
   expect(await refundedPaise(plan.paymentId)).toBe(300_000);
+  expect(await charged("PLATFORM_OUTAGE")).toEqual([]);
 
   // Ruled an outage afterwards, it has already come back in full.
   await rule("PLATFORM_OUTAGE");
   expect(await refundedPaise(plan.paymentId)).toBe(300_000);
+});
+
+it("a void the expert's own cancel had returned in full is charged nothing, and its ruling sends nothing", async () => {
+  const plan = await planWith("cut short, already void");
+  expect(
+    await hostCancels(plan.host, plan.appointmentId, {
+      expectedRefundPaise: 3 * SHARE,
+    }),
+  ).toMatchObject({ status: 200 });
+
+  expect(
+    await sessionRefundCharges(prisma, plan.occurrenceId, "HOST_ABSENT"),
+  ).toEqual([]);
+  await overturnSessionOutcome({
+    occurrenceId: plan.occurrenceId,
+    outcome: "HOST_ABSENT",
+    actorUserId: (await seedLearner()).userId,
+  });
+  expect(await refundedPaise(plan.paymentId)).toBe(3 * SHARE);
 });
 
 it("a ₹500 goodwill refund before the cancel counts towards the ruined session's ₹1,500, as it does when the outage is known first", async () => {
