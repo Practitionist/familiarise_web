@@ -218,7 +218,7 @@ interface MentorshipSessionPrice {
 }
 
 /** One session's share of the plan payment, falling back to the plan's list price. */
-function mentorshipSessionPrice(
+export function mentorshipSessionPrice(
   mentorship: {
     sessionsTotal: number | null;
     mentorshipPlan: { totalSessions: number; pricePaise: number } | null;

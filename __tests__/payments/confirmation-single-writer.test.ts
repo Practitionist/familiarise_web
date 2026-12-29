@@ -100,6 +100,11 @@ vi.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
+const parkUnappliedCapture = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/webhooks/unapplied-capture", () => ({
+  parkUnappliedCapture: (...a: unknown[]) => parkUnappliedCapture(...a),
+}));
+
 const findUnique = vi.hoisted(() => vi.fn());
 const updateMany = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
@@ -109,6 +114,7 @@ vi.mock("../../lib/prisma", () => ({
       findUnique: (...a: unknown[]) => findUnique(...a),
       updateMany: (...a: unknown[]) => updateMany(...a),
     },
+    $transaction: (work: (tx: unknown) => unknown) => work({}),
   },
 }));
 
@@ -459,6 +465,28 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
     expect(ordersFetch).toHaveBeenCalledWith(ORDER_ID);
     expect(res.status).toBe(400);
     expect((await res.json()).retryAfter).toBeUndefined();
+  });
+
+  it("confirms with the INR capture when one in another currency is listed first, and parks the other", async () => {
+    ordersFetch.mockResolvedValue({ status: "paid", notes: {} });
+    const capture = { status: "captured", amount: 50000, notes: [] };
+    ordersFetchPayments.mockResolvedValue({
+      items: [
+        { ...capture, id: "pay_usd", currency: "USD" },
+        { ...capture, id: PAY_ID, currency: "INR" },
+      ],
+    });
+
+    await verifyGet(verifyRequest());
+
+    expect(routeCapturedPayment).toHaveBeenCalledTimes(1);
+    expect(routeCapturedPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ gatewayPaymentId: PAY_ID, currency: "INR" }),
+    );
+    expect(parkUnappliedCapture).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(parkUnappliedCapture.mock.calls[0])).toContain(
+      "pay_usd",
+    );
   });
 
   it("hands the pipeline the order's notes when the captured payment carries none", async () => {
