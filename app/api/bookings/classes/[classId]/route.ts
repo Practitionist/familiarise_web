@@ -21,6 +21,7 @@ import {
   UNTOUCHED_EVENT,
 } from "@/lib/booking/offering-delete";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import { NO_ROW_ID } from "@/schemas/common/id";
 
 export async function GET(
@@ -122,7 +123,7 @@ export async function PUT(
       );
     }
 
-    // Only the owning expert or ADMIN/STAFF can update a class instance
+    // Only the plan's managing expert or ADMIN/STAFF can update a class instance
     const classData = await writeAsOwnerOrOperator(
       session.user,
       (db) =>
@@ -132,9 +133,9 @@ export async function PUT(
             ...(isPrivileged(session.user.role)
               ? {}
               : {
-                  classPlan: {
-                    expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
-                  },
+                  classPlan: managedAsNamedExpertWhere(
+                    session.user.expertProfileId ?? NO_ROW_ID,
+                  ),
                 }),
           },
           data: {
@@ -215,7 +216,7 @@ export async function DELETE(
   try {
     const { classId } = await params;
 
-    // Only the owning expert or ADMIN/STAFF may delete an instance. The
+    // Only the plan's managing expert or ADMIN/STAFF may delete an instance. The
     // same filter scopes the read and the delete, so a foreign id is a 404
     // rather than an existence oracle.
     const owned = {
@@ -223,9 +224,9 @@ export async function DELETE(
       ...(isPrivileged(session.user.role)
         ? {}
         : {
-            classPlan: {
-              expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
-            },
+            classPlan: managedAsNamedExpertWhere(
+              session.user.expertProfileId ?? NO_ROW_ID,
+            ),
           }),
     };
 

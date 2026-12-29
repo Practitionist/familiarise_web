@@ -203,3 +203,154 @@ export const INVITEE = {
   name: "Ines Invitee",
   email: "ines.invitee@e2e.example.invalid",
 };
+
+// The paid class journey's own pair. Its first session starts within a day, so leaving returns half of that one.
+export const CLASS_BUYER = {
+  name: "Kabir Enrolled",
+  email: "kabir.enrolled@e2e.example.invalid",
+};
+
+export const PAID_CLASS_HOST = {
+  name: "Gita Groupclass",
+  email: "gita.groupclass@e2e.example.invalid",
+};
+
+export const PAID_CLASS = {
+  title: "Interview practice group",
+  pricePaise: 200_000,
+  totalSessions: 4,
+};
+
+// The paid webinar journey's own pair. It starts within a day, when its buyers can no longer leave.
+export const WEBINAR_BUYER = {
+  name: "Tushar Ticket",
+  email: "tushar.ticket@e2e.example.invalid",
+};
+
+export const PAID_WEBINAR_HOST = {
+  name: "Wahida Webinar",
+  email: "wahida.webinar@e2e.example.invalid",
+};
+
+export const PAID_WEBINAR = {
+  title: "Salary talk live",
+  pricePaise: 80_000,
+  durationInHours: 1,
+  maxParticipants: 20,
+};
+
+// The paid mentorship journey's own pair: one session a week for four weeks.
+export const MENTEE = {
+  name: "Meera Mentee",
+  email: "meera.mentee@e2e.example.invalid",
+};
+
+export const MENTOR = {
+  name: "Manav Mentor",
+  email: "manav.mentor@e2e.example.invalid",
+};
+
+export const PAID_MENTORSHIP = {
+  title: "Promotion mentorship",
+  pricePaise: 400_000,
+  totalSessions: 4,
+};
+
+// The paid request journey's own pair: the expert answers first, and the learner pays after.
+export const REQUEST_BUYER = {
+  name: "Rhea Requester",
+  email: "rhea.requester@e2e.example.invalid",
+};
+
+export const PAID_REQUEST_EXPERT = {
+  name: "Arun Approver",
+  email: "arun.approver@e2e.example.invalid",
+};
+
+export const PAID_REQUEST_PLAN = {
+  title: "System design review",
+  pricePaise: 100_000,
+  durationInHours: 1,
+};
+
+// The organisation journeys: each has its own organisation, owner and, where someone books, member and expert.
+export const TOP_UP_ORGANISATION = { name: "Cedar Works", slug: "cedar-works" };
+
+/** Adding money asks for a phone number, which the bank wants. */
+export const TOP_UP_OWNER = {
+  name: "Tara Topup",
+  email: "tara.topup@e2e.example.invalid",
+  phone: "+919812304567",
+};
+
+export const WALLET_ORGANISATION = {
+  name: "Banyan Health",
+  slug: "banyan-health",
+  walletPaise: 500_000,
+};
+
+export const WALLET_OWNER = {
+  name: "Vikram Wallet",
+  email: "vikram.wallet@e2e.example.invalid",
+};
+
+export const WALLET_MEMBER = {
+  name: "Mina Member",
+  email: "mina.member@e2e.example.invalid",
+};
+
+export const WALLET_EXPERT = {
+  name: "Sita Sponsored",
+  email: "sita.sponsored@e2e.example.invalid",
+};
+
+export const WALLET_PLAN = {
+  title: "Team lead coaching",
+  pricePaise: 100_000,
+  durationInHours: 1,
+};
+
+/** Its program covers ₹1,360 a month and charges the member 10% more on what goes past that. */
+export const INVOICE_ORGANISATION = {
+  name: "Sunrise Textiles",
+  slug: "sunrise-textiles",
+  creditBudgetPaise: 136_000,
+  overageSurchargeBps: 1_000,
+};
+
+export const INVOICE_OWNER = {
+  name: "Irfan Invoice",
+  email: "irfan.invoice@e2e.example.invalid",
+};
+
+export const EXTRA_MEMBER = {
+  name: "Esther Extra",
+  email: "esther.extra@e2e.example.invalid",
+};
+
+export const EXTRA_EXPERT = {
+  name: "Farah Further",
+  email: "farah.further@e2e.example.invalid",
+};
+
+export const EXTRA_PLAN = {
+  title: "Negotiation deep dive",
+  pricePaise: 200_000,
+  durationInHours: 1,
+};
+
+export const BILLED_ORGANISATION = {
+  name: "Monsoon Foods",
+  slug: "monsoon-foods",
+};
+
+export const BILLED_OWNER = {
+  name: "Bela Billed",
+  email: "bela.billed@e2e.example.invalid",
+};
+
+export const ISSUED_INVOICE = {
+  invoiceNumber: "MF-2026-0001",
+  subtotalPaise: 1_000_000,
+  igstPaise: 180_000,
+};

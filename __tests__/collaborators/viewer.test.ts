@@ -17,6 +17,7 @@ import {
   collaborationWorld,
   member,
   orgPlan,
+  personalPlan,
   SENT_AT,
   teamRow,
   type WorldMembership,
@@ -164,6 +165,28 @@ describe("resolveCollaborationViewer", () => {
         });
       },
     );
+
+    it("counts nobody the organisation has suspended among the team, and still shows an invitee their invitation", async () => {
+      world.plan = orgPlan();
+      const everyone = ["u-presenter", "u-crew", "u-invitee"];
+      world.memberships = everyone.map((id) => member(id, "EXPERT"));
+      await expect(viewerOf("u-presenter")).resolves.toMatchObject({
+        kind: "presenter",
+      });
+      world.memberships = everyone.map((id) =>
+        member(id, "EXPERT", "SUSPENDED"),
+      );
+      await expect(viewerOf("u-presenter")).resolves.toEqual({ kind: "none" });
+      await expect(viewerOf("u-crew")).resolves.toEqual({ kind: "none" });
+      await expect(viewerOf("u-invitee")).resolves.toMatchObject({
+        kind: "invitee",
+      });
+      // On a personal plan no organisation has a say.
+      world.plan = personalPlan();
+      await expect(viewerOf("u-presenter")).resolves.toMatchObject({
+        kind: "presenter",
+      });
+    });
 
     it("gives a deactivated organisation no manager at all", async () => {
       world.plan = orgPlan("DEACTIVATED");

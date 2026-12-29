@@ -2,7 +2,7 @@
 title: Collaborators — permissions and roles
 type: reference
 status: live
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-28
 ---
 
 # Collaborators: permissions and roles
@@ -20,6 +20,8 @@ This page answers three questions: who may change a plan's team, what each audie
 | `crew`      | The caller holds an accepted `CREW` row on the plan.                                                                                                                                                                                                                                     |
 | `invitee`   | The caller holds a `PENDING` row on the plan.                                                                                                                                                                                                                                            |
 | `none`      | Anyone else.                                                                                                                                                                                                                                                                             |
+
+On an organisation's plan an accepted collaborator that organisation has suspended is `none` until reinstated (`mayHostSession`), and their row stays. They may still leave: the leave route asks for the caller's own row, not the viewer. A pending invitation still shows; accepting it reads their standing again.
 
 A manager also carries `canWrite`. It is true on a personal plan, and on an organisation's plan only while the organisation is `ACTIVE`. An organisation that is not active can be read by its managers and not changed; a `DEACTIVATED` organisation has no manager at all. `requireManager` (`lib/api/collaborations/http.ts`) turns both into a 403 `FORBIDDEN` with a sentence that says which.
 
