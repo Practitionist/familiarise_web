@@ -337,6 +337,32 @@ export async function followCorrectedFault(
   return changed;
 }
 
+/** What {@link followCorrectedFault} would move on each payment were this session ruled so; for the staff limits. Read only. */
+export async function correctedPayPaise(
+  tx: Tx,
+  paymentIds: readonly string[],
+  ruling: { occurrenceId: string; byPlatform: boolean },
+): Promise<Map<string, number>> {
+  const moving = new Map<string, number>();
+  for (const paymentId of paymentIds) {
+    const parts = await readSessionPay(tx, paymentId);
+    const kept = await readKeptPay(tx, [paymentId]);
+    if (parts.length + kept.length === 0) continue;
+    const sessions = await sessionsPaidBy(tx, [
+      ...new Set([...parts, ...kept].map((p) => p.name)),
+    ]);
+    const paise = [...parts, ...kept.map((k) => ({ ...k, borne: true }))]
+      .filter(
+        (p) =>
+          sessions.get(p.name)?.occurrenceId === ruling.occurrenceId &&
+          p.borne !== ruling.byPlatform,
+      )
+      .reduce((sum, p) => sum + p.paise, 0);
+    if (paise > 0) moving.set(paymentId, paise);
+  }
+  return moving;
+}
+
 /** Refuses while the bank has not answered on a payout that carries any of these shares. */
 async function refuseInFlight(
   tx: Tx,

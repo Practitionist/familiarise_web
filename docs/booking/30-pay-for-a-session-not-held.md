@@ -97,6 +97,7 @@ Example, ₹1,200 for the session, before tax:
 
 - **How it is kept.** A refund that takes such pay records it (`session-pay:<refund>`), because an earning's reversal is never undone. Each part then moves by its own journals, which name the refund, the share and the payout and carry the number of the change: `kept-pay-given-…` to the platform, `kept-pay-owed-…` to the payee. Pay the platform had kept ends with `kept-pay-corrected:`, and what the shares give is `kept-pay-taken:`. The same ruling again moves nothing.
 - **What was paid back already.** It is a credit on what they owe, and [staff send it](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#a-returned-fee-already-paid). An unsent payout that holds the debt back is cancelled first, so money that never left is not sent by hand.
+- **Staff limits.** The pay it moves counts like a refund: above ₹5,000 on one payment, or past ₹30,000 in 24 hours with their refunds, an admin decides it ([how](../finance/70-operations/08-staff-refund-limits.md)).
 - **Tax** moves with the pay, in the current quarter ([how](../finance/40-payouts/06-tds-withholding.md#a-corrected-ruling)).
 - **The payout comes back later:** the platform's cost ends and the shares wait again. **It is confirmed late:** the ruling of that moment counts, and a later one moves it again.
 - **A consultation cancelled for the expert's absence** follows an incident found over it, when the incident covers every session the claim cancelled. The strike stays for staff to look at.

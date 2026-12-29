@@ -38,7 +38,7 @@ An expert who cancels a confirmed booking gets one strike. Their organisation an
 
 **Pay for a session later ruled not held.** On a class or a mentorship, pay already released (K11, M15) is taken back if it has not been sent to the bank, also out of a payout being prepared. Example: ₹800 for session 3 is ready on Monday, staff void session 3 on Tuesday, and Friday's payout leaves it out. If the session is later ruled held, or made up, the pay is dated and released again. In full: [pay for a session not held](./30-pay-for-a-session-not-held.md).
 
-**When the bank already has that pay, it depends on whose fault it was.** The learner's refund is the same either way. A payout we marked failed counts as at the bank once the bank confirms it. If staff later correct whose fault it was, the ₹1,200 follows, both ways ([how](./30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was)).
+**When the bank already has that pay, it depends on whose fault it was.** The learner's refund is the same either way. A payout we marked failed counts as at the bank once the bank confirms it. If staff later correct whose fault it was, the ₹1,200 follows, both ways ([how](./30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was)). Above ₹5,000, an admin makes the correction.
 
 | Why the session was not held                      | The expert's pay for it                                              | Example: ₹1,500 refunded, ₹1,200 of it the expert's |
 | ------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------- |

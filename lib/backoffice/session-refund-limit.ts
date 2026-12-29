@@ -1,6 +1,6 @@
 /**
  * The staff refund limits on a decision about one session: refused before anything changes, and reserved on the door's
- * audit row at what the decision can refund, whenever a job sends it. ADMIN is neither priced nor held.
+ * audit row at what the decision can refund, whenever a job sends it, and the pay a corrected ruling moves. ADMIN is neither priced nor held.
  */
 import { z } from "zod";
 
@@ -17,7 +17,7 @@ import {
 import type { OnRollback, OpsActor, RecordOpsIntent } from "./ops-action-log";
 import { refusalResponse } from "./ops-refusal";
 import { OpsRefusal } from "./ops-refusal-error";
-import { sessionRefundCharges } from "./session-refund-charges";
+import { sessionLimitCharges } from "./session-refund-charges";
 import {
   inDecisionWords,
   moneyActorOf,
@@ -94,8 +94,15 @@ export async function decideWithinStaffLimit<T>(
       recordIntent: door.recordIntent,
     },
     () =>
-      prisma.$transaction((tx) =>
-        sessionRefundCharges(tx, session.occurrenceId, session.decision),
+      prisma.$transaction(
+        async (tx) =>
+          (
+            await sessionLimitCharges(
+              tx,
+              session.occurrenceId,
+              session.decision,
+            )
+          ).limited,
       ),
   ).catch((error: unknown) => {
     throw inDecisionWords(error);
@@ -126,7 +133,7 @@ export async function holdSessionDecision(
     await bookingRefOf(tx, session.occurrenceId),
   );
   door.onRollback(release);
-  const charges = await sessionRefundCharges(
+  const { limited: charges } = await sessionLimitCharges(
     tx,
     session.occurrenceId,
     session.decision,
@@ -144,7 +151,7 @@ export async function previewSessionDecision(
 ): Promise<{ refundPaise: number; refusal: string | null }> {
   try {
     return await prisma.$transaction(async (tx) => {
-      const charges = await sessionRefundCharges(
+      const { refunds, limited } = await sessionLimitCharges(
         tx,
         session.occurrenceId,
         session.decision,
@@ -152,7 +159,7 @@ export async function previewSessionDecision(
       const refusal = await assertBoundedRefund(
         tx,
         decidingActor(actor, session),
-        charges,
+        limited,
       ).then(
         () => null,
         (error: unknown) => {
@@ -161,7 +168,7 @@ export async function previewSessionDecision(
           throw refused;
         },
       );
-      return { refundPaise: refundTotalPaise(charges), refusal };
+      return { refundPaise: refundTotalPaise(refunds), refusal };
     });
   } catch (error) {
     // A seat with no record of what it bought: the door refuses the same way.

@@ -3,7 +3,7 @@ title: Staff refund limits
 type: reference
 audience: engineers who add or change a door that refunds
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 
 # Staff refund limits
@@ -32,6 +32,8 @@ The doors, and what each one counts:
 - A class session: each live seat's share of it (`sessionOutstandingPaise`), and for a platform outage the share of each seat released after it.
 - A mentorship session: what the plan's end would refund for it (`planEndMarker`), less what was already given back towards it. It moves no money while the plan runs, but goes back at the end if it is not taken again, so it counts now. A plan paid in credit counts its whole credit when nothing of it is left standing. A void on a plan the learner has cancelled, ruled an outage or an expert's absence, counts only what the cancel left of its share, as the ruling sends it (`lateOutagePaise`): ₹750 when a ₹1,500 session came back at half.
 - Nothing for what the job leaves to a person: a seat still on hold, one paid in credit in a class or webinar, part of a plan paid in credit, or a paid trial its expert did not miss. Nothing either for a session made up already, or a void whose refund an earlier decision started.
+
+**A correction of who lost a session** counts too ([decided](../../booking/30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was) by the owner on 29 December 2026). The refund has already run, so the decision moves the expert's or organisation's pay instead, and `sessionLimitCharges` adds that pay in either direction. It is judged against ₹5,000 by itself, with only what the same decision refunds, because nearly every correction follows a refund of the same session. For example, a ₹12,000 session corrected from the expert's fault to ours answers `ADMIN_REQUIRED` for staff; a ₹4,000 one passes and takes ₹4,000 of their ₹30,000.
 
 ## What is already committed on a payment
 

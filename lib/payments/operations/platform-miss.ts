@@ -61,7 +61,8 @@ async function sessionPaidBy(
 }
 
 const VERDICT = { completionStatus: true, outcome: true } as const;
-const isPlatforms = (session: {
+/** Whether a void, or a session a claim cancelled, stands as lost to the platform. */
+export const isPlatforms = (session: {
   completionStatus: OccurrenceCompletionStatus;
   outcome: OccurrenceOutcome | null;
 }) =>
@@ -74,7 +75,9 @@ const isPlatforms = (session: {
 export async function sessionsPaidBy(
   tx: Pick<Tx, "appointmentOccurrence" | "refund">,
   names: readonly string[],
-): Promise<Map<string, { byPlatform: boolean; startsAt: Date }>> {
+): Promise<
+  Map<string, { occurrenceId: string; byPlatform: boolean; startsAt: Date }>
+> {
   const isCover = (name: string) => name.startsWith(GOODWILL_NAME_PREFIX);
   const refunds = await tx.refund.findMany({
     where: { id: { in: names.filter((name) => !isCover(name)) } },
@@ -101,6 +104,7 @@ export async function sessionsPaidBy(
             [
               name,
               {
+                occurrenceId,
                 byPlatform: isPlatforms(session),
                 startsAt: session.startsAt,
               },

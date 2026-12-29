@@ -37,7 +37,9 @@ import {
   sessionOutstandingPaise,
 } from "@/lib/booking/session-number-refunds";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { correctedPayPaise } from "@/lib/payments/operations/corrected-fault";
 import { wholeReturnPaise } from "@/lib/payments/operations/credit-plan-return";
+import { isPlatforms } from "@/lib/payments/operations/platform-miss";
 import {
   owedBalancePaise,
   REFUNDABLE_BALANCE_SELECT,
@@ -549,4 +551,55 @@ export async function sessionRefundCharges(
       ? [chargeOn(paymentId, on, newPaise, "none")]
       : [];
   });
+}
+
+/**
+ * `sessionRefundCharges` with the pay a corrected ruling moves on a session already void. That pay is judged with what
+ * the same decision refunds, never with the learner's refund that already ran: nearly every correction follows one.
+ */
+export async function sessionLimitCharges(
+  db: Tx,
+  occurrenceId: string,
+  decision: SessionDecision,
+): Promise<{ refunds: RefundCharge[]; limited: RefundCharge[] }> {
+  const refunds = await sessionRefundCharges(db, occurrenceId, decision);
+  if (decision === "CANCEL_SESSION" || !canRefundSession(decision)) {
+    return { refunds, limited: refunds };
+  }
+  const session = await db.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: {
+      completionStatus: true,
+      appointment: {
+        select: {
+          payments: {
+            where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+            select: { id: true },
+          },
+        },
+      },
+    },
+  });
+  if (session?.completionStatus !== "VOIDED") {
+    return { refunds, limited: refunds };
+  }
+  const pay = await correctedPayPaise(
+    db,
+    session.appointment.payments.map((p) => p.id),
+    {
+      occurrenceId,
+      byPlatform: isPlatforms({
+        completionStatus: "VOIDED",
+        outcome: decision,
+      }),
+    },
+  );
+  const corrections = [...pay].map(([paymentId, newPaise]) => ({
+    paymentId,
+    newPaise,
+    priorPaise: refunds
+      .filter((r) => r.paymentId === paymentId)
+      .reduce((sum, r) => sum + r.newPaise, 0),
+  }));
+  return { refunds, limited: [...refunds, ...corrections] };
 }
