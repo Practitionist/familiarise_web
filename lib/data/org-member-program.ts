@@ -10,6 +10,7 @@
  */
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 export async function getMyProgramData(params: {
   orgId: string;
   orgMembershipId: string;
@@ -33,13 +34,20 @@ export async function getMyProgramData(params: {
         include: {
           licensedSeatConfig: true,
           creditPoolConfig: true,
-          contract: { select: { id: true, status: true } },
+          contract: {
+            select: {
+              id: true,
+              status: true,
+              billingAccount: { select: { fundingSource: true } },
+            },
+          },
         },
       },
     },
   });
 
-  // Latest 20 utilizations across this membership's assignments. Pull the
+  // Latest 20 bookings counted against this membership's assignments, so none
+  // the member paid for. Pull the
   // assignmentId set first so the WHERE stays index-friendly.
   const allAssignmentIds = await prisma.programAssignment.findMany({
     where: { orgMembershipId },
@@ -50,6 +58,7 @@ export async function getMyProgramData(params: {
         relationLoadStrategy: "join",
         where: {
           programAssignmentId: { in: allAssignmentIds.map((a) => a.id) },
+          payment: orgFundedLegsWhere(),
         },
         orderBy: { createdAt: "desc" },
         take: 20,
