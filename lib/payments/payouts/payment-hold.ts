@@ -7,7 +7,10 @@ import { EarningsHoldReason, EarningStatus } from "@prisma/client";
 
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
-import { cancelOpenPayoutsForPayments } from "./cancel-open-payouts";
+import {
+  cancelOpenPayoutsForPayment,
+  cancelOpenPayoutsForPayments,
+} from "./cancel-open-payouts";
 import { lockPayoutsOf } from "./unsent-payout";
 import {
   EarningsHoldRaceError,
@@ -35,6 +38,22 @@ export async function lockPaymentsTx(
   const ids = [...new Set(paymentIds)];
   if (ids.length === 0) return;
   await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+}
+
+/**
+ * Before a refund is reserved or takes a payment's shares: every payout of it whose send has not started is
+ * cancelled, so no share is taken from under a payout. The pending refund keeps them out of the next batch.
+ */
+export async function stopPayoutsForRefundTx(
+  tx: Tx,
+  paymentId: string,
+): Promise<void> {
+  await lockPaymentsTx(tx, [paymentId]);
+  await cancelOpenPayoutsForPayment(
+    tx,
+    paymentId,
+    "Cancelled: a linked payment is being refunded",
+  );
 }
 
 /** The payments' earnings in these statuses, by side; one statement at a time, as a transaction runs. */

@@ -22,34 +22,23 @@ import {
   stampRefundOwed,
   stampRefundsOwed,
 } from "../../../lib/payments/operations/refund-owed";
-import {
-  createOrgPayoutBatch,
-  processOrgPayout,
-} from "../../../lib/payments/payouts/org-payout-service";
-import {
-  createPayoutBatch,
-  processPayoutById,
-} from "../../../lib/payments/payouts/payout-service";
-import { seedOrgWithExpert } from "../enterprise/harness-org";
-import {
-  firstCommitsWhileSecondWaits,
-  HOUR_MS,
-  seedHost,
-  seedLearner,
-} from "./harness";
+import { OpsRefusal } from "../../../lib/backoffice/ops-refusal-error";
+import { newId } from "../../../lib/ids/new-id";
+import { holdPaymentForCase } from "../../../lib/support/case-holds";
+import { firstCommitsWhileSecondWaits } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
-import {
-  approvedOrgPayout,
-  mintApproved,
-  seedReadyEarning,
-  seedVerifiedAccount,
-} from "./harness-payout-failures";
 import {
   payoutDoublesForSuite,
   razorpayX,
   sendStart,
 } from "./harness-payout-mocks";
-import { balancePaise, seedDebt } from "./harness-payouts";
+import {
+  A,
+  B,
+  expertClaim,
+  orgClaim,
+  type Claim,
+} from "./harness-unsent-claim";
 
 openPayoutControlsForSuite();
 payoutDoublesForSuite();
@@ -57,146 +46,6 @@ beforeEach(() => {
   sendStart.before = null;
   vi.stubEnv("ENABLE_LIVE_PAYOUTS", "true");
 });
-
-const A = 120_000;
-const B = 240_000;
-const DEBT = 100_000;
-
-/** What a cancelled claim leaves on the payout. */
-const UNDONE = {
-  status: "CANCELLED",
-  tdsDeductedAt: null,
-  debitAccountHash: null,
-  sentFundAccountId: null,
-  sendStartedAt: null,
-};
-
-/** The bookings' payments, and what the test reads of the payout that holds their pay. */
-interface Claim {
-  a: string;
-  b: string;
-  payoutId: string;
-  send: () => Promise<unknown>;
-  payout: () => Promise<{ status: string; sendStartedAt: Date | null }>;
-  /** Its money and dates are staged. */
-  staged: () => Promise<boolean>;
-  /** Its tax and the debt it recovered are given back. */
-  undone: () => Promise<void>;
-  shares: () => Promise<Record<"a" | "b", [string, string | null]>>;
-  /** Mints the payee's next payout: its id, and the pay it covers before tax. */
-  next: () => Promise<{ id: string; coversPaise: number }>;
-}
-
-/** An expert's two shares in one approved payout that takes back a ₹1,000 debt. */
-async function expertClaim(): Promise<Claim> {
-  const { expertProfileId } = await seedHost();
-  await seedVerifiedAccount(expertProfileId);
-  await seedDebt(expertProfileId, DEBT);
-  const share = async (paise: number) =>
-    seedReadyEarning(expertProfileId, (await seedLearner()).userId, paise);
-  const [a, b] = [await share(A), await share(B)];
-  const { id, amountPaise } = await mintApproved(expertProfileId);
-  expect(amountPaise).toBe(A + B);
-  const payout = () => prisma.expertPayout.findUniqueOrThrow({ where: { id } });
-  const of = async (earningId: string): Promise<[string, string | null]> => {
-    const row = await prisma.expertEarnings.findUniqueOrThrow({
-      where: { id: earningId },
-    });
-    return [row.status, row.payoutId];
-  };
-  return {
-    a: a.paymentId,
-    b: b.paymentId,
-    payoutId: id,
-    send: () => processPayoutById(id),
-    payout,
-    staged: async () => {
-      const row = await payout();
-      return row.tdsAmountPaise > 0 && row.dailyCapAdmittedAt !== null;
-    },
-    undone: async () => {
-      expect(await payout()).toMatchObject({
-        ...UNDONE,
-        dailyCapAdmittedAt: null,
-        tdsAmountPaise: 0,
-        netAmountPaise: null,
-      });
-      expect(await balancePaise("EXPERT_RECEIVABLE", expertProfileId)).toBe(
-        DEBT,
-      );
-    },
-    shares: async () => ({ a: await of(a.id), b: await of(b.id) }),
-    next: async () => {
-      const { batchId } = await createPayoutBatch([expertProfileId]);
-      const row = await prisma.expertPayout.findFirstOrThrow({
-        where: { expertProfileId, batchId },
-      });
-      return { id: row.id, coversPaise: row.amountPaise };
-    },
-  };
-}
-
-/** The same two shares of an organisation. */
-async function orgClaim(): Promise<Claim> {
-  const host = await seedHost();
-  const { orgId } = await seedOrgWithExpert(host);
-  const share = async (paise: number) => {
-    // The expert's own share is not the subject: it waits.
-    const expert = await seedReadyEarning(
-      host.expertProfileId,
-      (await seedLearner()).userId,
-      paise,
-    );
-    await prisma.expertEarnings.update({
-      where: { id: expert.id },
-      data: { status: "PENDING", holdUntilAt: null },
-    });
-    return prisma.organizationEarnings.create({
-      data: {
-        organizationId: orgId,
-        paymentId: expert.paymentId,
-        grossAmountPaise: expert.grossAmountPaise,
-        platformFeePaise: BigInt(0),
-        orgSharePaise: BigInt(paise),
-        expertSharePaise: BigInt(0),
-        status: "READY",
-        holdUntilAt: new Date(Date.now() - HOUR_MS),
-      },
-    });
-  };
-  const [a, b] = [await share(A), await share(B)];
-  const id = await approvedOrgPayout(orgId);
-  const payout = () =>
-    prisma.organizationPayout.findUniqueOrThrow({ where: { id } });
-  expect((await payout()).netPayoutPaise).toBe(A + B);
-  const of = async (earningId: string): Promise<[string, string | null]> => {
-    const row = await prisma.organizationEarnings.findUniqueOrThrow({
-      where: { id: earningId },
-    });
-    return [row.status, row.orgPayoutId];
-  };
-  return {
-    a: a.paymentId,
-    b: b.paymentId,
-    payoutId: id,
-    send: () => processOrgPayout(id),
-    payout,
-    staged: async () => (await payout()).tdsDeductedAt !== null,
-    undone: async () => expect(await payout()).toMatchObject(UNDONE),
-    shares: async () => ({ a: await of(a.id), b: await of(b.id) }),
-    next: async () => {
-      const { payoutId } = await createOrgPayoutBatch(
-        orgId,
-        new Date(Date.now() - 90 * 24 * HOUR_MS),
-        new Date(Date.now() + 24 * HOUR_MS),
-      );
-      const row = await prisma.organizationPayout.findUniqueOrThrow({
-        where: { id: payoutId },
-      });
-      return { id: row.id, coversPaise: row.netPayoutPaise };
-    },
-  };
-}
 
 /** The bank opens a chargeback on booking A, as the gateway's webhook delivers it. */
 async function openDispute({ a }: Claim, disputeId = `disp_${randomUUID()}`) {
@@ -226,7 +75,16 @@ const marker = ({ a }: Claim, key = "cancel") => ({
 });
 const stamp = (claim: Claim) => (tx: Tx) => stampRefundOwed(tx, marker(claim));
 
-/** Every way money falls due on booking A, and how its share waits afterwards. */
+const caseHold = ({ a }: Claim) =>
+  prisma.$transaction((tx) =>
+    holdPaymentForCase(tx, {
+      caseId: newId(),
+      paymentId: a,
+      note: "database tier",
+    }),
+  );
+
+/** Every way booking A's pay stops being payable, and how its share waits afterwards. */
 const DOORS: [string, (c: Claim) => Promise<unknown>, string][] = [
   ["a chargeback opens", (c) => openDispute(c), "HELD"],
   ["a refund falls due", (c) => prisma.$transaction(stamp(c)), "READY"],
@@ -249,6 +107,7 @@ const DOORS: [string, (c: Claim) => Promise<unknown>, string][] = [
     },
     "HELD",
   ],
+  ["staff hold it for a complaint", caseHold, "HELD"],
 ];
 
 describe.each([
@@ -286,7 +145,11 @@ describe.each([
     async (_, falls) => {
       const claim = await claimed();
       razorpayX.createPayout.mockImplementation(async () => {
-        await falls(claim);
+        // A staff hold says it came too late; the other doors just leave the payout.
+        await falls(claim).catch((err: unknown) => {
+          if (!(err instanceof OpsRefusal) || err.code !== "PAYOUT_IN_FLIGHT")
+            throw err;
+        });
         return { id: `pout_${claim.payoutId}`, status: "processing" };
       });
 

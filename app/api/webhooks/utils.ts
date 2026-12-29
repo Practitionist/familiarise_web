@@ -110,6 +110,10 @@ import {
 import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import {
+  lockPaymentsTx,
+  stopPayoutsForRefundTx,
+} from "@/lib/payments/payouts/payment-hold";
 import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
 import {
   keptPaiseOf,
@@ -1414,6 +1418,7 @@ export async function handleRefundCreated(
           }),
           ...(bookedPaise < amount && { gatewayAmountPaise: amount }),
         };
+        await stopPayoutsForRefundTx(tx, payment.id);
         const createdRefund = await tx.refund.create({
           data: {
             amountPaise: bookedPaise,
@@ -1734,6 +1739,8 @@ export async function handleDisputeCreated(
             `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
           );
         }
+        // The payment before its payouts and earnings, as every door that moves them locks it.
+        await lockPaymentsTx(tx, [payment.id]);
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,

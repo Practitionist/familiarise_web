@@ -116,9 +116,9 @@ sequenceDiagram
 5. **Risk gates** (below).
 6. **The row**: key `payout_<expertProfileId>_<batchId>`; `APPROVED` with approver `SYSTEM_AUTO_APPROVE` when no gate holds it, else `PENDING` with every gate in `holdGates`, which is never cleared; the bank method from the account type; and the MSME deadline `mustPayByAt` ([MSME](../60-tax/04-msme-statutory-exports-and-calendar.md)).
 7. **Debt**: what the expert owes is netted from the payout as a reservation that the send settles, leaving ₹250 and the most tax the payout can carry ([how much a payout gives](05-org-payouts-and-clawbacks.md#how-much-a-payout-gives-to-an-experts-debt)). No debt stops a payout.
-8. **Claim** the chosen earnings `READY` to `BATCHED` with the same filter; a different count rolls everything back.
+8. **Claim** the chosen earnings `READY` to `BATCHED` with the same filter, their payments locked since they were chosen ([the lock order](../../booking/30-pay-for-a-session-not-held.md#the-lock-order)); a different count rolls everything back.
 
-A gate that appears after batching un-batches. A chargeback, an owed refund, a refund left to a person or a support-case hold cancels the payout in the same transaction while its send has not started, its earnings return to `READY`, and the next batch pays the rest ([the rule](../30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent)). A support-case hold is refused instead once the payout is `PROCESSING`.
+A gate that appears after batching un-batches. A chargeback, a refund (owed, sent or left to a person) or a support-case hold cancels the payout in the same transaction while its send has not started, its earnings return to `READY`, and the next batch pays the rest ([the rule](../30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent)).
 
 For example, Hannah has two `READY` earnings of ₹2,000.00 (200,000 paise). On Monday night ₹1,500.00 becomes owed back on the first payment. The batch mints ₹2,000.00 for the second earning alone, and the first joins a later batch after the refund has gone out.
 
@@ -245,7 +245,7 @@ For each payout (`processSinglePayout`), in order:
 
 On a payout that recovers a debt, the stage settles the mint's reservation in one order: tax in full, then ₹250 for the expert, then the debt, and it releases the rest back to the debt ([why](05-org-payouts-and-clawbacks.md#why-tax-comes-before-the-debt)).
 
-A chargeback or an owed refund that commits after staging and before the send-start mark cancels the payout, and the mark is then refused. One that commits after the mark is caught at completion, as a clawback. A member overage retry that commits after the no-op write is ordered after the send, so the payout goes out and the member is still charged.
+A chargeback, a refund or a support-case hold that commits after staging and before the send-start mark cancels the payout, and the mark is then refused. A chargeback or a refund that commits after the mark is caught at completion, as a clawback; the hold is refused. A member overage retry that commits after the no-op write is ordered after the send, so the payout goes out and the member is still charged.
 
 ## Payout statuses
 

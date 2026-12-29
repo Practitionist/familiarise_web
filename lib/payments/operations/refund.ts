@@ -110,6 +110,7 @@ import {
   type SeatDecision,
 } from "./refund-seat";
 import { releaseHoldAnsweredByRefundTx } from "./seat-share-row";
+import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { generateOrgCreditNoteNumber } from "@/lib/payments/billing/credit-note-numbering";
@@ -728,6 +729,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             { handPaise: requested, settled: settledOwed },
           );
 
+          await stopPayoutsForRefundTx(tx, input.paymentId);
           return tx.refund.create({
             data: {
               paymentId: input.paymentId,
@@ -1312,6 +1314,7 @@ export async function applyRefundCascade(
     };
   }
 
+  await stopPayoutsForRefundTx(tx, rawInput.paymentId);
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: rawInput.paymentId },
     include: cascadePaymentInclude(),

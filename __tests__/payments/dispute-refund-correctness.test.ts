@@ -179,6 +179,7 @@ function txStub() {
         return store.payments.get(where.id as string) ?? null;
       }),
     },
+    $queryRaw: async () => [],
     dispute: {
       findUnique: vi.fn(
         async ({ where }: { where: Row }) =>

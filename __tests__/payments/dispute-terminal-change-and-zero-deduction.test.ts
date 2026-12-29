@@ -365,6 +365,7 @@ function makeTx(): Tx {
         return { count };
       }),
     },
+    $queryRaw: vi.fn(async () => []),
     dispute: {
       // The payment's other settled losses: none.
       findMany: vi.fn(async () => []),

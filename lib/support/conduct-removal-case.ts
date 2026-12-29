@@ -442,7 +442,7 @@ function seatPayment(db: PrismaLike, appointmentId: string, userId: string) {
 
 /**
  * Holds the seat's unpaid earnings for the case; a free seat has none, and a payment another
- * refund holds, or a payout already sending, is left alone and the case says why. Returns whether the case holds it.
+ * refund holds, or pay in a payout that went to the bank or may have, is left alone and the case says why. Returns whether the case holds it.
  */
 export async function holdSeatEarningsTx(
   tx: Tx,

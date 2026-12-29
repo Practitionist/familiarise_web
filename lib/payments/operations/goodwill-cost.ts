@@ -10,6 +10,7 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { KEPT_PAY_FAMILY } from "@/lib/payments/payouts/kept-pay";
+import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
@@ -203,6 +204,7 @@ export async function coverWithGoodwill(
     select: { id: true },
   });
   if (covered) return;
+  await stopPayoutsForRefundTx(tx, close.paymentId);
   const payment = await tx.payment.findUniqueOrThrow({
     relationLoadStrategy: "join",
     where: { id: close.paymentId },

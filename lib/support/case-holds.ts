@@ -15,6 +15,7 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { lockPaymentsTx } from "@/lib/payments/payouts/payment-hold";
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
@@ -72,28 +73,15 @@ async function placeCaseHold(
 }
 
 /**
- * Freezes the payment's unpaid earnings for the case: payouts not yet sent are
- * cancelled first, and a payout already being sent refuses the hold.
+ * Freezes the payment's unpaid earnings for the case: a payout whose send has
+ * not started, claimed or not, is cancelled first and its other earnings go with
+ * the next one; one that went to the bank, or may have, refuses the hold.
  */
 export async function holdPaymentForCase(
   tx: Tx,
   input: { caseId: string; paymentId: string; note: string },
 ): Promise<HeldEarnings & { cancelledPayoutIds: string[] }> {
-  const sending = { status: "PROCESSING" as const };
-  const inFlight =
-    (await tx.expertEarnings.findFirst({
-      where: { paymentId: input.paymentId, payout: sending },
-      select: { id: true },
-    })) ??
-    (await tx.organizationEarnings.findFirst({
-      where: { paymentId: input.paymentId, orgPayout: sending },
-      select: { id: true },
-    }));
-  if (inFlight)
-    throw new OpsRefusal(
-      "PAYOUT_IN_FLIGHT",
-      "A linked payout is already being sent. Review it before applying this hold.",
-    );
+  await lockPaymentsTx(tx, [input.paymentId]);
   const cancelled = await cancelOpenPayoutsForPayment(
     tx,
     input.paymentId,
@@ -111,7 +99,7 @@ export async function holdPaymentForCase(
   if (stillBatched)
     throw new OpsRefusal(
       "PAYOUT_IN_FLIGHT",
-      "A linked payout started sending while the hold was placed. Review it before applying this hold.",
+      "This pay is in a payout that went to the bank, or may have. Review that payout before applying this hold.",
     );
   const held = await placeCaseHold(
     tx,

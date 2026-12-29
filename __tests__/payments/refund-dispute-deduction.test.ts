@@ -194,6 +194,13 @@ const mockDb = vi.hoisted(() => ({
   ),
 }));
 
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {

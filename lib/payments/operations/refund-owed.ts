@@ -1035,6 +1035,7 @@ export async function stampRefundsOwed(
   const keys = due.map((m) => m.key);
   const owed = due.map((m) => m.amountPaise);
   const reasons = due.map((m) => m.reason);
+  // The rows are locked in id order, as every door and mint locks them.
   const stamped = await tx.$executeRaw(Prisma.sql`
     UPDATE "Payment" AS p
     SET "refundOwedKey" = v.key,
@@ -1046,7 +1047,9 @@ export async function stampRefundsOwed(
         "updatedAt" = now()
     FROM unnest(${ids}::text[], ${keys}::text[], ${owed}::bigint[], ${reasons}::text[])
       AS v(id, key, owed, reason)
-    WHERE p."id" = ANY(${ids}) AND p."id"::text = v.id
+    WHERE p."id" IN (
+        SELECT "id" FROM "Payment" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE
+      ) AND p."id"::text = v.id
       AND p."refundOwedKey" IS NULL
       AND p."paymentStatus" = 'SUCCEEDED'
       AND p."deletedAt" IS NULL`);

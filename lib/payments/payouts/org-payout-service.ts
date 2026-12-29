@@ -30,6 +30,7 @@ import { acquireLock, releaseLock } from "@/lib/redis";
 import { assertPayoutBalance, reportPayoutBalance } from "./balance-preflight";
 import { PAYOUT_CONSTANTS } from "./constants";
 import {
+  lockPaymentsForMint,
   markOrgSendStarting,
   PayoutCreationStoppedError,
   readPayoutControls,
@@ -424,6 +425,23 @@ export async function createOrgPayoutBatch(
               );
             }
 
+            // An earning with money owed back on its payment stays READY for a later batch.
+            const batchable = {
+              organizationId: orgId,
+              status: "READY",
+              orgPayoutId: null,
+              createdAt: { gte: periodStart, lt: periodEnd },
+              payment: NO_MONEY_OWED_PAYMENT,
+            } satisfies Prisma.OrganizationEarningsWhereInput;
+            const picked = await tx.organizationEarnings.findMany({
+              where: batchable,
+              select: { paymentId: true },
+            });
+            await lockPaymentsForMint(
+              tx,
+              picked.map((e) => e.paymentId),
+            );
+
             const created = await tx.organizationPayout.create({
               data: {
                 organizationId: orgId,
@@ -445,14 +463,7 @@ export async function createOrgPayoutBatch(
             });
 
             const claim = await tx.organizationEarnings.updateMany({
-              // An earning with money owed back on its payment stays READY for a later batch.
-              where: {
-                organizationId: orgId,
-                status: "READY",
-                orgPayoutId: null,
-                createdAt: { gte: periodStart, lt: periodEnd },
-                payment: NO_MONEY_OWED_PAYMENT,
-              },
+              where: batchable,
               data: { orgPayoutId: created.id },
             });
             if (claim.count === 0) {
