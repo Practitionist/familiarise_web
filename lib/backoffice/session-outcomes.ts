@@ -65,6 +65,7 @@ import {
 } from "@/lib/booking/misses";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { oweReleasedSeats } from "@/lib/booking/released-seat-outage";
+import { followSessionRuling } from "@/lib/booking/corrected-ruling";
 import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
@@ -243,6 +244,8 @@ type OverturnArgs = {
     from: OccurrenceOutcome | null;
     notices: PreparedOutcomeNotices | null;
   };
+  /** Asked once the booking is locked and before anything is written; its refusal changes nothing. */
+  assertInTx?: (tx: Tx) => Promise<void>;
 };
 
 /** Ops changing a negative verdict to anything else: both sides were told of it, so both hear the result. */
@@ -361,7 +364,7 @@ async function relabel(
   if (count === 0) {
     throw new OpsRefusal("SESSION_MOVED", "This session changed; reload.");
   }
-  // A relabel moves no money, but a void newly counted against the host feeds D6's flag;
+  // A void newly counted against the host feeds D6's flag;
   // an unconfirmed host void was not counted yet, so ops writing one counts it as a new miss.
   const wasPending =
     isNegativeMoneyOutcome(occ.outcome) && occ.outcomeConfirmedAt === null;
@@ -836,6 +839,15 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     await lockPlanTranches(tx, occ.appointmentId);
     await lockBookingPayments(tx, occ.appointmentId);
   }
+  // A void whose fault changes can move the pay of its booking, so its payments are locked before any other row.
+  if (
+    occ.completionStatus === "VOIDED" &&
+    !occ.appointment.mentorship &&
+    !occ.appointment.classId
+  ) {
+    await lockBookingPayments(tx, occ.appointmentId);
+  }
+  await args.assertInTx?.(tx);
   let strike: SessionStrike | null = null;
   let refund: SessionNoShowRefund | null = null;
   if (args.outcome === "HOST_ABSENT" && occ.appointment.consultation) {
@@ -959,6 +971,10 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
       await dateClassSeatPay(tx, { appointmentId: occ.appointmentId, now });
     }
   }
+  if (occ.completionStatus === "VOIDED" && to === "VOIDED") {
+    // The pay the refund already took or left follows the corrected ruling.
+    await followSessionRuling(tx, occ.appointmentId, now);
+  }
   const reviewed = await stageReviewedNotices(tx, occ, args);
   return {
     before: { completionStatus: occ.completionStatus, outcome: occ.outcome },
@@ -1011,6 +1027,7 @@ export async function overturnSessionOutcome(args: {
   occurrenceId: string;
   outcome: OccurrenceOutcome;
   actorUserId: string;
+  assertInTx?: (tx: Tx) => Promise<void>;
 }) {
   const occ = await prisma.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },

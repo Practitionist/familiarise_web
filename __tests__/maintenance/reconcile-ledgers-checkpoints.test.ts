@@ -28,6 +28,7 @@ const models = vi.hoisted(() => [
   "usageLedgerEntry",
   "overageEvent",
   "organizationPayout",
+  "tdsAdjustment",
   "billingSubscription",
   "program",
   "bookingUtilization",

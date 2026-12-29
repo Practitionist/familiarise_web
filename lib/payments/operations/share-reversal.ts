@@ -27,6 +27,11 @@ import {
   applyPaidExpertClawbacks,
   type PendingExpertClawback,
 } from "@/lib/payments/payouts/paid-expert-clawback";
+import {
+  recordTakenSessionPay,
+  sharesGivenBackApart,
+  type TakenSessionPay,
+} from "@/lib/payments/payouts/session-pay";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { prorate } from "@/lib/payments/utils/money";
 import { clawBackCompletedOrgPayout } from "./reversal-engine";
@@ -69,6 +74,8 @@ type ShareReversalBy = {
   initiatedByUserId?: string | null;
   /** The one session it pays for: when a platform problem voided it, pay already sent for it stays with its payee. */
   miss?: SessionMiss | null;
+  /** The approved sentence a debt's notice carries instead of its generic body. */
+  debtMessage?: (debtPaise: number, rail: "EXPERT" | "ORG") => string;
 };
 
 /** The payouts marked failed that last carried any of these shares, by id, with when they were sent. */
@@ -107,6 +114,39 @@ async function failedPayoutsOf(
 }
 
 type Splits = Awaited<ReturnType<typeof splitShares>>;
+
+/** A part a platform ruling would have left with its payee, before the reversal says what came off which share. */
+type SparedPart = Omit<TakenSessionPay, "ownPaise" | "taxPaise"> & {
+  /** The bank had not answered on its payout yet, so no tax of it was recorded. */
+  onItsWay: boolean;
+};
+
+/** Records what a corrected ruling would give back of what this reversal just took. */
+export async function recordSpared(
+  tx: Tx,
+  paymentId: string,
+  name: string,
+  spared: readonly SparedPart[],
+  applied: { expert: Map<string, number>; org: Map<string, number> },
+  /** The tax given back with each share's part, by share. */
+  taxBack: ReadonlyMap<string, number>,
+): Promise<void> {
+  await recordTakenSessionPay(tx, {
+    paymentId,
+    name,
+    parts: spared.map(({ onItsWay, ...part }) => {
+      const taken = part.rail === "EXPERT" ? applied.expert : applied.org;
+      return {
+        ...part,
+        ownPaise: Math.min(part.paise, taken.get(part.shareId) ?? 0),
+        taxPaise:
+          onItsWay && part.rail === "ORG"
+            ? null
+            : (taxBack.get(part.shareId) ?? 0),
+      };
+    }),
+  });
+}
 
 /**
  * Books each part taken from a share a failed payout had carried in its own journal, and drops it from `applied`, so
@@ -191,14 +231,19 @@ export async function splitShares(
   org: Map<string, number>;
   /** The failed payout that last carried each share, for a refund of one session. */
   failed: Map<string, string>;
+  /** What of this a platform ruling would have left with its payees. */
+  spared: SparedPart[];
 }> {
   // Only a share that went into a payout can have been kept.
-  const kept =
+  const paidOut =
     payment.earnings.some((e) => e.payoutId) ||
-    payment.organizationEarnings.some((o) => o.orgPayoutId)
-      ? await readKeptPay(tx, [payment.id])
-      : [];
+    payment.organizationEarnings.some((o) => o.orgPayoutId);
+  const kept = paidOut ? await readKeptPay(tx, [payment.id]) : [];
   const miss = by.miss ?? null;
+  const givenBack =
+    miss && paidOut
+      ? await sharesGivenBackApart(tx, [payment.id], miss.names)
+      : new Map<string, number>();
   const payouts = miss ? await failedPayoutsOf(tx, payment) : new Map();
   const own =
     miss && (kept.length > 0 || payouts.size > 0)
@@ -206,7 +251,7 @@ export async function splitShares(
       : new Map<string, number>();
   const failed = new Map<string, string>();
   const split = (rows: readonly ReversibleShare[]) =>
-    splitReversal(rows, by.targetOf, miss, kept, own);
+    splitReversal(rows, by.targetOf, miss, kept, own, givenBack);
   const failedPayout = (row: {
     id: string;
     releasedFromPayoutId: string | null;
@@ -244,7 +289,37 @@ export async function splitShares(
       paise,
     });
   }
-  return { expert: expert.take, org: org.take, failed };
+  const spared = [
+    ...payment.earnings.map((e) => ({
+      rail: "EXPERT" as const,
+      payeeId: e.expertProfileId,
+      shareId: e.id,
+      payoutId: e.payoutId,
+      status: e.status,
+      paise: expert.spared.get(e.id) ?? 0,
+    })),
+    ...payment.organizationEarnings.map((o) => ({
+      rail: "ORG" as const,
+      payeeId: o.organizationId,
+      shareId: o.id,
+      payoutId: o.orgPayoutId,
+      status: o.status,
+      paise: org.spared.get(o.id) ?? 0,
+    })),
+  ].flatMap(({ status, payoutId, ...part }) =>
+    payoutId && part.paise > 0
+      ? [{ ...part, payoutId, onItsWay: status === "BATCHED" }]
+      : [],
+  );
+  // Pay another payout had carried is not what the failed one's late confirmation would settle.
+  for (const e of payment.earnings) {
+    if (spared.some((p) => p.payeeId === e.expertProfileId))
+      failed.delete(e.id);
+  }
+  for (const o of payment.organizationEarnings) {
+    if (spared.some((p) => p.payeeId === o.organizationId)) failed.delete(o.id);
+  }
+  return { expert: expert.take, org: org.take, failed, spared };
 }
 
 /**
@@ -278,7 +353,36 @@ export async function reverseShares(
     miss: by.miss,
   });
 
+  const taken = await takeShares(tx, payment, takes, by);
+  const applied = {
+    expert: taken.appliedByEarning,
+    org: taken.appliedByOrgEarning,
+  };
+  await recordSpared(
+    tx,
+    payment.id,
+    by.key,
+    takes.spared,
+    applied,
+    taken.taxBack,
+  );
+  await bookTakenAfterFailure(tx, payment, by.key, takes.failed, applied);
+  return taken;
+}
+
+/** Writes what each share gives back: the rows, the tax a payout withheld on them, and a debt where one already left. */
+export async function takeShares(
+  tx: Tx,
+  payment: SharedPayment,
+  takes: {
+    expert: ReadonlyMap<string, number>;
+    org: ReadonlyMap<string, number>;
+  },
+  by: ShareReversalBy,
+) {
   let expertEarningsReversed = 0;
+  /** The tax given back with each share, by id. */
+  const taxBack = new Map<string, number>();
   // What each row ACTUALLY absorbed, by earning id (absent = 0). Step 9's
   // debits and the TDS filing read this, never `reversalOf(row)`: booking the
   // request is the EARNINGS_LEDGER_DRIFT that reconcile-ledgers raises.
@@ -323,6 +427,8 @@ export async function reverseShares(
           })
         : null;
 
+    if (tdsBack) taxBack.set(earnings.id, tdsBack.reversedPaise);
+
     // Decided from the earning and its payout alone: whoever funded the
     // payment, a share already paid out is owed back by the expert.
     accumulatePaidExpertClawback(
@@ -337,6 +443,7 @@ export async function reverseShares(
     await applyPaidExpertClawbacks(tx, expertClawbacks, {
       refundId: by.key,
       reason: by.reason,
+      message: by.debtMessage,
       onApplied: async (expertPayoutId, claw) => {
         await recordSystemEventSafe({
           db: tx,
@@ -404,27 +511,25 @@ export async function reverseShares(
       orgEarn.orgPayout?.status === "COMPLETED" &&
       orgApplied > 0
     ) {
-      await clawBackCompletedOrgPayout(tx, {
+      const debtPaise = await clawBackCompletedOrgPayout(tx, {
         orgPayout: { ...orgEarn.orgPayout, id: orgEarn.orgPayoutId },
         organizationId: orgEarn.organizationId,
         orgEarningsId: orgEarn.id,
         paymentId: payment.id,
         refundId: by.key,
+        refundRowId: by.refundId,
+        message: by.debtMessage,
         grossPaise: orgApplied,
         amountPaise: by.amountPaise,
         label: "Refund clawback initiated",
         initiatedByUserId: by.initiatedByUserId ?? null,
       });
 
+      taxBack.set(orgEarn.id, orgApplied - debtPaise);
       clawbackInitiated = true;
       orgClawbackAudited = true;
     }
   }
-
-  await bookTakenAfterFailure(tx, payment, by.key, takes.failed, {
-    expert: appliedByEarning,
-    org: appliedByOrgEarning,
-  });
 
   return {
     /** What each expert's and organisation's earning gave back that the caller still books, by id; absent means 0. */
@@ -433,6 +538,7 @@ export async function reverseShares(
     expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
+    taxBack,
     /** An organisation payout clawback wrote the organisation's audit row. */
     orgClawbackAudited,
   };

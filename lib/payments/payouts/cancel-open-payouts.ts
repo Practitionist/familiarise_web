@@ -2,7 +2,11 @@ import { EarningStatus, type Prisma } from "@prisma/client";
 
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import type { Tx } from "@/lib/prisma";
-import { releaseClawbackRecovery } from "./clawback-recovery";
+import {
+  type ClawbackPayee,
+  clawbackRecoveredByPayout,
+  releaseClawbackRecovery,
+} from "./clawback-recovery";
 import {
   lockPayoutsOf,
   OPEN_PAYOUT_STATUSES,
@@ -35,6 +39,8 @@ const ORG_CLAIM_UNDONE = {
   sentFundAccountId: null,
 } satisfies Prisma.OrganizationPayoutUpdateManyMutationInput;
 
+type LockedPayouts = { expert: string[]; org: string[] };
+
 /** {@link cancelOpenPayoutsForPayments} for one payment. */
 export async function cancelOpenPayoutsForPayment(
   tx: Tx,
@@ -54,10 +60,17 @@ export async function cancelOpenPayoutsForPayments(
   paymentIds: readonly string[],
   failureReason: string,
 ): Promise<{ expert: string[]; org: string[] }> {
-  const { expert: expertPayoutIds, org: orgPayoutIds } = await lockPayoutsOf(
-    tx,
-    paymentIds,
-  );
+  const locked = await lockPayoutsOf(tx, paymentIds);
+  return cancelLockedPayouts(tx, locked, failureReason, paymentIds);
+}
+
+/** {@link cancelOpenPayoutsForPayments} for payouts the caller has locked in id order. */
+async function cancelLockedPayouts(
+  tx: Tx,
+  { expert: expertPayoutIds, org: orgPayoutIds }: LockedPayouts,
+  failureReason: string,
+  paymentIds: readonly string[] = [],
+): Promise<LockedPayouts> {
   const expert: string[] = [];
   for (const id of expertPayoutIds) {
     const { count } = await tx.expertPayout.updateMany({
@@ -129,4 +142,44 @@ export async function cancelOpenPayoutsForPayments(
     });
   }
   return { expert, org };
+}
+
+/**
+ * Cancels the payee's payouts that hold back part of their debt and whose send has not started, so money that never
+ * left is not sent back by hand. The caller holds the payments it changes, which are locked before any payout.
+ */
+export async function cancelUnsentRecoveries(
+  tx: Tx,
+  payee: ClawbackPayee,
+  failureReason: string,
+): Promise<void> {
+  const expertRail = payee.rail === "EXPERT";
+  const open = expertRail
+    ? await tx.expertPayout.findMany({
+        where: {
+          expertProfileId: payee.expertProfileId,
+          ...UNSENT_EXPERT_PAYOUT,
+        },
+        select: { id: true },
+      })
+    : await tx.organizationPayout.findMany({
+        where: { organizationId: payee.organizationId, ...UNSENT_ORG_PAYOUT },
+        select: { id: true },
+      });
+  const recovered = await clawbackRecoveredByPayout(
+    tx,
+    open.map((p) => p.id),
+  );
+  const ids = [...recovered].flatMap(([id, paise]) => (paise > 0 ? [id] : []));
+  if (ids.length === 0) return;
+  if (expertRail) {
+    await tx.$queryRaw`SELECT id FROM "ExpertPayout" WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  } else {
+    await tx.$queryRaw`SELECT id FROM "OrganizationPayout" WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+  }
+  await cancelLockedPayouts(
+    tx,
+    { expert: expertRail ? ids : [], org: expertRail ? [] : ids },
+    failureReason,
+  );
 }

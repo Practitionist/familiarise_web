@@ -1,6 +1,8 @@
 /** An expert's own class whose sessions were held and their pay sent to the bank, and a session of it that is ruled not held and never made up. Import `harness-payout-mock-setup` first. */
+import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { outstandingClawbackPaise } from "../../../lib/payments/payouts/clawback-recovery";
+import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { seedHost } from "./harness";
@@ -102,4 +104,21 @@ export async function expertBooks(w: {
     borneByPlatform: await standing("PLATFORM_GOODWILL", of),
     stillOwedToExpert: -(await standing("EXPERT_PAYABLE", of)) || 0,
   };
+}
+
+/** What the ledger audit reports about one sale and its payout. Its own scope makes it run now, never answer today's stored verdict. */
+export async function auditFindings(of: {
+  paymentId: string;
+  payoutId?: string;
+}) {
+  const opts = { scope: `db-tier-${randomUUID()}` };
+  let report = await runReconcileLedgers(opts);
+  while (report.summary.status === "RUNNING") {
+    report = await runReconcileLedgers(opts);
+  }
+  return report.findings.filter(
+    (f) =>
+      f.paymentId === of.paymentId ||
+      (of.payoutId !== undefined && f.payoutId === of.payoutId),
+  );
 }
