@@ -67,6 +67,7 @@ Other code also writes `SUCCEEDED`, for rows that are not a gateway card capture
 | `handleOverageMemberSuccess` (`lib/payments/webhooks/overage-handlers.ts`)                  | A member's overage side payment                                    |
 | `handleDigitalProductPurchaseSuccess` (`lib/payments/webhooks/digital-product-purchase.ts`) | A digital product sale                                             |
 | `mintChildOverageAccrualPayment` (`lib/payments/billing/overage-settlement.ts`)             | A child payment accruing onto an invoice                           |
+| `restoreOverageBaseCarve` (`lib/payments/billing/overage-base-carve.ts`)                    | An unpaid overage base accruing onto the next invoice              |
 
 The capture-race stamps inside `handlePaymentSuccess` itself are described in section 4. A test pins that no second confirmer appears (`__tests__/payments/confirmation-single-writer.test.ts`).
 
