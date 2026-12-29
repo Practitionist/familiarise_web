@@ -51,6 +51,9 @@ import {
   readPlanClose,
   type PlanClose,
 } from "./late-outage";
+import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
+import { CLAIMED_SESSION } from "@/lib/payments/operations/platform-miss";
+import { followSessionRuling } from "./corrected-ruling";
 import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { settleCancelledClassMissTx } from "./cancelled-class-miss";
@@ -676,7 +679,8 @@ async function rowsForHeldSeats(
  * Voids one overlapping session as PLATFORM_OUTAGE (CAS on the status read)
  * and writes its remedy rows in the same commit, so a kill leaves either both or neither.
  * The scan's row only finds the session: under the booking's lock the session and its parent
- * are read again, and the remedy follows that read. A busy lock leaves it for the next run.
+ * are read again, and the remedy follows that read. A busy lock, or pay still on its way to the bank whose bearer this
+ * changes, leaves it for the next run.
  */
 export async function voidForIncident(
   scanned: RetroOccurrence,
@@ -693,7 +697,8 @@ export async function voidForIncident(
     if (
       error instanceof IncidentVoidLost ||
       error instanceof AppointmentBusyError ||
-      error instanceof BookingLockUnavailableError
+      error instanceof BookingLockUnavailableError ||
+      error instanceof SessionPayInFlightError
     ) {
       return { outcome: "lost", created: 0 };
     }
@@ -719,8 +724,8 @@ async function commitIncidentVoid(
       // Booking lock (held by the caller), then the plan's or class's tranche lock, then its payments, then rows.
       if (scanned.appointment.mentorshipId || scanned.appointment.classId) {
         await lockPlanTranches(tx, scanned.appointmentId);
-        await lockBookingPayments(tx, scanned.appointmentId);
       }
+      await lockBookingPayments(tx, scanned.appointmentId);
       const occ = await tx.appointmentOccurrence.findFirst({
         where: { id: scanned.id, isTentative: false, deletedAt: null },
         select: RETRO_SELECT,
@@ -733,7 +738,10 @@ async function commitIncidentVoid(
       if (!occ) return skipped;
       const answered = await answeredSeats(tx, occ);
       if (answered === "every-seat" && !occ.appointment.classId) {
-        return skipped;
+        // Its refund is done, but who bears it is not: the platform's miss from here on.
+        if (occ.outcome === "PLATFORM_OUTAGE") return skipped;
+        await blamePlatform(tx, occ, now);
+        return { ...skipped, outcome: "relabelled" as const };
       }
       let outcome: RetroOutcome = "kept";
       let classVoid: ClassVoid = null;
@@ -807,24 +815,8 @@ async function commitIncidentVoid(
         }
       } else if (occ.outcome !== "PLATFORM_OUTAGE") {
         // A void blamed on the host before the declaration is the platform's miss after it.
-        const { count } = await tx.appointmentOccurrence.updateMany({
-          where: {
-            id: occ.id,
-            completionStatus: "VOIDED",
-            outcome: occ.outcome,
-          },
-          data: {
-            outcome: "PLATFORM_OUTAGE",
-            outcomeAt: now,
-            outcomeConfirmedAt: null,
-          },
-        });
-        if (count === 0) throw new IncidentVoidLost();
+        await blamePlatform(tx, occ, now);
         outcome = "relabelled";
-        if (occ.appointment.classId) {
-          await settleCancelledClassMissTx(tx, occ.id);
-          await withdrawReliabilityFlag(tx, occ.appointmentId, now);
-        }
       }
       const created = await createRemedies(tx, rows);
       return { outcome, classVoid, created };
@@ -833,6 +825,32 @@ async function commitIncidentVoid(
   );
   await flushClassVoidNotices(committed.classVoid);
   return { outcome: committed.outcome, created: committed.created };
+}
+
+/** Rules a session already void as the platform's miss, and its pay follows; the caller holds the booking's payments. */
+async function blamePlatform(
+  tx: Tx,
+  occ: RetroOccurrence,
+  now: Date,
+): Promise<void> {
+  const { count } = await tx.appointmentOccurrence.updateMany({
+    where: {
+      id: occ.id,
+      completionStatus: "VOIDED",
+      outcome: occ.outcome,
+    },
+    data: {
+      outcome: "PLATFORM_OUTAGE",
+      outcomeAt: now,
+      outcomeConfirmedAt: null,
+    },
+  });
+  if (count === 0) throw new IncidentVoidLost();
+  if (occ.appointment.classId) {
+    await settleCancelledClassMissTx(tx, occ.id);
+    await withdrawReliabilityFlag(tx, occ.appointmentId, now);
+  }
+  await followSessionRuling(tx, occ.appointmentId, now);
 }
 
 async function createRemedies(
@@ -998,7 +1016,8 @@ export async function hasUnreportedClaims(
 /**
  * The incident's own record of a no-show claim that won the race against it.
  * Re-run on every pass while the incident is recent, so a claim committed after
- * one pass's read is reported by the next; one ops item per session.
+ * one pass's read is reported by the next; one ops item per session. The pay the claim took goes by the incident when it
+ * covers every session the claim cancelled; pay still on its way to the bank leaves the session for the next pass.
  */
 export async function reportClaimedNoShows(
   incident: IncidentRow,
@@ -1012,22 +1031,58 @@ export async function reportClaimedNoShows(
       select: { id: true },
     });
     if (seen) continue;
-    await recordSystemEvent({
-      strict: true,
-      category: "BOOKING",
-      severity: "WARN",
-      message: `An expert no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
-      context: {
-        incidentId: incident.id,
-        occurrenceId: occ.id,
-        appointmentId: occ.appointmentId,
-        paymentId: occ.appointment.payments[0]?.id ?? null,
-      },
-      correlationId,
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await blamePlatformForClaim(tx, occ.appointmentId, incident);
+        await recordSystemEvent({
+          db: tx,
+          strict: true,
+          category: "BOOKING",
+          severity: "WARN",
+          message: `An expert no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
+          context: {
+            incidentId: incident.id,
+            occurrenceId: occ.id,
+            appointmentId: occ.appointmentId,
+            paymentId: occ.appointment.payments[0]?.id ?? null,
+          },
+          correlationId,
+        });
+      });
+    } catch (error) {
+      if (error instanceof SessionPayInFlightError) continue;
+      throw error;
+    }
     reported.push(occ.id);
   }
   return reported;
+}
+
+/** Rules the sessions a no-show claim cancelled with their consultation as the platform's miss, when the incident overlaps them all. */
+async function blamePlatformForClaim(
+  tx: Tx,
+  appointmentId: string,
+  incident: IncidentRow,
+): Promise<void> {
+  await lockBookingPayments(tx, appointmentId);
+  const claimed = await tx.appointmentOccurrence.findMany({
+    where: { appointmentId, ...CLAIMED_SESSION },
+    select: { id: true, startsAt: true, endsAt: true },
+  });
+  const covered = claimed.every(
+    (o) => o.startsAt < incident.endsAt && o.endsAt > incident.startsAt,
+  );
+  if (!covered) return;
+  const now = new Date();
+  await tx.appointmentOccurrence.updateMany({
+    where: {
+      id: { in: claimed.map((o) => o.id) },
+      completionStatus: "CANCELLED",
+      outcome: "HOST_ABSENT",
+    },
+    data: { outcome: "PLATFORM_OUTAGE", outcomeAt: now },
+  });
+  await followSessionRuling(tx, appointmentId, now);
 }
 
 /** One page of the walk: "deadline" stops the run, "pending" leaves work for a later one. */

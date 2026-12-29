@@ -1,6 +1,6 @@
 /**
- * POST /api/admin/dispute-fee-credits: an administrator records the bank transfer they made for a returned dispute fee
- * the payee had already paid: `Dr receivable / Cr CASH`, once per bank reference.
+ * POST /api/admin/dispute-fee-credits: an administrator records the bank transfer they made for a returned dispute fee,
+ * or a session's pay a corrected ruling gave back, that the payee had already paid: `Dr receivable / Cr CASH`, once per bank reference.
  */
 import { z } from "zod";
 

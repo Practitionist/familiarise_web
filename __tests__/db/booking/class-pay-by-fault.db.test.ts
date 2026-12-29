@@ -21,6 +21,7 @@ import {
   soloClassWithSeat,
 } from "./harness-class-pay";
 import {
+  auditFindings,
   noMakeUp,
   paySent,
   PRICE,
@@ -45,7 +46,6 @@ import {
   handleDisputeUpdated,
 } from "../../../app/api/webhooks/utils";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
-import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 openPayoutControlsForSuite();
@@ -95,10 +95,7 @@ describe("every session was held and paid, then the last is ruled not held and n
     expect(await balancePaise("EXPERT_PAYABLE", w.host.expertProfileId)).toBe(
       0,
     );
-    const { findings } = await runReconcileLedgers({ scope: "full" });
-    expect(findings.filter((f) => f.paymentId === w.seat.paymentId)).toEqual(
-      [],
-    );
+    expect(await auditFindings(w.seat)).toEqual([]);
 
     // A later refund of the rest takes back only the other three shares.
     await refundBookingPayment({

@@ -96,6 +96,7 @@ import {
 import { sumPaise } from "@/lib/payments/utils/money";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
+import { followConfirmedPayout } from "@/lib/payments/operations/corrected-fault";
 import { returnOrgShares } from "./returned-earnings";
 import {
   buildPayoutCompletionPostings,
@@ -2711,6 +2712,9 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             payoutId,
             completionShortfall,
           );
+        }
+        if (confirmedAfterFailure) {
+          await followConfirmedPayout(tx, { orgPayoutId: payoutId });
         }
 
         await dispatchWebhookEvent({

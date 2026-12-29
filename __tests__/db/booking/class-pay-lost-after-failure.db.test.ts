@@ -15,6 +15,7 @@ import {
   rulesHeld,
 } from "./harness-class-pay";
 import {
+  auditFindings,
   expertBooks as books,
   noMakeUp,
   paySent,
@@ -31,7 +32,6 @@ import {
 import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
 import { occurrenceRefundKey } from "../../../lib/booking/seat-session-refund";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
-import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 openPayoutControlsForSuite();
@@ -80,8 +80,7 @@ it("a platform problem: the expert owes nothing, the platform bears the share on
       stillOwedToExpert: 0,
     });
   }
-  const { findings } = await runReconcileLedgers({ scope: "full" });
-  expect(findings.filter((f) => f.paymentId === w.seat.paymentId)).toEqual([]);
+  expect(await auditFindings(w.seat)).toEqual([]);
 
   await handedBack(w);
   expect(await books(w)).toEqual({

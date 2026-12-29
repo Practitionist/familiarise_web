@@ -91,7 +91,9 @@ flowchart TB
 
 A payout had paid the fee, then the bank gave it back or a ruling took it off them. Their debt goes below zero by what they had really paid, and one item for each expert or organisation stands in Refunds, **Needs you**. It is read from the books each time, never stored: it shows what we owe them now, falls when another debt uses the money, and has no age limit.
 
-An admin sends the money from our bank account and presses **I sent it** (`POST /api/admin/dispute-fee-credits`) with the bank's reference and the date. That posts `dispute-fee-sent:<payee>:<reference>`, Dr `EXPERT_RECEIVABLE` / Cr `CASH`, tells them, and ends the item. The same reference again changes nothing, and no reference can record more than they had paid. If another debt used part of the money while the transfer was on its way, the transfer is recorded whole and that debt stands again.
+An admin sends the money from our bank account and presses **I sent it** (`POST /api/admin/dispute-fee-credits`) with the bank's reference and the date. That posts `dispute-fee-sent:<payee>:<reference>`, Dr `EXPERT_RECEIVABLE` / Cr `CASH`, tells them, and ends the item. The same reference again changes nothing, and no reference can record more than they had paid. If another debt used part of the money while the transfer was on its way, the transfer is recorded whole and that debt stands again. The same holds when a corrected ruling took the session's pay back in between: they owe it again, and the notice says so.
+
+Pay for a session that [a corrected ruling](../../booking/30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was) gave back takes the same way when a payout or a transfer had already recovered it. One item adds up both and names each reason.
 
 **Example.** An expert paid ₹3,540.00 out of a payout and the bank gives it back: the item asks for ₹3,540.00. A refund then leaves them owing ₹1,000.00, so it asks for ₹2,540.00.
 

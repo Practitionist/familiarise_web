@@ -254,7 +254,7 @@ export async function orgClawbackNetOfTds(
 
 /**
  * Refund-driven clawback of an org share a COMPLETED payout already paid:
- * TDS reversal, counter, audit row and journal in one place for every refund door.
+ * TDS reversal, counter, audit row and journal in one place for every refund door. Answers the debt it books.
  */
 export async function clawBackCompletedOrgPayout(
   tx: Tx,
@@ -274,15 +274,19 @@ export async function clawBackCompletedOrgPayout(
     amountPaise: number;
     label: string;
     initiatedByUserId: string | null;
+    /** The Refund row its tax reversal names, when `refundId` is not one. */
+    refundRowId?: string;
+    /** The approved sentence its notice carries instead of the generic body. */
+    message?: (debtPaise: number, rail: "ORG") => string;
   },
-): Promise<void> {
+): Promise<number> {
   const { orgPayout, organizationId } = input;
   const clawbackPaise = await orgClawbackNetOfTds(tx, {
     orgPayoutId: orgPayout.id,
     organizationId,
     grossPaise: input.grossPaise,
     netPayoutPaise: orgPayout.netPayoutPaise,
-    refundId: input.refundId,
+    refundId: input.refundRowId,
   });
   await tx.organizationPayout.update({
     where: { id: orgPayout.id },
@@ -319,7 +323,9 @@ export async function clawBackCompletedOrgPayout(
     orgEarningsId: input.orgEarningsId,
     amountPaise: clawbackPaise,
     organizationId,
+    message: input.message?.(clawbackPaise, "ORG"),
   });
+  return clawbackPaise;
 }
 
 /**
@@ -335,6 +341,7 @@ export async function postPayoutClawback(
     orgEarningsId: string | null;
     amountPaise: number;
     organizationId: string;
+    message?: string;
   },
 ): Promise<void> {
   const { refundId, payoutId, orgEarningsId, amountPaise, organizationId } =
@@ -381,6 +388,7 @@ export async function postPayoutClawback(
     payee: { rail: "ORG", organizationId },
     payoutId,
     amountPaise,
+    message: input.message,
   });
 }
 

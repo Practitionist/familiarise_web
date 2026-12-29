@@ -15,7 +15,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 
 import type { RefundNeed } from "./refund-needs";
 
-/** Records the transfer an admin already made for a returned bank fee; it sends no money itself. */
+/** Records the transfer an admin already made for a returned bank fee or a session's pay given back; it sends no money itself. */
 export function FeeSentDialog({
   credit,
   onClose,

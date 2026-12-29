@@ -7,6 +7,8 @@ import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
+import { readBorneAgain } from "@/lib/payments/payouts/kept-pay";
+import { readTaxGivenBackWithShares } from "@/lib/payments/tax/tds-service";
 import {
   latestDriftFreezeIds,
   releaseReconciledWalletFreezes,
@@ -555,18 +557,38 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
     select: {
       id: true,
       organizationId: true,
+      status: true,
       netPayoutPaise: true,
+      clawbackAmountPaise: true,
       earnings: {
         select: { orgSharePaise: true, refundedAmountPaise: true },
       },
     },
   });
   recordPage(ctx, payouts);
+  // A paid payout's shares fall below it by exactly what was booked on it since: the clawback, the tax given back with
+  // it, and the pay the platform bore when the bank confirmed it late. A corrected ruling moves money, never a share.
+  const paidIds = payouts.flatMap((p) =>
+    p.status === "COMPLETED" ? [p.id] : [],
+  );
+  const taxGivenBack = await readTaxGivenBackWithShares(ctx.db, paidIds);
+  const borneAgain = await readBorneAgain(ctx.db, paidIds);
   for (const p of payouts) {
-    const expected = p.earnings.reduce(
+    const sharesPaise = p.earnings.reduce(
       (acc, e) => acc + e.orgSharePaise - e.refundedAmountPaise,
       0,
     );
+    const booked = {
+      clawbackPaise:
+        p.status === "COMPLETED" ? sumPaise(p.clawbackAmountPaise) : 0,
+      taxGivenBackPaise: taxGivenBack.get(p.id) ?? 0,
+      borneByPlatformPaise: borneAgain.get(p.id) ?? 0,
+    };
+    const expected =
+      sharesPaise +
+      booked.clawbackPaise +
+      booked.taxGivenBackPaise +
+      booked.borneByPlatformPaise;
     if (expected !== p.netPayoutPaise) {
       ctx.findings.push({
         kind: "ORG_PAYOUT_TOTAL_MISMATCH",
@@ -577,7 +599,9 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
         deltaPaise: p.netPayoutPaise - expected,
         details: {
           earningsCount: p.earnings.length,
-          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
+          sharesPaise,
+          ...booked,
+          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings plus, on a COMPLETED one, what is booked as taken back since: its clawback, the tax given back with it and the pay the platform bore on a late confirmation. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
         },
       });
     }
