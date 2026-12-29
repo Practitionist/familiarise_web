@@ -44,6 +44,7 @@ const REFUSES_OPERATORS = [
   "lib/digital-products/creator.ts",
   "lib/booking/class-session-route.ts",
   "lib/booking/class-move-route.ts",
+  "lib/mobile/v1/door.ts",
 ];
 
 const PARTY_ONLY =
@@ -118,6 +119,8 @@ const UNLOGGED: Record<string, string> = {
   "DELETE /api/user/[id]": OWN_ACCOUNT,
   "POST /api/user/consent": OWN_ACCOUNT,
   "POST /api/user/reauthenticate": OWN_ACCOUNT,
+  "POST /api/mobile/v1/auth/reset-password":
+    "A back-office account is refused as a wrong code: it resets on the web.",
   "actions/stream/chat/user.action.ts#upsertUserToStream": STREAM_PROFILE,
   "actions/stream/chat/user.action.ts#upsertUsersToStream": STREAM_PROFILE,
   "actions/stream/meetings/meeting.action.ts#provisionAppointmentMeeting": ROOM,

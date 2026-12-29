@@ -1,0 +1,15 @@
+{
+  "minimumVersion": {
+    "android": "1.0.0",
+    "ios": "1.0.0"
+  },
+  "signInMethods": {
+    "android": ["email", "google"],
+    "ios": ["email"]
+  },
+  "features": {
+    "auth": "available",
+    "onboarding": "available",
+    "bookings.read": "unavailable"
+  }
+}
