@@ -31,6 +31,15 @@ export const planInReviewNotice = (planTitle: string): PlanLearnerNotice => ({
   content: `${planTitle} has reached its end, and we're still confirming the result of one of its sessions. Any refund for sessions not held follows as soon as that is settled. There is nothing you need to do.`,
 });
 
+/** The outbox row one key leaves once its learner is told. */
+export const planNoticeTransactionId = (key: string, learnerUserId: string) =>
+  deriveTransactionId(
+    NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
+    [learnerUserId],
+    {},
+    key,
+  );
+
 /** Stages and attempts the bell; false when this key was already told. */
 export async function tellPlanLearner(args: {
   key: string;
@@ -43,7 +52,7 @@ export async function tellPlanLearner(args: {
   const recipients = [args.learnerUserId];
   const told = await prisma.notificationOutbox.findUnique({
     where: {
-      transactionId: deriveTransactionId(workflowId, recipients, {}, args.key),
+      transactionId: planNoticeTransactionId(args.key, args.learnerUserId),
     },
     select: { id: true },
   });

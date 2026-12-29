@@ -230,6 +230,8 @@ class CancelRefundQuoteError extends Error {
   constructor(
     readonly code: "REFUND_QUOTE_REQUIRED" | "REFUND_QUOTE_CHANGED",
     readonly quote: BookingRefundQuote,
+    /** Plan sessions the figure leaves out until their result. */
+    readonly sessionsAwaitingResult: number,
     paymentLanded = false,
   ) {
     super(cancelQuoteMessage(code, paymentLanded));
@@ -302,19 +304,25 @@ function assertQuoteMatchesClick(
   body: CancelBody,
   clickSawUnpaid: boolean,
   priceFree: boolean,
+  awaiting: number,
 ) {
   if (clickSawUnpaid) {
-    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, true);
+    throw new CancelRefundQuoteError(
+      "REFUND_QUOTE_CHANGED",
+      quote,
+      awaiting,
+      true,
+    );
   }
   if (body.expectedRefundPaise === undefined) {
     if (priceFree) return;
-    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote);
+    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote, awaiting);
   }
   const creditMismatch =
     body.expectedCreditRestoresInFull !== undefined &&
     body.expectedCreditRestoresInFull !== quote.creditRestoresInFull;
   if (body.expectedRefundPaise !== quote.refundPaise || creditMismatch) {
-    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote);
+    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, awaiting);
   }
 }
 
@@ -1111,6 +1119,7 @@ export async function POST(
                   validatedData,
                   captureLanded || validatedData.expectedPaid === false,
                   isPriceFreePayment(paidPayment),
+                  bookingCtx?.awaitingVerdictIds.length ?? 0,
                 );
 
               // An unpaid booking's live payment dies with it: a capture landing
@@ -1837,6 +1846,7 @@ export async function POST(
           refundPct: error.quote.refundPct,
           lessEarlierRefunds: error.quote.lessEarlierRefunds,
           creditRestoresInFull: error.quote.creditRestoresInFull,
+          sessionsAwaitingResult: error.sessionsAwaitingResult,
         },
         { status: error.httpStatus },
       );

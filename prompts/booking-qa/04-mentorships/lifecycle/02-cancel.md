@@ -105,7 +105,13 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 
 **Why it matters:** a session that was taught must not be refunded, and one the expert missed must not be kept, whoever cancels.
 
-**Setup:** a plan in SU-73's state. Owner-approved: move the next session to two hours ago (one hour long), leave it `SCHEDULED`, and have both sides (part A) or only the buyer (part B) join its call before the move.
+**Setup:** a plan in SU-73's state. Open the next session's call once, so its `Meeting` row exists, and leave. Then, owner-approved, in SQL:
+
+1. Move the session to two hours ago (one hour long) and leave it `SCHEDULED`.
+2. On its `Meeting`, set `endedAt` to the session's new end, `endedReason` to `SESSION_TIMEOUT` and `attendanceSettledAt` to now.
+3. Replace its `MeetingPresence` rows with one row per side that was there, `joinedAt` and `leftAt` the session's new start and end: both sides for part A, only the buyer for part B.
+
+A real join does not work here: it lies outside the moved session, so it counts for nobody, and the outcome pass would wait six hours after it before reading Stream. `settledRoomWithStay` (`__tests__/db/booking/harness-verdicts.ts`) writes the same rows.
 
 **Steps:**
 

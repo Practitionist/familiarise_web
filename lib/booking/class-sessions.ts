@@ -99,7 +99,11 @@ import {
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
-import { isOperatorFlag, isReliabilityClear } from "./reliability-flag";
+import {
+  isOperatorFlag,
+  isReliabilityClear,
+  isWithdrawnFlag,
+} from "./reliability-flag";
 import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
@@ -238,16 +242,20 @@ export type HostedClass = Extract<
 >;
 
 /**
- * #1771 — whether the reliability flag is due: never flagged, or the latest
- * event is an ops clear and a host-attributed miss came after it. An active
- * flag is never repeated. The caller has already checked the miss threshold.
+ * Whether the reliability flag is due, from the class's flag events, newest first. An active flag is never repeated, an
+ * operator's clear stands until a host miss after it, and the flag's own withdrawal stands in the way of none. The
+ * caller has already checked the miss threshold.
  */
 export function reliabilityFlagDue(
-  latest: { createdAt: Date; context: unknown } | null,
+  events: readonly { createdAt: Date; context: unknown }[],
   lastMissAt: Date,
 ): boolean {
-  if (!latest) return true;
-  return isReliabilityClear(latest.context) && lastMissAt > latest.createdAt;
+  const [latest] = events;
+  if (latest && !isReliabilityClear(latest.context)) return false;
+  const cleared = events.find(
+    (e) => isReliabilityClear(e.context) && !isWithdrawnFlag(e.context),
+  );
+  return !cleared || lastMissAt > cleared.createdAt;
 }
 
 /**
@@ -285,7 +293,7 @@ export async function withdrawReliabilityFlag(
     category: "BOOKING",
     severity: "INFO",
     message: `Class ${appointment.class.id} reliability flag withdrawn: a session it counted is no longer the host's miss`,
-    context: { cleared: true },
+    context: { cleared: true, withdrawn: true },
     correlationId,
   });
 }
@@ -304,12 +312,12 @@ async function onExitRightTripped(
 ): Promise<ClassSessionNotices> {
   const correlationId = `class-reliability:${hosted.cls.id}`;
   if (opts.hostAttributed && reliabilityThresholdMet(ledger)) {
-    const latest = await tx.systemEvent.findFirst({
+    const events = await tx.systemEvent.findMany({
       where: { correlationId },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { createdAt: true, context: true },
     });
-    if (reliabilityFlagDue(latest, opts.missedAt)) {
+    if (reliabilityFlagDue(events, opts.missedAt)) {
       await recordSystemError({
         organizationId: hosted.appointment.organizationId,
         category: "BOOKING",

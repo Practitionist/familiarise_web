@@ -213,7 +213,7 @@ flowchart TD
 
 - The pass voids `COMPLETED`, `UNVERIFIED` and past `SCHEDULED` sessions, and relabels an earlier void. A session still `SCHEDULED` is voided only an hour past its end, and only a seat that held a session is owed.
 - It skips `RESCHEDULED` and `CANCELLED` sessions. A free extra session is never voided.
-- What already came back is not paid again. On a class, a seat already refunded for the session gets no second remedy, and each released seat is priced on its own payment. A plan that can no longer be extended, and a cancelled class, are owed the session's share in cash; referral credit cannot be split, so a person handles it. A session repaid in cash [leaves the plan](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-a-ruined-plan-session-is-refunded-in-full).
+- What already came back is not paid again. On a class, a seat already refunded for the session gets no second remedy, and each released seat is priced on its own payment. A plan that can no longer be extended, and a cancelled class, are owed the session's share in cash; referral credit cannot be split, so a person handles it, and the notices then say our team reviews it and promise no refund. A session repaid in cash [leaves the plan](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-a-ruined-plan-session-is-refunded-in-full).
 - The database keeps one window per start and end (`platform_incident_time_order` orders them) and one remedy per session and person. A remedy that fails 3 times waits for an operator's **Settle now**.
 - No strike counts inside the window, including one claimed before the declaration. Such a claim is listed for operators to check.
 

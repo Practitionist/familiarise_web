@@ -42,6 +42,7 @@ import {
 } from "../../../lib/payments/payouts/earnings-service";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
+import { RefundQuoteChangedSchema } from "../../../schemas/appointments";
 import { HOUR_MS } from "./harness";
 import { banLearner, sweepOwed } from "./harness-ban";
 import {
@@ -243,6 +244,58 @@ it("staff cancel through the platform door under the same rule", async () => {
     status: 409,
     body: { code: "REFUND_QUOTE_REQUIRED", refundPaise: AHEAD },
   });
+  // The answer says how many sessions its figure leaves out, as the preview does.
+  expect(RefundQuoteChangedSchema.parse(door.body)).toMatchObject({
+    sessionsAwaitingResult: 1,
+  });
+});
+
+it("a session nobody could judge is named as waiting, and its share stays out of the refund", async () => {
+  const f = await endedEighth();
+  await prisma.appointmentOccurrence.update({
+    where: { id: f.eighth },
+    data: { completionStatus: "UNVERIFIED", outcome: "INCONCLUSIVE" },
+  });
+  expect(
+    await learnerPreviews(f.plan.learner, f.plan.appointmentId),
+  ).toMatchObject({ estimatedRefundPaise: AHEAD, sessionsAwaitingResult: 1 });
+});
+
+it("on a plan paid in credit, neither the proposal nor its confirmation promises a refund a person must size", async () => {
+  const f = await endedEighth();
+  await payInCredit(f.plan);
+  await DOORS["the learner"](f);
+  await judge(f, [f.plan.learner.userId]);
+
+  const told = async (workflowId: string) =>
+    JSON.stringify(
+      await prisma.notificationOutbox.findMany({
+        where: {
+          entityRef: `appointment:${f.plan.appointmentId}`,
+          workflowId,
+          recipients: { has: f.plan.learner.userId },
+        },
+        select: { payload: true },
+      }),
+    );
+  const proposed = await told("session-outcome-proposed");
+  expect(proposed).toContain("our team reviews the credit return");
+  expect(proposed).not.toMatch(/refund/);
+
+  await windowCloses(f.eighth);
+  await confirmClosedOutcomes(new Date(), () => false);
+  const confirmed = JSON.stringify(
+    await prisma.notificationOutbox.findMany({
+      where: {
+        entityRef: `appointment:${f.plan.appointmentId}`,
+        recipients: { has: f.plan.learner.userId },
+        payload: { path: ["title"], string_contains: "is confirmed" },
+      },
+      select: { payload: true },
+    }),
+  );
+  expect(confirmed).toContain("our team reviews the credit return");
+  expect(confirmed).not.toMatch(/refund/);
 });
 
 it.each(["the expert", "a ban of the expert"])(
@@ -500,6 +553,29 @@ it("a plan paid in credit: session 8 found not held after the credit came back h
     }),
   );
   expect(await releasedPay(f)).toBeGreaterThan(0);
+});
+
+it("one session's credit given back answers the plan's own older item first, so the session's still waits", async () => {
+  const f = await endedEighth();
+  const { paymentId } = f.plan;
+  await payInCredit(f.plan);
+  await DOORS["the learner"](f);
+  await FOUND_NOT_HELD["an operator rules a parked session cut short"](f);
+  expect(await openCreditItemsOn(prisma, [paymentId])).toHaveLength(1);
+
+  await prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: BigInt(0),
+      status: "SUCCEEDED",
+      refundId: `credits_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      endsSeat: false,
+      metadata: { source: "free-credit-partial", sessions: 1 },
+    },
+  });
+
+  expect(await openCreditItemsOn(prisma, [paymentId])).toHaveLength(1);
 });
 
 const topUpsOn = ({ plan }: Fixture) =>

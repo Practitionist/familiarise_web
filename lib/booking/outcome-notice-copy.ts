@@ -52,6 +52,8 @@ export interface ProposedNoticeInput {
   planReopens?: boolean;
   /** The plan was cancelled while this session waited for its result, so a void is refunded, not retaken. */
   planCancelled?: boolean;
+  /** That plan was paid in referral credit, so a person sizes what comes back for one of its sessions. */
+  creditReviewed?: boolean;
   /** A plan session its learner missed: how many in a row that makes, this one included. */
   missedInARow?: number;
   /** Sessions of that plan not held yet. */
@@ -140,12 +142,18 @@ function webinarAbsenceRemedy(
 
 const CANCELLED_PLAN_REMEDY =
   "what was paid for the session is refunded, because the plan was cancelled before its result was known";
+const CANCELLED_CREDIT_PLAN_REMEDY =
+  "our team reviews the credit return for the session, because the plan was cancelled before its result was known";
 
 /** What a void does once its verdict is confirmed, by the kind of booking; only a class has a make-up. */
 function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
   switch (input.booking) {
     case "mentorship":
-      if (input.planCancelled) return CANCELLED_PLAN_REMEDY;
+      if (input.planCancelled) {
+        return input.creditReviewed
+          ? CANCELLED_CREDIT_PLAN_REMEDY
+          : CANCELLED_PLAN_REMEDY;
+      }
       return side === "learner"
         ? "the session goes back to your plan's allowance"
         : "the session goes back to the learner's plan allowance";

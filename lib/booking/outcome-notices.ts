@@ -27,6 +27,8 @@ import {
   type SessionOutcomeProposedPayload,
   type SessionOutcomeReviewedPayload,
 } from "@/lib/novu/workflows";
+import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
@@ -75,6 +77,7 @@ const SEAT_PAYMENT = {
   userId: true,
   createdAt: true,
   amountPaise: true,
+  paymentIntent: true,
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
@@ -162,6 +165,19 @@ function bookingOf(row: OutcomePartiesRow) {
 }
 
 type SeatPayment = OutcomePartiesRow["payments"][number];
+
+/** Whether a void of one session queues its credit for a person, as `oweLateNoShowRefundTx` decides it. */
+async function creditIsReviewed(row: OutcomePartiesRow): Promise<boolean> {
+  const plan = row.mentorship;
+  if (plan?.status !== "CANCELLED" || sessionsTotalOf(plan) <= 1) return false;
+  for (const { id, amountPaise, paymentIntent } of row.payments) {
+    if (Number(amountPaise) !== 0 || !isFreeCreditIntent(paymentIntent)) {
+      continue;
+    }
+    if ((await creditStillUsedPaise(prisma, id)) > 0) return true;
+  }
+  return false;
+}
 
 /** Legs an organisation funded; the refund cascade returns each to the organisation, never to the learner's card. */
 const ORGANISATION_LEGS = new Set<string>([
@@ -399,7 +415,10 @@ export interface OutcomeNoticeSession {
   endsAt: Date;
 }
 
-/** How many of the plan's sessions in a row the learner missed, the one being judged included, and how many are not held yet. */
+/**
+ * How many of the plan's sessions in a row the learner missed, the one being judged included, and how many are not held
+ * yet. A session in between that no one has judged ends the row: it may have been held.
+ */
 async function learnerAbsenceStreak(
   session: OutcomeNoticeSession,
   plan: NonNullable<OutcomePartiesRow["mentorship"]>,
@@ -410,17 +429,21 @@ async function learnerAbsenceStreak(
       id: { not: session.occurrenceId },
       isTentative: false,
       deletedAt: null,
-      completionStatus: { in: ["COMPLETED", "UNVERIFIED"] },
+      OR: [
+        { completionStatus: { in: ["COMPLETED", "UNVERIFIED"] } },
+        { completionStatus: "SCHEDULED", startsAt: { lt: session.startsAt } },
+      ],
     },
     orderBy: { startsAt: "desc" },
-    select: { startsAt: true, outcome: true },
+    select: { startsAt: true, outcome: true, completionStatus: true },
   });
+  const judged = others.filter((o) => o.completionStatus !== "SCHEDULED");
   const before = others.filter((o) => o.startsAt < session.startsAt);
   const held = before.findIndex((o) => o.outcome !== "LEARNER_ABSENT");
   return {
     missedInARow: 1 + (held === -1 ? before.length : held),
     sessionsLeft:
-      sessionsTotalOf(plan) - plan.sessionsRefunded - others.length - 1,
+      sessionsTotalOf(plan) - plan.sessionsRefunded - judged.length - 1,
   };
 }
 
@@ -459,6 +482,7 @@ export async function prepareProposedOutcomeNotices(
     mentorship?.status === "APPROVED" && session.outcome === "LEARNER_ABSENT"
       ? await learnerAbsenceStreak(session, mentorship)
       : {};
+  const creditReviewed = await creditIsReviewed(read.row);
   const newDateUsed =
     booking === "webinar" &&
     session.outcome === "HOST_ABSENT" &&
@@ -476,6 +500,7 @@ export async function prepareProposedOutcomeNotices(
       hasRecording,
       planReopens,
       planCancelled: mentorship?.status === "CANCELLED",
+      creditReviewed,
       ...streak,
       classCancelled: read.row.class?.status === "CANCELLED",
       newDateUsed,

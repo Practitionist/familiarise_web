@@ -273,6 +273,66 @@ it.each(["a declared incident", "an operator's ruling"])(
   },
 );
 
+it.each([
+  ["its own withdrawal", false, 3],
+  ["an operator's clear", true, 2],
+])(
+  "a sweep that began before %s confirms a third host miss after it",
+  async (_label, byOperator, events) => {
+    const { cls, third } = await seedThreeVoids("HOST_ABSENT");
+    const sweepBegan = new Date();
+    await prisma.appointmentOccurrence.update({
+      where: { id: third },
+      data: {
+        startsAt: new Date(Date.now() - DAY_MS - HOUR_MS),
+        endsAt: new Date(Date.now() - DAY_MS),
+      },
+    });
+    await prisma.$transaction((tx) =>
+      confirmSessionOutcome(tx, {
+        occurrenceId: third,
+        outcome: "HOST_ABSENT",
+      }),
+    );
+    if (byOperator) {
+      await prisma.systemEvent.create({
+        data: {
+          category: "BOOKING",
+          message: "Class reliability flag cleared",
+          context: { cleared: true },
+          correlationId: `class-reliability:${cls.classId}`,
+        },
+      });
+    }
+    await overturnSessionOutcome({
+      occurrenceId: third,
+      outcome: "PLATFORM_OUTAGE",
+      actorUserId: (await seedLearner()).userId,
+    });
+    expect(await flags(cls.classId)).toBe(2);
+
+    const fourth = cls.occurrenceIds[SHAPE.delivered + 3];
+    await prisma.appointmentOccurrence.update({
+      where: { id: fourth },
+      data: {
+        completionStatus: "VOIDED",
+        voidedAt: sweepBegan,
+        outcome: "CUT_SHORT",
+        outcomeAt: sweepBegan,
+      },
+    });
+    await prisma.$transaction((tx) =>
+      confirmSessionOutcome(tx, {
+        occurrenceId: fourth,
+        outcome: "CUT_SHORT",
+        now: sweepBegan,
+      }),
+    );
+
+    expect(await flags(cls.classId)).toBe(events);
+  },
+);
+
 it.each(["an operator applied it", "three other host misses stand"])(
   "the flag stays when %s and an outage is named over one confirmed miss",
   async (why) => {

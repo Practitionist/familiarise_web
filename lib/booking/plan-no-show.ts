@@ -119,7 +119,10 @@ function closedPlanState(
   effect: PlanNoShowEffect,
   late: LateNoShowRefund | null,
 ): Exclude<MissedPlan, { state: "reopened" }> {
-  if (late) return { state: late.owes ? "late-refund" : "returned" };
+  if (late?.owes) {
+    return { state: late.reviewed ? "late-review" : "late-refund" };
+  }
+  if (late) return { state: "returned" };
   if (effect === "returned") return { state: "returned" };
   return {
     state: "refunded",
@@ -174,7 +177,7 @@ async function owedAgainTx(
         side,
         planTitle: sub.mentorshipPlan.title,
         sessionWhen: when(occ.startsAt),
-        plan: { state: "late-refund" },
+        plan: { state: late.reviewed ? "late-review" : "late-refund" },
       }),
   });
   return { notices, refunds: late.markers };

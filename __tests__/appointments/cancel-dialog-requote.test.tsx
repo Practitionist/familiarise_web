@@ -81,6 +81,24 @@ describe("a re-quoted cancel keeps the dialog open on the new amount", () => {
     ).toBeInTheDocument();
   });
 
+  it("counts the sessions that wait for their result as the server does now", async () => {
+    const queryClient = new QueryClient();
+    renderDialog(queryClient, vi.fn());
+    await screen.findByText(/₹1,500/);
+    act(() => {
+      applyRefundRequote(queryClient, cancelPreviewUrl("apt-1"), {
+        code: "REFUND_QUOTE_CHANGED",
+        refundPaise: 75_000,
+        refundPct: 100,
+        creditRestoresInFull: false,
+        sessionsAwaitingResult: 1,
+      });
+    });
+    expect(
+      await screen.findByText(/1 session has ended and waits for its result/),
+    ).toBeInTheDocument();
+  });
+
   it("says earlier refunds were taken off, with no percentage, once the server re-quotes it so", async () => {
     const queryClient = new QueryClient();
     renderDialog(queryClient, vi.fn());

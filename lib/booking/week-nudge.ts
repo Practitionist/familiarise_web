@@ -7,7 +7,7 @@
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 import {
   holdsPlanWeek,
   lastInstantBefore,
@@ -30,6 +30,7 @@ import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 import { payingOrgOperatorIds } from "@/lib/booking/org-operators";
 import {
+  planNoticeTransactionId,
   tellPlanLearner,
   weekClosedNotice,
 } from "@/lib/booking/plan-learner-notice";
@@ -146,6 +147,43 @@ function closedWeekShort(
   };
 }
 
+const weekClosedKey = (mentorshipId: string, weekNumber: number) =>
+  `mentorship-week-closed:${mentorshipId}:${weekNumber}`;
+
+/** The plans whose learner is told now that a week closed short, in the plan's waking hours. */
+const closedWeeksDue = (plans: readonly NudgePlan[], now: Date) =>
+  plans.flatMap((sub) => {
+    if (!sub.appointment || !inWakingHours(now, sub.schedulingTimezone)) {
+      return [];
+    }
+    const closed = closedWeekShort(entitlementInputOf(sub), now);
+    return closed ? [{ sub, appointment: sub.appointment, closed }] : [];
+  });
+
+/**
+ * The idle probe's question: does a plan the job would read now have a closed short week its learner was not told of?
+ * Its budget is the smallest a run reads, so a longer list of experts always counts as work.
+ */
+export async function hasClosedWeekToTell(
+  db: PrismaLike,
+  now: Date,
+): Promise<boolean> {
+  const { plans, whole } = await readNudgeablePlans(db, now, NUDGE_PAGE);
+  if (!whole) return true;
+  const due = closedWeeksDue(plans, now);
+  if (due.length === 0) return false;
+  const ids = due.map(({ sub, closed }) =>
+    planNoticeTransactionId(
+      weekClosedKey(sub.id, closed.weekNumber),
+      sub.requestedBy.userId,
+    ),
+  );
+  const told = await db.notificationOutbox.count({
+    where: { transactionId: { in: ids } },
+  });
+  return told < ids.length;
+}
+
 /**
  * Tells each learner once that a week of their plan ended with sessions never placed, and operations of a plan where
  * that happened two weeks in a row. A learner in their quiet hours hears on a later run.
@@ -154,13 +192,7 @@ async function tellOfClosedWeeks(
   plans: readonly NudgePlan[],
   now: Date,
 ): Promise<void> {
-  const due = plans.flatMap((sub) => {
-    if (!sub.appointment || !inWakingHours(now, sub.schedulingTimezone)) {
-      return [];
-    }
-    const closed = closedWeekShort(entitlementInputOf(sub), now);
-    return closed ? [{ sub, appointment: sub.appointment, closed }] : [];
-  });
+  const due = closedWeeksDue(plans, now);
   if (due.length === 0) return;
   const quiet = await usersInQuietHours(
     prisma,
@@ -170,7 +202,7 @@ async function tellOfClosedWeeks(
   for (const { sub, appointment, closed } of due) {
     if (quiet.has(sub.requestedBy.userId)) continue;
     await tellPlanLearner({
-      key: `mentorship-week-closed:${sub.id}:${closed.weekNumber}`,
+      key: weekClosedKey(sub.id, closed.weekNumber),
       learnerUserId: sub.requestedBy.userId,
       appointmentId: appointment.id,
       organizationId: appointment.organizationId,
@@ -290,22 +322,24 @@ type NudgePlan = Prisma.MentorshipGetPayload<{
  * experts are read by keyset on id from the rotating start (see
  * `rotationOffset`), from the pivot to the end and then from the start, and
  * each selected expert's plans are read in full, so one expert's
- * daily reminder is never split across runs.
+ * daily reminder is never split across runs. `whole` says that every such expert fitted.
  */
 async function readNudgeablePlans(
+  db: PrismaLike,
   now: Date,
   budget: number,
-): Promise<NudgePlan[]> {
+): Promise<{ plans: NudgePlan[]; whole: boolean }> {
   const plans = nudgeablePlans(now);
   const where: Prisma.ExpertProfileWhereInput = {
     mentorshipPlans: { some: { mentorships: { some: plans } } },
   };
-  const total = await prisma.expertProfile.count({ where });
+  const total = await db.expertProfile.count({ where });
+  const whole = total <= budget;
   const offset = rotationOffset(total, budget, now);
   const pivot =
     offset > 0
       ? (
-          await prisma.expertProfile.findFirst({
+          await db.expertProfile.findFirst({
             where,
             orderBy: { id: "asc" },
             skip: offset,
@@ -321,7 +355,7 @@ async function readNudgeablePlans(
     let cursor: string | undefined;
     while (expertIds.length < budget) {
       const take = Math.min(NUDGE_PAGE, budget - expertIds.length);
-      const page = await prisma.expertProfile.findMany({
+      const page = await db.expertProfile.findMany({
         where: {
           AND: [where, segment, ...(cursor ? [{ id: { gt: cursor } }] : [])],
         },
@@ -334,14 +368,15 @@ async function readNudgeablePlans(
       cursor = page[page.length - 1].id;
     }
   }
-  if (expertIds.length === 0) return [];
-  return prisma.mentorship.findMany({
+  if (expertIds.length === 0) return { plans: [], whole };
+  const rows = await db.mentorship.findMany({
     where: {
       AND: [plans, { mentorshipPlan: { expertProfileId: { in: expertIds } } }],
     },
     select: NUDGE_PLAN_SELECT,
     orderBy: { id: "asc" },
   });
+  return { plans: rows, whole };
 }
 
 const entitlementInputOf = (sub: NudgePlan): MentorshipEntitlementInput => ({
@@ -558,7 +593,7 @@ async function runWeekNudges(
     { userId: string; zone: string; plans: DuePlan[] }
   >();
   try {
-    const plans = await readNudgeablePlans(now, budget);
+    const { plans } = await readNudgeablePlans(prisma, now, budget);
     await tellOfClosedWeeks(plans, now).catch((error: unknown) => {
       // The experts' own reminders still go out.
       errors.push(`Failed to tell learners about plan weeks: ${error}`);

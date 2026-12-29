@@ -34,6 +34,24 @@ it.each(["HOST_ABSENT", "CUT_SHORT"] as const)(
   },
 );
 
+it.each(["HOST_ABSENT", "CUT_SHORT"] as const)(
+  "a %s session of a cancelled plan paid in credit is reviewed by the team, and no refund is promised",
+  (outcome) => {
+    for (const side of ["learner", "host"] as const) {
+      const words = said({
+        outcome,
+        side,
+        planCancelled: true,
+        creditReviewed: true,
+      });
+      expect(words).toContain(
+        "our team reviews the credit return for the session, because the plan was cancelled before its result was known",
+      );
+      expect(words).not.toMatch(/refunded/);
+    }
+  },
+);
+
 it("tells a learner who missed a second session in a row what is left and how to stop", () => {
   const line =
     "That is 2 sessions in a row you missed. 6 sessions are left on your plan. If you can't go on, cancel the plan from your booking: the sessions not yet held are refunded on its cancellation terms.";

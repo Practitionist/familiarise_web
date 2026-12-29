@@ -29,6 +29,10 @@ const mockRescheduleFindMany = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => [] as unknown[]),
 );
 
+const mockOccurrenceFindMany = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [] as unknown[]),
+);
+
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -36,7 +40,9 @@ vi.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => mockAppointmentFindFirst(...a),
     },
     // No session was released by a reschedule or refunded on its own.
-    appointmentOccurrence: { findMany: async () => [] },
+    appointmentOccurrence: {
+      findMany: (...a: unknown[]) => mockOccurrenceFindMany(...a),
+    },
     rescheduleRequest: {
       findMany: (...a: unknown[]) => mockRescheduleFindMany(...a),
     },
@@ -761,6 +767,18 @@ describe("resolveBookingRefundContext", () => {
       );
 
       expect(refundPaise).toBe(2_400_000);
+      expect(ctx.awaitingVerdictIds).toEqual(["occ-8"]);
+    });
+
+    it("is named, and still counted once, while it is parked for a person", async () => {
+      mockOccurrenceFindMany.mockResolvedValueOnce([{ id: "occ-8" }]);
+      const { ctx, refundPaise } = await quoteOf(
+        { completionStatus: "UNVERIFIED", outcome: "INCONCLUSIVE" },
+        true,
+      );
+
+      expect(refundPaise).toBe(2_400_000);
+      expect(ctx.sessionsCompleted).toBe(8);
       expect(ctx.awaitingVerdictIds).toEqual(["occ-8"]);
     });
 

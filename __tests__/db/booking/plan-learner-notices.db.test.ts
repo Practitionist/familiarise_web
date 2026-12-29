@@ -25,6 +25,7 @@ import {
   tellPlanLearner,
   weekClosedNotice,
 } from "../../../lib/booking/plan-learner-notice";
+import { hasClosedWeekToTell } from "../../../lib/booking/week-nudge";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { HOUR_MS } from "./harness";
 import { seedLivePlan, type LivePlan } from "./harness-plan-sessions";
@@ -91,6 +92,93 @@ it("one key is told once, however often the job asks", async () => {
       title: "Week 3 ended with sessions not placed",
     },
   ]);
+});
+
+it("a session in between that no one has judged yet ends the row of missed ones, and is not one of them", async () => {
+  const plan = await seedLivePlan([
+    hourMark(Date.now() - 14 * DAY_MS),
+    hourMark(Date.now() - 7 * DAY_MS),
+    hourMark(Date.now() - 2 * HOUR_MS),
+    hourMark(Date.now() + 7 * DAY_MS),
+  ]);
+  const [missed, , third] = plan.occurrenceIds;
+  await prisma.appointmentOccurrence.update({
+    where: { id: missed },
+    data: {
+      completionStatus: "COMPLETED",
+      outcome: "LEARNER_ABSENT",
+      outcomeAt: new Date(),
+      outcomeConfirmedAt: new Date(),
+    },
+  });
+  await settledRoomWithStay(third, plan.host.userId, new Date());
+  await decideSlotOutcome(
+    await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: third },
+      select: OUTCOME_SLOT_SELECT,
+    }),
+    { now: new Date(), outages: [] },
+  );
+
+  const proposed = await prisma.notificationOutbox.findMany({
+    where: {
+      entityRef: `appointment:${plan.appointmentId}`,
+      workflowId: "session-outcome-proposed",
+      recipients: { has: plan.learner.userId },
+    },
+    select: { payload: true },
+  });
+  expect(proposed).toHaveLength(1);
+  expect(JSON.stringify(proposed)).not.toContain("in a row");
+});
+
+it("a week that closed short is work for the job until its learner is told", async () => {
+  // A plan that began eight days ago at noon, one of its week's sessions never placed.
+  const now = new Date();
+  now.setUTCHours(12, 0, 0, 0);
+  const plan = await seedLivePlan([hourMark(now.getTime() - 7 * DAY_MS)]);
+  await prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
+    data: {
+      sessionsTotal: 4,
+      sessionsPerWeek: 2,
+      schedulingPeriodStartsAt: new Date(now.getTime() - 8 * DAY_MS),
+      schedulingTimezone: "UTC",
+      planEndsAt: new Date(now.getTime() + 20 * DAY_MS),
+    },
+  });
+  const others = await prisma.mentorship.findMany({
+    where: { status: "APPROVED", id: { not: plan.mentorshipId } },
+    select: { id: true },
+  });
+  const asks = () =>
+    prisma.$transaction(async (tx) => {
+      // Only this plan is read: another suite's may be short as well.
+      await tx.mentorship.updateMany({
+        where: { id: { in: others.map((o) => o.id) } },
+        data: { deletedAt: now },
+      });
+      const work = await hasClosedWeekToTell(tx, now);
+      await tx.mentorship.updateMany({
+        where: { id: { in: others.map((o) => o.id) } },
+        data: { deletedAt: null },
+      });
+      return work;
+    });
+  expect(await asks()).toBe(true);
+
+  await tellPlanLearner({
+    key: `mentorship-week-closed:${plan.mentorshipId}:1`,
+    learnerUserId: plan.learner.userId,
+    appointmentId: plan.appointmentId,
+    organizationId: null,
+    notice: weekClosedNotice({
+      planTitle: "Database tier plan",
+      weekNumber: 1,
+      notPlaced: 1,
+    }),
+  });
+  expect(await asks()).toBe(false);
 });
 
 it("a learner's second missed session in a row says how many are left and how to stop", async () => {

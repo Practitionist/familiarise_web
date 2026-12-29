@@ -45,6 +45,7 @@ import {
   readPlanAdvancesPaise,
   readRemovedSessionsPaise,
 } from "@/lib/booking/plan-advances";
+import { parkedSessionIds } from "@/lib/booking/awaiting-decision";
 import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { isDelivered } from "@/lib/booking/class-series";
@@ -131,7 +132,7 @@ export type BookingRefundContext = {
    * null when the booking has no live session at all.
    */
   hoursUntilNextSession: number | null;
-  /** Sessions the cancel refunds nothing for: COMPLETED, UNVERIFIED, and a plan's `awaitingVerdictIds`. */
+  /** Sessions the cancel refunds nothing for: COMPLETED, UNVERIFIED, and a plan's `awaitingVerdictIds`, each once. */
   sessionsCompleted: number;
   /**
    * A plan's sessions the cancel leaves in place for their verdict, which refunds one that was not held: ended and
@@ -361,6 +362,11 @@ export async function resolveBookingRefundContext(
       )
     : [];
   const awaitingVerdict = [...slots.filter(ended), ...openVoids];
+  // Parked for a person: counted as completed already, so it is only named as waiting.
+  const parkedIds =
+    row?.mentorship && slots.some((s) => s.completionStatus === "UNVERIFIED")
+      ? [...(await parkedSessionIds(db, [row.id]))]
+      : [];
   const liveSlots = slots
     .filter(
       (s) =>
@@ -494,7 +500,7 @@ export async function resolveBookingRefundContext(
     policy,
     hoursUntilNextSession,
     sessionsCompleted,
-    awaitingVerdictIds: awaitingVerdict.map((s) => s.id),
+    awaitingVerdictIds: [...awaitingVerdict.map((s) => s.id), ...parkedIds],
     sessionsRemaining: liveSlots.length,
     slotsTotal: slots.length,
     confirmedSlotsTotal: slots.filter((s) => !s.isTentative).length,

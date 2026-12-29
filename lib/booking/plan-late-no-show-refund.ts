@@ -32,6 +32,8 @@ import { refundNamesSession } from "./plan-no-show-rules";
 export interface LateNoShowRefund {
   /** Something is still owed for the session: by these markers, or an operator's credit return. */
   owes: boolean;
+  /** Any of it is referral credit a person sizes, so no refund may be promised. */
+  reviewed: boolean;
   /** Markers this commit stamped, for the caller to drive after it. */
   markers: RefundOwedMarker[];
 }
@@ -157,7 +159,7 @@ export async function oweLateNoShowRefundTx(
       },
     },
   });
-  const owed: LateNoShowRefund = { owes: false, markers: [] };
+  const owed: LateNoShowRefund = { owes: false, reviewed: false, markers: [] };
   for (const payment of payments) {
     const key = expertAbsentRefundKey(args.occurrenceId, payment.id);
     // This ruling's own refund is owed, in flight or made: nothing more.
@@ -173,6 +175,7 @@ export async function oweLateNoShowRefundTx(
       if ((await creditStillUsedPaise(tx, payment.id)) <= 0) continue;
       owed.owes = true;
       if (args.sessionsTotal > 1) {
+        owed.reviewed = true;
         await queuePartialCreditReturn(tx, {
           paymentId: payment.id,
           appointmentId: args.appointmentId,
