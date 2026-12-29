@@ -167,14 +167,13 @@ async function stageOverdueNotices(
     },
   );
   const roster = await rosterForOrg(inv.organizationId, VISIBILITY_ROLES, tx);
-  const emails =
-    roster.length === 0
-      ? []
-      : await stageOrgInvoiceOverdueEmail(
-          tx,
-          overdueEmailArgs(inv, owedPaise, roster, reminderStage, now),
-          pre?.owedPaise === owedPaise ? pre.rendered : null,
-        );
+  if (roster.length === 0) return { bells, emails: [] };
+  const rendered = pre?.owedPaise === owedPaise ? pre.rendered : null;
+  const emails = await stageOrgInvoiceOverdueEmail(
+    tx,
+    overdueEmailArgs(inv, owedPaise, roster, reminderStage, now),
+    rendered,
+  );
   return { bells, emails };
 }
 

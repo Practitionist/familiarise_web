@@ -68,8 +68,7 @@ export function classifyError(error: unknown): {
       error.code === "CHECKOUT_IN_PROGRESS" ||
       error.code === "TOO_CLOSE_TO_START" ||
       error.code === "EXPERT_NOT_VERIFIED" ||
-      error.code === "PROGRAM_CAP_EXHAUSTED" ||
-      error.code === "ORGANISATION_PAYMENT_FAILED")
+      error.code === "PROGRAM_CAP_EXHAUSTED")
   ) {
     return { errorCode: error.code, httpStatus: error.httpStatus };
   }

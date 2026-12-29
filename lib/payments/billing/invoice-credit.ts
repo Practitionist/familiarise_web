@@ -49,7 +49,10 @@ async function takeUnusedCredit(
 
   // Two invoices issued at once wait here in one order, and the second reads what the first left.
   const held = new Set<string>();
-  for (const id of seen.map((credit) => credit.invoiceId).sort()) {
+  const inOrder = seen
+    .map((credit) => credit.invoiceId)
+    .sort((a, b) => a.localeCompare(b));
+  for (const id of inOrder) {
     const { count } = await tx.organizationInvoice.updateMany({
       where: { id, organizationId },
       data: { updatedAt: new Date() },

@@ -469,10 +469,6 @@ const ALLOCATION_ERROR_TOASTS: Record<
     title: "The organisation's limit is reached",
     variant: "destructive",
   },
-  ORGANISATION_PAYMENT_FAILED: {
-    title: "The organisation's payment didn't go through",
-    variant: "destructive",
-  },
   COLLABORATOR_UNAVAILABLE: {
     title: "Co-host unavailable",
     variant: "destructive",
