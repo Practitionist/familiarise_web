@@ -713,7 +713,7 @@ export interface OrgBillingEmailArgs {
   /** What is left to pay: of an invoice just issued, or after its bank took a payment back. */
   owedPaise?: Paise | null;
   /** What credit of earlier invoices paid of this one. */
-  creditPaise?: Paise | null;
+  creditTaken?: { invoiceNumber: string; amountPaise: number }[];
   /** The organisation has no wallet to add money to, so it pays what it owes by bank transfer. */
   paysByTransfer?: boolean;
   dashboardUrl: string;
@@ -742,7 +742,8 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
   userIds: string[];
   spec: RecipientEmailSpec;
 } {
-  const creditPaise = Number(args.creditPaise ?? 0);
+  const creditTaken = args.creditTaken ?? [];
+  const creditPaise = creditTaken.reduce((sum, c) => sum + c.amountPaise, 0);
   // What credit paid was never received, so a paid invoice names only the rest.
   const receivedPaise =
     args.kind === "INVOICE_PAID"
@@ -787,6 +788,7 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
             : null,
           creditText:
             creditPaise > 0 ? money(creditPaise, args.currency) : null,
+          creditFrom: creditTaken.map((c) => c.invoiceNumber).join(", "),
           creditPaidAll:
             creditPaise > 0 &&
             (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,

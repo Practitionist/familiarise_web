@@ -300,9 +300,6 @@ function invoiceWorld(init: {
       updateMany: vi.fn(async function () {
         return { count: 0 };
       }),
-      aggregate: vi.fn(async function () {
-        return { _sum: { amountPaise: null } };
-      }),
     },
     ledgerTransaction: {
       // The invoice was issued; no payment of it landed yet and no capture was parked.

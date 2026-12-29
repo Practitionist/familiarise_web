@@ -22,7 +22,10 @@ import {
 } from "@/lib/email/send-to-recipients";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
-import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
+import {
+  invoiceOutstandingPaise,
+  readCreditUses,
+} from "@/lib/payments/billing/invoice-balance";
 import type { Tx } from "@/lib/prisma";
 import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
@@ -111,11 +114,9 @@ export async function settleOrgInvoicePaid(
     where: { invoiceId },
     _sum: { amountPaise: true, returnedPaise: true },
   });
-  const credit = await tx.invoiceCreditUse.aggregate({
-    where: { targetInvoiceId: invoiceId, releasedAt: null },
-    _sum: { amountPaise: true },
-  });
-  const creditPaise = sumPaise(credit._sum.amountPaise);
+  const { taken: creditTaken } = (await readCreditUses(tx, [invoiceId]))(
+    invoiceId,
+  );
 
   await dispatchWebhookEvent({
     prisma: tx,
@@ -127,7 +128,7 @@ export async function settleOrgInvoicePaid(
       paidPaise:
         sumPaise(received._sum.amountPaise) -
         sumPaise(received._sum.returnedPaise),
-      creditPaise,
+      creditPaise: creditTaken.reduce((sum, use) => sum + use.amountPaise, 0),
       currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
@@ -161,7 +162,7 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
-          creditPaise,
+          creditTaken,
           currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,

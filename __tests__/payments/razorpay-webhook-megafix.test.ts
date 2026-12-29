@@ -584,9 +584,6 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       db.__tx.creditNote = { groupBy: vi.fn(async () => []) };
       db.__tx.invoiceCreditUse = {
         findMany: vi.fn(async () => []),
-        aggregate: vi.fn(async function () {
-          return { _sum: { amountPaise: null } };
-        }),
       };
       db.__tx.ledgerTransaction = { findUnique: vi.fn(async () => null) };
       db.__tx.orgMembership = { findMany: vi.fn(async () => []) };

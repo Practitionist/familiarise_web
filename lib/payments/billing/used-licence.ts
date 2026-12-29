@@ -649,7 +649,7 @@ async function stageNotices(
       orgName: org.name,
       kind: "INVOICE_ISSUED",
       amountPaise: invoice.totalPaise,
-      creditPaise: invoice.credit?.creditPaise,
+      creditTaken: invoice.credit?.taken,
       owedPaise: invoice.credit?.toPayPaise,
       currency: SETTLEMENT_CURRENCY,
       invoiceId: invoice.invoiceId,

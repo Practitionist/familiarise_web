@@ -27,6 +27,8 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 
 /** What unused credit did for an invoice that has just become due. */
 export interface InvoiceCreditTaken extends IssueCredit {
+  /** Which invoices the credit came from. */
+  taken: CreditUse[];
   /** Set when nothing is left to pay, so the invoice is PAID already; its notices are attempted after commit. */
   settled: SettledOrgInvoice | null;
 }
@@ -37,7 +39,7 @@ const inr = (paise: number) => formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
 async function takeUnusedCredit(
   tx: Tx,
   { organizationId, invoiceId }: { organizationId: string; invoiceId: string },
-): Promise<IssueCredit | null> {
+): Promise<Omit<InvoiceCreditTaken, "settled"> | null> {
   const usable = async () =>
     (await readUnusedCredits(tx, organizationId)).filter(
       (credit) => credit.invoiceId !== invoiceId,
@@ -61,7 +63,8 @@ async function takeUnusedCredit(
     const amountPaise = Math.min(credit.creditPaise, toPayPaise);
     if (amountPaise === 0) break;
     toPayPaise -= amountPaise;
-    uses.push({ ...credit, amountPaise });
+    const { invoiceId: sourceId, invoiceNumber } = credit;
+    uses.push({ invoiceId: sourceId, invoiceNumber, amountPaise });
   }
   if (uses.length === 0) return null;
   await tx.invoiceCreditUse.createMany({
@@ -96,7 +99,7 @@ async function takeUnusedCredit(
       },
     },
   });
-  return { creditPaise, toPayPaise };
+  return { creditPaise, toPayPaise, taken: uses };
 }
 
 /** Settles the invoice unused credit has just paid in full, so no order, reminder or dunning follows. */
@@ -148,6 +151,7 @@ export async function completeInvoiceIssue(
   const used = (await takeUnusedCredit(tx, { organizationId, invoiceId })) ?? {
     creditPaise: 0,
     toPayPaise: facts.totalPaise,
+    taken: [],
   };
   await dispatchInvoiceIssued(tx, organizationId, { ...facts, ...used });
   return { ...used, settled: await settleIfCovered(tx, invoiceId, used) };

@@ -109,6 +109,7 @@ const billingWords = async (
         amountText="₹50,000.00"
         dueDateText="1 Sep 2026"
         dashboardUrl="https://app.test/i"
+        creditFrom="ACME-2026-0001"
         {...props}
       />,
     )
@@ -119,7 +120,7 @@ it("org invoice emails: what earlier credit paid, and what is left to pay", asyn
   expect(
     await billingWords({ creditText: "₹11,800.00", owedText: "₹38,200.00" }),
   ).toContain(
-    "is due on 1 Sep 2026. Credit from earlier invoices took ₹11,800.00 off it, so ₹38,200.00 is left to pay.",
+    "is due on 1 Sep 2026. Credit from earlier invoices (ACME-2026-0001) took ₹11,800.00 off it, so ₹38,200.00 is left to pay.",
   );
   const covered = await billingWords({
     amountText: "₹5,000.00",
@@ -127,7 +128,7 @@ it("org invoice emails: what earlier credit paid, and what is left to pay", asyn
     creditPaidAll: true,
   });
   expect(covered).toContain(
-    "in the amount of ₹5,000.00 has been issued. Credit from earlier invoices paid all of it, so there is nothing to pay.",
+    "in the amount of ₹5,000.00 has been issued. Credit from earlier invoices (ACME-2026-0001) paid all of it, so there is nothing to pay.",
   );
   expect(covered).toContain("View invoice");
   expect(covered).not.toContain("is due on");
@@ -138,7 +139,7 @@ it("org invoice emails: what earlier credit paid, and what is left to pay", asyn
       creditText: "₹11,800.00",
     }),
   ).toContain(
-    "We received your payment of ₹38,200.00 for invoice ACME-2026-0007 on Acme. Credit from earlier invoices paid the other ₹11,800.00.",
+    "We received your payment of ₹38,200.00 for invoice ACME-2026-0007 on Acme. Credit from earlier invoices (ACME-2026-0001) paid the other ₹11,800.00.",
   );
   expect(
     await billingWords({
@@ -148,7 +149,7 @@ it("org invoice emails: what earlier credit paid, and what is left to pay", asyn
       creditPaidAll: true,
     }),
   ).toContain(
-    "Credit from earlier invoices paid all ₹5,000.00 of invoice ACME-2026-0007 on Acme, so there is nothing to pay.",
+    "Credit from earlier invoices (ACME-2026-0001) paid all ₹5,000.00 of invoice ACME-2026-0007 on Acme, so there is nothing to pay.",
   );
 });
 

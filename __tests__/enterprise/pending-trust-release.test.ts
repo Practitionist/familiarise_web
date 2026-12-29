@@ -51,9 +51,6 @@ const tx = vi.hoisted(() => ({
   creditNote: { groupBy: vi.fn(async () => []) },
   invoiceCreditUse: {
     findMany: vi.fn(async () => []),
-    aggregate: vi.fn(async function () {
-      return { _sum: { amountPaise: null } };
-    }),
   },
   ledgerTransaction: { findUnique: vi.fn(async () => null) },
   orgMembership: { findMany: vi.fn(async () => []) },

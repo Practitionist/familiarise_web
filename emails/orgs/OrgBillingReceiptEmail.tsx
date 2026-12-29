@@ -27,6 +27,8 @@ export interface OrgBillingReceiptEmailProps {
   owedText?: string | null;
   /** What credit of earlier invoices paid of this one; null when none did. */
   creditText?: string | null;
+  /** The numbers of those earlier invoices. */
+  creditFrom?: string;
   /** That credit paid all of it, so nothing is left to pay. */
   creditPaidAll?: boolean;
   paysByTransfer?: boolean;
@@ -72,9 +74,11 @@ function OrgBillingBody(props: {
   settledText?: string | null;
   owedText?: string | null;
   creditText?: string | null;
+  creditFrom?: string;
   creditPaidAll?: boolean;
   paysByTransfer?: boolean;
 }) {
+  const credit = `Credit from earlier invoices (${props.creditFrom})`;
   if (props.kind === "INVOICE_ISSUED") {
     return (
       <Text style={paragraph}>
@@ -89,13 +93,12 @@ function OrgBillingBody(props: {
         ) : null}
         .
         {props.creditPaidAll
-          ? " Credit from earlier invoices paid all of it, so there is nothing to pay."
+          ? ` ${credit} paid all of it, so there is nothing to pay.`
           : null}
         {props.creditText && !props.creditPaidAll ? (
           <>
             {" "}
-            Credit from earlier invoices took{" "}
-            <strong>{props.creditText}</strong> off it, so{" "}
+            {credit} took <strong>{props.creditText}</strong> off it, so{" "}
             <strong>{props.owedText}</strong> is left to pay.
           </>
         ) : null}
@@ -105,8 +108,7 @@ function OrgBillingBody(props: {
   if (props.kind === "INVOICE_PAID" && props.creditPaidAll) {
     return (
       <Text style={paragraph}>
-        Credit from earlier invoices paid all{" "}
-        <strong>{props.amountText}</strong> of invoice
+        {credit} paid all <strong>{props.amountText}</strong> of invoice
         {props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
         <strong>{props.orgName}</strong>, so there is nothing to pay.
       </Text>
@@ -121,8 +123,7 @@ function OrgBillingBody(props: {
         {props.creditText ? (
           <>
             {" "}
-            Credit from earlier invoices paid the other{" "}
-            <strong>{props.creditText}</strong>.
+            {credit} paid the other <strong>{props.creditText}</strong>.
           </>
         ) : null}
       </Text>
@@ -185,6 +186,7 @@ export const OrgBillingReceiptEmail = ({
   settledText,
   owedText,
   creditText,
+  creditFrom,
   creditPaidAll = false,
   paysByTransfer = false,
   dashboardUrl,
@@ -212,6 +214,7 @@ export const OrgBillingReceiptEmail = ({
         settledText={settledText}
         owedText={owedText}
         creditText={creditText}
+        creditFrom={creditFrom}
         creditPaidAll={creditPaidAll}
         paysByTransfer={paysByTransfer}
       />

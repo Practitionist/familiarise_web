@@ -436,7 +436,7 @@ export async function notifyIssuedOrgInvoice(
           orgName: notice.orgName,
           kind: "INVOICE_ISSUED",
           amountPaise: notice.totalPaise,
-          creditPaise: notice.credit.creditPaise,
+          creditTaken: notice.credit.taken,
           owedPaise: notice.credit.toPayPaise,
           currency: SETTLEMENT_CURRENCY,
           invoiceId: notice.invoiceId,

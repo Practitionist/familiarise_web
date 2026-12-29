@@ -477,7 +477,7 @@ export async function rollupOrgInvoiceAccruals(params: {
             orgName: org.name,
             kind: "INVOICE_ISSUED",
             amountPaise: gst.totalPaise,
-            creditPaise: credit.creditPaise,
+            creditTaken: credit.taken,
             owedPaise: credit.toPayPaise,
             currency: "INR",
             invoiceId: invoice.id,
