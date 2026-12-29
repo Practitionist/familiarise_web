@@ -13,9 +13,12 @@ import { seedUser } from "../seed";
 
 export const HOUR_MS = 3_600_000;
 
-/** A future, half-hour-aligned instant `days` ahead at `hourUtc`:00. */
+/** The clock a suite dates its fixtures from, read once so a run across midnight UTC keeps one set of days. */
+const suiteStartedAt = Date.now();
+
+/** A future, half-hour-aligned instant `days` ahead of the suite's start at `hourUtc`:00. */
 export function futureAt(days: number, hourUtc: number, minute = 0): Date {
-  const d = new Date();
+  const d = new Date(suiteStartedAt);
   d.setUTCDate(d.getUTCDate() + days);
   d.setUTCHours(hourUtc, minute, 0, 0);
   return d;

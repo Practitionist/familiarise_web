@@ -179,6 +179,15 @@ const seatedLearners = async (
     })
   ).map((seat) => seat.userId);
 
+/** The expert profiles of these users; most learners have none. */
+const expertProfilesOf = async (userIds: string[]) =>
+  (
+    await prisma.expertProfile.findMany({
+      where: { userId: { in: userIds } },
+      select: { id: true },
+    })
+  ).map((profile) => profile.id);
+
 /** The expert and co-hosts who did not act themselves and are not learners here. A mentorship has no co-hosts. */
 const hostSideToTell = async (
   tx: Tx,
@@ -298,7 +307,7 @@ type StagedBells = { bells: Array<StagedTrigger | undefined> };
 
 /**
  * Runs `write` in one transaction holding everybody's time that the session needs: the host's, a class's co-hosts',
- * and a mentorship learner's, who can't be in two calls at once.
+ * and a mentorship learner's, who can't be in two calls at once: as a learner, and as a host when they are an expert.
  */
 async function withExtraTime<T>(
   { kind, appointmentId, eventId, plan }: ExtraParent,
@@ -306,17 +315,15 @@ async function withExtraTime<T>(
   write: (tx: Tx) => Promise<T>,
 ): Promise<T> {
   const isClass = kind === "class";
+  const learners = isClass ? [] : await seatedLearners(prisma, appointmentId);
   const profiles = [
     ...(plan.expertProfileId ? [plan.expertProfileId] : []),
-    ...(isClass ? await acceptedCohostProfileIds("CLASS", plan.id) : []),
+    ...(isClass
+      ? await acceptedCohostProfileIds("CLASS", plan.id)
+      : await expertProfilesOf(learners)),
   ];
   const batch = hostBatchEntries(profiles, [window]);
-  const learnerTimes = isClass
-    ? []
-    : (await seatedLearners(prisma, appointmentId)).map((userId) => ({
-        userId,
-        ...window,
-      }));
+  const learnerTimes = learners.map((userId) => ({ userId, ...window }));
   const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
   return await withEventCheckoutLock(
     isClass ? { appointmentType: "CLASS", eventId } : null,

@@ -291,10 +291,15 @@ function invoiceWorld(init: {
       }),
     },
     ledgerTransaction: {
-      findUnique: vi.fn(async function (_args: {
+      // The invoice was issued, and no capture was parked.
+      findUnique: vi.fn(async function ({
+        where,
+      }: {
         where: { idempotencyKey: string };
       }): Promise<{ id: string } | null> {
-        return { id: "issued" };
+        return where.idempotencyKey.startsWith("unapplied:")
+          ? null
+          : { id: "issued" };
       }),
     },
     payment: {

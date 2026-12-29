@@ -163,7 +163,7 @@ import {
 } from "./refund-owed";
 import { reservedRefundRequest } from "./refund-request";
 import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
-import { platformMissOf } from "./platform-miss";
+import { sessionMissOf } from "./platform-miss";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import {
@@ -1722,7 +1722,7 @@ async function reverseSettledRefund(
     amountPaise: input.amountPaise,
     reason: input.reason,
     initiatedByUserId: input.initiatedByUserId,
-    miss: await platformMissOf(tx, payment.id, refundRow?.dedupeKey),
+    miss: await sessionMissOf(tx, payment.id, refundRow?.dedupeKey),
   });
 
   // -----------------------------------------------------------------------

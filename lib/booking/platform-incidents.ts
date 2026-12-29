@@ -233,7 +233,10 @@ export const RETRO_SELECT = {
 
 export type RetroOccurrence = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof RETRO_SELECT;
-}>;
+}> & {
+  /** Set while the transaction that voids it as a platform problem has not written the void yet. */
+  lostToPlatformAt?: Date;
+};
 
 type ClassVoid = Awaited<ReturnType<typeof onClassSessionVoided>> | null;
 
@@ -513,6 +516,7 @@ async function stampSettledPlanRefunds(
         goodwillPaise: goodwillRoomPaise(h.payment),
         key: `outage:${occ.id}`,
         reason: "a plan session lost to a platform problem",
+        lostToPlatformAt: occ.lostToPlatformAt,
       });
       return unit;
     }
@@ -733,7 +737,13 @@ async function commitIncidentVoid(
       }
       let outcome: RetroOutcome = "kept";
       let classVoid: ClassVoid = null;
-      const rows = await rowsForVoid(tx, occ, incidentId, now, answered);
+      const rows = await rowsForVoid(
+        tx,
+        { ...occ, lostToPlatformAt: now },
+        incidentId,
+        now,
+        answered,
+      );
       if (rows === null) {
         await recordSystemEvent({
           db: tx,
