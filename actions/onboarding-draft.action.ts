@@ -3,6 +3,7 @@
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import {
   prepareDraftForPersist,
   readStoredDraftPayload,
@@ -66,10 +67,15 @@ export async function saveOnboardingDraftAction(
 
   if (prepared.baseVersion === 0) {
     try {
-      await prisma.onboardingDraft.create({
-        data: { userId: user.id, ...data, version: 1 },
+      // The lock orders this insert against an erasure, which deletes the drafts it can see.
+      const saved = await prisma.$transaction(async (tx) => {
+        if (!(await lockUnerasedUserTx(tx, user.id))) return false;
+        await tx.onboardingDraft.create({
+          data: { userId: user.id, ...data, version: 1 },
+        });
+        return true;
       });
-      return { success: true, version: 1 };
+      return saved ? { success: true, version: 1 } : unauthorized();
     } catch (error) {
       const raced =
         error instanceof Prisma.PrismaClientKnownRequestError &&

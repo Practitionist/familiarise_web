@@ -23,7 +23,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ remedyId: string }> },
 ) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth({ onboarded: true });
   if (auth.error) return auth.error;
   const { session } = auth;
   const limited = await applyRateLimit(eventMutationLimiter, session.user.id);

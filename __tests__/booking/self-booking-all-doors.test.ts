@@ -14,7 +14,7 @@ import "../fixtures/host-time-locks-free";
 
 vi.mock("../../lib/auth-server", () => ({
   getSession: vi.fn(async function () {
-    return { user: mockSessionUser };
+    return { user: { ...mockSessionUser, onboardingCompleted: true } };
   }),
 }));
 vi.mock("../../lib/rate-limit", () => ({

@@ -5,7 +5,13 @@
  */
 
 import { beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 import { CreateTrialSchema } from "@/schemas/trials";
 
@@ -19,8 +25,11 @@ vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "u-expert" } } }),
 }));
+const mockPush = vi.hoisted(() => vi.fn());
+const mockQuery = vi.hoisted(() => ({ current: "" }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: mockPush }),
+  useSearchParams: () => new URLSearchParams(mockQuery.current),
   usePathname: () => "/explore/experts/cp-other",
 }));
 vi.mock("@tanstack/react-query", () => ({
@@ -80,6 +89,8 @@ beforeEach(() => {
   calls.length = 0;
   mockEligibility.data = undefined;
   mockToast.mockClear();
+  mockPush.mockClear();
+  mockQuery.current = "";
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -182,4 +193,37 @@ it("says why a learner can't have a free trial in place of the times", () => {
   expect(screen.getByRole("status")).toHaveTextContent(reason);
   expect(screen.queryByText("Pick a time")).toBeNull();
   expect(screen.queryByRole("button", { name: "Book trial" })).toBeNull();
+});
+
+it("sends an account that has not finished onboarding there, and comes back to the picked time", async () => {
+  trialAnswers.push({
+    status: 403,
+    body: { error: "Finish setting up.", code: "ONBOARDING_REQUIRED" },
+  });
+  openStep();
+  fireEvent.click(screen.getByText("Pick a time"));
+  fireEvent.click(screen.getByText("Book trial"));
+
+  await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+  expect(mockToast).not.toHaveBeenCalled();
+  const onboarding = new URL(mockPush.mock.calls[0][0], "https://x.test");
+  expect(onboarding.pathname).toBe("/form/onboarding");
+  const back = new URL(
+    onboarding.searchParams.get("callbackUrl") ?? "",
+    "https://x.test",
+  );
+  expect(back.pathname).toBe("/explore/experts/cp-other");
+
+  // The return opens the step with that time chosen, so the button is live at once.
+  cleanup();
+  calls.length = 0;
+  mockQuery.current = back.search;
+  openStep();
+  fireEvent.click(screen.getByText("Book trial"));
+  await waitFor(() =>
+    expect(calls.at(-1)).toMatchObject({
+      url: "/api/trials",
+      body: { slot: { startsAt: "2027-01-05T10:00:00.000Z" } },
+    }),
+  );
 });

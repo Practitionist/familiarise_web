@@ -357,7 +357,7 @@ async function isActiveOrgLearner(
 
 export async function POST(request: NextRequest) {
   try {
-    const authResult = await requireApiAuth();
+    const authResult = await requireApiAuth({ onboarded: true });
     if (authResult.error) return authResult.error;
     const { session } = authResult;
     const operator = refuseBackofficeBuyer(session.user.role, "booking");

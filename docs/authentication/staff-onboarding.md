@@ -48,7 +48,7 @@ sequenceDiagram
 3. **Invite.** The link is BetterAuth's password reset, worded as an invitation while the account has no second factor. It works once, for 30 minutes. A failed email does not fail the request (`setupLinkSent: false`). If the link lapses, the admin uses **Resend setup link**, or the operator uses **Forgot password**.
 4. **Enrol.** Until enrolment, back-office pages redirect to `/auth/two-factor/setup`, operator APIs answer 428 `TWO_FACTOR_REQUIRED`, and code that reads `getSession()` treats the operator as signed out. `/change-password`, `/change-email` and `/update-user` answer 403, so a password alone cannot lock the real person out. Enrolment needs the password, shows a QR code and the secret, verifies one code and then shows the backup codes once.
 5. **Seal.** The verification that turns 2FA on ends every other session (`isTwoFactorEnrolment`), so a session opened with the password alone never inherits the second factor. The operator gets an "authenticator added" email.
-6. **Consent.** Nobody consents on an operator's behalf, and the sign-up consent rows and welcome email are skipped for this account. The back-office layout shows `OperatorConsentGate`, which cannot be dismissed, until the operator has a core-processing consent record. The choices are to agree or to sign out.
+6. **Consent.** Nobody consents on an operator's behalf, and no welcome email is sent to this account. The back-office layout shows `OperatorConsentGate`, which cannot be dismissed, until the operator has a core-processing consent record. The choices are to agree or to sign out.
 
 ### Changing someone's role
 

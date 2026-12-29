@@ -3,6 +3,7 @@ import { headers } from "next/headers.js";
 import { NextResponse } from "next/server.js";
 import { sessionLookupFailedResponse } from "@/lib/auth/session-lookup-error";
 import { EXPECTED_USER_HEADER } from "@/lib/auth/identity-header";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
 import { reportSentryError } from "@/lib/observability/report";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
@@ -44,6 +45,11 @@ type ApiAuthOptions = {
    * now carries (another tab signed in as someone else).
    */
   expectUser?: boolean;
+  /**
+   * Doors that create or pay for a booking or purchase: refuse with 403
+   * `ONBOARDING_REQUIRED` until the person has given their date of birth and consent.
+   */
+  onboarded?: boolean;
 };
 
 /**
@@ -52,6 +58,7 @@ type ApiAuthOptions = {
  */
 export async function requireApiAuth({
   expectUser = false,
+  onboarded = false,
 }: ApiAuthOptions = {}): Promise<ApiAuthResult> {
   const auth = await requireApiSession();
   if (auth.error) return auth;
@@ -61,7 +68,24 @@ export async function requireApiAuth({
     const changed = await identityChanged(auth.session.user.id);
     if (changed) return { error: changed };
   }
+  if (onboarded) {
+    const unfinished = onboardingPrecondition(auth.session);
+    if (unfinished) return { error: unfinished };
+  }
   return auth;
+}
+
+/** Back-office accounts never run onboarding, so they pass, as in `requireOnboarded`. */
+function onboardingPrecondition(session: Session): NextResponse | null {
+  const { onboardingCompleted, role } = session.user;
+  if (onboardingCompleted === true || isBackofficeRole(role)) return null;
+  return NextResponse.json(
+    {
+      error: "Finish setting up your account first, then try again.",
+      code: "ONBOARDING_REQUIRED",
+    },
+    { status: 403, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 /** 409 when the caller named an expected user and the session is someone else. */

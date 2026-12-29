@@ -348,7 +348,7 @@ describe("request-for-approval × webinar publish", () => {
         select: { id: true },
       })
     ).id;
-    sessionUser.current = { id: learnerUserId };
+    sessionUser.current = { id: learnerUserId, onboardingCompleted: true };
     return requestForApproval(
       new NextRequest("https://x.test/api/scheduling/request-for-approval", {
         method: "POST",
