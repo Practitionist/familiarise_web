@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 11 December 2026, and carried out on 11 and 12 December 2026 with one change for production: see "What actually happened (12 December 2026)" below. The sections before it are the decision as made.
 - **Date**: 2026-12-11
 - **Author**: Platform engineering
-- **Related**: [the database split plan](../deployment/db-split-plan.md) (the steps, the environment table and the verification); [the schema freeze and cutover plan](../prisma/02-schema-freeze-and-migration-cutover.md); `.claude/skills/schema/references/runbook-cutover.md`; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys); [the migration cutover tooling decision](./2026-12-08-migration-cutover-tooling.md)
+- **Related**: [the database split plan](../deployment/db-split-plan.md) (the steps, the environment table and the verification); [how the database is built and changed](../start-here/12-how-the-database-is-built-and-changed.md); `.claude/skills/schema/references/runbook-cutover.md`; [Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys); [how a migration ships](../prisma/02-how-a-migration-ships.md)
 - **Supersedes**: the owner decisions of 2 December, 7 December and 8 December 2026 that made production a new, empty, company-owned project in Mumbai and rebuilt today's project as dev.
 
 ## Context

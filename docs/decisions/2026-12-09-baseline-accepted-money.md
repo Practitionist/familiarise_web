@@ -1,9 +1,9 @@
 # ADR: The cutover baseline's refund seat column and basis-point discount codes
 
-- **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`). This record covers AC-B1 and AC-D2 of `docs/prisma/06-baseline-accepted-items.md` as they were built, and the choices the build had to make.
+- **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026. This record covers AC-B1 and AC-D2 as they were built, and the choices the build had to make.
 - **Date**: 2026-12-09
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/06-baseline-accepted-items.md`; `docs/api/wire-change-ledger.md` section 6.10; `docs/finance/30-refunds-disputes/01-refunds.md`; tracker #3265
+- **Related**: `docs/prisma/04-columns-ids-and-names.md`; `docs/api/wire-change-ledger.md` section 6.10; `docs/finance/30-refunds-disputes/01-refunds.md`; tracker #3265
 
 ## Context
 

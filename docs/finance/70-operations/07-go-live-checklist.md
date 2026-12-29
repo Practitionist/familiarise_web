@@ -578,7 +578,7 @@ Everything below is an owner step, because each changes a live vendor setting: t
 
 3. **Supabase Pro. Owner. Before sequence step 7, because the production project's backup posture must be recorded before the live keys ([Gate 1](#gate-1-a-separate-production-database-before-the-live-razorpay-keys)).**
    - [ ] Move the production project to the Pro plan, which adds daily backups kept for 7 days. The Free plan has none.
-   - [ ] Record the backup posture in the cutover issue, and prove a restore once: the `pg_dump` routine is rehearsal 5 in [the cutover rehearsals](../../prisma/08-cutover-rehearsals.md).
+   - [ ] Record the backup posture in the cutover issue, and prove a restore once: the `pg_dump` routine is in [dump and restore](../../prisma/05-when-a-migration-or-build-fails.md#51-dump-and-restore).
    - **Verify:** the dashboard's Database, Backups page lists a daily backup the day after the upgrade. The dev project's plan is an open question (9.4); never switch on point-in-time recovery or a larger compute without confirming the monthly line ([facts](../../deployment/database-environment-facts.md)).
    - **Vendor:** Supabase [managing environments](https://supabase.com/docs/guides/deployment/managing-environments) (separate projects for staging and production), [billing](https://supabase.com/docs/guides/platform/billing-on-supabase), [compute](https://supabase.com/docs/guides/platform/manage-your-usage/compute) and [pricing](https://supabase.com/pricing).
 

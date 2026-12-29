@@ -101,7 +101,7 @@ WHERE surface = '/api/admin/organizations/[orgId]/billing-account'
   AND "createdAt" > now() - interval '24 hours';
 ```
 
-This is accepted on purpose. Stored proposals carry only the current key: writing the old key beside it would be an alias, and the rename's decision record rules aliases out ([money fields end in `Paise`](../decisions/2026-12-07-money-fields-paise-suffix.md)).
+This is accepted on purpose. Stored proposals carry only the current key: writing the old key beside it would be an alias, and the rename's decision rules aliases out ([money fields end in `Paise`](../prisma/04-columns-ids-and-names.md#why-every-money-field-ends-in-paise)).
 
 ## Sources and boundaries
 

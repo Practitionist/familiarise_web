@@ -20,8 +20,8 @@ admin (`scripts/bootstrap-admin.ts`). Supabase Pro waits for go-live, and the
 Data API is off on both projects. A new project has a new ref, keys and pooler
 host, so every setting that named the old one moved: lesson 13 in
 `docs/prisma/09-cutover-lessons.md`. The record is the "What actually happened"
-section of `docs/decisions/2026-12-11-production-is-todays-project.md`. The decision and the freeze table behind it are in
-`docs/prisma/02-schema-freeze-and-migration-cutover.md`; this file is the
+section of `docs/decisions/2026-12-11-production-is-todays-project.md`. The result is described in
+`docs/start-here/12-how-the-database-is-built-and-changed.md`; this file is the
 operational order.
 
 ## The checklist
@@ -39,10 +39,8 @@ the environment table and the verification are in
 `docs/deployment/db-split-plan.md`.
 
 1. **Sign the baseline calls. [O]** The owner accepts or rejects each drop, add,
-   rename and type change in `docs/prisma/03-baseline-changes-overview.md` to
-   `docs/prisma/06-baseline-accepted-items.md` (they supersede the freeze table in
-   section 9 of `docs/prisma/02-schema-freeze-and-migration-cutover.md` where they
-   differ).
+   rename and type change. The specification is in this repository's git history
+   (`docs/prisma/`, December 2026).
 2. **Land the shape changes on the integration branch.** Every baseline pull
    request squash-merges, after review and CI, into the long-lived
    `feat/cutover-baseline` branch (the sub-pull-request pattern of
@@ -56,9 +54,8 @@ the environment table and the verification are in
      apart from the allowlist. They ran locally from a script that started and
      removed a `postgres:17` container in UTC (deleted after the cutover). The expected last line is
      `catalog diff: 0 unexpected, 3 allowed, 0 stale allowlist entries`, and
-     the `cutover-rehearsal:` line gives the build time
-     (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 8).
-   - Atomicity test (done, rehearsal 4 in `docs/prisma/08-cutover-rehearsals.md`):
+     the `cutover-rehearsal:` line gives the build time.
+   - Atomicity test (done, rehearsal 4; the recovery is in `docs/prisma/05-when-a-migration-or-build-fails.md`):
      an unwrapped file commits each statement on its own, and the same file
      wrapped in `BEGIN;` and `COMMIT;` commits nothing when any statement fails.
      Re-run it on every Prisma bump with
@@ -73,7 +70,7 @@ the environment table and the verification are in
      a failed one and an unreachable database, and run `check-migrations.ts` and
      `migrate-gate.ts` (both modes) against them (`ci-migrations.md`). The
      2026-12-08 run is recorded in
-     `docs/decisions/2026-12-08-migration-cutover-tooling.md`.
+     `docs/prisma/05-when-a-migration-or-build-fails.md`, section 5.1.
 4. **Pin the Prisma version; the guards are already built.** `prisma` and every
    `@prisma/*` package are pinned exactly to 7.10.1 in `package.json`.
    `scripts/ci/check-migrations.ts`, `scripts/ci/migrate-gate.ts` and
@@ -82,8 +79,7 @@ the environment table and the verification are in
    this rehearsal on every Prisma bump.
 5. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
    idempotent migrations.** One command writes all fourteen migrations and the
-   lock file from `prisma/schema.prisma` and `prisma/sql/`
-   (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 6). It was run,
+   lock file from `prisma/schema.prisma` and `prisma/sql/`. It was run,
    its output is frozen, and the generator was deleted after the cutover: a schema-bearing pull request adds its own migration. Twelve
    `0_baseline_NN_*` domain migrations follow the baseline (decided 2026-12-08;
    one object per migration and one combined file were rejected), and
@@ -128,7 +124,7 @@ the environment table and the verification are in
    7. Empty `LEDGER_FINDINGS_BASELINE` in
       `scripts/reconcile/ledger-findings-baseline.ts` in the cutover merge: its
       entries name payments of the old database, none of which exists after the
-      rebuild (`docs/decisions/2026-12-08-uuidv7-row-ids.md`).
+      rebuild (`docs/prisma/04-columns-ids-and-names.md`).
 
    Until a project is rebuilt, never apply the baseline's sidecars to it: their
    functions take `uuid` ids, and its id columns are `text`.
@@ -310,7 +306,7 @@ target is `familiarise-e2e`, reset to empty, which becomes the dev project
 (deleted after the cutover); every step below that touches Supabase
 is **[O]**. The script refuses today's project, which becomes production
 (`DENIED_PROJECT_REFS`), and any project that already holds a relation. What it
-checks is in `docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
+checks is in `scripts/db/rehearsal-9-checks.ts`.
 
 1. **Reset the project. [O]** Remove every object the application created in
    `public` in `familiarise-e2e` (tables, views, sequences, functions and enum
@@ -397,8 +393,7 @@ checks is in `docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
 
 ## When a migration fails
 
-Rehearsed on 11 December 2026 (`docs/prisma/08-cutover-rehearsals.md`, rehearsal
-4). `migrate deploy` stops on the first failure, records the migration as failed
+Rehearsed on 11 December 2026 (rehearsal 4; `docs/prisma/05-when-a-migration-or-build-fails.md`). `migrate deploy` stops on the first failure, records the migration as failed
 (a `_prisma_migrations` row with no `finished_at`), and every later
 `migrate deploy` then refuses with `P3009`. Do not re-run `migrate deploy`
 hoping it passes.

@@ -5,8 +5,8 @@ pull request to a live database. It assumes PostgreSQL, an ORM that writes plain
 SQL migration folders (Prisma Migrate here), GitHub Actions, and a host that
 builds the application from a branch. Nothing in it depends on a particular host
 or database provider. This repository's wiring (Netlify, Supabase, the file
-paths) is in `ci-migrations.md`; the decision record behind it is
-`docs/decisions/2026-12-08-migration-cutover-tooling.md`.
+paths) is in `ci-migrations.md`; the decisions behind it are in
+`docs/prisma/02-how-a-migration-ships.md`.
 
 The framework has four parts:
 

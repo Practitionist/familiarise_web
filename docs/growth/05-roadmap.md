@@ -61,9 +61,9 @@ This table lists every growth item: what shipped, what the owner does at go-live
 
 ## Last phase
 
-| #   | Item                                                                                                                                                                                                    | Priority | Phase            | Status  | Done when                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 26  | The live-migration cutover: `db push` to versioned, CI-applied migrations, a Supabase-aware runbook and a rehearsed expand-and-contract step (dropping the unused referral statuses and reward columns) | P1       | pre-launch, last | planned | The rehearsal ran against a copy and the runbook is in [the schema docs](../prisma/02-schema-freeze-and-migration-cutover.md). |
+| #   | Item                                                                                                                                                                                                    | Priority | Phase            | Status  | Done when                                                                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| 26  | The live-migration cutover: `db push` to versioned, CI-applied migrations, a Supabase-aware runbook and a rehearsed expand-and-contract step (dropping the unused referral statuses and reward columns) | P1       | pre-launch, last | planned | The rehearsal ran against a copy and the runbook is in [the schema docs](../prisma/02-how-a-migration-ships.md). |
 
 ## Deprecated & Superseded Approaches
 
