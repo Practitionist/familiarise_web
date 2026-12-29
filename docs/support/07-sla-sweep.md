@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 
 # The SLA sweep and its arms
@@ -176,7 +176,7 @@ When a host removes someone from a webinar or class for conduct, a `CONDUCT_REMO
 
 The row lock and the event make this fire once for each removal, even when two runs overlap. The lapse does not unblock the learner: only an overturn, or lifting the block, does.
 
-**What is refunded** is every session that had not ended when the learner was removed, measured at the removal and not at the lapse, because the class carries on without them. A session under way counts as not delivered. A free seat, or one whose sessions were all delivered, gets nothing. A seat paid by credits is restored whole if nothing was delivered; otherwise a person decides (`partial-credit:<paymentId>`), because credits cannot be split. For example, a late joiner who paid ₹6,000.00 for sessions 3 to 8 and is removed after session 4 is refunded ₹4,000.00. More examples, and what an overturned removal owes, are in [removal for conduct](../booking/27-leaving-removal-and-freezes.md#4-removal-for-conduct).
+**What is refunded** is every session that had not ended when the learner was removed, measured at the removal and not at the lapse, because the class carries on without them. A session under way counts as not delivered. A class session that ended before the removal and still waits for its verdict is left out, and refunded on its own if it is confirmed as not held ([a learner who left](../booking/30-pay-for-a-session-not-held.md#a-learner-who-left)). A free seat, or one whose sessions were all delivered, gets nothing. A seat paid by credits is restored whole if nothing was delivered; otherwise a person decides (`partial-credit:<paymentId>`), because credits cannot be split. For example, a late joiner who paid ₹6,000.00 for sessions 3 to 8 and is removed after session 4 is refunded ₹4,000.00. More examples, and what an overturned removal owes, are in [removal for conduct](../booking/27-leaving-removal-and-freezes.md#4-removal-for-conduct).
 
 ## Failure modes
 
