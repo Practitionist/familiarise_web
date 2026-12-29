@@ -6,6 +6,7 @@
 
 import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
+import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
@@ -249,7 +250,10 @@ export const RETRO_SELECT = {
 
 export type RetroOccurrence = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof RETRO_SELECT;
-}>;
+}> & {
+  /** Set while the transaction that voids it as a platform problem has not written the void yet. */
+  lostToPlatformAt?: Date;
+};
 
 type ClassVoid = Awaited<ReturnType<typeof onClassSessionVoided>> | null;
 
@@ -527,6 +531,7 @@ async function stampSettledPlanRefunds(
         goodwillPaise: goodwillRoomPaise(h.payment),
         key: `outage:${occ.id}`,
         reason: "a plan session lost to a platform problem",
+        lostToPlatformAt: occ.lostToPlatformAt,
       });
       return unit;
     }
@@ -726,11 +731,9 @@ async function commitIncidentVoid(
       : null;
   const committed = await prisma.$transaction(
     async (tx) => {
-      // Booking lock (held by the caller), then the plan's tranche lock, then its payments, then rows.
-      if (scanned.appointment.mentorshipId) {
-        await lockPlanTranches(tx, scanned.appointmentId);
-      }
+      // Booking lock (held by the caller), then the plan's or class's tranche lock, then its payments, then rows.
       if (scanned.appointment.mentorshipId || scanned.appointment.classId) {
+        await lockPlanTranches(tx, scanned.appointmentId);
         await lockBookingPayments(tx, scanned.appointmentId);
       }
       const occ = await tx.appointmentOccurrence.findFirst({
@@ -753,7 +756,13 @@ async function commitIncidentVoid(
       }
       let outcome: RetroOutcome = "kept";
       let classVoid: ClassVoid = null;
-      const rows = await rowsForVoid(tx, occ, incidentId, now, answered);
+      const rows = await rowsForVoid(
+        tx,
+        { ...occ, lostToPlatformAt: now },
+        incidentId,
+        now,
+        answered,
+      );
       if (rows === null) {
         await recordSystemEvent({
           db: tx,
@@ -805,6 +814,12 @@ async function commitIncidentVoid(
         // A plan's delivered session just left its cycle undelivered.
         if (occ.appointment.mentorshipId && isCompletedOccurrence(occ)) {
           await redateTranchesAfterVoid(tx, {
+            appointmentId: occ.appointmentId,
+            now,
+          });
+        }
+        if (occ.appointment.classId && isCompletedOccurrence(occ)) {
+          await dateClassSeatPay(tx, {
             appointmentId: occ.appointmentId,
             now,
           });

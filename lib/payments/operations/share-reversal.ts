@@ -11,7 +11,17 @@ import {
   applyCappedOrgEarningReversal,
   type EarningReversalSource,
 } from "@/lib/payments/payouts/earning-reversal-cas";
-import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
+import { EXPERT_SEND_SELECT } from "@/lib/payments/payouts/unsent-payout";
+import {
+  postKeptPay,
+  postTakenAfterFailure,
+  readKeptPay,
+  type ReversibleShare,
+  sentAtOf,
+  sessionPartsOf,
+  type SessionMiss,
+  splitReversal,
+} from "@/lib/payments/payouts/kept-pay";
 import {
   accumulatePaidExpertClawback,
   applyPaidExpertClawbacks,
@@ -27,7 +37,7 @@ export const PAYMENT_SHARES_INCLUDE = {
     include: {
       payout: {
         select: {
-          status: true,
+          ...EXPERT_SEND_SELECT,
           amountPaise: true,
           tdsAmountPaise: true,
           clawbackInitiatedAt: true,
@@ -52,16 +62,194 @@ type ShareReversalBy = {
   source: EarningReversalSource;
   /** The Refund row behind it, if any. */
   refundId?: string;
-  /** Names the clawback journals. */
+  /** Names the clawback journals, and what the platform bears of the shares. */
   key: string;
   amountPaise: number;
   reason: string;
   initiatedByUserId?: string | null;
+  /** The one session it pays for: when a platform problem voided it, pay already sent for it stays with its payee. */
+  miss?: SessionMiss | null;
 };
+
+/** The payouts marked failed that last carried any of these shares, by id, with when they were sent. */
+async function failedPayoutsOf(
+  tx: Tx,
+  payment: {
+    earnings: readonly { releasedFromPayoutId: string | null }[];
+    organizationEarnings: readonly { releasedFromPayoutId: string | null }[];
+  },
+): Promise<Map<string, { id: string; sentAt: Date }>> {
+  const read = {
+    select: { id: true, sendStartedAt: true, createdAt: true },
+  } as const;
+  const failedIn = (
+    rows: readonly { releasedFromPayoutId: string | null }[],
+  ) => ({
+    id: { in: rows.flatMap((r) => r.releasedFromPayoutId ?? []) },
+    status: "FAILED" as const,
+  });
+  const expert = failedIn(payment.earnings);
+  const org = failedIn(payment.organizationEarnings);
+  const payouts = [
+    ...(expert.id.in.length > 0
+      ? await tx.expertPayout.findMany({ where: expert, ...read })
+      : []),
+    ...(org.id.in.length > 0
+      ? await tx.organizationPayout.findMany({ where: org, ...read })
+      : []),
+  ];
+  return new Map(
+    payouts.map((p) => [
+      p.id,
+      { id: p.id, sentAt: p.sendStartedAt ?? p.createdAt },
+    ]),
+  );
+}
+
+type Splits = Awaited<ReturnType<typeof splitShares>>;
+
+/**
+ * Books each part taken from a share a failed payout had carried in its own journal, and drops it from `applied`, so
+ * the refund's journal leaves it on the platform's fee.
+ */
+export async function bookTakenAfterFailure(
+  tx: Tx,
+  payment: {
+    id: string;
+    earnings: readonly { id: string; expertProfileId: string }[];
+    organizationEarnings: readonly { id: string; organizationId: string }[];
+  },
+  name: string,
+  failed: Splits["failed"],
+  applied: { expert: Map<string, number>; org: Map<string, number> },
+): Promise<void> {
+  if (failed.size === 0) return;
+  const shares = [
+    ...payment.earnings.map((e) => ({
+      id: e.id,
+      of: applied.expert,
+      payee: {
+        kind: "EXPERT_PAYABLE" as const,
+        expertProfileId: e.expertProfileId,
+      },
+    })),
+    ...payment.organizationEarnings.map((o) => ({
+      id: o.id,
+      of: applied.org,
+      payee: { kind: "ORG_PAYABLE" as const, organizationId: o.organizationId },
+    })),
+  ];
+  for (const { id, of, payee } of shares) {
+    const payoutId = failed.get(id);
+    const paise = of.get(id) ?? 0;
+    if (!payoutId || paise <= 0) continue;
+    await postTakenAfterFailure(
+      tx,
+      { paymentId: payment.id, name, shareId: id, paise },
+      payee,
+      payoutId,
+    );
+    of.delete(id);
+  }
+}
+
+/**
+ * What each expert and organisation share gives back of a reversal; the part the platform bears instead is journalled
+ * here. Both writers of a refund on the shares, cash and credit, split through it.
+ */
+export async function splitShares(
+  tx: Tx,
+  payment: {
+    id: string;
+    earnings: readonly (Omit<ReversibleShare, "payee" | "sentAt"> & {
+      expertProfileId: string;
+      releasedFromPayoutId: string | null;
+      payoutId: string | null;
+      payout: Parameters<typeof sentAtOf>[1];
+    })[];
+    organizationEarnings: readonly {
+      id: string;
+      organizationId: string;
+      status: string;
+      holdUntilAt: Date | null;
+      orgSharePaise: number;
+      refundedAmountPaise: number;
+      orgPayoutId: string | null;
+      releasedFromPayoutId: string | null;
+      orgPayout: Parameters<typeof sentAtOf>[1];
+    }[];
+  },
+  by: {
+    /** What a group of rows still owes of the reversal, before what the platform already bears. */
+    targetOf: (rows: readonly ReversibleShare[]) => number;
+    /** Names what the platform bears: the Refund row's id, or a goodwill cover. */
+    name: string;
+    miss?: SessionMiss | null;
+  },
+): Promise<{
+  expert: Map<string, number>;
+  org: Map<string, number>;
+  /** The failed payout that last carried each share, for a refund of one session. */
+  failed: Map<string, string>;
+}> {
+  // Only a share that went into a payout can have been kept.
+  const kept =
+    payment.earnings.some((e) => e.payoutId) ||
+    payment.organizationEarnings.some((o) => o.orgPayoutId)
+      ? await readKeptPay(tx, [payment.id])
+      : [];
+  const miss = by.miss ?? null;
+  const payouts = miss ? await failedPayoutsOf(tx, payment) : new Map();
+  const own =
+    miss && (kept.length > 0 || payouts.size > 0)
+      ? await sessionPartsOf(tx, payment.id, miss.names)
+      : new Map<string, number>();
+  const failed = new Map<string, string>();
+  const split = (rows: readonly ReversibleShare[]) =>
+    splitReversal(rows, by.targetOf, miss, kept, own);
+  const failedPayout = (row: {
+    id: string;
+    releasedFromPayoutId: string | null;
+  }) => {
+    const payout = payouts.get(row.releasedFromPayoutId ?? "") ?? null;
+    if (payout) failed.set(row.id, payout.id);
+    return payout;
+  };
+  const expert = split(
+    payment.earnings.map((e) => ({
+      ...e,
+      payee: e.expertProfileId,
+      sentAt: sentAtOf(e.status, e.payout),
+      failedPayout: failedPayout(e),
+    })),
+  );
+  const org = split(
+    payment.organizationEarnings.map((o) => ({
+      id: o.id,
+      status: o.status,
+      holdUntilAt: o.holdUntilAt,
+      cycleOrdinal: null,
+      payee: o.organizationId,
+      expertSharePaise: o.orgSharePaise,
+      refundedSharePaise: o.refundedAmountPaise,
+      sentAt: sentAtOf(o.status, o.orgPayout),
+      failedPayout: failedPayout(o),
+    })),
+  );
+  for (const [shareId, paise] of [...expert.keep, ...org.keep]) {
+    await postKeptPay(tx, {
+      paymentId: payment.id,
+      name: by.name,
+      shareId,
+      paise,
+    });
+  }
+  return { expert: expert.take, org: org.take, failed };
+}
 
 /**
  * Brings every share of the payment to its floored part of a sale reversed up to `reversedPaise` in all, less what it
- * already gave back, so split reversals round as one.
+ * already gave back or the platform already bears for it, so split reversals round as one.
  */
 export async function reverseShares(
   tx: Tx,
@@ -75,27 +263,20 @@ export async function reverseShares(
   // -----------------------------------------------------------------------
   // Step 6: ExpertEarnings reversal.
   // -----------------------------------------------------------------------
-  // A mentorship's rows are one tranche per cycle, and the refund
+  // A mentorship's rows are one tranche per cycle, a class seat's one per session, and the refund
   // is the UNDELIVERED sessions, so the clawback (one proportion of the
   // summed share) is consumed newest-tranche-first rather than pro rata per
-  // row. Rows with no ordinal keep the per-row proportion below; the ledger
+  // row. Rows with no ordinal keep the per-row proportion; the ledger
   // debits in Step 9 read what each row actually absorbed.
-  const trancheRows = payment.earnings.filter(
-    (e) => typeof e.cycleOrdinal === "number",
-  );
-  const trancheAbsorb = new Map(
-    allocateCycleClawback(
-      trancheRows,
+  const takes = await splitShares(tx, payment, {
+    targetOf: (group) =>
       shareReversal(
-        trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
-        trancheRows.reduce((s, e) => s + e.refundedSharePaise, 0),
+        group.reduce((s, e) => s + e.expertSharePaise, 0),
+        group.reduce((s, e) => s + e.refundedSharePaise, 0),
       ),
-    ).map((a) => [a.id, a.absorbPaise] as const),
-  );
-  const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
-    typeof earnings.cycleOrdinal !== "number"
-      ? shareReversal(earnings.expertSharePaise, earnings.refundedSharePaise)
-      : (trancheAbsorb.get(earnings.id) ?? 0);
+    name: by.key,
+    miss: by.miss,
+  });
 
   let expertEarningsReversed = 0;
   // What each row ACTUALLY absorbed, by earning id (absent = 0). Step 9's
@@ -105,7 +286,7 @@ export async function reverseShares(
   let clawbackInitiated = false;
   const expertClawbacks = new Map<string, PendingExpertClawback>();
   for (const earnings of payment.earnings) {
-    const shareReversal = reversalOf(earnings);
+    const shareReversal = takes.expert.get(earnings.id) ?? 0;
     if (shareReversal <= 0) continue;
     // Capped at the share, so a second reversal never takes it past the whole; the cap and the
     // status predicate live in the writer's WHERE, which also asserts the transition.
@@ -190,10 +371,7 @@ export async function reverseShares(
 
   for (const orgEarn of payment.organizationEarnings) {
     // `refundedAmountPaise` is the organisation's part only; the expert's is on their own earning.
-    const orgShareRev = shareReversal(
-      orgEarn.orgSharePaise,
-      orgEarn.refundedAmountPaise,
-    );
+    const orgShareRev = takes.org.get(orgEarn.id) ?? 0;
     if (orgShareRev <= 0) continue;
 
     // Capped at the organisation's share by the shared writer, as above.
@@ -243,8 +421,13 @@ export async function reverseShares(
     }
   }
 
+  await bookTakenAfterFailure(tx, payment, by.key, takes.failed, {
+    expert: appliedByEarning,
+    org: appliedByOrgEarning,
+  });
+
   return {
-    /** What each expert's and organisation's earning gave back, by id; absent means 0. */
+    /** What each expert's and organisation's earning gave back that the caller still books, by id; absent means 0. */
     appliedByEarning,
     appliedByOrgEarning,
     expertEarningsReversed,

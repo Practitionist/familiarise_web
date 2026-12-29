@@ -159,7 +159,25 @@ flowchart TD
 
 A verdict for the platform moves the plan end by the time it was paused, only if it was paused, and only when no other live dispute holds it. A late freeze (a redelivery or the poll) pauses from then, so the extension counts from then. A partly lost dispute follows the lost rule, netting what the bank took. A verdict with no figure books nothing and leaves the booking frozen. What the dispute does to money, evidence and deadlines is [chargebacks](../finance/30-refunds-disputes/02-chargebacks.md#the-booking-follows-the-money).
 
-A class pays its expert once, 24 hours after the last session ends (plus 3 days for a new expert), not session by session ([earnings](../finance/40-payouts/02-earnings-lifecycle.md)). The class form and the earnings page saying so is **(planned)**.
+### When a class pays its expert
+
+**A class pays for each session held, 7 days after it** (plus 3 days for a new expert). A session that was not held pays nothing until its make-up is held.
+
+At capture each payee, a paid co-host included, gets one earning row per session the seat was sold, with no date (`resolveClassSeatTranches`). Each session confirmed held dates one more row of every seat that bought it (`dateClassSeatPay`, in the transaction of the verdict, the staff ruling or the incident). A ruling that it was not held takes the date away, and [released pay back](../finance/40-payouts/02-earnings-lifecycle.md#pending-and-the-hold-window) until the bank has it. Rows count held sessions, so row 3 is the seat's third held session, not session number 3. A seat that left keeps its rows for the sessions it had, and one of those ruled not held later takes its pay back the same way.
+
+| Then                                            | The expert's rows                                                                              |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| A session's share is refunded                   | The last undated rows are reversed first; each payee bears only their own share                |
+| The seat ends (leave, removal, ban, class over) | What the refund leaves is dated 7 days from the release job's next run (`dateEndedClassSeats`) |
+| A session waits for a person                    | Nothing on the class is released until it is decided                                           |
+| The host organisation's share                   | One row, released after the whole class; for a learner who left, on its own date               |
+| Extra sessions                                  | Pay nothing                                                                                    |
+
+**Example.** Priya pays for 12 sessions and Hannah's share is ₹10,000.00. After 4 sessions, 4 rows of about ₹833.33 are dated. Priya leaves and the other 8 are refunded: Hannah keeps the 4.
+
+A seat sold before this rule is split at the next verdict on its class (`convertWholeSeats`). It stays one row, paid 24 hours after the last session, when its earning is on hold, released, partly refunded or owed back, or when all its sessions were already held. The class's `class-pay-per-session:` system event counts both.
+
+**Decided** 28 December 2026 by the owner: one rule for every class, so a class sold with only its first weeks dated can never pay for sessions not held.
 
 ## 7. Decisions
 

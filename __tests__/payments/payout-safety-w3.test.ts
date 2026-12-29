@@ -195,13 +195,17 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
     db.expertEarnings.findMany.mockResolvedValue(stillAttached);
   }
 
-  it("re-attaches the earnings still READY and claws back nothing", async () => {
+  it("re-attaches the earnings still unpaid and claws back nothing", async () => {
     arrange([earning("e1", 60_000), earning("e2", 40_000)]);
 
     await handlePayoutWebhook("RAZORPAY", "pout_1", "COMPLETED");
 
     expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
-      where: { releasedFromPayoutId: "po_1", status: "READY", payoutId: null },
+      where: {
+        releasedFromPayoutId: "po_1",
+        status: { in: ["READY", "PENDING"] },
+        payoutId: null,
+      },
       data: { payoutId: "po_1", status: "BATCHED" },
     });
     expect(postExpertPayoutClawback).not.toHaveBeenCalled();

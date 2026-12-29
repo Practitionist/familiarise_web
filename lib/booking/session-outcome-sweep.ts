@@ -6,6 +6,7 @@
  * outcome columns in one CAS. The Stream webhooks and the orphan reconciler only close the room.
  */
 
+import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
 import {
   OccurrenceCompletionStatus,
   type MeetingEndReason,
@@ -371,8 +372,10 @@ async function writeSlotOutcomeTransaction(
   const plan = slot.appointment.mentorshipId !== null;
   const txResult = await prisma.$transaction(
     async (tx) => {
-      // A plan's tranche writers take turns on its advisory lock, taken before any row lock.
-      if (plan) await lockPlanTranches(tx, slot.appointmentId);
+      // The tranche writers of a plan or a class take turns on its advisory lock, taken before any row lock.
+      if (plan || slot.appointment.classId) {
+        await lockPlanTranches(tx, slot.appointmentId);
+      }
       const classOutage =
         slot.appointment.classId !== null &&
         verdict.outcome === "PLATFORM_OUTAGE";
@@ -468,6 +471,10 @@ async function writeSlotOutcomeTransaction(
               now,
             })
           : null;
+      // A class pays per session: the verdict dates that session's share of every seat.
+      if (count > 0 && slot.appointment.classId) {
+        await dateClassSeatPay(tx, { appointmentId: slot.appointmentId, now });
+      }
       return { applied: count > 0, proposed, missedRecording, voided, cycle };
     },
     { timeout: 15_000 },

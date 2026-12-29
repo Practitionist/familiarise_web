@@ -8,6 +8,7 @@ import { EarningsHoldReason, EarningStatus } from "@prisma/client";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
 import { cancelOpenPayoutsForPayments } from "./cancel-open-payouts";
+import { lockPayoutsOf } from "./unsent-payout";
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
@@ -125,6 +126,11 @@ export async function holdForPersonsAnswer(
   holds: readonly PaymentHold[],
 ): Promise<void> {
   if (holds.length === 0) return;
+  // Payouts first, then their earnings: the one lock order.
+  await lockPayoutsOf(
+    tx,
+    holds.map((h) => h.paymentId),
+  );
   await holdPaymentEarnings(tx, holds);
   await touchBatchedEarnings(
     tx,
