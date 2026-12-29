@@ -10,10 +10,9 @@
 
 import { Prisma, type RefundStatus } from "@prisma/client";
 
-import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
-import { sumPaise } from "@/lib/payments/utils/money";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   createRazorpayRefund,
@@ -25,10 +24,26 @@ import {
 } from "@/lib/payments/core/types";
 import { reportSentryError } from "@/lib/observability/report";
 import { TOPUP_REFUND_SHORTFALL_KEY_PREFIX } from "@/lib/labels/money-labels";
+import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
+import { gatewayReceivableKey } from "@/lib/payments/ledger/gateway-receivable";
+import {
+  readWalletDebt,
+  reopenedDisputeDebtKey,
+} from "@/lib/payments/ledger/wallet-debt";
+import { sumPaise } from "@/lib/payments/utils/money";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  grantedWalletCreditPaise,
+  heldForOpenDisputesPaise,
+} from "@/lib/payments/wallet-dispute";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 /**
- * Books one SUCCEEDED gateway refund of a top-up. The wallet floor wins: only
- * what the cache still holds is clawed back, the rest books as ORG_RECEIVABLE.
+ * Books one SUCCEEDED gateway refund of a top-up, up to what a lost dispute has
+ * left of it; the rest was paid twice and is owed back by the gateway. The wallet
+ * floor wins: only what the cache still holds is clawed back, the rest books as
+ * ORG_RECEIVABLE. What the top-up had paid of a lost dispute is that dispute's debt again.
  */
 export async function bookTopUpRefund(
   tx: Tx,
@@ -43,7 +58,47 @@ export async function bookTopUpRefund(
   },
 ): Promise<{ booked: boolean; clawbackPaise: number; shortfallPaise: number }> {
   const { topUp, refundId } = params;
-  const refundAmt = Math.min(params.amountPaise, topUp.amountPaise);
+  const nothingBooked = { booked: false, clawbackPaise: 0, shortfallPaise: 0 };
+  // What is left of the top-up changes with each refund, so a replay is told by its keys, never by its amount.
+  const prior = await tx.ledgerTransaction.findFirst({
+    where: {
+      idempotencyKey: {
+        in: [`topup-refund:${refundId}`, gatewayReceivableKey(refundId)],
+      },
+    },
+    select: { id: true },
+  });
+  if (prior) return nothingBooked;
+  const { id: topUpId, returnedPaise } = await tx.walletTopUp.findUniqueOrThrow(
+    {
+      where: { clientIdempotencyKey: topUp.clientIdempotencyKey },
+      select: { id: true, returnedPaise: true },
+    },
+  );
+  const refundAmt = Math.min(
+    params.amountPaise,
+    topUp.amountPaise - returnedPaise,
+  );
+  const twicePaise =
+    Math.min(params.amountPaise, topUp.amountPaise) - refundAmt;
+  if (twicePaise > 0) {
+    const twice = formatCurrencyAmount(twicePaise, SETTLEMENT_CURRENCY);
+    await raiseTakenMoney(
+      tx,
+      refundId,
+      twicePaise,
+      `${twice} of gateway refund ${refundId} went out after the bank had already taken this wallet top-up back, so the organisation has that ${twice} twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+      { walletTopUpId: topUpId, refundId, takenTwicePaise: twicePaise },
+    );
+  }
+  if (refundAmt <= 0) return nothingBooked;
+  const returned = await tx.walletTopUp.updateMany({
+    where: { id: topUpId, returnedPaise },
+    data: { returnedPaise: returnedPaise + refundAmt },
+  });
+  if (returned.count !== 1) {
+    throw new Error(`Top-up ${topUpId} moved while refund ${refundId} booked`);
+  }
   const account = await tx.billingAccount.findUniqueOrThrow({
     where: { id: topUp.billingAccountId },
     select: { walletBalancePaise: true, ownerOrgId: true },
@@ -66,10 +121,7 @@ export async function bookTopUpRefund(
       },
     ],
   });
-  if (!posted.created) {
-    return { booked: false, clawbackPaise: 0, shortfallPaise: 0 };
-  }
-
+  if (!posted.created) return nothingBooked;
   const desiredClawbackPaise = Math.min(
     Math.max(Number(account.walletBalancePaise ?? 0), 0),
     refundAmt,
@@ -87,9 +139,27 @@ export async function bookTopUpRefund(
     if (decremented.count === 0) clawbackPaise = 0;
   }
   const shortfallPaise = refundAmt - clawbackPaise;
-  if (shortfallPaise > 0) {
+  const { repaidBy } =
+    shortfallPaise > 0
+      ? await readWalletDebt(tx, account.ownerOrgId)
+      : { repaidBy: new Map<string, number>() };
+  const reopenedPaise = Math.min(
+    shortfallPaise,
+    repaidBy.get(topUp.clientIdempotencyKey) ?? 0,
+  );
+  for (const [idempotencyKey, paise] of [
+    [
+      `${TOPUP_REFUND_SHORTFALL_KEY_PREFIX}${refundId}`,
+      shortfallPaise - reopenedPaise,
+    ],
+    [
+      reopenedDisputeDebtKey(topUp.clientIdempotencyKey, refundId),
+      reopenedPaise,
+    ],
+  ] as const) {
+    if (paise <= 0) continue;
     await postLedgerTxn(tx, {
-      idempotencyKey: `${TOPUP_REFUND_SHORTFALL_KEY_PREFIX}${refundId}`,
+      idempotencyKey,
       kind: "TOPUP_REFUND",
       description:
         "Top-up refunded after the credited funds were spent — unrecovered portion receivable from the org",
@@ -100,12 +170,12 @@ export async function bookTopUpRefund(
             organizationId: account.ownerOrgId,
           },
           direction: "DEBIT",
-          amountPaise: shortfallPaise,
+          amountPaise: paise,
         },
         {
           account: { kind: "WALLET", organizationId: account.ownerOrgId },
           direction: "CREDIT",
-          amountPaise: shortfallPaise,
+          amountPaise: paise,
         },
       ],
     });
@@ -125,30 +195,6 @@ export interface WalletRefundLine {
   status: RefundStatus;
   /** True when this run found the refund already at the gateway under its dedupe key. */
   reused: boolean;
-}
-
-/**
- * Net operator-granted credit on the org's WALLET journal (`adjustWallet`, kind
- * WALLET_ADJUSTMENT: credits less debits), never negative. It is not top-up money.
- */
-async function grantedWalletCreditPaise(
-  db: PrismaLike,
-  ownerOrgId: string,
-): Promise<number> {
-  const rows = await db.ledgerEntry.groupBy({
-    by: ["direction"],
-    where: {
-      account: { kind: "WALLET", organizationId: ownerOrgId },
-      transaction: { kind: "WALLET_ADJUSTMENT" },
-    },
-    _sum: { amountPaise: true },
-  });
-  const net = rows.reduce(
-    (sum, r) =>
-      sum + (r.direction === "CREDIT" ? 1 : -1) * sumPaise(r._sum.amountPaise),
-    0,
-  );
-  return Math.max(0, net);
 }
 
 export interface RefundRemainingResult {
@@ -194,12 +240,14 @@ async function bookIfSucceeded(
 }
 
 /**
- * The cached balance and the granted credit within it, read in one Repeatable Read snapshot,
- * so an operator adjustment committing meanwhile moves both figures or neither.
+ * The cached balance, the granted credit within it and what open disputes hold of it, read in one Repeatable Read
+ * snapshot, so an operator adjustment committing meanwhile moves every figure or none.
  */
-async function spendableSnapshot(
-  billingAccountId: string,
-): Promise<{ balancePaise: number; grantedCreditPaise: number }> {
+async function spendableSnapshot(billingAccountId: string): Promise<{
+  balancePaise: number;
+  grantedCreditPaise: number;
+  heldPaise: number;
+}> {
   return prisma.$transaction(
     async (tx) => {
       const acct = await tx.billingAccount.findUniqueOrThrow({
@@ -209,6 +257,11 @@ async function spendableSnapshot(
       return {
         balancePaise: Number(acct.walletBalancePaise ?? 0),
         grantedCreditPaise: await grantedWalletCreditPaise(tx, acct.ownerOrgId),
+        heldPaise: await heldForOpenDisputesPaise(
+          tx,
+          acct.ownerOrgId,
+          Number(acct.walletBalancePaise ?? 0),
+        ),
       };
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -233,6 +286,8 @@ type RefundableTopUp = {
 type GatewayRefund = Awaited<ReturnType<typeof listRazorpayRefunds>>[number];
 type ListedTopUp = {
   topUp: RefundableTopUp;
+  /** What lost disputes took of it. */
+  lostPaise: number;
   existing: GatewayRefund[];
   /** This door's refund for the top-up, found by its dedupe key. */
   prior: GatewayRefund | undefined;
@@ -272,13 +327,16 @@ const lineOf = (
 
 /** What a new refund of the top-up would send: `min(available, top-up refundable)`, zero or less when nothing is left. */
 function sendablePaise(
-  { topUp, existing }: ListedTopUp,
+  { topUp, existing, lostPaise }: ListedTopUp,
   availablePaise: number,
 ): number {
   const refundedPaise = sumAmounts(
     existing.filter((r) => r.status === "SUCCEEDED" || r.status === "PENDING"),
   );
-  return Math.min(availablePaise, topUp.amountPaise - refundedPaise);
+  return Math.min(
+    availablePaise,
+    topUp.amountPaise - lostPaise - refundedPaise,
+  );
 }
 
 /** Issues one new refund of `amountPaise`. */
@@ -327,7 +385,8 @@ export async function returnLateCapture(
       (r) => r.status !== "SUCCEEDED" && r.status !== "PENDING",
     ).length;
     const amountPaise = sendablePaise(
-      { topUp, existing, prior: undefined },
+      // A capture never credited is no top-up yet, so no dispute on it has settled.
+      { topUp, existing, lostPaise: 0, prior: undefined },
       topUp.amountPaise,
     );
     if (amountPaise > 0) {
@@ -381,15 +440,15 @@ function commit(state: WalkState, amountPaise: number, pending: boolean) {
 
 /** Every top-up's gateway refunds, read before anything is sized. */
 async function listTopUpRefunds(
-  topUps: RefundableTopUp[],
+  topUps: { topUp: RefundableTopUp; lostPaise: number }[],
 ): Promise<{ listed: ListedTopUp[]; stoppedOn: Stop | null }> {
   const listed: ListedTopUp[] = [];
-  for (const topUp of topUps) {
+  for (const { topUp, lostPaise } of topUps) {
     try {
       const existing = await listRazorpayRefunds(topUp.gatewayPaymentId, 100);
       const key = walletRefundKey(topUp.billingAccountId, topUp.id);
       const prior = existing.find((r) => r.metadata?.walletRefundKey === key);
-      listed.push({ topUp, existing, prior });
+      listed.push({ topUp, existing, lostPaise, prior });
     } catch (error) {
       return { listed, stoppedOn: stoppedAt(topUp, error) };
     }
@@ -425,7 +484,10 @@ async function issueNewRefunds(
     const snapshot = await spendableSnapshot(state.billingAccountId);
     state.grantedCreditPaise = snapshot.grantedCreditPaise;
     const availablePaise =
-      snapshot.balancePaise - snapshot.grantedCreditPaise - state.pendingPaise;
+      snapshot.balancePaise -
+      snapshot.grantedCreditPaise -
+      snapshot.heldPaise -
+      state.pendingPaise;
     if (availablePaise <= 0) break;
     const amountPaise = sendablePaise(l, availablePaise);
     if (amountPaise <= 0) continue;
@@ -471,6 +533,8 @@ export async function refundRemainingWalletBalance(params: {
       billingAccountId,
       status: "CONFIRMED",
       gatewayPaymentId: { not: null },
+      // What the bank may still take of it is not known.
+      disputes: { none: BOOKING_FROZEN_DISPUTE_WHERE },
     },
     orderBy: [{ confirmedAt: "desc" }, { createdAt: "desc" }],
     select: {
@@ -479,10 +543,21 @@ export async function refundRemainingWalletBalance(params: {
       amountPaise: true,
       clientIdempotencyKey: true,
       gatewayPaymentId: true,
+      disputes: { select: { deductedAmountPaise: true } },
     },
   });
-  const topUps = rows.flatMap((t) =>
-    t.gatewayPaymentId ? [{ ...t, gatewayPaymentId: t.gatewayPaymentId }] : [],
+  const topUps = rows.flatMap(({ disputes, gatewayPaymentId, ...t }) =>
+    gatewayPaymentId
+      ? [
+          {
+            topUp: { ...t, gatewayPaymentId },
+            lostPaise: disputes.reduce(
+              (sum, d) => sum + sumPaise(d.deductedAmountPaise),
+              0,
+            ),
+          },
+        ]
+      : [],
   );
 
   const state: WalkState = {

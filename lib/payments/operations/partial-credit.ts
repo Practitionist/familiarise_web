@@ -16,6 +16,7 @@ import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
 import { creditStillUsedPaise } from "./credit-plan-return";
 import {
   PARTIAL_CREDIT_CLOSED_PREFIX,
+  ENDED_PLAN_STATUSES,
   PARTIAL_CREDIT_PREFIX,
 } from "./refund-purpose";
 
@@ -137,7 +138,11 @@ const sessionsReturned = (metadata: unknown): number => {
   return parsed.success ? parsed.data.sessions : 1;
 };
 
-/** The items still open on these payments that hold their earnings; a plan's holds nothing, since its tranches stay undated until the return is answered. */
+/**
+ * The items still open on these payments that hold their earnings. A plan's own item holds nothing, since its tranches
+ * stay undated until the return is answered; one queued for a single session once the plan ended finds them dated, so it
+ * holds them. A running plan's holds nothing: no one could answer that nothing is owed before the plan ends.
+ */
 export async function openCreditItemsOn(
   db: PrismaLike,
   paymentIds: readonly string[],
@@ -145,7 +150,7 @@ export async function openCreditItemsOn(
   if (paymentIds.length === 0) return [];
   const items = await db.systemEvent.findMany({
     where: { correlationId: { in: paymentIds.map(partialCreditKey) } },
-    select: { createdAt: true, correlationId: true },
+    select: { createdAt: true, correlationId: true, context: true },
   });
   if (items.length === 0) return [];
   const plans = await db.payment.findMany({
@@ -153,17 +158,30 @@ export async function openCreditItemsOn(
       id: { in: [...paymentIds] },
       appointment: { is: { mentorshipId: { not: null } } },
     },
-    select: { id: true },
+    select: {
+      id: true,
+      appointment: { select: { mentorship: { select: { status: true } } } },
+    },
   });
-  return openCreditItems(
-    db,
-    items
-      .map(({ createdAt, correlationId }) => ({
-        createdAt,
-        paymentId: correlationId?.slice(PARTIAL_CREDIT_PREFIX.length) ?? null,
-      }))
-      .filter((item) => !plans.some((plan) => plan.id === item.paymentId)),
+  const planStatus = new Map(
+    plans.map((p) => [p.id, p.appointment?.mentorship?.status ?? ""]),
   );
+  // A return answers the oldest items first, a plan's own included, so it is matched before those are left out.
+  const open = await openCreditItems(
+    db,
+    items.map(({ createdAt, correlationId, context }) => ({
+      createdAt,
+      ofSession: queuedForSession.safeParse(context).success,
+      paymentId: correlationId?.slice(PARTIAL_CREDIT_PREFIX.length) ?? null,
+    })),
+  );
+  return open.filter((item) => {
+    const status = planStatus.get(item.paymentId ?? "");
+    return (
+      status === undefined ||
+      (item.ofSession && ENDED_PLAN_STATUSES.has(status))
+    );
+  });
 }
 
 /**

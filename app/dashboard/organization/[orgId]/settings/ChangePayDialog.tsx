@@ -54,6 +54,7 @@ const fundingKey = (orgId: string) => ["org-funding-options", orgId] as const;
 const WHERE: Record<FundingBlockerCode, { path: string; link: string }> = {
   WALLET_BALANCE_NOT_EMPTY: { path: "billing?tab=wallet", link: "Wallet" },
   WALLET_TOP_UP_PENDING: { path: "billing?tab=top-ups", link: "Payments" },
+  WALLET_TOP_UP_DISPUTED: { path: "billing?tab=disputes", link: "Disputes" },
   WALLET_SHORTFALL_OPEN: { path: "billing?tab=wallet", link: "Wallet" },
   WALLET_OVERAGE_UNSETTLED: { path: "programs", link: "Programs" },
   WALLET_REFUND_PENDING: { path: "billing?tab=wallet", link: "Wallet" },

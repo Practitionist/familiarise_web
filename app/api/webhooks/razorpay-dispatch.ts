@@ -53,6 +53,7 @@ import {
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import prisma from "@/lib/prisma";
+import { recordDisputeFee } from "@/lib/payments/dispute-fee";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
   isParkedOutcome,
@@ -123,6 +124,8 @@ const disputeEntitySchema = z.object({
   deduct_at_onset: z.boolean().optional(),
   /** Whole paise Razorpay pulled from the balance; read when the created event already carries a verdict. */
   amount_deducted: z.number().int().nonnegative().safe().nullable().optional(),
+  /** Read by `recordDisputeFee`, so a fee we cannot read never stops the dispute itself. */
+  fee: z.unknown().optional(),
 });
 
 const payoutEntitySchema = z.object({
@@ -678,6 +681,11 @@ export async function processRazorpayWebhookEvent(
         );
         if (createdResult instanceof DeferSignal) {
           deferred = true;
+        } else {
+          await recordDisputeFee(
+            disputeCreatedEvent.id,
+            disputeCreatedEvent.fee,
+          );
         }
         break;
       }
@@ -699,6 +707,11 @@ export async function processRazorpayWebhookEvent(
         );
         if (disputeProgressResult instanceof DeferSignal) {
           deferred = true;
+        } else {
+          await recordDisputeFee(
+            disputeProgressEvent.id,
+            disputeProgressEvent.fee,
+          );
         }
         break;
       }
@@ -724,6 +737,8 @@ export async function processRazorpayWebhookEvent(
         );
         if (verdictResult instanceof DeferSignal) {
           deferred = true;
+        } else {
+          await recordDisputeFee(verdictEvent.id, verdictEvent.fee);
         }
         break;
       }

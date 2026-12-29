@@ -39,6 +39,7 @@ vi.mock("../../../lib/payments/core/razorpay", () => ({
 
 import { runReconcileGatewaySettlements } from "../../../jobs/reconcile/reconcile-gateway-settlements";
 import { postGatewayFee } from "../../../lib/payments/ledger/gateway-fee";
+import { openGatewayReceivable } from "../../../lib/payments/ledger/gateway-receivable";
 import { parkUnappliedCapture } from "../../../lib/payments/webhooks/unapplied-capture";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 
@@ -429,4 +430,97 @@ it("a parked ₹500 capture refunded in full leaves the gateway's ₹11.80 fee i
       matchedId: parkedRefund.id,
     },
   ]);
+});
+
+it("reads every line of a dispute as explained: its loss, its fee, and what was taken twice or over", async () => {
+  const host = await seedHost();
+  const buyer = await seedLearner();
+  const startsAt = futureAt(5, 9);
+  const booking = await seedOneToOne(
+    "consultation",
+    host,
+    buyer,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    {
+      status: "APPROVED",
+      isTentative: false,
+      payment: { status: "SUCCEEDED", expiresAt: null, amount: 60_000 },
+    },
+  );
+  const paymentId = booking.payment!.id;
+  const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: { gatewayPaymentId },
+  });
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  await prisma.dispute.create({
+    data: {
+      paymentId,
+      disputeId,
+      paymentGateway: "RAZORPAY",
+      amountPaise: BigInt(60_000),
+      deductedAmountPaise: BigInt(60_000),
+      reason: "goods_not_received",
+      status: "LOST",
+      fees: {
+        create: [{ phase: "PRE_ARBITRATION", amountPaise: BigInt(3_540) }],
+      },
+    },
+  });
+  await prisma.$transaction((tx) =>
+    openGatewayReceivable(tx, {
+      ref: `${paymentId}:${disputeId}`,
+      amountPaise: 20_000,
+    }),
+  );
+  // A refund the bank had already taken back is booked only as owed by the gateway.
+  const refundId = `rfnd_dbtier_${randomUUID()}`;
+  await prisma.$transaction((tx) =>
+    openGatewayReceivable(tx, {
+      ref: `${paymentId}:${refundId}`,
+      amountPaise: 10_000,
+    }),
+  );
+  const adjustment = (amount: number) => ({
+    entity_id: `adj_dbtier_${randomUUID()}`,
+    type: "adjustment",
+    dispute_id: disputeId,
+    amount,
+    debit: amount,
+    credit: 0,
+    settlement_id: `setl_dbtier_${randomUUID()}`,
+    settled_at: SETTLED_AT,
+  });
+  const explained = [60_000, 3_540, 80_000, 20_000].map(adjustment);
+  const unknown = adjustment(7_777);
+  mockPagesByDay.set("2026-10-19", [
+    ...explained,
+    unknown,
+    {
+      entity_id: refundId,
+      type: "refund",
+      payment_id: gatewayPaymentId,
+      amount: 10_000,
+      debit: 10_000,
+      credit: 0,
+      settlement_id: `setl_dbtier_${randomUUID()}`,
+      settled_at: SETTLED_AT,
+    },
+  ]);
+
+  await run();
+
+  const statusOf = async (entityId: string) =>
+    (
+      await prisma.gatewaySettlementLine.findFirstOrThrow({
+        where: { entityId },
+        select: { status: true },
+      })
+    ).status;
+  for (const line of explained) {
+    expect(await statusOf(line.entity_id)).toBe("MATCHED");
+  }
+  expect(await statusOf(refundId)).toBe("MATCHED");
+  expect(await statusOf(unknown.entity_id)).toBe("AMOUNT_MISMATCH");
 });

@@ -85,6 +85,8 @@ export const AUDIT_ACTIONS = {
     WALLET_TOPUP_CONFIRMED: "WALLET_TOPUP_CONFIRMED",
     WALLET_REFUND: "WALLET_REFUND",
     WALLET_DEBIT_FAILED: "WALLET_DEBIT_FAILED",
+    // The bank took back a top-up on a lost dispute.
+    WALLET_TOPUP_TAKEN_BACK: "WALLET_TOPUP_TAKEN_BACK",
   },
   INVOICE: {
     PURCHASE_ORDER_CREATED: "PURCHASE_ORDER_CREATED",
@@ -116,6 +118,8 @@ export const AUDIT_ACTIONS = {
     INVOICE_CANCELLED: "INVOICE_CANCELLED",
     INVOICE_VOIDED: "INVOICE_VOIDED",
     INVOICE_REFUNDED: "INVOICE_REFUNDED",
+    // The bank took back an invoice payment on a lost dispute, so it is due again.
+    INVOICE_PAYMENT_TAKEN_BACK: "INVOICE_PAYMENT_TAKEN_BACK",
     REFUND_DENIED: "REFUND_DENIED",
     // Emitted by the consolidated-invoice rollup cron when a parent org
     // rolls up its child orgs' unpaid invoices into a single parent

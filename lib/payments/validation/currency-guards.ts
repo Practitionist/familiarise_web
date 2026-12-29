@@ -23,6 +23,27 @@ export class GatewayCurrencyError extends Error {
   }
 }
 
+/** A captured payment in a currency other than INR, its amount in that currency's minor units. */
+export interface ForeignCapture {
+  paymentId: string;
+  amount: number;
+  currency: string;
+}
+
+/** An order whose only captured money is not in INR: it settles nothing, and a recovery parks it. */
+export class ForeignCaptureError extends GatewayCurrencyError {
+  constructor(
+    orderId: string,
+    readonly captures: ForeignCapture[],
+  ) {
+    const [{ amount, currency }] = captures;
+    super(
+      `Order ${orderId} captured ${amount} ${currency}, not positive whole INR paise`,
+    );
+    this.name = "ForeignCaptureError";
+  }
+}
+
 const refusedCode = (raw: string, expected: string): GatewayCurrencyError =>
   new GatewayCurrencyError(
     `Unsupported currency code from gateway: ${raw.trim() === "" ? "<blank>" : raw.slice(0, 20)}${

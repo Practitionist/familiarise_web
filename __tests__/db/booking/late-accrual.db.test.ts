@@ -61,6 +61,7 @@ import {
   seatShareRefundKey,
   seatShareRowKey,
 } from "../../../lib/payments/operations/seat-share-row";
+import { dateClassSeatPay } from "../../../lib/payments/payouts/class-seat-pay";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { syncPaymentEarnings } from "../../../scripts/earnings/sync-payment-earnings";
 
@@ -462,7 +463,10 @@ it("a share another refund still owes to a person holds the late earnings, as it
 
   const state = await endState(late);
   expect(state).toEqual(await endState(normal));
-  expect(state.earnings.map((e) => e.status)).toEqual(["HELD", "HELD"]);
+  // A row for each of the two payees and four sessions.
+  expect(state.earnings.map((e) => e.status)).toEqual(
+    Array.from({ length: 8 }, () => "HELD"),
+  );
 });
 
 /** What leaves a class seat's refund to a person, after a refund that records no purpose. */
@@ -525,13 +529,20 @@ it.each(LEFT_TO_A_PERSON)(
       await settleRefund(sale, 5_003);
       await leave({ ...cls, ...seat });
       await syncPaymentEarnings();
+      // The dates of the two sessions held, which a verdict or the seat's end gives rows written at capture.
+      await prisma.$transaction((tx) =>
+        dateClassSeatPay(tx, {
+          appointmentId: cls.appointmentId,
+          now: new Date(),
+        }),
+      );
       states.push(await endState(sale, cls.classId));
     }
 
     const [normal, late] = states;
-    expect(normal.earnings.map((e) => [e.status, e.holds.length])).toEqual([
-      ["HELD", 1],
-    ]);
+    expect(normal.earnings.map((e) => [e.status, e.holds.length])).toEqual(
+      Array.from({ length: CLASS.sessions }, () => ["HELD", 1]),
+    );
     expect(late).toEqual(normal);
   },
 );
@@ -602,8 +613,9 @@ it("a late class capture whose earnings writes both failed keeps the expert's pa
 
   const state = await endState(late);
   expect(state).toEqual(await endState(normal));
-  const [earning] = state.earnings;
-  expect(
-    Number(earning.expertSharePaise) - Number(earning.refundedSharePaise),
-  ).toBe(Math.ceil((Number(earning.expertSharePaise) * 2) / 3));
+  const total = (key: "expertSharePaise" | "refundedSharePaise") =>
+    state.earnings.reduce((sum, e) => sum + Number(e[key]), 0);
+  expect(total("expertSharePaise") - total("refundedSharePaise")).toBe(
+    Math.ceil((total("expertSharePaise") * 2) / 3),
+  );
 });

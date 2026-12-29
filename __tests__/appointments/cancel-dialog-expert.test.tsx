@@ -164,3 +164,30 @@ it("with nobody else refunded, support decides the refund for the one seat, with
   );
   expect(line).not.toHaveTextContent("more");
 });
+
+it.each([
+  ["the expert", () => openAsExpert()],
+  ["the learner", () => openAsLearner()],
+])(
+  "tells %s in one sentence that an ended session waits for its result and is not in the amount",
+  async (_who, open) => {
+    respond(200, { ...QUOTE, sessionsAwaitingResult: 1 });
+    open();
+    expect(
+      await screen.findByText(
+        "1 session has ended and waits for its result, so it isn't in this refund. If it turns out it wasn't held, it is refunded then.",
+      ),
+    ).toBeInTheDocument();
+  },
+);
+
+it("says nothing of a waiting session when there is none, or when nothing was paid", async () => {
+  respond(200, {
+    ...QUOTE,
+    sessionsAwaitingResult: 1,
+    freeBooking: true,
+  });
+  openAsExpert();
+  await screen.findByText(FREE_BOOKING_REFUND_LINE);
+  expect(screen.queryByText(/waits for its result/)).toBeNull();
+});

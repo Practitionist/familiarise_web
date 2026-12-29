@@ -24,8 +24,15 @@ export const EXPERT_STRIKE_CAUSES = [
   "EXPERT_CANCEL",
   "EXPERT_NO_SHOW",
   "EXPERT_SHORT_NOTICE_DROP",
+  "EXPERT_REPEAT_DROP",
 ] as const;
 export type ExpertStrikeCause = (typeof EXPERT_STRIKE_CAUSES)[number];
+
+/** The causes about dropping a session before it starts. */
+export const DROP_STRIKE_CAUSES = [
+  "EXPERT_SHORT_NOTICE_DROP",
+  "EXPERT_REPEAT_DROP",
+] as const satisfies readonly ExpertStrikeCause[];
 
 /** The expert's own record, read only by its owner: the window's count and its latest strikes. */
 export const ownStrikesSchema = z.object({
@@ -51,4 +58,5 @@ export const OWN_STRIKE_CAUSE_LABEL: Record<
   EXPERT_CANCEL: "You cancelled a confirmed booking",
   EXPERT_NO_SHOW: "You did not join a session",
   EXPERT_SHORT_NOTICE_DROP: "You dropped a session at short notice",
+  EXPERT_REPEAT_DROP: "You dropped more than two sessions of one plan",
 };

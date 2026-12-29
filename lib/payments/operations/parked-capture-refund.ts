@@ -10,6 +10,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { createRazorpayRefund } from "@/lib/payments/core/razorpay";
@@ -17,6 +18,7 @@ import { isDefinitiveRefundRefusal } from "@/lib/payments/core/types";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
 import { GatewayCurrencyError } from "@/lib/payments/validation/currency-guards";
 import { consoleRefundStep } from "@/lib/payments/parked-capture-retry";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import {
   BOOKING_CAPTURE_CURRENCY,
   capturedAmountText,
@@ -79,6 +81,7 @@ const PARKED_SELECT = {
   currency: true,
   amountMinor: true,
   refundedMinor: true,
+  takenBackMinor: true,
   status: true,
   closedAt: true,
   consoleAttempts: true,
@@ -142,7 +145,8 @@ function nextRefundStatus(
  * Records one gateway refund of a parked capture in the caller's Serializable transaction. The single commit point
  * is the row's compare-and-set on the state it read; then the refund row, then, for an INR capture whose refund
  * succeeded, the reversal of its parked cash. A report of the console's claimed attempt ends the claim. The row
- * closes once, when its refunds first return all of it.
+ * closes once, when its refunds first return all of it. What a refund returned after a lost dispute had already
+ * taken it is the dispute's money taken twice: the refund counts, and the gateway owes that part back.
  */
 export async function applyParkedCaptureRefund(
   tx: Tx,
@@ -193,13 +197,18 @@ export async function applyParkedCaptureRefund(
   });
   const succeeds = next === RefundStatus.SUCCEEDED;
   const refundedMinor = capture.refundedMinor + (succeeds ? amountMinor : 0);
-  if (refundedMinor > capture.amountMinor) {
+  const twiceMinor = Math.max(
+    0,
+    refundedMinor + capture.takenBackMinor - capture.amountMinor,
+  );
+  const takenBackMinor = capture.takenBackMinor - twiceMinor;
+  if (takenBackMinor < 0) {
     throw new ParkedCaptureOverRefundError(
       capture.gatewayPaymentId,
       report.gatewayRefundId,
     );
   }
-  const full = refundedMinor === capture.amountMinor;
+  const full = refundedMinor + takenBackMinor === capture.amountMinor;
   const keepsClaim = claimed && !endsClaim && !full;
   const pending =
     (next ?? prior?.status) === RefundStatus.PENDING ||
@@ -214,12 +223,14 @@ export async function applyParkedCaptureRefund(
       id: capture.id,
       status: capture.status,
       refundedMinor: capture.refundedMinor,
+      takenBackMinor: capture.takenBackMinor,
       consoleAttempts: capture.consoleAttempts,
       claimOpsActionId: capture.claimOpsActionId,
     },
     data: {
       status,
       refundedMinor,
+      takenBackMinor,
       closedAt: full ? (closes ? new Date() : capture.closedAt) : null,
       ...(keepsClaim
         ? {}
@@ -257,7 +268,12 @@ export async function applyParkedCaptureRefund(
       },
     });
   }
-  if (succeeds && capture.currency === BOOKING_CAPTURE_CURRENCY) {
+  const reversedMinor = amountMinor - twiceMinor;
+  if (
+    succeeds &&
+    reversedMinor > 0 &&
+    capture.currency === BOOKING_CAPTURE_CURRENCY
+  ) {
     await postLedgerTxn(tx, {
       idempotencyKey: parkedRefundReversalKey(report.gatewayRefundId),
       kind: "REFUND",
@@ -266,15 +282,29 @@ export async function applyParkedCaptureRefund(
         {
           account: { kind: "UNAPPLIED_RECEIPTS" },
           direction: "DEBIT",
-          amountPaise: amountMinor,
+          amountPaise: reversedMinor,
         },
         {
           account: gatewayCashAccount(),
           direction: "CREDIT",
-          amountPaise: amountMinor,
+          amountPaise: reversedMinor,
         },
       ],
     });
+  }
+  if (twiceMinor > 0) {
+    const twice = capturedAmountText(twiceMinor, capture.currency);
+    await raiseTakenMoney(
+      tx,
+      report.gatewayRefundId,
+      twiceMinor,
+      `${twice} of gateway refund ${report.gatewayRefundId} went out after the bank had already taken this held payment back, so the payer has that ${twice} twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+      {
+        gatewayPaymentId: capture.gatewayPaymentId,
+        refundId: report.gatewayRefundId,
+        takenTwicePaise: twiceMinor,
+      },
+    );
   }
   if (closes) {
     const refundIds = [
@@ -378,6 +408,17 @@ async function reserveConsoleAttempt(
       const pendingAtGateway = await tx.parkedCaptureRefund.count({
         where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
       });
+      const disputed = await tx.dispute.findFirst({
+        // Open, or decided against us with what the bank took still unknown.
+        where: { parkedCaptureId: capture.id, ...BOOKING_FROZEN_DISPUTE_WHERE },
+        select: { id: true },
+      });
+      if (disputed) {
+        throw new OpsRefusal(
+          "DISPUTE_ACTIVE",
+          "The payer’s bank is deciding about this payment. A refund now could pay them twice, so wait for its answer in Disputes.",
+        );
+      }
       const now = new Date();
       // The same rule the Backlog shows the action by.
       const step = consoleRefundStep(capture, pendingAtGateway, now);
@@ -386,7 +427,10 @@ async function reserveConsoleAttempt(
         const reserved: ReservedAttempt = {
           attempt: capture.consoleAttempts + 1,
           initiatorOpsActionId: opsActionId,
-          amountMinor: capture.amountMinor - capture.refundedMinor,
+          amountMinor:
+            capture.amountMinor -
+            capture.refundedMinor -
+            capture.takenBackMinor,
         };
         const claimed = await tx.parkedCapture.updateMany({
           where: {

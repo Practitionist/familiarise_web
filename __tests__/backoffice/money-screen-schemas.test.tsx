@@ -37,6 +37,7 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
           id: "e1",
           status: "IN_PROGRESS",
           requestedAt: "2026-11-17T00:00:00.000Z",
+          completedAt: null,
           reason: null,
           owedSteps: ["STORAGE (PENDING): Stored files deleted"],
           selfService: false,

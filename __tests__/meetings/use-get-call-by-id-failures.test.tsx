@@ -151,6 +151,27 @@ describe("useGetCallById failure handling", () => {
     expect(result.current.failure).toBeNull();
   });
 
+  it("hands the room the time a co-host may start from, as the join answered it", async () => {
+    const startsLiveFrom = "2027-01-14T03:30:00.000Z";
+    fetchMock.mockImplementation(() =>
+      answer(200, {
+        callType: "default",
+        callId: "c1",
+        role: "host",
+        coPresenter: true,
+        startsLiveFrom,
+      }),
+    );
+
+    const { result } = renderHook(() => useGetCallById("c1"));
+    await settle();
+
+    expect(result.current.access).toMatchObject({
+      role: "host",
+      startsLiveFrom,
+    });
+  });
+
   it("treats a typed refusal as access, not as a failure", async () => {
     fetchMock.mockImplementation(() =>
       answer(403, { error: "Too early", code: "TOO_EARLY" }),

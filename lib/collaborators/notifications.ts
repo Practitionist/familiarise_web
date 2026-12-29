@@ -122,8 +122,8 @@ function collaboratorNoticeKey(
 
 /**
  * The plan's host side: its owning expert, or on a plan with none the
- * organisation's active members who manage its catalogue. Whoever sent the
- * invitation is not on it for that reason alone.
+ * organisation's active members who manage its catalogue, while it is active
+ * itself. Whoever sent the invitation is not on it for that reason alone.
  */
 async function hostSideUserIds(
   tx: Tx,
@@ -137,6 +137,7 @@ async function hostSideUserIds(
   const members = await tx.orgMembership.findMany({
     where: {
       organizationId: plan.organizationId,
+      organization: { status: "ACTIVE", deletedAt: null },
       status: "ACTIVE",
       role: { in: rolesWithOrgPermission("catalog.manage") },
     },

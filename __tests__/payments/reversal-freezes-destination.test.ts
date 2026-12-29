@@ -53,6 +53,9 @@ const mockDb = vi.hoisted(() =>
       ),
     }),
     expertEarnings: strict("prisma.expertEarnings", {
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        mockEarnings.filter((e) => matches(e, where)).map((e) => ({ ...e })),
+      ),
       updateMany: vi.fn(
         async ({ where, data }: { where: Where; data: Row }) => {
           const rows = mockEarnings.filter((e) => matches(e, where));
@@ -60,6 +63,10 @@ const mockDb = vi.hoisted(() =>
           return { count: rows.length };
         },
       ),
+    }),
+    // No refund left pay of these shares with the expert.
+    ledgerTransaction: strict("prisma.ledgerTransaction", {
+      findMany: vi.fn(async () => []),
     }),
     payoutAccount: strict("prisma.payoutAccount", {
       updateMany: vi.fn(
@@ -165,7 +172,18 @@ beforeEach(() => {
     method: "BANK_TRANSFER",
     failureReason: null,
   };
-  mockEarnings = [{ id: "ce_1", payoutId: "po_1", status: "PAID" }];
+  mockEarnings = [
+    {
+      id: "ce_1",
+      paymentId: "pay_1",
+      payoutId: "po_1",
+      status: "PAID",
+      cycleOrdinal: 0,
+      holdUntilAt: new Date("2026-01-01T00:00:00.000Z"),
+      expertProfileId: "cprof_1",
+      payment: { appointment: { occurrences: [] } },
+    },
+  ];
 });
 
 it("freezes the account the returned payout was sent to, and no other account of the expert", async () => {
@@ -182,6 +200,12 @@ it("freezes the account the returned payout was sent to, and no other account of
   // What the batch reads before it mints: the returned account is refused, the other is payable.
   expect(payoutAccountHold(sent)).toBe("PAYOUT_ACCOUNT_FROZEN");
   expect(payoutAccountHold(other)).toBeNull();
+});
+
+it("hands back a share whose session no longer stands as pending, not available", async () => {
+  mockEarnings[0].holdUntilAt = null;
+  await markExpertPayoutReversed("pout_1", "beneficiary account closed");
+  expect(mockEarnings[0]).toMatchObject({ status: "PENDING", payoutId: null });
 });
 
 it("tells the expert the account is paused and how to resume, never the bank's words", async () => {

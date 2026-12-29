@@ -3,7 +3,7 @@ title: RazorpayX payouts and account validation
 type: reference
 audience: engineers changing payout accounts or the bank rail
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # RazorpayX payouts and account validation
@@ -53,7 +53,7 @@ A validation that says `completed` has only finished. The account is valid only 
 
 **Erased experts.** The manual add and the ₹1 flow check that the expert is live before creating anything at RazorpayX, and every write of a bank answer takes the expert's payout lock and refuses an erased expert (410 `EXPERT_ERASED`), so a late answer never writes bank details back after an erasure. If an erasure commits while RazorpayX objects are being made, `retireVendorObjects` deactivates them, after queueing the step on the erasure request's vendor outbox so the retry sweep finishes it if RazorpayX does not answer.
 
-**Organisation accounts.** An Owner saves them through `PUT /api/organizations/[orgId]/payout-account` (`payouts.account.manage`, fresh session). Each save resets the account to `PENDING_VERIFICATION` and, when RazorpayX is configured and an IFSC is given, runs a penny drop; a `valid` answer, then or by webhook, moves it to `VERIFIED`. There is no name check against a PAN on this rail.
+**Organisation accounts.** An Owner saves them through `PUT /api/organizations/[orgId]/payout-account` (`payouts.account.manage`, fresh session). Each save resets the account to `PENDING_VERIFICATION` and, when RazorpayX is configured and an IFSC is given, runs a penny drop. Only that validation's answer, then or by webhook, moves it to `VERIFIED` or `FAILED_VERIFICATION`. There is no name check against a PAN on this rail.
 
 ## The holder name must match the PAN
 
@@ -137,9 +137,7 @@ Every way of proving an account once set `isVerified` from the bank's "active" a
 
 ## Answers that arrive late or twice
 
-An account whose answer is still to come waits on one validation, `PayoutAccount.pendingValidationId`, and only that validation's answer is written, whether it comes back synchronously or by webhook. A failed validation ends the wait too, and a redelivery writes nothing. Just after a wait begins the validation is read once (`applyAwaitedAnswerIfReady`), which covers a webhook that landed before the wait was recorded. If that read also fails, the account keeps waiting and "Check again" asks the bank afresh.
-
-"Check again" is the reverify action (`PATCH /api/expert/payout-accounts/[id]`). It never clears a wait before a replacement exists: it swaps the stamp it read for a reservation (`validation-reservation.ts`) by compare-and-set. A reverify that finds another's reservation under two minutes old, or that lost the compare-and-set, answers 409 `PAYOUT_ACCOUNT_CHANGED`. An older reservation belongs to a request that died and is taken over. If the bank call fails, the earlier stamp is put back (only ever a validation the bank issued) and read once. An account whose name an administrator decided answers `NAME_CHECK_DECIDED` and keeps the decision. Submitting the same details again is a new submission: it is re-scored, and an earlier decision is dropped.
+An account takes only the answer of the one validation it waits on, on both rails. How that holds, the bank's "no", the limit on "Check again" and the list of accounts with no answer are in [bank checks of a payout account](09-bank-checks-of-a-payout-account.md).
 
 ## Changing where the money goes
 

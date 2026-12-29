@@ -54,6 +54,7 @@ vi.mock("../../lib/prisma", () => ({
       groupBy: async () => [],
     },
     expertEarnings: {
+      findMany: vi.fn(async () => []),
       updateMany: vi.fn(),
       findFirst: vi.fn(),
       aggregate: vi.fn().mockResolvedValue({

@@ -27,6 +27,7 @@ import {
 } from "vitest";
 vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
+  readJobCheckpoint: vi.fn(async () => null),
   withCronLock: vi.fn(
     (
       await vi.importActual<typeof import("../fixtures/lock-mocks")>(
@@ -83,6 +84,8 @@ vi.mock("../../lib/prisma", () => ({
       findMany: vi.fn(),
       updateMany: vi.fn(),
     },
+    // No class has an ended seat to date.
+    appointment: { findMany: async () => [] },
     // No declared incident is waiting for its enumeration.
     platformIncident: { findMany: async () => [] },
     $transaction: vi.fn(),

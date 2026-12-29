@@ -10,6 +10,7 @@ import {
   viewerMayWithdrawReschedule,
 } from "@/lib/data/appointment-detail";
 import { managesGroupPlanAsNamedExpert } from "@/lib/enterprise/membership-guards";
+import { organisationLeftByNamedExpert } from "@/lib/booking/org-actor";
 import prisma from "@/lib/prisma";
 import DetailPageClient from "./DetailPageClient";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
@@ -61,6 +62,16 @@ export default async function AppointmentDetailPage({
   ];
   if (!planOwnerIds.includes(expertId)) notFound();
 
+  const managesGroupPlan = await managesGroupPlanAsNamedExpert(
+    prisma,
+    appointment,
+    access.userId,
+  );
+  // Read only for an expert the rule above turned down; anyone else has left nothing.
+  const leftOrganisation = managesGroupPlan
+    ? null
+    : await organisationLeftByNamedExpert(prisma, appointment, access.userId);
+
   // One zone for the server render and hydration (#418, #1527 QA).
   const viewerZone = await getViewerZone();
   const queryClient = new QueryClient();
@@ -72,11 +83,7 @@ export default async function AppointmentDetailPage({
     scopeAppointmentDetail(detail, {
       userId: access.userId,
       privileged: access.isInspecting,
-      managesGroupPlan: await managesGroupPlanAsNamedExpert(
-        prisma,
-        appointment,
-        access.userId,
-      ),
+      managesGroupPlan,
       mayWithdrawReschedule: await viewerMayWithdrawReschedule(
         detail,
         await getSession(),
@@ -91,6 +98,7 @@ export default async function AppointmentDetailPage({
           expertId={expertId}
           appointmentId={appointmentId}
           operatorView={access.isInspecting}
+          leftOrganisation={leftOrganisation}
         />
       </SwitchableZoneProvider>
     </HydrationBoundary>

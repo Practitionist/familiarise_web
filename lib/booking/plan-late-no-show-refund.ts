@@ -1,6 +1,6 @@
 /**
- * An expert's absence confirmed on a plan that had already closed counting the
- * session as held: the learner is refunded that session's share once, under
+ * A session found not held on a plan that had already closed counting it as
+ * held, or had been cancelled while it waited for its verdict: the learner is refunded that session's share once, under
  * the session's own key (`expertAbsentRefundKey`) through the owed-refund
  * marker, less what a refund naming the session has already paid. The marker
  * carries the whole share; its drive waits while another refund naming the
@@ -16,20 +16,25 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
+import {
+  holdForCreditReturnTx,
+  openCreditItemsOn,
+} from "@/lib/payments/operations/partial-credit";
 import { PARTIAL_CREDIT_PREFIX } from "@/lib/payments/operations/refund-purpose";
 import {
-  stampOwedOrHeld,
+  heldMarkerRefusal,
+  stampRefundOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
-import {
-  EXPERT_ABSENT_REFUND_REASON,
-  expertAbsentRefundKey,
-} from "./expert-absent-refund";
+import { expertAbsentRefundKey } from "./expert-absent-refund";
 import { refundNamesSession } from "./plan-no-show-rules";
+import { PLAN_SESSION_SELECT, planSessionPaise } from "./plan-session-price";
 
 export interface LateNoShowRefund {
-  /** Something is still owed for the session: by these markers, another door's held marker, or an operator's credit return. */
+  /** Something is still owed for the session: by these markers, or an operator's credit return. */
   owes: boolean;
+  /** Any of it is referral credit a person sizes, so no refund may be promised. */
+  reviewed: boolean;
   /** Markers this commit stamped, for the caller to drive after it. */
   markers: RefundOwedMarker[];
 }
@@ -41,7 +46,7 @@ type PaymentRefund = {
 };
 
 /**
- * What one payment still owes for the session: its share less the refunds naming the session that
+ * What one payment still owes for the session: `sharePaise`, its price, less the refunds naming the session that
  * have succeeded, capped at the balance it would hold if a refund by name still in flight failed.
  */
 export function lateNoShowRefundPaise(
@@ -55,19 +60,17 @@ export function lateNoShowRefundPaise(
     }[];
   },
   occurrenceId: string,
-  sessionsTotal: number,
+  sharePaise: number,
 ): number {
-  if (sessionsTotal <= 0 || payment.amountPaise <= 0) return 0;
   const named = (r: PaymentRefund) =>
     !!r.dedupeKey && refundNamesSession(r.dedupeKey, occurrenceId);
   const paidForSession = payment.refunds
     .filter((r) => named(r) && r.status === "SUCCEEDED")
     .reduce((sum, r) => sum + r.amountPaise, 0);
-  const share = Math.floor(payment.amountPaise / sessionsTotal);
   return Math.max(
     0,
     Math.min(
-      share - paidForSession,
+      sharePaise - paidForSession,
       owedBalancePaise(payment.amountPaise, {
         refunds: payment.refunds.filter(
           (r) => !(named(r) && r.status === "PENDING"),
@@ -78,7 +81,7 @@ export function lateNoShowRefundPaise(
   );
 }
 
-/** Queues one session of a credit-paid plan for an operator's credit return, once per session. */
+/** Queues one session of a credit-paid booking for an operator's credit return, once per session, and holds the pay it leaves in doubt until it is answered. */
 export async function queuePartialCreditReturn(
   tx: Tx,
   args: {
@@ -112,12 +115,25 @@ export async function queuePartialCreditReturn(
     },
     correlationId,
   });
+  if ((await openCreditItemsOn(tx, [args.paymentId])).length > 0) {
+    await holdForCreditReturnTx(tx, args.paymentId);
+  }
 }
 
-/** Stamps what each payment owes for the session on the ruling's transaction; another door's marker holds the payment for a hand top-up instead. */
+/**
+ * Stamps what each payment owes for the session on the ruling's transaction. While another refund still owns a payment's
+ * marker this throws its refusal, so the ruling writes nothing and is tried again once that refund is done.
+ */
 export async function oweLateNoShowRefundTx(
   tx: Tx,
-  args: { appointmentId: string; occurrenceId: string; sessionsTotal: number },
+  args: {
+    appointmentId: string;
+    occurrenceId: string;
+    sessionsTotal: number;
+    /** When the plan closed, if its history says so. */
+    closedAt: Date | null;
+    reason: string;
+  },
 ): Promise<LateNoShowRefund> {
   const payments = await tx.payment.findMany({
     where: {
@@ -144,7 +160,11 @@ export async function oweLateNoShowRefundTx(
       },
     },
   });
-  const owed: LateNoShowRefund = { owes: false, markers: [] };
+  const sessions = await tx.appointmentOccurrence.findMany({
+    where: { appointmentId: args.appointmentId },
+    select: PLAN_SESSION_SELECT,
+  });
+  const owed: LateNoShowRefund = { owes: false, reviewed: false, markers: [] };
   for (const payment of payments) {
     const key = expertAbsentRefundKey(args.occurrenceId, payment.id);
     // This ruling's own refund is owed, in flight or made: nothing more.
@@ -154,12 +174,20 @@ export async function oweLateNoShowRefundTx(
     ) {
       continue;
     }
+    const sharePaise = planSessionPaise({
+      amountPaise: payment.amountPaise,
+      sessionsTotal: args.sessionsTotal,
+      sessionId: args.occurrenceId,
+      sessions,
+      closedAt: args.closedAt,
+    });
     const credit =
       payment.amountPaise === 0 && isFreeCreditIntent(payment.paymentIntent);
     if (credit) {
       if ((await creditStillUsedPaise(tx, payment.id)) <= 0) continue;
       owed.owes = true;
       if (args.sessionsTotal > 1) {
+        owed.reviewed = true;
         await queuePartialCreditReturn(tx, {
           paymentId: payment.id,
           appointmentId: args.appointmentId,
@@ -169,11 +197,7 @@ export async function oweLateNoShowRefundTx(
         continue;
       }
     } else {
-      const due = lateNoShowRefundPaise(
-        payment,
-        args.occurrenceId,
-        args.sessionsTotal,
-      );
+      const due = lateNoShowRefundPaise(payment, args.occurrenceId, sharePaise);
       await coverWithGoodwill(tx, {
         paymentId: payment.id,
         owedPaise: lateNoShowRefundPaise(
@@ -182,12 +206,12 @@ export async function oweLateNoShowRefundTx(
             refunds: payment.refunds.filter((r) => r.purpose !== "GOODWILL"),
           },
           args.occurrenceId,
-          args.sessionsTotal,
+          sharePaise,
         ),
         sendsPaise: due,
         goodwillPaise: goodwillRoomPaise(payment),
         key,
-        reason: EXPERT_ABSENT_REFUND_REASON,
+        reason: args.reason,
       });
       if (due <= 0) continue;
       owed.owes = true;
@@ -195,13 +219,19 @@ export async function oweLateNoShowRefundTx(
     // The whole share (for credit, the whole return): the drive nets a refund by name.
     const marker: RefundOwedMarker = {
       paymentId: payment.id,
-      amountPaise: credit
-        ? null
-        : Math.floor(payment.amountPaise / args.sessionsTotal),
+      amountPaise: credit ? null : sharePaise,
       key,
-      reason: EXPERT_ABSENT_REFUND_REASON,
+      reason: args.reason,
     };
-    if (!(await stampOwedOrHeld(tx, marker))) owed.markers.push(marker);
+    if (!(await stampRefundOwed(tx, marker))) {
+      throw await heldMarkerRefusal(
+        tx,
+        payment.id,
+        { occurrenceId: args.occurrenceId },
+        "session",
+      );
+    }
+    owed.markers.push(marker);
   }
   return owed;
 }

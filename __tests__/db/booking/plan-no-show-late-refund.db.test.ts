@@ -694,6 +694,8 @@ describe("a late ruling on a plan paid wholly in referral credit", () => {
       (item) => item.paymentId === plan.paymentId && item.kind === "credit",
     );
     expect(queued).toHaveLength(1);
-    expect(await learnerBell(plan)).toMatch(LATE_REFUND_LINE);
+    expect(await learnerBell(plan)).toMatch(
+      /our team reviews the credit return for this session/,
+    );
   });
 });

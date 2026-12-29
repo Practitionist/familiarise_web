@@ -130,6 +130,7 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 
 - `Collaborator` row `PENDING` → `ACCEPTED`, `revenueShareBps = 2000`.
 - H3 sees the webinar in their Appointments in New York time (Wed 18:00 IST = 07:30 New York).
+- H3 opens the attendee list. `GET /api/participants/webinar/<id>` sends H3 each collaborator's name, picture and role and no email address, in `collaborators` or in the plan; the same call as H2 carries the addresses.
 - A later seat sale writes an H3 `COLLABORATOR` earnings row with only the share (08 checks the maths).
 
 **Probe further:** shares above 90% in total, or an owner left with under 10%: the invite should refuse (record copy). Can H3 edit the webinar's time? (PUT/DELETE are owner-only.)
