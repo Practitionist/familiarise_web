@@ -24,6 +24,24 @@ vi.mock("../../../lib/auth-helpers", () => ({
     member: { id: null, role: "BILLING_ADMIN" },
   }),
 }));
+/** Stops a refund once it has looked for bases to lower, before it commits. */
+const afterLowering = vi.hoisted(() => ({
+  park: null as null | (() => Promise<void>),
+}));
+vi.mock("../../../lib/payments/billing/overage-base-carve", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/billing/overage-base-carve")
+  >("../../../lib/payments/billing/overage-base-carve");
+  return {
+    ...actual,
+    lowerBaseAccrualsAfterRefund: async (
+      ...args: Parameters<typeof actual.lowerBaseAccrualsAfterRefund>
+    ) => {
+      await actual.lowerBaseAccrualsAfterRefund(...args);
+      await afterLowering.park?.();
+    },
+  };
+});
 vi.mock("../../../lib/cron/with-cron-lock", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
     "../../../lib/cron/with-cron-lock",
@@ -40,8 +58,9 @@ import { POST as payOverage } from "../../../app/api/overage/[overageEventId]/or
 import { runTimeoutMemberOverages } from "../../../jobs/billing/timeout-member-overages";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
 import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";
+import { restoreOverageBaseCarve } from "../../../lib/payments/billing/overage-base-carve";
+import { transitionOverage } from "../../../lib/payments/billing/overage-transitions";
 import { settleFailedMemberOverageAsOrg } from "../../../lib/payments/billing/overage-settlement";
-import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import {
   handleOverageMemberFailure,
@@ -51,7 +70,15 @@ import prisma from "../../../lib/prisma";
 import { sweepAbandonedOverageCharges } from "../../../scripts/cleanup/sweep-abandoned-overage-charges";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { gate, untilLockWaiter } from "../booking/harness";
-import { BASE, CARVED, SEAT, seedCarvedSeat } from "../booking/harness-overage";
+import {
+  BASE,
+  CARVED,
+  SEAT,
+  seedCarvedSeat,
+  seedJournalledSeat,
+  seedLaterCarvedSeat,
+  type CarvedSeat,
+} from "../booking/harness-overage";
 
 runAsRegisteredPlatform();
 beforeEach(() => {
@@ -62,7 +89,7 @@ beforeEach(() => {
   }));
 });
 
-type Seat = Awaited<ReturnType<typeof seedCarvedSeat>>;
+type Seat = CarvedSeat;
 
 /** Without a registered address an invoice stays a draft. */
 const registerOrg = (seat: Seat, status: "ISSUED" | "DRAFT") =>
@@ -79,73 +106,13 @@ const registerOrg = (seat: Seat, status: "ISSUED" | "DRAFT") =>
     },
   });
 
-/**
- * The ₹2,400 booking of four sessions, journalled as its checkout does, on an invoice
- * of its own. `carvedLater`: the session was scheduled after the journal, which so
- * holds the organisation to the whole ₹3,000.
- */
+/** The ₹2,400 booking of four sessions on an invoice of its own. */
 async function invoicedSeat(
   status: "ISSUED" | "DRAFT" = "ISSUED",
-  carvedLater = false,
+  seed = seedJournalledSeat,
 ) {
-  const seat = await seedCarvedSeat("INVOICE_ACCRUAL");
+  const seat = await seed("INVOICE_ACCRUAL");
   await registerOrg(seat, status);
-  const { programAssignmentId, programAssignment } =
-    await prisma.bookingUtilization.findUniqueOrThrow({
-      where: { paymentId: seat.parentId },
-      select: {
-        programAssignmentId: true,
-        programAssignment: { select: { orgMembershipId: true } },
-      },
-    });
-  await prisma.usageLedgerEntry.create({
-    data: {
-      programAssignmentId,
-      orgMembershipId: programAssignment.orgMembershipId,
-      paymentId: seat.parentId,
-      engagementsConsumed: 4,
-      priceAtBookingPaise: SEAT,
-      wasOverage: true,
-    },
-  });
-  await prisma.programAssignment.update({
-    where: { id: programAssignmentId },
-    data: { engagementsUsed: 4, consumedPaise: SEAT, overageCount: 1 },
-  });
-  await prisma.$transaction((tx) =>
-    postLedgerTxn(tx, {
-      idempotencyKey: `booking:${seat.parentId}`,
-      kind: "BOOKING",
-      paymentId: seat.parentId,
-      postings: [
-        {
-          account: { kind: "ORG_RECEIVABLE", organizationId: seat.orgId },
-          direction: "DEBIT",
-          amountPaise: carvedLater ? SEAT : CARVED,
-        },
-        ...(carvedLater
-          ? []
-          : [
-              {
-                account: { kind: "DISCOUNT" as const },
-                direction: "DEBIT" as const,
-                amountPaise: BASE,
-              },
-            ]),
-        {
-          account: { kind: "PLATFORM_FEE" },
-          direction: "CREDIT",
-          amountPaise: SEAT,
-        },
-      ],
-    }),
-  );
-  if (carvedLater) {
-    await prisma.overageEvent.update({
-      where: { id: seat.eventId },
-      data: { createdAt: new Date() },
-    });
-  }
   const first = await bill(seat);
   expect(first).toMatchObject({ totalPaise: CARVED });
   return { ...seat, firstInvoiceId: first.invoiceId! };
@@ -426,7 +393,7 @@ describe("the member pays after all", () => {
 });
 
 it("a session scheduled after the booking was journalled is owed once, however often its charge fails", async () => {
-  const seat = await invoicedSeat("ISSUED", true);
+  const seat = await invoicedSeat("ISSUED", seedLaterCarvedSeat);
   await fail(seat);
   expect((await stateOf(seat)).receivablePaise).toBe(SEAT);
   await retry(seat);
@@ -494,6 +461,74 @@ describe("the booking's invoice is voided to bill again", () => {
       ],
       receivablePaise: 0,
     });
+  });
+});
+
+describe("half the booking is refunded at the moment the charge fails", () => {
+  const nextBill = async (seat: Seat) => (await bill(seat)).totalPaise;
+
+  it("the refund has read the charge as still unpaid: it starts again and lowers the base", async () => {
+    const seat = await invoicedSeat();
+    const parked = gate();
+    afterLowering.park = () => parked.park();
+    const refund = refundSeat(seat, CARVED / 2);
+    await parked.arrived;
+    afterLowering.park = null;
+    await fail(seat);
+    parked.open();
+    await refund;
+    expect(await nextBill(seat)).toBe(BASE / 2);
+  });
+
+  it("the refund holds the booking first: the failing charge waits and counts it", async () => {
+    const seat = await invoicedSeat();
+    const parked = gate();
+    const refund = prisma.$transaction(
+      async (tx) => {
+        await tx.refund.create({
+          data: {
+            paymentId: seat.parentId,
+            amountPaise: CARVED / 2,
+            refundId: `internal_${randomUUID()}`,
+            status: "SUCCEEDED",
+            paymentGateway: "RAZORPAY",
+          },
+        });
+        await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+        await parked.park();
+      },
+      { timeout: 20_000 },
+    );
+    await parked.arrived;
+    const failing = fail(seat);
+    await untilLockWaiter();
+    parked.open();
+    await Promise.all([refund, failing]);
+    expect(await nextBill(seat)).toBe(BASE / 2);
+  });
+
+  it("the failing charge holds the booking first: the refund waits and lowers the base", async () => {
+    const seat = await invoicedSeat();
+    const parked = gate();
+    // The failure webhook's own transaction, stopped before it commits.
+    const failing = prisma.$transaction(
+      async (tx) => {
+        await tx.payment.update({
+          where: { id: seat.sideId },
+          data: { paymentStatus: "FAILED" },
+        });
+        await transitionOverage(tx, { id: seat.eventId }, "FAILED");
+        await restoreOverageBaseCarve(tx, { overageEventId: seat.eventId });
+        await parked.park();
+      },
+      { timeout: 20_000 },
+    );
+    await parked.arrived;
+    const refund = refundSeat(seat, CARVED / 2);
+    await untilLockWaiter();
+    parked.open();
+    await Promise.all([failing, refund]);
+    expect(await nextBill(seat)).toBe(BASE / 2);
   });
 });
 

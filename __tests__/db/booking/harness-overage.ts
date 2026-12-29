@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
+import { recordOverageAtCheckout } from "../../../lib/payments/billing/overage-settlement";
+import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { HOUR_MS, seedLearner } from "./harness";
 import { learnerSeat } from "../seed";
 
@@ -130,8 +132,10 @@ export const SEAT = 300_000;
 export const CARVED = 240_000;
 export const BASE = 60_000;
 
-/** A ₹3,000 seat carved to ₹2,400 whose member owes ₹600, before that charge fails. */
-export async function seedCarvedSeat(rail: "WALLET" | "INVOICE_ACCRUAL") {
+type SeatRail = "WALLET" | "INVOICE_ACCRUAL";
+
+/** An organisation-funded booking of `amountPaise` left on `rail`, one engagement of its member's credit pool. */
+async function seedOrgBooking(rail: SeatRail, amountPaise: number) {
   const { userId } = await seedLearner();
   const { orgId, billingAccountId } =
     rail === "WALLET"
@@ -144,7 +148,7 @@ export async function seedCarvedSeat(rail: "WALLET" | "INVOICE_ACCRUAL") {
     });
   const parent = await prisma.payment.create({
     data: {
-      amountPaise: CARVED,
+      amountPaise,
       originalAmountPaise: SEAT,
       paymentMethod: "NONE",
       paymentIntent: `org_dbtier_${randomUUID()}`,
@@ -154,15 +158,30 @@ export async function seedCarvedSeat(rail: "WALLET" | "INVOICE_ACCRUAL") {
       userId,
       organizationId: orgId,
       billingAccountId,
-      legs: {
+      legs: { create: { source: rail, amountPaise } },
+      bookingUtilization: {
         create: {
-          source: rail,
-          amountPaise: CARVED,
+          programAssignmentId,
+          priceAtBookingPaise: SEAT,
+          wasOverage: true,
         },
       },
     },
-    select: { id: true },
+    select: { id: true, bookingUtilization: { select: { id: true } } },
   });
+  return {
+    userId,
+    orgId,
+    billingAccountId,
+    programAssignmentId,
+    parentId: parent.id,
+    utilizationId: parent.bookingUtilization!.id,
+  };
+}
+
+/** A ₹3,000 seat carved to ₹2,400 whose member owes ₹600, before that charge fails. */
+export async function seedCarvedSeat(rail: SeatRail) {
+  const { utilizationId, ...seat } = await seedOrgBooking(rail, CARVED);
   const side = await prisma.payment.create({
     data: {
       amountPaise: BASE,
@@ -171,41 +190,165 @@ export async function seedCarvedSeat(rail: "WALLET" | "INVOICE_ACCRUAL") {
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
-      userId,
-      organizationId: orgId,
-      parentPaymentId: parent.id,
+      userId: seat.userId,
+      organizationId: seat.orgId,
+      parentPaymentId: seat.parentId,
       legs: { create: { source: "CARD", amountPaise: BASE } },
     },
     select: { id: true, paymentIntent: true },
   });
   const event = await prisma.overageEvent.create({
     data: {
-      programAssignment: { connect: { id: programAssignmentId } },
-      bookingUtilization: {
-        create: {
-          programAssignmentId,
-          paymentId: parent.id,
-          priceAtBookingPaise: SEAT,
-          wasOverage: true,
-        },
-      },
+      programAssignmentId: seat.programAssignmentId,
+      bookingUtilizationId: utilizationId,
       overageBehavior: "CHARGE_MEMBER",
       basePaise: BASE,
       marginalPaise: BASE,
-      payment: { connect: { id: side.id } },
+      paymentId: side.id,
     },
     select: { id: true },
   });
   return {
-    userId,
-    orgId,
-    billingAccountId,
-    parentId: parent.id,
+    ...seat,
     sideId: side.id,
     sideOrder: side.paymentIntent,
     eventId: event.id,
   };
 }
+export type CarvedSeat = Awaited<ReturnType<typeof seedCarvedSeat>>;
+
+/** The top-up behind the seeded wallet, whose balance is what `spentPaise` left of it. */
+async function journalOpeningBalance(
+  seat: Pick<CarvedSeat, "orgId" | "billingAccountId">,
+  spentPaise: number,
+) {
+  const { walletBalancePaise } = await prisma.billingAccount.findUniqueOrThrow({
+    where: { id: seat.billingAccountId },
+    select: { walletBalancePaise: true },
+  });
+  const amountPaise = Number(walletBalancePaise) + spentPaise;
+  await prisma.$transaction((tx) =>
+    postLedgerTxn(tx, {
+      idempotencyKey: `seed-topup:${seat.billingAccountId}`,
+      kind: "TOPUP",
+      postings: [
+        { account: { kind: "CASH" }, direction: "DEBIT", amountPaise },
+        {
+          account: { kind: "WALLET", organizationId: seat.orgId },
+          direction: "CREDIT",
+          amountPaise,
+        },
+      ],
+    }),
+  );
+}
+
+/** The four sessions a ₹3,000 seat metered, and the journal its checkout posts for what the organisation owes of it. */
+async function journalSeat(
+  seat: Omit<CarvedSeat, "sideId" | "sideOrder" | "eventId">,
+  rail: SeatRail,
+  orgPaise: number,
+) {
+  const { orgMembershipId } = await prisma.programAssignment.update({
+    where: { id: seat.programAssignmentId },
+    data: { engagementsUsed: 4, consumedPaise: SEAT, overageCount: 1 },
+    select: { orgMembershipId: true },
+  });
+  await prisma.usageLedgerEntry.create({
+    data: {
+      programAssignmentId: seat.programAssignmentId,
+      orgMembershipId,
+      paymentId: seat.parentId,
+      engagementsConsumed: 4,
+      priceAtBookingPaise: SEAT,
+      wasOverage: true,
+    },
+  });
+  if (rail === "WALLET") await journalOpeningBalance(seat, orgPaise);
+  await prisma.$transaction((tx) =>
+    postLedgerTxn(tx, {
+      idempotencyKey: `booking:${seat.parentId}`,
+      kind: "BOOKING",
+      paymentId: seat.parentId,
+      postings: [
+        {
+          account: {
+            kind: rail === "WALLET" ? "WALLET" : "ORG_RECEIVABLE",
+            organizationId: seat.orgId,
+          },
+          direction: "DEBIT",
+          amountPaise: orgPaise,
+        },
+        ...(orgPaise < SEAT
+          ? [
+              {
+                account: { kind: "DISCOUNT" as const },
+                direction: "DEBIT" as const,
+                amountPaise: SEAT - orgPaise,
+              },
+            ]
+          : []),
+        {
+          account: { kind: "PLATFORM_FEE" },
+          direction: "CREDIT",
+          amountPaise: SEAT,
+        },
+      ],
+    }),
+  );
+}
+
+/** {@link seedCarvedSeat} with its sessions metered and journalled, as one checkout does. */
+export async function seedJournalledSeat(rail: SeatRail) {
+  const seat = await seedCarvedSeat(rail);
+  await journalSeat(seat, rail, CARVED);
+  return seat;
+}
+
+/** The same seat reached later: ₹3,000 was journalled, then a session past the limit was scheduled and carved. */
+export async function seedLaterCarvedSeat(rail: SeatRail): Promise<CarvedSeat> {
+  const { utilizationId, ...seat } = await seedOrgBooking(rail, SEAT);
+  await journalSeat(seat, rail, SEAT);
+  await prisma.creditPoolConfig.updateMany({
+    where: { program: { contract: { organizationId: seat.orgId } } },
+    data: { overageBehavior: "CHARGE_MEMBER", creditBudgetPaise: SEAT },
+  });
+  await prisma.$transaction((tx) =>
+    recordOverageAtCheckout({
+      tx,
+      programAssignmentId: seat.programAssignmentId,
+      utilization: {
+        programType: "CREDIT_POOL",
+        engagementsConsumedDelta: 1,
+        engagementsUsedAfter: 5,
+        consumedPaiseAfter: SEAT + BASE,
+        creditBudgetPaise: SEAT,
+        usageLedgerEntryId: randomUUID(),
+      },
+      bookingPricePaise: BASE,
+      priceExcludesGst: true,
+      paymentId: seat.parentId,
+      userId: seat.userId,
+      organizationId: seat.orgId,
+      paymentGateway: "RAZORPAY",
+      isLazyAllocation: true,
+    }),
+  );
+  const event = await prisma.overageEvent.findFirstOrThrow({
+    where: { bookingUtilizationId: utilizationId },
+    select: {
+      id: true,
+      payment: { select: { id: true, paymentIntent: true } },
+    },
+  });
+  return {
+    ...seat,
+    sideId: event.payment!.id,
+    sideOrder: event.payment!.paymentIntent,
+    eventId: event.id,
+  };
+}
+
 /** A card-paid parent's unpaid ₹236 member overage (₹200 surcharge and its GST), as allocation records one. */
 export async function seedUnpaidMemberOverage(
   parent: { id: string; amountPaise: number },
