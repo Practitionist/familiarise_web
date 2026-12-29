@@ -198,22 +198,62 @@ describe("an organisation's share", () => {
     ).toMatchObject([{ feeCredit: { rail: "ORG", amountPaise: debt } }]);
   });
 
-  it("a completed payout whose clawback is not recorded on it is still reported by the audit", async () => {
-    const w = await sentPayout();
-    await markOrgPayoutCompleted(w.payout.id);
-    await lost(w, THEIRS);
-    await prisma.organizationPayout.update({
-      where: { id: w.payout.id },
-      data: { clawbackAmountPaise: 0 },
+  describe("the audit bounds what a completed payout may differ by from its shares", () => {
+    const kindsOf = async (w: World) =>
+      (
+        await auditFindings({
+          paymentId: w.seat.paymentId,
+          payoutId: w.payout.id,
+        })
+      ).map((f) => f.kind);
+    /** One lost session's part, taken back from a payout the bank confirmed at once or after we had marked it failed. */
+    const takenFrom = async (
+      late: boolean,
+      outcome: typeof OURS | typeof THEIRS,
+    ) => {
+      const w = await sentPayout();
+      if (late) await markOrgPayoutFailed(w.payout.id, "bank refused");
+      else await markOrgPayoutCompleted(w.payout.id);
+      await lost(w, outcome);
+      if (late) await markOrgPayoutCompleted(w.payout.id);
+      expect(await kindsOf(w)).toEqual([]);
+      return w;
+    };
+
+    it.each([
+      ["none of it", false, 0],
+      ["all but a sum within the payout's tax", false, ONE - TAX],
+      ["none of it, on one confirmed after a failure", true, 0],
+      ["more than was taken back", true, ONE + 1],
+    ])(
+      "the clawback recorded on it is %s: reported",
+      async (_what, late, recorded) => {
+        const w = await takenFrom(late, THEIRS);
+        await prisma.organizationPayout.update({
+          where: { id: w.payout.id },
+          data: { clawbackAmountPaise: recorded },
+        });
+        expect(await kindsOf(w)).toContain("ORG_PAYOUT_TOTAL_MISMATCH");
+      },
+    );
+
+    it("a share gives back more than was recorded, on one the platform bears a part of: reported", async () => {
+      const w = await takenFrom(true, OURS);
+      await prisma.organizationEarnings.update({
+        where: { id: (await orgRow(w.seat.paymentId)).id },
+        data: { refundedAmountPaise: { increment: 1 } },
+      });
+      expect(await kindsOf(w)).toContain("ORG_PAYOUT_TOTAL_MISMATCH");
     });
 
-    const kinds = (
-      await auditFindings({
-        paymentId: w.seat.paymentId,
-        payoutId: w.payout.id,
-      })
-    ).map((f) => f.kind);
-
-    expect(kinds).toContain("ORG_PAYOUT_TOTAL_MISMATCH");
+    it("a refund before the bank answered, and one after: both are accounted for", async () => {
+      const w = await sentPayout();
+      await lost(w, THEIRS);
+      await markOrgPayoutCompleted(w.payout.id);
+      await ruled(w.cls, 3, THEIRS);
+      await noMakeUp(w, 3);
+      await ruled(w.cls, 3, OURS);
+      expect(await kindsOf(w)).toEqual([]);
+    });
   });
 });

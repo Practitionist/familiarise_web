@@ -579,6 +579,9 @@ export async function recordOrgTdsReversal(
   return { tdsRecordId, reversedPaise: tdsToReverse };
 }
 
+/** Starts the reason of every adjustment {@link moveWithheldTax} writes; a refund's, a dispute's and a shortfall's never do. */
+const CORRECTED_RULING_REASON = "corrected ruling:";
+
 /**
  * Tax a payout withheld, moved after a corrected ruling: recorded again when the pay it was withheld on is given back to
  * its payee, and given back again when that pay is taken once more. Always in the current quarter, never above what the
@@ -647,11 +650,31 @@ export async function moveWithheldTax(
       tdsRecordId,
       amountPaise: signed,
       reason: again
-        ? "corrected ruling: the pay is the payee's again, so its tax is recorded again in the current quarter"
-        : "corrected ruling: the pay is taken back again, so its tax is given back in the current quarter",
+        ? `${CORRECTED_RULING_REASON} the pay is the payee's again, so its tax is recorded again in the current quarter`
+        : `${CORRECTED_RULING_REASON} the pay is taken back again, so its tax is given back in the current quarter`,
     },
   });
   return paise;
+}
+
+/** The tax each organisation payout gave back with the shares taken back from it, whatever a corrected ruling moved since. */
+export async function readTaxGivenBackWithShares(
+  db: Pick<Tx, "tdsAdjustment">,
+  orgPayoutIds: readonly string[],
+): Promise<Map<string, number>> {
+  const rows = await db.tdsAdjustment.findMany({
+    where: { orgPayoutId: { in: [...orgPayoutIds] } },
+    select: { orgPayoutId: true, amountPaise: true, reason: true },
+  });
+  const givenBack = new Map<string, number>();
+  for (const { orgPayoutId, amountPaise, reason } of rows) {
+    if (!orgPayoutId || reason?.startsWith(CORRECTED_RULING_REASON)) continue;
+    givenBack.set(
+      orgPayoutId,
+      (givenBack.get(orgPayoutId) ?? 0) - sumPaise(amountPaise),
+    );
+  }
+  return givenBack;
 }
 
 /** The tax an organisation's payout withheld on `payPaise` of it, as its reversal sizes it. */

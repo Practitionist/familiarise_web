@@ -416,6 +416,34 @@ export async function bearKeptPayAgain(
   );
 }
 
+/** What {@link bearKeptPayAgain} had the platform bear of each payout, as its late confirmation settled it. */
+export async function readBorneAgain(
+  db: Pick<Tx, "ledgerTransaction">,
+  payoutIds: readonly string[],
+): Promise<Map<string, number>> {
+  const rows = await db.ledgerTransaction.findMany({
+    relationLoadStrategy: "join",
+    where: {
+      payoutId: { in: [...payoutIds] },
+      idempotencyKey: { startsWith: AGAIN_KEY_PREFIX },
+    },
+    select: {
+      payoutId: true,
+      entries: {
+        where: { direction: "CREDIT" },
+        select: { amountPaise: true },
+      },
+    },
+  });
+  const borne = new Map<string, number>();
+  for (const { payoutId, entries } of rows) {
+    if (!payoutId) continue;
+    const paise = entries.reduce((sum, e) => sum + sumPaise(e.amountPaise), 0);
+    borne.set(payoutId, (borne.get(payoutId) ?? 0) + paise);
+  }
+  return borne;
+}
+
 /** The bank handed that confirmed payout back too: the platform's cost ends, but for the parts a corrected ruling has moved since. */
 export const endKeptPayAgain = async (
   tx: Tx,
