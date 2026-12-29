@@ -11,8 +11,8 @@ import {
   type SeededHost,
 } from "./harness";
 
-/** One custom row covering the next 30 days, so coverage checks pass for any future hour. */
-export async function publishEveryHour(host: SeededHost) {
+/** One custom row covering the next `days`, so coverage checks pass for any future hour in them. */
+export async function publishEveryHour(host: SeededHost, days = 30) {
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
@@ -21,7 +21,7 @@ export async function publishEveryHour(host: SeededHost) {
     data: {
       expertProfileId: host.expertProfileId,
       startsAt: new Date(Date.now() - HOUR_MS),
-      endsAt: new Date(Date.now() + 30 * 24 * HOUR_MS),
+      endsAt: new Date(Date.now() + days * 24 * HOUR_MS),
     },
   });
 }

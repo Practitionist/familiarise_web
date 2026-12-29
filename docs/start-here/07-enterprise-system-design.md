@@ -249,14 +249,14 @@ Ask of any new step which row survives a crash and which job resumes it. A vendo
 
 ## 8. Known limits
 
-| Limit                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| On a `PERSONAL` sponsor the program gives access and metering only. Over the cap, checkout charges nothing extra, although a `BLOCK` cap still refuses. A mentorship such a learner pays for is not metered at all. |
-| The overage ceiling is per assignment and cycle, not company-wide. With 100 assignments, a ₹2,000.00 ceiling allows ₹2,00,000.00 of overage in all.                                                                 |
-| A credit pool is also per assignment. There is no shared company budget; a wallet balance or invoice credit limit is a separate organisation-level control.                                                         |
-| Settlement is INR only. `Organization.dataResidencyRegion` is a stored label and does not move any data.                                                                                                            |
-| There is no organisation hierarchy, no second role in one organisation and no SCIM. SSO is OIDC only, so removing someone at the identity provider can take up to 24 hours to end their session.                    |
-| Hosting is refused with `HOST_ORGS_GATED` while `ENABLE_HOST_ORGS` is off.                                                                                                                                          |
+| Limit                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| On a `PERSONAL` sponsor the program gives access only. The learner pays, so no booking counts toward the cap, is refused by it or is charged extra.                                              |
+| The overage ceiling is per assignment and cycle, not company-wide. With 100 assignments, a ₹2,000.00 ceiling allows ₹2,00,000.00 of overage in all.                                              |
+| A credit pool is also per assignment. There is no shared company budget; a wallet balance or invoice credit limit is a separate organisation-level control.                                      |
+| Settlement is INR only. `Organization.dataResidencyRegion` is a stored label and does not move any data.                                                                                         |
+| There is no organisation hierarchy, no second role in one organisation and no SCIM. SSO is OIDC only, so removing someone at the identity provider can take up to 24 hours to end their session. |
+| Hosting is refused with `HOST_ORGS_GATED` while `ENABLE_HOST_ORGS` is off.                                                                                                                       |
 
 ## 9. Facts recorded only here
 

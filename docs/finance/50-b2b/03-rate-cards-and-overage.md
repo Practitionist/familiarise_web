@@ -100,12 +100,12 @@ A charging behaviour needs a positive ceiling, checked when the programme is sav
 **Example.** A ₹2,000.00 consultation is ₹2,360.00 with GST. A credit pool with ₹1,360.00 left covers that much, so ₹1,000.00 is over. With a 10 % surcharge of ₹100.00 and its ₹18.00 GST, the page says "You pay ₹1,118" and the charge is ₹1,118.00.
 
 - The surcharge's GST follows whoever pays it: a member is always in India, an organisation by its data region (`dataResidencyRegion`, `orgBuyerCountry`).
-- On `PERSONAL` the card pays the whole price, so the page warns only about a programme that blocks, and never about a mentorship.
-- A mentorship's charge is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, it can differ. On a programme that blocks, the page says how many of its sessions fit now (`sessionsFit`, [below](#mentorships)).
+- On `PERSONAL` the card pays the whole price, so there is nothing to warn about ([who counts](#who-paid-decides-what-counts)).
+- A mentorship's charge is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, it can differ. On a programme that blocks, the page says how many of its sessions fit the period it starts in (`sessionsFit`, [below](#mentorships)).
 
 ### What each rail does
 
-`recordOverageAtCheckout` (`lib/payments/billing/overage-settlement.ts`) runs inside the booking transaction and writes an `OverageEvent`. `marginalPaise` is the total charged, GST included (`overage_marginal_is_base_plus_surcharge`). Checkout runs it only for `WALLET`, `INVOICE` and `LICENSE`. On `PERSONAL` the meter and `BLOCK` still apply to a seat holder, but a charging behaviour just lets the booking through, because the card paid the full price. Look for where the money for the over-cap part comes from.
+`recordOverageAtCheckout` (`lib/payments/billing/overage-settlement.ts`) runs inside the booking transaction and writes an `OverageEvent`. `marginalPaise` is the total charged, GST included (`overage_marginal_is_base_plus_surcharge`). Checkout runs it only for `WALLET`, `INVOICE` and `LICENSE`. Look for where the money for the over-cap part comes from.
 
 ```mermaid
 flowchart TD
@@ -135,21 +135,27 @@ A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. T
 
 A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
 
+### Who paid decides what counts
+
+The limit counts a booking only when the organisation's own money paid for it, which its funding legs say (`WALLET`, `INVOICE_ACCRUAL` or `LICENSE`, `lib/payments/org-funded.ts`). A ₹3,000.00 consultation on the member's own card uses none of the limit, is never refused or charged extra by it, and gives nothing back when it is cancelled. Checkout still writes its `BookingUtilization` row (`recordMemberPaidBooking`), without a ledger row, so the organisation's report keeps counting the session and a contract's own rate card still applies. A booking the organisation pays and the member tops up (`CHARGE_MEMBER`) counts in full.
+
 ### Mentorships
 
-The organisation's limit counts a mentorship only when the organisation's own money paid for it, which its funding legs say (`WALLET`, `INVOICE_ACCRUAL` or `LICENSE`, `lib/payments/org-funded.ts`). It is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing.
+A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing.
 
-**On a programme that blocks, checkout first asks how many sessions fit now** (`mentorshipLimitRefusal`, before the lock and again under it):
+**On a programme that blocks, checkout first asks how many sessions fit the period the mentorship starts or renews in** (`mentorshipLimitRefusal`, before the lock and again under it). With no start date that is today's period. `programmeUseFrom` (`lib/payments/billing/programme-period.ts`) reads the seat covering that day, or, when the cycle job has not opened it yet, counts the period as unused. If the job would close the seat instead, because the contract does not renew, today's limit decides.
 
-| Sessions that fit now | What happens                                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| None                  | Refused with `PROGRAM_SESSION_CAP_REACHED` (402). No order, hold, wallet debit or bell. The page shows it before Pay         |
-| Some                  | Sold. The page says "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." |
-| All, or no limit      | Sold with no warning                                                                                                         |
+| Sessions that fit | What happens                                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| None              | Refused with `PROGRAM_SESSION_CAP_REACHED` (402). No order, hold, wallet debit or bell. The page shows it before Pay         |
+| Some              | Sold. The page says "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." |
+| All, or no limit  | Sold with no warning                                                                                                         |
 
 **Example.** Eight sessions for ₹12,000.00 are ₹1,500.00 each. A credit pool with ₹7,000.00 left takes four; with ₹1,499.99 left it takes none. A pool whose price cap per session is ₹1,400.00 takes none either.
 
-**Checkout reserves nothing.** Other bookings can use the four sessions first, and placing a session past the limit is still refused (`PROGRAM_CAP_EXHAUSTED`) until the limit is renewed or raised.
+**Example of a later period.** December is used up and January is not. A mentorship starting on 5 January is sold; one starting on 28 December is refused. If January has room for four, the page says "4 of 8 sessions fit your organisation's limit for the period that starts on 1 January 2027."
+
+**Checkout reserves nothing.** Other bookings can use the four sessions first, and placing a session past the limit is still refused (`PROGRAM_CAP_EXHAUSTED`) until the limit is renewed or raised. A session counts in the period it is **placed** in, so one placed in December for January needs room in December.
 
 **A mentorship the member paid for is never counted, blocked or charged again**: not by card, not partly by referral credit, and not at ₹0, because no money of the organisation is in it. Nothing was counted, so a cancel, a refund or a re-planned session gives nothing back. **Example.** A member with a used-up seat pays ₹12,000.00 for four sessions by card. Nobody pays more. A consultation, webinar or class paid by card is still counted ([what each rail does](#what-each-rail-does)).
 

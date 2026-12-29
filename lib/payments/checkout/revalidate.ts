@@ -21,7 +21,11 @@ import {
   assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
-import { assertMentorshipFitsLimit } from "@/lib/payments/checkout/mentorship-limit";
+import {
+  assertMentorshipFitsLimit,
+  mentorshipStart,
+} from "@/lib/payments/checkout/mentorship-limit";
+import { coveringSeatWhere } from "@/lib/payments/billing/programme-period";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 
 /**
@@ -121,7 +125,6 @@ export async function revalidateInsideLock(
     // from what this read returns.
     let freshOrgFunding: OrgFundingRead | null = null;
     if (orgContext) {
-      const now = new Date();
       const org = await tx.organization.findUnique({
         where: { id: orgContext.organizationId },
         select: { status: true, canSponsor: true },
@@ -207,22 +210,14 @@ export async function revalidateInsideLock(
         const assignment = await tx.programAssignment.findFirst({
           where: {
             id: orgContext.programAssignmentId,
-            status: "ACTIVE",
-            periodStart: { lte: now },
-            periodEnd: { gte: now },
-            program: {
-              status: "ACTIVE",
-              OR: [
-                { coveredPlanTypes: { isEmpty: true } },
-                { coveredPlanTypes: { has: orgContext.appointmentType } },
-              ],
-              contract: {
+            ...coveringSeatWhere(
+              {
+                orgMembershipId: orgContext.callerMembershipId,
                 organizationId: orgContext.organizationId,
-                status: "ACTIVE",
-                effectiveFrom: { lte: now },
-                OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+                planType: orgContext.appointmentType,
               },
-            },
+              new Date(),
+            ),
           },
           select: { id: true },
         });
@@ -238,6 +233,7 @@ export async function revalidateInsideLock(
           await assertMentorshipFitsLimit(tx, {
             programAssignmentId: assignment.id,
             planId: data.planId,
+            startsAt: await mentorshipStart(tx, userId, data),
           });
         }
       }

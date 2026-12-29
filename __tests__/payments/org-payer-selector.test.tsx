@@ -52,7 +52,11 @@ vi.mock("@/lib/auth-client", () => ({
 
 const previewBody = (
   fundingRefusal: unknown,
-  sessionsFit: { now: number; total: number } | null = null,
+  sessionsFit: {
+    fit: number;
+    total: number;
+    from: string | null;
+  } | null = null,
 ) => ({
   applicable: false,
   programName: null,
@@ -87,6 +91,8 @@ function renderSelector(selectedOrganizationId: string | null) {
         planId="wp_1"
         eventId="w_1"
         discountCode="SAVE10"
+        schedulingPeriodStartsAt="2027-01-05T00:00:00.000Z"
+        renewsMentorshipId="0199a0b0-0000-7000-8000-000000000001"
       />
     </QueryClientProvider>,
   );
@@ -112,7 +118,7 @@ it("disables an organisation checkout would refuse, with the refusal, and keeps 
   fireEvent.click(accepted);
   expect(onSelect).toHaveBeenCalledWith("org_ok");
 
-  // What the picker sends is what the preview route parses, the order's event and code included.
+  // What the picker sends is what the preview route parses, the order's event, code, start and renewed plan included.
   for (const [url] of fetchMock.mock.calls) {
     const query = Object.fromEntries(new URL(url, "http://x").searchParams);
     expect(CheckoutPreviewQuerySchema.parse(query)).toEqual({
@@ -120,6 +126,8 @@ it("disables an organisation checkout would refuse, with the refusal, and keeps 
       planId: "wp_1",
       eventId: "w_1",
       discountCode: "SAVE10",
+      schedulingPeriodStartsAt: "2027-01-05T00:00:00.000Z",
+      renewsMentorshipId: "0199a0b0-0000-7000-8000-000000000001",
     });
   }
 });
@@ -168,30 +176,39 @@ it("a refresh that fails drops the cached refusal, so Pay decides as it does for
   expect(onSelect).toHaveBeenCalledWith("org_refused");
 });
 
-// The preview's answer for a mentorship of 8 sessions on a programme that blocks.
+// The preview's answer for a mentorship of 8 sessions on a programme that blocks; the last starts in January.
 it.each([
   [
     4,
+    null,
     "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised.",
   ],
   [
     1,
+    null,
     "1 of 8 sessions fits your organisation's limit now. The rest wait until the limit is renewed or raised.",
   ],
   [
     7,
+    null,
     "7 of 8 sessions fit your organisation's limit now. The other one waits until the limit is renewed or raised.",
   ],
-  [8, null],
+  [8, null, null],
+  [
+    4,
+    "2026-12-31T18:30:00.000Z",
+    "4 of 8 sessions fit your organisation's limit for the period that starts on 1 January 2027. The rest wait until the limit is renewed or raised.",
+  ],
+  [8, "2026-12-31T18:30:00.000Z", null],
 ])(
-  "warns before the member books when only %i of 8 sessions fit",
-  async (now, warning) => {
+  "warns before the member books when only %i of 8 sessions fit (later period: %s)",
+  async (fit, from, warning) => {
     fetchMock.mockImplementation(async () => ({
       ok: true,
       json: async () => ({
-        ...previewBody(null, { now, total: 8 }),
+        ...previewBody(null, { fit, total: 8, from }),
         applicable: true,
-        willExceedCap: now < 8,
+        willExceedCap: fit < 8,
       }),
     }));
     const { client } = renderSelector("org_ok");

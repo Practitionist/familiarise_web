@@ -9,7 +9,11 @@ import { Building2, CreditCard, AlertTriangle, Ban, Info } from "lucide-react";
 import type { CoveredPlanType } from "@prisma/client";
 import { dataConsentHref } from "@/lib/dashboard/account-href";
 import { payerSentence } from "@/lib/appointments/payment-display";
-import { CheckoutPreviewResponseSchema } from "@/schemas/organizations";
+import { limitPeriodWords } from "@/lib/payments/billing/limit-words";
+import {
+  CheckoutPreviewResponseSchema,
+  type CheckoutPreviewResponse,
+} from "@/schemas/organizations";
 
 interface OrgPayerSelectorProps {
   selectedOrganizationId: string | null;
@@ -25,21 +29,29 @@ interface OrgPayerSelectorProps {
   eventId?: string;
   /** The code applied on the page; the quote takes the same discount as checkout. */
   discountCode?: string;
+  /** A mentorship's start and the plan it renews, which name the period whose limit it uses. */
+  schedulingPeriodStartsAt?: string;
+  renewsMentorshipId?: string;
 }
 
 /** What the preview prices: the plan and what the page knows of this order. */
-type QuotedOrder = Pick<
+type QuotedOrder = Omit<
   OrgPayerSelectorProps,
-  "planType" | "planId" | "eventId" | "discountCode"
+  "selectedOrganizationId" | "onSelect"
 >;
 
 const inr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 
 /** One preview per organisation and order, shared by the payer rows and the overage warning. */
-function checkoutPreviewQuery(
-  organizationId: string,
-  { planType, planId, eventId, discountCode }: QuotedOrder,
-) {
+function checkoutPreviewQuery(organizationId: string, order: QuotedOrder) {
+  const {
+    planType,
+    planId,
+    eventId,
+    discountCode,
+    schedulingPeriodStartsAt,
+    renewsMentorshipId,
+  } = order;
   return {
     queryKey: [
       "overage-preview",
@@ -48,6 +60,8 @@ function checkoutPreviewQuery(
       planId,
       eventId,
       discountCode,
+      schedulingPeriodStartsAt,
+      renewsMentorshipId,
     ],
     queryFn: async () => {
       const query = new URLSearchParams({
@@ -55,6 +69,8 @@ function checkoutPreviewQuery(
         planId: planId ?? "",
         ...(eventId ? { eventId } : {}),
         ...(discountCode ? { discountCode } : {}),
+        ...(schedulingPeriodStartsAt ? { schedulingPeriodStartsAt } : {}),
+        ...(renewsMentorshipId ? { renewsMentorshipId } : {}),
       });
       const res = await fetch(
         `/api/organizations/${organizationId}/checkout/overage-preview?${query}`,
@@ -69,9 +85,13 @@ function checkoutPreviewQuery(
 }
 
 /** "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." */
-function sessionsFitSentence({ now, total }: { now: number; total: number }) {
-  const rest = total - now === 1 ? "The other one waits" : "The rest wait";
-  return `${now} of ${total} sessions ${now === 1 ? "fits" : "fit"} your organisation's limit now. ${rest} until the limit is renewed or raised.`;
+function sessionsFitSentence({
+  fit,
+  total,
+  from,
+}: NonNullable<CheckoutPreviewResponse["sessionsFit"]>) {
+  const rest = total - fit === 1 ? "The other one waits" : "The rest wait";
+  return `${fit} of ${total} sessions ${fit === 1 ? "fits" : "fit"} your organisation's limit ${limitPeriodWords(from)}. ${rest} until the limit is renewed or raised.`;
 }
 
 /** #777 §C — pre-checkout overage warning for the selected sponsoring org. */
@@ -216,12 +236,9 @@ function ConsentPreflightNotice({
 export function OrgPayerSelector({
   selectedOrganizationId,
   onSelect,
-  planType,
-  planId,
-  eventId,
-  discountCode,
+  ...order
 }: OrgPayerSelectorProps) {
-  const order = { planType, planId, eventId, discountCode };
+  const { planType, planId } = order;
   const { data: session } = useSession();
   const memberships = session?.user?.organizationMemberships ?? [];
   const reasonIdPrefix = useId();

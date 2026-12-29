@@ -636,6 +636,9 @@ export const CheckoutPreviewQuerySchema = z.object({
   eventId: z.string().min(1).optional(),
   /** The code the page has applied, so the quote takes the same discount as checkout. */
   discountCode: z.string().min(1).optional(),
+  /** A mentorship's start and the plan it renews, as checkout takes them: they name the period whose limit it uses. */
+  schedulingPeriodStartsAt: z.string().datetime().optional(),
+  renewsMentorshipId: idSchema.optional(),
 });
 
 /** The preview fields the payer picker reads; `fundingRefusal` is checkout's own refusal for this payer. */
@@ -646,8 +649,15 @@ export const CheckoutPreviewResponseSchema = z.object({
   willExceedCap: z.boolean(),
   willBlock: z.boolean(),
   chargeTo: z.enum(["MEMBER", "ORG"]).nullable(),
-  /** How many of a mentorship's sessions a programme that blocks takes now; null when no limit applies. */
-  sessionsFit: z.object({ now: z.number(), total: z.number() }).nullable(),
+  /** How many of a mentorship's sessions a programme that blocks takes in the period it starts in; null when no limit applies. */
+  sessionsFit: z
+    .object({
+      fit: z.number(),
+      total: z.number(),
+      /** That period's start when it comes after today's; null for today's. */
+      from: z.string().nullable(),
+    })
+    .nullable(),
   fundingRefusal: z
     .object({ code: z.string(), message: z.string() })
     .nullable(),

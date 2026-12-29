@@ -2,6 +2,7 @@
 // and settles any overage, inside the allocation transaction.
 
 import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
+import { coveringSeatWhere } from "@/lib/payments/billing/programme-period";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import type { Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -61,35 +62,16 @@ export async function recordMentorshipAllocationCap(
   });
   if (membership?.status !== "ACTIVE") return null;
 
-  // Re-resolve the active ProgramAssignment at allocation time.
-  // Mirrors the resolver in lib/payments/checkout/org-funding.ts so the
-  // same coverage filters apply (assignment ACTIVE, program ACTIVE,
-  // contract ACTIVE, covers MENTORSHIP).
-  const now = new Date();
+  // A session counts in the period it is placed in, whenever it takes place.
   const assignment = await tx.programAssignment.findFirst({
-    where: {
-      orgMembershipId: membership.id,
-      // #1132 follow-up — checkout filters on status too; without it the
-      // period window alone matched ROLLED / CLOSED / CANCELLED rows, so a
-      // dead assignment inside its old window could still be debited by a
-      // lazily-allocated mentorship session.
-      status: "ACTIVE",
-      periodStart: { lte: now },
-      periodEnd: { gte: now },
-      program: {
-        status: "ACTIVE",
-        OR: [
-          { coveredPlanTypes: { isEmpty: true } },
-          { coveredPlanTypes: { has: "MENTORSHIP" } },
-        ],
-        contract: {
-          organizationId: orgPayment.organizationId,
-          status: "ACTIVE",
-          effectiveFrom: { lte: now },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-        },
+    where: coveringSeatWhere(
+      {
+        orgMembershipId: membership.id,
+        organizationId: orgPayment.organizationId,
+        planType: "MENTORSHIP",
       },
-    },
+      new Date(),
+    ),
     orderBy: { periodEnd: "desc" },
     select: {
       id: true,

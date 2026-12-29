@@ -8,10 +8,10 @@
  * It resolves the same active ProgramAssignment as checkout and runs the same
  * `computeOverageForBooking` mapper over the assignment's CURRENT (pre-booking)
  * usage, at the price `quoteOrgBooking` reads, so preview and recorder share one
- * code path.
+ * code path. A mentorship on a programme that blocks reads the period it starts in.
  */
 import prisma from "@/lib/prisma";
-import type { CoveredPlanType, OverageBehavior, Prisma } from "@prisma/client";
+import type { CoveredPlanType, OverageBehavior } from "@prisma/client";
 import {
   computeOverageForBooking,
   sessionsWithinLimit,
@@ -19,6 +19,12 @@ import {
   type OverageContext,
 } from "@/lib/payments/billing/overage";
 import { cycleOverageSoFarPaise } from "@/lib/payments/billing/overage-cycle";
+import {
+  coveringSeatWhere,
+  programmeUseFrom,
+  programmeUseSelect,
+  type ProgrammeUse,
+} from "@/lib/payments/billing/programme-period";
 import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
 
@@ -30,6 +36,8 @@ export interface OveragePreviewParams {
   bookingPricePaise: number;
   /** Engagements this booking consumes. */
   engagementsConsumed: number;
+  /** The day a mentorship starts; null or absent for one with no start, and for any other booking. */
+  startsAt?: Date | null;
 }
 
 export interface OveragePreviewResult {
@@ -48,8 +56,11 @@ export interface OveragePreviewResult {
   /** true → the booking is refused at the cap (BLOCK behavior or circuit breaker). */
   willBlock: boolean;
   chargeTo: "MEMBER" | "ORG" | null;
-  /** How many of a mentorship's sessions a programme that blocks takes now; null for anything else. */
-  sessionsFit: { now: number; total: number } | null;
+  /**
+   * How many of a mentorship's sessions a programme that blocks takes in the period it starts in, and that
+   * period's start when it comes after today's; null for anything else.
+   */
+  sessionsFit: { fit: number; total: number; from: string | null } | null;
   reason: string;
 }
 
@@ -67,43 +78,7 @@ const NOT_APPLICABLE: OveragePreviewResult = {
   reason: "no org-covered allocation",
 };
 
-/** A member's use this cycle and the limit it counts against. */
-export const programmeUseSelect = {
-  engagementsUsed: true,
-  consumedPaise: true,
-  program: {
-    select: {
-      name: true,
-      type: true,
-      licensedSeatConfig: {
-        select: {
-          overageBehavior: true,
-          overageSurchargeBps: true,
-          maxOveragePerCyclePaise: true,
-          coveredEngagementsPerCycle: true,
-          priceCapPerEngagementPaise: true,
-        },
-      },
-      creditPoolConfig: {
-        select: {
-          overageBehavior: true,
-          overageSurchargeBps: true,
-          maxOveragePerCyclePaise: true,
-          creditBudgetPaise: true,
-          priceCapPerEngagementPaise: true,
-        },
-      },
-    },
-  },
-} satisfies Prisma.ProgramAssignmentSelect;
-
-type ProgrammeUse = Prisma.Result<
-  typeof prisma.programAssignment,
-  { select: typeof programmeUseSelect },
-  "findFirstOrThrow"
->;
-
-/** The pre-booking context of one assignment as it stands now. */
+/** The pre-booking context of one period of a member's programme. */
 export function overageContextOf(
   { engagementsUsed, consumedPaise, program }: ProgrammeUse,
   cycleOverageSoFarPaise: number,
@@ -151,69 +126,64 @@ export async function previewOverageForBooking(
     },
   });
 
-  const memberPays =
-    (billingAccount?.fundingSource ?? "PERSONAL") === "PERSONAL";
-  // The allocator meters a mentorship only when the organisation pays for it.
-  if (memberPays && coveredPlanType === "MENTORSHIP") return NOT_APPLICABLE;
+  // Only what the organisation pays counts toward its limit (`recordCheckoutUtilization`, the allocator).
+  if ((billingAccount?.fundingSource ?? "PERSONAL") === "PERSONAL") {
+    return NOT_APPLICABLE;
+  }
 
-  const now = new Date();
   const assignment = await prisma.programAssignment.findFirst({
     relationLoadStrategy: "join",
-    where: {
-      orgMembershipId,
-      status: "ACTIVE",
-      periodStart: { lte: now },
-      periodEnd: { gte: now },
-      program: {
-        status: "ACTIVE",
-        OR: [
-          { coveredPlanTypes: { isEmpty: true } },
-          { coveredPlanTypes: { has: coveredPlanType } },
-        ],
-        contract: {
-          organizationId,
-          status: "ACTIVE",
-          effectiveFrom: { lte: now },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-        },
-      },
-    },
+    where: coveringSeatWhere(
+      { orgMembershipId, organizationId, planType: coveredPlanType },
+      new Date(),
+    ),
     orderBy: { periodEnd: "desc" },
-    select: { id: true, ...programmeUseSelect },
+    select: programmeUseSelect,
   });
 
   if (!assignment) return NOT_APPLICABLE;
 
-  const cycleSoFarPaise = await cycleOverageSoFarPaise(prisma, assignment.id);
-
-  const ctx = overageContextOf(assignment, cycleSoFarPaise);
-
-  // Checkout settles no overage when the member's own card pays; only BLOCK still refuses there.
-  if (memberPays && ctx.overageBehavior !== "BLOCK") return NOT_APPLICABLE;
-
-  // A blocking programme takes a mentorship while one session fits; the rest wait as they are placed.
-  const sessionPricePaise = Math.round(bookingPricePaise / engagementsConsumed);
-  const sessionsNow =
+  // A blocking programme takes a mentorship while one session fits the period it starts in; the rest wait as
+  // they are placed.
+  const { use, from } =
     coveredPlanType === "MENTORSHIP"
-      ? sessionsWithinLimit(ctx, {
+      ? await programmeUseFrom(prisma, assignment, params.startsAt ?? null)
+      : { use: assignment, from: null };
+  const sessionPricePaise = Math.round(bookingPricePaise / engagementsConsumed);
+  const fit =
+    coveredPlanType === "MENTORSHIP"
+      ? sessionsWithinLimit(overageContextOf(use, 0), {
           sessionPricePaise,
           sessions: engagementsConsumed,
         })
       : null;
-  if (sessionsNow !== null) {
+  if (fit !== null) {
     return {
       ...NOT_APPLICABLE,
       applicable: true,
-      programName: assignment.program.name,
-      overageBehavior: ctx.overageBehavior,
-      coveredPaise: sessionsNow * sessionPricePaise,
-      willExceedCap: sessionsNow < engagementsConsumed,
-      willBlock: sessionsNow === 0,
-      sessionsFit: { now: sessionsNow, total: engagementsConsumed },
-      reason: "sessions within the limit now",
+      programName: use.program.name,
+      overageBehavior: "BLOCK",
+      coveredPaise: fit * sessionPricePaise,
+      willExceedCap: fit < engagementsConsumed,
+      willBlock: fit === 0,
+      sessionsFit: {
+        fit,
+        total: engagementsConsumed,
+        from: from?.toISOString() ?? null,
+      },
+      reason: "sessions within the limit",
     };
   }
 
+  // A charge is quoted for sessions placed today, which today's period meters, unless that period blocks.
+  const quoted =
+    overageContextOf(assignment, 0).overageBehavior === "BLOCK"
+      ? use
+      : assignment;
+  const ctx = overageContextOf(
+    quoted,
+    await cycleOverageSoFarPaise(prisma, quoted.id),
+  );
   const result = computeOverageForBooking(ctx, {
     bookingPricePaise,
     engagementsConsumed,
@@ -221,7 +191,7 @@ export async function previewOverageForBooking(
 
   return {
     applicable: true,
-    programName: assignment.program.name,
+    programName: quoted.program.name,
     overageBehavior: ctx.overageBehavior,
     coveredPaise: result.coveredPaise,
     // The surcharge's GST, at the place of supply of whoever is charged.

@@ -24,7 +24,9 @@ import {
 import {
   assertMentorshipFitsLimit,
   mentorshipLimitRefusal,
+  mentorshipStart,
 } from "@/lib/payments/checkout/mentorship-limit";
+import { coveringSeatWhere } from "@/lib/payments/billing/programme-period";
 import { isRefusal, type RefusalShape } from "@/lib/errors/refusal";
 import type { CoveredPlanType } from "@prisma/client";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
@@ -131,27 +133,11 @@ export function findCoveringAssignment(
   organizationId: string,
   planType: CoveredPlanType,
 ): Promise<{ id: string; programId: string } | null> {
-  const now = new Date();
   return prisma.programAssignment.findFirst({
-    where: {
-      orgMembershipId,
-      status: "ACTIVE",
-      periodStart: { lte: now },
-      periodEnd: { gte: now },
-      program: {
-        status: "ACTIVE",
-        OR: [
-          { coveredPlanTypes: { isEmpty: true } },
-          { coveredPlanTypes: { has: planType } },
-        ],
-        contract: {
-          organizationId,
-          status: "ACTIVE",
-          effectiveFrom: { lte: now },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-        },
-      },
-    },
+    where: coveringSeatWhere(
+      { orgMembershipId, organizationId, planType },
+      new Date(),
+    ),
     orderBy: { periodEnd: "desc" },
     select: { id: true, programId: true },
   });
@@ -159,13 +145,15 @@ export function findCoveringAssignment(
 
 /**
  * The refusal checkout would give this member for billing this plan to the organisation now, on programme
- * coverage, a mentorship's room under a programme that blocks or GST registration; null when none refuses.
+ * coverage, a mentorship's room in the period it starts in or GST registration; null when none refuses.
  */
 export async function orgFundingRefusal(
   organizationId: string,
   orgMembershipId: string,
   planType: CoveredPlanType,
   planId: string,
+  /** The day a mentorship starts; null when the order names none. */
+  startsAt: Date | null,
 ): Promise<RefusalShape | null> {
   const account = await prisma.billingAccount.findUnique({
     where: { ownerOrgId: organizationId },
@@ -190,6 +178,7 @@ export async function orgFundingRefusal(
     const overLimit = await mentorshipLimitRefusal(prisma, {
       programAssignmentId: assignment.id,
       planId,
+      startsAt,
     });
     if (overLimit) return overLimit;
   }
@@ -445,6 +434,7 @@ export async function resolveOrgFunding(
           await assertMentorshipFitsLimit(prisma, {
             programAssignmentId,
             planId: validatedData.planId,
+            startsAt: await mentorshipStart(prisma, userId, validatedData),
           });
         }
       }

@@ -975,6 +975,12 @@ export function PlanCheckoutShell({
               planId={planId}
               eventId={adapter.checkoutPlanFields?.eventId}
               discountCode={appliedDiscount?.code}
+              schedulingPeriodStartsAt={
+                adapter.checkoutPlanFields?.schedulingPeriodStartsAt
+              }
+              renewsMentorshipId={
+                adapter.checkoutPlanFields?.renewsMentorshipId
+              }
               onSelect={(id) => {
                 setSelectedOrganizationId(id);
                 // An organisation payer forces referral credits off.
