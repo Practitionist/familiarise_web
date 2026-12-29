@@ -1,4 +1,4 @@
-import { defineRequestState } from "@better-auth/core/context";
+import { defineRequestState, hasRequestState } from "@better-auth/core/context";
 import {
   parseEmailVerified,
   type EmailVerifiedClaim,
@@ -15,5 +15,5 @@ export async function keepUserinfoClaim(
 }
 
 export async function userinfoEmailVerified(): Promise<EmailVerifiedClaim> {
-  return undefined;
+  return (await hasRequestState()) ? claim.get() : undefined;
 }
