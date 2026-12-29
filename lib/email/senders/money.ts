@@ -788,7 +788,8 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
           creditText:
             creditPaise > 0 ? money(creditPaise, args.currency) : null,
           creditPaidAll:
-            creditPaise > 0 && (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,
+            creditPaise > 0 &&
+            (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,
           paysByTransfer: args.paysByTransfer,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
