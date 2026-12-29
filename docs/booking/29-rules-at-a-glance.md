@@ -173,8 +173,11 @@ Free sessions a host adds to a sold class or mentorship.
 | O6  | A booking the organisation and a member both pay for                                      | Each is billed and refunded only for its own part                  | Code              | `owedBasePaise`, `takeCreditedBaseOff` (`lib/payments/billing/overage-base-carve.ts`)                       | [Extra charges](../finance/50-b2b/06-unpaid-member-charges.md#each-payer-is-billed-and-refunded-for-its-own-part) |
 | O7  | New bookings on its money while a lost bank dispute is unpaid, or its amount is not known | None until it pays, by top-up or by bank transfer; members may pay | Code              | `assertNoDisputePause` (`lib/payments/wallet-dispute.ts`)                                                   | [Disputes](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md)                              |
 | O8  | Who pays the bank's dispute fee when a salaried expert missed the session                 | Their organisation                                                 | Code              | `expertAtFault` (`lib/payments/dispute-fee.ts`)                                                             | [Disputes](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md)                              |
+| O9  | An extra charge it pays itself, when the booking is refunded                              | It gets back the refunded part, GST included                       | Code              | `returnOrgCharges` (`lib/payments/operations/refund.ts`)                                                    | [Extra charges](../finance/50-b2b/03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded)   |
 
 Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If it was billed ₹3,000 and the member then pays the ₹600, it is credited ₹600, and a full refund gives it ₹2,400, not ₹3,000. If the ₹600 is on an invoice and the booking is then refunded in full, that invoice is credited ₹600 at once.
+
+Example for O9: ₹10,000 and ₹1,800 GST are on the organisation's invoice. A full refund credits that invoice ₹11,800; half credits ₹5,900, and the other half ₹5,900 more.
 
 ## 9. Decided, not built yet
 

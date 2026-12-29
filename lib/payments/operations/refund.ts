@@ -94,6 +94,11 @@ import {
   returnWalletBaseDebt,
   type BookingRefundShare,
 } from "@/lib/payments/billing/overage-base-carve";
+import {
+  lowerOrgCharge,
+  orgChargesOf,
+  warnChargesStillBilled,
+} from "@/lib/payments/billing/overage-accrual-void";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
@@ -1383,6 +1388,31 @@ type CascadePayment = Prisma.Result<
   "findUniqueOrThrow"
 >;
 
+/** A refund that ends a booking nothing more is owed on: all of its engagements and extra charges go back. */
+async function reverseWholeUtilization(
+  tx: Tx,
+  paymentId: string,
+  refund: { refundId: string; reason: string },
+): Promise<void> {
+  const returned = await returnOrgCharges(tx, paymentId, {
+    refundId: refund.refundId,
+    beforePaise: 1,
+    afterPaise: 0,
+  });
+  await reverseBookingUtilization(tx, {
+    paymentId,
+    reason: refund.reason,
+    orgChargesReturned: true,
+  });
+  await transitionOverage(
+    tx,
+    { id: { in: [...returned] } },
+    "REVERSED",
+    { reversedAt: new Date() },
+    { fromIn: ["CHARGED"] },
+  );
+}
+
 /** The claimed refund's reversals, from the payment as the cascade read it: legs, engagements, shares, tax and journal. */
 async function reverseSettledRefund(
   tx: Tx,
@@ -1476,10 +1506,7 @@ async function reverseSettledRefund(
     // fail the tx at COMMIT and leave the refund re-cascading forever.
     // Still reverse the booking utilization so the seat returns.
     if (payment.bookingUtilization) {
-      await reverseBookingUtilization(tx, {
-        paymentId: payment.id,
-        reason: input.reason,
-      });
+      await reverseWholeUtilization(tx, payment.id, input);
     }
     return {
       legsReversed: 0,
@@ -1502,10 +1529,7 @@ async function reverseSettledRefund(
       amountPaise: input.amountPaise,
     });
     if (payment.bookingUtilization) {
-      await reverseBookingUtilization(tx, {
-        paymentId: payment.id,
-        reason: input.reason,
-      });
+      await reverseWholeUtilization(tx, payment.id, input);
     }
     return {
       legsReversed: 0,
@@ -1691,6 +1715,9 @@ async function reverseSettledRefund(
   // Step 5: BookingUtilization reversal (proportional engagements).
   // -----------------------------------------------------------------------
   const isGoodwill = refundRow?.purpose === "GOODWILL";
+  const borneBy = isGoodwill ? "PLATFORM_GOODWILL" : "PLATFORM_FEE";
+  // The organisation's extra charges this refund finished returning, whichever invoice bills them.
+  let returnedCharges = new Set<string>();
   if (payment.bookingUtilization) {
     const beforePaise =
       payment.amountPaise - Math.min(payment.amountPaise, takenBeforePaise);
@@ -1709,9 +1736,10 @@ async function reverseSettledRefund(
         tx,
         { id: payment.id, billingAccountId: payment.billingAccountId },
         share,
-        isGoodwill ? "PLATFORM_GOODWILL" : "PLATFORM_FEE",
+        borneBy,
       );
     }
+    returnedCharges = await returnOrgCharges(tx, payment.id, share, borneBy);
     // The helper sizes both the engagements and the money-meter from the
     // refund's share of the payment's current sale.
     const { fullyReversed } = await reverseBookingUtilization(tx, {
@@ -1721,6 +1749,7 @@ async function reverseSettledRefund(
         refundAmountPaise: input.amountPaise,
         paymentAmountPaise: payment.amountPaise,
       },
+      orgChargesReturned: true,
     });
     // A full reversal has already taken every unbilled base off.
     if (!fullyReversed) await lowerBaseAccrualsAfterRefund(tx, payment.id);
@@ -1792,7 +1821,8 @@ async function reverseSettledRefund(
   // refund credits them back; an earlier partial refund leaves them standing.
   //   CHARGE_ORG   — the marginal rode inside this payment.amount and its
   //                  invoice was paid, so the credit note above returns it;
-  //                  flip the event once the CN is actually minted.
+  //                  flip the event once the CN is actually minted. One on a
+  //                  payment of its own flips once it was returned in Step 5.
   //   CHARGE_MEMBER — the marginal was a SEPARATE side-payment; this cascade
   //                  stamps it refund-owed; retryRefundsOwed refunds it, and
   //                  that refund's own cascade flips its event.
@@ -1817,9 +1847,13 @@ async function reverseSettledRefund(
       // WALLET debit, which the leg reversal above has already credited back.
       const walletCollected =
         charged.paymentId === payment.id && charged.invoiceLineItemId === null;
+      const onOwnPayment =
+        charged.paymentId !== null && charged.paymentId !== payment.id;
       if (
         charged.overageBehavior === "CHARGE_ORG" &&
-        (refundCreditNote.creditNoteId || walletCollected)
+        (onOwnPayment
+          ? returnedCharges.has(charged.id)
+          : refundCreditNote.creditNoteId || walletCollected)
       ) {
         await transitionOverage(
           tx,
@@ -2196,6 +2230,9 @@ export type OrgCreditNoteMintResult = {
   creditNoteId: string | null;
   /** The note's total; absent when there is no note. */
   totalPaise?: number;
+  /** The GST inside that total, and the GST it could not reverse. */
+  taxPaise?: number;
+  unreversedTaxPaise?: number;
   /** #1582 C-P0-01 — set when the cumulative cap refused a further note. */
   outcome?: "FULLY_CREDITED";
 };
@@ -2292,7 +2329,9 @@ async function bookingCreditRoom(
         { refund: { paymentId } },
         { dispute: { paymentId } },
         {
+          // An organisation's extra charge under the booking has a line, and a room, of its own.
           overageEvent: {
+            overageBehavior: "CHARGE_MEMBER",
             id: { notIn: ownLines.flatMap((l) => l.sourceRef ?? []) },
             payment: { parentPaymentId: paymentId },
           },
@@ -2554,6 +2593,61 @@ async function creditBilledBases(
 }
 
 /**
+ * A refund of a booking returns its part of every extra charge the organisation pays on a line of its own: a note
+ * with its GST where an issued invoice bills it, one per refund, else a smaller accrual for the next invoice.
+ * Answers the charges with nothing left. What no note could take off is named for a person.
+ */
+async function returnOrgCharges(
+  tx: Tx,
+  paymentId: string,
+  share: BookingRefundShare,
+  borneBy: "PLATFORM_FEE" | "PLATFORM_GOODWILL" = "PLATFORM_FEE",
+): Promise<Set<string>> {
+  const returned = new Set<string>();
+  const stillBilled: Parameters<typeof warnChargesStillBilled>[2] = [];
+  for (const charge of await orgChargesOf(tx, paymentId)) {
+    const returnedPaise = refundedPartPaise(charge.leftPaise, share);
+    if (returnedPaise <= 0) continue;
+    const invoiceId = charge.issuedInvoiceId;
+    let offPaise = returnedPaise;
+    if (!invoiceId) {
+      await lowerOrgCharge(tx, charge, returnedPaise, { borneBy });
+    } else {
+      const note = await mintInvoiceRefundCreditNote(tx, {
+        invoiceId,
+        overageEventId: charge.overageEventId,
+        overageRefundId: share.refundId,
+        supplyPaymentId: charge.paymentId,
+        amountPaise: returnedPaise,
+        reason: "Session past the limit, refunded with its booking",
+      });
+      const { totalPaise = 0, taxPaise = 0, unreversedTaxPaise = 0 } = note;
+      // The GST a commercial note leaves unreversed was returned too, so a later refund does not ask for it again.
+      offPaise = totalPaise + unreversedTaxPaise;
+      if (offPaise > 0) {
+        await lowerOrgCharge(tx, charge, offPaise, {
+          credited: { totalPaise, taxPaise },
+          borneBy,
+        });
+      }
+      if (note.outcome === "FULLY_CREDITED") {
+        // The invoice owes nothing more, and the minter recorded it.
+        returned.add(charge.overageEventId);
+      } else if (offPaise < returnedPaise) {
+        stillBilled.push({
+          paymentId: charge.paymentId,
+          invoiceId,
+          paise: returnedPaise - offPaise,
+        });
+      }
+    }
+    if (offPaise === charge.leftPaise) returned.add(charge.overageEventId);
+  }
+  await warnChargesStillBilled(tx, paymentId, stillBilled);
+  return returned;
+}
+
+/**
  * #776 / PR#785 review — mint a GST credit note (CGST Sec 34) for a refunded
  * ORG INVOICE payment (the org paid an OrganizationInvoice via the gateway and
  * that payment was refunded). The booking-centric `mintRefundCreditNote` keys off
@@ -2570,6 +2664,7 @@ export async function mintInvoiceRefundCreditNote(
     | {
         gatewayRefundId: string;
         amountPaise: number;
+        untaxedPaise?: never;
         overageEventId?: never;
         overageRefundId?: never;
         voidedInvoiceId?: never;
@@ -2580,14 +2675,27 @@ export async function mintInvoiceRefundCreditNote(
         supplyPaymentId: string;
         /** The part of the base to credit. Its tax is not on its line, so the note reverses none. */
         untaxedPaise: number;
+        amountPaise?: never;
         /** The booking refund that returned it; absent when the member paid it. */
         overageRefundId?: string;
         gatewayRefundId?: never;
         voidedInvoiceId?: never;
       }
     | {
+        overageEventId: string;
+        /** The organisation's extra charge on a line of its own; the note is capped at that line. */
+        supplyPaymentId: string;
+        /** The part of the charge to credit, with its GST. */
+        amountPaise: number;
+        untaxedPaise?: never;
+        overageRefundId: string;
+        gatewayRefundId?: never;
+        voidedInvoiceId?: never;
+      }
+    | {
         voidedInvoiceId: string;
         amountPaise: number;
+        untaxedPaise?: never;
         gatewayRefundId?: never;
         overageEventId?: never;
         overageRefundId?: never;
@@ -2660,7 +2768,7 @@ export async function mintInvoiceRefundCreditNote(
       organizationId: org.id,
       invoiceId: invoice.id,
       requestedPaise:
-        params.overageEventId === undefined
+        params.untaxedPaise === undefined
           ? params.amountPaise
           : params.untaxedPaise,
       refundId:
@@ -2677,7 +2785,7 @@ export async function mintInvoiceRefundCreditNote(
   const pastCutoff = isPastGstCreditNoteCutoff(
     invoice.billingCycleStart ?? invoice.issuedAt,
   );
-  if (params.overageEventId === undefined) {
+  if (params.untaxedPaise === undefined) {
     const grossPaise = Math.min(params.amountPaise, room.grossPaise);
     taxPaise = prorate(grossPaise, room.taxPaise, room.grossPaise, "round");
     cnSubtotal = grossPaise - taxPaise;
@@ -2685,7 +2793,7 @@ export async function mintInvoiceRefundCreditNote(
     cnSubtotal = Math.min(params.untaxedPaise, room.grossPaise - room.taxPaise);
   }
   if (cnSubtotal + taxPaise <= 0) return { creditNoteId: null };
-  const commercial = pastCutoff || params.overageEventId !== undefined;
+  const commercial = pastCutoff || params.untaxedPaise !== undefined;
   const cnTax = commercial ? 0 : taxPaise;
   const cnTotal = cnSubtotal + cnTax;
   const unreversedTaxPaise = taxPaise - cnTax;
@@ -2729,5 +2837,10 @@ export async function mintInvoiceRefundCreditNote(
     invoice,
     freedPaise: cnTotal + unreversedTaxPaise,
   });
-  return { creditNoteId: cn.id, totalPaise: cnTotal };
+  return {
+    creditNoteId: cn.id,
+    totalPaise: cnTotal,
+    taxPaise: cnTax,
+    unreversedTaxPaise,
+  };
 }

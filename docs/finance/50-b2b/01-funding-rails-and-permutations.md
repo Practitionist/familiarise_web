@@ -130,7 +130,7 @@ The sponsor's payment for a booking is refunded inside the ledger, never through
 | `LICENSE`                   | The seat's engagements are returned                                                                          | `INVOICE_REFUNDED` |
 | Host share already paid out | It is clawed back from the host's later payouts ([clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md)) | `PAYOUT_CLAWBACK`  |
 
-`INVOICE_REFUNDED` is written for every refund on a payment tagged with an organisation, unless a `PAYOUT_CLAWBACK` row already covered it, so a wallet refund usually writes both rows. A reversed booking also voids the organisation's un-invoiced child overage charges (`voidReversedOverageAccruals`). Refund amounts and credit notes are in [refunds](../30-refunds-disputes/01-refunds.md). An organisation may publish its own cancellation ladder, which governs the bookings it funds. A booking a member pays personally keeps the platform ladder.
+`INVOICE_REFUNDED` is written for every refund on a payment tagged with an organisation, unless a `PAYOUT_CLAWBACK` row already covered it, so a wallet refund usually writes both rows. A refund also returns its part of the organisation's [extra charges](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Refund amounts and credit notes are in [refunds](../30-refunds-disputes/01-refunds.md). An organisation may publish its own cancellation ladder, which governs the bookings it funds. A booking a member pays personally keeps the platform ladder.
 
 ## Where in code
 

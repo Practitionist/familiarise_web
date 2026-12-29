@@ -263,8 +263,8 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     const second = await mint("ref2");
     const third = await mint("ref3");
 
-    expect(first).toEqual({ creditNoteId: "cn-1", totalPaise: 60_000 });
-    expect(second).toEqual({ creditNoteId: "cn-2", totalPaise: 40_000 });
+    expect(first).toMatchObject({ creditNoteId: "cn-1", totalPaise: 60_000 });
+    expect(second).toMatchObject({ creditNoteId: "cn-2", totalPaise: 40_000 });
     expect(issued.map((n) => n.totalPaise)).toEqual([60_000, 40_000]);
     const clamped = tx._creditNoteCreate.mock.calls[1][0].data;
     expect(clamped.subtotalPaise + clamped.cgstPaise + clamped.sgstPaise).toBe(

@@ -119,6 +119,21 @@ A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. T
 
 A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
 
+### When a booking with an extra charge is refunded
+
+**Decided** 29 December 2026 by the owner. **Enforced by** `returnOrgCharges` (`lib/payments/operations/refund.ts`).
+
+An extra charge the organisation pays on a line of its own goes back with its booking, by the part refunded, in the refund's own transaction. Example: ₹10,000.00 and ₹1,800.00 GST, ₹11,800.00 in all.
+
+| The charge is                     | Half refunded                            | The rest refunded too |
+| --------------------------------- | ---------------------------------------- | --------------------- |
+| On an issued invoice, paid or not | A ₹5,900.00 credit note, ₹900.00 its GST | Another ₹5,900.00     |
+| Past the GST cut-off              | A commercial note of ₹5,000.00           | Another ₹5,000.00     |
+| Not billed yet, or on a draft     | ₹5,900.00 is left to bill                | Nothing is left       |
+
+- One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed, the purchase order and the books (`overage-accrual-off:`) fall by it. A paid invoice stays paid, so the note leaves the organisation in credit; nothing is sent or netted by itself.
+- `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
+
 ### Lazy mentorship sessions
 
 An organisation-tagged mentorship is metered as the expert schedules sessions (`recordMentorshipAllocationCap`, `lib/booking/allocation/commit/mentorship-cap.ts`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. `BLOCK` refuses the scheduling with `PROGRAM_CAP_EXHAUSTED`. The function does not look at the funding source, so **a mentorship paid by card (`PERSONAL`), booked under an organisation by a seat holder, is metered and can still create a charge** after the learner paid in full:
