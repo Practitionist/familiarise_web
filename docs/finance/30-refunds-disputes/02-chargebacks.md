@@ -125,7 +125,7 @@ A loss with no `amount_deducted` could be a partial one, and reversing the whole
 
 **Example.** An ₹8,000.00 payment is lost at 10:00 IST with no figure: the earning stays held. At 12:00 IST the gateway reports ₹3,000.00: one ₹3,000.00 reversal and one credit note are written, and the plan or seat ends once.
 
-If no figure has arrived seven days after the decision, the dispute is listed on the Refunds needs-human list with **Record the amount taken**. It posts to `POST /api/admin/disputes/[disputeId]/deduction` (`disputes.manage`, a re-confirmed session, a reason and 10 to 1,000 characters of where the figure was read) and runs the same fill and settlement; a webhook that got there first answers 409 `FIGURE_ALREADY_RECORDED`, and a figure above the disputed amount, or 0 on a loss, is 400 `INVALID_FIGURE`.
+If no figure has arrived seven days after the decision (one day on an organisation's own money, whose new bookings are paused meanwhile), the dispute is listed on the Refunds needs-human list with **Record the amount taken**. It posts to `POST /api/admin/disputes/[disputeId]/deduction` (`disputes.manage`, a re-confirmed session, a reason and 10 to 1,000 characters of where the figure was read) and runs the same fill and settlement; a webhook that got there first answers 409 `FIGURE_ALREADY_RECORDED`, and a figure above the disputed amount, or 0 on a loss, is 400 `INVALID_FIGURE`.
 
 A dispute an earlier runtime had already settled (it has a `chargeback:` journal, or a final status with no decision time) only stores the figure and settles nothing again. If the figure differs from what was booked, one item asks a person to check the refunds before posting a difference.
 

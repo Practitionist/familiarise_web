@@ -158,6 +158,12 @@ const LIVE_DISPUTE = {
 
 /** How long a decided dispute waits for its deducted figure before a person is asked. */
 export const DISPUTE_FIGURE_WAIT_DAYS = 7;
+/** The same on an organisation's own money: its new bookings are paused meanwhile, so a person looks after a day. */
+export const ORG_DISPUTE_FIGURE_WAIT_DAYS = 1;
+
+const DAY_MS = 86_400_000;
+const figureWaitDays = (row: { organization: unknown }) =>
+  row.organization ? ORG_DISPUTE_FIGURE_WAIT_DAYS : DISPUTE_FIGURE_WAIT_DAYS;
 
 /**
  * Owed refunds no automatic path will settle, read from the payments that
@@ -217,19 +223,27 @@ export async function readStuckOwedRefunds() {
 
 /**
  * Disputes decided against the platform whose deducted figure has not arrived
- * seven days after the decision, read from the disputes themselves, one row
+ * seven days after the decision, or one day for an organisation's own money, read from the disputes themselves, one row
  * each, whether or not a refund is owed on the payment. Each carries the
  * dispute an operator records the figure on. Listed until the figure is recorded.
  */
 export async function readDisputesAwaitingFigure(now = new Date()) {
-  const cutoff = new Date(
-    now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
-  );
+  const decidedBefore = (days: number) => ({
+    decidedAt: { lte: new Date(now.getTime() - days * DAY_MS) },
+  });
   const rows = await prisma.dispute.findMany({
     relationLoadStrategy: "join",
     where: {
       ...AWAITING_FIGURE_DISPUTE_WHERE,
-      decidedAt: { lte: cutoff },
+      OR: [
+        decidedBefore(DISPUTE_FIGURE_WAIT_DAYS),
+        {
+          organizationId: { not: null },
+          ...decidedBefore(ORG_DISPUTE_FIGURE_WAIT_DAYS),
+        },
+      ],
+        },
+      ],
     },
     orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
     take: 500,
@@ -255,6 +269,7 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
     const decidedOn = row.decidedAt;
     if (!decidedOn) return [];
     const { payment } = row;
+    const waitDays = figureWaitDays(row);
     const who = payment?.user?.name ?? "A buyer";
     const booking = payment?.appointment
       ? planTitle(payment.appointment)
@@ -262,7 +277,7 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
     const decided = formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE });
     const record =
       "Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the dispute is then settled on it once.";
-    const lateFigure = `with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days`;
+    const lateFigure = `with no figure for what the bank took, and none has arrived in ${waitDays === 1 ? "a day" : `${waitDays} days`}`;
     let message: string;
     if (!payment) {
       const invoice = row.invoiceReceipt?.invoice.invoiceNumber;
@@ -287,9 +302,7 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
       {
         id: `dispute-figure:${row.id}`,
         message,
-        createdAt: new Date(
-          decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
-        ),
+        createdAt: new Date(decidedOn.getTime() + waitDays * DAY_MS),
         paymentId: row.paymentId,
         occurrenceId: null,
         unitPaise: null,

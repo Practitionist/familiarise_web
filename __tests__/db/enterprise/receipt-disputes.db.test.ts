@@ -24,6 +24,7 @@ vi.mock("../../../lib/payments/core/razorpay", async () =>
   ).razorpayClientMock(),
 );
 
+import { readDisputesAwaitingFigure } from "../../../lib/backoffice/needs-human";
 import { WalletInsufficientFundsError } from "../../../lib/api/organizations/wallet";
 import { runDunning } from "../../../jobs/billing/dunning";
 import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
@@ -221,6 +222,25 @@ it("keeps the hold on a loss with no figure until an operator gives one", async 
     "CREDIT GATEWAY_CLEARING": 250 * RUPEE,
   });
   expect(await caseOf(disputeId)).toMatchObject({ heldPaise: 0 });
+});
+
+it("asks staff for a missing figure a day after the loss, because the organisation's bookings are paused", async () => {
+  const org = await seedOrg("WALLET");
+  const paid = await creditedTopUp(org, 1_000);
+  const { disputeId } = await opened(paid.gatewayPaymentId, 1_000);
+  await verdict(disputeId, "lost", null);
+  const { id, decidedAt } = await prisma.dispute.findUniqueOrThrow({
+    where: { disputeId },
+    select: { id: true, decidedAt: true },
+  });
+  const listedAfter = async (hours: number) =>
+    (
+      await readDisputesAwaitingFigure(
+        new Date(decidedAt!.getTime() + hours * 3_600_000),
+      )
+    ).find((item) => item.disputeRowId === id)?.message;
+  expect(await listedAfter(23)).toBeUndefined();
+  expect(await listedAfter(25)).toContain("none has arrived in a day");
 });
 
 it("never lets a booking and a dispute both have the last of a top-up", async () => {
