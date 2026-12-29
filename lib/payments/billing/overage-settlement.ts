@@ -37,7 +37,7 @@ import { sendOrgOverageDueEmail } from "@/lib/email";
 import { getAppUrl } from "@/lib/url";
 import { PaymentError } from "@/lib/payments/core/types";
 import type { Tx } from "@/lib/prisma";
-import { sumPaise } from "@/lib/payments/utils/money";
+import { cycleOverageSoFarPaise } from "@/lib/payments/billing/overage-cycle";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface RecordOverageInput {
@@ -144,44 +144,7 @@ export async function recordOverageAtCheckout(
   const lsc = programRow?.licensedSeatConfig;
   const cpc = programRow?.creditPoolConfig;
 
-  // Cycle overage-so-far. A ProgramAssignment is per-cycle, so every
-  // OverageEvent on this assignmentId is already cycle-scoped. No settledAt
-  // filter (a mid-cycle invoice run stamps settledAt but must not reset the
-  // breaker); excludes REVERSED/FAILED so a refunded/never-collected
-  // overage frees the ceiling again. Tax-exclusive (base + surcharge), like the cap.
-  const currentAssignment =
-    typeof tx.programAssignment?.findUnique === "function"
-      ? await tx.programAssignment.findUnique({
-          where: { id: programAssignmentId },
-          select: {
-            periodStart: true,
-            rolledFromAssignment: {
-              select: { id: true, status: true, periodStart: true },
-            },
-          },
-        })
-      : null;
-  const carriedOverPredecessorId =
-    currentAssignment?.rolledFromAssignment &&
-    currentAssignment.rolledFromAssignment.status === "CANCELLED" &&
-    currentAssignment.rolledFromAssignment.periodStart.getTime() ===
-      currentAssignment.periodStart.getTime()
-      ? currentAssignment.rolledFromAssignment.id
-      : null;
-  const cycleAssignmentIds = carriedOverPredecessorId
-    ? [programAssignmentId, carriedOverPredecessorId]
-    : null;
-  const soFarAgg = await tx.overageEvent.aggregate({
-    where: {
-      programAssignmentId: cycleAssignmentIds
-        ? { in: cycleAssignmentIds }
-        : programAssignmentId,
-      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
-    },
-    _sum: { basePaise: true, surchargePaise: true },
-  });
-  const cycleOverageSoFarPaise =
-    sumPaise(soFarAgg._sum.basePaise) + sumPaise(soFarAgg._sum.surchargePaise);
+  const cycleSoFarPaise = await cycleOverageSoFarPaise(tx, programAssignmentId);
 
   // Drive the decision through the shared computeOverageForBooking() mapper.
   // For LICENSED_SEAT the PRE-booking engagement count is needed (the meter
@@ -194,7 +157,7 @@ export async function recordOverageAtCheckout(
           programType: "CREDIT_POOL",
           overageBehavior: cpc?.overageBehavior ?? "BLOCK",
           maxOveragePerCyclePaise: cpc?.maxOveragePerCyclePaise ?? null,
-          cycleOverageSoFarPaise,
+          cycleOverageSoFarPaise: cycleSoFarPaise,
           overageSurchargeBps: cpc?.overageSurchargeBps ?? null,
           creditBudgetPaise: utilization.creditBudgetPaise,
           consumedPaise: utilization.consumedPaiseAfter - amount,
@@ -208,7 +171,7 @@ export async function recordOverageAtCheckout(
           programType: "LICENSED_SEAT",
           overageBehavior: lsc?.overageBehavior ?? "BLOCK",
           maxOveragePerCyclePaise: lsc?.maxOveragePerCyclePaise ?? null,
-          cycleOverageSoFarPaise,
+          cycleOverageSoFarPaise: cycleSoFarPaise,
           overageSurchargeBps: lsc?.overageSurchargeBps ?? null,
           coveredEngagementsPerCycle: lsc?.coveredEngagementsPerCycle ?? null,
           engagementsUsed:

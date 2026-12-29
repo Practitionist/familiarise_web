@@ -158,6 +158,7 @@ function makeWorld(legPaise: number) {
         creditPoolConfig: null,
       }),
     },
+    programAssignment: { findUnique: vi.fn().mockResolvedValue(null) },
     overageEvent: {
       findMany: vi.fn().mockResolvedValue([]),
       aggregate: vi
