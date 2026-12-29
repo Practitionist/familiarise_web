@@ -16,6 +16,7 @@ import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import {
   deliverFailure,
   seedReadyEarning,
+  seedReadyOrgShare,
   seedVerifiedAccount,
   send,
 } from "./harness-payout-failures";
@@ -173,30 +174,8 @@ async function orgReady(): Promise<Ready> {
       verifiedAt: new Date(Date.now() - 3 * DAY_MS),
     },
   });
-  const share = async (paise: number) => {
-    // The expert's own share waits; it is not the subject.
-    const expert = await seedReadyEarning(
-      host.expertProfileId,
-      (await seedLearner()).userId,
-      paise,
-    );
-    await prisma.expertEarnings.update({
-      where: { id: expert.id },
-      data: { status: "PENDING", holdUntilAt: null },
-    });
-    return prisma.organizationEarnings.create({
-      data: {
-        organizationId: orgId,
-        paymentId: expert.paymentId,
-        grossAmountPaise: expert.grossAmountPaise,
-        platformFeePaise: BigInt(0),
-        orgSharePaise: BigInt(paise),
-        expertSharePaise: BigInt(0),
-        status: "READY",
-        holdUntilAt: new Date(Date.now() - HOUR_MS),
-      },
-    });
-  };
+  const share = (paise: number) =>
+    seedReadyOrgShare(orgId, host.expertProfileId, paise);
   const [a, b] = [await share(A), await share(B)];
   const pay = async (id: string): Promise<[string, string | null]> => {
     const row = await prisma.organizationEarnings.findUniqueOrThrow({
