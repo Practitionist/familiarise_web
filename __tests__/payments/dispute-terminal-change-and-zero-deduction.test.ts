@@ -127,7 +127,10 @@ vi.mock("@/lib/observability/betterstack-telemetry", async () => ({
     return "skipped";
   },
 }));
-vi.mock("@/lib/payments/payouts/cancel-open-payouts", () => ({
+vi.mock("@/lib/payments/payouts/cancel-open-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/payments/payouts/cancel-open-payouts")
+  >("@/lib/payments/payouts/cancel-open-payouts")),
   cancelOpenPayoutsForPayment: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/payments/operations/reversal-engine", () => ({
@@ -415,6 +418,8 @@ function makeTx(): Tx {
           ? bookingJournal(key.slice("booking:".length))
           : null;
       }),
+      // No refund left pay with its payee.
+      findMany: vi.fn(async () => []),
     },
     systemEvent: {
       create: vi.fn((a: { data: Row }) => mockCreateEvent("tx", a)),

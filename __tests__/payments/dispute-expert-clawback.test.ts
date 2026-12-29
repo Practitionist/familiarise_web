@@ -341,6 +341,8 @@ function makeTxStub() {
     // That path is covered by its own suite; here it just stays quiet.
     ledgerTransaction: {
       findUnique: async () => null,
+      // No refund left pay with its payee.
+      findMany: async () => [],
       create: async () => ({}),
     },
     orgAuditLog: { create: async () => ({}) },

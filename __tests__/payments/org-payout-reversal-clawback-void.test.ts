@@ -98,6 +98,7 @@ const db = vi.hoisted(() => ({
     }),
   },
   organizationEarnings: {
+    findMany: vi.fn(async () => []),
     updateMany: vi.fn(async function () {
       return { count: 1 };
     }),

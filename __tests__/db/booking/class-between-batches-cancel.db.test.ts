@@ -100,9 +100,9 @@ describe("a class with sessions held and sessions still to place", () => {
 
       expect((await DOORS[door](seat)).status).toBe(200);
 
-      const earning = await prisma.expertEarnings.findFirstOrThrow({
+      const { _sum: earning } = await prisma.expertEarnings.aggregate({
         where: { paymentId: seat.paymentId },
-        select: { expertSharePaise: true, refundedSharePaise: true },
+        _sum: { expertSharePaise: true, refundedSharePaise: true },
       });
       const cls = await prisma.class.findUniqueOrThrow({
         where: { id: seat.cls.classId },

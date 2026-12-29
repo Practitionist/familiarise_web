@@ -82,6 +82,8 @@ function txStub() {
     // tests, not this cascade test.
     ledgerTransaction: {
       findUnique: vi.fn(async () => null),
+      // No refund left pay with its payee.
+      findMany: vi.fn(async () => []),
       create: vi.fn(async function () {
         return { id: stableUuid() };
       }),

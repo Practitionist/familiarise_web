@@ -85,6 +85,10 @@ import {
 } from "@/lib/payments/operations/goodwill-cost";
 import { transitionMentorshipRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
+import {
+  planInReviewNotice,
+  tellPlanLearner,
+} from "@/lib/booking/plan-learner-notice";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
   awaitsDisputeFigure,
@@ -797,9 +801,9 @@ const PLAN_REFUNDED_STATUSES: AppointmentStatus[] = [
 ];
 
 /**
- * A void on a cancelled, expired or rejected plan is settled without money:
- * that plan's cancel or expiry quote already paid it back. The stamp keeps it
- * from holding the plan's earnings.
+ * A final void on a cancelled, expired or rejected plan is settled without
+ * money: that plan's cancel or expiry quote already paid it back, or the
+ * verdict that made it final owed its share. One still waiting is left alone.
  */
 async function settleVoidsOfEndedPlans(now: Date): Promise<number> {
   const { count } = await prisma.appointmentOccurrence.updateMany({
@@ -964,6 +968,7 @@ function voidOfRefundedPlanWhere() {
     completionStatus: OccurrenceCompletionStatus.VOIDED,
     seatsSettledAt: null,
     deletedAt: null,
+    ...SETTLEABLE_VOID_VERDICT,
     appointment: {
       mentorship: { status: { in: PLAN_REFUNDED_STATUSES } },
     },
@@ -1196,6 +1201,21 @@ async function settleEndedPlans(
   }
 }
 
+/** The learner whose plan waits at its end for a session's result hears so, once per plan. */
+async function tellPlanInReview(
+  planId: string,
+  sub: Prisma.MentorshipGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
+): Promise<void> {
+  if (!sub.appointment) return;
+  await tellPlanLearner({
+    key: `plan-end-review:${planId}`,
+    learnerUserId: sub.requestedBy.user.id,
+    appointmentId: sub.appointment.id,
+    organizationId: sub.appointment.organizationId,
+    notice: planInReviewNotice(sub.mentorshipPlan.title),
+  });
+}
+
 /**
  * Settles ONE ended plan under its appointment lock. One commit re-reads the
  * plan, completes it by CAS on the status and end it read, marks its voids
@@ -1245,7 +1265,16 @@ async function settleEndedPlan(
                 ],
               },
             });
-            if (undecided > 0) throw new PlanWaiting();
+            if (undecided > 0) {
+              const inReview = await tx.appointmentOccurrence.count({
+                where: {
+                  appointmentId,
+                  isTentative: false,
+                  OR: [AWAITING_HUMAN, UNCONFIRMED_NEGATIVE_VOID],
+                },
+              });
+              throw new PlanWaiting(inReview > 0 ? sub : null);
+            }
             const openReschedule = await tx.rescheduleRequest.findFirst({
               where: { openForAppointmentId: appointmentId },
               select: { id: true },
@@ -1312,6 +1341,9 @@ async function settleEndedPlan(
         ),
       );
     } catch (error) {
+      if (error instanceof PlanWaiting && error.inReview) {
+        await tellPlanInReview(plan.id, error.inReview);
+      }
       // Another writer moved the plan, or it must wait; neither is a fault.
       if (
         error instanceof PlanWaiting ||
@@ -1466,7 +1498,12 @@ async function stagePlanEndedBell(
 }
 
 class PlanWaiting extends Error {
-  constructor() {
+  /** `inReview` is the plan as read, when a session's result is what it waits for. */
+  constructor(
+    readonly inReview: Prisma.MentorshipGetPayload<{
+      select: typeof PLAN_SETTLE_SELECT;
+    }> | null = null,
+  ) {
     super("plan has an undecided session");
     this.name = "PlanWaiting";
   }

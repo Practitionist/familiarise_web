@@ -45,7 +45,7 @@ import {
 } from "@/lib/booking/reschedule-caps";
 import { PROPOSAL_MAX_LIFETIME_HOURS } from "@/lib/booking/reschedule-proposals";
 import { RETIME_FREE_LEAVE_MAX_MS } from "@/lib/booking/retime-leave";
-import { DROP_CAP } from "@/lib/booking/session-drop-rules";
+import { FREE_DROPS } from "@/lib/booking/session-drop-rules";
 import { VOID_LOSS_MINUTES } from "@/lib/booking/session-outcome";
 import {
   RETURN_CAP,
@@ -170,7 +170,7 @@ const NUMBERS: Record<string, string> = {
   M8: `${list(WEEK_NUDGE_DAYS)} days`,
   M9: `No limit until set, then ${MAX_ACTIVE_PLAN_CLIENTS_RANGE.min} to ${MAX_ACTIVE_PLAN_CLIENTS_RANGE.max}`,
   M10: `${RETURN_CAP} per plan, ${RETURN_NOTICE_HOURS} hours ahead`,
-  M11: `${DROP_CAP} per plan`,
+  M11: `${FREE_DROPS} per plan`,
   M12: `${RETURN_EXTENSION_MS / DAY} days`,
   M15: `${HOLD.MENTORSHIP / 24} days`,
   W1: `${MAX_GROUP_SESSION_PARTICIPANTS}`,
@@ -189,7 +189,7 @@ const NUMBERS: Record<string, string> = {
   K6: `${SOLD_EVENT_MOVES}`,
   K8: `${MAKEUP_WINDOW_DAYS} days`,
   K9: `${EXIT_WINDOW_MISSES} in ${EXIT_WINDOW_DAYS} days, or ${exitThresholdFor(1)} in all (${(exitThresholdFor(LONG_CLASS) / LONG_CLASS) * 100}% of a longer class)`,
-  K11: `${HOLD.CLASS} hours`,
+  K11: `${PAYOUT_CONSTANTS.CLASS_SESSION_HOLD_HOURS / 24} days`,
   T1: `${TRIAL_DURATION_MINUTES.join(" or ")} minutes`,
   T4: `${MAX_TRIALS_PER_DAY} in 24 hours`,
   T5: `${spoken(leadMsFor("request", { settled: true }))} if free, ${spoken(leadMsFor("request", { settled: false }))} if paid`,

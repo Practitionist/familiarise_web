@@ -1155,7 +1155,31 @@ Nothing is renamed. One route and one key are added.
 | `POST /api/appointments/[appointmentId]/add-sessions` | both | absent     | `{ starts }` in; `{ added: [{ occurrenceId, ordinal, startsAt }], attendeesWithClash }` out |
 | `GET /api/appointments/[appointmentId]/move-sessions` | res  | no `added` | `added: [{ occurrenceId, ordinal, startsAt, giveBackUntil, share }]`, beside `sessions`     |
 
-### 6.43 Disputes on an organisation's own money (`claude/disputes`)
+### 6.43 Cancelling and missed sessions (`claude/cancel-waits-for-the-verdict`)
+
+Keys and values are added; none is renamed.
+
+| Route or reader                                                                                         | Dir | Change                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------- | --- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/user/experts/[id]/strikes`, `data.recent[].cause`                                             | res | adds `"EXPERT_REPEAT_DROP"`: the expert dropped a plan's third or later session                                                  |
+| `GET /api/appointments/[appointmentId]`, `data.appointment.mentorship.sessionsDroppedByExpert`          | res | may now pass 2                                                                                                                   |
+| `POST /api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop`                                | res | a third drop succeeds with `strike: true`; `SESSION_DROP_CAP_REACHED` is no longer answered                                      |
+| `GET /api/appointments/[appointmentId]/cancel/preview`                                                  | res | adds `sessionsAwaitingResult`: sessions that ended and wait for their result, left out of `estimatedRefundPaise`                 |
+| `POST /api/appointments/[appointmentId]/cancel`, 409 `REFUND_QUOTE_CHANGED` and `REFUND_QUOTE_REQUIRED` | res | adds `sessionsAwaitingResult`, `outageSessions` and `outageRefundPaise`, as the preview has them for the figure in `refundPaise` |
+
+### 6.44 What a payout account waits on (`claude/payout-accounts`)
+
+Nothing is renamed. One key, one refusal and one back-office route are added.
+
+| Route                                                                                                                                                                              | Dir  | Old                                                  | New                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/expert/payout-setup` (`accounts[]`), `GET`, `POST /api/expert/payout-accounts`, `PATCH /api/expert/payout-accounts/[id]` (`account`), the reverse penny drop's `account` | res  | absent                                               | `bankRefused`: the bank's last answer was that it cannot confirm the account                                    |
+| `PATCH /api/expert/payout-accounts/[id]` with `action: "reverify"`                                                                                                                 | res  | absent                                               | 429 `PAYOUT_ACCOUNT_CHECK_LIMIT` with `retryAfterSeconds`, after 3 checks of one account in 24 hours            |
+| `PUT /api/organizations/[orgId]/payout-account`                                                                                                                                    | res  | `PENDING_VERIFICATION` when the bank says no at once | `FAILED_VERIFICATION`                                                                                           |
+| `GET /api/admin/payout-accounts/validation-waits` (new)                                                                                                                            | res  | absent                                               | `total`, `waits[]`: `payee`, `payoutAccountId`, `payeeId`, `name`, `isUpi`, `bankName`, `last4`, `waitingSince` |
+| `POST /api/admin/payout-accounts/validation-waits` (new)                                                                                                                           | both | absent                                               | `{ payee, payoutAccountId, reason }` in; `{ answer }` out, one of `YES`, `NO`, `NOT_YET`                        |
+
+### 6.45 Disputes on an organisation's own money (`claude/disputes`)
 
 Nothing is renamed. A dispute can now be about a wallet top-up, an invoice payment or a held payment, so a payment that was always there can be null.
 

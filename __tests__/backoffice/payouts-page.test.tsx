@@ -35,6 +35,7 @@ import { POST as holdOrg } from "@/app/api/admin/org-payouts/[id]/hold/route";
 import { POST as releaseOrg } from "@/app/api/admin/org-payouts/[id]/release/route";
 import { POST as resolveOrg } from "@/app/api/admin/org-payouts/[id]/resolve/route";
 import { POST as nameCheck } from "@/app/api/admin/payout-accounts/name-checks/route";
+import { POST as readWait } from "@/app/api/admin/payout-accounts/validation-waits/route";
 import { POST as unfreeze } from "@/app/api/admin/payout-accounts/unfreeze/route";
 import { POST as skipLimit } from "@/app/api/admin/payout-controls/payouts/[payoutId]/bypass-daily-caps/route";
 import { POST as decide } from "@/app/api/admin/payouts/[id]/route";
@@ -44,6 +45,7 @@ const ORGS = "/api/admin/org-payouts";
 const CONTROLS = "/api/admin/payout-controls";
 const NAMES = "/api/admin/payout-accounts/name-checks";
 const FROZEN = "/api/admin/payout-accounts/unfreeze";
+const WAITS = "/api/admin/payout-accounts/validation-waits";
 const ID = "0199a1b2-0000-7000-8000-0000000000e1";
 const VERSION = "a".repeat(64);
 
@@ -159,6 +161,7 @@ function openTab(
     }),
     [NAMES]: { total: 1, waiting: 1, accounts: [account()] },
     [FROZEN]: { payees: [] },
+    [WAITS]: { total: 0, waits: [] },
     [CONTROLS]: controls(),
     ...routes,
   });
@@ -783,6 +786,53 @@ describe("whose bank account it is", () => {
       payee: "EXPERT",
       payeeId: ID,
     });
+  });
+});
+
+it("reads the bank's answer again for an account that has waited over a day, and says what came back", async () => {
+  const wait = (over: object) => ({
+    payee: "EXPERT",
+    payoutAccountId: ID,
+    payeeId: "u-7",
+    name: "Rajesh Kumar",
+    isUpi: false,
+    bankName: "HDFC Bank",
+    last4: "4417",
+    waitingSince: "2026-12-01T04:30:00.000Z",
+    ...over,
+  });
+  openTab("accounts", {
+    [WAITS]: {
+      total: 2,
+      waits: [
+        wait({}),
+        wait({
+          payee: "ORG",
+          payoutAccountId: "0199a1b2-0000-7000-8000-0000000000e2",
+          payeeId: "org-1",
+          name: "Wipro",
+        }),
+      ],
+    },
+    [`POST ${WAITS}`]: { answer: "NOT_YET" },
+  });
+  expect((await row("Wipro")).getByRole("link")).toHaveAttribute(
+    "href",
+    "/dashboard/admin/organizations/org-1",
+  );
+  const item = await row("Rajesh Kumar");
+  expect(item.getByText(/HDFC Bank, ends in 4417/)).toBeInTheDocument();
+  press("Read the answer", item);
+  await reasonBox("Why", "they wrote to us about it");
+  await confirm("Read the answer");
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith({
+      title: "The bank still hasn’t answered",
+    }),
+  );
+  expect(bodyOf(readWait).parse(sent()[0].body)).toMatchObject({
+    payee: "EXPERT",
+    payoutAccountId: ID,
   });
 });
 

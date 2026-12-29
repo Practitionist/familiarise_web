@@ -2097,6 +2097,10 @@ model OrganizationPayoutAccount {
 
   razorpayContactId     String? @unique
   razorpayFundAccountId String?
+  /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
+  pendingValidationId   String?   @db.VarChar(32)
+  /// When the wait on `pendingValidationId` began.
+  pendingValidationAt   DateTime? @db.Timestamptz(3)
 
   status     OrgPayoutAccountStatus @default(PENDING_VERIFICATION)
   verifiedAt DateTime? @db.Timestamptz(3)
@@ -4143,7 +4147,7 @@ model Mentorship {
   sessionsReturned Int @default(0)
 
   /// Sessions the expert dropped back to the plan ("I can't make this
-  /// session"); each moved the plan end 7 days later. CHECK 0..2 in the migration.
+  /// session"); each moved the plan end 7 days later. CHECK >= 0 in the migration.
   sessionsDroppedByExpert Int @default(0)
 
   /// Weekly cap and session length frozen at purchase; plan edits never move
@@ -6989,6 +6993,10 @@ model PayoutAccount {
   fundAccountValidationId String? @unique @db.VarChar(32)
   /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
   pendingValidationId     String? @db.VarChar(32)
+  /// When the wait on `pendingValidationId` began.
+  pendingValidationAt     DateTime? @db.Timestamptz(3)
+  /// When the bank last answered that it cannot pay into this account; a new wait or a valid answer clears it.
+  validationFailedAt      DateTime? @db.Timestamptz(3)
 
   /// The one payout gate: the bank validated the account and its name check is MATCHED or APPROVED (`payout_account_verified_name_passed`).
   isVerified Boolean @default(false)

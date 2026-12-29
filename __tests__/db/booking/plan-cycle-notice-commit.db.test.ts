@@ -642,7 +642,7 @@ it("the verdict's transaction sends a pinned number of statements: closing a cyc
     consultation: await largestTransactionOf(sweep(consultation)),
   };
   process.stderr.write(`verdict statements: ${JSON.stringify(counts)}\n`);
-  expect(counts).toEqual({ closing: 23, open: 13, consultation: 8 });
+  expect(counts).toEqual({ closing: 24, open: 14, consultation: 8 });
 });
 
 it.each([1, 2, 3])(

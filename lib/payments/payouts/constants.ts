@@ -23,9 +23,12 @@ export const PAYOUT_CONSTANTS = {
     CONSULTATION: 48, // covers the 48-hour scope-claim window after a 1:1
     WEBINAR: 48, // 48 hours after webinar ends
     MENTORSHIP: 168, // 7 days for subscriptions
-    CLASS: 24, // 24 hours after class ends
+    CLASS: 24, // a seat sold before class pay per session, after the last session
     DIGITAL_PRODUCT: 168, // 7 days after a digital product sale
   } as const,
+
+  /** A class seat's share of one session, after that session ended. */
+  CLASS_SESSION_HOLD_HOURS: 168,
 
   /** Maximum retry attempts for failed payouts */
   MAX_RETRY_ATTEMPTS: 3,

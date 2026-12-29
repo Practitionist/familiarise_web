@@ -6,11 +6,14 @@
 // First: the payout doubles must be registered before any module below loads.
 import { describe, expect, it } from "vitest";
 import "./harness-payout-mock-setup";
-import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
-import { balancePaise, journals, seedCompletedPayout } from "./harness-payouts";
+import {
+  balancePaise,
+  journals,
+  seedCompletedPayout,
+  seedDebt,
+} from "./harness-payouts";
 import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
 import {
   previewInstantPayout,
@@ -55,24 +58,7 @@ async function indebtedExpert(
       taxEntityType,
     },
   });
-  const paidPayoutId = await seedCompletedPayout(expertProfileId, 1_500_000);
-  await postLedgerTxn(prisma, {
-    idempotencyKey: `clawback:rfnd_dbtier_${randomUUID()}:${paidPayoutId}`,
-    kind: "PAYOUT",
-    payoutId: paidPayoutId,
-    postings: [
-      {
-        account: { kind: "EXPERT_RECEIVABLE", expertProfileId },
-        direction: "DEBIT",
-        amountPaise: 1_500_000,
-      },
-      {
-        account: { kind: "EXPERT_PAYABLE", expertProfileId },
-        direction: "CREDIT",
-        amountPaise: 1_500_000,
-      },
-    ],
-  });
+  await seedDebt(expertProfileId, 1_500_000);
   const earning = await seedReadyEarning(
     expertProfileId,
     buyer.userId,
