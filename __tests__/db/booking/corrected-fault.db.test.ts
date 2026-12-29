@@ -18,6 +18,7 @@ import {
   soloClassWithSeat,
 } from "./harness-class-pay";
 import {
+  auditFindings,
   expertBooks,
   noMakeUp,
   paySent,
@@ -50,7 +51,6 @@ import {
   getIndianFinancialYear,
   getIndianFYQuarter,
 } from "../../../lib/payments/tax/tds-service";
-import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 openPayoutControlsForSuite();
@@ -94,11 +94,11 @@ const listed = async (w: SoloWorld) =>
   );
 
 const noFindings = async (w: World) => {
-  const { findings } = await runReconcileLedgers({ scope: "full" });
   expect(
-    findings.filter(
-      (f) => f.paymentId === w.seat.paymentId || f.payoutId === w.payout.id,
-    ),
+    await auditFindings({
+      paymentId: w.seat.paymentId,
+      payoutId: w.payout.id,
+    }),
   ).toEqual([]);
 };
 

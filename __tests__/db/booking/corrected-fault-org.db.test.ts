@@ -13,7 +13,12 @@ import {
   ruled,
   rulesHeld,
 } from "./harness-class-pay";
-import { noMakeUp, PRICE, standing } from "./harness-pay-by-fault";
+import {
+  auditFindings,
+  noMakeUp,
+  PRICE,
+  standing,
+} from "./harness-pay-by-fault";
 import { readFeeCreditItems } from "../../../lib/backoffice/fee-credits";
 import {
   clawbackBalancePaise,
@@ -25,7 +30,6 @@ import {
   markOrgPayoutReversed,
 } from "../../../lib/payments/payouts/org-payout-service";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
-import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 vi.mock("../../../lib/feature-flags", async () => ({
@@ -132,12 +136,11 @@ describe("an organisation's share", () => {
           await ruled(w.cls, 4, outcome);
           expect(await w.books()).toEqual(bySide[outcome]);
         }
-        const { findings } = await runReconcileLedgers({ scope: "full" });
         expect(
-          findings.filter(
-            (f) =>
-              f.paymentId === w.seat.paymentId || f.payoutId === w.payout.id,
-          ),
+          await auditFindings({
+            paymentId: w.seat.paymentId,
+            payoutId: w.payout.id,
+          }),
         ).toEqual([]);
 
         await markOrgPayoutReversed(w.payout.id, "account closed");
@@ -193,5 +196,24 @@ describe("an organisation's share", () => {
         (i) => i.feeCredit.payeeId === w.orgId,
       ),
     ).toMatchObject([{ feeCredit: { rail: "ORG", amountPaise: debt } }]);
+  });
+
+  it("a completed payout whose clawback is not recorded on it is still reported by the audit", async () => {
+    const w = await sentPayout();
+    await markOrgPayoutCompleted(w.payout.id);
+    await lost(w, THEIRS);
+    await prisma.organizationPayout.update({
+      where: { id: w.payout.id },
+      data: { clawbackAmountPaise: 0 },
+    });
+
+    const kinds = (
+      await auditFindings({
+        paymentId: w.seat.paymentId,
+        payoutId: w.payout.id,
+      })
+    ).map((f) => f.kind);
+
+    expect(kinds).toContain("ORG_PAYOUT_TOTAL_MISMATCH");
   });
 });

@@ -554,7 +554,11 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
     select: {
       id: true,
       organizationId: true,
+      status: true,
+      failedAt: true,
       netPayoutPaise: true,
+      clawbackAmountPaise: true,
+      tdsAmountPaise: true,
       earnings: {
         select: { orgSharePaise: true, refundedAmountPaise: true },
       },
@@ -566,7 +570,17 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
       (acc, e) => acc + e.orgSharePaise - e.refundedAmountPaise,
       0,
     );
-    if (expected !== p.netPayoutPaise) {
+    // What was taken back after the payout completed is on its shares too: the clawback, and the tax given back with it.
+    const paid = p.status === "COMPLETED";
+    const clawedBack = paid ? sumPaise(p.clawbackAmountPaise) : 0;
+    const taxGivenBack = clawedBack > 0 ? sumPaise(p.tdsAmountPaise) : 0;
+    const takenBack = p.netPayoutPaise - expected;
+    // One the bank confirmed after a failure settled then what its shares, given back meanwhile, no longer cover.
+    const settledLate = paid && p.failedAt !== null;
+    if (
+      takenBack < clawedBack ||
+      (!settledLate && takenBack > clawedBack + taxGivenBack)
+    ) {
       ctx.findings.push({
         kind: "ORG_PAYOUT_TOTAL_MISMATCH",
         organizationId: p.organizationId,
@@ -576,7 +590,7 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
         deltaPaise: p.netPayoutPaise - expected,
         details: {
           earningsCount: p.earnings.length,
-          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
+          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings, beyond what a COMPLETED one was clawed back since and the tax on it. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
         },
       });
     }
