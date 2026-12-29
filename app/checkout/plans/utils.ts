@@ -171,7 +171,7 @@ export type CheckoutAttemptKey = ((input: CheckoutInput) => string) & {
 
 /**
  * The key for this attempt: double-clicks and retries reuse it, and a changed
- * priced input (window, coupon, credits, org, a class's shown sessions) mints
+ * priced input (window, coupon, credits, org, a class's shown sessions) or shown total mints
  * a fresh one, so the server never replays an order minted for anything else.
  */
 export function useCheckoutAttemptKey(): CheckoutAttemptKey {
@@ -189,6 +189,7 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
         input.useReferralCredits === true,
         input.organizationId ?? null,
         input.renewsMentorshipId ?? null,
+        input.shownTotalPaise ?? null,
         // A class page that shows other sessions is another attempt.
         input.classSessionsShown
           ? sessionNumberSet(input.classSessionsShown)

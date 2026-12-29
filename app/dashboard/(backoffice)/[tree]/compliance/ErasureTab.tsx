@@ -40,6 +40,8 @@ export const erasureSchema = z.object({
   id: z.string(),
   status: z.nativeEnum(ErasureStatus),
   requestedAt: z.string(),
+  /** When the request was completed, refused or taken back. */
+  completedAt: z.string().nullable(),
   reason: z.string().nullable(),
   /** Why an open request is still open, one line per step. */
   owedSteps: z.array(z.string()),
@@ -61,6 +63,7 @@ const ERASURE_BADGE: Record<ErasureStatus, { label: string; tone: Tone }> = {
   IN_PROGRESS: { label: "In progress", tone: "info" },
   COMPLETED: { label: "Completed", tone: "success" },
   REJECTED: { label: "Rejected", tone: "neutral" },
+  WITHDRAWN: { label: "Withdrawn", tone: "neutral" },
 };
 
 const STATUSES = Object.values(ErasureStatus);
@@ -281,6 +284,12 @@ function ErasureRow({
             {ago(erasure.requestedAt)}
           </span>
           {erasure.reason && <span className="block">“{erasure.reason}”</span>}
+          {erasure.status === "WITHDRAWN" && erasure.completedAt && (
+            <span className="block">
+              Taken back by the account holder{" "}
+              <OperatorTime value={erasure.completedAt} />
+            </span>
+          )}
           {erasure.selfService && (
             <span className="block">
               Deleted by the account holder

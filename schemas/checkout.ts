@@ -363,6 +363,8 @@ export const discountPriceChangedSchema = z.object({
   code: z.literal("DISCOUNT_PRICE_CHANGED"),
   /** What the order costs now, in paise. */
   newTotalPaise: z.number().int().nonnegative(),
+  /** What the buyer last saw, in paise. */
+  previousTotalPaise: z.number().int().nonnegative().optional(),
   currency: z.string().min(1),
   /** True when the code can no longer be used, so the new total carries no code. */
   discountRemoved: z.boolean(),

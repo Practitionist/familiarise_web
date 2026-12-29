@@ -787,6 +787,13 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | The database: `ErasureRequest.userId`          | required, `ON DELETE RESTRICT`                                    | nullable, `ON DELETE SET NULL`                                                                                   |
 | The database: `ErasureVendor`                  | `STREAM`, `NOVU`, `RAZORPAY`, `STORAGE`                           | adds `ACCOUNT`                                                                                                   |
 
+Later, on `dev` (`claude/cohost-pay-and-account-rules`), a person can take a pending request back. Nothing is renamed.
+
+| Route or reader                                                                                                            | Old                                               | New                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/users/me/erasure-requests/withdraw` (new)                                                                       | absent                                            | no body; 200 with `request` (`id`, `status: "WITHDRAWN"`, `completedAt`), else 409 `ERASURE_IN_PROGRESS` or `ERASURE_REQUEST_CLOSED` with `error` |
+| `status` in `GET /api/users/me/erasure-requests` and `GET /api/admin/erasure-requests`, and the database's `ErasureStatus` | `PENDING`, `IN_PROGRESS`, `COMPLETED`, `REJECTED` | adds `WITHDRAWN`                                                                                                                                  |
+
 ### 6.19 Validation error details (after the cutover)
 
 The platform's validation library moves from zod 3 to zod 4. No request field, response field or status code changes. What changes is the text and the codes inside an error body that carries raw validation details (`details`, `detail`, `fieldErrors` or `issues`). Read the field name from `path`, or from the key of `fieldErrors`, and never match on the message.
@@ -1131,6 +1138,13 @@ Nothing is renamed. One refusal is added.
 | ----------------------------------- | --- | ---------------------- | --------------------------------------------------------------------------------------- |
 | `POST /api/trials`                  | res | absent                 | 409 `FREE_TRIAL_LIMIT` with `error` (say it as it is) and `retryAt`                     |
 | `GET /api/trials/check-eligibility` | res | did not know the limit | `isEligible: false` and the same sentence in `reason`, for a free trial of a named plan |
+
+Later (`claude/cohost-pay-and-account-rules`), a `STAFF` or `ADMIN` account is refused at the doors beside checkout too.
+
+| Route                                                                                                                                          | Dir | Old                                                       | New                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------------------------------------------------------- | -------------------------------------------- |
+| `POST /api/scheduling/request-for-approval`, `POST /api/digital-products/[productId]/purchase`, `POST /api/digital-products/[productId]/claim` | res | served a `STAFF` or `ADMIN` account                       | 403 `PERSONAL_ACCOUNT_REQUIRED` with `error` |
+| `POST /api/trials`                                                                                                                             | res | booked for the learner a `STAFF` or `ADMIN` account named | the same 403                                 |
 
 ### 6.42 Dates added to a sold class (`feat/add-dates-to-a-sold-class`)
 

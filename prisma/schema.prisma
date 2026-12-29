@@ -8916,6 +8916,8 @@ enum ErasureStatus {
   IN_PROGRESS
   COMPLETED
   REJECTED
+  /// The person took a PENDING request back; `completedAt` is when.
+  WITHDRAWN
 }
 
 /// DPDP §11 right-to-access bundle job. OWNER / BILLING_ADMIN files via

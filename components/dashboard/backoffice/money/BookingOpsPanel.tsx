@@ -20,6 +20,7 @@ import { ListRow } from "@/components/dashboard/backoffice/record-parts";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingDocumentsOps } from "./BookingDocumentsOps";
 import { DoorDialog, type Door } from "./DoorDialog";
+import { EndTrialPlaceholder, isOpenPaidTrial } from "./EndTrialPlaceholder";
 import { expireUnbookedPlanDoor } from "./settlement-doors";
 import { PlatformCancelDoor } from "./PlatformCancelDoor";
 import { seatLiftDoor } from "./seat-lift-door";
@@ -205,6 +206,9 @@ export function BookingOpsPanel({
           <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground sm:px-5">
             {NO_RELEASE[v.type]}
           </p>
+        )}
+        {can("appointments.cancelForPlatform") && isOpenPaidTrial(v) && (
+          <EndTrialPlaceholder />
         )}
         {((canReschedule && whole && v.sessions.some(isLive)) || canCancel) && (
           <div className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-3 sm:px-5">

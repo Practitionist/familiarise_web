@@ -30,6 +30,9 @@ A **strike** is a private mark on an expert's record. A **miss** is a session th
 | A10 | Extra wait before a new expert is paid                                                | 3 days                                | Code              | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`)                  | [Payouts](../finance/40-payouts/01-how-payouts-work.md) |
 | A11 | An expert is new until their first earning is this old and they have earned this much | 30 days and ₹10,000                   | Code              | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`)                  | [Payouts](../finance/40-payouts/01-how-payouts-work.md) |
 | A12 | Taken times one learner may wait for                                                  | 3                                     | Code              | `BACKUP_INTEREST_CAP` (`lib/booking/interest/backup-interest-list.ts`)    | [After the sale](./25-rules-after-the-sale.md)          |
+| A13 | Accounts that can't book, request a session or take a product                         | Staff and admin                       | Code              | `refuseBackofficeBuyer` (`lib/auth/backoffice-buyer.ts`)                  | [Trials](./09-trials.md)                                |
+| A14 | No new bookings while the learner's account deletion request is open                  | Until it is taken back or refused     | Code              | `assertAccountTakesBookingsInTx` (`lib/booking/account-closing.ts`)       | [Trials](./09-trials.md)                                |
+| A15 | Teams an expert may join while an organisation holds them exclusively                 | That organisation's plans             | Code              | `inviteCollaborator` (`lib/collaborators/service.ts`)                     | [Teams](../collaborators/02-permissions-and-roles.md)   |
 
 An expert who cancels a confirmed booking gets one strike. Their organisation and our staff never cause one.
 
