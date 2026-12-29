@@ -65,6 +65,8 @@ import {
 } from "@/lib/booking/misses";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { oweReleasedSeats } from "@/lib/booking/released-seat-outage";
+import { followSessionRuling } from "@/lib/booking/corrected-ruling";
+import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
 import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
@@ -361,7 +363,7 @@ async function relabel(
   if (count === 0) {
     throw new OpsRefusal("SESSION_MOVED", "This session changed; reload.");
   }
-  // A relabel moves no money, but a void newly counted against the host feeds D6's flag;
+  // A void newly counted against the host feeds D6's flag;
   // an unconfirmed host void was not counted yet, so ops writing one counts it as a new miss.
   const wasPending =
     isNegativeMoneyOutcome(occ.outcome) && occ.outcomeConfirmedAt === null;
@@ -822,6 +824,23 @@ async function oweRestOfShareTx(
   return marker;
 }
 
+/** The pay the refund already took or left follows the corrected ruling, in the ruling's own transaction. */
+async function followRuling(
+  tx: Tx,
+  appointmentId: string,
+  now: Date,
+): Promise<void> {
+  try {
+    await followSessionRuling(tx, appointmentId, now);
+  } catch (error) {
+    if (!(error instanceof SessionPayInFlightError)) throw error;
+    throw new OpsRefusal(
+      "SESSION_PAY_ON_ITS_WAY",
+      "The pay for this session is on its way to the bank, so who was at fault can't change yet. Nothing was changed. Try again once the bank has answered.",
+    );
+  }
+}
+
 /** Overturn one past session's outcome; the status follows the outcome. */
 export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   const now = args.now ?? new Date();
@@ -834,6 +853,14 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   // A plan's or a class's tranche lock comes before any row lock or write in this transaction, then the booking's payments.
   if (occ.appointment.mentorship || occ.appointment.classId) {
     await lockPlanTranches(tx, occ.appointmentId);
+    await lockBookingPayments(tx, occ.appointmentId);
+  }
+  // A void whose fault changes can move the pay of its booking, so its payments are locked before any other row.
+  if (
+    occ.completionStatus === "VOIDED" &&
+    !occ.appointment.mentorship &&
+    !occ.appointment.classId
+  ) {
     await lockBookingPayments(tx, occ.appointmentId);
   }
   let strike: SessionStrike | null = null;
@@ -958,6 +985,9 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     if (to !== occ.completionStatus) {
       await dateClassSeatPay(tx, { appointmentId: occ.appointmentId, now });
     }
+  }
+  if (occ.completionStatus === "VOIDED" && to === "VOIDED") {
+    await followRuling(tx, occ.appointmentId, now);
   }
   const reviewed = await stageReviewedNotices(tx, occ, args);
   return {

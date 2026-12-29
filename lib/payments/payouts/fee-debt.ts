@@ -1,10 +1,13 @@
 /**
- * A bank's dispute fee as a debt of an expert or an organisation, and the way back once it no longer stands. An
- * organisation's needs a `clawback:` twin from ORG_PAYABLE to ORG_RECEIVABLE, or no payout of theirs recovers it.
+ * A bank's dispute fee as a debt of an expert or an organisation, and the way back once it no longer stands; pay for a
+ * session that a corrected ruling gave back is sent back the same way. An organisation's needs a `clawback:` twin from ORG_PAYABLE to ORG_RECEIVABLE, or no payout of theirs recovers it.
  */
 import type { Tx, PrismaLike } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { disputeFeeSentMessage } from "@/lib/dashboard/payout-failure-words";
+import {
+  disputeFeeSentMessage,
+  returnedMoneySentMessage,
+} from "@/lib/dashboard/payout-failure-words";
 import {
   LedgerReplayConflictError,
   postLedgerTxn,
@@ -23,6 +26,11 @@ import {
   receivableAccount,
   type ClawbackPayee,
 } from "./clawback-recovery";
+
+import {
+  GIVEN_SESSION_PAY_KEY_PREFIX,
+  OWED_SESSION_PAY_KEY_PREFIX,
+} from "./session-pay-keys";
 
 interface FeeJournal {
   payee: ClawbackPayee;
@@ -118,6 +126,11 @@ const VOIDED_FEE_KEYS = [
   `${CLAWBACK_VOID_KEY_PREFIX}${DISPUTE_FEE_KEY_FAMILY}`,
   `${CLAWBACK_VOID_KEY_PREFIX}${ORG_CLAWBACK_KEY_PREFIX}${DISPUTE_FEE_KEY_FAMILY}`,
 ];
+/** A session's pay a corrected ruling gave back, and the same pay taken again. */
+const GIVEN_PAY_KEY = `${CLAWBACK_VOID_KEY_PREFIX}${GIVEN_SESSION_PAY_KEY_PREFIX}`;
+const TAKEN_AGAIN_KEYS = [
+  `${ORG_CLAWBACK_KEY_PREFIX}${OWED_SESSION_PAY_KEY_PREFIX}`,
+];
 const SENT_FEE_KEYS = [
   DISPUTE_FEE_SENT_KEY_PREFIX,
   `${ORG_CLAWBACK_KEY_PREFIX}${DISPUTE_FEE_SENT_KEY_PREFIX}`,
@@ -126,15 +139,17 @@ const SENT_FEE_KEYS = [
 const startsWithAny = (key: string, prefixes: readonly string[]) =>
   prefixes.some((prefix) => key.startsWith(prefix));
 
-/** What of a payee's lifted fees they had already paid, and staff have not sent back. */
+/** What of a payee's lifted fees, and of pay given back to them, they had already paid, and staff have not sent back. */
 export interface FeeCredit {
   unsentPaise: number;
   /** The figure staff send now: it shrinks when another debt uses the money. */
   duePaise: number;
   since: Date | null;
+  /** What it was taken for. */
+  of: { fee: boolean; sessionPay: boolean };
 }
 
-/** Replays the payee's debt in order: a lifted fee is theirs only for the part that took them below owing nothing. */
+/** Replays the payee's debt in order: money lifted off it is theirs only for the part that took them below owing nothing. */
 export async function readFeeCredit(
   db: PrismaLike,
   payee: ClawbackPayee,
@@ -142,25 +157,34 @@ export async function readFeeCredit(
   let balancePaise = 0;
   let unsentPaise = 0;
   let since: Date | null = null;
+  const of = { fee: false, sessionPay: false };
   for (const { key, paise, at } of await readDebtMoves(db, payee)) {
     const paidBefore = Math.max(0, -balancePaise);
     balancePaise += paise;
-    if (startsWithAny(key, VOIDED_FEE_KEYS)) {
-      const theirs = Math.max(0, -balancePaise) - paidBefore;
+    const givenPay = key.startsWith(GIVEN_PAY_KEY);
+    const theirs = Math.max(0, -balancePaise) - paidBefore;
+    if (givenPay || startsWithAny(key, VOIDED_FEE_KEYS)) {
       unsentPaise += theirs;
-      if (theirs > 0) since = at;
+      if (theirs > 0) {
+        since = at;
+        of[givenPay ? "sessionPay" : "fee"] = true;
+      }
+    } else if (startsWithAny(key, TAKEN_AGAIN_KEYS)) {
+      unsentPaise = Math.max(0, unsentPaise + theirs);
     } else if (startsWithAny(key, SENT_FEE_KEYS)) {
       unsentPaise -= paise;
     }
+    if (unsentPaise <= 0) Object.assign(of, { fee: false, sessionPay: false });
   }
   return {
     unsentPaise,
     duePaise: Math.max(0, Math.min(unsentPaise, -balancePaise)),
     since,
+    of,
   };
 }
 
-/** Every payee a lifted fee was taken off, for the list of what staff must send. */
+/** Every payee a lifted fee was taken off or a session's pay given back to, for the list of what staff must send. */
 export async function payeesOfLiftedFees(
   db: PrismaLike,
 ): Promise<ClawbackPayee[]> {
@@ -169,7 +193,6 @@ export async function payeesOfLiftedFees(
     where: { OR: [{ reversedAt: { not: null } }, { movedAt: { not: null } }] },
     select: { phase: true, dispute: { select: { disputeId: true } } },
   });
-  if (fees.length === 0) return [];
   const keys = fees.flatMap(({ phase, dispute }) =>
     ["", "-moved"].flatMap((step) =>
       VOIDED_FEE_KEYS.map(
@@ -181,8 +204,15 @@ export async function payeesOfLiftedFees(
     relationLoadStrategy: "join",
     where: {
       direction: "CREDIT",
-      transaction: { idempotencyKey: { in: keys } },
+      account: { kind: { in: ["EXPERT_RECEIVABLE", "ORG_RECEIVABLE"] } },
+      transaction: {
+        OR: [
+          { idempotencyKey: { in: keys } },
+          { idempotencyKey: { startsWith: GIVEN_PAY_KEY } },
+        ],
+      },
     },
+    distinct: ["accountId"],
     select: {
       account: { select: { expertProfileId: true, organizationId: true } },
     },
@@ -233,7 +263,7 @@ export async function recordFeeSentTx(
   if (!known && amountPaise > before.unsentPaise) {
     throw new OpsRefusal(
       "EXCEEDS_DUE",
-      `Only ${formatCurrencyAmount(before.unsentPaise, SETTLEMENT_CURRENCY)} of the fees given back is not recorded as sent yet. Refresh the list before you record this.`,
+      `Only ${formatCurrencyAmount(before.unsentPaise, SETTLEMENT_CURRENCY)} of what we owe back is not recorded as sent yet. Refresh the list before you record this.`,
     );
   }
   let journalId: string | null;
@@ -243,7 +273,7 @@ export async function recordFeeSentTx(
       key,
       amountPaise,
       other: { kind: "CASH" },
-      description: `Returned bank fee sent by bank transfer ${reference} on ${sent.sentOn}`,
+      description: `${before.of.sessionPay ? "Returned money" : "Returned bank fee"} sent by bank transfer ${reference} on ${sent.sentOn}`,
       paymentId: null,
       replayConflictExpected: true,
     });
@@ -268,7 +298,9 @@ export async function recordFeeSentTx(
     journalId,
     event: "SENT",
     amountPaise,
-    message: disputeFeeSentMessage(amountPaise, payee.rail === "ORG"),
+    message: (before.of.sessionPay
+      ? returnedMoneySentMessage
+      : disputeFeeSentMessage)(amountPaise, payee.rail === "ORG"),
   });
   return {
     status: "recorded",

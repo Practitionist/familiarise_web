@@ -126,6 +126,15 @@ A refund after tax was recorded writes a negative `isReversal` record with a `Td
 
 The reversed TDS is **not journaled** on either rail: `TDS_PAYABLE` moves only on payout completion and bank return, so after a refund-driven reversal the payable keeps a residual debit equal to the tax reversed.
 
+### A corrected ruling
+
+When staff correct who lost a session, [its pay moves again](../../booking/30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was) and its tax with it (`moveWithheldTax`), always in the **current** quarter, on both rails. The original quarter is not touched, filed or not. **The accountant has still to confirm this.**
+
+- Pay given back to its payee: the tax given back with it is recorded again, up to what had been given back. Example: ₹75 of tax was given back in Q3 with ₹1,125 of pay. In Q4 the ruling changes: ₹75 is recorded in Q4, and the ₹1,125 debt ends.
+- Pay taken once more: the same tax is given back again.
+- The record is the payout's `isReversal` row of that quarter, so its amount can be above zero and the cap still counts it.
+- A refund that took a share not sent yet had given no tax back, so giving that pay back records none, and staff send it whole. Whether tax is due on it is an open question for the accountant.
+
 ## The organisation rail
 
 An organisation payout withholds 194-O at 10 basis points (500 without an encrypted PAN) on `netPayoutPaise`, the share after the platform fee and refunds, from the first rupee, with no exemption or catch-up ([organisation payouts](05-org-payouts-and-clawbacks.md#tax-on-this-rail)). The base differs from the expert rail's gross and is pending confirmation by a chartered accountant. The deduction date is the first submission (`tdsDeductedAt`, written at the send boundary, never at a claim that is held): a ₹9,000 payout claimed at 23:50 IST on 31 March and first sent on 2 April files under the year that starts 1 April. The record is written at completion (`recordOrgTDSDeduction`).

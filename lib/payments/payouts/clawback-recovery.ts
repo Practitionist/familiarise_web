@@ -33,6 +33,7 @@ import {
 } from "@/lib/payments/ledger/post";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { stageClawbackNotice } from "./clawback-notifications";
+import { GIVEN_SESSION_PAY_KEY_PREFIX } from "./session-pay-keys";
 
 /** The org clawback journal `clawback:<driver>:<payoutId>[:<orgEarningsId>]` written by the reversal engine. */
 export const ORG_CLAWBACK_KEY_PREFIX = "clawback:";
@@ -492,6 +493,17 @@ export async function voidClawbacksRaisedOnPayout(
     select: { id: true, ...MIRRORED_TXN_SELECT },
   });
   if (raised.length === 0) return { voidedPaise: 0, alreadyRecoveredPaise: 0 };
+  // A corrected ruling may have lifted these debts already, so nothing of that is owed back here.
+  const lifted = await tx.ledgerTransaction.findMany({
+    where: {
+      payoutId,
+      idempotencyKey: {
+        startsWith: `${CLAWBACK_VOID_KEY_PREFIX}${GIVEN_SESSION_PAY_KEY_PREFIX}`,
+      },
+    },
+    select: MIRRORED_TXN_SELECT,
+  });
+  const liftedPaise = lifted.reduce((sum, txn) => sum + debitPaise(txn), 0);
 
   const payee: ClawbackPayee =
     "expertProfileId" in input
@@ -549,7 +561,10 @@ export async function voidClawbacksRaisedOnPayout(
       amountPaise: newlyVoidedPaise,
     });
   }
-  return { voidedPaise, alreadyRecoveredPaise };
+  return {
+    voidedPaise,
+    alreadyRecoveredPaise: Math.max(0, alreadyRecoveredPaise - liftedPaise),
+  };
 }
 
 /**

@@ -221,6 +221,8 @@ The dispute's lifecycle is in [chargebacks](../30-refunds-disputes/02-chargeback
 | A later payout nets it (`clawback-recovery:`)                                            | Dr payable / Cr receivable                                                        |
 | That payout fails, or tax and the minimum leave less room (`clawback-recovery-release:`) | the mirror of the recovery                                                        |
 | Returned payout's own clawbacks (`clawback-void:`)                                       | the mirror, for the part not yet recovered                                        |
+| A corrected ruling gives a session's pay back (`kept-pay-given-…`, `clawback-void:` it)  | Dr `PLATFORM_GOODWILL` / Cr payable, then Dr payable / Cr receivable net of tax   |
+| A later one takes it again (`kept-pay-owed-…`, `clawback:` it)                           | the mirror of both                                                                |
 | Debt repaid by bank transfer                                                             | Dr `CASH` / Cr `EXPERT_RECEIVABLE`, at most what is owed                          |
 | Debt written off                                                                         | Dr `EXPERT_DEBT_WRITE_OFF` / Cr `EXPERT_RECEIVABLE`, at most what is owed         |
 

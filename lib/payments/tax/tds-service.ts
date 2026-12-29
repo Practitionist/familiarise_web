@@ -579,6 +579,97 @@ export async function recordOrgTdsReversal(
   return { tdsRecordId, reversedPaise: tdsToReverse };
 }
 
+/**
+ * Tax a payout withheld, moved after a corrected ruling: recorded again when the pay it was withheld on is given back to
+ * its payee, and given back again when that pay is taken once more. Always in the current quarter, never above what the
+ * payout withheld or below nothing. Answers the paise moved. `paise` null reads an organisation's part from its payout.
+ */
+export async function moveWithheldTax(
+  tx: Tx,
+  moved: {
+    payee:
+      | { rail: "EXPERT"; expertProfileId: string }
+      | { rail: "ORG"; organizationId: string };
+    payoutId: string;
+    /** The pay the tax was withheld on. */
+    payPaise: number;
+    paise: number | null;
+    to: "withheld" | "given back";
+  },
+): Promise<number> {
+  const { payee, payoutId } = moved;
+  const deductee =
+    payee.rail === "EXPERT"
+      ? { expertProfileId: payee.expertProfileId, payoutId }
+      : { organizationId: payee.organizationId, orgPayoutId: payoutId };
+  const original = await tx.tDSRecord.findFirst({
+    where: { ...deductee, isReversal: false },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!original || original.tdsAmountPaise <= 0) return 0;
+  const prior = await tx.tDSRecord.findMany({
+    where: { ...deductee, isReversal: true },
+    select: PRIOR_REVERSAL_SELECT,
+  });
+  const givenBackPaise = prior.reduce((sum, r) => sum - r.tdsAmountPaise, 0);
+  const asked =
+    moved.paise ??
+    (payee.rail === "ORG"
+      ? await orgTaxOn(tx, payoutId, original.tdsAmountPaise, moved.payPaise)
+      : 0);
+  const again = moved.to === "withheld";
+  const paise = Math.min(
+    asked,
+    again ? givenBackPaise : original.tdsAmountPaise - givenBackPaise,
+  );
+  if (paise <= 0) return 0;
+  const signed = again ? paise : -paise;
+  const period = {
+    financialYear: getIndianFinancialYear(),
+    quarter: getIndianFYQuarter(),
+  };
+  const tdsRecordId = await writeReversalRow(
+    tx,
+    prior,
+    {
+      ...deductee,
+      ...period,
+      cumulativeAmountCreditedPaise: original.cumulativeAmountCreditedPaise,
+      tdsRateBps: original.tdsRateBps,
+      tdsSection: original.tdsSection,
+    },
+    -signed,
+  );
+  await tx.tdsAdjustment.create({
+    data: {
+      ...deductee,
+      ...period,
+      tdsRecordId,
+      amountPaise: signed,
+      reason: again
+        ? "corrected ruling: the pay is the payee's again, so its tax is recorded again in the current quarter"
+        : "corrected ruling: the pay is taken back again, so its tax is given back in the current quarter",
+    },
+  });
+  return paise;
+}
+
+/** The tax an organisation's payout withheld on `payPaise` of it, as its reversal sizes it. */
+async function orgTaxOn(
+  tx: Tx,
+  payoutId: string,
+  withheldPaise: number,
+  payPaise: number,
+): Promise<number> {
+  const { netPayoutPaise } = await tx.organizationPayout.findUniqueOrThrow({
+    where: { id: payoutId },
+    select: { netPayoutPaise: true },
+  });
+  return netPayoutPaise > 0
+    ? prorate(withheldPaise, payPaise, netPayoutPaise)
+    : 0;
+}
+
 // ============================================================================
 // Admin Queries
 // ============================================================================

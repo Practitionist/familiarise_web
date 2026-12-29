@@ -93,6 +93,8 @@ A payout had paid the fee, then the bank gave it back or a ruling took it off th
 
 An admin sends the money from our bank account and presses **I sent it** (`POST /api/admin/dispute-fee-credits`) with the bank's reference and the date. That posts `dispute-fee-sent:<payee>:<reference>`, Dr `EXPERT_RECEIVABLE` / Cr `CASH`, tells them, and ends the item. The same reference again changes nothing, and no reference can record more than they had paid. If another debt used part of the money while the transfer was on its way, the transfer is recorded whole and that debt stands again.
 
+Pay for a session that [a corrected ruling](../../booking/30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was) gave back takes the same way when a payout or a transfer had already recovered it. One item adds up both and names each reason.
+
 **Example.** An expert paid ₹3,540.00 out of a payout and the bank gives it back: the item asks for ₹3,540.00. A refund then leaves them owing ₹1,000.00, so it asks for ₹2,540.00.
 
 ## Holds a dispute was in the way of

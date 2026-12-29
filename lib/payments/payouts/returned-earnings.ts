@@ -18,6 +18,7 @@ import {
   postKeptPayReturned,
   readKeptPay,
 } from "./kept-pay";
+import { endSessionPay } from "./session-pay";
 
 type From = "BATCHED" | "PAID";
 
@@ -117,7 +118,9 @@ export async function returnExpertShares(
       payoutId,
     );
   }
-  if (from === "PAID") await endKeptPayAgain(tx, payoutId);
+  if (from === "PAID") {
+    await endKeptPayAgain(tx, payoutId, await endSessionPay(tx, payoutId));
+  }
 }
 
 /** {@link returnExpertShares} on the organisation rail. */
@@ -171,5 +174,7 @@ export async function returnOrgShares(
       payoutId,
     );
   }
-  if (from === "PAID") await endKeptPayAgain(tx, payoutId);
+  if (from === "PAID") {
+    await endKeptPayAgain(tx, payoutId, await endSessionPay(tx, payoutId));
+  }
 }

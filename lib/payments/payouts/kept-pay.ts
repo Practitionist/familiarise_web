@@ -23,6 +23,8 @@ const FAILED_KEY_PREFIX = "kept-pay-failed:";
 /** The bank confirmed the payout after all, so the platform bears the part again; then it handed that back too. */
 const AGAIN_KEY_PREFIX = "kept-pay-again:";
 const AGAIN_RETURNED_KEY_PREFIX = "kept-pay-again-returned:";
+/** Staff ruled later that the expert was at fault, so the share is no longer kept: `corrected-fault.ts` takes it back. */
+const CORRECTED_KEY_PREFIX = "kept-pay-corrected:";
 
 export interface KeptPay {
   paymentId: string;
@@ -39,7 +41,7 @@ const partsOf = (named: string) => {
   return { name: named.slice(0, at), shareId: named.slice(at + 1) };
 };
 
-/** What the platform bears of these payments' shares now; a share the bank handed back is no longer kept. */
+/** What the platform bears of these payments' shares now; one the bank handed back, or a corrected ruling took, is no longer kept. */
 export async function readKeptPay(
   tx: Pick<Tx, "ledgerTransaction">,
   paymentIds: readonly string[],
@@ -51,6 +53,7 @@ export async function readKeptPay(
       OR: [
         { idempotencyKey: { startsWith: KEPT_PAY_KEY_PREFIX } },
         { idempotencyKey: { startsWith: RETURNED_KEY_PREFIX } },
+        { idempotencyKey: { startsWith: CORRECTED_KEY_PREFIX } },
       ],
     },
     select: {
@@ -63,7 +66,10 @@ export async function readKeptPay(
   return rows.flatMap((r) => {
     if (!r.idempotencyKey.startsWith(KEPT_PAY_KEY_PREFIX)) return [];
     const named = r.idempotencyKey.slice(KEPT_PAY_KEY_PREFIX.length);
-    if (!r.paymentId || keys.has(`${RETURNED_KEY_PREFIX}${named}`)) return [];
+    const ended = [RETURNED_KEY_PREFIX, CORRECTED_KEY_PREFIX].some((prefix) =>
+      keys.has(`${prefix}${named}`),
+    );
+    if (!r.paymentId || ended) return [];
     const paise = r.entries
       .filter((e) => e.direction === "DEBIT")
       .reduce((sum, e) => sum + sumPaise(e.amountPaise), 0);
@@ -71,7 +77,10 @@ export async function readKeptPay(
   });
 }
 
-/** Every share a refund ever left with its payee, handed back or not: a paisa rounding leaves on one pays for no session. */
+/**
+ * Every share a refund ever left with its payee, handed back or not: a paisa rounding leaves on one pays for no session.
+ * One a corrected ruling took back pays for a session again.
+ */
 export async function shareIdsEverKept(
   tx: Pick<Tx, "ledgerTransaction">,
   paymentIds: readonly string[],
@@ -79,14 +88,21 @@ export async function shareIdsEverKept(
   const rows = await tx.ledgerTransaction.findMany({
     where: {
       paymentId: { in: [...paymentIds] },
-      idempotencyKey: { startsWith: KEPT_PAY_KEY_PREFIX },
+      OR: [KEPT_PAY_KEY_PREFIX, CORRECTED_KEY_PREFIX].map((prefix) => ({
+        idempotencyKey: { startsWith: prefix },
+      })),
     },
     select: { idempotencyKey: true },
   });
+  const keys = new Set(rows.map((r) => r.idempotencyKey));
   return new Set(
-    rows.map((r) =>
-      r.idempotencyKey.slice(r.idempotencyKey.lastIndexOf(":") + 1),
-    ),
+    [...keys].flatMap((key) => {
+      if (!key.startsWith(KEPT_PAY_KEY_PREFIX)) return [];
+      const named = key.slice(KEPT_PAY_KEY_PREFIX.length);
+      return keys.has(`${CORRECTED_KEY_PREFIX}${named}`)
+        ? []
+        : [partsOf(named).shareId];
+    }),
   );
 }
 
@@ -131,7 +147,32 @@ export async function postKeptPay(tx: Tx, kept: KeptPay): Promise<void> {
   });
 }
 
-type Payable =
+/** The platform no longer bears a share it had left with its payee: its cost goes back to the fee the refund had put it on. */
+export async function postKeptPayCorrected(
+  tx: Tx,
+  kept: KeptPay,
+): Promise<void> {
+  await postLedgerTxn(tx, {
+    idempotencyKey: `${CORRECTED_KEY_PREFIX}${kept.name}:${kept.shareId}`,
+    kind: "REFUND",
+    paymentId: kept.paymentId,
+    description: `A corrected ruling blames the expert, so the platform no longer bears ${kept.paise} paise`,
+    postings: [
+      {
+        account: { kind: "PLATFORM_FEE" },
+        direction: "DEBIT",
+        amountPaise: kept.paise,
+      },
+      {
+        account: { kind: "PLATFORM_GOODWILL" },
+        direction: "CREDIT",
+        amountPaise: kept.paise,
+      },
+    ],
+  });
+}
+
+export type Payable =
   | { kind: "EXPERT_PAYABLE"; expertProfileId: string }
   | { kind: "ORG_PAYABLE"; organizationId: string };
 
@@ -258,6 +299,68 @@ async function payoutJournals(
   });
 }
 
+/** A session's part of a payout that failed: whether the platform bore it when the bank confirmed that payout. */
+export interface LateSessionPay {
+  name: string;
+  shareId: string;
+  payoutId: string;
+  payable: AccountRef;
+  paise: number;
+  bornePaise: number;
+}
+
+/** The parts of these payments' shares a failed payout had carried; they are a cost or a debt only once the bank confirms it. */
+export async function readLateSessionPay(
+  tx: Pick<Tx, "ledgerTransaction">,
+  paymentId: string,
+): Promise<LateSessionPay[]> {
+  const read = (prefix: string) => ({
+    idempotencyKey: { startsWith: prefix },
+  });
+  const rows = await tx.ledgerTransaction.findMany({
+    relationLoadStrategy: "join",
+    where: {
+      paymentId,
+      OR: [RETURNED_KEY_PREFIX, FAILED_KEY_PREFIX, AGAIN_KEY_PREFIX].map(read),
+    },
+    orderBy: { idempotencyKey: "asc" },
+    select: {
+      idempotencyKey: true,
+      payoutId: true,
+      entries: {
+        select: {
+          amountPaise: true,
+          account: {
+            select: { kind: true, expertProfileId: true, organizationId: true },
+          },
+        },
+      },
+    },
+  });
+  const borne = new Map<string, number>();
+  const parts = rows.flatMap((row) => {
+    const own = row.entries.find(
+      (e) =>
+        e.account.kind === "EXPERT_PAYABLE" || e.account.kind === "ORG_PAYABLE",
+    );
+    if (!own || !row.payoutId) return [];
+    const key = row.idempotencyKey;
+    const named = key.slice(key.indexOf(":") + 1);
+    const paise = sumPaise(own.amountPaise);
+    if (key.startsWith(AGAIN_KEY_PREFIX)) {
+      borne.set(named, paise);
+      return [];
+    }
+    const { payoutId } = row;
+    return [{ named, payoutId, payable: own.account, paise }];
+  });
+  return parts.map(({ named, ...part }) => ({
+    ...partsOf(named),
+    ...part,
+    bornePaise: borne.get(named) ?? 0,
+  }));
+}
+
 /** Pays each part into its payee's payable at the platform's cost, or takes it out again; answers their paise. */
 async function moveBorne(
   tx: Tx,
@@ -313,16 +416,19 @@ export async function bearKeptPayAgain(
   );
 }
 
-/** The bank handed that confirmed payout back too: the platform's cost ends. */
+/** The bank handed that confirmed payout back too: the platform's cost ends, but for the parts a corrected ruling has moved since. */
 export const endKeptPayAgain = async (
   tx: Tx,
   payoutId: string,
+  moved: ReadonlySet<string>,
 ): Promise<number> =>
   moveBorne(
     tx,
     payoutId,
     AGAIN_RETURNED_KEY_PREFIX,
-    await payoutJournals(tx, payoutId, [AGAIN_KEY_PREFIX]),
+    (await payoutJournals(tx, payoutId, [AGAIN_KEY_PREFIX])).filter(
+      (part) => !moved.has(`${part.name}:${part.shareId}`),
+    ),
     "platform",
   );
 
@@ -371,8 +477,9 @@ export function sentAtOf(
 /**
  * Splits what a refund asks of the shares into what they give back and what the platform bears. Unless a platform
  * problem lost the session, the shares bear all of it, unsent first and paid last. With one, pay the bank already had
- * for that session is kept whole, and otherwise only unsent shares give anything back; when a failed payout had
- * carried that pay, its shares give first, so a late confirmation finds them. Pure.
+ * for that session is kept whole, and otherwise only unsent shares give anything back. When a failed payout had carried
+ * that pay, its shares give first whoever is at fault, so a late confirmation finds them. `spared` is what of the taken
+ * pay a platform ruling would have left, by the sent share it would have stayed on: a corrected ruling gives that back. Pure.
  */
 export function splitReversal(
   rows: readonly ReversibleShare[],
@@ -381,9 +488,16 @@ export function splitReversal(
   kept: readonly KeptPay[],
   /** What other refunds of this same session already left with each share's payee or took from it. */
   own: ReadonlyMap<string, number> = new Map(),
-): { take: Map<string, number>; keep: Map<string, number> } {
+  /** Sent shares whose lost session a corrected ruling gave back apart from them, so they pay for no other. */
+  givenBack: ReadonlyMap<string, number> = new Map(),
+): {
+  take: Map<string, number>;
+  keep: Map<string, number>;
+  spared: Map<string, number>;
+} {
   const take = new Map<string, number>();
   const keep = new Map<string, number>();
+  const spared = new Map<string, number>();
   const groups = new Map<string, ReversibleShare[]>();
   for (const row of rows) {
     const key =
@@ -412,44 +526,83 @@ export function splitReversal(
   const alreadyKept = new Set(
     kept.flatMap((k) => (own.has(k.shareId) ? [] : k.shareId)),
   );
+  const paiseIn = (
+    group: readonly ReversibleShare[],
+    of: ReadonlyMap<string, number>,
+  ) => group.reduce((sum, r) => sum + (of.get(r.id) ?? 0), 0);
   for (const group of groups.values()) {
     const keptPaise = keptPaiseOf(kept, group);
     const target = Math.max(0, targetOf(group) - keptPaise);
     if (target <= 0) continue;
-    if (!miss?.byPlatform) {
+    if (!miss) {
       allocate(take, [group], target);
       continue;
     }
     const forOthers =
-      keptPaise - group.reduce((sum, r) => sum + (own.get(r.id) ?? 0), 0);
+      keptPaise + paiseIn(group, givenBack) - paiseIn(group, own);
     const sent = group.filter((r) => r.sentAt !== null);
-    const unsent = group.filter((r) => r.sentAt === null);
-    let left = target;
-    if (!paidWhenVoided(group, miss, forOthers)) {
-      const failed = unsent.filter((r) => r.failedPayout);
-      const never = unsent.filter((r) => !r.failedPayout);
-      const asSent = group.map((r) => ({
-        ...r,
-        sentAt: r.sentAt ?? r.failedPayout?.sentAt ?? null,
-      }));
-      left = allocate(
-        take,
-        paidWhenVoided(asSent, miss, forOthers)
-          ? [failed, never]
-          : [never, failed],
-        target,
+    const failed = group.filter((r) => r.sentAt === null && r.failedPayout);
+    const never = group.filter((r) => r.sentAt === null && !r.failedPayout);
+    const sentInOrder = [
+      sent.filter((r) => !alreadyKept.has(r.id)),
+      sent.filter((r) => alreadyKept.has(r.id)),
+    ];
+    const paid = paidWhenVoided(group, miss, forOthers);
+    const failedHadPaid =
+      !paid &&
+      paidWhenVoided(
+        group.map((r) => ({
+          ...r,
+          sentAt: r.sentAt ?? r.failedPayout?.sentAt ?? null,
+        })),
+        miss,
+        forOthers,
       );
+    const fromUnsent = new Map<string, number>();
+    const borne = paid
+      ? target
+      : allocate(
+          fromUnsent,
+          failedHadPaid ? [failed, never] : [never, failed],
+          target,
+        );
+    if (miss.byPlatform) {
+      for (const [id, paise] of fromUnsent) take.set(id, paise);
+      allocate(keep, sentInOrder, borne);
+      continue;
     }
+    const taken = new Map<string, number>();
     allocate(
-      keep,
-      [
-        sent.filter((r) => !alreadyKept.has(r.id)),
-        sent.filter((r) => alreadyKept.has(r.id)),
-      ],
+      taken,
+      failedHadPaid
+        ? [failed, group.filter((r) => !failed.includes(r))]
+        : [group],
+      target,
+    );
+    for (const [id, paise] of taken) take.set(id, paise);
+    // What came off a sent share would have stayed on that share; the rest, on the next ones a platform ruling keeps.
+    let left = borne;
+    for (const { id } of sent) {
+      const paise = Math.min(left, taken.get(id) ?? 0);
+      if (paise > 0) spared.set(id, paise);
+      left -= paise;
+    }
+    const rest = new Map<string, number>();
+    allocate(
+      rest,
+      sentInOrder.map((list) =>
+        list.map((r) => ({
+          ...r,
+          refundedSharePaise: r.refundedSharePaise + (taken.get(r.id) ?? 0),
+        })),
+      ),
       left,
     );
+    for (const [id, paise] of rest) {
+      spared.set(id, (spared.get(id) ?? 0) + paise);
+    }
   }
-  return { take, keep };
+  return { take, keep, spared };
 }
 
 /** Whether the bank already had this session's pay when it was voided: shares pay the standing sessions in the order they ended. */
