@@ -131,11 +131,10 @@ What the report said is never edited; only the match changes. `FEE_MISMATCH` doe
 
 A capture that can no longer become a booking (the seat was released, the booking cancelled, the time taken, or no invoice can claim it) is not revenue. It posts Dr `GATEWAY_CLEARING` / Cr `UNAPPLIED_RECEIPTS` and touches no revenue, GST or earnings.
 
-| Then                                           | Posts                                                    |
-| ---------------------------------------------- | -------------------------------------------------------- |
-| Refund of a parked booking payment             | the reverse, under `refund:<refundId>`                   |
-| Refund of a capture with a `ParkedCapture` row | the reverse, under `unapplied-refund:<gatewayRefundId>`  |
-| An operator recovers it into a booking         | `unapplied-released:<paymentId>` first, then the booking |
+| Then                                           | Posts                                                   |
+| ---------------------------------------------- | ------------------------------------------------------- |
+| Refund of a parked booking payment             | the reverse, under `refund:<refundId>`                  |
+| Refund of a capture with a `ParkedCapture` row | the reverse, under `unapplied-refund:<gatewayRefundId>` |
 
 A parked payment can never earn: earnings creation refuses it. An organisation invoice stays owed in full when a short capture against it is parked and refunded.
 

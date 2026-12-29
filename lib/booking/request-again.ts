@@ -427,7 +427,7 @@ async function recheckClosedOrders(
     try {
       const holding = await readHoldingParkingForeign(order.paymentIntent);
       if (holding.kind !== "captured") continue;
-      // Dynamic, as the recover door imports it: the capture handlers reach back into booking.
+      // Dynamic: the capture handlers reach back into booking.
       const { handlePaymentSuccess } =
         await import("@/lib/payments/webhooks/handlers");
       await handlePaymentSuccess(

@@ -73,10 +73,10 @@ Only `handlePaymentSuccess` confirms a captured booking order. Look for how ever
 ```mermaid
 flowchart TB
   accTitle: Callers of handlePaymentSuccess
-  accDescr: Webhooks, the two verify routes and the status sweep go through routeCapturedPayment. The closed-order refund, the admin recover door and the re-checks after a close reach handlePaymentSuccess without it.
+  accDescr: Webhooks, the two verify routes and the status sweep go through routeCapturedPayment. The closed-order refund and the re-checks after a close reach handlePaymentSuccess without it.
   Doors["Webhook,<br/>verify routes,<br/>status sweep"]
   Route["routeCapturedPayment"]
-  Manual["Admin recover door,<br/>re-checks after<br/>a close"]
+  Manual["Re-checks after<br/>a close"]
   Other["Other rails'<br/>own handlers"]
   Closed["refundClosedOrderCapture"]
   W["handlePaymentSuccess"]

@@ -52,6 +52,7 @@ import {
 } from "@/lib/payments/operations/refund";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
+  NO_BOOKING_NOTE,
   AUTO_REFUND_PENDING_PREFIX,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   stuckAutoRefundDescription,
@@ -65,6 +66,7 @@ import {
   recordSystemErrorSafe,
   recordSystemEvent,
 } from "@/lib/enterprise/system-events";
+import { noBookingRefundReason } from "@/lib/payments/operations/refund-cause";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -557,7 +559,9 @@ async function retryOne(
         // Only what the gateway actually captured can go back; a short
         // capture is never retried for the ordered amount.
         ...(amountPaise === undefined ? {} : { amountPaise }),
-        reason: "auto-refund retry: capture funds no booking",
+        reason: pending.includes(NO_BOOKING_NOTE)
+          ? noBookingRefundReason("capture, retried")
+          : "auto-refund retry: capture funds no booking",
         initiatedByUserId: null,
       });
       result.refunded += 1;
