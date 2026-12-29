@@ -23,6 +23,9 @@ export const RefundQuoteChangedSchema = z.object({
   creditRestoresInFull: z.boolean(),
   /** Plan sessions this figure leaves out until their result, as the preview counts them. */
   sessionsAwaitingResult: z.number().optional(),
+  /** Plan sessions a platform problem took and their part of `refundPaise`, as the preview names them. */
+  outageSessions: z.number().optional(),
+  outageRefundPaise: z.number().optional(),
 });
 export type RefundQuoteChanged = z.infer<typeof RefundQuoteChangedSchema>;
 

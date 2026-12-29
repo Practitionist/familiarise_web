@@ -213,7 +213,7 @@ function RefundQuote({
       {wholeEvent ? "." : refundTermsNote(quote.data)}
       {outageRefundLine(quote.data)}
       {quote.data.sessionsAwaitingResult
-        ? ` ${awaitingResultLine(quote.data.sessionsAwaitingResult)}`
+        ? ` ${awaitingResultLine(quote.data)}`
         : ""}
     </p>
   );

@@ -2,7 +2,7 @@
 
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import {
-  hasClosedWeekToTell,
+  hasWeekNoticeToSend,
   nudgeUnplacedPlanWeeks,
 } from "@/lib/booking/week-nudge";
 import prisma from "../../lib/prisma";
@@ -421,7 +421,7 @@ export async function hasStaleRequestWork(
   if (outOfTime()) return true;
   if (await unallocatedObligationsRemain(undefined, db)) return true;
   if (outOfTime()) return true;
-  return hasClosedWeekToTell(db, now);
+  return hasWeekNoticeToSend(db, now);
 }
 
 export interface ExpireStaleRequestsResult {

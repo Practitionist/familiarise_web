@@ -161,17 +161,27 @@ const closedWeeksDue = (plans: readonly NudgePlan[], now: Date) =>
   });
 
 /**
- * The idle probe's question: does a plan the job would read now have a closed short week its learner was not told of?
+ * The idle probe's question: would a run now tell a learner of a closed short week, or remind an expert of an open one?
  * Its budget is the smallest a run reads, so a longer list of experts always counts as work.
  */
-export async function hasClosedWeekToTell(
+export async function hasWeekNoticeToSend(
   db: PrismaLike,
   now: Date,
 ): Promise<boolean> {
   const { plans, whole } = await readNudgeablePlans(db, now, NUDGE_PAGE);
   if (!whole) return true;
-  const due = closedWeeksDue(plans, now);
-  if (due.length === 0) return false;
+  const closed = closedWeeksDue(plans, now);
+  if (closed.length > 0 && !(await allLearnersTold(db, closed))) return true;
+  const experts = await expertsAwake(db, nudgesByExpert(plans, now), now);
+  const staged = await stagedNudges(db, experts);
+  return experts.some((d) => !(staged(d).bell && staged(d).email));
+}
+
+/** Whether every one of these closed weeks has reached its learner's outbox. */
+async function allLearnersTold(
+  db: PrismaLike,
+  due: ReturnType<typeof closedWeeksDue>,
+): Promise<boolean> {
   const ids = due.map(({ sub, closed }) =>
     planNoticeTransactionId(
       weekClosedKey(sub.id, closed.weekNumber),
@@ -181,7 +191,7 @@ export async function hasClosedWeekToTell(
   const told = await db.notificationOutbox.count({
     where: { transactionId: { in: ids } },
   });
-  return told < ids.length;
+  return told >= ids.length;
 }
 
 /**
@@ -578,60 +588,41 @@ export async function nudgeUnplacedPlanWeeks(limits: {
   }
 }
 
-async function runWeekNudges(
-  limits: { maxRequests: number },
-  errors: string[],
-): Promise<{ nudged: number; errors: string[] }> {
-  const now = new Date();
-  const budget =
-    Math.min(
-      NUDGE_PAGES,
-      Math.max(1, Math.ceil(limits.maxRequests / NUDGE_PAGE)),
-    ) * NUDGE_PAGE;
-  const byExpert = new Map<
-    string,
-    { userId: string; zone: string; plans: DuePlan[] }
-  >();
-  try {
-    const { plans } = await readNudgeablePlans(prisma, now, budget);
-    await tellOfClosedWeeks(plans, now).catch((error: unknown) => {
-      // The experts' own reminders still go out.
-      errors.push(`Failed to tell learners about plan weeks: ${error}`);
-    });
-    for (const sub of plans) {
-      const due = dueNudgeFor(sub, now);
-      if (!due) continue;
-      const entry = byExpert.get(due.expertProfileId) ?? {
-        userId: due.userId,
-        zone: due.zone,
-        plans: [],
-      };
-      entry.plans.push(due.plan);
-      byExpert.set(due.expertProfileId, entry);
-    }
-  } catch (error) {
-    errors.push(`Failed to read plan weeks: ${error}`);
-    return { nudged: 0, errors };
-  }
-  if (byExpert.size === 0) return { nudged: 0, errors };
+type ExpertNudges = Map<
+  string,
+  { userId: string; zone: string; plans: DuePlan[] }
+>;
 
-  try {
-    await tellPayingOrgs(
-      [...byExpert.values()].flatMap((expert) => expert.plans),
-      now,
-    );
-  } catch (error) {
-    // The experts' own reminders still go out.
-    errors.push(`Failed to tell organisations about plan weeks: ${error}`);
+/** The open weeks to remind of now, by expert. */
+function nudgesByExpert(plans: readonly NudgePlan[], now: Date): ExpertNudges {
+  const byExpert: ExpertNudges = new Map();
+  for (const sub of plans) {
+    const due = dueNudgeFor(sub, now);
+    if (!due) continue;
+    const entry = byExpert.get(due.expertProfileId) ?? {
+      userId: due.userId,
+      zone: due.zone,
+      plans: [],
+    };
+    entry.plans.push(due.plan);
+    byExpert.set(due.expertProfileId, entry);
   }
+  return byExpert;
+}
 
-  // Quiet hours on top of the waking window, for the email as for the bell.
+/** Those experts outside their quiet hours, on top of the waking window, for the email as for the bell. */
+async function expertsAwake(
+  db: PrismaLike,
+  byExpert: ExpertNudges,
+  now: Date,
+): Promise<DueExpert[]> {
+  if (byExpert.size === 0) return [];
   const quiet = await usersInQuietHours(
-    prisma,
+    db,
     [...byExpert.values()].map((c) => c.userId),
     now,
   );
-  const due: DueExpert[] = [...byExpert].flatMap(([expertProfileId, c]) => {
+  return [...byExpert].flatMap(([expertProfileId, c]) => {
     if (quiet.has(c.userId)) return [];
     const localDay = formatInTimeZone(now, c.zone, "yyyy-MM-dd");
     const dedupeKey = weekNudgeDedupeKey(expertProfileId, localDay);
@@ -650,33 +641,74 @@ async function runWeekNudges(
       },
     ];
   });
-  if (due.length === 0) return { nudged: 0, errors };
+}
 
-  // Two outboxes, two guards, so one arm's lapse never silences the other.
-  const [bellStaged, emailStaged] = await Promise.all([
-    prisma.notificationOutbox
-      .findMany({
-        where: { transactionId: { in: due.map((d) => d.transactionId) } },
-        select: { transactionId: true },
-      })
-      .then((rows) => new Set(rows.map((row) => row.transactionId))),
-    prisma.emailOutbox
-      .findMany({
-        where: {
-          emailType: MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
-          entityRef: { in: due.map((d) => d.entityRef) },
-        },
-        select: { entityRef: true },
-      })
-      .then((rows) => new Set(rows.map((row) => row.entityRef))),
-  ]);
+/** Two outboxes, two guards, so one arm's lapse never silences the other. */
+async function stagedNudges(
+  db: PrismaLike,
+  due: readonly DueExpert[],
+): Promise<(d: DueExpert) => { bell: boolean; email: boolean }> {
+  if (due.length === 0) return () => ({ bell: false, email: false });
+  const bells = await db.notificationOutbox.findMany({
+    where: { transactionId: { in: due.map((d) => d.transactionId) } },
+    select: { transactionId: true },
+  });
+  const emails = await db.emailOutbox.findMany({
+    where: {
+      emailType: MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
+      entityRef: { in: due.map((d) => d.entityRef) },
+    },
+    select: { entityRef: true },
+  });
+  const bellStaged = new Set(bells.map((row) => row.transactionId));
+  const emailStaged = new Set(emails.map((row) => row.entityRef));
+  return (d) => ({
+    bell: bellStaged.has(d.transactionId),
+    email: emailStaged.has(d.entityRef),
+  });
+}
+
+async function runWeekNudges(
+  limits: { maxRequests: number },
+  errors: string[],
+): Promise<{ nudged: number; errors: string[] }> {
+  const now = new Date();
+  const budget =
+    Math.min(
+      NUDGE_PAGES,
+      Math.max(1, Math.ceil(limits.maxRequests / NUDGE_PAGE)),
+    ) * NUDGE_PAGE;
+  let byExpert: ExpertNudges;
+  try {
+    const { plans } = await readNudgeablePlans(prisma, now, budget);
+    await tellOfClosedWeeks(plans, now).catch((error: unknown) => {
+      // The experts' own reminders still go out.
+      errors.push(`Failed to tell learners about plan weeks: ${error}`);
+    });
+    byExpert = nudgesByExpert(plans, now);
+  } catch (error) {
+    errors.push(`Failed to read plan weeks: ${error}`);
+    return { nudged: 0, errors };
+  }
+  if (byExpert.size === 0) return { nudged: 0, errors };
+
+  try {
+    await tellPayingOrgs(
+      [...byExpert.values()].flatMap((expert) => expert.plans),
+      now,
+    );
+  } catch (error) {
+    // The experts' own reminders still go out.
+    errors.push(`Failed to tell organisations about plan weeks: ${error}`);
+  }
+
+  const due = await expertsAwake(prisma, byExpert, now);
+  if (due.length === 0) return { nudged: 0, errors };
+  const stagedOf = await stagedNudges(prisma, due);
 
   let nudged = 0;
   for (const d of due) {
-    const staged = {
-      bell: bellStaged.has(d.transactionId),
-      email: emailStaged.has(d.entityRef),
-    };
+    const staged = stagedOf(d);
     if (staged.bell && staged.email) continue;
     try {
       // Sequential, so the sends stay within the job's email budget.

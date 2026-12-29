@@ -522,7 +522,7 @@ export function CancelConfirmationDialog({
                     !preview.freeBooking &&
                     !!preview.sessionsAwaitingResult && (
                       <p className="text-muted-foreground text-sm">
-                        {awaitingResultLine(preview.sessionsAwaitingResult)}
+                        {awaitingResultLine(preview)}
                       </p>
                     )}
                   {asExpert && (

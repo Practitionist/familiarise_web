@@ -4,6 +4,7 @@
  * that ended with sessions never placed is named, and a second missed session
  * in a row says what is left and how to stop.
  */
+import { formatInTimeZone } from "date-fns-tz";
 import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 vi.mock("../../../lib/novu/stage-then-attempt", async () =>
@@ -25,7 +26,16 @@ import {
   tellPlanLearner,
   weekClosedNotice,
 } from "../../../lib/booking/plan-learner-notice";
-import { hasClosedWeekToTell } from "../../../lib/booking/week-nudge";
+import {
+  hasWeekNoticeToSend,
+  weekNudgeDedupeKey,
+} from "../../../lib/booking/week-nudge";
+import {
+  MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
+  unplacedWeekNudgeEntityRef,
+} from "../../../lib/email/senders/booking";
+import { deriveTransactionId } from "../../../lib/novu/outbox";
+import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { HOUR_MS } from "./harness";
 import { seedLivePlan, type LivePlan } from "./harness-plan-sessions";
@@ -132,7 +142,7 @@ it("a session in between that no one has judged yet ends the row of missed ones,
   expect(JSON.stringify(proposed)).not.toContain("in a row");
 });
 
-it("a week that closed short is work for the job until its learner is told", async () => {
+it("a week that closed short is work for the job until its learner is told, and an open one until its expert is reminded", async () => {
   // A plan that began eight days ago at noon, one of its week's sessions never placed.
   const now = new Date();
   now.setUTCHours(12, 0, 0, 0);
@@ -158,7 +168,7 @@ it("a week that closed short is work for the job until its learner is told", asy
         where: { id: { in: others.map((o) => o.id) } },
         data: { deletedAt: now },
       });
-      const work = await hasClosedWeekToTell(tx, now);
+      const work = await hasWeekNoticeToSend(tx, now);
       await tx.mentorship.updateMany({
         where: { id: { in: others.map((o) => o.id) } },
         data: { deletedAt: null },
@@ -166,6 +176,47 @@ it("a week that closed short is work for the job until its learner is told", asy
       return work;
     });
   expect(await asks()).toBe(true);
+
+  // The expert of the open second week hears once by bell and once by email.
+  const { expertProfile: expert } =
+    await prisma.mentorshipPlan.findFirstOrThrow({
+      where: { mentorships: { some: { id: plan.mentorshipId } } },
+      select: {
+        expertProfile: {
+          select: { id: true, user: { select: { timezone: true } } },
+        },
+      },
+    });
+  const localDay = formatInTimeZone(
+    now,
+    expert.user.timezone ?? "UTC",
+    "yyyy-MM-dd",
+  );
+  const remindedByBell = () =>
+    prisma.notificationOutbox.create({
+      data: {
+        workflowId: NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
+        kind: "SINGLE",
+        recipients: [plan.host.userId],
+        payload: {},
+        transactionId: deriveTransactionId(
+          NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
+          [plan.host.userId],
+          {},
+          weekNudgeDedupeKey(expert.id, localDay),
+        ),
+      },
+    });
+  const remindedByEmail = () =>
+    prisma.emailOutbox.create({
+      data: {
+        recipient: "expert@example.test",
+        subject: "Week",
+        htmlBody: "<p>Week</p>",
+        emailType: MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
+        entityRef: unplacedWeekNudgeEntityRef(expert.id, localDay),
+      },
+    });
 
   await tellPlanLearner({
     key: `mentorship-week-closed:${plan.mentorshipId}:1`,
@@ -178,6 +229,10 @@ it("a week that closed short is work for the job until its learner is told", asy
       notPlaced: 1,
     }),
   });
+  expect(await asks()).toBe(true);
+  await remindedByBell();
+  expect(await asks()).toBe(true);
+  await remindedByEmail();
   expect(await asks()).toBe(false);
 });
 

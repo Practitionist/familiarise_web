@@ -100,6 +100,12 @@ export function applyRefundRequote(
             ...(requote.sessionsAwaitingResult === undefined
               ? {}
               : { sessionsAwaitingResult: requote.sessionsAwaitingResult }),
+            ...(requote.outageSessions === undefined
+              ? {}
+              : {
+                  outageSessions: requote.outageSessions,
+                  outageRefundPaise: requote.outageRefundPaise,
+                }),
             // The server only re-quotes a paid booking.
             ...(prior.expectedPaid === undefined ? {} : { expectedPaid: true }),
           }

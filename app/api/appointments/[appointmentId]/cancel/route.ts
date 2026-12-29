@@ -1847,6 +1847,8 @@ export async function POST(
           lessEarlierRefunds: error.quote.lessEarlierRefunds,
           creditRestoresInFull: error.quote.creditRestoresInFull,
           sessionsAwaitingResult: error.sessionsAwaitingResult,
+          outageSessions: error.quote.outage.sessions,
+          outageRefundPaise: error.quote.outage.paise,
         },
         { status: error.httpStatus },
       );

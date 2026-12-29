@@ -11,6 +11,7 @@ import {
   readRefundQuoteChanged,
   refundChangedToast,
 } from "../../lib/appointments/cancel-requote";
+import { awaitingResultLine } from "../../lib/appointments/payment-display";
 import type { CancelRefundPreview } from "../../schemas/appointments";
 
 const QUOTE = {
@@ -98,6 +99,45 @@ describe("a re-quoted cancel keeps the dialog open on the new amount", () => {
       await screen.findByText(/1 session has ended and waits for its result/),
     ).toBeInTheDocument();
   });
+
+  it("names the part of the new figure that a problem on our side is owed", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(cancelPreviewQueryKey(cancelPreviewUrl("apt-1")), {
+      ...QUOTE,
+      outageSessions: 1,
+      outageRefundPaise: 150_000,
+    });
+    applyRefundRequote(queryClient, cancelPreviewUrl("apt-1"), {
+      code: "REFUND_QUOTE_CHANGED",
+      refundPaise: 300_000,
+      refundPct: 100,
+      creditRestoresInFull: false,
+      outageSessions: 2,
+      outageRefundPaise: 300_000,
+    });
+    expect(
+      queryClient.getQueryData(
+        cancelPreviewQueryKey(cancelPreviewUrl("apt-1")),
+      ),
+    ).toMatchObject({ outageSessions: 2, outageRefundPaise: 300_000 });
+  });
+
+  it.each([
+    ["GATEWAY", /it is refunded then/],
+    ["CREDITS", /our team reviews the credit return for it/],
+  ])(
+    "promises a refund of a waiting session only for money: %s",
+    (fundingRail, says) => {
+      const line = awaitingResultLine({
+        sessionsAwaitingResult: 1,
+        fundingRail,
+      });
+      expect(line).toMatch(says);
+      expect(line.includes("it is refunded then")).toBe(
+        fundingRail !== "CREDITS",
+      );
+    },
+  );
 
   it("says earlier refunds were taken off, with no percentage, once the server re-quotes it so", async () => {
     const queryClient = new QueryClient();
