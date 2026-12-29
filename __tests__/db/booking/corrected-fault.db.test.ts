@@ -310,15 +310,15 @@ describe("the pay had moved on before the correction", () => {
         }),
       );
     const reference = `UTR${Date.now()}`;
+    const owedAgain = "Our record of the session changed again";
+    const before = (await noticesWith(owedAgain)).length;
     await expect(record(owes + 1, reference)).rejects.toMatchObject({
       code: "EXCEEDS_DUE",
     });
     expect((await record(owes, reference)).status).toBe("recorded");
     expect((await record(owes, reference)).status).toBe("replayed");
     expect(await expertBooks(w)).toMatchObject({ owes, borneByPlatform: 0 });
-    expect(
-      await noticesWith("Our record of the session changed again"),
-    ).toHaveLength(1);
+    expect((await noticesWith(owedAgain)).slice(before)).toHaveLength(1);
     await expect(record(1, `${reference}B`)).rejects.toMatchObject({
       code: "NOTHING_TO_SEND",
     });
