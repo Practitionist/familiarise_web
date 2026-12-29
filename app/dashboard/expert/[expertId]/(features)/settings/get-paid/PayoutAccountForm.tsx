@@ -19,7 +19,6 @@ import {
   reverifyPayoutAccount,
   type CreatePayoutAccountInput,
   type PayoutAccountView,
-  type ReverifyResult,
 } from "./get-paid-api";
 import { nameCheckLine } from "@/lib/payments/payouts/payout-requirements";
 
@@ -270,24 +269,19 @@ export function PayoutAccountForm({
   );
 }
 
-/** "Check again" for an account still waiting on its ₹1: the PATCH reverify action. */
+/** "Check again" for an account the bank has not confirmed: the PATCH reverify action. */
 export function ReverifyAccountButton({
   expertId,
   accountId,
-  onResult,
 }: Readonly<{
   expertId: string;
   accountId: string;
-  onResult: (result: ReverifyResult) => void;
 }>) {
   const invalidate = usePayoutSetupInvalidation(expertId);
   const refusalToast = useRefusalToast();
   const mutation = useMutation({
     mutationFn: () => reverifyPayoutAccount(accountId),
-    onSuccess: async (result) => {
-      onResult(result);
-      await invalidate();
-    },
+    onSuccess: () => invalidate(),
     onError: (error) =>
       refusalToast(error, "Bank verification is temporarily unavailable."),
   });

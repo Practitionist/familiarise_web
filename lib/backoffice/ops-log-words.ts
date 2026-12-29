@@ -104,6 +104,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "payoutAccount.name.approve": "Said a bank account is theirs",
   "payoutAccount.name.refuse": "Said a bank account isn’t theirs",
   "payoutAccount.unfreeze": "Unfroze someone’s payouts",
+  "payoutAccount.validation.read": "Asked the bank again about an account",
   "payoutControls.resume": "Started payouts again",
   "payoutControls.stop": "Stopped all payouts",
   "payoutControls.update": "Changed the payout limits",

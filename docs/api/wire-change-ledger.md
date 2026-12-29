@@ -1167,6 +1167,18 @@ Keys and values are added; none is renamed.
 | `GET /api/appointments/[appointmentId]/cancel/preview`                                                  | res | adds `sessionsAwaitingResult`: sessions that ended and wait for their result, left out of `estimatedRefundPaise`                 |
 | `POST /api/appointments/[appointmentId]/cancel`, 409 `REFUND_QUOTE_CHANGED` and `REFUND_QUOTE_REQUIRED` | res | adds `sessionsAwaitingResult`, `outageSessions` and `outageRefundPaise`, as the preview has them for the figure in `refundPaise` |
 
+### 6.44 What a payout account waits on (`claude/payout-accounts`)
+
+Nothing is renamed. One key, one refusal and one back-office route are added.
+
+| Route                                                                                                                                                                              | Dir  | Old                                                  | New                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/expert/payout-setup` (`accounts[]`), `GET`, `POST /api/expert/payout-accounts`, `PATCH /api/expert/payout-accounts/[id]` (`account`), the reverse penny drop's `account` | res  | absent                                               | `bankRefused`: the bank's last answer was that it cannot confirm the account                                    |
+| `PATCH /api/expert/payout-accounts/[id]` with `action: "reverify"`                                                                                                                 | res  | absent                                               | 429 `PAYOUT_ACCOUNT_CHECK_LIMIT` with `retryAfterSeconds`, after 3 checks of one account in 24 hours            |
+| `PUT /api/organizations/[orgId]/payout-account`                                                                                                                                    | res  | `PENDING_VERIFICATION` when the bank says no at once | `FAILED_VERIFICATION`                                                                                           |
+| `GET /api/admin/payout-accounts/validation-waits` (new)                                                                                                                            | res  | absent                                               | `total`, `waits[]`: `payee`, `payoutAccountId`, `payeeId`, `name`, `isUpi`, `bankName`, `last4`, `waitingSince` |
+| `POST /api/admin/payout-accounts/validation-waits` (new)                                                                                                                           | both | absent                                               | `{ payee, payoutAccountId, reason }` in; `{ answer }` out, one of `YES`, `NO`, `NOT_YET`                        |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

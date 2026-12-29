@@ -3,7 +3,7 @@ title: Expert payouts
 type: reference
 audience: engineers and operators who change or run the expert payout rail
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Expert payouts
@@ -243,9 +243,11 @@ For each payout (`processSinglePayout`), in order:
 7. **Send-start mark** (`markExpertSendStarting`): under the send-start lock, the stop switch, the expert's pause, the account rows and the destination are read again, then `sendStartedAt` is set, so any write that could make the account unpayable is ordered against the mark. A refusal, or a lost run lease, returns the payout to `APPROVED` with nothing staged.
 8. **Submit.** `lastBrakeCheck` reads the switch and pause after every other await. The request carries the net amount, a mode chosen by amount and account type, the reference id (the payout id) and an idempotency header derived from the stored key.
 
-On a payout that recovers a debt, the stage settles the mint's reservation in one order: tax in full, then ₹250 for the expert, then the debt, and it releases the rest back to the debt ([why](05-org-payouts-and-clawbacks.md#why-tax-comes-before-the-debt)).
+[An error before the request](10-an-error-before-a-payout-is-sent.md) that is no refusal releases the claim, and the next run sends it.
 
-A refund or chargeback that commits after staging is caught at completion, as a clawback. A member overage retry that commits after the no-op write is ordered after the send, so the payout goes out and the member is still charged.
+On a payout that recovers a debt, the stage settles the reservation in one order: tax in full, then ₹250 for the expert, then the debt, and it releases the rest back to the debt ([why](05-org-payouts-and-clawbacks.md#why-tax-comes-before-the-debt)).
+
+A refund or chargeback that commits after staging is caught at completion, as a clawback. A member overage retry that commits after the no-op write is ordered after the send.
 
 ## Payout statuses
 
@@ -285,7 +287,7 @@ stateDiagram-v2
 
 **Decided** by the owner. **Enforced by** the `ENABLE_LIVE_PAYOUTS` checks in `processApprovedPayouts`, `createInstantPayout`, `processOrgPayout` and `decidePayoutSend`. `scripts/smoke/org-payout-sandbox-smoke.ts` proves on the RazorpayX sandbox that nothing is submitted while it is off.
 
-Sending money is the one step that cannot be undone, so it is the only step the flag holds. Earnings, batches, approvals and the reconcile jobs all run on real data while it is off, so go-live is one redeploy of an already exercised pipeline. A batch nobody approved stays `PENDING`, and an approved one stays `APPROVED` with no TDS record. The flag is deliberately redeploy-gated, so rollback stops only new sends and in-flight transfers still settle by webhook. Because the next run after the flip sends every approved payout on both rails, the [go-live checklist](../70-operations/07-go-live-checklist.md) keeps one small canary eligible for the first run.
+Sending money is the one step that cannot be undone, so it is the only step the flag holds. Earnings, batches, approvals and the reconcile jobs all run on real data while it is off, so go-live is one redeploy of an already exercised pipeline. A batch nobody approved stays `PENDING`, and an approved one stays `APPROVED` with no TDS record. Rollback stops only new sends; in-flight transfers still settle by webhook. The next run after the flip sends every approved payout, so the [go-live checklist](../70-operations/07-go-live-checklist.md) keeps one small canary eligible for it.
 
 | Considered                             | Why not                                                        |
 | -------------------------------------- | -------------------------------------------------------------- |
@@ -325,15 +327,14 @@ While maintenance is DEGRADED, `/api/admin/payouts`, the controls' writes except
 | A stored control stays in bounds                            | CHECK `platform_payout_config_amounts`, `payoutControlsProblem` | `__tests__/payments/payout-controls.test.ts`             |
 | A webhook applies once                                      | Terminal statuses excluded in `handlePayoutWebhook`             | `__tests__/enterprise/payout-webhook-reconciler.test.ts` |
 | A chargeback or in-flight refund blocks the send            | `DISPUTE_GATED_PAYMENT_WHERE`, `REFUND_GATED_PAYMENT_WHERE`     | `__tests__/payments/dispute-payout-block.test.ts`        |
-| A refund left to a person holds a payout claimed before it  | `awaitsPersonsAnswer`, `lockEarningsForSend`                    | `__tests__/db/booking/payout-person-answer.db.test.ts`   |
+| A refund left to a person holds an earlier claim            | `awaitsPersonsAnswer`, `lockEarningsForSend`                    | `__tests__/db/booking/payout-person-answer.db.test.ts`   |
 | Stop and pause hold every mint and send they cover          | `readPayoutControls` in each mint; the send-start lock          | `__tests__/db/booking/payout-approval-gates.db.test.ts`  |
 
 ## Where in code
 
-- `lib/payments/payouts/payout-service.ts`: `createPayoutBatchSlice`, `mintExpertPayout`, `approvePayout`, `rejectPayout`, `processApprovedPayouts`, `createInstantPayout`, `handlePayoutWebhook`, `markExpertPayoutReversed`.
+- `lib/payments/payouts/payout-service.ts`: minting, approving, sending and webhooks.
 - `lib/payments/payouts/payout-controls.ts`, `payout-risk-gates.ts`, `payout-requirements.ts`, `scheduled-runs.ts`, `shared-lifecycle.ts`, `balance-preflight.ts`, `cancel-open-payouts.ts`, `clawback-recovery.ts`, `expert-tds.ts`.
-- `app/api/admin/payout-controls/`, `app/api/admin/payouts/`, `app/api/expert/payouts/instant/`.
-- `scripts/payouts/handle-stuck-payouts.ts`, `reconcile-payout-status.ts`.
+- `scripts/payouts/`: the stuck-payout and status jobs.
 
 ## Related
 
