@@ -117,6 +117,8 @@ export const AUDIT_ACTIONS = {
     INVOICE_PAID: "INVOICE_PAID",
     // A platform admin recorded a bank transfer (UTR) against an invoice.
     INVOICE_RECEIPT_RECORDED: "INVOICE_RECEIPT_RECORDED",
+    // Unused credit of earlier invoices paid part or all of a new one.
+    INVOICE_CREDIT_USED: "INVOICE_CREDIT_USED",
     INVOICE_CANCELLED: "INVOICE_CANCELLED",
     INVOICE_VOIDED: "INVOICE_VOIDED",
     INVOICE_REFUNDED: "INVOICE_REFUNDED",

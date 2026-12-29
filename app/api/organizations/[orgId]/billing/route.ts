@@ -14,6 +14,7 @@
  *     fundingSource: FundingSource | null,
  *     monthToDate: { net: number, paymentCount: number },
  *     outstanding: { amount: number, invoiceCount: number },
+ *     unusedCreditPaise: number,
  *     nextToPay: { id, invoiceNumber, status, dueDate, amountPaise } | null,
  *     creditUsedPaise: number | null,
  *     pendingCharges: { amount: number, paymentCount: number } | null,
@@ -31,6 +32,8 @@
  * `outstanding` is what the unpaid invoices still owe, less credit notes and part
  * payments: the figure the invoice list and the Pay button use. `nextToPay` is the
  * one due first. `creditUsedPaise` is the exposure checkout holds against the limit.
+ *
+ * `unusedCreditPaise` is credit that earlier invoices left, which the next one uses by itself.
  *
  * `pendingCharges` is non-null only for an org billed by invoice, which accrues
  * until the monthly rollup; a licence accrues its extra sessions the same way.
@@ -68,6 +71,7 @@ import {
   memberPaidPaymentWhere,
   orgFundedPaymentWhere,
 } from "@/lib/data/org-sponsored-seats";
+import { readUnusedCreditPaise } from "@/lib/payments/billing/invoice-credit";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
 import {
   heldForOpenDisputesPaise,
@@ -219,6 +223,7 @@ export async function GET(
   ]);
 
   const owed = await outstandingPaiseByInvoice(prisma, unpaidInvoices);
+  const unusedCreditPaise = await readUnusedCreditPaise(prisma, orgId);
   const next = unpaidInvoices.find((i) => (owed.get(i.id) ?? 0) > 0);
   const org = await prisma.organization.findUnique({
     where: { id: orgId },
@@ -276,6 +281,7 @@ export async function GET(
       amount: [...owed.values()].reduce((sum, paise) => sum + paise, 0),
       invoiceCount: unpaidInvoices.length,
     },
+    unusedCreditPaise,
     nextToPay: next
       ? {
           id: next.id,

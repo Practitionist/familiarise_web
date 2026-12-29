@@ -7,7 +7,11 @@ import { istDayStart } from "@/lib/compliance/ist-period";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
+import {
+  completeInvoiceIssue,
+  type InvoiceCreditTaken,
+} from "@/lib/payments/billing/invoice-credit";
+import { attemptSettledInvoiceNotices } from "@/lib/payments/billing/org-invoice-settlement";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { sendOrgBillingEmail } from "@/lib/email/senders/money";
 import { reportSentryError } from "@/lib/observability/report";
@@ -346,19 +350,24 @@ export async function createOrgInvoice(
     },
   });
 
-  // Integrators only see invoices they must act on; a DRAFT fires on its later ISSUED PATCH.
-  if (input.issueImmediately) {
-    await dispatchInvoiceIssued(tx, orgId, {
-      invoiceId: created.id,
-      invoiceNumber: created.invoiceNumber,
-      totalPaise: created.totalPaise,
-      dueDate: created.dueDate,
-      purchaseOrderId: created.purchaseOrderId,
-      contractId: created.contractId,
-    });
+  // Integrators only see invoices they must act on; a DRAFT fires when it is issued.
+  if (!input.issueImmediately) {
+    return { invoice: created, orgName: org.name, credit: null };
   }
-
-  return { invoice: created, orgName: org.name };
+  const credit = await completeInvoiceIssue(tx, orgId, {
+    invoiceId: created.id,
+    invoiceNumber: created.invoiceNumber,
+    totalPaise: created.totalPaise,
+    dueDate: created.dueDate,
+    purchaseOrderId: created.purchaseOrderId,
+    contractId: created.contractId,
+  });
+  const invoice = credit.settled
+    ? await tx.organizationInvoice.findUniqueOrThrow({
+        where: { id: created.id },
+      })
+    : created;
+  return { invoice, orgName: org.name, credit };
 }
 
 export type CreatedOrgInvoice = Awaited<ReturnType<typeof createOrgInvoice>>;
@@ -370,13 +379,14 @@ export async function notifyCreatedOrgInvoice(
   created: CreatedOrgInvoice,
   input: CreateOrgInvoiceInput,
 ): Promise<void> {
-  if (!input.issueImmediately) return;
+  if (!created.credit) return;
   await notifyIssuedOrgInvoice(origin, orgId, {
     invoiceId: created.invoice.id,
     invoiceNumber: created.invoice.invoiceNumber,
     totalPaise: created.invoice.totalPaise,
     dueDate: input.dueDate,
     orgName: created.orgName,
+    credit: created.credit,
   });
 }
 
@@ -386,9 +396,11 @@ export interface IssuedOrgInvoiceNotice {
   totalPaise: number;
   dueDate: Date;
   orgName: string;
+  /** What unused credit of earlier invoices paid of it at issue. */
+  credit: InvoiceCreditTaken;
 }
 
-/** After commit: the owners' invoice-issued bell and email. Never throws. */
+/** After commit: the owners' invoice-issued bell and email, and the paid ones when credit covered it. Never throws. */
 export async function notifyIssuedOrgInvoice(
   origin: string,
   orgId: string,
@@ -406,6 +418,8 @@ export async function notifyIssuedOrgInvoice(
           invoiceNumber: notice.invoiceNumber,
           orgName: notice.orgName,
           totalPaise: notice.totalPaise,
+          creditPaise: notice.credit.creditPaise,
+          toPayPaise: notice.credit.toPayPaise,
           currency: SETTLEMENT_CURRENCY,
           dueDate: notice.dueDate.toISOString(),
           dashboardUrl,
@@ -422,6 +436,8 @@ export async function notifyIssuedOrgInvoice(
           orgName: notice.orgName,
           kind: "INVOICE_ISSUED",
           amountPaise: notice.totalPaise,
+          creditPaise: notice.credit.creditPaise,
+          owedPaise: notice.credit.toPayPaise,
           currency: SETTLEMENT_CURRENCY,
           invoiceId: notice.invoiceId,
           invoiceNumber: notice.invoiceNumber,
@@ -431,6 +447,8 @@ export async function notifyIssuedOrgInvoice(
       ).catch((err) => {
         console.error("[org-invoice] sendOrgBillingEmail failed:", err);
       }),
+      notice.credit.settled &&
+        attemptSettledInvoiceNotices(notice.credit.settled),
     ]);
   } catch (notifyErr) {
     console.error("[org-invoice] post-commit notify failed:", notifyErr);
@@ -650,7 +668,7 @@ export async function issueDraftOrgInvoice(
     },
   });
   await postInvoiceIssuedJournal(tx, invoiceId);
-  await dispatchInvoiceIssued(tx, orgId, {
+  const credit = await completeInvoiceIssue(tx, orgId, {
     invoiceId,
     invoiceNumber: invoice.invoiceNumber,
     totalPaise: invoice.totalPaise,
@@ -665,5 +683,6 @@ export async function issueDraftOrgInvoice(
     dueDate,
     orgName: invoice.organization.name,
     purchaseOrderId,
+    credit,
   };
 }

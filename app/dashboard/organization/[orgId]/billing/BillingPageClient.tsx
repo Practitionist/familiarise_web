@@ -77,7 +77,7 @@ export function billingTabs(
   return tabs.filter((t) => t !== false);
 }
 
-/** Money or bookings held up for the whole organisation, whichever tab is open. */
+/** Money or bookings held up, or credit waiting, for the whole organisation, whichever tab is open. */
 function Held({
   orgId,
   summary,
@@ -115,6 +115,14 @@ function Held({
             This organisation is suspended.
           </strong>{" "}
           Paying invoices and adding money are off until that’s settled.
+        </Note>
+      )}
+      {summary.unusedCreditPaise > 0 && (
+        <Note>
+          <strong className="font-semibold">
+            {rupees(summary.unusedCreditPaise)} credit
+          </strong>
+          , used on your next invoice.
         </Note>
       )}
       {summary.walletLeftPaise > 0 && (

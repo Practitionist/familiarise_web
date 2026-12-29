@@ -42,6 +42,7 @@ const invoice = (heads: {
   status: "ISSUED",
   subtotalPaise: 10_000_000,
   totalPaise: 11_800_000,
+  creditTaken: [],
   untaxedPaise: 0,
   lutNumber: null,
   hsnCode: "999293",

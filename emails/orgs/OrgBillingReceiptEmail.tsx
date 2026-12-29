@@ -25,6 +25,10 @@ export interface OrgBillingReceiptEmailProps {
   newBalanceText?: string | null;
   settledText?: string | null;
   owedText?: string | null;
+  /** What credit of earlier invoices paid of this one; null when none did. */
+  creditText?: string | null;
+  /** That credit paid all of it, so nothing is left to pay. */
+  creditPaidAll?: boolean;
   paysByTransfer?: boolean;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
@@ -67,6 +71,8 @@ function OrgBillingBody(props: {
   newBalanceText?: string | null;
   settledText?: string | null;
   owedText?: string | null;
+  creditText?: string | null;
+  creditPaidAll?: boolean;
   paysByTransfer?: boolean;
 }) {
   if (props.kind === "INVOICE_ISSUED") {
@@ -75,13 +81,34 @@ function OrgBillingBody(props: {
         Invoice{props.invLabel ? <strong>{props.invLabel}</strong> : null} for{" "}
         <strong>{props.orgName}</strong> in the amount of{" "}
         <strong>{props.amountText}</strong> has been issued
-        {props.dueDateText ? (
+        {props.dueDateText && !props.creditPaidAll ? (
           <>
             {" "}
             and is due on <strong>{props.dueDateText}</strong>
           </>
         ) : null}
         .
+        {props.creditPaidAll
+          ? " Credit from earlier invoices paid all of it, so there is nothing to pay."
+          : null}
+        {props.creditText && !props.creditPaidAll ? (
+          <>
+            {" "}
+            Credit from earlier invoices took{" "}
+            <strong>{props.creditText}</strong> off it, so{" "}
+            <strong>{props.owedText}</strong> is left to pay.
+          </>
+        ) : null}
+      </Text>
+    );
+  }
+  if (props.kind === "INVOICE_PAID" && props.creditPaidAll) {
+    return (
+      <Text style={paragraph}>
+        Credit from earlier invoices paid all{" "}
+        <strong>{props.amountText}</strong> of invoice
+        {props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
+        <strong>{props.orgName}</strong>, so there is nothing to pay.
       </Text>
     );
   }
@@ -91,6 +118,13 @@ function OrgBillingBody(props: {
         We received your payment of <strong>{props.amountText}</strong> for
         invoice{props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
         <strong>{props.orgName}</strong>.
+        {props.creditText ? (
+          <>
+            {" "}
+            Credit from earlier invoices paid the other{" "}
+            <strong>{props.creditText}</strong>.
+          </>
+        ) : null}
       </Text>
     );
   }
@@ -150,12 +184,19 @@ export const OrgBillingReceiptEmail = ({
   newBalanceText,
   settledText,
   owedText,
+  creditText,
+  creditPaidAll = false,
   paysByTransfer = false,
   dashboardUrl,
   unsubscribeUrl,
 }: OrgBillingReceiptEmailProps) => {
   const invLabel = invoiceNumber ? ` ${invoiceNumber}` : "";
   const title = billingTitle(kind, invLabel, orgName);
+  let ctaLabel = BILLING_CTA_LABELS[kind];
+  if (paysByTransfer) ctaLabel = "See what you owe";
+  else if (kind === "INVOICE_ISSUED" && creditPaidAll) {
+    ctaLabel = "View invoice";
+  }
 
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl} showSupport>
@@ -170,11 +211,13 @@ export const OrgBillingReceiptEmail = ({
         newBalanceText={newBalanceText}
         settledText={settledText}
         owedText={owedText}
+        creditText={creditText}
+        creditPaidAll={creditPaidAll}
         paysByTransfer={paysByTransfer}
       />
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>
-          {paysByTransfer ? "See what you owe" : BILLING_CTA_LABELS[kind]}
+          {ctaLabel}
         </Button>
       </Section>
     </EmailLayout>

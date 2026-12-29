@@ -148,6 +148,7 @@ const LATE_UTC = "2026-10-19T23:33:00.000Z";
 const summary: BillingSummary = {
   walletFrozen: false,
   dunningSuspended: false,
+  unusedCreditPaise: 0,
   fundingSource: "INVOICE",
   monthToDate: { net: 0, paymentCount: 0 },
   outstanding: { amount: 118_000, invoiceCount: 1 },

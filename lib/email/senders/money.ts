@@ -368,7 +368,8 @@ export interface OrgInvoiceOverdueEmailArgs {
   invoiceId: string;
   invoiceNumber: string;
   orgName: string;
-  totalPaise: Paise;
+  /** What is still owed of it, after credit and part payments. */
+  owedPaise: Paise;
   currency: string;
   dueDate: Date;
   daysLate: number;
@@ -379,7 +380,7 @@ export interface OrgInvoiceOverdueEmailArgs {
 function orgInvoiceOverdueSpec(
   args: OrgInvoiceOverdueEmailArgs,
 ): RecipientEmailSpec {
-  const amountText = money(args.totalPaise, args.currency);
+  const amountText = money(args.owedPaise, args.currency);
   return {
     emailType: MONEY_EMAIL_TYPES.ORG_INVOICE_OVERDUE,
     category: "ORG_BILLING",
@@ -709,8 +710,10 @@ export interface OrgBillingEmailArgs {
   newBalancePaise?: Paise | null;
   /** Part of a top-up that paid down what the org owed instead of reaching the wallet. */
   receivableSettledPaise?: Paise | null;
-  /** What the organisation owes after its bank took a payment back. */
+  /** What is left to pay: of an invoice just issued, or after its bank took a payment back. */
   owedPaise?: Paise | null;
+  /** What credit of earlier invoices paid of this one. */
+  creditPaise?: Paise | null;
   /** The organisation has no wallet to add money to, so it pays what it owes by bank transfer. */
   paysByTransfer?: boolean;
   dashboardUrl: string;
@@ -739,7 +742,13 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
   userIds: string[];
   spec: RecipientEmailSpec;
 } {
-  const amountText = money(args.amountPaise, args.currency);
+  const creditPaise = Number(args.creditPaise ?? 0);
+  // What credit paid was never received, so a paid invoice names only the rest.
+  const receivedPaise =
+    args.kind === "INVOICE_PAID"
+      ? Number(args.amountPaise) - creditPaise
+      : null;
+  const amountText = money(receivedPaise || args.amountPaise, args.currency);
   const invLabel = args.invoiceNumber ? ` ${args.invoiceNumber}` : "";
   const subject = orgBillingSubject(args.kind, invLabel, args.orgName);
   const entityRef = args.invoiceId
@@ -776,6 +785,10 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
           owedText: args.owedPaise
             ? money(args.owedPaise, args.currency)
             : null,
+          creditText:
+            creditPaise > 0 ? money(creditPaise, args.currency) : null,
+          creditPaidAll:
+            creditPaise > 0 && (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,
           paysByTransfer: args.paysByTransfer,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,

@@ -77,6 +77,7 @@ interface OverdueNotices {
 
 function overdueEmailArgs(
   inv: OverdueInvoice,
+  owedPaise: number,
   roster: string[],
   reminderStage: number,
   now: Date,
@@ -86,7 +87,7 @@ function overdueEmailArgs(
     invoiceId: inv.id,
     invoiceNumber: inv.invoiceNumber,
     orgName: inv.organization.name,
-    totalPaise: inv.totalPaise,
+    owedPaise,
     currency: SETTLEMENT_CURRENCY,
     dueDate: inv.dueDate,
     daysLate: daysBetween(inv.dueDate, now),
@@ -99,18 +100,26 @@ function overduePayUrl(inv: OverdueInvoice): string {
   return `${getAppUrl()}/dashboard/organization/${inv.organizationId}/billing/invoices/${inv.id}`;
 }
 
+interface PreparedOverdueEmail {
+  /** What the email says is owed; the claim renders again when that has changed. */
+  owedPaise: number;
+  rendered: PreparedSpecEmails;
+}
+
 /** Renders the overdue email before the claim; null leaves the render to the claim itself. */
 async function prepareOverdueEmail(
   inv: OverdueInvoice,
   reminderStage: number,
   now: Date,
-): Promise<PreparedSpecEmails | null> {
+): Promise<PreparedOverdueEmail | null> {
   try {
     const roster = await rosterForOrg(inv.organizationId, VISIBILITY_ROLES);
     if (roster.length === 0) return null;
-    return await prepareOrgInvoiceOverdueEmail(
-      overdueEmailArgs(inv, roster, reminderStage, now),
+    const owedPaise = await invoiceOutstandingPaise(prisma, inv.id);
+    const rendered = await prepareOrgInvoiceOverdueEmail(
+      overdueEmailArgs(inv, owedPaise, roster, reminderStage, now),
     );
+    return { owedPaise, rendered };
   } catch {
     return null;
   }
@@ -119,15 +128,18 @@ async function prepareOverdueEmail(
 /**
  * Stages the bell and email in the claim's `tx`, keyed per invoice and stage so
  * a replay cannot stage twice. A roster or read failure rolls the claim back; a
- * render failure stages a `review:render_failed` row and the claim commits.
+ * render failure stages a `review:render_failed` row and the claim commits. An
+ * invoice with nothing left to pay is claimed without a notice.
  */
 async function stageOverdueNotices(
   tx: Tx,
   inv: OverdueInvoice,
   reminderStage: number,
   now: Date,
-  pre: PreparedSpecEmails | null,
+  pre: PreparedOverdueEmail | null,
 ): Promise<OverdueNotices> {
+  const owedPaise = await invoiceOutstandingPaise(tx, inv.id);
+  if (owedPaise === 0) return { bells: [], emails: [] };
   const daysLate = daysBetween(inv.dueDate, now);
   const payUrl = overduePayUrl(inv);
   // Each time the bank takes a payment back the invoice starts over from its first notice, under keys of its own.
@@ -144,6 +156,7 @@ async function stageOverdueNotices(
       invoiceNumber: inv.invoiceNumber,
       orgName: inv.organization.name,
       totalPaise: inv.totalPaise,
+      owedPaise,
       currency: SETTLEMENT_CURRENCY,
       daysLate,
       reminderStage,
@@ -161,8 +174,8 @@ async function stageOverdueNotices(
       ? []
       : await stageOrgInvoiceOverdueEmail(
           tx,
-          overdueEmailArgs(inv, roster, reminderStage, now),
-          pre,
+          overdueEmailArgs(inv, owedPaise, roster, reminderStage, now),
+          pre?.owedPaise === owedPaise ? pre.rendered : null,
         );
   return { bells, emails };
 }

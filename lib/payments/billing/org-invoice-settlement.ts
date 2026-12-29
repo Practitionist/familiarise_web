@@ -42,42 +42,60 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
 
-/** Per invoice: total less issued credit notes and what is left of its receipts, never below zero. */
-export async function outstandingPaiseByInvoice(
+/**
+ * The one place that says where an invoice stands. Per invoice: its total, less issued credit notes, what is left of
+ * its receipts and the credit it took from other invoices, plus its own credit that others used. Above zero is still
+ * owed; below zero is credit nothing has used yet.
+ */
+export async function readInvoiceBalances(
   db: PrismaLike,
   invoices: { id: string; totalPaise: number }[],
 ): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  if (invoices.length === 0) return out;
-  const ids = invoices.map((i) => i.id);
+  const balance = new Map(invoices.map((inv) => [inv.id, inv.totalPaise]));
+  if (invoices.length === 0) return balance;
+  const add = (invoiceId: string | null, paise: number) => {
+    const now = invoiceId === null ? undefined : balance.get(invoiceId);
+    if (invoiceId !== null && now !== undefined) {
+      balance.set(invoiceId, now + paise);
+    }
+  };
+  const ids = [...balance.keys()];
   // Aggregations bypass the money extension, hence sumPaise.
-  const credits = await db.creditNote.groupBy({
+  const notes = await db.creditNote.groupBy({
     by: ["invoiceId"],
     where: { invoiceId: { in: ids }, status: "ISSUED" },
     _sum: { totalPaise: true },
   });
+  for (const n of notes) add(n.invoiceId, -sumPaise(n._sum.totalPaise));
   const receipts = await db.organizationInvoiceReceipt.groupBy({
     by: ["invoiceId"],
     where: { invoiceId: { in: ids } },
     _sum: { amountPaise: true, returnedPaise: true },
   });
-  const credited = new Map(
-    credits.map((c) => [c.invoiceId, sumPaise(c._sum.totalPaise)]),
-  );
-  const received = new Map(
-    receipts.map((r) => [
-      r.invoiceId,
-      sumPaise(r._sum.amountPaise) - sumPaise(r._sum.returnedPaise),
-    ]),
-  );
-  for (const inv of invoices) {
-    const owed =
-      inv.totalPaise -
-      (credited.get(inv.id) ?? 0) -
-      (received.get(inv.id) ?? 0);
-    out.set(inv.id, Math.max(0, owed));
+  for (const { invoiceId, _sum } of receipts) {
+    add(invoiceId, sumPaise(_sum.returnedPaise) - sumPaise(_sum.amountPaise));
   }
-  return out;
+  const uses = await db.invoiceCreditUse.findMany({
+    where: {
+      releasedAt: null,
+      OR: [{ targetInvoiceId: { in: ids } }, { sourceInvoiceId: { in: ids } }],
+    },
+    select: { targetInvoiceId: true, sourceInvoiceId: true, amountPaise: true },
+  });
+  for (const use of uses) {
+    add(use.targetInvoiceId, -use.amountPaise);
+    add(use.sourceInvoiceId, use.amountPaise);
+  }
+  return balance;
+}
+
+/** What each invoice still owes, never below zero. */
+export async function outstandingPaiseByInvoice(
+  db: PrismaLike,
+  invoices: { id: string; totalPaise: number }[],
+): Promise<Map<string, number>> {
+  const balances = await readInvoiceBalances(db, invoices);
+  return new Map([...balances].map(([id, paise]) => [id, Math.max(0, paise)]));
 }
 
 /** What `/pay` charges and what a capture must equal to settle the invoice. */
@@ -161,6 +179,11 @@ export async function settleOrgInvoicePaid(
     where: { invoiceId },
     _sum: { amountPaise: true, returnedPaise: true },
   });
+  const credit = await tx.invoiceCreditUse.aggregate({
+    where: { targetInvoiceId: invoiceId, releasedAt: null },
+    _sum: { amountPaise: true },
+  });
+  const creditPaise = sumPaise(credit._sum.amountPaise);
 
   await dispatchWebhookEvent({
     prisma: tx,
@@ -172,6 +195,7 @@ export async function settleOrgInvoicePaid(
       paidPaise:
         sumPaise(received._sum.amountPaise) -
         sumPaise(received._sum.returnedPaise),
+      creditPaise,
       currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
@@ -205,6 +229,7 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
+          creditPaise,
           currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
@@ -251,12 +276,14 @@ export async function settleOrgInvoicePaid(
  * PAID → ISSUED: the bank took back a payment on a lost dispute, so the invoice
  * is due again under its own due date, and dunning starts from its first notice.
  * Its overage charges are owed with it; experts' pay already released stays
- * released. An invoice still owed for another reason keeps its state.
+ * released. An invoice still owed for another reason keeps its state. Answers whether it is due again.
  */
 export async function reopenInvoiceTx(
   tx: Tx,
   invoiceId: string,
-): Promise<void> {
+): Promise<boolean> {
+  // Its own unused credit can cover what the bank took; then nothing is due.
+  if ((await invoiceOutstandingPaise(tx, invoiceId)) === 0) return false;
   const reopened = await tx.organizationInvoice.updateMany({
     where: { id: invoiceId, status: "PAID" },
     data: {
@@ -271,7 +298,7 @@ export async function reopenInvoiceTx(
       pdfGeneratedAt: null,
     },
   });
-  if (reopened.count === 0) return;
+  if (reopened.count === 0) return false;
   await tx.overageEvent.updateMany({
     where: {
       overageBehavior: "CHARGE_ORG",
@@ -280,6 +307,7 @@ export async function reopenInvoiceTx(
     },
     data: { chargeStatus: "ACCRUED" },
   });
+  return true;
 }
 
 /** After commit: attempt the paid invoice's staged bell and owner email. */

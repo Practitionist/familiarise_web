@@ -51,6 +51,32 @@ import { ZonedDay } from "../../ZonedDay";
 
 const link = "min-h-6 font-medium text-foreground underline underline-offset-4";
 
+/** Credit that moved between this invoice and others, one line for each. */
+function CreditUses({
+  orgId,
+  uses,
+  sign,
+  preposition,
+}: Readonly<{
+  orgId: string;
+  uses: OrgInvoiceDetail["creditTaken"];
+  sign: "−" | "+";
+  preposition: "from" | "on";
+}>) {
+  return uses.map((use) => (
+    <span key={use.invoiceId} className="block">
+      {sign}
+      {rupees(use.amountPaise)} {preposition}{" "}
+      <Link
+        className={link}
+        href={`/dashboard/organization/${orgId}/billing/invoices/${use.invoiceId}`}
+      >
+        invoice {use.invoiceNumber}
+      </Link>
+    </span>
+  ));
+}
+
 function Lines({
   orgId,
   invoice,
@@ -85,6 +111,21 @@ function Lines({
             { label: "Before tax", value: rupees(invoice.subtotalPaise) },
             { label: "GST", value: rupees(tax) },
             { label: "Total", value: rupees(invoice.totalPaise) },
+            ...(invoice.creditTaken.length > 0
+              ? [
+                  {
+                    label: "Credit from earlier invoices",
+                    value: (
+                      <CreditUses
+                        orgId={orgId}
+                        uses={invoice.creditTaken}
+                        sign="−"
+                        preposition="from"
+                      />
+                    ),
+                  },
+                ]
+              : []),
             ...invoice.creditNotes.map((note) => ({
               label: `Credit note ${note.creditNoteNumber}`,
               value: (
@@ -106,6 +147,22 @@ function Lines({
                 </>
               ),
             })),
+            // It is owed with the rest once the invoice is due again.
+            ...(isPayable(invoice.status) && invoice.creditGiven.length > 0
+              ? [
+                  {
+                    label: "Credit already used",
+                    value: (
+                      <CreditUses
+                        orgId={orgId}
+                        uses={invoice.creditGiven}
+                        sign="+"
+                        preposition="on"
+                      />
+                    ),
+                  },
+                ]
+              : []),
             ...(isPayable(invoice.status)
               ? [
                   {

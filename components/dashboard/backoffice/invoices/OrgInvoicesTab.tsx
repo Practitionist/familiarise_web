@@ -31,6 +31,7 @@ import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import {
   ALL_STATUSES,
   AmountsLine,
+  CreditTakenLine,
   INVOICE_FILTER_KEYS,
   INVOICES_ENDPOINT,
   InvoiceListView,
@@ -166,6 +167,7 @@ export function OrgInvoicesTab() {
                   {invoice.gstin ? `GSTIN ${invoice.gstin}` : "no GSTIN"}
                 </span>
                 <AmountsLine invoice={invoice} />
+                <CreditTakenLine uses={invoice.creditTaken} />
               </>
             }
             meta={
@@ -208,7 +210,6 @@ export function OrgInvoicesTab() {
           orgId={noting.organization.id}
           orgName={noting.organization.name}
           invoice={noting}
-          outstandingPaise={noting.outstandingPaise}
           startWith={noting.status === "DRAFT" ? "" : "transfer"}
           onDone={() =>
             void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] })

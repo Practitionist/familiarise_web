@@ -838,6 +838,10 @@ export type OrgInvoiceIssuedPayload = OrgNotificationScope & {
   total: string;
   totalPaise: number;
   currency: string;
+  /** Set when credit of earlier invoices paid part of it. */
+  creditPaise?: number;
+  toPayPaise?: number;
+  toPay?: string;
   dueDate: string;
   dueDateIso?: string;
   dashboardUrl: string;
@@ -846,7 +850,7 @@ export type OrgInvoiceIssuedPayload = OrgNotificationScope & {
 
 export type OrgInvoiceIssuedInput = Omit<
   OrgInvoiceIssuedPayload,
-  "total" | "dueDateIso"
+  "total" | "toPay" | "dueDateIso"
 >;
 
 export type OrgInvoicePaidPayload = OrgNotificationScope & {
@@ -869,8 +873,10 @@ export type OrgInvoiceOverduePayload = OrgNotificationScope & {
   invoiceNumber: string;
   orgName: string;
   total: string;
+  /** What is still owed of it. */
   amount?: string;
   totalPaise: number;
+  owedPaise?: number;
   currency: string;
   daysLate: number;
   reminderStage: number;

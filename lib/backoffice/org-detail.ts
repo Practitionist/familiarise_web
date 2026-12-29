@@ -2,6 +2,7 @@ import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { toPlain } from "@/lib/data/serialize";
 import { readOpenLicence } from "@/lib/enterprise/licence-closing";
+import { readUnusedCreditPaise } from "@/lib/payments/billing/invoice-credit";
 import { disputeDebtPaise } from "@/lib/payments/ledger/wallet-debt";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
@@ -134,6 +135,8 @@ export async function readOrgDetail(orgId: string) {
     walletFrozen,
     // What a lost dispute on a top-up left it owing; new bookings wait for it.
     walletDebtPaise,
+    // Credit earlier invoices left; their next invoice uses it by itself.
+    unusedCreditPaise: await readUnusedCreditPaise(prisma, orgId),
     ssoProviders,
     // All a suspended organisation can be invoiced for.
     openLicence:
