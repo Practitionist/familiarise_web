@@ -24,6 +24,7 @@
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { Prisma, type DisputeStatus, type EarningStatus } from "@prisma/client";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
+import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
 
 /** The payload shape recordSystemError receives (lib/enterprise/system-events). */
 interface SystemErrorPayload {
@@ -238,8 +239,8 @@ const holds = createEarningsHoldStore<ExpertEarningRow, OrgEarningRow>();
 const store = {
   payments: new Map<string, PaymentRow>(),
   disputes: [] as DisputeRow[],
-  /** ExpertPayout id → its live status. */
-  payouts: new Map<string, string>(),
+  /** ExpertPayout id → its live row. */
+  payouts: new Map<string, Row>(),
   expertEarnings: holds.expert,
   orgEarnings: holds.org,
 };
@@ -331,12 +332,12 @@ function makeTxStub() {
         where,
         data,
       }: {
-        where: { id: string; status: { in: string[] } };
-        data: { status: string };
+        where: Where & { id: string };
+        data: Row;
       }) => {
-        const status = store.payouts.get(where.id);
-        if (!status || !where.status.in.includes(status)) return { count: 0 };
-        store.payouts.set(where.id, data.status);
+        const row = store.payouts.get(where.id);
+        if (!row || !matchesWhere(row, where)) return { count: 0 };
+        Object.assign(row, data);
         return { count: 1 };
       },
       // The cancel reads back the payouts its CAS missed that are still open.
@@ -346,7 +347,9 @@ function makeTxStub() {
         where: { id: { in: string[] }; status: { in: string[] } };
       }) =>
         where.id.in
-          .filter((id) => where.status.in.includes(store.payouts.get(id) ?? ""))
+          .filter((id) =>
+            where.status.in.includes(String(store.payouts.get(id)?.status)),
+          )
           .map((id) => ({ id })),
     },
     // Card-funded unless a test says otherwise (FIN-21).
@@ -539,14 +542,22 @@ describe("#1020-1 — a dispute hold records the prior status", () => {
 
 describe("a dispute pulls a share out of an unsent payout only by cancelling it", () => {
   test.each([
-    ["APPROVED", "CANCELLED", "HELD", null],
-    ["PROCESSING", "PROCESSING", "BATCHED", "po_1"],
+    ["APPROVED", null, "CANCELLED", "HELD", null],
+    ["PROCESSING", null, "CANCELLED", "HELD", null],
+    ["PROCESSING", new Date(), "PROCESSING", "BATCHED", "po_1"],
   ] as const)(
-    "a payout %s at the cancel ends %s; its earning is %s",
-    async (live, payoutAfter, earningAfter, payoutIdAfter) => {
+    "a payout %s with its send started at %s when cancelled ends %s; its earning is %s",
+    async (status, sendStartedAt, payoutAfter, earningAfter, payoutIdAfter) => {
       seedPayment(10_000);
-      // The batched read saw APPROVED; `live` is the payout's status at the CAS.
-      store.payouts.set("po_1", live);
+      // The batched read saw APPROVED; this is the payout at the CAS.
+      store.payouts.set("po_1", {
+        id: "po_1",
+        status,
+        sendStartedAt,
+        needsReconciliationAt: null,
+        providerPayoutId: null,
+        retryCount: 0,
+      });
       store.expertEarnings.push(
         ce({
           id: "ce_b",
@@ -558,13 +569,13 @@ describe("a dispute pulls a share out of an unsent payout only by cancelling it"
 
       await openDispute(10_000);
 
-      expect(store.payouts.get("po_1")).toBe(payoutAfter);
+      expect(store.payouts.get("po_1")?.status).toBe(payoutAfter);
       expect(rowOf("ce_b")).toMatchObject({
         status: earningAfter,
         payoutId: payoutIdAfter,
       });
       expect(mockReleaseClawbackRecovery).toHaveBeenCalledTimes(
-        live === "APPROVED" ? 1 : 0,
+        payoutAfter === "CANCELLED" ? 1 : 0,
       );
     },
   );

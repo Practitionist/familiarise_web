@@ -1495,9 +1495,9 @@ const DISPUTE_HOLDABLE: EarningStatus[] = [
 ];
 
 /**
- * Freezes the payment's unpaid earnings under this dispute's own hold. A share
- * batched into a payout not yet sent is pulled out first: that payout is
- * cancelled and its other earnings return to READY.
+ * Freezes the payment's unpaid earnings under this dispute's own hold. A payout
+ * whose send has not started, claimed or not, is cancelled first and its other
+ * earnings return to READY; one whose send started keeps its earnings.
  */
 async function placeDisputeHolds(
   tx: Tx,

@@ -67,11 +67,21 @@ When a host [ends a class early](../../booking/08-cancellation-flow.md#a-class-i
 
 A class session returned in full, or owed, also closes that session's room to the seat ([joining a room](../../stream/20-video/02-joining-and-access.md#the-seat)). Both read the same answer, so a new way to return a session closes its room too.
 
+## Money owed back stops a payout not yet sent
+
+**Decided** 29 December 2026 by the owner. **Enforced by** `cancelOpenPayoutsForPayments` (`lib/payments/payouts/cancel-open-payouts.ts`), on both rails.
+
+When a chargeback opens, a refund falls due or one is left to a person, every payout that holds the booking's pay is cancelled unless its request to the bank has started. That covers a PENDING or APPROVED payout and a PROCESSING one that is only prepared (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT`). Only that booking's pay waits: a chargeback or a person's item holds it, and an owed refund's marker keeps it out of the next batch. The payout's other earnings return to READY and go with the next payout. The tax staged on a prepared payout, its place under the daily caps and the debt it recovered are given back.
+
+For example, a ₹3,600 payout holds ₹1,200 of booking A and ₹2,400 of booking B, and booking A is disputed before the send. Nothing is sent, ₹1,200 is held, and ₹2,400 goes with the next payout.
+
+The cancel and the send's start mark write the same payout row by compare-and-set, so one of them wins ([the lock order](../../booking/30-pay-for-a-session-not-held.md#the-lock-order)). A payout whose send has started keeps all its earnings, and what is then lost comes back as a clawback. An open payout that was claimed before (`retryCount` above zero) or carries a gateway payout id may have reached the gateway, so it keeps its earnings too and is reported in one `OPEN_PAYOUT_NOT_CANCELLED_MAY_BE_IN_FLIGHT` system event; the claim gate holds it while money is owed back.
+
 ## A payout claimed earlier waits
 
-A refund [left to a person](../40-payouts/02-earnings-lifecycle.md#a-refund-left-to-a-person-holds-the-money) holds an unbatched earning and cancels a payout whose send has not started, claimed or not: its tax, its place in the day and the debt it recovered are undone. The item's transaction and the send's start mark write the same payout row, so one of them wins. A payout an earlier run had already claimed keeps its earnings, so the send gate of both rails also reads the open items itself (`awaitsPersonsAnswer` in `lib/payments/payouts/person-answer-gate.ts`): a released seat's, a class end's or a missed session's share, a class or webinar seat's credit return, or a held top-up with money left to send. The payout waits as for an owed refund and goes, once, when they are answered.
+A refund [left to a person](../40-payouts/02-earnings-lifecycle.md#a-refund-left-to-a-person-holds-the-money) holds an unbatched earning and stops a payout not yet sent (above). A payout an earlier run had already claimed keeps its earnings, so the send gate of both rails also reads the open items itself (`awaitsPersonsAnswer` in `lib/payments/payouts/person-answer-gate.ts`): a released seat's, a class end's or a missed session's share, a class or webinar seat's credit return, or a held top-up with money left to send. The payout waits as for an owed refund and goes, once, when they are answered.
 
-The send's transaction also locks the payout's earnings (`lockEarningsForSend`), and a door that writes an item writes them too (`touchBatchedEarnings`). So an item that commits while the send decides is read before anything is sent. One written after the request has started is too late to hold the payout: the item stays for a person, and its refund is taken back from the payee as a clawback. A payout already sent once and still unanswered past its retry window goes to finance, as it does for any other hold ([failed and lost payouts](../40-payouts/07-failed-and-lost-payouts.md)).
+The send's transaction also locks the payout's earnings (`lockEarningsForSend`), and a door that writes an item writes them too (`holdForPersonsAnswer`). So an item that commits while the send decides is read before anything is sent. One written after the request has started is too late to hold the payout: the item stays for a person, and its refund is taken back from the payee as a clawback. A payout already sent once and still unanswered past its retry window goes to finance, as it does for any other hold ([failed and lost payouts](../40-payouts/07-failed-and-lost-payouts.md)).
 
 ## Where in code
 

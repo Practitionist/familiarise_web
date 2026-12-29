@@ -7,6 +7,7 @@ vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 import { EarningsHoldReason, type EarningStatus } from "@prisma/client";
 
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
+import { matchesWhere, type Where } from "../fixtures/mem-db";
 import { OpsRefusal } from "../../lib/backoffice/ops-refusal-error";
 import type { Tx } from "../../lib/prisma";
 import {
@@ -40,11 +41,11 @@ function world() {
         where,
         data,
       }: {
-        where: { id: string; status: { in: string[] } };
+        where: Where & { id: string };
         data: { status: string };
       }) => {
         const payout = payouts.get(where.id);
-        if (!payout || !where.status.in.includes(payout.status))
+        if (!payout || !matchesWhere({ retryCount: 0, ...payout }, where))
           return { count: 0 };
         payout.status = data.status;
         return { count: 1 };

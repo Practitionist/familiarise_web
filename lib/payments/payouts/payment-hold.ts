@@ -97,7 +97,7 @@ export async function holdPaymentEarnings(
 }
 
 /** A no-op write on the payments' batched earnings: a send that locks them and read no item yet aborts and reads again (`lockEarningsForSend`). */
-export async function touchBatchedEarnings(
+async function touchBatchedEarnings(
   tx: Tx,
   paymentIds: readonly string[],
 ): Promise<void> {
@@ -140,7 +140,6 @@ export async function holdForPersonsAnswer(
     tx,
     holds.map((h) => h.paymentId),
     "Cancelled: a refund on a linked payment waits for a person",
-    { claimedUnsent: true },
   );
   if (cancelled.expert.length + cancelled.org.length > 0) {
     await holdPaymentEarnings(tx, holds);

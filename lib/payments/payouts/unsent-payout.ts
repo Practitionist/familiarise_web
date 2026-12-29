@@ -6,10 +6,10 @@ import type { Tx } from "@/lib/prisma";
 export const OPEN_PAYOUT_STATUSES = ["PENDING", "APPROVED"] as const;
 
 /** An open payout nothing was ever sent for: never claimed, no gateway payout bound. */
-export const NEVER_SENT = { retryCount: 0 } as const;
+const NEVER_SENT = { retryCount: 0 } as const;
 
 /** Nothing was sent for it: open and never claimed, or claimed with its first gateway request not started. The send-start mark writes the same row, so one of the two wins. */
-export const UNSENT = {
+const UNSENT = {
   OR: [
     { status: { in: [...OPEN_PAYOUT_STATUSES] }, ...NEVER_SENT },
     {

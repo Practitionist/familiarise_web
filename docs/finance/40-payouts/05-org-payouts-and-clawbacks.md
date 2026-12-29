@@ -46,6 +46,7 @@ stateDiagram-v2
   PENDING --> CANCELLED: organisation cancels, or money owed back
   APPROVED --> CANCELLED: money owed back, never claimed
   APPROVED --> PROCESSING: hourly run claims
+  PROCESSING --> CANCELLED: money owed back before the send
   APPROVED --> FAILED: account refused
   PROCESSING --> COMPLETED: bank confirms
   PROCESSING --> FAILED: refused, or not paid
@@ -54,7 +55,7 @@ stateDiagram-v2
   PROCESSING --> REVERSED: bank reverses first
 ```
 
-The bank can also reverse a `PENDING` or `APPROVED` payout; the drawing leaves those two edges out. `PAYOUT_ALLOWED_FROM` (`lib/enterprise/transitions.ts`) holds the ordinary moves; the late confirmation, the reversal before completion and the cancel for money owed (`cancelOpenPayoutsForPayments`) are their own conditional updates.
+The bank can also reverse a `PENDING` or `APPROVED` payout; the drawing leaves those two edges out. `PAYOUT_ALLOWED_FROM` (`lib/enterprise/transitions.ts`) holds the ordinary moves; the late confirmation, the reversal before completion and [the cancel for money owed](../30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent) (`cancelOpenPayoutsForPayments`) are their own conditional updates.
 
 **Inside the organisation.** `PATCH /api/organizations/[orgId]/payouts/[payoutId]` with `APPROVED` needs `payouts.manage`, a fresh session and `payouts.approve`, which Owner and Billing admin hold. The member who created the batch cannot approve it while a second holder exists. When only one person can approve, they approve their own by typing the organisation's slug, and the audit row records `selfApproved`. A scheduled batch has no human creator. Only a `PENDING` payout that Familiarise does not hold can be cancelled (409 `PAYOUT_HELD`): a cancel returns its earnings to `READY`, and a payout prepared from them would carry no hold.
 

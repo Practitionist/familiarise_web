@@ -157,6 +157,7 @@ import {
   WalletInsufficientFundsError,
   walletDebit,
 } from "../../lib/api/organizations/wallet";
+import { UNSENT_EXPERT_PAYOUT } from "../../lib/payments/payouts/unsent-payout";
 import type { Tx } from "../../lib/prisma";
 import { NO_MONEY_OWED_PAYMENT } from "../../scripts/earnings/release-earnings";
 
@@ -236,12 +237,7 @@ describe("a dispute opening against a payout batching the same earning", () => {
     await openDispute();
 
     expect(payoutsTable.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: "po-1",
-        status: { in: ["PENDING", "APPROVED"] },
-        retryCount: 0,
-        providerPayoutId: null,
-      },
+      where: { id: "po-1", ...UNSENT_EXPERT_PAYOUT },
       data: expect.objectContaining({ status: "CANCELLED" }),
     });
     expect(state.payouts[0].status).toBe("CANCELLED");
@@ -328,13 +324,13 @@ describe("a dispute opening against a payout batching the same earning", () => {
     expectNeverHeldAndBatched();
   });
 
-  it("the payout is claimed first: the dispute's cancel CAS loses, the earning stays batched and is never held", async () => {
+  it("the payout's send starts first: the dispute's cancel CAS loses, the earning stays batched and is never held", async () => {
     seedEarning();
     await createPayoutBatch();
     hooks.afterOpenPayoutEarningsRead = async () => {
       await payoutsTable.updateMany({
         where: { id: "po-1", status: "APPROVED" },
-        data: { status: "PROCESSING" },
+        data: { status: "PROCESSING", sendStartedAt: new Date() },
       });
     };
 
@@ -345,9 +341,7 @@ describe("a dispute opening against a payout batching the same earning", () => {
     );
     expect(payoutsTable.updateMany.mock.calls[cancel][0].where).toEqual({
       id: "po-1",
-      status: { in: ["PENDING", "APPROVED"] },
-      retryCount: 0,
-      providerPayoutId: null,
+      ...UNSENT_EXPERT_PAYOUT,
     });
     await expect(
       payoutsTable.updateMany.mock.results[cancel].value,

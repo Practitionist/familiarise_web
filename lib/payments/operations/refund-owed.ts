@@ -23,10 +23,7 @@ import {
   owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import {
-  holdPaymentEarnings,
-  touchBatchedEarnings,
-} from "@/lib/payments/payouts/payment-hold";
+import { holdForPersonsAnswer } from "@/lib/payments/payouts/payment-hold";
 import { namesKnownObligation, paysOnlyItsKey } from "./refund-purpose";
 import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
 import {
@@ -779,8 +776,8 @@ const OWED_REFUND_PAYOUT_CANCEL =
 /**
  * Stamps one marker on the caller's transaction. The first writer wins: a
  * payment that already owes a refund keeps its marker and this returns false.
- * A stamp cancels the unsent payouts that batched the payment's earnings, in
- * the same transaction; the earnings return to READY for the next batch.
+ * In the same transaction every payout of the payment whose send has not started
+ * is cancelled; the marker keeps this payment's earnings out of the next batch.
  */
 export async function stampRefundOwed(
   tx: Tx,
@@ -987,14 +984,13 @@ async function reportHeld(
       strict: true,
     });
   }
-  await holdPaymentEarnings(tx, [
+  await holdForPersonsAnswer(tx, [
     {
       paymentId: marker.paymentId,
       sourceRef: correlationId,
       note: handTopUpCopy(owedPaise, true),
     },
   ]);
-  await touchBatchedEarnings(tx, [marker.paymentId]);
   return held;
 }
 

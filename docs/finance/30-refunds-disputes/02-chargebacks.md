@@ -46,7 +46,7 @@ The events are `payment.dispute.created`, `.under_review`, `.action_required`, `
 
 `handleDisputeCreated` (`app/api/webhooks/utils.ts`) defers while no payment row exists or it is still `PENDING`; a payment in any other status, a `FAILED` or `EXPIRED` order included, gets the dispute. In one transaction it:
 
-- cancels any unsent payout that holds this payment's earnings, returning the others to `READY`;
+- cancels any payout that holds this payment's earnings and whose request to the bank has not started, prepared or not, returning the others to `READY` ([the rule](05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent));
 - places a `DISPUTE` hold on every unpaid expert and organisation earning;
 - freezes a mentorship plan the payment bought (`freezePlanForDispute`): an open reschedule proposal closes at no cost to either side, sessions ahead go back to the plan, the plan is marked paused and both sides are told once. A consultation keeps its session;
 - tells the payer.
