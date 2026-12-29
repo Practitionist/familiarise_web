@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/core";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import {
   CronLeaseLostError,
@@ -54,15 +55,21 @@ const LEASE_EXPIRED_SWEEP_MESSAGE = "Lease expired (stale RUNNING row swept)";
 const sweptResultSchema = z.object({
   reason: z.string().optional(),
   takenOverBy: z.string().optional(),
+  checkpoint: z.string().nullable().optional(),
 });
 
 /** Handed to a locked job; `signal` aborts once this run no longer owns its lease. */
 export interface CronLease {
   readonly signal: AbortSignal;
+  /** Records a checkpoint now, so it outlives a run that fails, dies or is taken over; the run's own result replaces it. */
+  readonly saveCheckpoint: (checkpoint: string) => Promise<void>;
 }
 
 /** A fail-open run holds no lease, so nothing can take it over. */
-const UNLOCKED_LEASE: CronLease = { signal: new AbortController().signal };
+const UNLOCKED_LEASE: CronLease = {
+  signal: new AbortController().signal,
+  saveCheckpoint: async () => undefined,
+};
 
 /** `/api/health` reads it as production's dead-man signal. */
 const HEARTBEAT_KEY = "cron:heartbeat:last";
@@ -246,7 +253,7 @@ export async function withCronLock<T>(
     // The partial unique index allows at most one RUNNING row per job.
     const running = await delegate.findFirst({
       where: { jobName, status: "RUNNING" },
-      select: { id: true, startedAt: true, createdAt: true },
+      select: { id: true, startedAt: true, createdAt: true, result: true },
     });
     if (running && running.startedAt > cutoff) {
       throw new CronLockHeldError(jobName, running.id);
@@ -258,6 +265,8 @@ export async function withCronLock<T>(
           id: running.id,
           status: "RUNNING",
           startedAt: { lte: cutoff },
+          // A checkpoint saved since the read fails the sweep; the job's next tick reads it.
+          result: { equals: running.result ?? Prisma.DbNull },
         },
         data: {
           status: "FAILED",
@@ -265,7 +274,11 @@ export async function withCronLock<T>(
           durationMs: Math.max(0, now.getTime() - running.createdAt.getTime()),
           errorLog: LEASE_EXPIRED_SWEEP_MESSAGE,
           outcome: "FAILED",
-          result: { reason: "lease-expired", takenOverBy: rowId },
+          result: {
+            ...checkpointOf(running.result),
+            reason: "lease-expired",
+            takenOverBy: rowId,
+          },
         },
       });
       if (swept.count > 0) noteCounter("leaseTakeover");
@@ -319,9 +332,24 @@ export async function withCronLock<T>(
     return lost;
   };
 
+  const saved: { current: { checkpoint: string } | null } = { current: null };
+  const saveCheckpoint = async (checkpoint: string): Promise<void> => {
+    // Never on a lease that has run out: a run taking over may already have copied the last checkpoint.
+    const kept = await delegate.updateMany({
+      where: {
+        id: executionId,
+        status: "RUNNING",
+        startedAt: { gt: new Date(Date.now() - ttlMs) },
+      },
+      data: { result: { checkpoint } },
+    });
+    if (kept.count === 0) throw await leaseLost();
+    saved.current = { checkpoint };
+  };
+
   let result: T;
   try {
-    result = await fn({ signal: renewal.signal });
+    result = await fn({ signal: renewal.signal, saveCheckpoint });
   } catch (err) {
     renewal.stop();
     if (renewal.signal.aborted) throw await leaseLost();
@@ -332,6 +360,7 @@ export async function withCronLock<T>(
       acquiredAtMs,
       "FAILED",
       err,
+      saved.current,
     );
     if (finish === "lost") throw await leaseLost();
     throw err;
@@ -348,7 +377,7 @@ export async function withCronLock<T>(
     outcome === "FAILED" || outcome === "PARTIAL"
       ? new Error(`Job returned ${outcome}`)
       : undefined,
-    checkpointOf(result),
+    checkpointOf(result) ?? saved.current,
   );
   // A takeover between the last renewal and the finish shows only here.
   if (finish === "lost") throw await leaseLost();
