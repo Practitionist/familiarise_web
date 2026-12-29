@@ -18,6 +18,7 @@ import {
   approvedOrgPayout,
   mintApproved,
   seedReadyEarning,
+  seedReadyOrgShare,
   seedVerifiedAccount,
 } from "./harness-payout-failures";
 import { balancePaise, seedDebt } from "./harness-payouts";
@@ -104,30 +105,8 @@ export async function expertClaim(): Promise<Claim> {
 export async function orgClaim(): Promise<Claim> {
   const host = await seedHost();
   const { orgId } = await seedOrgWithExpert(host);
-  const share = async (paise: number) => {
-    // The expert's own share is not the subject: it waits.
-    const expert = await seedReadyEarning(
-      host.expertProfileId,
-      (await seedLearner()).userId,
-      paise,
-    );
-    await prisma.expertEarnings.update({
-      where: { id: expert.id },
-      data: { status: "PENDING", holdUntilAt: null },
-    });
-    return prisma.organizationEarnings.create({
-      data: {
-        organizationId: orgId,
-        paymentId: expert.paymentId,
-        grossAmountPaise: expert.grossAmountPaise,
-        platformFeePaise: BigInt(0),
-        orgSharePaise: BigInt(paise),
-        expertSharePaise: BigInt(0),
-        status: "READY",
-        holdUntilAt: new Date(Date.now() - HOUR_MS),
-      },
-    });
-  };
+  const share = (paise: number) =>
+    seedReadyOrgShare(orgId, host.expertProfileId, paise);
   const [a, b] = [await share(A), await share(B)];
   const id = await approvedOrgPayout(orgId);
   const payout = () =>

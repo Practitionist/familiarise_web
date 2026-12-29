@@ -194,6 +194,50 @@ const holdsOf = (paymentId: string) => ({
   ],
 });
 
+/** One booking paying an expert and an organisation: one payout not sent, the other with the bank. */
+describe("a staff hold on a booking whose other payout the bank has", () => {
+  it.each([
+    ["the expert's", expertClaim, orgClaim],
+    ["the organisation's", orgClaim, expertClaim],
+  ])("is refused and leaves %s unsent payout alone", async (_, own, other) => {
+    const [unsent, sent] = [await own(), await other()];
+    const started = {
+      status: "PROCESSING",
+      sendStartedAt: new Date(),
+    } as const;
+    const toBookingA = {
+      where: { paymentId: sent.a, status: "BATCHED" },
+      data: { paymentId: unsent.a },
+    } as const;
+    if (other === orgClaim) {
+      await prisma.organizationPayout.update({
+        where: { id: sent.payoutId },
+        data: started,
+      });
+      await prisma.organizationEarnings.updateMany(toBookingA);
+    } else {
+      await prisma.expertPayout.update({
+        where: { id: sent.payoutId },
+        data: started,
+      });
+      await prisma.expertEarnings.updateMany(toBookingA);
+    }
+
+    // A host's removal of an attendee records the refusal and commits the rest.
+    const refused = await prisma.$transaction((tx) =>
+      holdPaymentForCase(tx, {
+        caseId: newId(),
+        paymentId: unsent.a,
+        note: "database tier",
+      }).catch((error: unknown) => error),
+    );
+
+    expect(refused).toMatchObject({ code: "PAYOUT_IN_FLIGHT" });
+    expect((await unsent.payout()).status).toBe("APPROVED");
+    expect((await unsent.shares()).a).toEqual(["BATCHED", unsent.payoutId]);
+  });
+});
+
 /** The send's start and the door on two connections: the later one waits on the payout row and reads what the first left. */
 describe("the send's start on an open transaction", () => {
   const starts = (claim: Claim) => (tx: Tx) =>
