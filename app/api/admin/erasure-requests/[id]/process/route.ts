@@ -28,10 +28,12 @@ import {
   describeLiveBookings,
   erasureBookingBlock,
   ErasureBlockedByBookingsError,
+  ErasureBlockedBySoleOwnerError,
   hasMoneyInFlight,
   moneyInFlightForUser,
   scrubUser,
   soleOwnerOrganizationsForUser,
+  type SoleOwnerOrganization,
   type ErasureBookingBlock,
 } from "@/lib/compliance/erasure/scrub-user";
 import {
@@ -79,6 +81,15 @@ function bookingBlockRefusal(block: ErasureBookingBlock): OpsRefusal {
   );
 }
 
+/** The operator's 409 for the only active owner of an organisation. */
+const soleOwnerRefusal = (organizations: SoleOwnerOrganization[]) =>
+  new OpsRefusal(
+    "ERASURE_BLOCKED_SOLE_ORG_OWNER",
+    "Erasure is blocked while the user is the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
+    409,
+    { organizations },
+  );
+
 /** The account an open request is about; a missing or closed request, or one whose account is gone, is refused. */
 async function openRequestUserId(id: string): Promise<string> {
   const request = isId(id)
@@ -117,14 +128,7 @@ async function assertErasable(userId: string): Promise<void> {
   }
 
   const soleOwnedOrgs = await soleOwnerOrganizationsForUser(prisma, userId);
-  if (soleOwnedOrgs.length > 0) {
-    throw new OpsRefusal(
-      "ERASURE_BLOCKED_SOLE_ORG_OWNER",
-      "Erasure is blocked while the user is the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
-      409,
-      { organizations: soleOwnedOrgs },
-    );
-  }
+  if (soleOwnedOrgs.length > 0) throw soleOwnerRefusal(soleOwnedOrgs);
 
   // Erasure never cancels a booking: what the user still hosts or holds would
   // outlive an account that can no longer sign in, so the operator ends it first.
@@ -209,6 +213,11 @@ async function erasureStopped(
   if (err instanceof ErasureBlockedByBookingsError) {
     await returnUnscrubbedRequest(prisma, { id, userId });
     return bookingBlockRefusal(err.block);
+  }
+  // A co-owner left after the check above: the scrub rolled back whole.
+  if (err instanceof ErasureBlockedBySoleOwnerError) {
+    await returnUnscrubbedRequest(prisma, { id, userId });
+    return soleOwnerRefusal(err.organizations);
   }
   // Not refused for good: the request waits for another admin.
   if (err instanceof LastAdminError) {

@@ -43,22 +43,29 @@ flowchart LR
 
 Bodies are JSON. Answers have `Cache-Control: private, no-store`. The strict response schemas are in `schemas/mobile/v1/`, and `schemas/mobile/v1/examples/` has one example per answer, the same files the app's tests read.
 
-| Door                                | Body                             | Answer                                                   |
-| ----------------------------------- | -------------------------------- | -------------------------------------------------------- |
-| `GET /config`                       | none, no sign-in                 | 200: oldest app version, sign-in methods, features       |
-| `POST /auth/sign-up`                | `name`, `email`, `password`      | 202, no body. The same for a new and for a known address |
-| `POST /auth/verify-email`           | `email`, `code`, `password`      | 200 with a token                                         |
-| `POST /auth/resend-code`            | `email`                          | 202, no body                                             |
-| `POST /auth/sign-in`                | `email`, `password`              | 200 with a token                                         |
-| `POST /auth/google`                 | `idToken`, `nonce`               | 200 with a token                                         |
-| `POST /auth/forgot-password`        | `email`                          | 202, no body                                             |
-| `POST /auth/reset-password`         | `email`, `code`, `newPassword`   | 204. Every session of the account ends                   |
-| `POST /auth/change-password`        | `currentPassword`, `newPassword` | 200 with a **new** token. Every other session ends       |
-| `GET /auth/session`                 | none                             | 200: `session.expiresAt` and `user`                      |
-| `POST /auth/sign-out`               | none                             | 204, also when the session is already over               |
-| `GET /auth/sessions`                | none                             | 200: a list of devices                                   |
-| `DELETE /auth/sessions/{id}`        | none                             | 204, also for an id that is not one of the person's      |
-| `POST /auth/sessions/revoke-others` | none                             | 204                                                      |
+| Door                                | Body                                     | Answer                                                          |
+| ----------------------------------- | ---------------------------------------- | --------------------------------------------------------------- |
+| `GET /config`                       | none, no sign-in                         | 200: oldest app version, sign-in methods, features              |
+| `POST /auth/sign-up`                | `name`, `email`, `password`              | 202, no body. The same for a new and for a known address        |
+| `POST /auth/verify-email`           | `email`, `code`, `password`              | 200 with a token                                                |
+| `POST /auth/resend-code`            | `email`                                  | 202, no body                                                    |
+| `POST /auth/sign-in`                | `email`, `password`                      | 200 with a token                                                |
+| `POST /auth/google`                 | `idToken`, `nonce`                       | 200 with a token                                                |
+| `POST /auth/forgot-password`        | `email`                                  | 202, no body                                                    |
+| `POST /auth/reset-password`         | `email`, `code`, `newPassword`           | 204. Every session of the account ends                          |
+| `POST /auth/change-password`        | `currentPassword`, `newPassword`         | 200 with a **new** token. Every other session ends              |
+| `GET /auth/session`                 | none                                     | 200: `session.expiresAt` and `user`                             |
+| `POST /auth/sign-out`               | none                                     | 204, also when the session is already over                      |
+| `GET /auth/sessions`                | none                                     | 200: a list of devices                                          |
+| `DELETE /auth/sessions/{id}`        | none                                     | 204, also for an id that is not one of the person's             |
+| `POST /auth/sessions/revoke-others` | none                                     | 204                                                             |
+| `GET /onboarding`                   | none                                     | 200: where the person stands, what is missing, the form's rules |
+| `POST /onboarding`                  | the answers and consent                  | 200: the person, and whether the expert check was filed         |
+| `POST /onboarding/gate`             | `dateOfBirth` and consent                | 200, for an invited person or a member of an organisation       |
+| `POST /onboarding/expert`           | the answers and consent                  | 200: adds the expert side to a finished person                  |
+| `GET /onboarding/draft`             | none                                     | 200: the kept answers, or `draft: null`                         |
+| `PUT /onboarding/draft`             | `baseVersion`, `path`, `step`, `answers` | 200: the new `version`                                          |
+| `DELETE /onboarding/draft`          | none                                     | 204                                                             |
 
 **Lists** take `?limit` (20 when absent, at most 50) and `?cursor`, and answer `{ items, nextCursor }`, newest first. `nextCursor` is null on the last page.
 
@@ -72,6 +79,18 @@ Bodies are JSON. Answers have `Cache-Control: private, no-store`. The strict res
 - **Google** signs in an existing account and never creates one. The app gives Google the lower-case hexadecimal SHA-256 of a random nonce and sends the nonce itself. A token opens one session, and `/api/auth` takes no ID token.
 - **Google is added to an account** by email only when Google runs the mailbox, as on the web.
 - **An organisation that enforces its own sign-in** is answered with 403 `SSO_REQUIRED`.
+
+### Rules of the onboarding doors
+
+- **One set of rules.** The doors call the web wizard's own functions, and `missing` is found by the submit's own schemas ([onboarding](../onboarding/README.md)).
+- **Answers are flat, by the wizard's names** (`ANSWER_FIELDS` in `schemas/mobile/v1/onboarding.ts`), the same in a draft and in a submit. A date of birth is `YYYY-MM-DD`, weekly hours are minutes after midnight UTC, and `timezone` is required because a server cannot guess it. The email is always the account's.
+- **State.** `GATE` is an invited person or an organisation's member, who gives a date of birth and consent only. `WIZARD` is everybody else who has not finished. `COMPLETE` with `canAddExpert` may add an expert profile.
+- **Steps have names, not numbers.** A web draft at "Your hours" opens in the app at `availability`.
+- **One draft for both.** A save names the version it started from. When the web saved meanwhile, the answer is 409 `DRAFT_CONFLICT` and the newer answers stay. Consent is asked at the submit and never kept.
+- **The three submits need an `Idempotency-Key`** of 10 to 255 characters. A repeat with the same key and body does nothing and answers the same. A refusal frees the key.
+- **An expert needs a field, a description and one weekly time or date** to finish, as in the web wizard. A draft may lack anything. Documents for the expert check can wait: `verification` is then `DEFERRED`.
+
+**Example.** Priya starts as an expert on her laptop, stops at "Your hours" and opens the app. `GET /onboarding` answers `draft.step: "availability"` and lists `weeklySlots`, `termsAccepted` and `privacyAccepted` as missing. She adds Monday 09:30 to 10:30 IST (240 to 300), accepts the terms and submits.
 
 **Example.** Priya Anderson signs in on her phone on Monday 11 January 2027 at 10:00 IST and gets a token whose session ends on 10 February. At 18:00 she changes her password: her laptop is signed out, the phone's old token stops working, and the answer holds the token the phone uses from then on.
 
@@ -90,32 +109,41 @@ Every answer of a door or of the edge that is not 2xx has one shape:
 }
 ```
 
-`code` never changes, `message` may. `fields` comes with `VALIDATION_FAILED` only. `requestId` is in the server's log beside the code. On a call that carries a token, 401 always means that the session is over. The other two 401 codes, `INVALID_CREDENTIALS` and `INVALID_ID_TOKEN`, come only from sign-in and Google, which are called without one. A method that a path does not have is the one exception to the shape: Next answers 405 without a body.
+`code` never changes, `message` may. `fields` names the fields a refusal is about. `requestId` is in the server's log beside the code. On a call that carries a token, 401 always means that the session is over. The other two 401 codes, `INVALID_CREDENTIALS` and `INVALID_ID_TOKEN`, come only from sign-in and Google, which are called without one. A method that a path does not have is the one exception to the shape: Next answers 405 without a body.
 
-| Status | Code                         | Meaning                                                                     |
-| ------ | ---------------------------- | --------------------------------------------------------------------------- |
-| 400    | `INVALID_ID`                 | An id in the path or a cursor is not an id                                  |
-| 401    | `INVALID_CREDENTIALS`        | Sign-in: the email or the password is wrong                                 |
-| 401    | `INVALID_ID_TOKEN`           | The Google token did not verify, or was used before                         |
-| 403    | `INVALID_CREDENTIALS`        | Verify: not the password this account signed up with                        |
-| 403    | `EMAIL_NOT_VERIFIED`         | Sign-in: the password is right, and a new code was mailed                   |
-| 403    | `PROVIDER_EMAIL_NOT_TRUSTED` | Google does not run this mailbox. The same whether or not an account has it |
-| 403    | `ACCOUNT_NOT_LINKED`         | An account has this address and Google may not be added to it               |
-| 403    | `SSO_REQUIRED`               | The person's organisation has its own sign-in                               |
-| 404    | `NO_ACCOUNT_FOR_GOOGLE`      | No account goes with this Google sign-in, and none is created               |
-| 404    | `NOT_FOUND`                  | No such door                                                                |
-| 409    | `NO_PASSWORD`                | Change password: the account has none yet                                   |
-| 422    | `VALIDATION_FAILED`          | A field is missing or breaks a rule                                         |
-| 422    | `INVALID_CREDENTIALS`        | Change password: the current password is wrong                              |
-| 422    | `INVALID_CODE`               | The code is wrong and can be tried again                                    |
-| 422    | `CODE_EXPIRED`               | No code can be tried any more                                               |
-| 422    | `PASSWORD_COMPROMISED`       | The new password is in a known breach                                       |
-| 429    | `RATE_LIMITED`               | Too many requests. `Retry-After` says how long to wait                      |
-| 429    | `TOO_MANY_CODES`             | Too many codes for this address. `Retry-After` says how long to wait        |
-| 500    | `INTERNAL_ERROR`             | A fault, reported to Sentry                                                 |
-| 503    | `EMAIL_UNAVAILABLE`          | The site cannot send mail                                                   |
-| 503    | `PROVIDER_UNAVAILABLE`       | Google sign-in is not set up on this server                                 |
-| 503    | `MAINTENANCE`                | The site is in maintenance                                                  |
+| Status | Code                                             | Meaning                                                                     |
+| ------ | ------------------------------------------------ | --------------------------------------------------------------------------- |
+| 400    | `INVALID_ID`                                     | An id in the path or a cursor is not an id                                  |
+| 401    | `INVALID_CREDENTIALS`                            | Sign-in: the email or the password is wrong                                 |
+| 401    | `INVALID_ID_TOKEN`                               | The Google token did not verify, or was used before                         |
+| 403    | `INVALID_CREDENTIALS`                            | Verify: not the password this account signed up with                        |
+| 403    | `EMAIL_NOT_VERIFIED`                             | Sign-in: the password is right, and a new code was mailed                   |
+| 403    | `PROVIDER_EMAIL_NOT_TRUSTED`                     | Google does not run this mailbox. The same whether or not an account has it |
+| 403    | `ACCOUNT_NOT_LINKED`                             | An account has this address and Google may not be added to it               |
+| 403    | `SSO_REQUIRED`                                   | The person's organisation has its own sign-in                               |
+| 404    | `NO_ACCOUNT_FOR_GOOGLE`                          | No account goes with this Google sign-in, and none is created               |
+| 404    | `NOT_FOUND`                                      | No such door                                                                |
+| 400    | `IDEMPOTENCY_KEY_REQUIRED`                       | An onboarding submit without a key                                          |
+| 403    | `GATE_NOT_ELIGIBLE`                              | The gate is for invited people and members                                  |
+| 409    | `DRAFT_CONFLICT`                                 | A newer draft was saved on another device                                   |
+| 409    | `ALREADY_ONBOARDED`                              | Onboarding was finished before, with another path or on another device      |
+| 409    | `EXPERT_NOT_AVAILABLE`, `IDENTITY_ALREADY_ADDED` | The person may not add an expert profile, or has one                        |
+| 409    | `PHONE_TAKEN`                                    | Another account has this phone number                                       |
+| 409    | `IDEMPOTENCY_IN_FLIGHT`                          | The first request with this key is still running                            |
+| 422    | `IDEMPOTENCY_KEY_REUSED`                         | The key was used with another body                                          |
+| 422    | `INVALID_SELECTION`, or a code of the hours      | A choice or a time the website does not take                                |
+| 409    | `NO_PASSWORD`                                    | Change password: the account has none yet                                   |
+| 422    | `VALIDATION_FAILED`                              | A field is missing or breaks a rule                                         |
+| 422    | `INVALID_CREDENTIALS`                            | Change password: the current password is wrong                              |
+| 422    | `INVALID_CODE`                                   | The code is wrong and can be tried again                                    |
+| 422    | `CODE_EXPIRED`                                   | No code can be tried any more                                               |
+| 422    | `PASSWORD_COMPROMISED`                           | The new password is in a known breach                                       |
+| 429    | `RATE_LIMITED`                                   | Too many requests. `Retry-After` says how long to wait                      |
+| 429    | `TOO_MANY_CODES`                                 | Too many codes for this address. `Retry-After` says how long to wait        |
+| 500    | `INTERNAL_ERROR`                                 | A fault, reported to Sentry                                                 |
+| 503    | `EMAIL_UNAVAILABLE`                              | The site cannot send mail                                                   |
+| 503    | `PROVIDER_UNAVAILABLE`                           | Google sign-in is not set up on this server                                 |
+| 503    | `MAINTENANCE`                                    | The site is in maintenance                                                  |
 
 ## 4. Limits and maintenance
 
@@ -148,6 +176,7 @@ The website's own wait after wrong passwords and its daily cap on mail to one ad
 
 - `app/api/mobile/v1/`, `schemas/mobile/v1/`, `lib/mobile/v1/`.
 - `middleware.ts`, with `lib/mobile/v1/bearer.ts` and `path.ts`.
+- `lib/onboarding/`, shared with the web wizard.
 - `lib/auth/browser-cookies.ts`, `mobile-google-policy.ts`, `password-reset-code.ts`, `record-reauthentication.ts`.
 - Tests: `__tests__/mobile/`.
 

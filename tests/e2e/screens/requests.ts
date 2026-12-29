@@ -25,6 +25,20 @@ export function requestsScreen(page: Page) {
         .click();
     },
     booked,
+    /** A paid request: the times are held until the learner pays. */
+    timesHeld: page.getByRole("dialog", { name: "Times held" }),
+    async showMentorships() {
+      await page.getByRole("tab", { name: /^Mentorships/ }).click();
+    },
+    /** Opens the page where the expert places the plan's sessions, and lets it pick them. */
+    async placeThisWeek(planTitle: string) {
+      await row(planTitle)
+        .getByRole("link", { name: "Set times", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Auto-schedule this week" })
+        .click();
+    },
     async closeBooked() {
       await booked.getByRole("button", { name: "Back to requests" }).click();
     },

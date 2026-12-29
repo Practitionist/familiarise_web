@@ -44,7 +44,7 @@ export function formatDateTime(
 /**
  * The ONE money line, always with an amount: the derivation's plan arithmetic
  * when it has one, its own line once money moved, else the plan price in
- * front of its not-due sentence; a free trial says so (QA #1783 case 2).
+ * front of its not-due sentence; a free trial says so.
  */
 export function moneyLine(
   row: Pick<InboxRowInput, "kind" | "amountPaise" | "currency">,

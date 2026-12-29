@@ -174,6 +174,8 @@ export const onboardingDraftLimiter = makeLimiter(
   "1 m",
   "rl:onboarding-draft",
 );
+/** 30 per hour per user — POST /api/user/content/tags */
+export const skillTagLimiter = makeLimiter(30, "1 h", "rl:skill-tag");
 /** 10 per hour per user — POST /api/verification/submit + /resubmit */
 export const verificationSubmitLimiter = makeLimiter(
   10,

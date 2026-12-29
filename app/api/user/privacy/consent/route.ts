@@ -78,7 +78,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireApiAuth();
+  const auth = await requireApiAuth({ onboarded: true });
   if (auth.error) return auth.error;
   const userId = auth.session.user.id;
 

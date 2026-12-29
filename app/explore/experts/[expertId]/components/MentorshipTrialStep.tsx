@@ -1,10 +1,10 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle, Loader2 } from "lucide-react";
 import { z } from "zod";
 
@@ -24,6 +24,7 @@ import {
   userMessageFrom,
 } from "@/lib/errors/client-refusal";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
+import { authHref, onboardingHref } from "@/lib/navigation/auth-return";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { formatDateTimeLabel } from "@/lib/time/display";
 import { cn } from "@/utils/tailwind";
@@ -51,6 +52,14 @@ async function readEligibility(ids: {
     await requireJsonResponse(response, "Eligibility check failed"),
   ).data;
 }
+
+/** Back from onboarding: the trial step opens with the time that was picked. */
+const trialLinkSchema = z.object({
+  action: z.literal("trial"),
+  plan: z.string().min(1),
+  startsAt: z.string().datetime(),
+  endsAt: z.string().datetime(),
+});
 
 const createdAnswerSchema = z.object({
   checkoutUrl: z.string().nullish(),
@@ -107,7 +116,15 @@ export function MentorshipTrialStep({
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [notes, setNotes] = useState("");
-  const [pick, setPick] = useState<SingleTimeValue | null>(null);
+  const searchParams = useSearchParams();
+  const [pick, setPick] = useState<SingleTimeValue | null>(() => {
+    const link = trialLinkSchema.safeParse(
+      Object.fromEntries(searchParams?.entries() ?? []),
+    );
+    return link.success && link.data.plan === mentorshipPlanId
+      ? { startsAt: link.data.startsAt, endsAt: link.data.endsAt }
+      : null;
+  });
   // Set when the server answered that the learner holds a seat at the picked time.
   const [seatClash, setSeatClash] = useState<{ accepted: boolean } | null>(
     null,
@@ -139,11 +156,14 @@ export function MentorshipTrialStep({
   });
   const refusedReason = early && !early.isEligible ? early.reason : null;
 
-  // Back on this expert with this plan's trial step open after sign-in.
-  const signInHref = useMemo(() => {
-    const returnTo = `${pathname}?${new URLSearchParams({ action: "trial", plan: mentorshipPlanId }).toString()}`;
-    return `/auth/signin?callbackUrl=${encodeURIComponent(returnTo)}`;
-  }, [pathname, mentorshipPlanId]);
+  // Back on this expert with this plan's trial step open after sign-in or onboarding.
+  const trialStepHref = (time?: SingleTimeValue) =>
+    `${pathname}?${new URLSearchParams({
+      action: "trial",
+      plan: mentorshipPlanId,
+      ...(time ? { startsAt: time.startsAt, endsAt: time.endsAt } : {}),
+    }).toString()}`;
+  const signInHref = authHref("signin", trialStepHref());
 
   const handleSubmit = async () => {
     if (!session?.user?.id) {
@@ -228,6 +248,13 @@ export function MentorshipTrialStep({
         error.code === "SEAT_CLASH_UNCONFIRMED"
       ) {
         setSeatClash({ accepted: false });
+        return;
+      }
+      if (
+        error instanceof ApiResponseError &&
+        error.code === "ONBOARDING_REQUIRED"
+      ) {
+        router.push(onboardingHref(trialStepHref(pick)));
         return;
       }
       console.warn("Trial request failed", error);

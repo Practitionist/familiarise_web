@@ -14,6 +14,8 @@ vi.mock("../../lib/prisma", () => ({
       deleteMany: (...args: unknown[]) => mockVerificationDeleteMany(...args),
     },
     user: { updateMany: (...args: unknown[]) => mockUserUpdateMany(...args) },
+    cookiePreference: { upsert: vi.fn() },
+    notificationPreference: { upsert: vi.fn() },
     consentArtifact: {
       create: (...args: unknown[]) => mockConsentCreate(...args),
     },
@@ -24,13 +26,13 @@ vi.mock("../../lib/email", () => ({
   sendPasswordChangedEmail: vi.fn(),
 }));
 vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
-vi.mock("../../lib/compliance/dpdp", () => ({
-  buildSignupConsentArtifacts: () => [{ purpose: "signup" }],
-}));
 
+import { scheduleAfter } from "../../lib/api/after-safe";
 import {
   emailOtpVerificationIdentifiers,
   onPasswordChanged,
+  provisionNewUser,
+  welcomeVerifiedUser,
 } from "../../lib/auth/account-lifecycle";
 
 const user = { id: "u1", email: "Asha@Example.com", name: "Asha Rao" };
@@ -76,7 +78,7 @@ describe("onPasswordChanged", () => {
     expect(mockUserUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("verifies and welcomes on reset without stamping sign-up consent", async () => {
+  it("verifies and welcomes on reset without recording consent", async () => {
     await onPasswordChanged(user, {
       viaReset: true,
       notify: false,
@@ -86,6 +88,25 @@ describe("onPasswordChanged", () => {
       where: { id: "u1", emailVerified: false },
       data: { emailVerified: true },
     });
+    expect(mockConsentCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("before onboarding asks for it, no consent is recorded", () => {
+  it("when the email address is verified", async () => {
+    await welcomeVerifiedUser(user);
+
+    expect(scheduleAfter).toHaveBeenCalledTimes(1);
+    expect(mockConsentCreate).not.toHaveBeenCalled();
+  });
+
+  it("on a first sign-in with Google or LinkedIn", async () => {
+    await provisionNewUser(
+      { ...user, emailVerified: true },
+      "/callback/google",
+    );
+
+    expect(scheduleAfter).toHaveBeenCalledTimes(1);
     expect(mockConsentCreate).not.toHaveBeenCalled();
   });
 });

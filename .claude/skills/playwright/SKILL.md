@@ -14,12 +14,12 @@ When asked for the next journey or a number of lanes (`$ARGUMENTS`, default 1), 
 
 ## Writing one journey
 
-1. **Is it worth a journey?** Its failure must stop a person from doing something that matters, and no cheaper test may show it. Vendors are off, so a flow that needs a payment, a call, a chat or an email that arrives cannot be one. A flow may start after the email: from a row the fixture wrote, or a link whose token the database holds in plain form.
+1. **Is it worth a journey?** Its failure must stop a person from doing something that matters, and no cheaper test may show it. Payments work against the Razorpay stand-in. Every other vendor is off, so a flow that needs a call, a chat or an email that arrives cannot be one, and neither can a payout. A flow may start after the email: from a row the fixture wrote, or a link whose token the database holds in plain form.
 2. **Read the flow in the code.** Open the page, the route and the status transition. Look for what vendors being off changes. If the flow cannot finish without a vendor, take the lane out as `parallel-lanes.md` says ("The lane cannot be done"); do not add a switch to the product.
 3. **Write the plan** as the first text of the draft pull request: who the person is, what they do, what they read on the screen, which row in Postgres proves it, and what the fixture lacks. About ten lines.
 4. **Extend the fixture** in `tests/e2e/support/people.ts` and `seed.ts`. Add your own person or plan; never change one that another journey uses. Every journey must pass in any order.
 5. **Write the screen helper** in `tests/e2e/screens/`, one per screen. Selectors live only there: role, label and visible text. A control without an accessible name gets one in the product, which is the only product change allowed here.
-6. **Write the spec** in `tests/e2e/local/<journey>.spec.ts`, importing `test` and `expect` from `../support/test`. Check the screen and the row. Use `expect.poll` for a row that is written after the click, and never a fixed wait.
+6. **Write the spec** in `tests/e2e/local/<journey>.spec.ts`, or in `tests/e2e/organisations/` when an organisation pays, importing `test` and `expect` from `../support/test`. Check the screen and the row. Use `expect.poll` for a row that is written after the click, and never a fixed wait.
 7. **Check what you can here:** `node_modules/.bin/playwright test --list`, `scripts/dev/heavy.sh --mem 4500 -- npx tsc --noEmit`, eslint and prettier.
 8. **Run it in CI.** Agents do not build the app in this repo. Read your diff, mark the pull request ready, and read the `Browser journeys` job. It never blocks a merge, so a green pull request does not mean that the journey passed: open the job. A person with Docker can run `scripts/dev/e2e-local.sh <spec>` instead.
 9. **Prove that it can fail.** Put `[proof running, do not merge]` in front of the pull request's title, then push one commit that breaks the product code the journey checks. Wait until its CI run has finished red for the right reason, because a newer push cancels a run. Then revert it, restore the title, and link both runs in the pull request. After a takeover, look for such a commit first and revert it. The final diff holds no trace of it.
@@ -44,5 +44,5 @@ When asked for the next journey or a number of lanes (`$ARGUMENTS`, default 1), 
 
 - It says what a person does and reads. No CSS class, DOM path or test-only attribute.
 - It proves the result in Postgres, and it was seen to fail.
-- Money-free and vendor-free. No real name, address or key.
+- Vendor-free: money moves only through the Razorpay stand-in, and a journey that moves it also compares the ledger. No real name, address or key.
 - It adds no more than about 30 seconds. Look at the job's time before and after.

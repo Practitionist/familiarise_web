@@ -36,6 +36,9 @@ import {
   useEarlierPriceShown,
 } from "@/components/digital-products/StruckPrice";
 
+const hasOnboardingCode = (body: unknown): boolean =>
+  z.object({ code: z.literal("ONBOARDING_REQUIRED") }).safeParse(body).success;
+
 export type ProductViewer =
   | { kind: "signed-out" }
   | {
@@ -243,6 +246,8 @@ export function ProductPurchasePanel({
       );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
+        // `fetchWithIdentity` is already on its way to onboarding.
+        if (hasOnboardingCode(body)) return;
         refused(body, "Couldn't add it to your library.");
         router.refresh();
         return;
@@ -270,6 +275,8 @@ export function ProductPurchasePanel({
       );
       const body: unknown = await res.json().catch(() => null);
       if (!res.ok) {
+        // `fetchWithIdentity` is already on its way to onboarding.
+        if (hasOnboardingCode(body)) return;
         refused(body, "Couldn't start the payment.");
         router.refresh();
         return;

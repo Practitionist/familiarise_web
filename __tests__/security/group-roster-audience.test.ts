@@ -95,6 +95,7 @@ const TEAM_ON_ROSTER = [
 const storedPlan = (
   organisationExpert?: ExpertStanding,
   roles: Record<string, string> = {},
+  suspended: string[] = [],
 ) => ({
   expertProfileId: "host-profile",
   organizationId: organisationExpert ? "org-1" : null,
@@ -114,6 +115,12 @@ const storedPlan = (
             status: "ACTIVE",
             role,
           })),
+          ...suspended.map((userId) => ({
+            userId,
+            expertProfileId: PROFILES[userId],
+            status: "SUSPENDED",
+            role: "MEMBER",
+          })),
         ],
       }
     : null,
@@ -127,8 +134,9 @@ const storedPlan = (
 function seedWebinar(
   organisationExpert?: ExpertStanding,
   roles?: Record<string, string>,
+  suspended?: string[],
 ) {
-  const plan = storedPlan(organisationExpert, roles);
+  const plan = storedPlan(organisationExpert, roles, suspended);
   mockRosterDb.webinar.findFirst.mockImplementation(
     async (args: { where: { webinarPlan: Where } }) =>
       matchesWhere(plan, args.where.webinarPlan)
@@ -251,6 +259,11 @@ describe("group roster audience", () => {
     expect(lapsed.status).toBe(404);
     // A presenter's place on the plan does not depend on the named expert's standing.
     expect((await readAs("cohost-user")).status).toBe(200);
+  });
+
+  it("a presenter the plan's organisation has suspended gets the 404 of a missing event", async () => {
+    seedWebinar("ACTIVE", {}, ["cohost-user"]);
+    expect((await readAs("cohost-user")).status).toBe(404);
   });
 
   it.each([

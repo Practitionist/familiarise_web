@@ -50,6 +50,7 @@ import {
 } from "@/lib/auth/org-permissions";
 import {
   managedAsNamedExpertWhere,
+  notSuspendedByPlanOrgWhere,
   orgPlanEditRefusal,
 } from "@/lib/enterprise/membership-guards";
 import { NO_ROW_ID } from "@/schemas/common/id";
@@ -130,6 +131,7 @@ function buildPlanAccessClauses(
       ...(includePresenterCollaborator
         ? [
             {
+              ...notSuspendedByPlanOrgWhere(session.user.id),
               collaborators: {
                 some: {
                   expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
