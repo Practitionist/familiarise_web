@@ -40,15 +40,15 @@ The two jobs cannot both take a row, because a failed event is no longer `PENDIN
 
 ## A late payment whose webhook was lost
 
-A member can pay a charge we have already closed, and Razorpay's webhook for it can be lost. `reconcile-payment-status` reads the closed order again for 72 hours and hands the capture to `handleOverageMemberSuccess`, the function the webhook calls, so the result is the same as if the webhook had come:
+A member can pay a charge we have already marked `EXPIRED` or `FAILED`, and Razorpay's webhook for it can be lost. `reconcile-payment-status` reads the closed order again for 72 hours and hands the capture to `handleOverageMemberSuccess`, the function the webhook calls, so the result is the same as if the webhook had come:
 
-| When the ₹600.00 arrives                                           | What happens to it                                                      |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| The base is back on the organisation's booking, and there is room  | Kept, and taken off the booking again                                   |
-| An issued invoice already bills the base                           | Kept, and the organisation gets a ₹600.00 credit note                   |
-| The booking's refunds left no room for it, or the charge is closed | Returned to the member in full, once                                    |
-| Razorpay shows part of it refunded already                         | Left alone and listed in the run's `errors`, for a refund by hand       |
-| It is not in INR                                                   | Parked in System health, Backlog, for a person; the charge stays unpaid |
+| When the ₹600.00 arrives                                                            | What happens to it                                                      |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| The base is back on the organisation's booking, and there is room                   | Kept, and taken off the booking again                                   |
+| An issued invoice already bills the base                                            | Kept, and the organisation gets a ₹600.00 credit note                   |
+| The refunds left no room, or the charge was reversed or settled to the organisation | Returned to the member in full, once                                    |
+| Razorpay shows part of it refunded already                                          | Left alone and listed in the run's `errors`, for a refund by hand       |
+| It is not in INR                                                                    | Parked in System health, Backlog, for a person; the charge stays unpaid |
 
 ## Each payer is billed and refunded for its own part
 
