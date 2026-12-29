@@ -4,7 +4,7 @@ type: reference
 band: 40-compliance-and-data
 audience: engineers adding a route that removes something, and operators handling erasure
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Deletion policy
@@ -43,7 +43,7 @@ A wallet top-up that was never paid is not one: `cleanup-abandoned-org-top-ups` 
 | `invitations/[invitationId]`                | `CANCELED`                                                                  | The invitation is no longer pending                                              |
 | `contracts/[contractId]`                    | Removed                                                                     | It is not `DRAFT`, or a programme hangs from it                                  |
 | `programs/[programId]`                      | Removed                                                                     | Any assignment or any usage row exists (409). Pause or cancel it instead         |
-| `programs/[programId]/assignments/[id]`     | Removed, and a billed seat is freed                                         | Usage is recorded against it (409)                                               |
+| `programs/[programId]/assignments/[id]`     | Removed, and a billed seat is freed                                         | Usage is recorded against it, or it has started on a per-person licence (409)    |
 | `billing-account/purchase-orders/[poId]`    | Removed                                                                     | A contract or invoice references it (409). Cancel it instead                     |
 | `catalog`                                   | The offering is archived, never removed, and `?restore=true` brings it back | Restoring an offering whose expert is no longer active here                      |
 | `webhooks/[endpointId]`                     | Removed (`webhooks.delete`, `OWNER`)                                        |                                                                                  |
@@ -56,16 +56,16 @@ The organisation delete needs `org.delete` (`OWNER` only) and runs Serializable,
 flowchart TD
   accTitle: Deleting an organisation
   accDescr: An organisation with open money or commitments is refused. One with financial history or a digital product is deactivated and keeps its row. Only an untouched shell is removed.
-  A["DELETE the organisation"] --> B{"Open contract, invoice,<br/>purchase order, earning, payout,<br/>wallet balance, accrual or overage?"}
+  A["DELETE the organisation"] --> B{"Open contract, invoice,<br/>purchase order, earning, payout,<br/>wallet balance, accrual, overage<br/>or unbilled licence day?"}
   B -->|yes| R["409: wind down first"]
   B -->|no| C{"Any financial history,<br/>billing account or<br/>digital product?"}
   C -->|yes| S["200: DEACTIVATED,<br/>contact emails cleared"]
   C -->|no| H["204: row removed with its<br/>setup rows"]
 ```
 
-"Open" means a `DRAFT` or `ACTIVE` contract, an `ISSUED` or `OVERDUE` invoice, a purchase order with money left, an unsettled earning, a payout not yet finished, a non-zero wallet, an unbilled invoice accrual, or a `PENDING` or `ACCRUED` overage. "History" includes any payment tagged to the organisation.
+"Open" means a `DRAFT` or `ACTIVE` contract, an `ISSUED` or `OVERDUE` invoice, a purchase order with money left, an unsettled earning, a payout not yet finished, a non-zero wallet, an unbilled invoice accrual, a `PENDING` or `ACCRUED` overage, or [licence days not billed](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes). "History" includes any payment tagged to the organisation.
 
-The soft delete writes `ORG_SOFT_DELETED`, keeps name, slug, GSTIN and PAN because issued invoices name them, and tells the members who manage the catalogue. A sponsor gets a billing account when it is created, so a sponsoring organisation is never removed. Staff can also deactivate from `POST /api/admin/organizations/[orgId]/verify` with `DEACTIVATE`, which is final.
+The soft delete writes `ORG_SOFT_DELETED`, keeps name, slug, GSTIN and PAN because issued invoices name them, and tells the members who manage the catalogue. A sponsor gets a billing account when it is created, so a sponsoring organisation is never removed. Staff can also deactivate from `POST /api/admin/organizations/[orgId]/verify` with `DEACTIVATE`, which is final and refuses only while a licence is unbilled.
 
 **Removing a member.** Open obligations refuse the removal unless an `OWNER` forces it, and nobody can force past sessions the member still hosts here, or remove the last active owner.
 
@@ -113,7 +113,7 @@ Each refusal is a 409 with a code, and erasure never cancels a booking for anyon
 
 ### The request
 
-Every erasure is one `ErasureRequest` row. A person files one (`POST /api/users/me/erasure-requests`, which returns the open one instead of adding a second), and an operator with `compliance.manage` processes or rejects it.
+Every erasure is one `ErasureRequest` row. A person files one (`POST /api/users/me/erasure-requests`, which returns the open one instead of adding a second), and an operator with `compliance.manage` processes or rejects it. While it is `PENDING` the person can take it back.
 
 | Decision | What the operator gives                                                 | Audit row (`OpsActionLog`)                                                  |
 | -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -125,16 +125,19 @@ Each row names the operator, the reason, the request id and the account id. The 
 ```mermaid
 stateDiagram-v2
   accTitle: ErasureRequest states
-  accDescr: A request is filed pending, is claimed in progress and completed when nothing is owed, or is rejected while pending. A failed scrub that changed nothing returns it to pending. Self-service deletion opens it already in progress.
+  accDescr: A request is filed pending, is claimed in progress and completed when nothing is owed, or is rejected or taken back while pending. A failed scrub that changed nothing returns it to pending. Self-service deletion opens it already in progress.
   [*] --> PENDING: filed by the person
   [*] --> IN_PROGRESS: self-service deletion
   PENDING --> IN_PROGRESS: process (conditional write)
   PENDING --> REJECTED: reject, with a reason
+  PENDING --> WITHDRAWN: the person keeps the account
   IN_PROGRESS --> PENDING: failed with nothing scrubbed
   IN_PROGRESS --> COMPLETED: every step confirmed
 ```
 
-A rejection matches only a `PENDING` request of a person not yet erased, so whichever write lands first wins. `COMPLETED` means every outside step is confirmed (`completeErasureRequestIfSettled()`, `lib/compliance/erasure/request-completion.ts`), and it emails the person. While a step is owed, processing answers 202 with the list and may be repeated.
+A rejection and a withdrawal each match only a `PENDING` request (a rejection only of a person not yet erased), and a process or a self-service deletion claims an open one, so whichever write lands first wins and the others leave that request alone (`__tests__/db/keep-my-account.db.test.ts` runs each pair in both orders). One case still goes on: a person who presses **Delete account** itself while another tab takes the request back is erased, on a new request. `COMPLETED` means every outside step is confirmed (`completeErasureRequestIfSettled()`, `lib/compliance/erasure/request-completion.ts`), and it emails the person. While a step is owed, processing answers 202 with the list and may be repeated.
+
+**Keeping the account.** Settings › Account shows a person their open request. While nobody has started, **Keep my account** posts to `POST /api/users/me/erasure-requests/withdraw`: the request becomes `WITHDRAWN`, with `completedAt` as the time, a short email confirms it, and they can book again. The row stays as evidence, the Compliance page lists it under Withdrawn, and asking again opens a new request. Once it is `IN_PROGRESS` the answer is 409 `ERASURE_IN_PROGRESS` and points to support. Example: Priya asks at 10:00 and a checkout at 11:00 is refused; she presses Keep my account at 11:05 and the same checkout goes through. If staff had pressed Process at 11:04, the page would tell her to contact support.
 
 Each outside effect is its own outbox row: Novu, Stream, Razorpay, the stored files (`STORAGE`), and each Stream access removal. `drain-vendor-revocations` retries them every 30 minutes with waits of 1 minute, 5 minutes, 30 minutes, 2 hours and 8 hours. After six attempts a step is dead-lettered until an operator processes the request again. A failed attempt never moves a confirmed step back.
 
@@ -164,7 +167,7 @@ Our aim is to finish an erasure within **30 days**. It is our own standard: the 
 ## Where in code
 
 - `lib/compliance/erasure/scrub-user.ts`, `request-completion.ts`, `storage-hold.ts`, `account-removal.ts`, `vendor-step.ts`, `scripts/cleanup/retry-moderation-enforcement.ts`.
-- `app/api/users/me/erasure-requests/route.ts`, `app/api/admin/erasure-requests/[id]/process/route.ts`, `app/api/admin/erasure-requests/[id]/reject/route.ts`, `app/api/user/[id]/route.ts`.
+- `app/api/users/me/erasure-requests/route.ts`, `app/api/users/me/erasure-requests/withdraw/route.ts`, `app/api/admin/erasure-requests/[id]/process/route.ts`, `app/api/admin/erasure-requests/[id]/reject/route.ts`, `app/api/user/[id]/route.ts`.
 - `app/api/organizations/[orgId]/route.ts`, `lib/enterprise/member-removal.ts`, `lib/enterprise/membership-guards.ts`.
 - Tests: `__tests__/enterprise/member-anti-lockout.test.ts`, `__tests__/enterprise/anti-lockout-gaps.test.ts`.
 

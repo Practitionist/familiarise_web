@@ -18,7 +18,7 @@ export interface RecordingSeat {
   paymentId: string | null;
 }
 
-/** The history row every confirmation of a seat writes, the recovery of a capture included. */
+/** The history row every confirmation of a seat writes. */
 export const SEAT_CONFIRMED = {
   entity: "SEAT",
   toStatus: "CONFIRMED",

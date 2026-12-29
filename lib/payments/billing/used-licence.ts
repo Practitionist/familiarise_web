@@ -29,7 +29,14 @@ import {
   orgInvoiceGst,
 } from "@/lib/payments/billing/invoice-parties";
 import {
+  anyoneHeld,
+  endedPlaceDays,
+  licencePlaces,
+  type LicencePlace,
+} from "@/lib/payments/billing/licence-places";
+import {
   licenceFeePaise,
+  hasLicencePrice,
   licenceTermsAsRead,
   mintLicenceInvoice,
   wholePeriodLine,
@@ -57,7 +64,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface LicenceBill {
   from: string;
   lastDay: string;
-  /** People counted on a per-person licence; null on a flat fee. */
+  /** People billed on a per-person licence, those whose place ended included; null on a flat fee. */
   people: number | null;
   subtotalPaise: number;
   taxPaise: number;
@@ -69,11 +76,20 @@ export interface LicenceSubscription extends LicenceTerms {
   billingAccountId: string;
 }
 
+interface Span {
+  from: Date;
+  to: Date;
+}
+
 interface UsedLicence {
   from: Date;
   to: Date;
   lines: LicenceLine[];
   subtotalPaise: number;
+  /** The days in it, apart where an invoice already covers what lies between. */
+  spans: Span[];
+  /** Null on a flat fee. */
+  people: number | null;
 }
 
 /** The days a contract invoice already covers; the end day is not one of them. */
@@ -89,7 +105,7 @@ const lastDayBefore = (at: Date) =>
 
 /** PURE. The parts of the India days from `first` up to `end` that no invoice covers. */
 function uninvoicedSpans(first: Date, end: Date, invoiced: InvoicedDays[]) {
-  const spans: { from: Date; to: Date }[] = [];
+  const spans: Span[] = [];
   let from = istDayStart(first);
   const to = istDayStart(end);
   const covered = invoiced
@@ -128,45 +144,103 @@ function resumeFrom(at: Date, invoiced: InvoicedDays[]): Date {
   return resume;
 }
 
+const daysIn = (spans: Span[]) =>
+  spans.reduce((sum, span) => sum + indiaDays(span.from, span.to), 0);
+
+/**
+ * PURE. The lines of one period's `spans`: the fee, then the places that ended;
+ * `left` is who held those. `held` is false for a period nobody held a place in,
+ * so someone who joins after it is not billed for it.
+ */
+function periodLines(
+  sub: LicenceTerms,
+  { daysInPeriod, held }: { daysInPeriod: number; held: boolean },
+  spans: Span[],
+  places: LicencePlace[],
+): { lines: LicenceLine[]; counted: boolean; left: string[] } {
+  const lines: LicenceLine[] = [];
+  const fee = held ? licenceFeePaise(sub) : 0;
+  const days = daysIn(spans);
+  const dates = spans
+    .map(({ from, to }) => {
+      const lastDay = formatInvoiceDate(lastDayBefore(to));
+      return `${formatInvoiceDate(from)} to ${lastDay}`;
+    })
+    .join(", ");
+  const whole = wholePeriodLine(sub);
+  if (fee > 0 && days === daysInPeriod) {
+    lines.push(whole);
+  } else if (fee > 0 && days > 0) {
+    lines.push({
+      description: `${whole.description}, ${days} of ${daysInPeriod} days (${dates})`,
+      quantity: 1,
+      unitPricePaise: prorate(fee, days, daysInPeriod, "round"),
+    });
+  }
+  const ended = endedPlaceDays(places, spans);
+  if (ended.days > 0) {
+    const n = ended.people.length;
+    lines.push({
+      description: `Per-seat license, ${n} ${n === 1 ? "seat" : "seats"} that ended, ${ended.days} seat-days of a ${daysInPeriod}-day period (${dates})`,
+      quantity: 1,
+      unitPricePaise: prorate(
+        sub.ratePerSeatPaise ?? 0,
+        ended.days,
+        daysInPeriod,
+        "round",
+      ),
+    });
+  }
+  return { lines, counted: fee > 0 && days > 0, left: ended.people };
+}
+
+/** PURE. Spans that touch, joined into one. */
+function joined(spans: Span[]): Span[] {
+  const out: Span[] = [];
+  for (const span of spans) {
+    const last = out.at(-1);
+    if (last && indiaDays(last.to, span.from) === 0) last.to = span.to;
+    else out.push({ ...span });
+  }
+  return out;
+}
+
 /**
  * PURE. The days of the running period and those after it that no invoice
  * covers, up to but not including the India day of `to`: that day is the new
  * terms' first, or the one the licence or its term ended on. Each period is its
  * fee times the days billed over the days in it, rounded half up to a paisa
- * once, before tax. A period no job reached in time is billed whole.
+ * once, before tax. A period no job reached in time is billed whole. On a
+ * per-person licence a place that ended is billed for the days it was held, on a
+ * line of its own.
  */
 export function usedLicence(
-  sub: LicenceTerms,
+  read: LicenceTerms,
   to: Date,
   invoiced: InvoicedDays[] = [],
+  places: LicencePlace[] = [],
 ): UsedLicence | null {
-  const fee = licenceFeePaise(sub);
+  const lapsed = places.filter((place) => place.state === "lapsed").length;
+  const sub = {
+    ...read,
+    activeSeatCount: Math.max(0, read.activeSeatCount - lapsed),
+  };
   const lines: LicenceLine[] = [];
-  const billed: { from: Date; to: Date }[] = [];
+  const billed: Span[] = [];
+  const left = new Set<string>();
+  let people = 0;
   let start = sub.currentCycleStart;
   let end = sub.currentCycleEnd;
   while (indiaDays(start, to) > 0) {
-    const spans = uninvoicedSpans(start, end < to ? end : to, invoiced);
-    const days = spans.reduce(
-      (sum, span) => sum + indiaDays(span.from, span.to),
-      0,
-    );
+    const until = end < to ? end : to;
+    const spans = uninvoicedSpans(start, until, invoiced);
+    // Asked of the whole period, so an invoice for the days held leaves the rest owed.
+    const held = sub.model === "FLAT_FEE" || anyoneHeld(places, start, until);
     const daysInPeriod = indiaDays(start, end);
-    if (days === daysInPeriod) {
-      lines.push(wholePeriodLine(sub));
-    } else if (days > 0) {
-      const dates = spans
-        .map(
-          (span) =>
-            `${formatInvoiceDate(span.from)} to ${formatInvoiceDate(lastDayBefore(span.to))}`,
-        )
-        .join(", ");
-      lines.push({
-        description: `${wholePeriodLine(sub).description}, ${days} of ${daysInPeriod} days (${dates})`,
-        quantity: 1,
-        unitPricePaise: prorate(fee, days, daysInPeriod, "round"),
-      });
-    }
+    const period = periodLines(sub, { daysInPeriod, held }, spans, places);
+    lines.push(...period.lines);
+    if (period.counted) people = sub.activeSeatCount;
+    for (const person of period.left) left.add(person);
     billed.push(...spans);
     start = end;
     end = nextPeriodEnd(end, sub.cycle, istDayOfMonth(sub.startsAt));
@@ -183,6 +257,8 @@ export function usedLicence(
       (sum, line) => sum + line.quantity * line.unitPricePaise,
       0,
     ),
+    spans: joined(billed),
+    people: sub.model === "PER_SEAT" ? people + left.size : null,
   };
 }
 
@@ -193,9 +269,12 @@ export function usedLicence(
 export function licenceInvoices(
   db: PrismaLike,
   sub: LicenceSubscription,
+  /** An invoice being checked, whose own days don't count. */
+  exceptInvoiceId?: string,
 ): Promise<InvoicedDays[]> {
   return db.organizationInvoice.findMany({
     where: {
+      ...(exceptInvoiceId && { id: { not: exceptInvoiceId } }),
       billingAccountId: sub.billingAccountId,
       contractId: { not: null },
       status: { notIn: ["VOID", "CANCELLED"] },
@@ -206,13 +285,61 @@ export function licenceInvoices(
   });
 }
 
+/** What the days before `end` still cost, read as they stand; null when every day is invoiced. */
+export async function readUsedLicence(
+  db: PrismaLike,
+  sub: LicenceSubscription,
+  end: Date,
+): Promise<UsedLicence | null> {
+  return usedLicence(
+    sub,
+    end,
+    await licenceInvoices(db, sub),
+    await licencePlaces(db, sub, end),
+  );
+}
+
+export interface UnbilledRange {
+  from: Date;
+  lastDay: Date;
+  subtotalPaise: number;
+}
+
+/** Each run of days before `end` that is owed and on no invoice, priced alone, so an invoice can be raised for it. */
+export async function readUnbilledRanges(
+  db: PrismaLike,
+  sub: LicenceSubscription,
+  end: Date,
+  exceptInvoiceId?: string,
+): Promise<UnbilledRange[]> {
+  const places = await licencePlaces(db, sub, end);
+  const invoiced = await licenceInvoices(db, sub, exceptInvoiceId);
+  const used = usedLicence(sub, end, invoiced, places);
+  const ranges = (used?.spans ?? []).map(({ from, to }) => ({
+    from,
+    lastDay: lastDayBefore(to),
+    // Priced as if every other day were on an invoice.
+    subtotalPaise:
+      usedLicence(
+        sub,
+        end,
+        [
+          { billingCycleStart: sub.currentCycleStart, billingCycleEnd: from },
+          { billingCycleStart: to, billingCycleEnd: end },
+        ],
+        places,
+      )?.subtotalPaise ?? 0,
+  }));
+  return ranges.filter((range) => range.subtotalPaise > 0);
+}
+
 /** The days before `end` that no invoice covers; null when there are none. */
 export async function openLicenceDays(
   db: PrismaLike,
   sub: LicenceSubscription,
   end: Date,
 ): Promise<{ from: Date; lastDay: Date } | null> {
-  const used = usedLicence(sub, end, await licenceInvoices(db, sub));
+  const used = await readUsedLicence(db, sub, end);
   return used && { from: used.from, lastDay: lastDayBefore(used.to) };
 }
 
@@ -236,7 +363,7 @@ export async function quoteUsedLicence(
 ): Promise<LicenceBill | null> {
   if (!isPlatformGstRegistered()) return null;
   const { sub } = args;
-  const used = usedLicence(sub, args.until, await licenceInvoices(db, sub));
+  const used = await readUsedLicence(db, sub, args.until);
   if (!used) return null;
   const org = await db.organization.findUniqueOrThrow({
     where: { id: args.organizationId },
@@ -252,7 +379,7 @@ export async function quoteUsedLicence(
   return {
     from: used.from.toISOString(),
     lastDay: lastDayBefore(used.to).toISOString(),
-    people: sub.model === "PER_SEAT" ? sub.activeSeatCount : null,
+    people: used.people,
     subtotalPaise: gst.subtotalPaise,
     taxPaise: gst.totalPaise - gst.subtotalPaise,
     totalPaise: gst.totalPaise,
@@ -281,7 +408,7 @@ export interface SettledLicence {
  * Invoices the used days and moves the licence clock past them, in the caller's
  * transaction. The row is claimed by compare-and-set on the terms as read, as
  * the licence job claims a period, so of two changes, or a change and a job, one
- * bills a day; the invoices are read under that claim. Call it before touching
+ * bills a day; the invoices and the places are read under that claim. Call it before touching
  * the contract: the job locks the subscription first too. Refuses an amount
  * other than `expectedTotalPaise`.
  */
@@ -310,8 +437,15 @@ export async function settleUsedLicence(
   if (claimed.count === 0) throw licenceBillChanged();
 
   const invoiced = await licenceInvoices(tx, sub);
-  const used = usedLicence(sub, until, invoiced);
+  const used = usedLicence(
+    sub,
+    until,
+    invoiced,
+    await licencePlaces(tx, sub, until),
+  );
   const owes = used !== null && used.subtotalPaise > 0;
+  // Days nobody held a place on a per-person licence cost nothing, and pass.
+  const passes = !owes && hasLicencePrice(sub) && sub.model === "PER_SEAT";
   const registered = isPlatformGstRegistered();
   const expected = args.expectedTotalPaise ?? 0;
   const nextStart = args.ends
@@ -325,7 +459,7 @@ export async function settleUsedLicence(
     emails: [],
   };
 
-  if (used && args.ends && !(owes && registered)) {
+  if (used && args.ends && !passes && !(owes && registered)) {
     // Days no fee can be put on stay open on the ended contract.
     if (expected !== 0) throw licenceBillChanged(null);
     return settled;
@@ -377,7 +511,7 @@ export async function settleUsedLicence(
     throw licenceBillChanged({
       from: used.from.toISOString(),
       lastDay: lastDayBefore(used.to).toISOString(),
-      people: sub.model === "PER_SEAT" ? sub.activeSeatCount : null,
+      people: used.people,
       subtotalPaise: used.subtotalPaise,
       taxPaise: invoice.totalPaise - used.subtotalPaise,
       totalPaise: invoice.totalPaise,

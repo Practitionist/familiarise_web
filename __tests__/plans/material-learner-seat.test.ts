@@ -13,6 +13,7 @@ import {
   hostMaterialWhere,
   learnerMaterialWhere,
 } from "@/lib/plans/material-access";
+import { matchesWhere } from "../fixtures/mem-db";
 
 type Participant = { userId: string; role: string; status: string };
 type SeatFilter = Prisma.AppointmentParticipantWhereInput;
@@ -61,6 +62,13 @@ const rows: Record<string, Participant> = {
   heldLearner: { userId: "held", role: "LEARNER", status: "HELD" },
 };
 
+const PLAN_KINDS = [
+  "consultationPlan",
+  "mentorshipPlan",
+  "webinarPlan",
+  "classPlan",
+];
+
 describe("the learner seat rule", () => {
   it.each([
     ["a host's own participant row", rows.host],
@@ -83,19 +91,35 @@ describe("the learner seat rule", () => {
     }
   });
 
-  it("leaves the owner and an accepted co-host on the host arm", () => {
-    const arms = hostMaterialWhere("owner").OR as Record<string, unknown>[];
-    const owns = { expertProfile: { userId: "owner" } };
-    const cohost = {
-      collaborators: {
-        some: { status: "ACCEPTED", expertProfile: { userId: "owner" } },
-      },
-    };
-    expect(arms).toEqual([
-      { consultationPlan: owns },
-      { mentorshipPlan: owns },
-      { webinarPlan: { OR: [owns, cohost] } },
-      { classPlan: { OR: [owns, cohost] } },
-    ]);
-  });
+  it.each([
+    ["an active expert", "ACTIVE", true, true],
+    ["a suspended one", "SUSPENDED", false, false],
+    // A guest co-host holds no membership either.
+    ["one who was removed", "REMOVED", false, true],
+  ])(
+    "an organisation's plan opens to %s (%s): owner %s, co-host %s",
+    (_name, status, owner, cohost) => {
+      const organization = {
+        orgMemberships: [{ userId: "expert", status, persona: "EXPERT" }],
+      };
+      const own = { expertProfile: { userId: "expert" }, collaborators: [] };
+      const guest = {
+        expertProfile: { userId: "someone-else" },
+        collaborators: [
+          { status: "ACCEPTED", expertProfile: { userId: "expert" } },
+        ],
+      };
+      const reads = (plan: object) =>
+        PLAN_KINDS.map((kind) =>
+          matchesWhere({ [kind]: plan }, hostMaterialWhere("expert")),
+        );
+      const inOrg = { organizationId: "org-1", organization };
+      expect(reads({ ...own, ...inOrg })).toEqual(Array(4).fill(owner));
+      expect(reads({ ...guest, ...inOrg }).slice(2)).toEqual([cohost, cohost]);
+      // No organisation decides on a personal plan.
+      const personal = { organizationId: null, organization: null };
+      expect(reads({ ...own, ...personal })).toEqual(Array(4).fill(true));
+      expect(reads({ ...guest, ...personal }).slice(2)).toEqual([true, true]);
+    },
+  );
 });

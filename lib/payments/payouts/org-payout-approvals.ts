@@ -11,7 +11,8 @@ export async function lockOrgPayoutApprovals(
   tx: Pick<Tx, "$executeRaw">,
   organizationId: string,
 ): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`org-payout-approval:${organizationId}`}, 42))`;
+  const lockKey = `org-payout-approval:${organizationId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 42))`;
 }
 
 /** What the organisation's other payouts already count towards the platform's approval limit, in paise. */

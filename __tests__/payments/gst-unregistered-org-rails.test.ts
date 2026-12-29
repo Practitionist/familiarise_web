@@ -127,7 +127,7 @@ import {
 import { rollupOrgInvoiceAccruals } from "@/lib/payments/billing/invoice-rollup";
 import { runGenerateSubscriptionInvoices } from "@/jobs/billing/generate-subscription-invoices";
 import { settleInvoiceAccruals } from "@/jobs/billing/settle-invoice-accruals";
-import type { CheckoutInput } from "@/schemas/checkout";
+import type { CheckoutRequest } from "@/schemas/checkout";
 import prisma, { type Tx } from "@/lib/prisma";
 
 const mockWrite: Mock = await vi.hoisted(
@@ -158,7 +158,7 @@ it.each(["WALLET", "INVOICE", "LICENSE"])(
       appointmentType: "CONSULTATION",
       planId: "plan_1",
       paymentGateway: "RAZORPAY",
-    } as unknown as CheckoutInput;
+    } as unknown as CheckoutRequest;
 
     await expect(handleCheckout(input, "user_1")).rejects.toMatchObject(
       refusal,

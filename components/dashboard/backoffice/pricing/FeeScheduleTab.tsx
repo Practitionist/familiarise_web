@@ -121,6 +121,9 @@ function ProposeDialog({
     marketplaceBps !== null &&
     ownLinkBps !== null &&
     ownLinkBps > marketplaceBps;
+  const aboveProblem = ownLinkAbove
+    ? "It can’t be more than the fee on a normal booking."
+    : null;
   const ready =
     marketplaceBps !== null &&
     ownLinkBps !== null &&
@@ -167,13 +170,7 @@ function ProposeDialog({
           value={ownLink}
           onChange={setOwnLink}
           hint={`${bpsAsPercent(active.ownLinkBps)} now`}
-          problem={
-            ownLinkBps === null
-              ? PERCENT_PROBLEM
-              : ownLinkAbove
-                ? "It can’t be more than the fee on a normal booking."
-                : null
-          }
+          problem={ownLinkBps === null ? PERCENT_PROBLEM : aboveProblem}
         />
       </div>
       <TextField

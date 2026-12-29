@@ -23,6 +23,9 @@ export const NOVU_WORKFLOWS = {
   SESSION_MISSED_RECORDING: "session-missed-recording",
   WINDOW_OPENED: "window-opened",
   EVENT_SEAT_OPENED: "event-seat-opened",
+  EVENT_SEATS_SOLD: "event-seats-sold",
+  CLASS_DATES_LOW: "class-dates-low",
+  CLASS_DATES_ADDED: "class-dates-added",
   APPOINTMENT_RESCHEDULED: "appointment-rescheduled",
   APPOINTMENT_REMINDER: "appointment-reminder",
   SESSION_HOST_LIVE: "session-host-live",
@@ -62,7 +65,6 @@ export const NOVU_WORKFLOWS = {
 
   // Mentorships
   MENTORSHIP_STARTED: "mentorship-started",
-  MENTORSHIP_CANCELLED: "mentorship-cancelled",
   MENTORSHIP_RENEWED: "mentorship-renewed",
   MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 
@@ -205,6 +207,15 @@ export type AppointmentCompletedInput = AppointmentPayloadInput & {
 /** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
 type BookedFields = { paidBy?: string; subscribed?: boolean };
 
+/** A host's or co-host's daily summary; `summary` has one line per event. */
+export type EventSeatsSoldPayload = NotificationScope & {
+  subject: string;
+  summary: string;
+  /** Set when one event sold: the bell then opens it. */
+  appointmentId?: string;
+  dashboardUrl: string;
+};
+
 export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
 
 export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
@@ -228,6 +239,8 @@ export type EventSeatOpenedPayload = NotificationScope & {
   checkoutUrl: string;
   /** The class was published without times and now has them all. */
   datesSet?: true;
+  /** Why the seat that opened is not for this waiter, who keeps their place. */
+  passedOver?: string;
 };
 
 /** Rung once per session to its paid seats when the host first joins through the app. */
@@ -564,6 +577,8 @@ export type BookingRequestPayload = NotificationScope & {
   expiresAtIso?: string;
   /** The daily plan-week reminder: one sentence covering every plan due. */
   weekSummary?: string;
+  /** A copy for the operators of the organisation that pays, who can't auto-schedule. */
+  forOperators?: true;
 };
 
 export type BookingRequestInput = Omit<
@@ -647,7 +662,8 @@ export type ClawbackNoticeEvent =
   | "OFFSET_RELEASED"
   | "VOIDED"
   | "REPAID"
-  | "WRITTEN_OFF";
+  | "WRITTEN_OFF"
+  | "SENT";
 
 export type PayoutClawbackPayload = {
   eventKind: ClawbackNoticeEvent;

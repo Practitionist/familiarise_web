@@ -30,7 +30,7 @@ const GATEWAY_READ_MS = 8_000;
  * recorded the capture first; throws when a gateway refund could not be recorded or the refund failed.
  */
 export async function refundClosedOrderCapture(
-  payment: { id: string; paymentIntent: string },
+  payment: { id: string; paymentIntent: string; paymentStatus: PaymentStatus },
   held: GatewayHeldCapture,
   deadlineAt: number,
 ): Promise<boolean> {
@@ -59,7 +59,7 @@ export async function refundClosedOrderCapture(
     await refundLateCapture({
       paymentId: payment.id,
       amountPaise: owedPaise,
-      releasedBy: `payment ${PaymentStatus.EXPIRED}`,
+      releasedBy: `payment ${payment.paymentStatus}`,
       gatewayPaymentId: held.paymentId,
       failureReportedByCaller: true,
     });
@@ -81,6 +81,7 @@ export async function endGatewayRefundedCapture(
 ): Promise<boolean> {
   const { expireGatewayRefundedOrder } =
     await import("@/lib/payments/webhooks/handlers");
+  let paymentStatus: PaymentStatus = PaymentStatus.EXPIRED;
   if (!(await expireGatewayRefundedOrder(payment.id, payment.paymentIntent))) {
     const row = await prisma.payment.findUnique({
       where: { id: payment.id },
@@ -92,8 +93,13 @@ export async function endGatewayRefundedCapture(
       (row.paymentStatus === PaymentStatus.EXPIRED ||
         row.paymentStatus === PaymentStatus.FAILED);
     if (!closedUncaptured) return false;
+    paymentStatus = row.paymentStatus;
   }
-  return refundClosedOrderCapture(payment, held, deadlineAt);
+  return refundClosedOrderCapture(
+    { ...payment, paymentStatus },
+    held,
+    deadlineAt,
+  );
 }
 
 const gatewayPaymentSchema = z.object({

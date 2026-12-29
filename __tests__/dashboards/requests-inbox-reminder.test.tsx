@@ -119,7 +119,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
       />,
     );
     expect(html).toContain(
-      formatInViewerZone(hold, "America/Los_Angeles", "EEE d MMM HH:mm"),
+      formatInViewerZone(hold, "America/Los_Angeles", "EEE d MMM, h:mm a"),
     );
   });
 

@@ -327,6 +327,7 @@ export async function freezePlanForDispute(
           appointmentId: wrapper.id,
           userIds,
           attendeeUserIds: [learner?.id],
+          onCalendar: true,
           startsAt: released[0].startsAt,
           cancelledBy: "Familiarise",
           reason: FREEZE_EMAIL_REASON,
@@ -622,13 +623,14 @@ async function endDisputedSeat(
   if (released === 0) return false;
   await syncExtraSeats(tx, appointmentId, args.now);
   await persistSeatRevocationInTx(tx, appointmentId, [payment.userId]);
-  await stageSeatOpenedNotices(tx, appointmentId, args.now);
+  await stageSeatOpenedNotices(tx, appointmentId, new Date());
   const owed = await releasedSeatOwedTx(tx, {
     appointmentId,
     userId: payment.userId,
     payment,
     releasedAt: args.now,
     cause: "payment dispute lost",
+    openVoidsWait: true,
     returnAbsorbedPaise,
   });
   // Another door's refund still owed keeps the payment; this share is then recorded for a person.

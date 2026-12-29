@@ -15,6 +15,11 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { lockPaymentsTx } from "@/lib/payments/payouts/payment-hold";
+import {
+  anyMayBeSent,
+  lockPayoutsOf,
+} from "@/lib/payments/payouts/unsent-payout";
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
@@ -71,29 +76,25 @@ async function placeCaseHold(
   return { expertEarningIds: ids.expert, orgEarningIds: ids.org };
 }
 
+const payoutInFlight = () =>
+  new OpsRefusal(
+    "PAYOUT_IN_FLIGHT",
+    "This pay is in a payout that went to the bank, or may have. Review that payout before applying this hold.",
+  );
+
 /**
- * Freezes the payment's unpaid earnings for the case: payouts not yet sent are
- * cancelled first, and a payout already being sent refuses the hold.
+ * Freezes the payment's unpaid earnings for the case: a payout whose send has
+ * not started, claimed or not, is cancelled first and its other earnings go with
+ * the next one; one that went to the bank, or may have, refuses the hold.
  */
 export async function holdPaymentForCase(
   tx: Tx,
   input: { caseId: string; paymentId: string; note: string },
 ): Promise<HeldEarnings & { cancelledPayoutIds: string[] }> {
-  const sending = { status: "PROCESSING" as const };
-  const inFlight =
-    (await tx.expertEarnings.findFirst({
-      where: { paymentId: input.paymentId, payout: sending },
-      select: { id: true },
-    })) ??
-    (await tx.organizationEarnings.findFirst({
-      where: { paymentId: input.paymentId, orgPayout: sending },
-      select: { id: true },
-    }));
-  if (inFlight)
-    throw new OpsRefusal(
-      "PAYOUT_IN_FLIGHT",
-      "A linked payout is already being sent. Review it before applying this hold.",
-    );
+  await lockPaymentsTx(tx, [input.paymentId]);
+  // Before anything is cancelled: a caller may record the refusal and commit.
+  if (await anyMayBeSent(tx, await lockPayoutsOf(tx, [input.paymentId])))
+    throw payoutInFlight();
   const cancelled = await cancelOpenPayoutsForPayment(
     tx,
     input.paymentId,
@@ -108,11 +109,7 @@ export async function holdPaymentForCase(
       where: { paymentId: input.paymentId, status: EarningStatus.BATCHED },
       select: { id: true },
     }));
-  if (stillBatched)
-    throw new OpsRefusal(
-      "PAYOUT_IN_FLIGHT",
-      "A linked payout started sending while the hold was placed. Review it before applying this hold.",
-    );
+  if (stillBatched) throw payoutInFlight();
   const held = await placeCaseHold(
     tx,
     input.caseId,

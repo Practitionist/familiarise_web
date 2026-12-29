@@ -40,4 +40,4 @@ A multi-admin model (owner and admin bundles, policy-based dual control, break-g
 - The audit trail replaces the second pair of eyes: every money action has its ops-log row and reason, and a self-reviewed appeal is marked on its decision.
 - The appellant of a self-reviewed appeal is told so, with routes outside the platform; that copy is information only and waits for counsel's confirmation.
 - An organisation's own approver is still never the platform's approver on an organisation payout, and neither is a creator from the organisation's side: that rule separates two parties, not two of our admins. The admin who started a batch from the back office co-approves it.
-- Organisation payouts above ₹50,000 in 30 days still need the platform's approval, from one ADMIN.
+- Organisation payouts above ₹50,000, counting approved payouts not paid yet and those paid in the last 30 days, still need the platform's approval, from one ADMIN.

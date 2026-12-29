@@ -25,12 +25,15 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import {
+  BANK_REFERENCE,
+  BANK_REFERENCE_HINT,
+} from "@/lib/backoffice/bank-reference";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 const INR = "INR";
-const BANK_REFERENCE = /^[A-Za-z0-9]{6,35}$/;
 
 /** Shown while an expert's payouts are frozen; their record does not hold which of the two reasons it was. */
 export function FrozenPayouts({
@@ -249,7 +252,7 @@ function DebtDialog({
                   <>
                     <TextField
                       label="Bank reference (UTR)"
-                      hint="The bank’s reference: 6 to 35 letters or digits."
+                      hint={BANK_REFERENCE_HINT}
                       value={reference}
                       onChange={setReference}
                     />

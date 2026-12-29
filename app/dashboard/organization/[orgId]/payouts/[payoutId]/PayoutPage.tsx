@@ -97,8 +97,8 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
         )}
         {clawbackRecoveredPaise > 0 && (
           <PanelRow
-            title="From an earlier payout"
-            detail="A booking you’d already been paid for was refunded"
+            title="What you owed us"
+            detail="A refund of a booking you’d already been paid for, or a bank’s dispute fee"
             status={<Amount paise={clawbackRecoveredPaise} minus />}
           />
         )}

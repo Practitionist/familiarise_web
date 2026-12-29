@@ -38,6 +38,16 @@ export const checkoutContextLimiter = makeLimiter(
 export const cancelPendingLimiter = makeLimiter(10, "1 m", "rl:cancel-pending");
 /** 10 per minute — POST /api/payments/discounts/validate */
 export const discountLimiter = makeLimiter(10, "1 m", "rl:discount");
+/**
+ * 3 per 24 hours per payout account: "Check again", each press a validation RazorpayX charges for. The sliding
+ * window weighs the previous day, so a burst across its edge can admit one more.
+ */
+export const PAYOUT_ACCOUNT_CHECKS_PER_DAY = 3;
+export const payoutAccountCheckLimiter = makeLimiter(
+  PAYOUT_ACCOUNT_CHECKS_PER_DAY,
+  "24 h",
+  "rl:payout-account-check",
+);
 /** 10 per minute — admin/backoffice money operations */
 export const moneyOpsLimiter = makeLimiter(10, "1 m", "rl:money-ops");
 /** 10 per minute — admin GST outward-supplies register downloads */
@@ -164,6 +174,8 @@ export const onboardingDraftLimiter = makeLimiter(
   "1 m",
   "rl:onboarding-draft",
 );
+/** 30 per hour per user — POST /api/user/content/tags */
+export const skillTagLimiter = makeLimiter(30, "1 h", "rl:skill-tag");
 /** 10 per hour per user — POST /api/verification/submit + /resubmit */
 export const verificationSubmitLimiter = makeLimiter(
   10,
@@ -240,6 +252,19 @@ export const twoFactorRecoveryLimiter = makeLimiter(
   "24 h",
   "rl:2fa-recovery",
 );
+
+/** 600 per minute per IP — /api/mobile/v1*, an abuse backstop at the edge: a mobile carrier shares addresses */
+export const mobileApiIpLimiter = makeLimiter(600, "1 m", "rl:mobile-ip");
+/** 100 per 15 minutes per IP and door — the /api/mobile/v1/auth doors that take a password, code or ID token */
+export const mobileSignInIpLimiter = makeLimiter(
+  100,
+  "15 m",
+  "rl:mobile-sign-in-ip",
+);
+/** 40 per hour per IP and door — the /api/mobile/v1/auth doors that send mail */
+export const mobileMailIpLimiter = makeLimiter(40, "1 h", "rl:mobile-mail-ip");
+/** 5 per hour per address digest and purpose — codes the app asks for */
+export const mobileCodeLimiter = makeLimiter(5, "1 h", "rl:mobile-code");
 
 /** 60 per minute per creator — upload URL plus commit for a full 20-file product, with retry headroom */
 export const digitalProductUploadLimiter = makeLimiter(

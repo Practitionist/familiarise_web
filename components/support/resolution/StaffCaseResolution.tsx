@@ -571,6 +571,54 @@ function decisionLine(data: CaseResolution): ReactNode {
   );
 }
 
+/** What shows in place of the actions while they load, fail or are not the viewer's. */
+function Unmanageable({
+  loading,
+  failed,
+  onRetry,
+  decideOpen,
+  onDecideOpenChange,
+  solveWithNote,
+}: Readonly<{
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  decideOpen?: boolean;
+  onDecideOpenChange?: (open: boolean) => void;
+  solveWithNote: ReactNode;
+}>) {
+  let state: ReactNode = null;
+  if (loading) state = "Loading what you can do…";
+  else if (failed)
+    state = (
+      <Button variant="outline" className="min-h-10" onClick={onRetry}>
+        Retry case resolution
+      </Button>
+    );
+  return (
+    <>
+      {state && (
+        <li className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
+          {state}
+        </li>
+      )}
+      {decideOpen && (
+        <Dialog open onOpenChange={onDecideOpenChange}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader className="text-left">
+              <DialogTitle>Decide and solve</DialogTitle>
+              <DialogDescription>
+                A decision isn’t open to you on this case.
+              </DialogDescription>
+            </DialogHeader>
+            {solveWithNote}
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 /**
  * The case's actions as rows of "Put it right": decide, refund, payout hold,
  * proof and legal hold. Each dialog keeps its own reason, so text never crosses
@@ -610,39 +658,15 @@ export function StaffCaseResolution({
   const data = query.data;
   // Solving with a note needs no case resolution, so the header's button still works without it.
   if (!data?.canManage) {
-    let state: ReactNode = null;
-    if (query.isPending) state = "Loading what you can do…";
-    else if (query.isError)
-      state = (
-        <Button
-          variant="outline"
-          className="min-h-10"
-          onClick={() => void query.refetch()}
-        >
-          Retry case resolution
-        </Button>
-      );
     return (
-      <>
-        {state && (
-          <li className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
-            {state}
-          </li>
-        )}
-        {decideOpen && (
-          <Dialog open onOpenChange={onDecideOpenChange}>
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader className="text-left">
-                <DialogTitle>Decide and solve</DialogTitle>
-                <DialogDescription>
-                  A decision isn’t open to you on this case.
-                </DialogDescription>
-              </DialogHeader>
-              {solveWithNote}
-            </DialogContent>
-          </Dialog>
-        )}
-      </>
+      <Unmanageable
+        loading={query.isPending}
+        failed={query.isError}
+        onRetry={() => void query.refetch()}
+        decideOpen={decideOpen}
+        onDecideOpenChange={onDecideOpenChange}
+        solveWithNote={solveWithNote}
+      />
     );
   }
   const busy = action.isPending;
@@ -652,9 +676,9 @@ export function StaffCaseResolution({
     });
   const person = personName ?? "the customer";
   const expert = expertName ?? "the expert";
-  const amount = payment
-    ? inr(payment.amountPaise, payment.currency)
-    : undefined;
+  const thisPayment = payment
+    ? `this ${inr(payment.amountPaise, payment.currency)} payment`
+    : "this payment";
   return (
     <>
       <ActRow
@@ -688,7 +712,7 @@ export function StaffCaseResolution({
           detail={refundLine(data, payment, refunded)}
           button="Refund"
           buttonName="Refund"
-          heading={`Refund ${person}`}
+          heading={`Refund ${payment?.payerName ?? "the payer"}`}
           description={`${moneyNow(payment)}A refund goes back the way it was paid and can’t be undone. Recommending one sends nothing until it is reviewed.`}
           wide
         >
@@ -696,7 +720,7 @@ export function StaffCaseResolution({
             <>
               <RefundPanel
                 caseId={caseId}
-                personName={personName}
+                payerName={payment?.payerName}
                 paymentId={payment?.id}
                 paymentRail={payment?.rail}
                 data={data}
@@ -732,7 +756,7 @@ export function StaffCaseResolution({
               : "Hold it: the payout"
           }
           heading={`Hold ${expert}’s pay`}
-          description={`Unpaid earnings from ${amount ? `this ${amount} payment` : "this payment"} stay out of ${expert}’s next payout until you release them. You can release the hold later.`}
+          description={`Unpaid earnings from ${thisPayment} stay out of ${expert}’s next payout until you release them. You can release the hold later.`}
         >
           {() => (
             <PayoutHoldPanel

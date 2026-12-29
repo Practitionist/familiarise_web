@@ -11,11 +11,11 @@ import type {
   PayoutStatus,
 } from "@prisma/client";
 
+import type { PayoutDetail } from "@/lib/backoffice/payout-detail-schema";
 import type { Tone } from "@/lib/ui/tone";
 import {
   ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS,
   ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE,
-  ORG_PAYOUT_PLATFORM_APPROVAL_DAYS,
   type OrgPayoutPlatformReview,
 } from "@/lib/payments/payouts/payout-requirements";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
@@ -91,6 +91,36 @@ export const HOLD_GATE_WORDS: Record<
   },
 };
 
+type WaitingPayout = Pick<PayoutDetail, "amountPaise" | "dailyCaps">;
+type DailyCap = WaitingPayout["dailyCaps"][number];
+
+const DAILY_CAP_WORDS: Record<DailyCap["cap"], { name: string; to: string }> = {
+  EXPERT_DAILY_CAP: { name: "The day’s limit for one expert", to: "to them" },
+  PLATFORM_DAILY_CAP: { name: "The day’s limit for all experts", to: "out" },
+};
+
+/** One of the day's limits an approved payout is over: its amount, what the day has sent, and whether it can ever go by itself. */
+export function dailyCapWait(
+  payout: WaitingPayout,
+  { cap, limitPaise, sentTodayPaise }: DailyCap,
+): { name: string; limit: string; sent: string; until: string } {
+  const { name, to } = DAILY_CAP_WORDS[cap];
+  const overADay = (limit: number) => payout.amountPaise > limit;
+  let until = " It waits for a day with enough room.";
+  if (overADay(limitPaise))
+    until =
+      " This payout is more than a whole day’s limit, so it never goes by itself.";
+  // Another limit already holds it for good.
+  else if (payout.dailyCaps.some((other) => overADay(other.limitPaise)))
+    until = "";
+  return {
+    name,
+    limit: rupees(limitPaise),
+    sent: `${sentTodayPaise === 0 ? "Nothing" : rupees(sentTodayPaise)} has gone ${to} today.`,
+    until,
+  };
+}
+
 const NO_REASON = "No reason was recorded for this one";
 
 /** The line under a waiting payout: every recorded reason. */
@@ -108,8 +138,8 @@ export function platformReviewLine(
   if (review.why === "account-changed")
     return `It was made within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to their bank account.`;
   return review.recentPaise > 0
-    ? `With ${rupees(review.recentPaise)} in their other payouts, it takes them above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE} in ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days.`
-    : `It is above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE}, the most they can take in ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days without us.`;
+    ? `With ${rupees(review.recentPaise)} in their other payouts, it takes them above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE}.`
+    : `It is above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE} by itself.`;
 }
 
 /** Who or what is holding an expert's pay back. */

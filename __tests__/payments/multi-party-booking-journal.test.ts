@@ -151,6 +151,7 @@ const mockedTx = (
   prisma as unknown as {
     __mockTx: {
       orgMembership: { findFirst: Mock };
+      webinarPlan: { findUnique: Mock };
       expertEarnings: { findFirst: Mock; create: Mock };
       ledgerTransaction: { findUnique: Mock; create: Mock };
       paymentLeg: { findMany: Mock };
@@ -196,9 +197,12 @@ function setMembershipMap(
   >,
 ) {
   mockedTx.orgMembership.findFirst.mockImplementation(
-    async (args: { where: { expertProfileId: string } }) => {
+    async (args: {
+      where: { expertProfileId: string; organizationId?: string };
+    }) => {
       const cfg = map[args.where.expertProfileId];
-      if (!cfg) return null;
+      const asked = args.where.organizationId;
+      if (!cfg || (asked && asked !== cfg.orgId)) return null;
       return {
         id: `mem-${args.where.expertProfileId}`,
         rateCardOverrideId: null,
@@ -254,6 +258,13 @@ beforeEach(() => {
 
 describe("#773 multi-party booking journal", () => {
   it("posts ONE balanced booking txn with per-party credit legs (hosted collab NET, org + fee slices split out)", async () => {
+    // The plan is the hosted collaborator's own organisation's, so its card settles their slice.
+    mockedTx.webinarPlan.findUnique.mockResolvedValueOnce({
+      organizationId: ORG_ANOTHER,
+    });
+    mockedTx.webinarPlan.findUnique.mockResolvedValueOnce({
+      organizationId: ORG_ANOTHER,
+    });
     setMembershipMap({
       [PRIMARY_PROFILE]: { orgId: ORG_LEARNPRO },
       [COLLAB_HOST_PROFILE]: { orgId: ORG_ANOTHER },
@@ -434,14 +445,19 @@ describe("#773 multi-party booking journal", () => {
 
     // Crash-recovery shape: that journal survived and the earnings
     // transaction is replayed, asking to post the same lines again.
-    mockedTx.ledgerTransaction.findUnique.mockResolvedValue({
-      id: "ltxn-existing",
-      kind: "BOOKING",
-      paymentId: PAYMENT_ID,
-      invoiceId: null,
-      payoutId: null,
-      entries: posted,
-    });
+    mockedTx.ledgerTransaction.findUnique.mockImplementation(
+      async ({ where }: { where: { idempotencyKey: string } }) =>
+        where.idempotencyKey === `booking:${PAYMENT_ID}`
+          ? {
+              id: "ltxn-existing",
+              kind: "BOOKING",
+              paymentId: PAYMENT_ID,
+              invoiceId: null,
+              payoutId: null,
+              entries: posted,
+            }
+          : null,
+    );
     mockedTx.ledgerTransaction.create.mockClear();
     capturedLedgerTxns = [];
     mockedReport.mockClear();

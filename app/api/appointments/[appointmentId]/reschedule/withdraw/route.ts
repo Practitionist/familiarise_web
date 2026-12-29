@@ -10,6 +10,7 @@ import { apiError } from "@/lib/errors";
 import {
   rescheduleWithdrawAuthority,
   WITHDRAW_AUTHORITY_SELECT,
+  type WithdrawRefusal,
   withdrawRescheduleRequest,
 } from "@/lib/booking/reschedule-withdraw";
 import { membershipSuspendedResponse } from "@/lib/enterprise/suspended-member-sessions";
@@ -19,12 +20,21 @@ import {
   BookingLockUnavailableError,
 } from "@/utils/appointmentlock";
 
-/** The answer for a caller who once could withdraw this move and no longer can. */
-function lostAuthorityResponse(
-  refusal: "NOT_FOUND" | "NO_LONGER_A_PARTY" | "MEMBERSHIP_SUSPENDED",
-): NextResponse {
+/** The answer to a caller who may not withdraw this move, or who no longer may. */
+function refusalResponse(refusal: WithdrawRefusal): NextResponse {
+  // "No open request" and "an open request this caller may not withdraw" share
+  // one 404: this route never checks that the caller can see the appointment,
+  // so telling them apart would reveal which bookings have a live reschedule.
+  if (refusal === "NOT_FOUND") {
+    return NextResponse.json(
+      { error: "No open reschedule request for this booking." },
+      { status: 404 },
+    );
+  }
   // A suspended learner on an org-funded booking moves nothing, as on open and respond.
-  if (refusal === "MEMBERSHIP_SUSPENDED") return membershipSuspendedResponse();
+  if (refusal === "MEMBERSHIP_SUSPENDED") {
+    return membershipSuspendedResponse();
+  }
   // The initiator still has to act for the side they opened it from, as on
   // the respond route; an expert removed from the host org has lost that.
   return NextResponse.json(
@@ -83,34 +93,20 @@ export async function POST(
       select: { id: true, ...WITHDRAW_AUTHORITY_SELECT },
     });
 
-    const authority = open
-      ? await rescheduleWithdrawAuthority(open, session)
-      : null;
-
-    // "No open request" and "an open request this caller may not withdraw"
-    // answer with the SAME 404, deliberately. This route never checks that the
-    // caller can see the appointment at all, so distinguishing them would let
-    // any signed-in user walk appointment ids and learn which bookings have a
-    // live reschedule and whose it is. A 403 here is a membership oracle for
-    // other people's bookings.
-    if (
-      !open ||
-      !authority ||
-      (!authority.allowed && authority.refusal === "NOT_FOUND")
-    ) {
-      return NextResponse.json(
-        { error: "No open reschedule request for this booking." },
-        { status: 404 },
-      );
-    }
-
-    if (!authority.allowed) return lostAuthorityResponse(authority.refusal);
+    if (!open) return refusalResponse("NOT_FOUND");
+    const authority = await rescheduleWithdrawAuthority(open, session);
+    if (!authority.allowed) return refusalResponse(authority.refusal);
 
     const result = await withdrawRescheduleRequest({
       rescheduleRequestId: open.id,
       withdrawnById: session.user.id,
       sameSideActor: authority.sameSideActor,
+      refusalNow: async () => {
+        const now = await rescheduleWithdrawAuthority(open, session);
+        return now.allowed ? null : now.refusal;
+      },
     });
+    if (result.refusal) return refusalResponse(result.refusal);
 
     if (!result.withdrawn) {
       // PROPOSAL_NOT_OPEN means the other party answered while this request was

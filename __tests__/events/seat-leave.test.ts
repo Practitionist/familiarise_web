@@ -27,7 +27,7 @@ const refundSeat = vi.hoisted(() =>
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
   markEventWaitlistBooked: vi.fn(async function () {
@@ -241,7 +241,7 @@ it.each([
 
 it("stages the seat-opened notice in the release commit and finishes it after", async () => {
   slot.startsAt = inHours(30);
-  const staged = { pages: [], email: null };
+  const staged = { pages: [], emails: [] };
   vi.mocked(stageSeatOpenedNotices, { deep: true }).mockResolvedValueOnce(
     staged,
   );

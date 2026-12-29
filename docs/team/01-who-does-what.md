@@ -79,7 +79,7 @@ _Example._ On Tuesday 15 December 2026 at 10:00 IST, Daniel Brown writes that Ha
 **Payouts.** The `create-payout-batch` job runs on Mondays from 20:00 to 23:00 UTC, which is Tuesday 01:30 to 04:30 IST, in 15-minute slices (`TARGET_WINDOWS` in `lib/cron/schedule.ts`). It mints expert payouts and organisation payouts. An expert payout is approved at once only when no risk gate holds it, under the stored automatic-approval limit (which starts at ₹0, `PAYOUT_CONTROLS_START` in `lib/payments/payouts/constants.ts`, and an administrator changes at `PATCH /api/admin/payout-controls`); a held one waits as `PENDING`. On Tuesday morning IST the founder:
 
 1. Opens **Payouts** and works through everything `PENDING` on its Payouts tab, which opens on the payouts awaiting approval, and on its Organisations tab. Each approval needs a fresh sign-in check and a reason, and a large approval asks for a typed confirmation word.
-2. For an organisation payout, also decides the platform co-approval (needed when the organisation passes a limit over 30 days, or soon after the organisation changed its payout account), and may put a payout on hold.
+2. For an organisation payout, also decides the platform co-approval (needed above a limit, counting unpaid payouts and those paid in 30 days, or soon after a payout account change), and may put a payout on hold.
 3. Reads the Payouts page again by Tuesday evening and finds nothing `PENDING` that should not be.
 
 The hourly `process-payouts` job then sends approved payouts. It sends nothing while `ENABLE_LIVE_PAYOUTS` is off, which is the state until the payout step of go-live. Interns do not approve payouts; they answer expert questions from the read-only Payouts page. Reference: [expert payouts](../finance/40-payouts/03-expert-payouts.md) and [organisation payouts](../finance/40-payouts/05-org-payouts-and-clawbacks.md).
@@ -136,7 +136,9 @@ Starting maintenance never cancels bookings; that is a separate previewed and co
 2. The person gets a set-password email, valid for 30 minutes. If it lapses, **Resend setup link**.
 3. They set a password, enrol an authenticator (and save the ten backup codes), and give their own data-protection consent. Until they enrol, their session lasts one hour and every operator API refuses them.
 
-**Removing a staff member** today means **Suspend** with a reason and a length of 1 to 365 days. It bans the account and deletes every session in one step, and refuses to suspend yourself or the last active `ADMIN` (409 `LAST_ADMIN`). The ban lifts itself at the first sign-in after it ends, so the founder suspends for the maximum and puts the end date in a calendar. A permanent removal action does not exist **(planned)**. **Reset 2FA** is for a lost authenticator and backup codes: the founder confirms the person's identity out of band first. Runbooks: [staff off-boarding and lost authenticator](../enterprise/50-operations/02-runbooks.md#staff-off-boarding).
+**Changing a role** is on the person's row ([what it does](../authentication/staff-onboarding.md#changing-someones-role)).
+
+**Removing a staff member** today means **Suspend** with a reason and a length of 1 to 365 days. It bans the account and ends every session, never your own. The ban lifts itself at the first sign-in after it ends, so the founder suspends for the maximum and puts the end date in a calendar. A permanent removal action does not exist **(planned)**. **Reset 2FA** is for a lost authenticator and backup codes: the founder confirms the person's identity out of band first. Runbooks: [staff off-boarding and lost authenticator](../enterprise/50-operations/02-runbooks.md#staff-off-boarding).
 
 If the only `ADMIN` loses both authenticator and backup codes and has no registered passkey, there is no way back in the app: an engineer with database access has to clear the two-factor rows. The founder keeps the backup codes offline and registers a passkey as a second route.
 

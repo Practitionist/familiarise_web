@@ -3,9 +3,9 @@
  * PATCH  /api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]
  * DELETE /api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]
  *
- * DELETE is narrow: an assignment with recorded BookingUtilizations
- * cannot be deleted — the usage ledger would lose its anchor. Instead,
- * PATCH engagementsUsed / overageCount or let the periodEnd pass naturally.
+ * DELETE is narrow: a place with recorded BookingUtilizations keeps the usage
+ * ledger's anchor, and one that has started on a per-person licence keeps the
+ * days it is billed for. Both are cancelled with PATCH instead.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -15,7 +15,11 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { ProgramAssignmentOverlapError } from "@/lib/api/organizations/program-helpers";
-import { adjustActiveSeatCount } from "@/lib/api/organizations/seat-count";
+import {
+  adjustActiveSeatCount,
+  billsPerPerson,
+} from "@/lib/api/organizations/seat-count";
+import { istDayStart } from "@/lib/compliance/ist-period";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -105,6 +109,26 @@ export async function GET(
   });
 }
 
+const placeRefusal = (code: string, message: string) =>
+  Object.assign(new Error(message), { httpStatus: 409, code });
+const placeStarted = (message: string) =>
+  placeRefusal("PLACE_STARTED", message);
+
+/** The refusal for a place that no longer is as it was read: moved by another change, or over. */
+async function placeMoved(tx: Tx, assignmentId: string, over: Error) {
+  const live = await tx.programAssignment.count({
+    where: { id: assignmentId, status: { in: ["ACTIVE", "PAUSED"] } },
+  });
+  return live > 0
+    ? Object.assign(
+        new Error(
+          "Someone just changed this place. Reload the page, check it, then try again.",
+        ),
+        { httpStatus: 409, code: "ASSIGNMENT_CHANGED" },
+      )
+    : over;
+}
+
 async function stageSeatRevokedNotices(
   tx: Tx,
   args: {
@@ -169,22 +193,35 @@ async function cancelAssignment(
     assignmentId: string;
     actorOrgMembershipId: string;
   },
-  current: { orgMembershipId: string; periodStart: Date },
+  current: { orgMembershipId: string; periodStart: Date; periodEnd: Date },
 ) {
   const { orgId, orgName, programId, assignmentId, actorOrgMembershipId } = ctx;
+  // Never later than its own end, which would add days it was not held.
   const cancelEnd = new Date(
-    Math.max(Date.now(), current.periodStart.getTime()),
+    Math.max(
+      Math.min(Date.now(), current.periodEnd.getTime()),
+      current.periodStart.getTime(),
+    ),
   );
   const claimed = await tx.programAssignment.updateMany({
-    where: { id: assignmentId, status: "ACTIVE" },
+    where: {
+      id: assignmentId,
+      status: "ACTIVE",
+      periodStart: current.periodStart,
+      periodEnd: current.periodEnd,
+    },
     data: { status: "CANCELLED", periodEnd: cancelEnd },
   });
   if (claimed.count === 0) {
-    throw Object.assign(
-      new Error(
-        "Assignment is not active (already rolled, closed, or cancelled)",
+    throw await placeMoved(
+      tx,
+      assignmentId,
+      Object.assign(
+        new Error(
+          "Assignment is not active (already rolled, closed, or cancelled)",
+        ),
+        { httpStatus: 409, code: "ASSIGNMENT_NOT_ACTIVE" },
       ),
-      { httpStatus: 409, code: "ASSIGNMENT_NOT_ACTIVE" },
     );
   }
   await adjustActiveSeatCount(tx, { programId, delta: -1 });
@@ -255,6 +292,53 @@ async function applyAssignmentPatch(
   };
 }
 
+/** Why these dates can't stand on a per-person licence; null when they can. */
+function heldDaysRefusal(
+  current: { periodStart: Date; periodEnd: Date },
+  nextStart: Date,
+  nextEnd: Date,
+) {
+  const now = new Date();
+  const today = istDayStart(now);
+  const movesStart = nextStart.getTime() !== current.periodStart.getTime();
+  if (current.periodStart > now) {
+    return movesStart && nextStart < today
+      ? placeRefusal(
+          "PLACE_START_PAST",
+          "This place can’t start before today. Choose today or later.",
+        )
+      : null;
+  }
+  if (movesStart) {
+    return placeStarted(
+      "This place has already started, so its first day can’t change.",
+    );
+  }
+  if (nextEnd < current.periodEnd && nextEnd < today) {
+    return placeStarted(
+      "This place has already started, so it can’t end before today. Choose today or later, or cancel it.",
+    );
+  }
+  return nextEnd > current.periodEnd && current.periodEnd < today
+    ? placeRefusal(
+        "PLACE_OVER",
+        "This place has already ended, so it can’t be made longer. Add the person again instead.",
+      )
+    : null;
+}
+
+/** Refuses dates that would drop days a person held on a per-person licence, or add days nobody did. */
+async function assertKeepsHeldDays(
+  tx: Tx,
+  programId: string,
+  current: { periodStart: Date; periodEnd: Date },
+  nextStart: Date,
+  nextEnd: Date,
+): Promise<void> {
+  const refusal = heldDaysRefusal(current, nextStart, nextEnd);
+  if (refusal && (await billsPerPerson(tx, programId))) throw refusal;
+}
+
 /**
  * S3776 — guarded period-edit branch of the patch, extracted. Claims only
  * live rows (see the resurrection note inside) and writes the update audit.
@@ -278,6 +362,7 @@ async function editAssignmentPeriod(
       httpStatus: 400,
     });
   }
+  await assertKeepsHeldDays(tx, programId, current, nextStart, nextEnd);
   // #1132 follow-up — period edits must not resurrect terminal rows. A
   // plain update() here let a MAINTAINER extend the period of a
   // ROLLED / CLOSED / CANCELLED assignment, silently re-arming the
@@ -288,6 +373,9 @@ async function editAssignmentPeriod(
       where: {
         id: assignmentId,
         status: { in: ["ACTIVE", "PAUSED"] },
+        // The dates checked above; the untouched one is written back.
+        periodStart: current.periodStart,
+        periodEnd: current.periodEnd,
       },
       data: {
         periodStart: nextStart,
@@ -302,11 +390,15 @@ async function editAssignmentPeriod(
       );
     });
   if (claimedPeriod.count === 0) {
-    throw Object.assign(
-      new Error(
-        "Assignment is no longer live (rolled, closed, or cancelled); its period can no longer change",
+    throw await placeMoved(
+      tx,
+      assignmentId,
+      Object.assign(
+        new Error(
+          "Assignment is no longer live (rolled, closed, or cancelled); its period can no longer change",
+        ),
+        { httpStatus: 409, code: "ASSIGNMENT_NOT_LIVE" },
       ),
-      { httpStatus: 409, code: "ASSIGNMENT_NOT_LIVE" },
     );
   }
   const next = await tx.programAssignment.findUniqueOrThrow({
@@ -485,14 +577,24 @@ export async function DELETE(
       if (current._count.utilizations > 0) {
         throw Object.assign(
           new Error(
-            "Cannot delete an assignment with recorded utilizations. Let the period expire or archive the program instead.",
+            "Sessions are booked on this place, so it can’t be deleted. Cancel it instead.",
           ),
-          { httpStatus: 409 },
+          { httpStatus: 409, code: "PLACE_USED" },
+        );
+      }
+      const now = new Date();
+      if (current.periodStart <= now && (await billsPerPerson(tx, programId))) {
+        throw placeStarted(
+          "This place has already started, so it can’t be deleted. Cancel it instead, and only the days used are billed.",
         );
       }
       // The status read above decides whether a billed seat is freed, so it must still hold.
       const deleted = await tx.programAssignment.deleteMany({
-        where: { id: assignmentId, status: current.status },
+        where: {
+          id: assignmentId,
+          status: current.status,
+          periodStart: current.periodStart,
+        },
       });
       if (deleted.count === 0) {
         throw Object.assign(

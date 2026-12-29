@@ -78,7 +78,8 @@ export interface ListAppointmentsResult {
  *   - `orgMember`: one member's rows within the org, split the same way: booked
  *     or attended when tagged to this org, delivered when this org hosts the plan.
  *   - `org`: rows tagged to this org on a ground the org owns (unpaid, paid
- *     from this org's money, or delivered on its plan), while it is readable.
+ *     from this org's money, or delivered on its plan), and trials on its plans,
+ *     while it is readable.
  *     No user filter; MANAGER+ sees the org's activity.
  *   - `all`: no scope filter; admin-only.
  */
@@ -165,6 +166,22 @@ export function orgOwnedAppointmentWhere(
   };
 }
 
+/**
+ * Trials booked on the mentorship plans an org owns. The appointments list and the session page
+ * read these beside {@link orgOwnedAppointmentWhere}; the Library and the access grants do not,
+ * so an org sees that a trial happened and nothing shared in it.
+ */
+export function orgPlanTrialWhere(orgId: string): Prisma.AppointmentWhereInput {
+  return {
+    trial: {
+      mentorshipPlan: {
+        organizationId: orgId,
+        organization: { is: { status: { in: ORG_SCOPE_READABLE_STATUSES } } },
+      },
+    },
+  };
+}
+
 export function buildWhere(
   params: ListAppointmentsParams,
 ): Prisma.AppointmentWhereInput {
@@ -217,7 +234,14 @@ export function buildWhere(
   }
 
   if (params.scope.kind === "org") {
-    return { ...base, ...orgOwnedAppointmentWhere(params.scope.orgId) };
+    const { orgId } = params.scope;
+    return {
+      ...base,
+      OR: [
+        ...(orgOwnedAppointmentWhere(orgId).OR ?? []),
+        orgPlanTrialWhere(orgId),
+      ],
+    };
   }
 
   // Explicit rather than a fall-through: `base` alone is the admin/staff arm,
@@ -376,6 +400,7 @@ export async function listAppointmentsScoped(
         trial: {
           select: {
             status: true,
+            mentorshipPlan: { select: { title: true } },
             learnerProfile: {
               select: {
                 user: { select: { id: true, name: true, email: true } },

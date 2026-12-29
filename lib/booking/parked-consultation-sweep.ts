@@ -11,11 +11,9 @@ import {
   OccurrenceCompletionStatus,
   PaymentStatus,
   Prisma,
-  RescheduleInitiatorRole,
-  RescheduleRequestStatus,
 } from "@prisma/client";
 
-import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 import { startDeadline } from "@/lib/cron/run-deadline";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -25,7 +23,6 @@ import {
 } from "@/lib/observability/run-failures";
 import {
   driveRefundOwed,
-  stampRefundsOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
 import {
@@ -34,7 +31,16 @@ import {
   withAppointmentLock,
 } from "@/utils/appointmentlock";
 import { persistSeatRevocation } from "@/lib/stream/access-revocation";
-import { recordExpertStrike } from "./expert-reliability";
+import {
+  PARKED_MOVE_SELECT,
+  ParkedRefundHeldError,
+  RELEASED_ROW,
+  expertStartedMove,
+  restoreFailedBefore,
+  stampWholeRefunds,
+  strikeForParkedMove,
+  unplacedAfterMove,
+} from "./parked-booking";
 import { transitionParticipant } from "./participants";
 import {
   attemptStagedRequestExpired,
@@ -44,32 +50,18 @@ import {
 import { EMAIL_BUDGET_MS } from "@/lib/email";
 import { SLOT_TRANSITION_TX_OPTIONS } from "./slot-release";
 import {
-  RESCHEDULE_OPEN_STATUSES,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
 } from "./transitions";
 
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
 
-/** A park nobody resolves is ended this long after the proposal closed. */
-export const PARKED_CONSULTATION_MAX_DAYS = 7;
-/** ...or this long after the released session's original start, if that is sooner. */
+/** A park also ends this long after the released session's original start, if that is sooner than its 7 days. */
 export const PARKED_CONSULTATION_PAST_START_HOURS = 48;
 /** Cancellations one run may make, and its page size; rows that wait or fail are paged past. */
 const PARKED_PER_RUN = 25;
 
 const CANCELLABLE_PARKED: AppointmentStatus[] = [AppointmentStatus.APPROVED];
-
-const PARK_ENDINGS: RescheduleRequestStatus[] = [
-  RescheduleRequestStatus.DECLINED,
-  RescheduleRequestStatus.EXPIRED,
-];
-
-const RELEASED_ROW = {
-  completionStatus: OccurrenceCompletionStatus.RESCHEDULED,
-  deletedAt: null,
-} satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 export const PARKED_CONSULTATION_REASON =
   "No new time was placed after this session was moved, so the booking was cancelled.";
@@ -82,9 +74,6 @@ const PARKED_REFUND_TEXT = "Your payment is being refunded in full.";
 export function agedParkedConsultationWhere(
   now: Date,
 ): Prisma.ConsultationWhereInput {
-  const parkedBefore = new Date(
-    now.getTime() - PARKED_CONSULTATION_MAX_DAYS * DAY_MS,
-  );
   const startedBefore = new Date(
     now.getTime() - PARKED_CONSULTATION_PAST_START_HOURS * HOUR_MS,
   );
@@ -94,13 +83,8 @@ export function agedParkedConsultationWhere(
       payments: {
         some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
       },
-      rescheduleRequests: {
-        none: { status: { in: [...RESCHEDULE_OPEN_STATUSES] } },
-      },
       AND: [
-        // No confirmed session at all: a placed, delivered or cancelled row means a human acted.
-        { occurrences: { none: { isTentative: false, deletedAt: null } } },
-        { occurrences: { some: RELEASED_ROW } },
+        unplacedAfterMove(),
         {
           OR: [
             {
@@ -108,29 +92,7 @@ export function agedParkedConsultationWhere(
                 some: { ...RELEASED_ROW, startsAt: { lt: startedBefore } },
               },
             },
-            {
-              // The clock runs from the newest failed restore: a fresher one restarts it.
-              AND: [
-                {
-                  rescheduleRequests: {
-                    some: {
-                      status: { in: PARK_ENDINGS },
-                      restoredAt: null,
-                      resolvedAt: { lt: parkedBefore },
-                    },
-                  },
-                },
-                {
-                  rescheduleRequests: {
-                    none: {
-                      status: { in: PARK_ENDINGS },
-                      restoredAt: null,
-                      resolvedAt: { gte: parkedBefore },
-                    },
-                  },
-                },
-              ],
-            },
+            restoreFailedBefore(now),
           ],
         },
       ],
@@ -153,23 +115,7 @@ export async function hasAgedParkedConsultation(
 const PARKED_SELECT = {
   id: true,
   updatedAt: true,
-  appointment: {
-    select: {
-      id: true,
-      organizationId: true,
-      occurrences: {
-        where: RELEASED_ROW,
-        orderBy: { startsAt: "asc" as const },
-        select: { id: true, startsAt: true },
-      },
-      rescheduleRequests: {
-        where: { status: { in: PARK_ENDINGS }, restoredAt: null },
-        orderBy: { resolvedAt: "desc" as const },
-        take: 1,
-        select: { initiatorRole: true },
-      },
-    },
-  },
+  appointment: { select: PARKED_MOVE_SELECT },
   requestedBy: { select: { user: { select: { id: true, name: true } } } },
   consultationPlan: {
     select: {
@@ -208,53 +154,8 @@ function agedParkedAfter(
   };
 }
 
-/** Another door's partial refund already holds the payment: this cancel waits. */
-class ParkedRefundHeldError extends Error {
-  constructor(readonly paymentId: string) {
-    super(`payment ${paymentId} already owes a partial refund`);
-  }
-}
-
 const parkedRefundKey = (consultationId: string, paymentId: string) =>
   `parked-consultation:${consultationId}:${paymentId}`;
-
-/**
- * Stamps a full-balance refund on every SUCCEEDED payment of the booking, in
- * the cancelling commit. A payment already owing the full balance is covered;
- * one owing another door's partial refund rolls the cancel back.
- */
-async function stampParkedRefunds(
-  tx: Tx,
-  consultationId: string,
-  appointmentId: string,
-): Promise<RefundOwedMarker[]> {
-  const payments = await tx.payment.findMany({
-    where: {
-      appointmentId,
-      paymentStatus: PaymentStatus.SUCCEEDED,
-      deletedAt: null,
-    },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, refundOwedKey: true, refundOwedPaise: true },
-  });
-  const markers: RefundOwedMarker[] = [];
-  for (const p of payments) {
-    if (p.refundOwedKey === null) {
-      markers.push({
-        paymentId: p.id,
-        amountPaise: null,
-        key: parkedRefundKey(consultationId, p.id),
-        reason: "parked consultation never re-placed: automatic full refund",
-      });
-    } else if (p.refundOwedPaise !== null) {
-      throw new ParkedRefundHeldError(p.id);
-    }
-  }
-  if ((await stampRefundsOwed(tx, markers)) !== markers.length) {
-    throw new ParkedRefundHeldError(markers[0]?.paymentId ?? "unknown");
-  }
-  return markers;
-}
 
 type CancelledParked = {
   markers: RefundOwedMarker[];
@@ -267,9 +168,7 @@ async function cancelOneParked(
   appointmentId: string,
   now: Date,
 ): Promise<CancelledParked> {
-  const expertInitiated =
-    row.appointment?.rescheduleRequests[0]?.initiatorRole ===
-    RescheduleInitiatorRole.EXPERT;
+  const expertInitiated = expertStartedMove(row.appointment);
   const learnerUserId = row.requestedBy?.user?.id ?? null;
   const expertUserId = row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
@@ -301,17 +200,16 @@ async function cancelOneParked(
             allowZero: true,
           });
           await transitionParticipant(tx, { appointmentId }, "CANCELLED");
-          const markers = await stampParkedRefunds(tx, row.id, appointmentId);
-          // The expert moved the session and never placed it again: their miss.
-          if (expertInitiated && row.consultationPlan?.expertProfileId) {
-            await recordExpertStrike(tx, {
-              expertProfileId: row.consultationPlan.expertProfileId,
-              cause: "EXPERT_CANCEL",
-              appointmentId,
-              occurrenceIds: released.map((o) => o.id),
-              organizationId: row.appointment?.organizationId ?? null,
-            });
-          }
+          const markers = await stampWholeRefunds(tx, appointmentId, {
+            keyOf: (paymentId) => parkedRefundKey(row.id, paymentId),
+            reason:
+              "parked consultation never re-placed: automatic full refund",
+          });
+          await strikeForParkedMove(
+            tx,
+            row.consultationPlan?.expertProfileId,
+            row.appointment,
+          );
           const notice = await stageRequestEndedNotice(
             tx,
             {

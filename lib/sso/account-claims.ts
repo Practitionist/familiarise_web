@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { deleteSubscriber } from "@/lib/novu/subscriber";
 import { providerDomains } from "@/lib/sso/domains";
 import { assertIdpClaims, decodeIdTokenClaims } from "@/lib/sso/idp-claims";
+import { userinfoEmailVerified } from "@/lib/sso/userinfo-claim";
 import {
   assertSsoOrganizationActive,
   isSsoProviderId,
@@ -29,6 +30,7 @@ export async function assertSsoAccountClaims(account: {
   assertIdpClaims(
     decodeIdTokenClaims(account.idToken ?? undefined),
     providerDomains(provider.domain),
+    await userinfoEmailVerified(),
   );
 }
 

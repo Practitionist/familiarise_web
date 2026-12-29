@@ -463,13 +463,17 @@ describe("needs-human lists each decided dispute still waiting for its figure af
   it("reads the disputes themselves, counted from the decision, whether or not a refund is owed", async () => {
     mockDisputeFindMany.mockResolvedValue([]);
     await readDisputesAwaitingFigure(new Date("2026-12-09T00:00:00Z"));
-    const cutoff = new Date("2026-12-02T00:00:00Z");
+    const aWeekAgo = new Date("2026-12-02T00:00:00Z");
+    const yesterday = new Date("2026-12-08T00:00:00Z");
     expect(mockDisputeFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
           deductedAmountPaise: null,
-          decidedAt: { lte: cutoff },
+          OR: [
+            { decidedAt: { lte: aWeekAgo } },
+            { organizationId: { not: null }, decidedAt: { lte: yesterday } },
+          ],
         },
       }),
     );

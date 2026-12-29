@@ -17,6 +17,7 @@ import { authClient, useSession } from "@/lib/auth-client";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { registerReauthHandler } from "@/lib/auth/reauth-client";
+import { signInHref, signOutEverywhere } from "@/lib/auth/sign-out";
 
 const reauthResponse = z.object({
   ok: z.literal(true).optional(),
@@ -90,15 +91,6 @@ function ReauthForm({
   const [error, setError] = useState<string | null>(null);
   const [noPassword, setNoPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [signInAgainHref, setSignInAgainHref] = useState("/auth/signin");
-
-  useEffect(() => {
-    setSignInAgainHref(
-      `/auth/signin?callbackUrl=${encodeURIComponent(
-        `${window.location.pathname}${window.location.search}`,
-      )}`,
-    );
-  }, []);
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -168,10 +160,15 @@ function ReauthForm({
 
       {noPassword ? (
         <p className="py-4 text-sm">
-          Your account signs in with Google, GitHub or SSO.{" "}
-          <a className="underline" href={signInAgainHref}>
+          Your account signs in with Google, LinkedIn or SSO.{" "}
+          {/* The sign-in page sends a signed-in visitor away, so this session ends first. */}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => void signOutEverywhere(signInHref())}
+          >
             Sign in again
-          </a>{" "}
+          </button>{" "}
           to continue.
         </p>
       ) : (

@@ -74,7 +74,7 @@ export function payoutAccountChangedAt(
     : null;
 }
 
-/** Past this over the window below, this payout included, an org payout also needs a Familiarise admin's co-approval. */
+/** Above this, an org payout also needs a Familiarise admin's co-approval. It is added to approved payouts not paid yet, at any age, and those paid in the window below. */
 export const ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE = 5_000_000;
 export const ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** So does one minted within this long after its payout account changed. */
@@ -90,7 +90,7 @@ export const ORG_PAYOUT_PLATFORM_APPROVAL_DAYS =
   ORG_PAYOUT_PLATFORM_APPROVAL_WINDOW_MS / 86_400_000;
 
 /** Which organisation payouts need that co-approval, in words that follow "An organisation payout". */
-export const ORG_PAYOUT_PLATFORM_APPROVAL_RULE = `that takes the organisation above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE} approved, sent or paid in ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days, or was created within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to its payout account`;
+export const ORG_PAYOUT_PLATFORM_APPROVAL_RULE = `that takes the organisation above ${ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE}, counting approved payouts not paid yet and those paid in the last ${ORG_PAYOUT_PLATFORM_APPROVAL_DAYS} days, or was created within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to its payout account`;
 
 /** Why a payout needs the co-approval; `recentPaise` is what the organisation's other payouts already add up to. */
 export type OrgPayoutPlatformReview =

@@ -1,4 +1,4 @@
-/** Where the browser journeys run: every service on this machine, a stand-in for Razorpay, every other vendor off. */
+/** Where the browser journeys run: every service on this machine, stand-ins for Razorpay and for an organisation's sign-in service, every other vendor off. */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -11,9 +11,17 @@ export const APP_URL = `http://localhost:${APP_PORT}`;
 export const REDIS_REST_PORT = 8079;
 export const REDIS_REST_TOKEN = "e2e-local-token";
 export const RAZORPAY_PORT = 8081;
+export const IDP_PORT = 8082;
+/** The organisation's sign-in service. The name never resolves; both the app and the browser are led to the stand-in. */
+export const IDP_URL = "https://login.e2e.example.invalid";
+export const IDP_CLIENT_ID = "familiarise-e2e";
 export const RAZORPAY_WEBHOOK_SECRET = "e2e-local-webhook-secret";
 /** A test key opens the payment sheet; the calls it signs never leave this machine. */
 const RAZORPAY_KEY_ID = "rzp_test_e2elocal";
+/** Signs what the payment sheet hands back to the page. */
+export const RAZORPAY_SECRET = "e2e-local-secret";
+/** Made up, in the form and state the app accepts: organisation billing needs a GST registration. */
+export const PLATFORM_GSTIN = "06AAAAA0000A1Z5";
 /** Signs the app's sessions and encrypts the seeded two-factor secrets. */
 export const AUTH_SECRET = "e2e-only-not-a-secret-never-deploy-this";
 
@@ -30,6 +38,10 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 export const databaseUrl = (env: Env = process.env): string =>
   env.E2E_DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:5432/ci";
+
+/** Whether this run serves the app as GST-registered; the platform launches unregistered. */
+export const isGstRegistered = (env: Env = process.env): boolean =>
+  env.E2E_GST_REGISTERED === "true";
 
 export const redisUrl = (env: Env = process.env): string =>
   env.E2E_REDIS_URL ?? "redis://127.0.0.1:6379";
@@ -98,10 +110,15 @@ export function localAppEnv(
     BETTER_AUTH_SECRET: AUTH_SECRET,
     RAZORPAY_KEY_ID,
     NEXT_PUBLIC_RAZORPAY_KEY_ID: RAZORPAY_KEY_ID,
-    RAZORPAY_SECRET: "e2e-local-secret",
+    RAZORPAY_SECRET,
     RAZORPAY_WEBHOOK_SECRET,
     RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION: "true",
     E2E_RAZORPAY_PORT: String(RAZORPAY_PORT),
+    // Encrypts the sign-in service's client secret; made up.
+    AUTH_CONFIG_ENCRYPTION_KEY: "e2".repeat(32),
+    E2E_IDP_PORT: String(IDP_PORT),
+    E2E_IDP_URL: IDP_URL,
+    PLATFORM_GSTIN: isGstRegistered(env) ? PLATFORM_GSTIN : "",
     NEXT_TELEMETRY_DISABLED: "1",
     // The type check has its own job; the build here skips it.
     CI_LEAN_BUILD: "true",

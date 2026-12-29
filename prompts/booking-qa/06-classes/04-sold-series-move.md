@@ -37,6 +37,22 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Probe further:** is there any UI path to a top-up for a sold class, or is it API-only? A host whose class lost a session (ops void) needs one.
 
+## CL-39A — Dates added to a sold class
+
+**Setup:** owner-approved: tombstone the last two occurrences of a class with B1 and B3 seated, so it holds 6 of 8, and make sure it ends after the dates below. Book B1 on something else at the second date first.
+
+**Steps:**
+
+1. As H2, `POST /api/appointments/[aid]/add-sessions` with `{ starts }`: one start 6 days ahead, then three starts, then one after the class's end, then two good ones 8 or more days ahead. Send the last list again.
+2. As B1, read the bell and the email, then `GET …/move-sessions` and `POST …/occurrences/[id]/give-up` with the share it shows for the second date, twice. Try the first date too.
+3. As B3, book something at the first date now, then try to give it back.
+
+**Expect:**
+
+- Step 1: 400 `EVENT_TIME_INVALID`, 409 `CLASS_DATES_FULL`, 400 naming the class's end, then 200 with sessions 7 and 8. The repeat gives the same answer and sends nothing.
+- Step 2: one bell and one email name both dates; only B1's say "you already have a booking" and the 48-hour deadline. The second date's share is refunded once, B1 keeps the place, and the first date answers 409 `MOVED_SHARE_UNAVAILABLE`.
+- Step 3: 409: a booking made after the notice doesn't count. A refund here is a **BUG** (P1).
+
 ## CL-40 — Open the series move and read what it will touch
 
 **Steps:**

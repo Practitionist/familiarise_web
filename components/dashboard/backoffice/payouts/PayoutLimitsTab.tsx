@@ -109,7 +109,8 @@ function StopDialog({
         await door(`${CONTROLS}/stop`, { reason }, (data) => {
           const notice =
             onTheirWayAnswer.safeParse(data).data?.onTheirWay.notice;
-          return `Payouts are stopped.${notice ? ` ${notice}` : ""}`;
+          const after = notice ? ` ${notice}` : "";
+          return `Payouts are stopped.${after}`;
         });
       }}
     >

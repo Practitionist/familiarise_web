@@ -18,9 +18,11 @@ import { matchesWhere, type Where } from "../fixtures/mem-db";
 
 const mockRosterDb = vi.hoisted(() => ({
   webinar: { findFirst: vi.fn() },
+  class: { findFirst: vi.fn() },
   payment: { findMany: vi.fn() },
   appointmentWaitlist: { count: vi.fn(async () => 0) },
   webinarPlan: { findUnique: vi.fn() },
+  classPlan: { findUnique: vi.fn() },
   expertProfile: { findFirst: vi.fn() },
   collaborator: { findFirst: vi.fn() },
   orgMembership: { findUnique: vi.fn(), count: vi.fn() },
@@ -70,10 +72,30 @@ const TEAM: Record<
 
 type ExpertStanding = "ACTIVE" | "SUSPENDED";
 
+/** The team as the route selects it for the plan and for its `collaborators` key. */
+const TEAM_ON_ROSTER = [
+  ["collab-1", "CO_HOST", "PRESENTER", "cohost"],
+  ["collab-2", "MODERATOR", "CREW", "crew"],
+].map(([id, role, tier, who]) => ({
+  id,
+  role,
+  tier,
+  expertProfile: {
+    id: `${who}-profile`,
+    user: {
+      id: `${who}-user`,
+      name: who,
+      email: `${who}@team.test`,
+      image: `${who}.png`,
+    },
+  },
+}));
+
 /** The stored plan the route's own plan gate is answered against; `roles` adds active members by user id. */
 const storedPlan = (
   organisationExpert?: ExpertStanding,
   roles: Record<string, string> = {},
+  suspended: string[] = [],
 ) => ({
   expertProfileId: "host-profile",
   organizationId: organisationExpert ? "org-1" : null,
@@ -93,6 +115,12 @@ const storedPlan = (
             status: "ACTIVE",
             role,
           })),
+          ...suspended.map((userId) => ({
+            userId,
+            expertProfileId: PROFILES[userId],
+            status: "SUSPENDED",
+            role: "MEMBER",
+          })),
         ],
       }
     : null,
@@ -106,15 +134,16 @@ const storedPlan = (
 function seedWebinar(
   organisationExpert?: ExpertStanding,
   roles?: Record<string, string>,
+  suspended?: string[],
 ) {
-  const plan = storedPlan(organisationExpert, roles);
+  const plan = storedPlan(organisationExpert, roles, suspended);
   mockRosterDb.webinar.findFirst.mockImplementation(
     async (args: { where: { webinarPlan: Where } }) =>
       matchesWhere(plan, args.where.webinarPlan)
         ? {
             id: "web-1",
             webinarPlanId: "plan-1",
-            webinarPlan: { id: "plan-1", collaborators: [] },
+            webinarPlan: { id: "plan-1", collaborators: TEAM_ON_ROSTER },
             appointment: {
               id: "appt-1",
               participants: [
@@ -232,6 +261,11 @@ describe("group roster audience", () => {
     expect((await readAs("cohost-user")).status).toBe(200);
   });
 
+  it("a presenter the plan's organisation has suspended gets the 404 of a missing event", async () => {
+    seedWebinar("ACTIVE", {}, ["cohost-user"]);
+    expect((await readAs("cohost-user")).status).toBe(404);
+  });
+
   it.each([
     ["a support member", "support-user", "SUPPORT", false],
     ["an owner", "owner-user", "OWNER", true],
@@ -252,4 +286,60 @@ describe("group roster audience", () => {
       expect(mockRosterDb.payment.findMany).toHaveBeenCalledTimes(paid ? 1 : 0);
     },
   );
+
+  it("sends the collaborators' email addresses to the plan's manager alone", async () => {
+    seedWebinar("ACTIVE", { "owner-user": "OWNER", "support-user": "SUPPORT" });
+    for (const manager of ["host-user", "owner-user"]) {
+      const { body } = await readAs(manager);
+      expect(body).toHaveProperty("collaborators", TEAM_ON_ROSTER);
+    }
+    for (const reader of ["cohost-user", "support-user"]) {
+      const { status, body } = await readAs(reader);
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        collaborators: [
+          {
+            role: "CO_HOST",
+            expertProfile: { user: { name: "cohost", image: "cohost.png" } },
+          },
+          { role: "MODERATOR" },
+        ],
+      });
+      // The plan inside the event carries the same team, so the whole answer is read.
+      expect(JSON.stringify(body)).not.toContain("@team.test");
+    }
+  });
+
+  it("withholds the addresses on a class as on a webinar", async () => {
+    seedWebinar();
+    mockRosterDb.class.findFirst.mockResolvedValue({
+      id: "cls-1",
+      classPlanId: "plan-1",
+      classPlan: { id: "plan-1", collaborators: TEAM_ON_ROSTER },
+      appointment: null,
+    });
+    mockRosterDb.classPlan.findUnique.mockImplementation(
+      mockRosterDb.webinarPlan.findUnique,
+    );
+    const { GET } =
+      await import("../../app/api/participants/class/[classId]/route");
+    const read = async (id: string) => {
+      mockRosterAuth.mockResolvedValue({
+        session: { user: { id, role: "USER", expertProfileId: PROFILES[id] } },
+      });
+      const res = await GET(new Request("http://x"), {
+        params: Promise.resolve({ classId: "cls-1" }),
+      });
+      return JSON.stringify(await res.json());
+    };
+    expect(await read("cohost-user")).toMatch(/"name":"crew"/);
+    expect(await read("cohost-user")).not.toContain("@team.test");
+    expect(await read("host-user")).toContain("crew@team.test");
+  });
+
+  it("does not open for a billing admin, who reads money on the billing and payout pages", async () => {
+    seedWebinar("ACTIVE", { "billing-user": "BILLING_ADMIN" });
+    expect((await readAs("billing-user")).status).toBe(404);
+    expect(mockRosterDb.payment.findMany).not.toHaveBeenCalled();
+  });
 });

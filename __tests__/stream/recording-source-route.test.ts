@@ -55,6 +55,7 @@ import {
   GET as getWebinarSource,
   PATCH as patchWebinar,
 } from "../../app/api/bookings/webinars/[webinarId]/recording-source/route";
+import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import {
   recordingSourceBody,
@@ -187,7 +188,7 @@ describe("PATCH recording-source", () => {
       where: {
         id: "inst-B",
         deletedAt: null,
-        classPlan: { expertProfileId: "someone" },
+        classPlan: managedAsNamedExpertWhere("someone"),
       },
       select: { classPlanId: true, sharedRecordingsFromId: true },
     });
@@ -208,7 +209,7 @@ describe("PATCH recording-source", () => {
     expect(res).toEqual({ status: 200, body: { sourceId: null } });
     const { where, data } = mockTx.class.updateMany.mock.calls[0]![0];
     expect(data).toEqual({ sharedRecordingsFromId: null });
-    expect(where.classPlan).toEqual({ expertProfileId: "host" });
+    expect(where.classPlan).toEqual(managedAsNamedExpertWhere("host"));
   });
 
   it("refuses a body the schema does not take", async () => {

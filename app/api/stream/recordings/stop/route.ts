@@ -19,6 +19,8 @@ import {
 } from "@/lib/documents/api-error";
 
 import { getSession } from "@/lib/auth-server";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
+
 const stopRecordingSchema = z.object({
   meetingId: z.string().min(1, "Meeting session ID is required"),
 });
@@ -83,7 +85,12 @@ export async function POST(req: NextRequest) {
       expertProfile?.id,
     );
 
-    if (!isOwner) return fileApiError("FORBIDDEN");
+    if (!isOwner || !expertProfile) return fileApiError("FORBIDDEN");
+    const { webinar, class: batch } = meeting.occurrence.appointment;
+    const groupPlan = webinar?.webinarPlan ?? batch?.classPlan;
+    if (!(await mayHostSession(prisma, groupPlan, expertProfile.id))) {
+      return fileApiError("FORBIDDEN");
+    }
     if (!meeting.isRecording) return fileApiError("RECORDING_NOT_IN_PROGRESS");
 
     // The room counts as recording, with every consent restriction, until Stream confirms the stop.

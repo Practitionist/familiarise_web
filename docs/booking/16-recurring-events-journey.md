@@ -66,8 +66,10 @@ The weekly reminder reads only `APPROVED` plans with a confirmed session. A new 
 | ---------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Move a session               | Either   | Twice per session per side, within one plan week per release (409 `RELEASE_ONE_WEEK`)                                         |
 | Return a session to the plan | Learner  | 24 hours or more ahead, twice per plan, each moving the plan end 7 days                                                       |
-| "I can't make this session"  | Expert   | Before it starts, twice per plan, the end moves 7 days; a strike inside 24 hours                                              |
+| "I can't make this session"  | Expert   | Before it starts, the end moves 7 days; a strike inside 24 hours and from the third on                                        |
 | Expert does not turn up      | Outcomes | A strike once confirmed; a live plan whose money is held reopens until 7 days after the later of its end and the confirmation |
+
+**What the learner is told about the plan** (`tellPlanLearner`, `lib/booking/plan-learner-notice.ts`), once each and always with what to do: a week that ended with sessions never placed (operations too after two such weeks in a row, `closedWeekShort`; such a week, or an expert to remind, makes the job run by itself, `hasWeekNoticeToSend`), every second absence of theirs in a row (in the absence notice itself; a session in between with no result yet ends the row), and a plan whose end waits for a session's result.
 
 None of these refunds at once. Who may do what is in [rescheduling](./07-rescheduling-flow.md) and [cancellation](./08-cancellation-flow.md).
 
@@ -126,7 +128,7 @@ The re-plan count is `T` less the sessions already delivered or imminent.
 | Two saves at once                    | The second waits on the event, booking and expert locks, then is judged afresh |
 | A class that is not whole            | Cannot be sold: 409 `CLASS_NOT_SCHEDULED`                                      |
 
-Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. The repeated `Idempotency-Key` replays the first plan or a whole re-plan, never an add.
+Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. A repeated `Idempotency-Key` replays the latest save, an add included ([the replay rule](04-api-reference.md)).
 
 Only a live, unsold class inside its dates is counted against its plan, as in "25 of 36 scheduled". A sold, completed, cancelled or ended class counts the sessions it has (`classTakesSessions`).
 
@@ -146,7 +148,9 @@ A class completes when every sold session is placed, counted by session number s
 
 **Example.** Hannah's 12-session class runs to 28 February 2027 with sessions 1 to 4 placed. Priya paid ₹1,200.00. Session 4 ends on 3 December 2026 and the class stays open. If the other 8 are never placed, it completes on the first run after 28 February and Priya gets ₹800.00.
 
-**(planned)** A host will be able to publish a first batch and add more from the grid as the class runs, with a reminder before the last placed session and checkout for a partly scheduled class. A session added to a sold class will need 24 hours' notice. Today a class cannot be sold until every session is placed.
+**Adding dates to a sold class.** `POST …/add-sessions` (`addClassSessions`, `lib/booking/class-session-add.ts`) dates sessions the learners bought that have no date, all or none. The host, or an operator of the organisation that owns the plan while its expert is active there, may add. Each date is at least 7 days ahead and ends by the class's stored end; the host and co-hosts must be free, and organisation staff stay inside the expert's open hours. A new session takes the lowest sold number no session holds, so there are never more than were sold. Every learner gets one required bell and email naming the dates and their own clashes. One who already had a booking then may give each such session back for 48 hours. Example: a class sold as 8 sessions with 6 dated gets two dates; Priya is busy on the eighth, takes back that share and keeps her place. The clashes are stored with the notice (`session-add-record.ts`), so a booking made afterwards opens nothing.
+
+**(planned)** Selling a class once its first 4 weeks are dated, and the screens for the above. Today a class cannot be sold until every session is placed. The reminder is built (`remindClassDatesLow`, `lib/booking/class-dates-low.ts`): while a sold class has sessions with no date, its host gets a bell and an email once fewer than 14 days of dates are ahead, again below 7 and again with none, one message a day for all their classes.
 
 ## 3. Decisions
 

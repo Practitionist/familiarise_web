@@ -44,7 +44,7 @@ flowchart TB
 | Wait          | `Retry-After`. BetterAuth sends `X-Retry-After`, which `withRetryAfter` copies and `useRetryAfterCapture` reads |
 | Status        | A code-less 401 or 403 from `/api/auth/*` means the request never reached a handler, usually `trustedOrigins`   |
 
-OAuth and SSO callbacks redirect with a lowercase `?error=` code, which is upper-cased before lookup. An unknown code gets the flow fallback, never the raw string.
+OAuth and SSO callbacks redirect with a lowercase `?error=` code, which is upper-cased, with underscores for spaces, before lookup. An unknown code gets the flow fallback, never the raw string.
 
 ## 3. The catalog
 

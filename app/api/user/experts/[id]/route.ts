@@ -2,6 +2,7 @@ import {
   dropUnchangedPastWindows,
   hasCustomWindowEnded,
 } from "@/lib/scheduling/past-windows";
+import { lockExpertPayoutDefault } from "@/lib/payments/payouts/payout-account-change";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
@@ -855,6 +856,8 @@ export async function DELETE(
     // transaction as the deletes, before the profile goes (#1580).
     const hardRemoved = await prisma
       .$transaction(async (tx) => {
+        // The expert row first, as every payout-account writer takes it, so the two never deadlock.
+        await lockExpertPayoutDefault(tx, id);
         const removed = await endCollaborationsForUser(tx, session.user.id, {
           endedByUserId: session.user.id,
         });

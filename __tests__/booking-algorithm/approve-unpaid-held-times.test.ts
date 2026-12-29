@@ -8,6 +8,7 @@
  * an unpaid request confirms the time is still free first, as a paid one does.
  */
 import { beforeEach, expect, it, vi } from "vitest";
+import "../fixtures/held-times-free";
 import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 

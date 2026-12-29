@@ -53,6 +53,7 @@ import {
   databaseNow,
   lastBrakeCheck,
   lockExpertRowForShare,
+  lockPaymentsForMint,
   readPayoutControlsForMint,
   SEND_START_REASONS,
   SendRefusedBeforeRequest,
@@ -136,7 +137,10 @@ import {
 import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { NOTHING_WITHHELD } from "./cancel-open-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
+import { bearKeptPayAgain } from "./kept-pay";
+import { returnExpertShares } from "./returned-earnings";
 import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
@@ -573,7 +577,7 @@ async function payoutEarningsSelection(
   expertProfileId: string,
   perPayoutCapPaise: number | null,
 ): Promise<{
-  chosen: Array<{ id: string; netPaise: number }>;
+  chosen: Array<{ id: string; paymentId: string; netPaise: number }>;
   amountPaise: number;
   overPayoutCap: boolean;
   /** READY earnings the cap per payout leaves for a later payout. */
@@ -581,11 +585,17 @@ async function payoutEarningsSelection(
 } | null> {
   const readyEarnings = await db.expertEarnings.findMany({
     where: { expertProfileId, ...BATCHABLE_EARNINGS },
-    select: { id: true, expertSharePaise: true, refundedSharePaise: true },
+    select: {
+      id: true,
+      paymentId: true,
+      expertSharePaise: true,
+      refundedSharePaise: true,
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const earnings = readyEarnings.map((e) => ({
     id: e.id,
+    paymentId: e.paymentId,
     netPaise: Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
   }));
   const picked = earningsWithinPayoutCap(earnings, perPayoutCapPaise);
@@ -710,6 +720,10 @@ async function mintExpertPayout(draft: ExpertPayoutDraft): Promise<{
           controls.perPayoutCapPaise,
         );
         if (!picked) return null;
+        await lockPaymentsForMint(
+          tx,
+          picked.chosen.map((e) => e.paymentId),
+        );
         const amount = picked.amountPaise;
 
         const mintedAt = new Date();
@@ -845,6 +859,13 @@ async function recoverDebtOnPayout(
 const RETRY_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
 const RETRY_CANDIDATES_PER_RUN = 50;
 
+/** The pay one failed payout released that its retry takes. */
+interface RetryableEarnings {
+  earningIds: string[];
+  paymentIds: string[];
+  amountPaise: number;
+}
+
 /**
  * The earnings each failed payout released that its retry can still take, by that payout's id, and only where they
  * reach the smallest payout. The run's pick and the mint's transaction both read it, so neither can be looser.
@@ -852,7 +873,7 @@ const RETRY_CANDIDATES_PER_RUN = 50;
 async function retryableEarnings(
   db: PrismaLike,
   where: Prisma.ExpertEarningsWhereInput,
-): Promise<Map<string, { earningIds: string[]; amountPaise: number }>> {
+): Promise<Map<string, RetryableEarnings>> {
   const rows = await db.expertEarnings.findMany({
     where: {
       releasedFromPayoutId: { not: null },
@@ -861,22 +882,22 @@ async function retryableEarnings(
     },
     select: {
       id: true,
+      paymentId: true,
       releasedFromPayoutId: true,
       expertSharePaise: true,
       refundedSharePaise: true,
     },
   });
-  const byPayout = new Map<
-    string,
-    { earningIds: string[]; amountPaise: number }
-  >();
+  const byPayout = new Map<string, RetryableEarnings>();
   for (const row of rows) {
     if (!row.releasedFromPayoutId) continue;
     const released = byPayout.get(row.releasedFromPayoutId) ?? {
       earningIds: [],
+      paymentIds: [],
       amountPaise: 0,
     };
     released.earningIds.push(row.id);
+    released.paymentIds.push(row.paymentId);
     released.amountPaise += Math.max(
       row.expertSharePaise - row.refundedSharePaise,
       0,
@@ -1054,7 +1075,8 @@ async function mintTransientRetryTx(
     })
   ).get(failed.id);
   if (!released) return "skipped";
-  const { earningIds, amountPaise } = released;
+  const { earningIds, paymentIds, amountPaise } = released;
+  await lockPaymentsForMint(tx, paymentIds);
 
   // Approval carries over: the successor holds only earnings its predecessor was approved with, net of refunds since.
   const successor = await tx.expertPayout.create({
@@ -2106,7 +2128,9 @@ async function runExpertPayoutClaimGate(
       controls,
       now: admittedAt,
     });
-    if (caps.length > 0) return { kind: "cap_held", caps };
+    if (caps.length > 0) {
+      return { kind: "cap_held", caps: caps.map(({ cap }) => cap) };
+    }
   }
 
   // Only a payout with nothing staged is ever APPROVED, so the claim finds no TDS stamp to clear.
@@ -2341,14 +2365,7 @@ async function handleProcessSinglePayoutError(
     });
     if (failed.count === 0) return;
 
-    await tx.expertEarnings.updateMany({
-      where: { payoutId, status: EarningStatus.BATCHED },
-      data: {
-        payoutId: null,
-        status: EarningStatus.READY,
-        releasedFromPayoutId: payoutId,
-      },
-    });
+    await returnExpertShares(tx, payoutId);
     await releaseClawbackRecovery(tx, payoutId);
 
     const row = await tx.expertPayout.findUnique?.({
@@ -2396,6 +2413,9 @@ type ExpertStageOutcome =
   | { kind: "refused" }
   | { kind: "moved" };
 
+/** A refusal decided before the gateway request, which fails the unsent payout; any other error there releases it. */
+class UnsentPayoutRefusal extends Error {}
+
 async function processSinglePayout(
   payout: {
     id: string;
@@ -2428,10 +2448,17 @@ async function processSinglePayout(
       : null;
   let providerPayoutId: string | undefined;
   let submittedToGateway = false;
+  let claimedAt: Date | null = null;
   let sendStartedAt: Date | null = null;
   const markSubmitted = () => {
     submittedToGateway = true;
   };
+  const release = () => releaseUnsentClaim(payout.id, claimedAt, sendStartedAt);
+  // A release the database refuses leaves the claim to the stuck-payout job, and the run goes on.
+  const releaseOrLeaveClaimed = () =>
+    release().catch((err: unknown) =>
+      failures.add("payout.release-failed", err, { payoutId: payout.id }),
+    );
   try {
     // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
     if ((payout.retryCount ?? 0) > 0) {
@@ -2450,6 +2477,7 @@ async function processSinglePayout(
       failures,
     );
     if ("blocked" in claim) return claim.blocked;
+    claimedAt = claim.admittedAt;
     // The deduction date is the claim's admission instant, just before this first submission; the planning year and
     // the daily caps' IST day are read from it.
     const tdsDeductedAt = claim.admittedAt;
@@ -2459,7 +2487,7 @@ async function processSinglePayout(
       where: { expertProfileId: payout.expertProfileId },
     });
     if (expertTaxInfo && !expertTaxInfo.isIndianResident) {
-      throw new Error(
+      throw new UnsentPayoutRefusal(
         "Payouts to non-resident experts are not supported yet (Section 195 TDS not implemented). " +
           `Expert: ${payout.expertProfileId}. Please process this payout manually.`,
       );
@@ -2581,7 +2609,7 @@ async function processSinglePayout(
     if (staged.kind === "held") {
       console.warn(`[Payouts] Payout ${payout.id} held — ${staged.reason}`);
       // Nothing was staged or sent: the payout waits APPROVED and keeps no place under the day's caps.
-      await releaseUnsentClaim(payout.id, null);
+      await release();
       failures.add(
         "payout.held-at-send",
         new Error(
@@ -2605,7 +2633,7 @@ async function processSinglePayout(
       return { payoutId: payout.id, success: false, error: staged.reason };
     }
     if (staged.kind === "refused") {
-      throw new Error(
+      throw new UnsentPayoutRefusal(
         "The payout's account is missing, unverified, frozen or cooling off",
       );
     }
@@ -2659,7 +2687,7 @@ async function processSinglePayout(
     const payoutForGateway = { ...payout, amountPaise: payoutAmountAfterTDS };
     const stopped = leaseLost();
     if (stopped) {
-      await releaseUnsentClaim(payout.id, null);
+      await release();
       return stopped;
     }
     // The last step before the gateway: a stop or a pause committed since the staging holds the payout here.
@@ -2672,7 +2700,7 @@ async function processSinglePayout(
       ),
     );
     if (start.kind === "refused") {
-      if (start.why !== "MOVED") await releaseUnsentClaim(payout.id, null);
+      if (start.why !== "MOVED") await release();
       return sendNotStarted(payout.id, start.why, failures);
     }
     sendStartedAt = start.at;
@@ -2689,7 +2717,7 @@ async function processSinglePayout(
           signal,
         ));
     } else {
-      throw new Error(`Unsupported provider: ${payout.provider}`);
+      throw new UnsentPayoutRefusal(`Unsupported provider: ${payout.provider}`);
     }
 
     await prisma.expertPayout.updateMany({
@@ -2706,12 +2734,23 @@ async function processSinglePayout(
   } catch (error) {
     // Stopped, paused or unreadable just before the request: nothing was sent, so the claim is released.
     if (error instanceof SendRefusedBeforeRequest) {
-      await releaseUnsentClaim(payout.id, sendStartedAt);
+      await releaseOrLeaveClaimed();
       return sendNotStarted(payout.id, error.why, failures);
     }
     // The transport refused to start the request: nothing was sent, so the claim is released.
     if (signal?.aborted && error === signal.reason) {
-      await releaseUnsentClaim(payout.id, sendStartedAt);
+      await releaseOrLeaveClaimed();
+      return { payoutId: payout.id, success: false, skipped: true };
+    }
+    // An error that is not a refusal (a dropped connection, a timeout) before the request: nothing was sent, so the
+    // payout keeps its approval and earnings, the expert is told nothing, and the next run sends it.
+    if (!submittedToGateway && !(error instanceof UnsentPayoutRefusal)) {
+      await releaseOrLeaveClaimed();
+      console.error(
+        `[Payouts] Payout ${payout.id} could not be prepared; nothing was sent`,
+        error,
+      );
+      failures.add("payout.not-prepared", error, { payoutId: payout.id });
       return { payoutId: payout.id, success: false, skipped: true };
     }
     return handleProcessSinglePayoutError(
@@ -2783,13 +2822,22 @@ async function stagedDestinationPayable(
 /**
  * A claimed payout whose first gateway request never started goes back to APPROVED with nothing staged and no
  * admission under the day's caps, by one conditional update on that unsent state; the next run claims it again.
+ * It matches only the claim made at `claimedAt`, so a run never releases another run's claim.
  */
 async function releaseUnsentClaim(
   payoutId: string,
+  claimedAt: Date | null,
   sendStartedAt: Date | null,
 ): Promise<void> {
+  if (!claimedAt) return;
   await prisma.expertPayout.updateMany({
-    where: { id: payoutId, ...PROCESSING_UNSENT, ...NOT_PARKED, sendStartedAt },
+    where: {
+      id: payoutId,
+      ...PROCESSING_UNSENT,
+      ...NOT_PARKED,
+      dailyCapAdmittedAt: claimedAt,
+      sendStartedAt,
+    },
     data: {
       status: PayoutStatus.APPROVED,
       dailyCapAdmittedAt: null,
@@ -2845,17 +2893,6 @@ async function holdRetriedPayoutTheGatewayHolds(
   };
 }
 
-/** A payout cancelled, or returned before it completed, withheld nothing. A FAILED one keeps its staged amounts, because the gateway may still confirm it. */
-const NOTHING_WITHHELD = {
-  tdsAmountPaise: 0,
-  netAmountPaise: null,
-  tdsRateAppliedBps: null,
-  tdsFinancialYear: null,
-  tdsCatchUpFy: null,
-  tdsCarryPaise: 0,
-  tdsCreditPaise: 0,
-} satisfies Prisma.ExpertPayoutUpdateManyMutationInput;
-
 /** Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. */
 async function stampFirstSend(
   payouts: Pick<Tx["expertPayout"], "updateMany">,
@@ -2897,14 +2934,7 @@ async function failUnsentExpertPayoutTx(
     },
   });
   if (failed.count === 0) return null;
-  await tx.expertEarnings.updateMany({
-    where: { payoutId, status: EarningStatus.BATCHED },
-    data: {
-      payoutId: null,
-      status: EarningStatus.READY,
-      releasedFromPayoutId: payoutId,
-    },
-  });
+  await returnExpertShares(tx, payoutId);
   await releaseClawbackRecovery(tx, payoutId);
   const row = await tx.expertPayout.findUnique({
     where: { id: payoutId },
@@ -3368,11 +3398,11 @@ export async function retryStagedExpertPayout(
     ...NOT_PARKED,
     retryCount: row.retryCount + 1,
   } satisfies Prisma.ExpertPayoutWhereInput;
-  // An attempt that never started is handed back, so the payout stays retryable.
+  // An attempt that never started is handed back, so the payout stays retryable; an earlier send stays recorded.
   const handBack = () =>
     prisma.expertPayout.updateMany({
       where: thisAttempt,
-      data: { retryCount: row.retryCount, sendStartedAt: null },
+      data: { retryCount: row.retryCount, sendStartedAt: row.sendStartedAt },
     });
   const start = await sendStartOrConflict(() =>
     markExpertSendStarting(prisma, row, thisAttempt, (tx) =>
@@ -3464,18 +3494,18 @@ async function processRazorpayPayout(
   signal?: AbortSignal,
 ): Promise<{ id: string; status: string }> {
   if (!isRazorpayPayoutsConfigured()) {
-    throw new Error("RazorpayX Payouts not configured");
+    throw new UnsentPayoutRefusal("RazorpayX Payouts not configured");
   }
 
   if (SETTLEMENT_CURRENCY !== "INR") {
-    throw new Error(
+    throw new UnsentPayoutRefusal(
       `Razorpay payouts only support INR. Got: ${SETTLEMENT_CURRENCY}. ` +
         `International payouts require manual processing for MVP.`,
     );
   }
 
   if (!account.razorpayFundAccId) {
-    throw new Error("Razorpay fund account not found");
+    throw new UnsentPayoutRefusal("Razorpay fund account not found");
   }
 
   const razorpayPayouts = getRazorpayPayoutsService();
@@ -3654,6 +3684,8 @@ async function completeExpertPayoutInTx(
     tdsDeductedAt?: Date | null;
     earnings?: unknown;
   },
+  /** What the platform pays of it itself: pay it left with the expert, whose share a failure had reversed. */
+  borneByPlatformPaise = 0,
 ): Promise<void> {
   const { financialYear, quarter, start, end } = resolveCompletionTdsWindow(
     matched.tdsDeductedAt ?? undefined,
@@ -3699,8 +3731,8 @@ async function completeExpertPayoutInTx(
         sum + Math.max(0, e.expertSharePaise - (e.refundedSharePaise ?? 0)),
       0,
     );
-    if (owedPaise < matched.amountPaise) {
-      shortfallPaise = matched.amountPaise - owedPaise;
+    if (owedPaise + borneByPlatformPaise < matched.amountPaise) {
+      shortfallPaise = matched.amountPaise - owedPaise - borneByPlatformPaise;
       if (typeof tx.expertPayout.update === "function") {
         await tx.expertPayout.update({
           where: { id: matched.id },
@@ -3908,6 +3940,7 @@ async function unverifyAccountTheBankRefused(
     data: {
       ...validationFields(null, { valid: false, registeredName: null }, false),
       pendingValidationId: undefined,
+      pendingValidationAt: undefined,
     },
   });
   if (count === 0) return;
@@ -3990,14 +4023,7 @@ async function failOrCancelExpertPayoutInTx(
   payoutId: string,
   outcome: "FAILED" | "CANCELLED" | "REVERSED",
 ): Promise<void> {
-  await tx.expertEarnings.updateMany({
-    where: { payoutId, status: EarningStatus.BATCHED },
-    data: {
-      payoutId: null,
-      status: EarningStatus.READY,
-      releasedFromPayoutId: payoutId,
-    },
-  });
+  await returnExpertShares(tx, payoutId);
 
   await tx.tDSRecord.deleteMany({
     where: { payoutId },
@@ -4015,8 +4041,9 @@ async function failOrCancelExpertPayoutInTx(
 
 /**
  * The gateway paid a payout we had already failed and released: it completes on
- * the amounts it was submitted with. The earnings still READY re-attach, the
- * clawback it netted is taken again, and the completion shortfall claws back the rest.
+ * the amounts it was submitted with. The earnings still unpaid re-attach, the
+ * clawback it netted is taken again, the platform bears again what it had left with the expert, and the completion
+ * shortfall claws back the rest.
  */
 async function completeLocallyFailedPayoutInTx(
   tx: Tx,
@@ -4063,7 +4090,7 @@ async function completeLocallyFailedPayoutInTx(
   const reattached = await tx.expertEarnings.updateMany({
     where: {
       releasedFromPayoutId: payoutId,
-      status: EarningStatus.READY,
+      status: { in: [EarningStatus.READY, EarningStatus.PENDING] },
       payoutId: null,
     },
     data: { payoutId, status: EarningStatus.BATCHED },
@@ -4077,13 +4104,18 @@ async function completeLocallyFailedPayoutInTx(
     0,
   );
   await retakeClawbackRecovery(tx, payoutId);
-  await completeExpertPayoutInTx(tx, row);
+  const borneByPlatformPaise = await bearKeptPayAgain(tx, payoutId);
+  await completeExpertPayoutInTx(tx, row, borneByPlatformPaise);
 
   const context = {
     payoutId,
     providerPayoutId,
     reattachedEarnings: reattached.count,
-    clawbackPaise: Math.max(0, row.amountPaise - reattachedPaise),
+    borneByPlatformPaise,
+    clawbackPaise: Math.max(
+      0,
+      row.amountPaise - reattachedPaise - borneByPlatformPaise,
+    ),
     submittedPaise: row.netAmountPaise,
     tdsPaise: row.tdsAmountPaise,
   };
@@ -4412,15 +4444,7 @@ export async function markExpertPayoutReversed(
         });
         if (claimCompleted.count > 0) {
           // Linked to this payout so its notice reads true while the money waits; `processedAt` keeps it from any retry.
-          await tx.expertEarnings.updateMany({
-            where: { payoutId: payout.id, status: EarningStatus.PAID },
-            data: {
-              status: EarningStatus.READY,
-              payoutId: null,
-              paidAt: null,
-              releasedFromPayoutId: payout.id,
-            },
-          });
+          await returnExpertShares(tx, payout.id, "PAID");
 
           const recoveredPaise = await clawbackRecoveredPaise(tx, payout.id);
           if (payout.amountPaise - recoveredPaise > 0) {

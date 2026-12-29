@@ -9,7 +9,9 @@
  * duplicates, out-of-order arrival and delayed arrival never act twice.
  */
 
+import "./harness-booking-disputes-only";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../fixtures/held-times-free";
 import crypto from "node:crypto";
 import {
   disputeApi,
@@ -88,7 +90,6 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 const postUnappliedReceipt = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   postUnappliedReceipt: (...a: unknown[]) => postUnappliedReceipt(...a),
-  releaseUnappliedReceipt: vi.fn(),
 }));
 const postGatewayFee = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/ledger/gateway-fee", () => ({
@@ -115,6 +116,10 @@ vi.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
   handleFundAccountValidationWebhook: vi.fn(),
 }));
 vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  CLAWBACK_VOID_KEY_PREFIX: "clawback-void:",
+  DISPUTE_FEE_KEY_FAMILY: "dispute-fee",
+  DISPUTE_FEE_SENT_KEY_PREFIX: "dispute-fee-sent:",
+  ORG_CLAWBACK_KEY_PREFIX: "clawback:",
   releaseClawbackRecovery: vi.fn(),
 }));
 vi.mock("../../lib/payments/billing/consumer-invoice", () => ({

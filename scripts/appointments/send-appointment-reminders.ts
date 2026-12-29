@@ -6,6 +6,8 @@
  * - 1-hour reminders: appointments starting in 45-75 minutes
  * - 15-minute reminders: appointments starting in 5-21 minutes
  * Group events remind paid seats only; unpaid HELD seats hear nothing.
+ * The same run rings the hosts' daily seats-sold summary (lib/booking/seats-sold-summary.ts)
+ * and reminds the host of a sold class whose dates run low (lib/booking/class-dates-low.ts).
  *
  * This module exports the core function.
  * It is imported by:
@@ -20,8 +22,11 @@ import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
 import { paidParticipant } from "@/lib/booking/participants";
+import { remindClassDatesLow } from "@/lib/booking/class-dates-low";
+import { sendSeatsSoldSummaries } from "@/lib/booking/seats-sold-summary";
 import {
   notifyAppointmentReminder,
+  notifyEventSeatsSold,
   type TriggerOptions,
 } from "../../lib/novu/service";
 import { attemptTrigger } from "../../lib/novu/outbox";
@@ -82,6 +87,8 @@ export interface ReminderResult {
   reminders24h: number;
   reminders1h: number;
   reminders15m: number;
+  seatsSoldSummaries: number;
+  classDatesReminders: number;
   errors: string[];
   timestamp: string;
 }
@@ -862,27 +869,46 @@ async function sendAppointmentRemindersUnlocked(
   console.log("🔔 Starting appointment reminders scan...");
   console.log(`   Page size: ${pageSize} slot(s) per window`);
 
-  if (!(await hasAppointmentReminderWork(prisma, new Date(), () => false))) {
-    return {
-      success: true,
-      reminders24h: 0,
-      reminders1h: 0,
-      reminders15m: 0,
-      errors: [],
-      timestamp: new Date().toISOString(),
-    };
-  }
+  const idle = { sent: 0, errors: [], unfinished: false };
+  const [result24h, result1h, result15m] = (await hasAppointmentReminderWork(
+    prisma,
+    new Date(),
+    () => false,
+  ))
+    ? await Promise.all([
+        sendRemindersForWindow(REMINDER_24H, pageSize, pastDeadline),
+        sendRemindersForWindow(REMINDER_1H, pageSize, pastDeadline),
+        sendRemindersForWindow(REMINDER_15M, pageSize, pastDeadline),
+      ])
+    : [idle, idle, idle];
 
-  const [result24h, result1h, result15m] = await Promise.all([
-    sendRemindersForWindow(REMINDER_24H, pageSize, pastDeadline),
-    sendRemindersForWindow(REMINDER_1H, pageSize, pastDeadline),
-    sendRemindersForWindow(REMINDER_15M, pageSize, pastDeadline),
-  ]);
+  // After the reminders, which are due now; a summary the run misses is the next one's.
+  const summaries = await sendSeatsSoldSummaries({
+    db: prisma,
+    now: new Date(),
+    ring: notifyEventSeatsSold,
+    pastDeadline,
+  }).catch((error: unknown) => ({
+    sent: 0,
+    errors: [`Seats-sold summaries stopped: ${error}`],
+  }));
+
+  const datesLow = await remindClassDatesLow({
+    db: prisma,
+    now: new Date(),
+    inTx: (write) => prisma.$transaction(write, { timeout: 15_000 }),
+    pastDeadline,
+  }).catch((error: unknown) => ({
+    sent: 0,
+    errors: [`Class dates reminders stopped: ${error}`],
+  }));
 
   const allErrors = [
     ...result24h.errors,
     ...result1h.errors,
     ...result15m.errors,
+    ...summaries.errors,
+    ...datesLow.errors,
   ];
   // An unfinished window is not a failed run: the sessions it did not reach
   // are still in the cohort for the next tick, and the warning names the window.
@@ -894,12 +920,14 @@ async function sendAppointmentRemindersUnlocked(
     reminders24h: result24h.sent,
     reminders1h: result1h.sent,
     reminders15m: result15m.sent,
+    seatsSoldSummaries: summaries.sent,
+    classDatesReminders: datesLow.sent,
     errors: allErrors,
     timestamp: new Date().toISOString(),
   };
 
   console.log(
-    `📊 Reminders sent: ${result.reminders24h} (24h) + ${result.reminders1h} (1h) + ${result.reminders15m} (15m)`,
+    `📊 Reminders sent: ${result.reminders24h} (24h) + ${result.reminders1h} (1h) + ${result.reminders15m} (15m); ${result.seatsSoldSummaries} seats-sold summaries`,
   );
   if (unfinished) {
     console.log(

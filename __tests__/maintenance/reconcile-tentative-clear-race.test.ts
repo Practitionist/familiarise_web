@@ -30,6 +30,7 @@ vi.mock("../../lib/prisma", () => {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     appointment: { findMany: vi.fn().mockResolvedValue([]) },
+    expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
     $disconnect: vi.fn(),
   };
   return { __esModule: true, default: db };
@@ -62,6 +63,16 @@ vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) => recordSystemErrorSafe(...a),
 }));
 
+const revalidateConflicts = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => ({ isValid: true })),
+);
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  __esModule: true,
+  ScheduleValidationService: class {
+    revalidateConflicts = (...a: unknown[]) => revalidateConflicts(...a);
+  },
+}));
+
 // This job reads and repairs; it never places a session. Loading the
 // allocator from it fails every test in this file.
 vi.mock("../../lib/booking/allocation", () => {
@@ -85,24 +96,112 @@ import {
 import { freezeDateAt } from "../fixtures/frozen-date";
 import type { Row } from "../fixtures/mem-db";
 
+const EXPERT_SEAT = { userId: "u-host", role: "EXPERT" };
+const LEARNER_SEAT = { userId: "u-learner", role: "LEARNER" };
+/** A paid 1:1 session left tentative, as the sweep reads it. */
+const row = (
+  id: string,
+  participants = [EXPERT_SEAT, LEARNER_SEAT],
+  expertProfileId: string | null = "p-host",
+) => ({
+  id,
+  appointmentId: `apt-${id}`,
+  startsAt: new Date("2026-10-01T10:00:00Z"),
+  endsAt: new Date("2026-10-01T10:30:00Z"),
+  expertProfileId,
+  appointment: { participants },
+});
+
 describe("reconcile-occurrence-availability × tentative-clear race (#1424)", () => {
+  it("reports a paid session whose time someone else holds, and confirms only the free one", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
+      row("held"),
+      row("free"),
+    ]);
+    (prisma.appointmentOccurrence.updateMany as Mock).mockResolvedValueOnce({
+      count: 1,
+    });
+    revalidateConflicts.mockResolvedValueOnce({ isValid: false });
+
+    const result = await reconcileOccurrenceAvailability();
+
+    expect(result).toMatchObject({ tentativeFlagsCleared: 1, errors: [] });
+    expect(revalidateConflicts).toHaveBeenCalledWith(
+      [new Date("2026-10-01T10:00:00Z")],
+      "u-host",
+      ["apt-held"],
+      "u-learner",
+      undefined,
+      "p-host",
+    );
+    expect(
+      (prisma.appointmentOccurrence.updateMany as Mock).mock.calls.map(
+        (c) => c[0].where.id,
+      ),
+    ).toEqual(["free"]);
+    expect(reportSentryMessage).toHaveBeenCalledWith(
+      expect.stringContaining("another booking holds their time"),
+      expect.objectContaining({
+        extra: { count: 1, occurrenceIds: ["held"] },
+      }),
+    );
+  });
+
+  it("checks the calendar of the expert the session names when no expert is seated", async () => {
+    (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
+      row("unseated", [LEARNER_SEAT]),
+    ]);
+    (prisma.expertProfile.findUnique as Mock).mockResolvedValueOnce({
+      userId: "u-host",
+    });
+    revalidateConflicts.mockResolvedValueOnce({ isValid: false });
+
+    await expect(reconcileOccurrenceAvailability()).resolves.toMatchObject({
+      tentativeFlagsCleared: 0,
+    });
+
+    expect(revalidateConflicts).toHaveBeenCalledWith(
+      expect.anything(),
+      "u-host",
+      ["apt-unseated"],
+      "u-learner",
+      undefined,
+      "p-host",
+    );
+    expect(prisma.appointmentOccurrence.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no expert", row("unknown", [LEARNER_SEAT], null)],
+    ["no learner", row("unknown", [EXPERT_SEAT])],
+  ])(
+    "leaves and reports a session with %s on record",
+    async (_who, unchecked) => {
+      (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
+        unchecked,
+      ]);
+
+      await reconcileOccurrenceAvailability();
+
+      expect(revalidateConflicts).not.toHaveBeenCalled();
+      expect(prisma.appointmentOccurrence.updateMany).not.toHaveBeenCalled();
+      expect(reportSentryMessage).toHaveBeenCalledWith(
+        expect.stringContaining("could not be checked"),
+        expect.objectContaining({
+          extra: { count: 1, occurrenceIds: ["unknown"] },
+        }),
+      );
+    },
+  );
+
   it("skips a slot whose completion status changed after the cohort read", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     // Two slots read; one is moved to RESCHEDULED by a partial reschedule
     // before the write lands, so the CAS matches only the other.
     (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
-      {
-        id: "slot-live",
-        appointmentId: "apt-1",
-        startsAt: new Date("2026-10-01T10:00:00Z"),
-        endsAt: new Date("2026-10-01T10:30:00Z"),
-      },
-      {
-        id: "slot-rescheduled",
-        appointmentId: "apt-2",
-        startsAt: new Date("2026-10-01T11:00:00Z"),
-        endsAt: new Date("2026-10-01T11:30:00Z"),
-      },
+      row("slot-live"),
+      row("slot-rescheduled"),
     ]);
     (prisma.appointmentOccurrence.updateMany as Mock)
       .mockResolvedValueOnce({ count: 1 })
@@ -146,18 +245,8 @@ describe("reconcile-occurrence-availability × overlapping tentative rows", () =
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
     (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
-      {
-        id: "slot-overlap",
-        appointmentId: "apt-1",
-        startsAt: new Date("2026-10-01T10:00:00Z"),
-        endsAt: new Date("2026-10-01T10:30:00Z"),
-      },
-      {
-        id: "slot-clean",
-        appointmentId: "apt-2",
-        startsAt: new Date("2026-10-01T11:00:00Z"),
-        endsAt: new Date("2026-10-01T11:30:00Z"),
-      },
+      row("slot-overlap"),
+      row("slot-clean"),
     ]);
     const exclusion = Object.assign(
       new Error(
@@ -172,10 +261,42 @@ describe("reconcile-occurrence-availability × overlapping tentative rows", () =
     const result = await reconcileOccurrenceAvailability();
 
     expect(result.tentativeFlagsCleared).toBe(1);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("reconcile_tentative_clear_overlap"),
+    expect(reportSentryMessage).toHaveBeenCalledWith(
+      expect.stringContaining("another booking holds their time"),
+      expect.objectContaining({
+        extra: { count: 1, occurrenceIds: ["slot-overlap"] },
+      }),
     );
     warn.mockRestore();
+  });
+
+  it("leaves a session whose calendar can't be read, reports it, and still clears the others", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([
+      row("slot-first"),
+      row("slot-unreadable"),
+      row("slot-last"),
+    ]);
+    revalidateConflicts
+      .mockResolvedValueOnce({ isValid: true })
+      .mockRejectedValueOnce(new Error("connection lost"));
+    (prisma.appointmentOccurrence.updateMany as Mock).mockResolvedValue({
+      count: 1,
+    });
+
+    const result = await reconcileOccurrenceAvailability();
+
+    const written = (
+      prisma.appointmentOccurrence.updateMany as Mock
+    ).mock.calls.map((c) => c[0].where.id);
+    expect(written).toEqual(["slot-first", "slot-last"]);
+    expect(result.tentativeFlagsCleared).toBe(2);
+    expect(result.success).toBe(false);
+    expect(result.errors).toEqual([
+      expect.stringMatching(/slot-unreadable.*connection lost/),
+    ]);
+    error.mockRestore();
   });
 
   it("never selects slots whose capture is parked for an auto-refund", async () => {

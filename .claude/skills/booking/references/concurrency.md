@@ -22,6 +22,8 @@ Serializable transaction re-scans for a conflict before stamping a captured
 payment's occurrence CONFIRMED, so two concurrent capture webhooks for
 overlapping intervals resolve to one confirmation and one
 `doubleBookingBlocked` result rather than both landing (`lib/payments/webhooks/handlers.ts`).
+Against a Read Committed writer that check holds only because the capture also
+takes the expert's and the learner's time locks first (§2).
 The recheck counts only rows that still hold their time
 (`OCCUPYING_OCCURRENCE_WHERE`), so a cancelled, returned or tombstoned row never
 blocks a capture on the time it freed.
@@ -133,7 +135,9 @@ Who waits and who does not:
   `withHostSlotBatch` (`lib/booking/host-slot-batch.ts`) over the host and every
   ACCEPTED co-host; a held atom is `HostTimeHeldError`, a schedule conflict. A
   meeting extension holds its extra minutes before it is saved and refuses when
-  it cannot.
+  it cannot. Afterwards only the `Meeting` carries them: a new overlap read uses
+  `holdsTimeDuring` (`utils/scheduling-engine/extendedTime.ts`), never the booked
+  end alone.
 
 **Postgres arbitrates the same atoms.** Redis is the fast refusal; the database
 decides. Every writer above calls `lockHostTimeInTx`
@@ -148,13 +152,26 @@ the sorted keys and stops at the first held one, never waits, and throws the
 door's existing slot-taken 409. The locks end with the transaction. A new
 writer that makes an expert's time busy must take the Redis batch and this call
 with the same entries; `__tests__/booking/host-time-writers.test.ts` lists every
-writer and fails on one that takes the batch without the call. A 1:1 writer
+writer, fails on one that takes the batch without the call, and fails on a file
+that creates or confirms a session and is neither listed nor exempted there with
+its reason. A 1:1 writer
 passes the learner too (`learnerTimes`, keys `learner-time:<userId>:<atom>`,
 Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by
-design. The one exception to "first statement" is the legacy capture fallback
-(`createAppointmentFromWebhook`): it locks inside the capture transaction,
-before it writes the 1:1, and a held atom is captured, not booked, refunded. Order inside a
+design. **Confirming a held 1:1 takes them too.** A hold that lapsed reads as
+free, so another expert's allocator, trial or move may book its learner while a
+late capture or a late approval confirms it, and Serializable does not see a
+Read Committed writer. Both read the hold's sessions with `readHeldTimes`
+(`lib/booking/held-times.ts`) ahead of the transaction, lock them as its first
+statement, and check with `coversSessions` that the sessions they confirm are
+the ones they locked. An approval that finds an atom held answers its 409
+`SCHEDULE_CONFLICT`. A capture is never decided by a held atom: it throws
+`CaptureLockBusyError`, writes nothing, every door answers pending, and the
+next pass either confirms the booking or finds the clash and refunds it (one
+whose session has started is refunded at once). A
+confirmation of a payment recorded earlier takes none, because a paid hold
+always reads as busy. A payment with no booking linked is never booked: its
+capture is refunded in full. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
 allocation lock, the per-plan tranche lock, the request and trial doors'
 per-expert `lockRequestCapInTx`), then row locks, then
@@ -413,7 +430,7 @@ allocates only inside the expert's published availability: the route ANDs
 
 A sponsor organisation reaches the same service through `POST
 /api/organizations/[orgId]/appointments/[appointmentId]/allocate`. It must hold
-`appointments.allocate.calendarRead`, the booking must be funded by that org's own
+`appointments.allocate`, the booking must be funded by that org's own
 rail (`isOrgFundedByOrg`, else 403 `NOT_ORG_FUNDED`), and the request must already
 be APPROVED (else 409 `EXPERT_APPROVAL_REQUIRED`). The service call passes
 `approvableFrom: [APPROVED]`, so even a stale read cannot approve a PENDING request
@@ -437,7 +454,7 @@ sessions answers 409 `USE_RETIME`: `assertGroupEventUnsoldInTx`
 `guardAllocationInTx` takes the event's advisory lock, so a seat checkout that
 commits first is always seen. Only a request that itself carries `topUp` skips the
 check and appends sessions; the add the allocator derives for a partly scheduled
-class is refused like a re-plan.
+class is refused like a re-plan, also when auto-schedule finds no room for it.
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move" button) or, for a class,
 the series move (`retimeClassSeries`, "Move"), which carry the
@@ -535,37 +552,17 @@ runs) and the handler runs again. For any other door the lease is the key's
 
 Declare `rerunSafe` only when a second run after the first one committed
 refuses or replays through the door's own state check. Today: the plan-session
-return and drop doors (the session is no longer SCHEDULED) and the incident
-rebook (the remedy is claimed by compare-and-set). Not the reschedule door
-(once the first release's request is closed, the same body releases the
-booking again) and not the class series move (it re-moves the sessions onto
-the times they hold and renews the free-leave window). A new caller must be
+return and drop doors (the session is no longer SCHEDULED), the incident
+rebook (the remedy is claimed by compare-and-set), the move of chosen class
+sessions and a new extra session (both answer as the first run did), and the
+doors that store the handler's `operationId`, which a takeover keeps: the class
+series move and an extra session's move write it as the id of one
+`BookingStatusHistory` row (`readCommittedMove`), so a second run answers from
+it and never undoes a later move; the reschedule stores it as
+`RescheduleRequest.id` and finishes from that request. A new caller must be
 added to the door list in `__tests__/payments/idempotency-wrapper.test.ts`,
 which fails on an unlisted one.
 
 ## Deprecated & Superseded Approaches
 
-- **Per-atom sequential slot locks.** `lockSlotInterval` used to take atoms one
-  by one and unwind on a held atom, which eroded the earliest atoms' TTL and let
-  two writers each hold half a window. It is now a thin wrapper over the atomic
-  batch; write new code against `tryLockSlotBatch` or `lockSlotBatch`.
-- **An allocator with no slot atoms, and day-sharded `auto-allocate:` keys.**
-  Allocation once relied on the expert key and the exclusion constraint
-  alone, so it could place over a live checkout hold. The day shards are
-  collapsed into one key per expert.
-- **The event key held across the gateway call.** Seat checkout once held
-  `event-checkout:` through the order mint with TTLs up to 600 s for classes, so
-  a slow gateway queued every other buyer.
-- **The `trial-slot-booking:` namespace.** Nothing else read it, so a trial and
-  a checkout for the same expert-minute never contended. Trials take the
-  shared `slot-booking:` atoms; the namespace must not come back.
-- **Fixed lifecycle timeouts.** The reschedule transaction ran up to 60 s, the
-  cancel 10 s plus 30 s and the allocation 8 s plus 30 s, under a 150 s
-  `auto-allocate:` key and a 53 s slot batch; the request budget replaced them.
-- **A 24-hour in-flight lock on every idempotency key.** A crashed handler
-  blocked its key for a day on every door; `rerunSafe` doors now free it after
-  the 44 s lease.
-- **A 1:1 or mentorship plan's expert judged by the plan alone.**
-  `authorizeEventAccess` and `resolveEventHostActor` once took the expert named
-  on an organisation's consultation or mentorship plan without reading their
-  membership. Every plan kind now asks `isNamedExpertOfPlan`.
+See [superseded.md](./superseded.md#concurrency).

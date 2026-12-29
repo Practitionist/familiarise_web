@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-27
+last-reviewed: 2026-12-29
 ---
 
 # Money remedies
@@ -19,15 +19,15 @@ The decision that describes the money is on [decisions](03-decisions-appeals-and
 
 A **door** is an operator entry point built with `withOpsAction()`: it checks the permission, asks for a sign-in confirmed in the last 15 minutes, needs a reason, and writes one `OpsActionLog` row. All case actions arrive at `POST /api/support/cases/[caseId]/actions`, which hands the four money and hold actions to their doors.
 
-| Action                | Ops-log action                    | Who                              | Extra checks                                                           |
-| --------------------- | --------------------------------- | -------------------------------- | ---------------------------------------------------------------------- |
-| `RECOMMEND_REFUND`    | none, it moves nothing            | `STAFF`, `ADMIN`                 | The case has not changed since it was read                             |
-| `REVIEW_REFUND`       | `support.refund.review`           | `STAFF` within the caps, `ADMIN` | 10 money actions a minute, money doors open, the previewed balance     |
-| `VOID_RECOMMENDATION` | `support.recommendation.void`     | `ADMIN`                          | The refund failed, was cancelled or never started within 15 minutes    |
-| `APPLY_HOLD`          | `support.hold.apply`              | `STAFF`, `ADMIN`                 | Money doors open, no payout being sent                                 |
-| `RELEASE_HOLD`        | `support.hold.release`            | `STAFF`, `ADMIN`                 | Money doors open                                                       |
-| Platform cancel       | `appointment.cancel.platform`     | `STAFF` within the caps, `ADMIN` | As a refund review, plus the word `CANCEL`. On the booking's Ops panel |
-| Platform reschedule   | `appointment.reschedule.platform` | `STAFF`, `ADMIN`                 | Booking doors open. No money moves                                     |
+| Action                | Ops-log action                    | Who                              | Extra checks                                                                   |
+| --------------------- | --------------------------------- | -------------------------------- | ------------------------------------------------------------------------------ |
+| `RECOMMEND_REFUND`    | none, it moves nothing            | `STAFF`, `ADMIN`                 | The case has not changed since it was read                                     |
+| `REVIEW_REFUND`       | `support.refund.review`           | `STAFF` within the caps, `ADMIN` | 10 money actions a minute, money doors open, the previewed balance             |
+| `VOID_RECOMMENDATION` | `support.recommendation.void`     | `ADMIN`                          | The refund failed, was cancelled or never started within 15 minutes            |
+| `APPLY_HOLD`          | `support.hold.apply`              | `STAFF`, `ADMIN`                 | Money doors open, no unpaid pay in a payout that went to the bank, or may have |
+| `RELEASE_HOLD`        | `support.hold.release`            | `STAFF`, `ADMIN`                 | Money doors open                                                               |
+| Platform cancel       | `appointment.cancel.platform`     | `STAFF` within the caps, `ADMIN` | As a refund review, plus the word `CANCEL`. On the booking's Ops panel         |
+| Platform reschedule   | `appointment.reschedule.platform` | `STAFF`, `ADMIN`                 | Booking doors open. No money moves                                             |
 
 "Money doors open" means maintenance is off and its phase could be read (`assertMoneyDoorsOpen()`); otherwise the door answers 503 `MAINTENANCE` or `MAINTENANCE_UNKNOWN`. Declining a recommendation, intake and correspondence stay possible.
 
@@ -133,7 +133,14 @@ A void is refused with 409 `NOT_VOIDABLE` while a refund under the key is live, 
 
 ### The seat
 
-By default the buyer keeps the seat. With "Also take away their place" it becomes `REFUNDED` when the refund settles: they lose the sessions, recordings and documents, and a class or webinar place opens to others. It does **not** cancel the booking; staff use **Cancel booking** on the Ops panel for that. A credit refund always ends the seat.
+What happens to the buyer's place is decided once, when the refund settles as `SUCCEEDED` (`settleRefundSeatTx()`). A lost place reads `REFUNDED`: they lose the sessions, recordings and documents, and a class or webinar place opens to others.
+
+| The refund                                                                                                           | Their place                                          | The booking                                                           |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------- |
+| Leaves money on the payment                                                                                          | Kept, unless "Also take away their place" was ticked | Not cancelled. Staff use **Cancel booking** on the Ops panel for that |
+| Brings what went back to the whole price, counting earlier refunds and lost chargebacks. A credit refund always does | Ends, ticked or not                                  | A 1:1, mentorship or trial with sessions still to come is cancelled   |
+
+The approval passes the choice as `keepSeatIfPartial`, and the review dialog says when a refund gives back everything left. When the booking ends, the refund notice says so. What the cancel does to the sessions and the expert's pay is in [a full refund ends a 1:1 booking](../booking/06-booking-lifecycle.md#a-full-refund-ends-a-11-booking).
 
 ### What the customer sees
 
@@ -170,7 +177,7 @@ stateDiagram-v2
   Released --> [*]
 ```
 
-- **Applying** (`holdPaymentForCase()`) first cancels payouts that were never sent, then freezes every earning not yet paid. A payout being sent, or that may have reached the gateway, refuses the hold with 409 `PAYOUT_IN_FLIGHT`: a hold cannot recall money. An earning that keeps changing answers 409 `EARNING_CHANGED`. Applying twice changes nothing.
+- **Applying** (`holdPaymentForCase()`) refuses with 409 `PAYOUT_IN_FLIGHT` when the unpaid earnings are in a payout that went to the bank, or may have: a hold cannot recall money. Otherwise it cancels each payout holding them whose request to the bank has not started, prepared or not ([the rule](../finance/30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent)), and freezes every earning not yet paid. An earning that keeps changing answers 409 `EARNING_CHANGED`. Applying twice changes nothing.
 - **It blocks the payout** because a payout batch takes only `READY` earnings and these are `HELD`. The audit row records `heldPaise`, the payee money frozen, less refunds.
 - **New earnings** on a held payment start frozen while the case is in work (`applyCaseHoldsToNewEarnings()`).
 - **Releasing** gives back only the case's own holds. A chargeback's hold on the same earning stays, because holds are matched by reason and source.
@@ -203,13 +210,13 @@ The database also keeps a recommendation's shape: `support_recommendation_shape`
 
 ## When a door refuses
 
-| Answer                                      | Cause                                       | What to do                                                               |
-| ------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------ |
-| 409 `PREVIEW_CHANGED`                       | Another refund or remedy moved the balance  | Reload the preview and approve again                                     |
-| 409 `ALREADY_DECIDED` or `CONFLICT`         | Someone else reviewed it first              | Reload the case                                                          |
-| 403 `ADMIN_REQUIRED` or `STAFF_DAILY_LIMIT` | A staff cap                                 | An admin reviews it                                                      |
-| 502 `GATEWAY_REFUND_FAILED`                 | The gateway refused, and nothing is pending | Retry or void ([runbook](12-runbooks.md#stuck-or-failed-support-refund)) |
-| 409 `PAYOUT_IN_FLIGHT`                      | A payout on the payment is being sent       | Review it in the payouts console                                         |
+| Answer                                      | Cause                                                                            | What to do                                                               |
+| ------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 409 `PREVIEW_CHANGED`                       | Another refund or remedy moved the balance                                       | Reload the preview and approve again                                     |
+| 409 `ALREADY_DECIDED` or `CONFLICT`         | Someone else reviewed it first                                                   | Reload the case                                                          |
+| 403 `ADMIN_REQUIRED` or `STAFF_DAILY_LIMIT` | A staff cap                                                                      | An admin reviews it                                                      |
+| 502 `GATEWAY_REFUND_FAILED`                 | The gateway refused, and nothing is pending                                      | Retry or void ([runbook](12-runbooks.md#stuck-or-failed-support-refund)) |
+| 409 `PAYOUT_IN_FLIGHT`                      | The payment's unpaid earnings are in a payout that went to the bank, or may have | Review it in the payouts console                                         |
 
 ## Why it works this way
 
@@ -239,13 +246,14 @@ Payout batching already skips held earnings, so it needs no support-specific cod
 
 - `lib/support/case-actions.ts`: `recommendRefundTx()`, `quoteCaseRefund()`, `reviewRefundTx()`, `claimRefundRetry()`, `voidRecommendationTx()`, `executeApprovedRefund()`.
 - `lib/support/refund-door.ts`, `case-doors.ts`, `money-policy.ts`, `staff-refund-limits.ts`, `case-holds.ts`, `case-payment.ts`, `system-case-close.ts`.
-- `lib/booking/plan-refund.ts`, `platform-cancel.ts`, `platform-reschedule.ts`; `lib/payments/operations/booking-refund.ts`; `lib/backoffice/ops-action-log.ts`, `maintenance-gate.ts`.
+- `lib/booking/plan-refund.ts`, `platform-cancel.ts`, `platform-reschedule.ts`, `paid-back-booking-end.ts`; `lib/payments/operations/booking-refund.ts`, `refund-seat.ts`; `lib/backoffice/ops-action-log.ts`, `maintenance-gate.ts`.
 - `components/support/resolution/FinancialPanel.tsx`.
 
 ## Deprecated & Superseded Approaches
 
 - `SupportPaymentHold` was the separate hold table.
 - A partial refund ended the buyer's seat, under the label "Also cancel the service".
+- A refund of the whole price left the place and the booking standing unless staff ticked the box.
 - An approval replayed the case's version, so any message left it stuck, and a failed one had no retry or void.
 - Only admins sent support refunds; then refunds above ₹25,000 waited for a second admin, and an author could not approve their own remedy.
 - The staff day was ₹50,000, and the dialog let staff confirm a refund the approval then refused.

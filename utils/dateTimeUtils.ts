@@ -1,5 +1,6 @@
-import { toZonedTime, fromZonedTime } from "date-fns-tz";
+import { cellInstant } from "@/lib/time/grid-zone";
 import { localTimesCrossMidnight } from "@/utils/schedule/overnight";
+import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 
 export const DAYS_OF_WEEK = [
   "MONDAY",
@@ -95,18 +96,24 @@ export const convertUtcToTimezone = (
     const date = new Date(utcTimeString);
     if (isNaN(date.getTime())) return "";
 
-    // Use date-fns-tz for consistent timezone conversion
-    const zonedDate = toZonedTime(date, timezone);
-
-    // Format as HH:mm
-    const hours = zonedDate.getHours().toString().padStart(2, "0");
-    const minutes = zonedDate.getMinutes().toString().padStart(2, "0");
-
-    return `${hours}:${minutes}`;
+    const wall = ScheduleCalculationService.wallClock(date, timezone);
+    return `${String(wall.hour).padStart(2, "0")}:${String(wall.minute).padStart(2, "0")}`;
   } catch (error) {
     console.error("Error converting UTC to timezone:", error);
     return "";
   }
+};
+
+/** The instant of a wall time in `timezone`; "" when the date or time can't be read. */
+const wallTimeToUtc = (
+  timeStr: string,
+  dateStr: string,
+  timezone: string,
+): string => {
+  if (isNaN(Date.parse(`${dateStr}T${timeStr}:00Z`))) return "";
+  const [hour, minute] = timeStr.split(":").map(Number);
+  const day = new Date(`${dateStr}T12:00:00`);
+  return cellInstant(day, hour, minute, timezone).toISOString();
 };
 
 export const convertTimezoneToUtc = (
@@ -117,33 +124,9 @@ export const convertTimezoneToUtc = (
   try {
     if (!timeStr || !dateStr) return "";
 
-    // Deliberately NO `timezone === "UTC"` shortcut. The obvious one —
-    // `new Date(`${dateStr}T${timeStr}:00`).toISOString()` — is a LOCAL-TIME
-    // parse: an ES date-time form carrying no offset is read in the host's own
-    // zone, so the one branch that promised an absolute answer was the only
-    // branch that depended on the machine. Both availability write paths fall
-    // back to the literal "UTC" when no zone resolves (`timezone || "UTC"`), so
-    // on a host that is not UTC an expert's whole week was published shifted
-    // by the host's offset — silently, and only on that host.
-    //
-    // "UTC" is not a mode to detect, it is a zone whose offset is zero, and the
-    // general path below already answers it: `fromZonedTime` reinterprets the
-    // wall clock in the zone it was given, which for UTC is exactly the
-    // conversion the shortcut was reaching for. One path per zone is shorter and
-    // makes "UTC" and "Etc/UTC" provably the same instant.
-    //
-    // An unusable zone still throws into the catch, which turns it into "" —
-    // the failed-conversion signal every caller already handles (#1125).
-    const localDateTime = `${dateStr}T${timeStr}:00`;
-    const zonedDate = new Date(localDateTime);
-
-    if (isNaN(zonedDate.getTime())) return "";
-
-    // Convert from the specified timezone to UTC using date-fns-tz
-    // First, treat the time as if it's in the target timezone
-    const utcDate = fromZonedTime(zonedDate, timezone);
-
-    return utcDate.toISOString();
+    // Never `new Date(date + time)`: it reads the wall time on this machine's own
+    // clock, which skips an hour on its change day. An unusable zone throws into the catch.
+    return wallTimeToUtc(timeStr, dateStr, timezone);
   } catch (error) {
     console.error("Error converting timezone to UTC:", error);
     return "";
@@ -197,15 +180,7 @@ export const convertTimezoneToUtcWithOvernight = (
       }
     }
 
-    const localDateTime = `${workingDate}T${timeStr}:00`;
-    const zonedDate = new Date(localDateTime);
-
-    if (isNaN(zonedDate.getTime())) return "";
-
-    // Convert from the specified timezone to UTC using date-fns-tz
-    const utcDate = fromZonedTime(zonedDate, timezone);
-
-    return utcDate.toISOString();
+    return wallTimeToUtc(timeStr, workingDate, timezone);
   } catch (error) {
     console.error("Error converting timezone to UTC with overnight:", error);
     return "";

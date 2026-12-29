@@ -20,6 +20,7 @@ import { ListRow } from "@/components/dashboard/backoffice/record-parts";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingDocumentsOps } from "./BookingDocumentsOps";
 import { DoorDialog, type Door } from "./DoorDialog";
+import { EndTrialPlaceholder, isOpenPaidTrial } from "./EndTrialPlaceholder";
 import { expireUnbookedPlanDoor } from "./settlement-doors";
 import { PlatformCancelDoor } from "./PlatformCancelDoor";
 import { seatLiftDoor } from "./seat-lift-door";
@@ -30,7 +31,7 @@ type Session = BookingOpsView["sessions"][number];
 // The set-outcome door overturns only a session the sweep already decided.
 const DECIDED = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
 // The reschedule door releases only a session that still holds a future time.
-const RESCHEDULABLE = new Set(["SCHEDULED", "RESCHEDULED"]);
+const RESCHEDULABLE = new Set(["SCHEDULED"]);
 
 const REMOVAL_WORDS = {
   ORGANISER: "removed by the organiser",
@@ -39,7 +40,7 @@ const REMOVAL_WORDS = {
 } as const;
 
 const RESCHEDULE_COPY =
-  "This only releases the time: the expert places the new time, and both parties are notified. The original time is not put back on its own, so follow up until a new one is placed. Nothing is refunded now, and a session within 24 hours cannot be moved.";
+  "This only releases the time: the expert places the new time, and both parties are notified. If no new time is placed within 72 hours, or before the session if that is sooner, the original time is put back where it is still free. Nothing is refunded now, and a session within 24 hours cannot be moved.";
 
 /** Why a kind has no release here, and who moves it instead. */
 const NO_RELEASE: Partial<Record<BookingOpsView["type"], string>> = {
@@ -205,6 +206,9 @@ export function BookingOpsPanel({
           <p className="border-t border-border px-4 py-3 text-[13px] text-muted-foreground sm:px-5">
             {NO_RELEASE[v.type]}
           </p>
+        )}
+        {can("appointments.cancelForPlatform") && isOpenPaidTrial(v) && (
+          <EndTrialPlaceholder />
         )}
         {((canReschedule && whole && v.sessions.some(isLive)) || canCancel) && (
           <div className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-3 sm:px-5">

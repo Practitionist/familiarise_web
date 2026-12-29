@@ -24,7 +24,7 @@ import {
   type GuardedMembership,
   type RemovalObligations,
 } from "@/lib/enterprise/membership-guards";
-import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
+import { endMemberPlaces } from "@/lib/api/organizations/seat-count";
 import { recomputeExpertIsIndependent } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgExpertRemoved } from "@/lib/novu/service";
 import { notifyOrgMemberRemoved } from "@/lib/novu/org-workflows";
@@ -221,15 +221,7 @@ async function removeInTx(
     actorUserId,
   );
 
-  const terminated = await tx.programAssignment.updateMany({
-    where: {
-      orgMembershipId: memberId,
-      periodEnd: { gte: now },
-      status: { in: ["ACTIVE", "PAUSED"] },
-    },
-    data: { periodEnd: now, status: "CANCELLED" },
-  });
-  await releaseSeatsForTerminatedAssignments(tx, [memberId], now);
+  const assignmentsTerminated = await endMemberPlaces(tx, [memberId], now);
 
   await tx.orgAuditLog.create({
     data: {
@@ -245,7 +237,7 @@ async function removeInTx(
         role: current.role,
         persona: current.persona,
         previousStatus: current.status,
-        assignmentsTerminated: terminated.count,
+        assignmentsTerminated,
         ...withdrawn,
         ...(isSelfLeave && { selfLeave: true }),
         ...(forced && { forced: true, obligations: { ...obligations } }),

@@ -63,6 +63,13 @@ export const licenceFeePaise = (sub: FeeTerms): number =>
     ? (sub.flatFeePaise ?? 0)
     : (sub.ratePerSeatPaise ?? 0) * sub.activeSeatCount;
 
+/** Whether the licence has a fee, or a rate for each person, at all. */
+export const hasLicencePrice = (
+  sub: Omit<FeeTerms, "activeSeatCount">,
+): boolean =>
+  ((sub.model === "FLAT_FEE" ? sub.flatFeePaise : sub.ratePerSeatPaise) ?? 0) >
+  0;
+
 export interface LicenceLine {
   description: string;
   quantity: number;

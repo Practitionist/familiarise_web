@@ -15,14 +15,11 @@
  * money was captured, the seat was gone, nothing was written down, and no sweep
  * looks for a SUCCEEDED payment whose seat is not live.
  *
- * Three cases the CAS count now distinguishes, plus the fourth the legacy
- * group-event creators needed:
+ * Three cases the CAS count now distinguishes:
  *
  *   - CONFIRMED/ATTENDED → a redelivered capture, the no-op it always was;
  *   - CANCELLED/REFUNDED → the seat is gone: refund THIS capture by intent;
- *   - no row at all → the same answer for the buyer, recorded distinctly;
- *   - a legacy capture for a FULL event → no seat is created, and the capture
- *     is refunded instead of overselling the room.
+ *   - no row at all → the same answer for the buyer, recorded distinctly.
  */
 
 import {
@@ -34,13 +31,14 @@ import {
   vi,
   type Mock,
 } from "vitest";
+import "../fixtures/held-times-free";
 const withSerializableRetry = vi.hoisted(() =>
   vi.fn(async (fn: () => unknown) => fn()),
 );
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
   markEventWaitlistBooked: vi.fn(async function () {
@@ -101,6 +99,9 @@ const occurrenceFindMany = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const buyerConflicts = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const BUSY_THROUGHOUT = [
   {
+    webinarId: null,
+    classId: null,
+    participants: [],
     occurrences: [{ startsAt: new Date(0), endsAt: new Date("2100-01-01") }],
   },
 ];
@@ -228,12 +229,8 @@ vi.mock("../../lib/payments/operations/refund-owed", () => ({
   driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...a),
 }));
 
-const getWebinarCapacity = vi.hoisted(() => vi.fn());
-const getClassCapacity = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
-  getWebinarCapacity: (...a: unknown[]) => getWebinarCapacity(...a),
-  getClassCapacity: (...a: unknown[]) => getClassCapacity(...a),
   effectiveMaxParticipants: () => 10,
 }));
 
@@ -279,12 +276,10 @@ vi.mock("../../lib/stream-logger", () => ({
   __esModule: true,
   streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-vi.mock("../../schemas/webhooks/metadata", () => ({
-  __esModule: true,
-  normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: vi.fn(),
-}));
-
+import {
+  finishSeatOpenedNotices,
+  stageSeatOpenedNotices,
+} from "@/lib/booking/event-waitlist";
 import {
   confirmExistingAppointment,
   handlePaymentFailure,
@@ -293,7 +288,6 @@ import {
 } from "../../lib/payments/webhooks/handlers";
 import { resolvePaymentForEarnings } from "../../lib/payments/payouts";
 import prisma from "../../lib/prisma";
-import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
 import {
   COHOST,
   eventAppointment,
@@ -366,43 +360,6 @@ function liveWebinarAppointment() {
   };
 }
 
-/** Legacy creators read the event, not the appointment the capture confirms. */
-function liveWebinarRow(over: Record<string, unknown> = {}) {
-  return {
-    id: WEBINAR,
-    status: "SCHEDULED",
-    maxParticipants: null,
-    webinarPlan: {
-      maxParticipants: 10,
-      expertProfile: { userId: "host-1" },
-    },
-    appointment: {
-      id: APPOINTMENT,
-      occurrences: [{ id: "occ-1" }],
-      participants: [{ userId: "someone-else" }],
-    },
-    ...over,
-  };
-}
-
-function liveClassRow(over: Record<string, unknown> = {}) {
-  return {
-    id: "class-1",
-    status: "SCHEDULED",
-    maxParticipants: null,
-    classPlan: {
-      maxParticipants: 10,
-      expertProfile: { userId: "host-1" },
-    },
-    appointment: {
-      id: APPOINTMENT,
-      occurrences: [{ id: "occ-1" }],
-      participants: [{ userId: "someone-else" }],
-    },
-    ...over,
-  };
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   paymentUpdate.mockResolvedValue({});
@@ -418,18 +375,6 @@ beforeEach(() => {
   recordSystemErrorSafe.mockResolvedValue(undefined);
   refundPayment.mockResolvedValue({ refundId: "rfnd-1" });
   refundBookingPayment.mockResolvedValue({ refundId: "rfnd-2" });
-  getWebinarCapacity.mockReturnValue({
-    max: 10,
-    registered: 1,
-    remaining: 9,
-    isFull: false,
-  });
-  getClassCapacity.mockReturnValue({
-    max: 10,
-    registered: 1,
-    remaining: 9,
-    isFull: false,
-  });
   webinarFindUnique.mockResolvedValue({
     status: "SCHEDULED",
     appointment: { id: APPOINTMENT },
@@ -449,11 +394,10 @@ beforeEach(() => {
   buyerRowRead.mockResolvedValue([{ erasedAt: null }]);
   appointmentFindUnique.mockResolvedValue(liveWebinarAppointment());
   paymentFindUnique.mockResolvedValue(pendingSeatPayment());
-  (validateWebhookMetadata as Mock).mockReturnValue(WEBINAR_METADATA);
 });
 
 // ---------------------------------------------------------------------------
-// Part A — the seat CAS count, read instead of discarded.
+// The seat CAS count, read instead of discarded.
 // ---------------------------------------------------------------------------
 describe("a capture whose seat is not there any more", () => {
   it("a RELEASED seat is reported and THIS capture is refunded by intent", async () => {
@@ -1215,6 +1159,39 @@ describe("a failed attempt while the hold is still open", () => {
   });
 });
 
+// The seat of a payment that failed for good is free again, so the waitlist hears.
+describe("a failed attempt on a lapsed seat hold", () => {
+  it("releases only the payer's held seat and tells the waitlist in the same transaction", async () => {
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({
+        expiresAt: new Date(Date.now() - 60_000),
+        appointment: {
+          id: APPOINTMENT,
+          appointmentType: "WEBINAR",
+          consultation: null,
+          mentorship: null,
+        },
+      }),
+    );
+    paymentUpdateMany.mockResolvedValue({ count: 1 });
+    participantUpdateMany.mockResolvedValue({ count: 1 });
+    appointmentFindUnique.mockResolvedValue(null);
+
+    await handlePaymentFailure("order-1", "card declined", "pay_failed_1");
+
+    const [cas] = participantUpdateMany.mock.calls[0];
+    expect(JSON.stringify(cas.where)).toContain(APPOINTMENT);
+    expect(JSON.stringify(cas.where)).toContain('"HELD"');
+    expect(cas.data).toMatchObject({ status: "CANCELLED" });
+    expect(stageSeatOpenedNotices).toHaveBeenCalledExactlyOnceWith(
+      txStub,
+      APPOINTMENT,
+      expect.any(Date),
+    );
+    expect(finishSeatOpenedNotices).toHaveBeenCalledTimes(1);
+  });
+});
+
 // A lapsed hold whose row a new checkout re-minted since the read is left alone.
 describe("a failed attempt on a lapsed hold that loses its compare-and-set", () => {
   it("gives nothing back and leaves the booking as it was", async () => {
@@ -1246,125 +1223,6 @@ describe("a failed attempt on a lapsed hold that loses its compare-and-set", () 
     expect(bookingUtilizationFindUnique).not.toHaveBeenCalled();
     expect(appointmentFindUnique).not.toHaveBeenCalled();
     expect(notifyPaymentFailed).not.toHaveBeenCalled();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Part B — a legacy capture for a full event must not be seated past the room.
-// ---------------------------------------------------------------------------
-describe("a legacy capture for an event with no room left", () => {
-  it("takes no seat, records why, and returns the money", async () => {
-    paymentFindUnique.mockResolvedValue(
-      pendingSeatPayment({ appointmentId: null }),
-    );
-    webinarFindUnique.mockResolvedValue(liveWebinarRow());
-    getWebinarCapacity.mockReturnValue({
-      max: 1,
-      registered: 1,
-      remaining: 0,
-      isFull: true,
-    });
-    (validateWebhookMetadata as Mock).mockReturnValue(WEBINAR_METADATA);
-
-    const outcome = await handlePaymentSuccess(
-      "order-1",
-      WEBINAR_METADATA as unknown as Record<string, string>,
-      10000,
-    );
-
-    expect(outcome).toBe("captured_after_release");
-    // The oversell this replaces: a seat on a full webinar, kept money, no row.
-    expect(participantCreateMany).not.toHaveBeenCalled();
-    expect(recordSystemErrorSafe).toHaveBeenCalledWith(
-      expect.objectContaining({
-        db: txStub,
-        err: expect.objectContaining({
-          message: "CAPTURE_CANNOT_SEAT_FULL_EVENT",
-        }),
-      }),
-    );
-    // No seat exists, so the payment is addressed by id through the booking
-    // door — and the marker makes the refund re-drivable.
-    expect(refundBookingPayment).toHaveBeenCalledWith(
-      expect.objectContaining({ paymentId: "pay-1" }),
-    );
-    expect(paymentUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          description: expect.stringContaining("Auto-refund pending:"),
-        }),
-      }),
-    );
-  });
-
-  it("a full class refuses the same way, and the gate is the canonical one", async () => {
-    paymentFindUnique.mockResolvedValue(
-      pendingSeatPayment({ appointmentId: null }),
-    );
-    classFindUnique.mockResolvedValue(liveClassRow());
-    getClassCapacity.mockReturnValue({
-      max: 2,
-      registered: 2,
-      remaining: 0,
-      isFull: true,
-    });
-    (validateWebhookMetadata as Mock).mockReturnValue(CLASS_METADATA);
-
-    const outcome = await handlePaymentSuccess(
-      "order-1",
-      CLASS_METADATA as unknown as Record<string, string>,
-      10000,
-    );
-
-    expect(outcome).toBe("captured_after_release");
-    expect(getClassCapacity).toHaveBeenCalledWith(
-      expect.objectContaining({
-        // The host does not consume a seat, and neither does the buyer whose
-        // own seat is what the count is being read against.
-        excludeUserIds: expect.arrayContaining(["host-1", BUYER]),
-      }),
-    );
-    expect(participantCreateMany).not.toHaveBeenCalled();
-    expect(refundBookingPayment).toHaveBeenCalledWith(
-      expect.objectContaining({ paymentId: "pay-1" }),
-    );
-  });
-
-  it("a buyer who already holds a live seat is not refused by their own room", async () => {
-    paymentFindUnique.mockResolvedValue(
-      pendingSeatPayment({ appointmentId: null }),
-    );
-    webinarFindUnique.mockResolvedValue(
-      liveWebinarRow({
-        appointment: {
-          id: APPOINTMENT,
-          occurrences: [{ id: "occ-1" }],
-          participants: [{ userId: BUYER }],
-        },
-      }),
-    );
-    // One seat, one registrant — and that registrant is the payer, so the
-    // room has no room for anyone else but is not full for them.
-    getWebinarCapacity.mockReturnValue({
-      max: 1,
-      registered: 0,
-      remaining: 1,
-      isFull: false,
-    });
-    appointmentFindUnique.mockResolvedValue({
-      ...liveWebinarAppointment(),
-      occurrences: [{ id: "occ-1" }],
-    });
-
-    const outcome = await handlePaymentSuccess(
-      "order-1",
-      WEBINAR_METADATA as unknown as Record<string, string>,
-      10000,
-    );
-
-    expect(outcome).toBe("confirmed");
-    expect(participantCreateMany).toHaveBeenCalledTimes(1);
-    expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 });
 

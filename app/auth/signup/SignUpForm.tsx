@@ -61,7 +61,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSignedInRedirect } from "../useSignedInRedirect";
-import { stashPendingVerificationEmail } from "../pending-verification";
+import { stashPendingVerification } from "../pending-verification";
 import { AuthFormColumnSkeleton } from "../AuthFormSkeleton";
 import { PickedTimeNotice } from "../PickedTimeNotice";
 
@@ -259,7 +259,7 @@ function SignUpContent() {
       // New and existing emails answer identically; the code entry page is
       // the next step either way.
       toast({ title: "Check your email for a 6-digit code" });
-      stashPendingVerificationEmail(email);
+      stashPendingVerification(email, password);
       router.push(
         callbackQuery
           ? `/auth/verify-email?${callbackQuery}`
@@ -463,8 +463,8 @@ function SignUpContent() {
             tone="info"
             title={`${ssoCheck.organizationName} uses its own sign-in`}
           >
-            Use the button below. Password, Google and GitHub sign-in are turned
-            off for this email.
+            Use the button below. Password, Google and LinkedIn sign-in are
+            turned off for this email.
           </AuthNotice>
           <button
             type="button"
@@ -492,8 +492,8 @@ function SignUpContent() {
             className={AUTH_INLINE_LINK}
           >
             Terms of Service
-          </Link>{" "}
-          and{" "}
+          </Link>
+          . Our{" "}
           <Link
             href="/privacy"
             target="_blank"
@@ -501,8 +501,9 @@ function SignUpContent() {
             className={AUTH_INLINE_LINK}
           >
             Privacy Policy
-          </Link>
-          .
+          </Link>{" "}
+          says how we use your data. We ask for your consent when you set up
+          your account.
         </p>
       </div>
     </>

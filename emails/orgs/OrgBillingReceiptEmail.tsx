@@ -9,7 +9,11 @@ import {
 } from "@/emails/components/styles";
 
 export type OrgBillingReceiptKind =
-  "INVOICE_ISSUED" | "INVOICE_PAID" | "WALLET_TOPUP_CONFIRMED";
+  | "INVOICE_ISSUED"
+  | "INVOICE_PAID"
+  | "WALLET_TOPUP_CONFIRMED"
+  | "INVOICE_DUE_AGAIN"
+  | "WALLET_TOPUP_TAKEN_BACK";
 
 export interface OrgBillingReceiptEmailProps {
   kind: OrgBillingReceiptKind;
@@ -20,6 +24,7 @@ export interface OrgBillingReceiptEmailProps {
   dueDateText?: string | null;
   newBalanceText?: string | null;
   settledText?: string | null;
+  owedText?: string | null;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -35,6 +40,12 @@ function billingTitle(
   if (kind === "INVOICE_PAID") {
     return `Invoice${invLabel} paid for ${orgName}`;
   }
+  if (kind === "INVOICE_DUE_AGAIN") {
+    return `Invoice${invLabel} is due again`;
+  }
+  if (kind === "WALLET_TOPUP_TAKEN_BACK") {
+    return "Your bank took back a wallet top-up";
+  }
   return `Wallet top-up confirmed for ${orgName}`;
 }
 
@@ -42,6 +53,8 @@ const BILLING_CTA_LABELS: Record<OrgBillingReceiptKind, string> = {
   INVOICE_ISSUED: "View & pay invoice",
   INVOICE_PAID: "View receipt",
   WALLET_TOPUP_CONFIRMED: "View wallet balance",
+  INVOICE_DUE_AGAIN: "Pay invoice",
+  WALLET_TOPUP_TAKEN_BACK: "Add money",
 };
 
 function OrgBillingBody(props: {
@@ -52,6 +65,7 @@ function OrgBillingBody(props: {
   dueDateText?: string | null;
   newBalanceText?: string | null;
   settledText?: string | null;
+  owedText?: string | null;
 }) {
   if (props.kind === "INVOICE_ISSUED") {
     return (
@@ -75,6 +89,29 @@ function OrgBillingBody(props: {
         We received your payment of <strong>{props.amountText}</strong> for
         invoice{props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
         <strong>{props.orgName}</strong>.
+      </Text>
+    );
+  }
+  if (
+    props.kind === "INVOICE_DUE_AGAIN" ||
+    props.kind === "WALLET_TOPUP_TAKEN_BACK"
+  ) {
+    return (
+      <Text style={paragraph}>
+        Your bank took back <strong>{props.amountText}</strong> that{" "}
+        <strong>{props.orgName}</strong> had paid us
+        {props.kind === "INVOICE_DUE_AGAIN" ? (
+          <>
+            {" "}
+            for invoice
+            {props.invLabel ? <strong>{props.invLabel}</strong> : null}
+          </>
+        ) : (
+          " as a wallet top-up"
+        )}
+        . Your organisation now owes <strong>{props.owedText}</strong>. New
+        bookings on its account are paused until it’s paid. Sessions already
+        booked still happen.
       </Text>
     );
   }
@@ -107,6 +144,7 @@ export const OrgBillingReceiptEmail = ({
   dueDateText,
   newBalanceText,
   settledText,
+  owedText,
   dashboardUrl,
   unsubscribeUrl,
 }: OrgBillingReceiptEmailProps) => {
@@ -125,6 +163,7 @@ export const OrgBillingReceiptEmail = ({
         dueDateText={dueDateText}
         newBalanceText={newBalanceText}
         settledText={settledText}
+        owedText={owedText}
       />
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>

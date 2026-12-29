@@ -29,6 +29,17 @@ export const payoutDetailSchema = z.object({
   autoApproveLimitPaise: z.number(),
   perPayoutCapPaise: z.number().nullable(),
   payoutsStopped: z.boolean(),
+  /** The day's limits an approved payout would pass if it went now, each with what the day has sent toward it. */
+  dailyCaps: z.array(
+    z.object({
+      cap: z.enum(["PLATFORM_DAILY_CAP", "EXPERT_DAILY_CAP"]),
+      limitPaise: z.number(),
+      sentTodayPaise: z.number(),
+    }),
+  ),
+  /** When an admin let it go over the day's limits, and who. */
+  dailyCapBypassedAt: at,
+  dailyCapBypassedBy: z.string().nullable(),
   mustPayByAt: at,
   createdAt: z.string(),
   approvedAt: at,

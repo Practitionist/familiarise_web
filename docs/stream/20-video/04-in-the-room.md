@@ -14,17 +14,19 @@ What people can do during a call, and who may do it. Call roles are on [rooms an
 
 The room is three rows: the title, recording sign and time left; one coloured line; the picture with one bar of controls under it, each with its word. Chat, Questions, People and More open beside the picture, or in its place on a phone held upright. A phone keeps five controls on the bar and lists the rest under More.
 
-The line says only the most important thing that is true: waiting to start, the room about to close, a weak connection (with **Use less data**, one step down in received video), a request to speak, the time near and past the end, your own raised hand, video Stream has paused, or that you are on stage.
+The line says only the most important thing that is true: waiting to start, the room about to close, a weak connection (with **Use less data**, one step down in received video), a request to speak, the time near and past the end, your own raised hand, video Stream has paused, or that you are on stage. In a class it also says, for ten seconds, how the room is when you arrive and each time a host locks or opens it.
 
-In a webinar or class only people who can be seen or heard get a tile, and always the host and co-presenters (`canBeSeenOrHeard`, passed to Stream's `filterParticipants`), so silent viewers cannot push the host out of sight. Audio is not filtered. A class opens with everyone the same size; other rooms open with the speaker large. A shared screen always takes the speaker layout.
+In a webinar or class only people who can be seen or heard get a tile, and always the host and co-presenters (`canBeSeenOrHeard`, passed to Stream's `filterParticipants`), so silent viewers cannot push the host out of sight. Audio is not filtered. A class opens with everyone the same size; other rooms open with the speaker large. A shared screen always takes the speaker layout. Each row of the same-size grid gets an equal share of the height, so no tile covers the bar.
 
 ## Backstage and Go Live
 
-A webinar or class room starts in backstage. Attendees see "We start when your expert is ready" (with the expert's first name), and a host or co-presenter presses **Start the webinar** or **Start the class** (`POST …/live`, `403 not_host` for anyone else). When the host's first join succeeds, the browser also calls `POST …/host-live`, which rings the paid seats once for the session: it is for the plan's host, not a co-presenter, and a repeat rings nobody.
+A webinar or class room starts in backstage. Attendees see "We start when your expert is ready" (with the expert's first name), and the host presses **Start the webinar** or **Start the class** (`POST …/live`, `403 not_host`). A co-presenter can [from the booked start](../../collaborators/02-permissions-and-roles.md#what-each-role-may-do) (else `before_start`). When the host's first join succeeds, the browser calls `POST …/host-live`, which rings the paid seats once for the session: it is for the plan's host, not a co-presenter; a repeat rings nobody.
 
 A voice that arrives mid-session (on stage, or to a host or speaker who has just allowed the recording) does not publish by itself: the SDK publishes a device only when it is switched on or at join. So the room switches the microphone off and says to turn it on.
 
 ## Going on stage
+
+In a class, a learner may also turn on their own microphone and camera while the room is open ([open and locked class rooms](#open-and-locked-class-rooms)). Everywhere else, and in a locked class room, a viewer asks a host first.
 
 A webinar or class viewer asks to speak with **Raise hand**, and a host answers with **Let them speak** or **Not now**, on the line or in People. Look for where the answer on recording is checked: a person on stage of a session that may be recorded must first say yes.
 
@@ -72,7 +74,7 @@ The list of who is on stage lives in Redis (`lib/meetings/stage-holders.ts`) and
 
 ## Open and locked class rooms
 
-These are server routes; no page calls them yet, so on screen a learner still raises a hand. Learners join a class as `viewer` and cannot be heard, like everyone in a webinar. While the class room is open, `speak` gives a learner audio and video at once. While it is locked, it answers `raise_hand` and gives nothing. A webinar and a 1:1 have no lock and answer `400 not_a_class`. An extra session of a class is a class room.
+Learners join a class as `viewer` and cannot be heard, like everyone in a webinar. In an open class room our server gives a learner audio and video as soon as they ask. In a locked one the same press raises their hand. A webinar and a 1:1 have no lock and answer `400 not_a_class`. An extra session of a class is a class room.
 
 | Route          | Who                    | Sends                 | Answers                                                                                |
 | -------------- | ---------------------- | --------------------- | -------------------------------------------------------------------------------------- |
@@ -80,7 +82,7 @@ These are server routes; no page calls them yet, so on screen a learner still ra
 | `GET …/lock`   | anyone admitted        | nothing               | `{ locked }`                                                                           |
 | `POST …/lock`  | a host or co-presenter | `{ locked: boolean }` | `{ locked, changed, stillHeard }`: `stillHeard` lists learners Stream has not silenced |
 
-`raise_hand` changes no right: asking a host stays the page's part. Support crew always get `raise_hand`, because they hold no seat. Screen share is never given here: only a host gives it.
+On `raise_hand` the page raises the hand. Support crew always get `raise_hand`, because they hold no seat. Screen share is never given here: only a host gives it.
 
 | `speak` refuses with           | When                                                                        |
 | ------------------------------ | --------------------------------------------------------------------------- |
@@ -92,7 +94,27 @@ These are server routes; no page calls them yet, so on screen a learner still ra
 
 **The lock** is `Meeting.isRoomLocked`. While it is null, the seats decide: a class with more than 30 seats (`OPEN_ROOM_MAX_SEATS`, counted with `effectiveMaxParticipants`) is locked and a smaller one is open. A host's lock or unlock settles it, also when it only repeats what the seats say, and so does the first learner who speaks. A later change of seats then changes nothing. `changed`, and the room event, tell only of a room that went from open to locked or back. A reopened room keeps its lock.
 
-**Locking** takes the microphone, camera and screen of every learner, also of one a host brought on stage before, and tries again anyone an earlier lock or **Take off stage** left unconfirmed. Whoever only the Redis stage list names is taken too; a list that cannot be read holds up no lock, and a second lock reads it again. Hosts, co-presenters and speaking crew keep theirs. A host may bring a learner on stage after the lock, and a second lock leaves that learner alone. **Unlocking** gives nobody a voice. The room event `familiarise.room.lock_changed` carries `locked`. Someone who joins later, or whose connection dropped, reads `GET …/lock`.
+**Locking** takes the microphone, camera and screen of every learner, also of one a host brought on stage before, and tries again anyone an earlier lock or **Take off stage** left unconfirmed. Whoever only the Redis stage list names is taken too; a list that cannot be read holds up no lock, and a second lock reads it again. Hosts, co-presenters and speaking crew keep theirs. A host may bring a learner on stage after the lock, and a second lock leaves that learner alone. A learner whom a lock could not silence and a host then lets only share their screen loses sound and picture with that grant. **Unlocking** gives nobody a voice. The room event `familiarise.room.lock_changed` carries `locked`. Someone who joins later, or whose connection dropped, reads `GET …/lock`.
+
+### What people see
+
+Everyone in a class sees **Room open** or **Room locked** beside the number of people here. The buttons follow the lock.
+
+| Who                          | Room open                                                                    | Room locked                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| a learner                    | **Unmute** and **Camera**: each asks `speak`, then turns on only that device | **Raise hand** in their place                                                       |
+| a learner who was speaking   | their microphone and camera as in any call                                   | both go off at once, and the line says the host locked the room and to raise a hand |
+| the expert and co-presenters | **Lock room**, on the bar or under More on a phone                           | **Unlock room**, lit; the line names anyone in `stillHeard` with **Try again**      |
+
+**A lock whose answer is lost** may be saved without the host knowing whom it silenced. The line then says "The room is locked, but we couldn’t confirm that everyone is muted" with the same **Try again**. It locks again and never opens the room. Both warnings stay until the server answers or the room opens. A name leaves the line earlier only when that person lost all three rights or a host gave them sound, which the `permissions` in `familiarise.stage.changed` say. Refusing a shared screen silences nobody.
+
+**A raised hand when the room opens.** It stays, for its owner and every host, until its owner speaks or lowers it, or a host answers. Beside it a learner gets **Unmute** and **Camera**; on a phone **Lower hand** then moves to More. Taking hands down would lose those of support crew, who still need a host.
+
+A lock asks the host first only when a learner is sending sound or video, and names them. Before the class starts a learner has none of these buttons, and a host can already lock the room.
+
+A press shows **Turning on…** until Stream's own `call.permissions_updated` arrives, because the SDK refuses to publish before it. A second press on the same button does nothing, and one on the other device joins the same request, also when the right has come before the answer. A press belongs to the lock version it was made under (`lockVersion` in `useRoomLock.ts`), also through the recording question. Any word of a lock voids every earlier press for good, even if the room is open again or the word came late. `stands` is the one check, before and after a device starts. If the learner leaves meanwhile, nothing turns on. When recording needs a yes, the question opens and the same device goes on after **Allow**. Every other refusal is a short message, and the button stays for another try.
+
+The page reads `GET …/lock` on joining, after a reconnect, after each lock event and when a voice is lost, and tries again by itself when that fails. An event shows at once, and the read after it corrects two hosts' events that arrive out of order. An event always outranks an older read, and so does the answer to this host's own lock, unless another event came after it was sent. After such an answer the page reads the lock once more. While the lock is unknown the learner may press and the server decides. The words are in `class-room-copy.ts`.
 
 ### How a lock and a voice never cross
 
@@ -125,7 +147,7 @@ sequenceDiagram
 | A second request while the first is on its way | it is refused and writes nothing, so each order has one owner                                                                  |
 | The request dies between grant and answer      | the check it wrote first stays owed, even if a lock came in between                                                            |
 
-The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written in the one statement that lists the learner and settled after the second look. A grant that has not gone out within 5 seconds of it (`GRANT_START_MS`) is dropped, and while it is open and younger than 20 seconds (`GRANT_IN_FLIGHT_SECONDS`: those 5 and the 15 we wait for Stream), no other grant to that learner is taken. A confirmed grant settles it, so nothing waits after a yes. The same wait follows a silence Stream refused, since that leaves the same row. A lock writes one for each learner it silences, and **Take off stage** writes one with the learner's removal from the list. The `drain-vendor-revocations` job takes every voice still owed after five minutes. It runs every 30 minutes, so in a live class a second lock is the fast way.
+The check is a `CLASS_VOICE_CHECK` row in `StreamRevocationOutbox`, written in the one statement that lists the learner and settled after the second look. A grant that has not gone out within 5 seconds of it (`GRANT_START_MS`) is dropped, and while it is open and younger than 20 seconds (`GRANT_IN_FLIGHT_SECONDS`: those 5 and the 15 we wait for Stream), no other grant to that learner is taken. A confirmed grant settles it, so nothing waits after a yes. The same wait follows a silence Stream refused, since that leaves the same row. A lock writes one for each learner it silences, and **Take off stage** writes one with the learner's removal from the list. The `drain-vendor-revocations` job takes every voice still owed after five minutes, except from someone heard by their role. It runs every 30 minutes, so a second lock is faster.
 
 A silence that is already on its way to Stream when a host invites the learner again can land after the invitation. The learner is then silent, and the host invites them once more.
 
@@ -135,7 +157,7 @@ A silence that is already on its way to Stream when a host invites the learner a
 
 **Rolling back.** Code from before the migration `20261226183001_class_room_lock` cannot act on a `CLASS_VOICE_CHECK`, so let the open ones drain first.
 
-**Example.** Hannah's class has 12 seats and starts at 18:00 IST. A `speak` for Grace at 17:58 answers `409 not_live`. At 18:01 Hannah has started the class, and it answers `granted`. At 18:10 Hannah's `lock` takes Grace's voice, and Daniel's `speak` answers `raise_hand`. Hannah brings Daniel on stage. At 18:30 she unlocks the room, and Grace needs a new `speak` to be heard.
+**Example.** Hannah's class has 12 seats and starts at 18:00 IST. At 17:58 Grace has no microphone button. At 18:01 Hannah has started the class, Grace presses **Unmute** and is heard at once. At 18:10 Hannah locks the room: Grace goes silent, and Daniel sees **Raise hand** instead of a microphone. He raises it and Hannah lets him speak. At 18:30 she unlocks the room, and Grace has to press again to be heard.
 
 ## Questions and room chat
 
@@ -179,7 +201,7 @@ The removed person loses chat, and every open room of the booking kicks and bloc
 
 - `app/api/meetings/[meetingId]/live/`, `host-live/`, `stage/`, `speak/`, `lock/`, `qa/`, `remove/`, `support/`
 - `lib/meetings/class-voice.ts`, `room-events.ts`, `stage-qa.ts`, `stage-holders.ts`, `mirror-room-chat.ts`, `host-live.ts`
-- `app/meetings/[id]/components/MeetingRoom.tsx`, `ControlBar.tsx`, `CallLayout.tsx`, `RoomLine.tsx`, `useStageControls.ts`, `AttendeeModeration.tsx`, `StageQaDrawer.tsx`, `StageChatDrawer.tsx`, `MorePanel.tsx`, `CallEnded.tsx`; styles in `app/meetings/room.css`
+- `app/meetings/[id]/components/MeetingRoom.tsx`, `ControlBar.tsx`, `CallLayout.tsx`, `RoomLine.tsx`, `useStageControls.ts`, `useRoomLock.ts`, `useLockControl.ts`, `useLockNews.ts`, `useClassVoice.ts`, `LockRoom.tsx`, `class-room-copy.ts`, `AttendeeModeration.tsx`, `StageQaDrawer.tsx`, `StageChatDrawer.tsx`, `MorePanel.tsx`, `CallEnded.tsx`; styles in `app/meetings/room.css`
 - `app/meetings/[id]/hooks/useMeetingRecording.ts`, `lib/stream/incoming-video.ts`, `lib/stream/conduct-call-block.ts`
 
 ## Deprecated & Superseded Approaches

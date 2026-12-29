@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { OrgLicenceDialog } from "@/components/dashboard/backoffice/organizations/OrgLicenceDialog";
 import { OrgLifecycleActions } from "@/components/dashboard/backoffice/organizations/OrgLifecycleActions";
 import { OrgSsoProviders } from "@/components/dashboard/backoffice/organizations/OrgSsoProviders";
 import { KeyValueList, Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { InvoiceComposer } from "@/components/organization/billing/InvoiceComposer";
 import { Button } from "@/components/ui/button";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
@@ -42,12 +42,6 @@ function KybState({ org }: Readonly<{ org: OrgDetail }>) {
 function gstinWords(tax: OrgDetail["taxInfo"]) {
   if (!tax?.gstin) return "Not given";
   return `${tax.gstin} (${humanizeEnum(tax.gstRegStatus)}, state ${tax.gstStateCode ?? "unknown"})`;
-}
-
-function WalletBalance({ org }: Readonly<{ org: OrgDetail }>) {
-  const account = org.billingAccount;
-  if (!account || account.walletBalancePaise === null) return "No wallet";
-  return formatCurrencyAmount(account.walletBalancePaise, account.currency);
 }
 
 const PER: Record<string, string> = {
@@ -92,7 +86,7 @@ function OverdueInvoices({
 
 /**
  * The organisation at a glance: verification with the lifecycle actions, what
- * it is, billing with the wallet and overdue invoices, and its SSO providers.
+ * it is, billing with its overdue invoices, and its SSO providers.
  */
 export function OrgOverviewTab({
   org,
@@ -102,6 +96,7 @@ export function OrgOverviewTab({
   /** The page's own Invoices tab. */
   invoicesHref: string;
 }>) {
+  const router = useRouter();
   const [composerOpen, setComposerOpen] = useState(false);
   const [licenceOpen, setLicenceOpen] = useState(false);
   const tax = org.taxInfo;
@@ -204,15 +199,6 @@ export function OrgOverviewTab({
               label: "Terms",
               value: `Within ${org.paymentTermsDays} days${org.requiresPO ? ", purchase order required" : ""}`,
             },
-            { label: "Wallet balance", value: <WalletBalance org={org} /> },
-            {
-              label: "Wallet spend",
-              value: org.walletFrozen ? (
-                <StatusBadge label="Frozen" tone="critical" />
-              ) : (
-                "Open"
-              ),
-            },
             {
               label: "Overdue invoices",
               value: (
@@ -256,8 +242,12 @@ export function OrgOverviewTab({
 
       {org.billingAccount && (
         <InvoiceComposer
+          // What is owed changes with every invoice, and the form starts from it.
+          key={JSON.stringify(org.openLicence)}
           orgId={org.id}
           paymentTermsDays={org.paymentTermsDays}
+          owedOnly={org.status === "SUSPENDED" ? org.openLicence : undefined}
+          onChanged={() => router.refresh()}
           licenceContractId={org.billingAccount.subscription?.contractId}
           open={composerOpen}
           onOpenChange={setComposerOpen}

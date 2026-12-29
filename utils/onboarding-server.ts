@@ -6,6 +6,7 @@ import {
 import * as Sentry from "@sentry/nextjs";
 import { Prisma } from "@prisma/client";
 import { OnboardingPath, ScheduleType } from "@prisma/client";
+import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   resolveWeeklyTimezone,
@@ -95,15 +96,7 @@ async function assertUserExists(id: string) {
 
 /** A P2002 on `User.phone`, routed to the phone field. */
 function phoneTakenRefusal(error: unknown): OnboardingRefusedError | null {
-  if (
-    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-    error.code !== "P2002"
-  ) {
-    return null;
-  }
-  const target = error.meta?.target;
-  const fields = Array.isArray(target) ? target.map(String) : [String(target)];
-  if (!fields.some((f) => f.includes("phone"))) return null;
+  if (!isUniqueViolationOn(error, "phone")) return null;
   return new OnboardingRefusedError(
     "PHONE_TAKEN",
     "This phone number is already linked to another account.",
@@ -348,6 +341,9 @@ export async function addExpertIdentity(
     ) {
       return {
         success: false,
+        code: current.expertProfile
+          ? "IDENTITY_ALREADY_ADDED"
+          : "EXPERT_NOT_AVAILABLE",
         error:
           "Your account cannot add an expert profile: finish onboarding first, or you already have one.",
       };

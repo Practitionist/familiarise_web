@@ -96,7 +96,7 @@ export async function POST(
   }
 
   // The signature proves the id pair; capture state and amount come from the
-  // gateway, and only a positive integer INR paise amount is credited. The
+  // gateway. The router parks a capture not in INR, which stays "pending". The
   // payment's notes ride along as the router's cross-check, never as a gate.
   // Any doubt answers "pending" and leaves the webhook to it.
   let notes: Record<string, string>;
@@ -112,8 +112,7 @@ export async function POST(
     );
     if (
       gatewayPayment.order_id !== orderId ||
-      gatewayPayment.status !== "captured" ||
-      gatewayPayment.currency !== "INR"
+      gatewayPayment.status !== "captured"
     ) {
       return NextResponse.json({ status: "pending" satisfies TopUpStatus });
     }

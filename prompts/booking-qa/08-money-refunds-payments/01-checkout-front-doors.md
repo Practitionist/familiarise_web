@@ -200,6 +200,8 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Probe further:** what does B3's Payments page show for the tombstone (nothing, or a confusing failed charge)?
 
+**Also — a seat whose server died before its order (owner-approved write).** As B3 start a seat checkout on a one-seat webinar, close the payment window, then `UPDATE "Payment" SET "paymentIntent" = 'premint_' || uuidv7(), "expiresAt" = now() + interval '14 minutes 30 seconds' WHERE id = :pid`. Press Pay again in the same tab. Expect a payment window with a new order, never "still being prepared" and never "full"; R-04 shows the same `Payment.id`, `PENDING`, with the new order id, and one `HELD` seat.
+
 ## MO-14 — The checkout page and the charge agree on every number `[local]`
 
 **Why it matters:** the totals block is the buyer's contract.
@@ -209,3 +211,14 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 **Expect:** every line on the page maps to a column, and the total equals `amount`. The cancellation policy note on the page (`CancellationPolicyNote`) states the same tiers the quote uses (100 % at ≥ 24 h, 50 % from 2 h to 24 h, 0 % under 2 h; seats: full refund up to the event window, default 24 h).
 
 **Probe further:** list any total that rounds differently between page, receipt and DB. Is "incl. GST" or "+ GST" stated? Does the mentorship page say what happens to money for sessions that can't be scheduled ("refunded" at plan end)?
+
+**Also — a price that moves between two presses of Pay.** The buyer must never be charged more than the page last showed without saying yes. As B1 open the ₹500 F-PL1 plan's checkout and leave it open.
+
+1. As H1 raise the price to ₹600. As B1, without reloading, press Pay (keep the network panel open).
+2. Press "Confirm and pay", then close the payment window.
+3. As H1 lower the price to ₹400. As B1 return to the tab so the page reads the plan again, check the total, and press Pay.
+4. Send step 1's body again by hand with the same `clientIdempotencyKey` and a changed `useReferralCredits`.
+
+Expect: step 1 answers `409` `DISCOUNT_PRICE_CHANGED` with `previousTotalPaise` and `newTotalPaise`; the page says "The price changed from ₹… to ₹…" and opens no payment window; no `Payment` row. Step 2 opens the window at the new total. Step 3 sends a new key and opens at the lower total with no extra question; R-04 shows the first order `EXPIRED`. Step 4 never opens an order above the total in its body, and the server log has one `checkout_key_reused_for_new_attempt` line.
+
+In step 3, does anything besides the payment window tell the buyer the price fell?

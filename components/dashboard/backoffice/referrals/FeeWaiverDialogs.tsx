@@ -151,6 +151,10 @@ export function RevokeFeeWaiverDialog({
           ["Expert", formatPerson(user).primary, user.email],
           ["They have left", left],
           ["Until", <OperatorTime key="until" value={waiver.expiresAt} />],
+          waiver.reason === "FOUNDING_EXPERT" && [
+            "Their founding place",
+            "Stays used, and they can’t get another",
+          ],
         ]}
       />
     </ConfirmDialog>

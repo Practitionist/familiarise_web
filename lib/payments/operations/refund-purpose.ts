@@ -24,6 +24,12 @@ export const MISSED_SESSION_UNDECIDED_PREFIX = "missed-session-undecided:";
 /** Ops items for a credit payment whose undelivered share a person returns in part, keyed `<prefix><payment>`. */
 export const PARTIAL_CREDIT_PREFIX = "partial-credit:";
 
+/** Statuses in which an operator may answer that a plan's credit item owes nothing. */
+export const ENDED_PLAN_STATUSES: ReadonlySet<string> = new Set([
+  "CANCELLED",
+  "COMPLETED",
+]);
+
 /** The ops answer that a queued partial credit return owes nothing, keyed `<prefix><payment>`. */
 export const PARTIAL_CREDIT_CLOSED_PREFIX = "partial-credit-closed:";
 

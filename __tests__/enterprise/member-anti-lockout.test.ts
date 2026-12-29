@@ -33,6 +33,7 @@ vi.mock("../../lib/prisma", () => ({
     orgAuditLog: {
       create: vi.fn().mockResolvedValue({}),
     },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     $disconnect: vi.fn(),
   },
@@ -71,6 +72,7 @@ const mockedPrisma = prisma as unknown as {
   };
   user: { update: Mock };
   orgAuditLog: { create: Mock };
+  $queryRaw: Mock;
   $transaction: Mock;
 };
 const mockedRequireOrgAccess = requireOrgAccess as Mock;
@@ -104,6 +106,7 @@ function wireTxShim() {
   // shape; nothing about the isolation level matters for unit coverage.
   mockedPrisma.$transaction.mockImplementation(async (fn: unknown) => {
     const tx = {
+      $queryRaw: mockedPrisma.$queryRaw,
       orgMembership: mockedPrisma.orgMembership,
       orgAuditLog: mockedPrisma.orgAuditLog,
       chatChannelDirtyMark: { createMany: vi.fn() },
@@ -135,7 +138,7 @@ describe("PATCH /api/organizations/[orgId]/members/[memberId] — anti-lockout",
       status: "ACTIVE",
       userId: "u-victim",
     });
-    mockedPrisma.orgMembership.count.mockResolvedValueOnce(0);
+    mockedPrisma.$queryRaw.mockResolvedValueOnce([{ id: "m-target" }]);
 
     const res = (await PATCH(
       makeRequest({ role: "MAINTAINER" }),
@@ -157,7 +160,7 @@ describe("PATCH /api/organizations/[orgId]/members/[memberId] — anti-lockout",
       status: "ACTIVE",
       userId: "u-victim",
     });
-    mockedPrisma.orgMembership.count.mockResolvedValueOnce(0);
+    mockedPrisma.$queryRaw.mockResolvedValueOnce([{ id: "m-target" }]);
 
     const res = (await PATCH(
       makeRequest({ status: "REMOVED" }),
@@ -178,7 +181,10 @@ describe("PATCH /api/organizations/[orgId]/members/[memberId] — anti-lockout",
       userId: "u-victim",
     });
     // One other active OWNER present → demotion is safe
-    mockedPrisma.orgMembership.count.mockResolvedValueOnce(1);
+    mockedPrisma.$queryRaw.mockResolvedValueOnce([
+      { id: "m-other" },
+      { id: "m-target" },
+    ]);
     mockedPrisma.orgMembership.update.mockResolvedValueOnce({
       id: "m-target",
       role: "MAINTAINER",

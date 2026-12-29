@@ -10,13 +10,13 @@ last-reviewed: 2026-12-24
 
 This page answers one question: how an operator is added, signed in, recovered and removed. An **operator** is a `STAFF` or `ADMIN` account. Operators can read customer data and move money, so they have a stricter regime than customer accounts.
 
-| Rule            | Operators                                                           | Customer accounts             |
-| --------------- | ------------------------------------------------------------------- | ----------------------------- |
-| Ways in         | Email, password and authenticator code, or a passkey                | Password, Google, GitHub, SSO |
-| Second factor   | A mandatory authenticator (TOTP) with 10 single-use backup codes    | None                          |
-| Session         | 12 hours from sign-in, ended by 2 idle hours; 1 hour until enrolled | 30 days, sliding              |
-| Linked accounts | Refused                                                             | Allowed with verified email   |
-| Created by      | An admin on the Team page, or the bootstrap script                  | Self sign-up                  |
+| Rule            | Operators                                                           | Customer accounts               |
+| --------------- | ------------------------------------------------------------------- | ------------------------------- |
+| Ways in         | Email, password and authenticator code, or a passkey                | Password, Google, LinkedIn, SSO |
+| Second factor   | A mandatory authenticator (TOTP) with 10 single-use backup codes    | None                            |
+| Session         | 12 hours from sign-in, ended by 2 idle hours; 1 hour until enrolled | 30 days, sliding                |
+| Linked accounts | Refused                                                             | Allowed with verified email     |
+| Created by      | An admin on the Team page, or the bootstrap script                  | Self sign-up                    |
 
 ## 1. Onboarding
 
@@ -48,7 +48,16 @@ sequenceDiagram
 3. **Invite.** The link is BetterAuth's password reset, worded as an invitation while the account has no second factor. It works once, for 30 minutes. A failed email does not fail the request (`setupLinkSent: false`). If the link lapses, the admin uses **Resend setup link**, or the operator uses **Forgot password**.
 4. **Enrol.** Until enrolment, back-office pages redirect to `/auth/two-factor/setup`, operator APIs answer 428 `TWO_FACTOR_REQUIRED`, and code that reads `getSession()` treats the operator as signed out. `/change-password`, `/change-email` and `/update-user` answer 403, so a password alone cannot lock the real person out. Enrolment needs the password, shows a QR code and the secret, verifies one code and then shows the backup codes once.
 5. **Seal.** The verification that turns 2FA on ends every other session (`isTwoFactorEnrolment`), so a session opened with the password alone never inherits the second factor. The operator gets an "authenticator added" email.
-6. **Consent.** Nobody consents on an operator's behalf, and the sign-up consent rows and welcome email are skipped for this account. The back-office layout shows `OperatorConsentGate`, which cannot be dismissed, until the operator has a core-processing consent record. The choices are to agree or to sign out.
+6. **Consent.** Nobody consents on an operator's behalf, and no welcome email is sent to this account. The back-office layout shows `OperatorConsentGate`, which cannot be dismissed, until the operator has a core-processing consent record. The choices are to agree or to sign out.
+
+### Changing someone's role
+
+An admin moves a colleague between staff and admin from their row on the Team page. `PATCH /api/admin/team/members/{userId}` with `action: "change-role"` and `role` needs `users.moderate` (`ADMIN` only), a fresh sign-in and a reason, and writes a `team.member.change-role` row (`changeOperatorRole` in `lib/auth/operator-role.ts`).
+
+- **It ends the old access for every new request.** The session holds no role of its own: every request reads it from the user row, and all the person's sessions end in the same transaction. A request already running may still finish under the old role. A page left open shows the old menu until it checks its session again, when it gets the focus back or is reloaded.
+- **Nobody changes their own role** (409 `SELF_ROLE_CHANGE_FORBIDDEN`), and only staff and admin accounts can be changed (400 `NOT_AN_OPERATOR`).
+- **An admin always remains.** A role change, a suspension, and a ban or suspension decided on a report first lock every admin who can sign in and check that the one acting still is one (`lockActingAdmin`, else 403 `NO_LONGER_ADMIN`). None works on oneself. Two admins acting on each other at the same moment take turns, so the second is refused.
+- **The only admin can't leave.** While nobody else can sign in as an admin, that admin can't delete their account or be erased: both doors answer 409 `LAST_ADMIN` and say to make someone else an admin first. The erasure checks it in its own transaction, before it writes the account, under the same lock (`assertAnotherAdminStays`), so of two admins leaving at the same moment one stays. A data request goes back to `PENDING` and is processed once there is another admin.
 
 **Example.** At 10:00 IST on Monday 11 January 2027 `qa-admin-1` adds a new staff member, who gets a link that works until 10:30. They set a password and sign in at 10:05, then enrol and agree by 10:12. Their session now ends at 22:05, twelve hours after that sign-in.
 

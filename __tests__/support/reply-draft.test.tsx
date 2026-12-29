@@ -3,12 +3,19 @@
  */
 
 /**
- * A reply draft belongs to one operator, survives a newer edit elsewhere, and a
+ * A reply or private note draft belongs to one operator, survives a newer edit elsewhere, and a
  * send that was never answered is resent as the same turn.
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -23,7 +30,10 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { useReplyDraft } from "@/components/dashboard/backoffice/support/CaseConversation";
+import {
+  CaseConversation,
+  useReplyDraft,
+} from "@/components/dashboard/backoffice/support/CaseConversation";
 import { useCaseMutations } from "@/components/dashboard/backoffice/support/useCaseMutations";
 import type { CaseWorkspace } from "@/types/support-case";
 
@@ -47,6 +57,48 @@ it("never shows one operator's draft to another on the same browser", () => {
   expect(draftOf().result.current[0]).toBe("");
   viewer.id = "op-1";
   expect(draftOf().result.current[0]).toBe("Half a reply");
+});
+
+/** The private note box as a freshly loaded page shows it. */
+function noteBox() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CaseConversation
+        data={
+          {
+            key: "c_case-1",
+            kind: "case",
+            caseId: "0f8fad5b-6bd8-4e9d-9c9f-aa1166a3cb17",
+            status: "OPEN",
+            timeline: [],
+            handoffSummary: null,
+          } as unknown as CaseWorkspace
+        }
+        mode="note"
+        onModeChange={vi.fn()}
+        replyDraft=""
+        onReplyDraftChange={vi.fn()}
+        onReplySent={vi.fn()}
+        sending={false}
+        onSend={vi.fn()}
+        replies={[]}
+        suggested={[]}
+        helpArticles={[]}
+        onInsert={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  return screen.getByRole("textbox");
+}
+
+it("never shows one operator's private note to another on the same browser", () => {
+  fireEvent.change(noteBox(), { target: { value: "She sounded upset" } });
+  cleanup();
+  viewer.id = "op-2";
+  expect(noteBox()).toHaveValue("");
+  cleanup();
+  viewer.id = "op-1";
+  expect(noteBox()).toHaveValue("She sounded upset");
 });
 
 it("keeps a newer draft saved elsewhere when an older one is sent", () => {

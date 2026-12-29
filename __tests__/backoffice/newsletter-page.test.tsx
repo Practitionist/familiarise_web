@@ -23,7 +23,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -147,7 +151,7 @@ async function writeMessage() {
   fireEvent.change(screen.getByLabelText("Subject"), {
     target: { value: "Launch" },
   });
-  fireEvent.change(screen.getByLabelText("Body (HTML)"), {
+  fireEvent.change(screen.getByLabelText("Text, as HTML"), {
     target: { value: "<p>Hello</p>" },
   });
   // The preview is asked for once typing has paused.
@@ -179,19 +183,19 @@ afterEach(() => {
 });
 
 describe("tabs", () => {
-  it("opens on Compose and keeps the chosen tab in the URL", async () => {
+  it("opens on writing one and keeps the chosen tab in the URL", async () => {
     renderPage();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Compose",
-      "Subscribers",
+      "Write one",
+      "Who gets it",
     ]);
     expect(screen.getByLabelText("Subject")).toBeTruthy();
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Subscribers" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Who gets it" }));
     await waitFor(() =>
       expect(window.location.search).toBe("?show=subscribers"),
     );
-    expect(await screen.findByLabelText("Search subscribers")).toBeTruthy();
+    expect(await screen.findByLabelText("Search the list")).toBeTruthy();
   });
 
   it("opens straight on Subscribers from its URL", async () => {
@@ -203,9 +207,8 @@ describe("tabs", () => {
   it("offers no Compose tab to a viewer who may not send", async () => {
     mockCan.send = false;
     renderPage();
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Subscribers",
-    ]);
+    expect(await screen.findByLabelText("Search the list")).toBeTruthy();
+    expect(screen.queryByLabelText("Subject")).toBeNull();
     expect(posts()).toEqual([]);
   });
 });
@@ -229,21 +232,47 @@ describe("campaigns", () => {
     renderPage();
     expect(
       await screen.findByText(
-        "0 queued · 117 sent · 0 skipped · 1 failed · 2 unconfirmed",
+        "0 waiting · 117 sent · 0 skipped · 1 failed · 2 not known",
       ),
     ).toBeTruthy();
     expect(
-      screen.getByText(/may have been delivered, so it is not sent again/),
+      screen.getByText(/it may have arrived, so we don’t send it again/),
     ).toBeTruthy();
   });
+
+  it.each([
+    ["an empty list", [], "Sent newsletters could not be loaded"],
+    ["a list", [finished(0)], /could not be loaded again/],
+  ])(
+    "says so when %s can't be read again, and offers another try",
+    async (_what, before, says) => {
+      mockCampaigns.list = before;
+      renderPage();
+      await screen.findByText(
+        before.length ? "Launch" : "No newsletter sent yet",
+      );
+      const answer = mockFetch.getMockImplementation();
+      mockFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+        url.endsWith("/broadcast")
+          ? new Response("{}", { status: 500 })
+          : answer?.(url, init),
+      );
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      expect(await screen.findByText(says)).toBeTruthy();
+      expect(screen.getByRole("button", { name: /again/i })).toBeEnabled();
+      expect(screen.queryByText("No newsletter sent yet")).toBeNull();
+      expect(screen.queryAllByText("Launch")).toHaveLength(before.length);
+    },
+  );
 
   it("says nothing of unconfirmed messages when there are none", async () => {
     mockCampaigns.list = [finished(0)];
     renderPage();
     expect(
-      await screen.findByText("0 queued · 117 sent · 0 skipped · 1 failed"),
+      await screen.findByText("0 waiting · 117 sent · 0 skipped · 1 failed"),
     ).toBeTruthy();
-    expect(screen.queryByText(/unconfirmed/i)).toBeNull();
+    expect(screen.queryByText(/Not known/i)).toBeNull();
   });
 });
 
@@ -251,7 +280,9 @@ describe("subscribers", () => {
   it("says the totals in one line in place of the stat cards", async () => {
     renderPage("?show=subscribers");
     expect(
-      await screen.findByText("1,240 confirmed, 86 pending, 31 unsubscribed"),
+      await screen.findByText(
+        "1,240 confirmed, 86 not confirmed yet, 31 unsubscribed",
+      ),
     ).toBeTruthy();
     expect(screen.queryByText("Awaiting confirmation")).toBeNull();
   });
@@ -259,10 +290,10 @@ describe("subscribers", () => {
   it("names bounced addresses only when there are some", () => {
     const stats = { SUBSCRIBED: 1240, PENDING: 86, UNSUBSCRIBED: 31 };
     expect(subscriberLine({ ...stats, BOUNCED: 0 })).toBe(
-      "1,240 confirmed, 86 pending, 31 unsubscribed",
+      "1,240 confirmed, 86 not confirmed yet, 31 unsubscribed",
     );
     expect(subscriberLine({ ...stats, BOUNCED: 4 })).toBe(
-      "1,240 confirmed, 86 pending, 31 unsubscribed, 4 bounced",
+      "1,240 confirmed, 86 not confirmed yet, 31 unsubscribed, 4 bounced",
     );
   });
 
@@ -275,9 +306,27 @@ describe("subscribers", () => {
     );
     // The export downloads the same filtered set.
     expect(
-      screen.getByRole("link", { name: /Export CSV/ }).getAttribute("href"),
+      screen.getByRole("link", { name: "Download CSV" }).getAttribute("href"),
     ).toBe("/api/admin/newsletter?status=PENDING&format=csv");
   });
+});
+
+it("searches the list after a pause in typing, and Clear resets it", async () => {
+  renderPage("?show=subscribers");
+  const searches = () =>
+    mockFetch.mock.calls.map(([url]) =>
+      new URL(String(url), "http://x").searchParams.get("search"),
+    );
+  const input = screen.getByLabelText("Search the list");
+  fireEvent.change(input, { target: { value: "ravi@" } });
+  expect(searches()).not.toContain("ravi@");
+  await act(async () => {
+    vi.advanceTimersByTime(300);
+  });
+  expect(searches()).toContain("ravi@");
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  expect(input).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
 });
 
 describe("compose", () => {
@@ -304,11 +353,11 @@ describe("compose", () => {
     const frame = await screen.findByTitle("Newsletter preview");
     expect(frame.className).not.toContain("max-w-sm");
 
-    fireEvent.click(screen.getByRole("button", { name: "Narrow" }));
+    fireEvent.click(screen.getByRole("button", { name: "Phone" }));
     expect(frame.className).toContain("max-w-sm");
     expect(
       screen
-        .getByRole("button", { name: "Narrow" })
+        .getByRole("button", { name: "Phone" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
   });
@@ -327,9 +376,7 @@ describe("compose", () => {
 
   it("says the audience and the server's count before anything is sent", async () => {
     renderPage();
-    expect(
-      await screen.findByText(/1,240 people will receive it\./),
-    ).toBeTruthy();
+    expect(await screen.findByText(/1,240 people will get it/)).toBeTruthy();
     expect(screen.getByText(/Every confirmed subscriber/)).toBeTruthy();
     expect(describeAudience({ role: "EXPERT", tags: ["beta", "india"] })).toBe(
       "Experts, tagged beta or india",
@@ -343,7 +390,7 @@ describe("compose", () => {
     renderPage();
     await writeMessage();
 
-    fireEvent.click(screen.getByRole("button", { name: /Send test to me/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send me a test" }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() =>
@@ -366,7 +413,7 @@ describe("compose", () => {
     renderPage();
     await writeMessage();
 
-    fireEvent.click(screen.getByRole("button", { name: /Send test to me/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send me a test" }));
 
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith(
@@ -379,14 +426,14 @@ describe("compose", () => {
   });
 
   it.each([
-    ["Warm-up send", "Send warm-up", "Launch"],
-    ["Send newsletter", "Send newsletter", ""],
+    ["Send to the first 50", "Send to 50 people", "Launch"],
+    ["Send to all 1,240", "Send to 1,240 people", ""],
   ])(
     "after %s (confirmed with %s) the subject reads %j",
     async (trigger, confirmLabel, subjectAfter) => {
       renderPage();
       await writeMessage();
-      await screen.findByText(/1,240 people will receive it\./);
+      await screen.findByText(/1,240 people will get it/);
 
       fireEvent.click(
         screen.getByRole("button", { name: new RegExp(trigger) }),
@@ -401,7 +448,7 @@ describe("compose", () => {
 
       await waitFor(() =>
         expect(mockToast).toHaveBeenCalledWith(
-          expect.objectContaining({ title: "Newsletter queued" }),
+          expect.objectContaining({ title: "The newsletter is on its way" }),
         ),
       );
       expect(screen.getByLabelText("Subject")).toHaveValue(subjectAfter);
@@ -411,13 +458,16 @@ describe("compose", () => {
   it("confirms a send to the list with the count and still asks for the reason", async () => {
     renderPage();
     await writeMessage();
-    await screen.findByText(/1,240 people will receive it\./);
+    await screen.findByText(/1,240 people will get it/);
 
-    fireEvent.click(screen.getByRole("button", { name: /Send newsletter/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send to all 1,240" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Send to 1,240 people?")).toBeTruthy();
+    expect(
+      within(dialog).getByText("An email can’t be taken back."),
+    ).toBeTruthy();
     const confirm = within(dialog).getByRole("button", {
-      name: "Send newsletter",
+      name: "Send to 1,240 people",
     });
     expect(confirm).toBeDisabled();
 

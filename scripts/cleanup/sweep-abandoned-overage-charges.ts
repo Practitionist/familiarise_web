@@ -15,7 +15,6 @@ import type { Prisma } from "@prisma/client";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { restoreOverageBaseCarve } from "@/lib/payments/billing/overage-base-carve";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 
 export interface OverageSweepResult {
@@ -80,16 +79,9 @@ async function sweepAbandonedOverageChargesUnlocked(
   opts: { ageDays?: number; limit?: number },
   signal: AbortSignal,
 ): Promise<OverageSweepResult> {
-  const failures = createRunFailureReporter("jobs");
   const ageDays = opts.ageDays ?? DEFAULT_AGE_DAYS;
   const limit = opts.limit ?? 500;
   const cutoff = new Date(Date.now() - ageDays * 86_400_000);
-
-  // How many audit writes may be in flight before the loop drains them. Small
-  // enough to stay well inside the single-connection pool this job runs under
-  // (PG_POOL_MAX=1 in the serverless deploy env, lib/prisma.ts:63) and large
-  // enough that the sweep is not serialised one write per iteration.
-  const WRITE_BATCH = 10;
 
   // Abandoned = PENDING CHARGE_MEMBER side-charge older than the grace window
   // whose side-Payment never succeeded AND was never even started at the
@@ -118,8 +110,6 @@ async function sweepAbandonedOverageChargesUnlocked(
   // silent write-off auditable (#779 §A) — the 14d timeout cron distinguishes
   // its own FAILs via chargeTimedOutAt.
   let failed = 0;
-  let invoicedSkips = 0;
-  const pendingRecords: Promise<void>[] = [];
   const receivables: string[] = [];
   const errors: Array<{ overageEventId: string; error: string }> = [];
   for (const a of abandoned) {
@@ -132,7 +122,7 @@ async function sweepAbandonedOverageChargesUnlocked(
         });
         if (moved === 0) return null;
         // FAILing the side-charge means the member never pays basePaise — give
-        // it back to the org's parent accrual so the next rollup bills it.
+        // it back to what the org is billed so the next rollup carries it.
         return restoreOverageBaseCarve(tx, { overageEventId: a.id });
       });
     } catch (err) {
@@ -145,52 +135,6 @@ async function sweepAbandonedOverageChargesUnlocked(
     if (outcome === null) continue;
     failed += 1;
     if (outcome === "receivable") receivables.push(a.id);
-    if (outcome === "invoiced") {
-      // Parent already rolled onto an issued invoice with the carved (smaller)
-      // base — the org was under-billed for this session. Needs a manual
-      // billing adjustment; surface it instead of silently diverging the leg.
-      invoicedSkips += 1;
-      // Batched, not collected and drained once at the end. Pushing all of
-      // them and awaiting a single time starts every insert before the first
-      // is awaited: with up to `limit` (default 500) invoiced parents that is
-      // 500 concurrent writes against a pool documented at PG_POOL_MAX=1 in
-      // the serverless deploy env (lib/prisma.ts:63). They queue past the
-      // connection timeout, and because `*Safe` resolves even when a write
-      // fails, the sweep can report success having durably recorded nothing —
-      // leaving manual billing adjustments with no audit trail.
-      //
-      // Draining per batch keeps the writes off the calling loop (so the sweep
-      // is not serialised one write per iteration) while never holding more
-      // than WRITE_BATCH open at once. `*Safe` never rejects, so this cannot
-      // throw; it is awaited so a batch is durable before the next starts, and
-      // so nothing is lost to the process exiting on an empty event loop.
-      const invoicedErr = new Error("OVERAGE_BASE_RESTORE_AFTER_INVOICE");
-      failures.add(
-        "sweep-abandoned-overage-charges.invoiced-skip",
-        invoicedErr,
-        { overageEventId: a.id },
-      );
-      pendingRecords.push(
-        recordSystemErrorSafe({
-          organizationId: null,
-          category: "OVERAGE",
-          summary: `Abandoned overage ${a.id}: basePaise not restorable — parent already invoiced; manual billing adjustment needed`,
-          err: invoicedErr,
-          context: { overageEventId: a.id },
-          skipSentry: true,
-        }),
-      );
-      if (pendingRecords.length >= WRITE_BATCH) {
-        await Promise.all(pendingRecords);
-        pendingRecords.length = 0;
-      }
-    }
-  }
-  // Final drain of the last partial batch. `*Safe` never rejects, so this
-  // cannot throw; it exists purely so those writes are complete before the
-  // process is allowed to exit.
-  if (pendingRecords.length > 0) {
-    await Promise.all(pendingRecords);
   }
   if (receivables.length > 0 || errors.length > 0) {
     await recordSystemErrorSafe({
@@ -202,12 +146,8 @@ async function sweepAbandonedOverageChargesUnlocked(
     });
   }
 
-  failures.flush();
   console.log(
-    `🧹 Failed ${failed} abandoned CHARGE_MEMBER overage charge(s) — circuit-breaker ceiling freed` +
-      (invoicedSkips > 0
-        ? ` (${invoicedSkips} need manual billing adjustment — parent already invoiced)`
-        : ""),
+    `🧹 Failed ${failed} abandoned CHARGE_MEMBER overage charge(s) — circuit-breaker ceiling freed`,
   );
   return {
     success: true,
