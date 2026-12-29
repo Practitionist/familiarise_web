@@ -170,6 +170,7 @@ describe("GET /onboarding", () => {
     });
     expect(answer.missing.map((m) => [m.field, m.step, m.code])).toEqual([
       ["path", "personal", "REQUIRED"],
+      ["timezone", "personal", "REQUIRED"],
       ["dateOfBirth", "personal", "REQUIRED"],
       ["termsAccepted", "agreement", "REQUIRED"],
       ["privacyAccepted", "agreement", "REQUIRED"],
