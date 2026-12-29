@@ -3,10 +3,18 @@
  * order instead of minting a second: the key is kept across presses of
  * Continue for the same amount, and renewed when the amount changes, after the
  * route answers that the top-up is no longer payable, or when the dialog closes.
+ * The dialog closes as Razorpay's window opens, and nobody can start a second
+ * order while that window is still being paid in.
  */
 import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
@@ -45,6 +53,11 @@ const json = (status: number, body: unknown) => ({
 
 /** The initiation answers in order; each press of Continue takes the next. */
 let initiationAnswers: Array<ReturnType<typeof json>> = [];
+/** What Razorpay's window was opened with; the test ends the attempt itself. */
+let razorpayWindow: {
+  handler: (response: object) => void;
+  modal?: { ondismiss?: () => void };
+} | null = null;
 let initiationBodies: Array<{
   amountPaise: number;
   clientIdempotencyKey?: string;
@@ -63,6 +76,7 @@ beforeEach(() => {
     }),
   });
   initiationBodies = [];
+  razorpayWindow = null;
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/wallet/top-ups") && init?.method === "POST") {
@@ -183,5 +197,71 @@ it("closing the dialog ends the attempt, so reopening it starts a new key", asyn
   expect(initiationBodies[1].clientIdempotencyKey).toMatch(UUID);
   expect(initiationBodies[1].clientIdempotencyKey).not.toBe(
     initiationBodies[0].clientIdempotencyKey,
+  );
+});
+
+const started = () =>
+  json(200, {
+    topUpId: "tu-1",
+    razorpayOrderId: "order_tu1",
+    keyId: "rzp_test_key",
+    amountPaise: 100_000,
+    currency: "INR",
+  });
+
+/** Razorpay's window: `open` leaves it on screen until the test closes it. */
+function razorpayOpens() {
+  Object.assign(window, {
+    Razorpay: vi.fn(function (options: NonNullable<typeof razorpayWindow>) {
+      return {
+        on: vi.fn(),
+        open: () => {
+          razorpayWindow = options;
+        },
+      };
+    }),
+  });
+}
+
+it("closes the dialog as Razorpay's window opens, so nothing covers the window or takes its clicks", async () => {
+  razorpayOpens();
+  initiationAnswers = [started(), gatewayDown()];
+  await openTopUp();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+  await waitFor(() => expect(razorpayWindow).not.toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.body.style.pointerEvents).not.toBe("none");
+
+  // Opened again meanwhile, it cannot start a second order.
+  fireEvent.click(screen.getByRole("button", { name: "Add money" }));
+  const busy = await screen.findByRole("button", { name: "Opening…" });
+  expect(busy).toBeDisabled();
+  fireEvent.submit(busy.closest("form")!);
+  expect(initiationBodies).toHaveLength(1);
+
+  // Closing Razorpay's window ends the attempt, and the next press is a new one.
+  await act(async () => razorpayWindow?.modal?.ondismiss?.());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Add money" }));
+  await pressContinue();
+  expect(initiationBodies).toHaveLength(2);
+  expect(initiationBodies[1].clientIdempotencyKey).not.toBe(
+    initiationBodies[0].clientIdempotencyKey,
+  );
+});
+
+it("keeps the dialog and shows why when Razorpay's window cannot be built", async () => {
+  Object.assign(window, {
+    Razorpay: vi.fn(function () {
+      throw new Error("Razorpay is not available");
+    }),
+  });
+  initiationAnswers = [started()];
+  await openTopUp();
+  await pressContinue();
+
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Razorpay is not available",
   );
 });
