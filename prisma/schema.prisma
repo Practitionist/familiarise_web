@@ -7227,7 +7227,7 @@ model CreditNote {
   overageEventId  String?              @db.Uuid
   overageEvent    OverageEvent?        @relation("CreditNoteOverage", fields: [overageEventId], references: [id], onDelete: Restrict)
   /// The booking refund that returned part of the invoiced base; null when the member paid it late. One note per
-  /// event and refund, and at most one without a refund (partial unique `CreditNote_overageEventId_key`).
+  /// event and refund, and at most one without a refund (partial unique `credit_note_overage_no_refund_key`).
   overageRefundId String?              @db.Uuid
   overageRefund   Refund?              @relation("CreditNoteOverageRefund", fields: [overageRefundId], references: [id], onDelete: Restrict)
   /// Set when the platform voided the invoice this note cancels; one per invoice.
