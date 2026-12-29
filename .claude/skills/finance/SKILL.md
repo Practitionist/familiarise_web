@@ -5,7 +5,7 @@ description: Work on this repo's money subsystem — checkout and price derivati
 
 # Finance
 
-This is the index for the finance domain: how money truth is written and proven correct, and the regime facts the code encodes. The Razorpay vendor pack lives at `references/razorpay/README.md`.
+This is the index for the finance domain: how money truth is written and proven correct, and the regime facts the code encodes.
 
 | Reference                                   | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Read it when                                                                                                                                                 |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -48,8 +48,6 @@ This is the index for the finance domain: how money truth is written and proven 
 - Pass the transaction client through every helper inside `$transaction`; global-client reads can deadlock at `PG_POOL_MAX=1`.
 - Render every email before the money transaction opens and only stage it inside; a notice's render failure never rolls back a capture, refund, ledger entry, payout or dunning claim. Receipts, refund, dunning and payout notices leave a `review:render_failed` row per recipient instead of a Sentry event (notification ADR decision 15).
 
-Detailed invariants and regime facts live in `references/doctrine.md`; verification procedures live in `references/verification.md`.
-
 ## Standalone sales (digital products)
 
 - Recordings are not sold: they are included with the booking, and there is no replay rail. A capture whose notes name `recording_purchase` resolves to no rail and is handled as any unknown order.
@@ -75,7 +73,7 @@ The referral programme design, launch scope and fraud doctrine live in the `grow
 
 ## Settlement, wallet and operator surfaces
 
-- **Settlement recon.** Razorpay card money sits in the `GATEWAY_CLEARING` ledger account until it settles to `CASH`. `reconcile-gateway-settlements` (`jobs/reconcile/reconcile-gateway-settlements.ts`) matches Razorpay's settlement report into `GatewaySettlementLine` rows and books `GATEWAY_SETTLEMENT` (`GATEWAY_CLEARING` to `CASH`); the per-capture fee is booked by `lib/payments/ledger/gateway-fee.ts`. `reconcile-ledgers` does not check the clearing residual; read that job for it.
+- **Settlement recon.** Razorpay card money sits in the `GATEWAY_CLEARING` ledger account until it settles to `CASH`. `reconcile-gateway-settlements` (`jobs/reconcile/reconcile-gateway-settlements.ts`) matches Razorpay's settlement report into `GatewaySettlementLine` rows and books `GATEWAY_SETTLEMENT`; `lib/payments/ledger/gateway-fee.ts` books the per-capture fee. `reconcile-ledgers` does not check the clearing residual.
 - **A FAILED payout the gateway confirms.** Keep the submitted cash, TDS and clawback on a FAILED payout, and complete on them (`completeLocallyFailedPayoutInTx`, `markOrgPayoutCompleted`). A retry is a new payout that computes its own; nothing may read a FAILED payout's amounts as withheld.
 - **Clawback aging.** The ledger audit applies voids to their specific originating debts and retains them after payout reversal. Failed collecting payouts invalidate their recoveries, not origin voids; a newer void must not hide an older unpaid debt.
 - **An unpaid overage base.** Each payer is billed and refunded only for its own part (`docs/finance/50-b2b/06-unpaid-member-charges.md`); a note crediting a member-paid base takes it off its booking.
