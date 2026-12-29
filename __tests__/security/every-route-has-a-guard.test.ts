@@ -11,7 +11,8 @@
 
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
 
 import {
   filesUnder,
@@ -42,8 +43,82 @@ const GUARDS = [
   "verifyRazorpaySignature",
 ];
 
-/** `getSession` alone is an optional read; it guards only where its absence is refused. */
-const REFUSALS = ["401", "'UNAUTHORIZED'"];
+const SESSION_REFUSED = "refuses a missing session";
+/** Not found counts: a few routes hide that a record exists from someone signed out. */
+const REFUSAL_CODES = /^(401|403|404|UNAUTHORIZED|FORBIDDEN|NOT_FOUND)$/;
+
+const contains = (node: ts.Node, wanted: (n: ts.Node) => boolean): boolean =>
+  wanted(node) ||
+  ts.forEachChild(node, (child) => contains(child, wanted) || undefined) ===
+    true;
+
+/** The variable or call a value starts from: `session` in `session?.user?.id`, `getSession` in `await getSession()`. */
+function rootOf(node: ts.Node): string | null {
+  if (ts.isIdentifier(node)) return node.text;
+  return ts.isPropertyAccessExpression(node) ||
+    ts.isAwaitExpression(node) ||
+    ts.isCallExpression(node) ||
+    ts.isParenthesizedExpression(node)
+    ? rootOf(node.expression)
+    : null;
+}
+
+/** Whether `name` holds the session in this function: read from `getSession`, or taken from a variable that was. */
+function holdsSession(scope: ts.Node, name: string): boolean {
+  const readFrom = (n: ts.Node) =>
+    ts.isVariableDeclaration(n) && n.initializer
+      ? { target: rootOf(n.name), source: rootOf(n.initializer) }
+      : ts.isBinaryExpression(n) &&
+          n.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        ? { target: rootOf(n.left), source: rootOf(n.right) }
+        : null;
+  return contains(scope, (n) => {
+    const read = readFrom(n);
+    if (read?.target !== name || !read.source || read.source === name) {
+      return false;
+    }
+    return read.source === "getSession" || holdsSession(scope, read.source);
+  });
+}
+
+const alternatives = (node: ts.Expression): ts.Expression[] =>
+  ts.isBinaryExpression(node) &&
+  node.operatorToken.kind === ts.SyntaxKind.BarBarToken
+    ? [...alternatives(node.left), ...alternatives(node.right)]
+    : [node];
+
+/**
+ * `getSession` alone is an optional read. It guards only through a branch taken
+ * whenever the session it read is missing (`!session...`, alone or beside `||`)
+ * that leaves the handler with a refusal written in that branch: a refusal
+ * code elsewhere in the handler, or in a shared error table, proves nothing.
+ */
+function refusesMissingSession(node: ts.Node): string | null {
+  if (!ts.isIfStatement(node)) return null;
+  const { thenStatement } = node;
+  const leaves = contains(
+    thenStatement,
+    (n) => ts.isReturnStatement(n) || ts.isThrowStatement(n),
+  );
+  const refuses = contains(
+    thenStatement,
+    (n) =>
+      ((ts.isStringLiteral(n) || ts.isNumericLiteral(n)) &&
+        REFUSAL_CODES.test(n.text)) ||
+      (ts.isIdentifier(n) && /^unauthori[sz]ed/i.test(n.text)),
+  );
+  if (!leaves || !refuses) return null;
+  let scope: ts.Node = node;
+  while (scope.parent && !ts.isFunctionLike(scope)) scope = scope.parent;
+  const isSessionMissing = alternatives(node.expression).some((part) => {
+    const name =
+      ts.isPrefixUnaryExpression(part) &&
+      part.operator === ts.SyntaxKind.ExclamationToken &&
+      rootOf(part.operand);
+    return name ? holdsSession(scope, name) : false;
+  });
+  return isSessionMissing ? SESSION_REFUSED : null;
+}
 
 const REFERENCE = "Reference list anyone may read.";
 const PUBLIC_PAGE =
@@ -85,8 +160,6 @@ const UNGUARDED: Record<string, string> = {
   "PATCH /api/organizations/[orgId]/members/bulk": RETIRED,
   "DELETE /api/organizations/[orgId]/members/bulk": RETIRED,
   "GET /api/organizations/public": PUBLIC_PAGE,
-  "GET /api/payments/[paymentId]/recover":
-    "Checks the session's platform role itself and answers 403.",
   "GET /api/perf/probe-bare": PROBE,
   "GET /api/plans/classes": PUBLIC_PAGE,
   "GET /api/plans/classes/[classPlanId]": PUBLIC_PAGE,
@@ -124,8 +197,7 @@ const UNGUARDED: Record<string, string> = {
 };
 
 const isGuarded = (names: Set<string>) =>
-  GUARDS.some((name) => names.has(name)) ||
-  (names.has("getSession") && REFUSALS.some((name) => names.has(name)));
+  GUARDS.some((name) => names.has(name)) || names.has(SESSION_REFUSED);
 
 // What the auth helpers call inside themselves says nothing about the route.
 const isSkipped = (file: string) => /^lib\/auth[-/.]/.test(file);
@@ -133,8 +205,61 @@ const isSkipped = (file: string) => /^lib\/auth[-/.]/.test(file);
 /** Nearest files first: most handlers name their guard themselves. */
 const reachesGuard = (file: string, method: string) =>
   [0, 1, 2].some((maxHops) =>
-    isGuarded(namesReachedFrom(file, method, { maxHops, isSkipped })),
+    isGuarded(
+      namesReachedFrom(file, method, {
+        maxHops,
+        isSkipped,
+        label: refusesMissingSession,
+      }),
+    ),
   );
+
+describe("what counts as refusing a missing session", () => {
+  it.each([
+    ["a 401", "if (!session?.user) return json({}, { status: 401 });", true],
+    [
+      "a file error",
+      'if (!session?.user?.id) return fileApiError("UNAUTHORIZED");',
+      true,
+    ],
+    [
+      "a wider refusal",
+      "if (!session || session.user.id !== id) { return json({}, { status: 403 }); }",
+      true,
+    ],
+    [
+      "a refusal through a variable taken from the session",
+      "const user = session?.user; if (!user?.id) return json({}, { status: 401 });",
+      true,
+    ],
+    [
+      "no: another file error",
+      'if (!row) return fileApiError("NOT_FOUND");',
+      false,
+    ],
+    [
+      "no: another value's 401",
+      "if (!row) return json({}, { status: 401 });",
+      false,
+    ],
+    ["no: an empty answer", "if (!session) return json({ rows: [] });", false],
+    [
+      "no: a refusal some missing sessions pass",
+      "if (!session && row) return json({}, { status: 401 });",
+      false,
+    ],
+  ])("%s", (_name, line, expected) => {
+    const source = ts.createSourceFile(
+      "route.ts",
+      `async function GET() { const session = await getSession(); const row = await find(session); ${line} }`,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    expect(
+      contains(source, (node) => refusesMissingSession(node) !== null),
+    ).toBe(expected);
+  });
+});
 
 it("every API handler reaches a guard or says why it needs none", () => {
   const handlers = filesUnder(

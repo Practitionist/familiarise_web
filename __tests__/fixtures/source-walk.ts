@@ -117,14 +117,19 @@ const isCompared = (node: ts.StringLiteral) =>
     ts.SyntaxKind.ExclamationEqualsEqualsToken,
   ].includes(node.parent.operatorToken.kind);
 
-/** Every identifier and literal the function uses, its callees' included, up to `maxHops` files away: a compared string in double quotes, any other in single quotes. A skipped file is named but not entered. */
+/** Every identifier and compared string the function uses, its callees' included, up to `maxHops` files away. A skipped file is named but not entered. `label` adds a name for a node it recognises. */
 export function namesReachedFrom(
   file: string,
   entry: string,
   {
     maxHops,
     isSkipped,
-  }: { maxHops: number; isSkipped: (repoFile: string) => boolean },
+    label,
+  }: {
+    maxHops: number;
+    isSkipped: (repoFile: string) => boolean;
+    label?: (node: ts.Node) => string | null;
+  },
 ): Set<string> {
   const names = new Set<string>();
   const seen = new Map<string, number>();
@@ -144,9 +149,10 @@ export function namesReachedFrom(
   };
   const visit = (inFile: string, node: ts.Node, hopsLeft: number): void => {
     if (ts.isTypeNode(node)) return;
-    if (ts.isStringLiteral(node))
-      names.add(isCompared(node) ? `"${node.text}"` : `'${node.text}'`);
-    if (ts.isNumericLiteral(node)) names.add(node.text);
+    if (ts.isStringLiteral(node) && isCompared(node))
+      names.add(`"${node.text}"`);
+    const labelled = label?.(node);
+    if (labelled) names.add(labelled);
     if (ts.isIdentifier(node)) {
       names.add(node.text);
       const isMember =
