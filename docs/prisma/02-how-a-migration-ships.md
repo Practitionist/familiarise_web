@@ -105,7 +105,7 @@ The steps run in this order, and a failed one stops the job:
 
 - **The migration gate reads Prisma's printed words,** because exit code 1 means pending, failed or unreachable alike. After a Prisma upgrade, check the strings in `judgeStatus()`.
 - **"No pending migrations" does not prove that anything was applied.** Prisma prints it for a checkout with no folders too. The object check is the proof, so run `npm run db:check` after any deploy done by hand.
-- **Nothing is retried automatically.** A person recovers a failure, and a failed migrate job alerts the ops channel (`notify-ops-failure.sh`).
+- **Nothing is retried automatically.** A person recovers a failure, and a failed migrate job sends an alert to Slack and Sentry, where their secrets are set (`notify-ops-failure.sh`).
 
 ## 4. The build waits for the database
 
@@ -194,7 +194,7 @@ A production run then rebuilds production and not `dev`, and each approval is re
 A run started by a merge applies only expand folders, so "expand" must be a fact and not a promise in a folder's name. In the first draft, a dropped column in an ordinary folder passed every check. The gate now reads each statement, and four readings are deliberate:
 
 - `DROP NOT NULL` is allowed. It relaxes a rule, and it is the first step of removing a column.
-- A drop is allowed when the same file creates the same name again. That is a replacement.
+- A drop of a constraint, index, trigger, view, function or policy is allowed when the same file creates that name again, for a constraint, trigger or policy on the same table. That is a replacement. A dropped table, column or type is always a contract.
 - A `DO` block runs at once, so its body is read like the file's own statements. Comments and quoted text do not count as SQL.
 - A `MERGE` that updates or deletes is always a contract, because its conditions can match every row.
 

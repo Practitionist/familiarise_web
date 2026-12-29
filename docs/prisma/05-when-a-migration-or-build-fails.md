@@ -19,7 +19,7 @@ Look for who refused, then for the step in the run's log.
 ```mermaid
 flowchart TD
   accTitle: From a refused build or run to its fix
-  accDescr: A build that lacks a folder needs a run, named by hand for a contract. A run that failed while applying is recovered by what stayed committed. A failure before that applied nothing, and one after it left the folders applied.
+  accDescr: A build that lacks a folder needs a run, named by hand for a contract. A run that failed while applying is recovered by what stayed committed. A run stopped before that step by an earlier failed folder is recovered the same way. Any other failure before it applied nothing, and one after it left the folders applied.
   A{"Who refused?"} -->|"Netlify build"| B{"What does it say?"}
   B -->|"the database lacks ..."| C{"Is one a<br/>_contract?"}
   C -->|no| D["Approve the waiting run,<br/>or start one"]
@@ -30,7 +30,9 @@ flowchart TD
   F -->|"lone CONCURRENTLY"| H["Drop the invalid index,<br/>remove the cause, mark<br/>it rolled back"]
   G --> I["Start a run by hand"]
   H --> I
-  A -->|"run, before that step"| J["Nothing was applied:<br/>section 3"]
+  A -->|"run, before that step"| L{"Recorded as<br/>failed?"}
+  L -->|yes| F
+  L -->|no| J["Nothing was applied:<br/>section 3"]
   A -->|"run, after that step"| K["The folders are applied:<br/>section 3"]
 ```
 
@@ -131,7 +133,7 @@ pg_restore --no-owner --no-privileges -h localhost -d restored before.dump
 psql -h localhost -d restored -c "ALTER DATABASE restored SET timezone TO 'UTC'"
 ```
 
-- **`btree_gist` comes first,** because the exclusion constraints need it and a dump of one schema does not carry it. `0_baseline_02_extensions` puts it in the schema `extensions`, so the restore needs that schema too. This order with that schema is **not verified**; the measured restore had it in `public`.
+- **`btree_gist` comes first,** because the exclusion constraints need it and a dump of one schema does not carry it. `0_baseline_02_extensions` puts it in the schema `extensions`, so the restore needs that schema too. The measured restore had it in `public`.
 - **`--no-owner --no-privileges`** avoids errors for Supabase roles that a local server lacks. A full dump restored without those roles gave one error, and lost the grant.
 - **A dump carries no roles, no role settings and no database settings.** Roles need `pg_dumpall --globals-only`. The time zone returns with `pg_restore --create`, or by setting UTC again. Without it, a session reads times in the server's own zone: 80 of 188 tables read differently in the rehearsal.
 - **Prove it:** `npx prisma migrate status` and `npm run db:check` on the copy, then compare the row counts of each table.

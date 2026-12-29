@@ -32,7 +32,7 @@ npm run db:migrate:dev # if it asks for another name, press Ctrl+C (section 3, p
 npx prisma generate
 ```
 
-Use Postgres 17 and a role that may create databases, because Prisma builds a temporary shadow database to work out the SQL. `migrate dev` does not rebuild the client in Prisma 7, so `prisma generate` is a step of its own.
+Use Postgres 17 and a role that may create databases, because Prisma builds a temporary shadow database to work out the SQL. `migrate dev` does not rebuild the client in Prisma 7, so `prisma generate` is a step of its own. After you pull or merge `dev`, run the last two commands again: your database gets the folders that others merged, and your client the new fields.
 
 The pull request holds `prisma/schema.prisma`, the folder and the code that uses it. An edit that changes no SQL, such as a comment, the order of fields or a relation's name, needs only `npx prisma generate`. A field that stands for a database column keeps the column's name: a rename changes the column, never adds an `@map` (`prisma/AGENTS.md`).
 
@@ -105,7 +105,7 @@ An index on a table created in the same file needs no `CONCURRENTLY`: nothing us
 
 ### 4.4 Contracts and backfills
 
-Outside a `_contract` folder the history gate refuses, among others, a drop with no replacement in the file, `RENAME`, a type change, `SET NOT NULL`, `TRUNCATE`, an `UPDATE` or `DELETE` without `WHERE`, a grant to `anon`, `authenticated` or `PUBLIC`, a disabled trigger or row-level security, and dynamic SQL in a `DO` block. A reviewed exception goes in `scripts/ci/migration-ddl-exceptions.json` with the folder, the exact statement and a reason of at least 20 characters; the list is empty, and an entry that matches nothing fails the gate.
+Outside a `_contract` folder the history gate refuses, among others, a dropped table, column or type, any other drop with no replacement in the file, `RENAME`, a type change, `SET NOT NULL`, `TRUNCATE`, an `UPDATE` or `DELETE` without `WHERE`, a grant to `anon`, `authenticated` or `PUBLIC`, a disabled trigger or row-level security, and dynamic SQL in a `DO` block. A reviewed exception goes in `scripts/ci/migration-ddl-exceptions.json` with the folder, the exact statement and a reason of at least 20 characters; the list is empty, and an entry that matches nothing fails the gate.
 
 A contract never ships in the release that moves the code off the old shape. Queued jobs, webhook retries and the previous build still run yesterday's code.
 
@@ -174,7 +174,7 @@ A deploy preview reads the dev project, which gets the folder only after the mer
    npx prisma generate
    ```
 
-   If the pull request changes `package.json` or the lockfile, run `rm -rf node_modules && npm ci` before the last command.
+   If the pull request changes `package.json` or the lockfile, or the script says to, run `rm -rf node_modules && npm ci` before the last command.
 
 3. **Build the database.** Change the user, password and port to match your server.
 
