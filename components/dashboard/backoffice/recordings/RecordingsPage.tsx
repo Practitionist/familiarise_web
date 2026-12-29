@@ -8,7 +8,6 @@ import { useBackofficeCapability } from "@/components/dashboard/backoffice/Backo
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -122,8 +121,9 @@ export function RecordingsPage({
   orphanFiles,
   canDeleteOrphans,
 }: Readonly<{ orphanFiles: OrphanFiles; canDeleteOrphans: boolean }>) {
-  const list = useListParams({ filterKeys: ["tab"] });
-  const tab = tabParam.parse(list.filters.tab ?? DEFAULT_RECORDING_TAB);
+  // `show`, since the Appointments page around it already uses `tab`.
+  const list = useListParams({ filterKeys: ["show"] });
+  const tab = tabParam.parse(list.filters.show ?? DEFAULT_RECORDING_TAB);
   const request = new URLSearchParams({ tab, page: String(list.page) });
   if (list.q) request.set("q", list.q);
   const requestQuery = request.toString();
@@ -149,7 +149,6 @@ export function RecordingsPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Recordings" />
       {orphanFiles === "unreadable" && (
         <p role="alert" className="text-sm text-destructive">
           Storage files with no recording could not be checked. Reload to try
@@ -162,7 +161,7 @@ export function RecordingsPage({
       <Tabs
         value={tab}
         onValueChange={(next) =>
-          list.setFilter("tab", next === DEFAULT_RECORDING_TAB ? null : next)
+          list.setFilter("show", next === DEFAULT_RECORDING_TAB ? null : next)
         }
       >
         <TabsList aria-label="Views">

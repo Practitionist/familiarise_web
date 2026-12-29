@@ -18,7 +18,10 @@
 import prisma from "@/lib/prisma";
 import { AppointmentStatus } from "@prisma/client";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
-import { ORG_FUNDING_PAYMENT_STATUSES } from "@/lib/booking/org-actor";
+import {
+  ORG_FUNDING_PAYMENT_STATUSES,
+  leftOrgMembershipWhere,
+} from "@/lib/booking/org-actor";
 import { orgFundedPaymentWhere } from "@/lib/data/org-sponsored-seats";
 import {
   bookedSessionMinutes,
@@ -43,6 +46,8 @@ export interface OrgPendingRequest {
   requestedAt: string;
   /** Only an APPROVED booking can be allocated by the org; anything else waits on the expert. */
   awaitingExpertApproval: boolean;
+  /** The expert has left the organisation, so only they can set the time. */
+  expertLeft: boolean;
 }
 
 /** A page of this is a queue, not a ledger; the org home links to the full view. */
@@ -103,7 +108,15 @@ export async function readOrgPendingRequests(
   const planSelect = {
     title: true,
     expertProfileId: true,
-    expertProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: {
+      select: {
+        user: { select: { name: true } },
+        orgMemberships: {
+          where: leftOrgMembershipWhere(orgId),
+          select: { id: true },
+        },
+      },
+    },
   } as const;
   const learnerSelect = {
     select: { user: { select: { id: true, name: true } } },
@@ -173,6 +186,7 @@ export async function readOrgPendingRequests(
         Math.round(c.consultationPlan.durationInHours * 60),
       requestedAt: c.requestedAt.toISOString(),
       awaitingExpertApproval: c.status !== AppointmentStatus.APPROVED,
+      expertLeft: c.consultationPlan.expertProfile.orgMemberships.length > 0,
     })),
     ...mentorships.map((s) => ({
       id: s.id,
@@ -186,6 +200,7 @@ export async function readOrgPendingRequests(
       sessionMinutes: soldSessionMinutes(s),
       requestedAt: s.requestedAt.toISOString(),
       awaitingExpertApproval: s.status !== AppointmentStatus.APPROVED,
+      expertLeft: s.mentorshipPlan.expertProfile.orgMemberships.length > 0,
     })),
   ]
     .sort((a, b) => (a.requestedAt < b.requestedAt ? 1 : -1))

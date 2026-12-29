@@ -17,6 +17,7 @@ import { prorate } from "@/lib/payments/utils/money";
 import { holdPaymentEarnings } from "@/lib/payments/payouts/payment-hold";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";
+import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
 import { sharesAfterRefund } from "./goodwill-cost";
 import { handTopUpCopy } from "./refund-owed";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
@@ -184,6 +185,8 @@ async function dateSharesOfEndedBooking(
       refunds: { where: { status: "PENDING" }, select: { id: true } },
       appointment: {
         select: {
+          id: true,
+          classId: true,
           mentorship: { select: { status: true } },
           trial: { select: { status: true, completedAt: true } },
         },
@@ -193,6 +196,15 @@ async function dateSharesOfEndedBooking(
   const { mentorship, trial } = payment.appointment ?? {};
   if (trial?.completedAt) {
     await stampTrialEarningsHold(tx, paymentId, trial.completedAt);
+  }
+  // Sessions of the class may have been held before these shares were written. This transaction's snapshot can
+  // predate the class lock it waited for: a verdict committed since then aborts it here for a fresh read.
+  if (payment.appointment?.classId) {
+    await tx.$queryRaw`SELECT id FROM "AppointmentOccurrence" WHERE "appointmentId" = ${payment.appointment.id}::uuid ORDER BY id FOR SHARE`;
+    await dateClassSeatPay(tx, {
+      appointmentId: payment.appointment.id,
+      now: new Date(),
+    });
   }
   if (payment.refundOwedKey || payment.refunds.length > 0) return;
   if (mentorship?.status === "CANCELLED") {

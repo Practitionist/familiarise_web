@@ -141,7 +141,7 @@ export async function GET(req: NextRequest) {
         dueAt: d.dueAt,
         isChargeRefundable: d.isChargeRefundable,
         createdAt: d.createdAt,
-        payment: {
+        payment: d.payment && {
           id: d.payment.id,
           amountPaise: d.payment.amountPaise,
           user: d.payment.user,

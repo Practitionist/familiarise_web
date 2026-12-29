@@ -42,7 +42,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
 import { useSignedInRedirect } from "../useSignedInRedirect";
-import { stashPendingVerificationEmail } from "../pending-verification";
+import { stashPendingVerification } from "../pending-verification";
 import { AuthFormColumnSkeleton } from "../AuthFormSkeleton";
 import { PickedTimeNotice } from "../PickedTimeNotice";
 
@@ -242,7 +242,7 @@ function SignInContent() {
         // The server emails a fresh code alongside EMAIL_NOT_VERIFIED.
         if (copy.needsVerification) {
           toast({ title: copy.title, description: copy.description });
-          stashPendingVerificationEmail(email);
+          stashPendingVerification(email, password);
           router.push(
             callbackUrl
               ? `/auth/verify-email?callbackUrl=${encodeURIComponent(callbackUrl)}`
@@ -441,7 +441,7 @@ function SignInContent() {
               tone="info"
               title={`${ssoCheck.organizationName} uses its own sign-in`}
             >
-              Use the button below. Password, Google and GitHub sign-in are
+              Use the button below. Password, Google and LinkedIn sign-in are
               turned off for this email.
             </AuthNotice>
             <button

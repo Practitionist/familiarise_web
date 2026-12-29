@@ -1,10 +1,14 @@
 /**
  * The Incidents tab's reads: declared incidents with their remedy counts and
- * the remedies that need a person, and a read-only suggestion of hours that
- * look like an outage. Nothing here declares an incident; only an operator does.
+ * the remedies that need a person, a read-only suggestion of hours that look
+ * like an outage, and what a window would touch. Nothing here declares an incident; only an operator does.
  */
 
-import { MeetingEndReason, type Prisma } from "@prisma/client";
+import {
+  MeetingEndReason,
+  type AppointmentsType,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
@@ -12,6 +16,13 @@ import {
   DEAD_LETTER_PREFIX,
   MAX_REMEDY_ATTEMPTS,
 } from "@/lib/booking/incident-keys";
+import { SeatSessionsUnknownError } from "@/lib/booking/class-series";
+import {
+  RETRO_SELECT,
+  seatsThatHeld,
+  settlesInIncident,
+  type RetroOccurrence,
+} from "@/lib/booking/platform-incidents";
 
 const HOUR_MS = 3_600_000;
 const SUGGESTION_DAYS = 7;
@@ -276,4 +287,59 @@ export async function readIncidentSuggestions(
     ],
     now,
   );
+}
+
+/** The most sessions the count before a declaration reads; past it the answer says it is a floor. */
+const REACH_CAP = 5_000;
+
+/** What an outage in a window would touch: the sessions the settle job would look at, by kind, and the learners whose seat held one. */
+export interface IncidentReach {
+  sessions: number;
+  learners: number;
+  byKind: Partial<Record<AppointmentsType, number>>;
+  /** The window holds more sessions than were read, so each count is a floor. */
+  capped: boolean;
+}
+
+/** The learners who held a session, by the settle job's own rule; none where the job refuses to guess a seat's sessions. */
+function learnersOf(session: RetroOccurrence): string[] {
+  try {
+    return seatsThatHeld(session).map((seat) => seat.userId);
+  } catch (error) {
+    if (error instanceof SeatSessionsUnknownError) return [];
+    throw error;
+  }
+}
+
+/** An estimate made with the settle job's own rules; the job reads the sessions again when it runs. */
+export async function readIncidentReach(window: {
+  startsAt: Date;
+  endsAt: Date;
+}): Promise<IncidentReach> {
+  const rows = await prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
+    where: settlesInIncident({ id: "", ...window }),
+    orderBy: { id: "asc" },
+    take: REACH_CAP + 1,
+    select: {
+      ...RETRO_SELECT,
+      appointment: {
+        select: { ...RETRO_SELECT.appointment.select, appointmentType: true },
+      },
+    },
+  });
+  const sessions = rows.slice(0, REACH_CAP);
+  const learners = new Set<string>();
+  const byKind: IncidentReach["byKind"] = {};
+  for (const session of sessions) {
+    const kind = session.appointment.appointmentType;
+    byKind[kind] = (byKind[kind] ?? 0) + 1;
+    for (const userId of learnersOf(session)) learners.add(userId);
+  }
+  return {
+    sessions: sessions.length,
+    learners: learners.size,
+    byKind,
+    capped: rows.length > REACH_CAP,
+  };
 }

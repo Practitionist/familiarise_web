@@ -64,7 +64,7 @@ export async function runPlatformCancel(
       bookingRef: appointmentId,
       recordIntent: door.recordIntent,
     },
-    () => platformCancelCharges(appointmentId, body.expectedRefundPaise),
+    () => platformCancelCharges(appointmentId, body),
   );
   // Once the cancel route ran, money may have moved: an unknown outcome
   // keeps the lock to its TTL rather than let another refund pass uncounted.

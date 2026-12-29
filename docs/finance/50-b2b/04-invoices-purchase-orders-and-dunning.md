@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-26
 ---
 
 # Invoices, purchase orders and dunning
@@ -18,7 +18,7 @@ Look for the two states that end a bill, and the one loop inside `OVERDUE`.
 ```mermaid
 stateDiagram-v2
   accTitle: OrganizationInvoice states
-  accDescr: A draft is issued or cancelled. An issued invoice is paid, goes overdue or is voided. A paid invoice can be refunded.
+  accDescr: A draft is issued or cancelled. An issued invoice is paid, goes overdue or is voided. A paid invoice can be refunded, and is due again if the bank takes its payment back.
   [*] --> ISSUED: rollup or licence job
   [*] --> DRAFT: held, or manual
   DRAFT --> ISSUED: platform issues
@@ -30,9 +30,10 @@ stateDiagram-v2
   ISSUED --> VOID: platform void
   OVERDUE --> VOID: platform void
   PAID --> REFUNDED: gateway refund
+  PAID --> ISSUED: lost bank dispute
 ```
 
-A tenant can only cancel a `DRAFT`; any other change answers 403 `INVOICE_CHANGE_PLATFORM_ONLY`. Cancelling a rollup draft returns its bookings and overages to the next rollup. Cancelling a licence draft returns its period to the next renewal run, or answers 409 once a later period has started or the contract was replaced or has ended, so a cancel delays a bill and never drops one. Issuing, voiding and recording payments are platform doors.
+A tenant can only cancel a `DRAFT`; any other change answers 403 `INVOICE_CHANGE_PLATFORM_ONLY`. Cancelling a rollup draft returns its bookings and overages to the next rollup. Cancelling a draft of licence days, automatic or [raised by hand](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#an-invoice-raised-by-hand), gives those days back to billing, or answers 409 when the licence clock has moved past them, so a cancel delays a bill and never drops one. Issuing, voiding and recording payments are platform doors.
 
 An invoice number is `<PREFIX>-<FY>-<SEQ>`: the organisation's `invoiceNumberPrefix` or upper-cased slug, the Indian fiscal year (April to March, in IST), and a four-digit sequence reserved per organisation and year from `OrgInvoiceCounter`. The prefix is shortened so the number stays within 16 characters, and `(organizationId, invoiceNumber)` is unique.
 
@@ -40,15 +41,15 @@ Issue date, due date and billing period are India calendar dates wherever they a
 
 ## Where invoices come from, and what issuing posts
 
-| Invoice                      | Created by                                       | GST already booked?                                           | Journal at issue             |
-| ---------------------------- | ------------------------------------------------ | ------------------------------------------------------------- | ---------------------------- |
-| Accrual rollup               | `settle-invoice-accruals`                        | Yes, each booking's `booking:` journal credited `GST_PAYABLE` | none                         |
-| Licence fee                  | `generate-subscription-invoices`                 | No, licensed bookings book no GST, so the fee is taxed here   | `invoice-issued:<invoiceId>` |
-| Manual programme or contract | `POST /api/admin/organizations/[orgId]/invoices` | No                                                            | `invoice-issued:<invoiceId>` |
+| Invoice                      | Created by                                                                                                         | GST already booked?                                           | Journal at issue             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------------- |
+| Accrual rollup               | `settle-invoice-accruals`                                                                                          | Yes, each booking's `booking:` journal credited `GST_PAYABLE` | none                         |
+| Licence fee                  | `generate-subscription-invoices`, the end or renewal of a term, or changing the fee or ending the contract partway | No, licensed bookings book no GST, so the fee is taxed here   | `invoice-issued:<invoiceId>` |
+| Manual programme or contract | `POST /api/admin/organizations/[orgId]/invoices`                                                                   | No                                                            | `invoice-issued:<invoiceId>` |
 
 A wallet top-up raises no invoice, because the bookings it funds book their own GST. `postInvoiceIssuedJournal` decides from the invoice itself: one that bills bookings posts nothing at issue, and any other posts `Dr ORG_RECEIVABLE(total) / Cr PLATFORM_FEE(subtotal) / Cr GST_PAYABLE(tax)`. So a supply is never taxed twice.
 
-**The licence job** claims the `BillingSubscription` with a compare-and-set on `nextInvoiceAt` and the terms it read, so a seat change or a suspension since the read bills nothing until the next run. It bills `flatFeePaise`, or `ratePerSeatPaise` times the active seats, and reminds the organisation 7 days before a renewal. The due date is the contract's payment terms after issue.
+**The licence job** claims the `BillingSubscription` with a compare-and-set on `nextInvoiceAt` and the terms it read, so a seat change or a suspension since the read bills nothing until the next run. It bills `flatFeePaise`, or `ratePerSeatPaise` times the active seats, and reminds the organisation 7 days before a renewal. The due date is the contract's payment terms after issue. A period is billed after it ends, less any days an invoice already names, and [the last one of a term](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#the-end-of-a-term) by the licence, renewal or expiry job. When the fee is changed or the contract is ended partway, [the days used](../../enterprise/30-programs-and-lifecycle/07-contract-lifecycle.md#days-used-before-a-change) are invoiced then, by the same writer (`mintLicenceInvoice()`).
 
 **A manual invoice** needs an `ACTIVE` sponsor, a GST state for a domestic buyer, and a named purchase order if the organisation requires one. It is a `DRAFT` unless `issueImmediately` is set.
 
@@ -57,7 +58,7 @@ A wallet top-up raises no invoice, because the bookings it funds book their own 
 `settle-invoice-accruals` runs on the 1st of each month from 04:00 to 20:00 UTC, in slices of 10 organisations ([scheduled jobs](../70-operations/01-scheduled-jobs.md)). For each, `rollupOrgInvoiceAccruals` (`lib/payments/billing/invoice-rollup.ts`):
 
 - takes the unbilled `SUCCEEDED` payments priced while registered that carry `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` legs, netting any reversal legs a refund appended;
-- writes one line per booking with that booking's own tax, and stamps `Payment.billableToOrgInvoiceId`;
+- writes one line per booking with that booking's own tax, and one for [a member overage base left unpaid](06-unpaid-member-charges.md#the-booking-was-already-invoiced-when-the-charge-failed) once its booking was invoiced or partly refunded, and stamps `Payment.billableToOrgInvoiceId`;
 - sets the due date to issue plus the organisation's `paymentTermsDays` (60 when unset);
 - draws the oldest covering purchase order.
 
@@ -75,11 +76,15 @@ The `reconcile-org-invoice-payments` job (six times a day, five invoices a run) 
 
 **A capture that cannot settle the invoice** (no invoice, one no longer `ISSUED` or `OVERDUE`, or an amount unlike what is owed) is parked and never refunded automatically. `applyOrgInvoiceCapture` posts `unapplied:<pay_id>` (`Dr GATEWAY_CLEARING / Cr UNAPPLIED_RECEIPTS`), inserts a `ParkedCapture` row and writes one `ORG_INVOICE_CAPTURE_UNAPPLIED` finding with the reason. It then appears on the Backlog tab, where an admin refunds it to source. The refund webhook, refund discovery and that door all find the capture by the row, so a refund made at the Razorpay dashboard is applied too. The refund touches only the parked cash and never clears the order reference, which the recovery job and dunning still need. Until the whole amount is back, `/pay` answers 409 `PAYMENT_CAPTURE_REQUIRES_REVIEW`, or `PAYMENT_CAPTURE_UNCONFIRMED` once Razorpay shows the payment refunded and the row is not yet closed. The rules are in [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-or-invoice-can-take).
 
-**Bank transfer.** `POST .../invoices/[invoiceId]/payments` records a UTR (unique per organisation), an amount (part payments allowed, never above what is owed) and a received-on date, posts `invoicereceipt:<receiptId>` (`Dr CASH / Cr ORG_RECEIVABLE`), and settles the invoice once nothing is owed. It is the same settlement as a capture: owner notice, overages to `CHARGED`, and release of earnings held for trust.
+**When the bank takes a payment back.** A lost dispute on an invoice's card payment makes the invoice due again for what the bank took ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). `reopenInvoiceTx` moves `PAID` to `ISSUED`, keeps its due date and number, and clears its dunning stamps, so the next run sends a first notice and the usual reminders, under keys that count the losses, so a second loss is announced too. Its `CHARGE_ORG` overages go back to `ACCRUED`; pay already released to experts stays released, and no credit note is issued. What is owed is the total, less credit notes, less each receipt's amount net of its `returnedPaise`. New bookings on the organisation's money wait until it is paid, whatever `ENABLE_DUNNING_SUSPEND` says. The second payment is a receipt of its own under `invoicepaid:<invoiceId>:<pay_id>`. An invoice whose every payment went back can be voided.
+
+**Example.** Wipro pays an ₹20,000.00 invoice by card and its bank takes the money back. The invoice shows ₹20,000.00 due again, its members' new bookings pause, and paying it once more lifts the pause.
+
+**Bank transfer.** "Note a transfer" on Invoices and tax, To organisations (`POST .../invoices/[invoiceId]/payments`), records a UTR (unique per organisation), an amount (part payments allowed, never above what is owed) and a received-on date, posts `invoicereceipt:<receiptId>` (`Dr CASH / Cr ORG_RECEIVABLE`), and settles the invoice once nothing is owed. It is the same settlement as a capture: owner notice, overages to `CHARGED`, and release of earnings held for trust.
 
 **Receipt dates are India days.** `receivedOn` is a date column that keeps only the UTC day, so a capture writes the IST day of the best gateway time (`captureInstant`), as UTC midnight: the signed webhook time, else a stored event's, else the time the payment was started. An invoice paid at 23:50 IST on 31 March and settled after midnight is received on 31 March, in the financial year the money arrived. Only the last source can be a day early. `paidAt` is when we settled it. A bank date is refused only if it is after today in IST.
 
-**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue is taken off its booking first. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND`, one with receipts `INVOICE_PART_PAID_USE_REFUND`. An e-invoice reference is not cancelled; the credit note corrects it.
+**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue already came off its booking when it was credited, so it is not billed again. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND`, one that still holds a payment `INVOICE_PART_PAID_USE_REFUND`. An e-invoice reference is not cancelled; the credit note corrects it.
 
 **Issue a held draft.** `POST .../invoices/[invoiceId]/issue` issues a `DRAFT`, naming a purchase order if one is required. The due date keeps the draft's terms, counted from now. It refuses a draft whose bookings changed since (`INVOICE_BOOKINGS_CHANGED`), or whose tax no longer matches the buyer's state or the LUT; cancel it and raise it again.
 
@@ -154,6 +159,7 @@ If Wipro pays nothing more, it turns `OVERDUE` at 05:40 IST on Saturday 3 April,
 | Parties and address            | `lib/payments/billing/invoice-parties.ts`                                                                                                  |
 | Purchase orders                | `lib/payments/billing/purchase-order-draw.ts`                                                                                              |
 | Jobs                           | `jobs/billing/settle-invoice-accruals.ts`, `jobs/billing/generate-subscription-invoices.ts`, `jobs/billing/dunning.ts`                     |
+| Licence fee invoices           | `lib/payments/billing/licence-invoice.ts`, `lib/payments/billing/used-licence.ts`                                                          |
 | Order recovery                 | `lib/payments/billing/reconcile-invoice-payments.ts`                                                                                       |
 | Credit notes                   | `lib/payments/operations/refund.ts`, `lib/payments/billing/credit-note-numbering.ts`                                                       |
 

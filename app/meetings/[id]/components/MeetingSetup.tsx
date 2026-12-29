@@ -137,6 +137,7 @@ const MeetingSetup = ({
   const endsAt = formatTimeOfDay(info.endsAt, zone);
   // The person you are meeting; a host of a group session sees the offering instead.
   const isGroup = isOneToManyAppointmentType(info.appointmentType);
+  const isClassRoom = info.appointmentType === "CLASS";
   const heading =
     isGroup && role === "host"
       ? (info.offeringTitle ?? info.fallbackTitle)
@@ -256,7 +257,7 @@ const MeetingSetup = ({
   };
 
   const footnote = () => {
-    if (listenOnly) return silentLobbyText(recordingChoice.notice);
+    if (listenOnly) return silentLobbyText(recordingChoice.notice, isClassRoom);
     return isCameraOn
       ? "Others will see and hear you."
       : "You join with your camera off. You can turn it on any time.";
@@ -321,7 +322,7 @@ const MeetingSetup = ({
                     {initialsOf(myName)}
                   </span>
                   <p className="mt-3 font-semibold">
-                    {listenOnly
+                    {listenOnly && !isClassRoom
                       ? "You’ll watch and listen"
                       : "Your camera is off"}
                   </p>

@@ -192,68 +192,66 @@ export async function getMyArrangementData(params: {
         })
       : null;
 
-  // Recent earnings for this expert on this org's hosted payments. Push the
-  // expertProfileId filter into the organizationEarnings query before
-  // take: 20 so other experts' payments in the org cannot crowd out this
-  // expert's recent rows.
-  const orgEarningPaymentIds = expertProfileId
-    ? (
-        await prisma.organizationEarnings.findMany({
-          where: {
-            organizationId: orgId,
-            payment: {
-              earnings: {
-                some: { expertProfileId },
+  // This expert's recent earnings that settled through the org, or came from a plan it owns: a card
+  // that gives the org nothing writes no organisation row. Co-hosting elsewhere is not the org's.
+  const ownedByOrg = { organizationId: orgId };
+  const earnings = expertProfileId
+    ? await prisma.expertEarnings.findMany({
+        relationLoadStrategy: "join",
+        where: {
+          expertProfileId,
+          payment: {
+            OR: [
+              {
+                organizationEarnings: {
+                  some: { organizationId: orgId, expertProfileId },
+                },
               },
-            },
-          },
-          select: { paymentId: true },
-          orderBy: { createdAt: "desc" },
-          take: 20,
-        })
-      ).map((r) => r.paymentId)
-    : [];
-
-  const earnings =
-    orgEarningPaymentIds.length > 0
-      ? await prisma.expertEarnings.findMany({
-          relationLoadStrategy: "join",
-          where: {
-            expertProfileId: expertProfileId!,
-            paymentId: { in: orgEarningPaymentIds },
-          },
-          orderBy: { id: "desc" },
-          take: 20,
-          include: {
-            payment: {
-              select: {
-                id: true,
-                createdAt: true,
+              {
                 appointment: {
-                  select: {
-                    id: true,
-                    appointmentType: true,
-                    // Booked through the organisation, or with the expert directly.
-                    organizationId: true,
-                    consultation: {
-                      select: { consultationPlan: { select: { title: true } } },
-                    },
-                    mentorship: {
-                      select: { mentorshipPlan: { select: { title: true } } },
-                    },
-                    webinar: {
-                      select: { webinarPlan: { select: { title: true } } },
-                    },
-                    class: {
-                      select: { classPlan: { select: { title: true } } },
-                    },
+                  OR: [
+                    { consultation: { consultationPlan: ownedByOrg } },
+                    { mentorship: { mentorshipPlan: ownedByOrg } },
+                    { webinar: { webinarPlan: ownedByOrg } },
+                    { class: { classPlan: ownedByOrg } },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        include: {
+          payment: {
+            select: {
+              id: true,
+              createdAt: true,
+              appointment: {
+                select: {
+                  id: true,
+                  appointmentType: true,
+                  // Booked through the organisation, or with the expert directly.
+                  organizationId: true,
+                  consultation: {
+                    select: { consultationPlan: { select: { title: true } } },
+                  },
+                  mentorship: {
+                    select: { mentorshipPlan: { select: { title: true } } },
+                  },
+                  webinar: {
+                    select: { webinarPlan: { select: { title: true } } },
+                  },
+                  class: {
+                    select: { classPlan: { select: { title: true } } },
                   },
                 },
               },
             },
           },
-        })
-      : [];
+        },
+      })
+    : [];
 
   // toPlain — rateCard/earnings rows carry an inspect symbol (see serialize.ts)
   return toPlain({

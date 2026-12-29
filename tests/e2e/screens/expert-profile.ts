@@ -44,6 +44,9 @@ export function expertProfileScreen(page: Page) {
     const dialog = await pickTime(planTitle, freeDay);
     await dialog.getByRole("button", { name: "Continue to Checkout" }).click();
   }
+  const startDateNext = page
+    .getByRole("dialog", { name: "When do you want to start?" })
+    .getByRole("button", { name: "Next", exact: true });
   return {
     openNextMonth,
     day,
@@ -74,9 +77,15 @@ export function expertProfileScreen(page: Page) {
     async startMentorship() {
       await card.getByRole("button", { name: "Start mentorship" }).click();
     },
-    startDateNext: page
-      .getByRole("dialog", { name: "When do you want to start?" })
-      .getByRole("button", { name: "Next", exact: true }),
+    /** From the start date the dialog opens on, which is today, to the checkout. */
+    async reviewAndCheckOut() {
+      await startDateNext.click();
+      await page
+        .getByRole("dialog", { name: "Review your mentorship" })
+        .getByRole("button", { name: "Continue to Checkout" })
+        .click();
+    },
+    startDateNext,
     /** A headline or summary as the page prints it, whole. */
     says: (words: string) => page.getByText(words, { exact: true }),
     async pickDay(weekday: string) {

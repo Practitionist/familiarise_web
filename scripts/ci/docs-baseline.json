@@ -5,7 +5,6 @@
   },
   "findings": {
     ".claude/skills/booking/SKILL.md | missing-path | app/api/cleanup/approval-payments": 1,
-    ".claude/skills/booking/SKILL.md | missing-path | lib/scheduling/dead-hour-bands.ts": 1,
     ".claude/skills/booking/references/availability.md | missing-path | utils/scheduling-engine/interval-meta.ts": 1,
     ".claude/skills/deployment/SKILL.md | missing-path | netlify/functions/keep-warm.mts": 1,
     ".claude/skills/deployment/SKILL.md | missing-path | netlify/hosting-alternatives.md": 1,

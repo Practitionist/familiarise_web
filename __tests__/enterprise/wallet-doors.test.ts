@@ -39,14 +39,27 @@ vi.mock("../../lib/prisma", () => {
       findUniqueOrThrow: vi.fn(),
       updateMany: vi.fn(),
     },
-    walletTopUp: { findMany: vi.fn() },
-    ledgerEntry: { findFirst: vi.fn(), groupBy: vi.fn(async () => []) },
+    walletTopUp: {
+      findMany: vi.fn(),
+      // Nothing of the top-up went back before.
+      findUniqueOrThrow: vi.fn(async () => ({ id: "t1", returnedPaise: 0 })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
+    ledgerTransaction: { findFirst: vi.fn(async () => null) },
+    // No open dispute holds anything in the wallet.
+    dispute: { findMany: vi.fn(async () => []) },
+    ledgerEntry: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(async () => []),
+      groupBy: vi.fn(async () => []),
+    },
     user: { count: vi.fn() },
     opsActionLog: {
       create: vi.fn(async function () {
         return { id: "log" };
       }),
     },
+    $executeRaw: vi.fn(async () => 1),
     $transaction: vi.fn((fn: (tx: unknown) => unknown): unknown => fn(db)),
   };
   return { __esModule: true, default: db };
@@ -196,6 +209,7 @@ describe("refund-remaining", () => {
         billingAccountId: "ba_1",
         amountPaise: 10_000,
         clientIdempotencyKey: "we_t1",
+        disputes: [],
         gatewayPaymentId: "pay_t1",
       },
     ]);
@@ -267,6 +281,7 @@ describe("what refund-remaining records for the large-action digest", () => {
         billingAccountId: "ba_1",
         amountPaise: 1_500_000,
         clientIdempotencyKey: `we_${id}`,
+        disputes: [],
         gatewayPaymentId: `pay_${id}`,
       })),
     );

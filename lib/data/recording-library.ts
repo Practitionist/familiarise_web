@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
+import { sessionDayRange } from "@/lib/library/day-range";
 import {
   LIBRARY_PAGE_SIZE,
   arrangeLibrary,
@@ -201,14 +202,8 @@ function sessionsWhere(
   if (query.person) {
     and.push(withExtraSessions(personWhere(query.person, owner)));
   }
-  if (query.from || query.to) {
-    const startsAt: Prisma.DateTimeFilter = {};
-    if (query.from) startsAt.gte = new Date(`${query.from}T00:00:00Z`);
-    if (query.to) {
-      const end = new Date(`${query.to}T00:00:00Z`);
-      end.setUTCDate(end.getUTCDate() + 1);
-      startsAt.lt = end;
-    }
+  const startsAt = sessionDayRange(query);
+  if (startsAt) {
     and.push({ occurrences: { some: { deletedAt: null, startsAt } } });
   }
   return { AND: and };

@@ -179,7 +179,11 @@ const MeetingPage = () => {
               onCallEnded={retryJoin}
             />
           ) : (
-            <MeetingRoom onRejoin={rejoin} role={access?.role ?? null} />
+            <MeetingRoom
+              onRejoin={rejoin}
+              role={access?.role ?? null}
+              startsLiveFrom={access?.startsLiveFrom ?? null}
+            />
           )}
         </StreamTheme>
       </StreamCall>

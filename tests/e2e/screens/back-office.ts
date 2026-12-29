@@ -13,13 +13,27 @@ export function backOfficeScreen(page: Page) {
       .first(),
     /** The console's own navigation, the sign that its shell is on the page. */
     supportInboxLink: page
-      .getByRole("link", { name: /^Support inbox/ })
+      // The menu entry, with its count when cases wait.
+      .getByRole("link", { name: /^Support(\s*\d+\+?(\s*new)?)?$/ })
       .first(),
     usersHeading: page.getByRole("heading", {
-      name: "Users",
+      name: "People",
       exact: true,
       level: 1,
     }),
+    /** An organisation's sign-in service, on that organisation's page. */
+    ssoProvider: (domain: string) =>
+      page.getByRole("row").filter({ hasText: domain }),
+    async approveSsoProvider(domain: string, reason: string) {
+      await page
+        .getByRole("row")
+        .filter({ hasText: domain })
+        .getByRole("button", { name: "Approve" })
+        .click();
+      const dialog = page.getByRole("dialog", { name: /^Approve / });
+      await dialog.getByLabel("Reason").fill(reason);
+      await dialog.getByRole("button", { name: "Approve" }).click();
+    },
     /** The directory's table row for one account. */
     userRow: (email: string) =>
       page.getByRole("row").filter({ hasText: email }),

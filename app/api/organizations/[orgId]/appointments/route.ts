@@ -18,14 +18,9 @@ import { getOrgAppointments } from "@/lib/data/org-appointments";
 import { parsePagination } from "@/lib/enterprise/validators";
 import { OrgAppointmentStatusSchema } from "@/lib/appointments/org-list-filters";
 
-// TRIAL is absent on purpose. A trial is a B2C acquisition session — checkout
-// never stamps Appointment.organizationId on one — so the org scope's where
-// clause can only ever return zero trial rows. Accepting the value offered a
-// filter that silently answered "none of this org's trials" when the truth is
-// that an org does not have any. See lib/api/scope/list-appointments.ts.
 const QuerySchema = z.object({
   appointmentType: z
-    .enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS"])
+    .enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS", "TRIAL"])
     .optional(),
   members: z.literal("suspended").optional(),
   q: z.string().trim().max(100).optional(),

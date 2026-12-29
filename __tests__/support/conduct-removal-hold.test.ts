@@ -125,7 +125,7 @@ it("a joined removal whose new hold is refused still reports the hold the case a
   mockHold.mockRejectedValueOnce(
     new OpsRefusal(
       "PAYOUT_IN_FLIGHT",
-      "A linked payout is already being sent.",
+      "This pay is in a payout that went to the bank, or may have.",
     ),
   );
   const { tx, events, messages } = txFor({

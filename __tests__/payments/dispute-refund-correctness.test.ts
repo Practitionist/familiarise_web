@@ -18,6 +18,7 @@
  * razorpay client + system-events recorder so we assert side effects directly.
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const recordSystemError = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
@@ -179,6 +180,7 @@ function txStub() {
         return store.payments.get(where.id as string) ?? null;
       }),
     },
+    $queryRaw: async () => [],
     dispute: {
       findUnique: vi.fn(
         async ({ where }: { where: Row }) =>

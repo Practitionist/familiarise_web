@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonDialog } from "./ReasonDialog";
 import { useOpsDoor } from "./ops-door";
+import { fromOperatorWallTime } from "@/lib/time/operator-zone";
 import type { TypedConfirmWord } from "@/lib/ui/typed-confirm";
 
 /** One console door: where it posts, its copy, and any fields it asks for. */
@@ -63,10 +64,10 @@ export function DoorDialog({
   const refund = useSessionRefund(door?.cancelsSession, "CANCEL_SESSION");
   if (!door) return null;
   const isMakeUp = door.extra === "make-up";
+  // Back-office times are India time, whatever the computer is set to.
+  const makeUpAt = fromOperatorWallTime(startsAt);
   const extraBody = (): Record<string, unknown> =>
-    isMakeUp
-      ? { startsAt: new Date(startsAt).toISOString(), bypassWindow: bypass }
-      : {};
+    isMakeUp ? { startsAt: makeUpAt?.toISOString(), bypassWindow: bypass } : {};
   return (
     <ReasonDialog
       open
@@ -76,7 +77,7 @@ export function DoorDialog({
       confirmLabel={door.confirm}
       pending={mutation.isPending}
       canConfirm={
-        canConfirm && refund.canConfirm && (!isMakeUp || startsAt !== "")
+        canConfirm && refund.canConfirm && (!isMakeUp || makeUpAt !== null)
       }
       requireTyped={door.typed}
       warning={door.warning}
@@ -97,7 +98,7 @@ export function DoorDialog({
       {isMakeUp && (
         <>
           <div className="space-y-1.5">
-            <Label htmlFor="makeup-at">Make-up starts at</Label>
+            <Label htmlFor="makeup-at">Make-up starts at (India time)</Label>
             <Input
               id="makeup-at"
               type="datetime-local"

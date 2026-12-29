@@ -20,6 +20,8 @@ interface FieldShellProps {
   label: ReactNode;
   optional?: boolean;
   hint?: ReactNode;
+  /** What is wrong with the value, shown in place of the hint. */
+  problem?: string | null;
   className?: string;
 }
 
@@ -29,6 +31,7 @@ function Shell({
   label,
   optional,
   hint,
+  problem,
   className,
   children,
 }: Readonly<
@@ -45,9 +48,15 @@ function Shell({
         )}
       </Label>
       {children}
-      {hint && (
-        <p id={hintId} className="text-[13px] leading-5 text-muted-foreground">
-          {hint}
+      {(problem ?? hint) && (
+        <p
+          id={hintId}
+          className={cn(
+            "text-[13px] leading-5",
+            problem ? "text-rose-700" : "text-muted-foreground",
+          )}
+        >
+          {problem ?? hint}
         </p>
       )}
     </div>
@@ -55,6 +64,7 @@ function Shell({
 }
 
 export function TextField({
+  id: givenId,
   value,
   onChange,
   type = "text",
@@ -63,12 +73,24 @@ export function TextField({
   disabled,
   maxLength,
   autoComplete,
+  inputMode,
+  min,
+  max,
   ...shell
 }: Readonly<
   FieldShellProps & {
+    id?: string;
     value: string;
     onChange: (value: string) => void;
-    type?: "text" | "number" | "date" | "email" | "url" | "password";
+    type?:
+      | "text"
+      | "number"
+      | "date"
+      | "datetime-local"
+      | "month"
+      | "email"
+      | "url"
+      | "password";
     /** A unit shown inside the field, such as ₹. */
     prefix?: string;
     placeholder?: string;
@@ -76,9 +98,13 @@ export function TextField({
     maxLength?: number;
     /** What the browser may fill in; a secret takes "off". */
     autoComplete?: string;
+    inputMode?: "text" | "decimal" | "numeric";
+    min?: number;
+    max?: string;
   }
 >) {
-  const id = useId();
+  const ownId = useId();
+  const id = givenId ?? ownId;
   const hintId = `${id}-hint`;
   return (
     <Shell id={id} hintId={hintId} {...shell}>
@@ -94,14 +120,17 @@ export function TextField({
         <Input
           id={id}
           type={type}
-          min={type === "number" ? 0 : undefined}
+          min={min ?? (type === "number" ? 0 : undefined)}
+          max={max}
+          inputMode={inputMode}
           step={type === "number" ? "any" : undefined}
           value={value}
           placeholder={placeholder}
           disabled={disabled}
           maxLength={maxLength}
           autoComplete={autoComplete}
-          aria-describedby={shell.hint ? hintId : undefined}
+          aria-invalid={shell.problem ? true : undefined}
+          aria-describedby={(shell.problem ?? shell.hint) ? hintId : undefined}
           onChange={(e) => onChange(e.target.value)}
           className={cn("min-h-10", prefix && "pl-8")}
         />
@@ -204,9 +233,10 @@ export function Choice<T extends string>({
   hideLegend = false,
 }: Readonly<{
   legend: string;
-  value: T;
+  /** Null while nothing is chosen. */
+  value: T | null;
   onChange: (value: T) => void;
-  options: ChoiceOption<T>[];
+  options: readonly ChoiceOption<T>[];
   hideLegend?: boolean;
 }>) {
   const id = useId();

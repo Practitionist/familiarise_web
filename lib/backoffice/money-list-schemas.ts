@@ -6,9 +6,12 @@
 import {
   AppointmentsType,
   DisputeStatus,
+  EarningsHoldReason,
   EarningStatus,
+  GatewayPayoutStatus,
   PaymentGateway,
   PaymentStatus,
+  PayoutHoldGate,
   PayoutMethod,
   PayoutStatus,
   RefundStatus,
@@ -143,6 +146,16 @@ export const refundListPageSchema = z.object({
   }),
 });
 
+/** What a dispute that names no booking's payment is about: an organisation's money, or a payment we hold. */
+export const disputeReceiptSchema = z.object({
+  kind: z.enum(["WALLET_TOP_UP", "INVOICE", "HELD_PAYMENT"]),
+  organization: z.object({ id: z.string(), name: z.string() }).nullable(),
+  invoiceNumber: z.string().nullable(),
+  /** The captured gateway payment (`pay_…`). */
+  gatewayPaymentId: z.string().nullable(),
+});
+export type DisputeReceipt = z.infer<typeof disputeReceiptSchema>;
+
 export const disputeListItemSchema = z.object({
   id: z.string(),
   disputeId: z.string(),
@@ -154,7 +167,14 @@ export const disputeListItemSchema = z.object({
   paymentGateway: z.nativeEnum(PaymentGateway),
   dueAt: z.string().nullable(),
   createdAt: z.string(),
+  /** When our evidence reached the gateway; null while none has. */
+  evidenceSubmittedAt: z.string().nullable(),
+  /** The admin answering it. */
+  assignedTo: z
+    .object({ id: z.string(), name: z.string().nullable() })
+    .nullable(),
   payment: moneyRowPaymentSchema,
+  receipt: disputeReceiptSchema.nullable(),
 });
 export type DisputeListItem = z.infer<typeof disputeListItemSchema>;
 
@@ -218,6 +238,14 @@ export const payoutListItemSchema = z.object({
   createdAt: z.string(),
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
   mustPayByAt: z.string().nullable(),
+  /** Every reason a person has to approve it; empty when none was recorded. */
+  holdGates: z.array(z.nativeEnum(PayoutHoldGate)),
+  expertPausedAt: z.string().nullable(),
+  /** Set while only a person can say whether the bank paid it. */
+  needsReconciliationAt: z.string().nullable(),
+  sendStartedAt: z.string().nullable(),
+  /** What the gateway itself last reported; null until it answers. */
+  gatewayStatus: z.nativeEnum(GatewayPayoutStatus).nullable(),
 });
 export type PayoutListItem = z.infer<typeof payoutListItemSchema>;
 
@@ -235,9 +263,22 @@ export const orgPayoutListItemSchema = z.object({
   amountPaise: z.number(),
   currency: z.string(),
   status: z.nativeEnum(PayoutStatus),
+  periodStart: z.string(),
+  periodEnd: z.string(),
   createdAt: z.string(),
   platformApprovalRequiredAt: z.string().nullable(),
+  /** Why it needs our approval too, as things stand now; null when neither rule applies any more. */
+  platformReview: z
+    .discriminatedUnion("why", [
+      z.object({ why: z.literal("amount"), recentPaise: z.number() }),
+      z.object({ why: z.literal("account-changed") }),
+    ])
+    .nullable(),
   platformHeldAt: z.string().nullable(),
+  failureReason: z.string().nullable(),
+  needsReconciliationAt: z.string().nullable(),
+  sendStartedAt: z.string().nullable(),
+  gatewayStatus: z.nativeEnum(GatewayPayoutStatus).nullable(),
   createdByUser: personRefSchema.nullable(),
   orgApprovedByUser: personRefSchema.nullable(),
   approvedByUser: personRefSchema.nullable(),
@@ -256,7 +297,7 @@ export function todayListQuery(day: string) {
   const range = `from=${day}&to=${day}`;
   return {
     payments: `?status=${PaymentStatus.SUCCEEDED}&${range}`,
-    refunds: `?tab=all&status=${RefundStatus.SUCCEEDED}&${range}`,
+    refunds: `?status=${RefundStatus.SUCCEEDED}&${range}`,
     disputes: `?state=all&${range}`,
     payouts: `?status=${PAID_PAYOUT_GROUP}&${range}`,
   };
@@ -271,6 +312,18 @@ export const earningListItemSchema = z.object({
   expertSharePaise: z.number(),
   status: z.nativeEnum(EarningStatus),
   holdUntilAt: z.string().nullable(),
+  /** What holds it now, oldest first; empty unless it is held. */
+  holds: z.array(
+    z.object({
+      reason: z.nativeEnum(EarningsHoldReason),
+      placedAt: z.string(),
+      /** The reason typed for it; null for a viewer who does not decide payouts. */
+      note: z.string().nullable(),
+      supportCase: z
+        .object({ id: z.string(), referenceNumber: z.string().nullable() })
+        .nullable(),
+    }),
+  ),
   expertProfile: z.object({
     userId: z.string(),
     user: z.object({

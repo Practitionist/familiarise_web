@@ -36,12 +36,18 @@ import { useOrgRole, useRequireOrgAccess } from "../../useOrgRole";
 import { EarningRows, useEarnings } from "../OrgEarningsPanel";
 import {
   fetchPayout,
+  leftWithFamiliarise,
   payoutsKey,
   refreshPayouts,
   sendPayoutChange,
   type OnePayout,
 } from "../payout-api";
-import { payoutState, periodWords } from "../payout-words";
+import {
+  payoutState,
+  periodWords,
+  WHAT_WE_CHECK,
+  whyWeCheck,
+} from "../payout-words";
 
 const and = (names: string[]) =>
   names.length < 2
@@ -91,8 +97,8 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
         )}
         {clawbackRecoveredPaise > 0 && (
           <PanelRow
-            title="From an earlier payout"
-            detail="A booking you’d already been paid for was refunded"
+            title="What you owed us"
+            detail="A refund of a booking you’d already been paid for, or a bank’s dispute fee"
             status={<Amount paise={clawbackRecoveredPaise} minus />}
           />
         )}
@@ -150,9 +156,16 @@ function Standing({
   if (status === "PENDING" && payout.platformApprovalRequiredAt) {
     return (
       <Note tone="plain">
-        <strong className="font-semibold">Approved here.</strong> We check
-        larger payouts, and those after a change of bank account, ourselves too.
-        It’s sent once we have.
+        <strong className="font-semibold">Approved here.</strong>{" "}
+        {WHAT_WE_CHECK} It’s sent once we have.
+      </Note>
+    );
+  }
+  if (payout.needsFamiliarise) {
+    return (
+      <Note tone="plain">
+        Once it’s approved here, we check it too before it’s sent, because{" "}
+        {whyWeCheck(payout.needsFamiliarise)}.
       </Note>
     );
   }
@@ -214,10 +227,15 @@ function Decide({
 }>) {
   const queryClient = useQueryClient();
   const amount = rupees(payout.amountPaise);
-  const change = async (body: object, done: string) => {
+  const change = async (body: object, done: (answer: unknown) => string) => {
     try {
-      await sendPayoutChange(orgId, `payouts/${payout.id}`, "PATCH", body);
-      toast({ title: done });
+      const answer = await sendPayoutChange(
+        orgId,
+        `payouts/${payout.id}`,
+        "PATCH",
+        body,
+      );
+      toast({ title: done(answer) });
     } finally {
       // A refusal can mean it moved while this was open, so look again either way.
       await refreshPayouts(queryClient, orgId);
@@ -228,7 +246,8 @@ function Decide({
     ? `It goes to ${payout.bank.name}, ending ${payout.bank.last4}. `
     : "";
   const after = [
-    payout.needsFamiliarise && "We check it too before it’s sent.",
+    payout.needsFamiliarise &&
+      `We check it too before it’s sent, because ${whyWeCheck(payout.needsFamiliarise)}.`,
     !live && "It’s kept for you until we’re sending bank transfers.",
   ]
     .filter(Boolean)
@@ -254,9 +273,11 @@ function Decide({
               status: "APPROVED",
               ...(word !== undefined && { confirmSelfApproval: word }),
             },
-            payout.needsFamiliarise
-              ? "Approved. We’re checking it now"
-              : "Approved",
+            // Another approval can land while this is open, so the answer decides.
+            (answer) =>
+              leftWithFamiliarise(answer)
+                ? "Approved. We’re checking it now"
+                : "Approved",
           )
         }
       >
@@ -291,7 +312,9 @@ function Decide({
         confirmLabel="Cancel payout"
         cancelLabel="Keep it"
         tone="destructive"
-        onConfirm={() => change({ status: "CANCELLED" }, "Payout cancelled")}
+        onConfirm={() =>
+          change({ status: "CANCELLED" }, () => "Payout cancelled")
+        }
       />
       <Dialog
         open={open === "someone-else"}

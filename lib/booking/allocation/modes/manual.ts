@@ -679,7 +679,6 @@ export async function manualAllocate(
         await txOptions.inTx?.(tx, {
           expertProfileId,
           freedWindows: isReschedule ? freedWindows : [],
-          placed: appointments.flatMap((a) => a.occurrences ?? []),
         });
 
         return {

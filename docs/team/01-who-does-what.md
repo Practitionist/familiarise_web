@@ -17,10 +17,10 @@ Three limits on what it contains. It holds no money figures: staff refund limits
 
 ## 1. Roles: who holds what
 
-| Person                                                    | Platform role | How many                     | Where they work                                                      |
-| --------------------------------------------------------- | ------------- | ---------------------------- | -------------------------------------------------------------------- |
-| The founder (Olivia Brown in the seeded cast)             | `ADMIN`       | Exactly one, by policy       | The admin tree, `/dashboard/admin/...`, landing on Home              |
-| An intern (Maria Brown, Michael Brown in the seeded cast) | `STAFF`       | As many as there are interns | The staff tree, `/dashboard/staff/...`, landing on the Support inbox |
+| Person                                                    | Platform role | How many                     | Where they work                                               |
+| --------------------------------------------------------- | ------------- | ---------------------------- | ------------------------------------------------------------- |
+| The founder (Olivia Brown in the seeded cast)             | `ADMIN`       | Exactly one, by policy       | The admin tree, `/dashboard/admin/...`, landing on Home       |
+| An intern (Maria Brown, Michael Brown in the seeded cast) | `STAFF`       | As many as there are interns | The staff tree, `/dashboard/staff/...`, landing on their Home |
 
 The matrix that decides every screen and every route is `BACKOFFICE_PERMISSIONS` in `lib/auth/backoffice-permissions.ts`. A route is refused with 403 `FORBIDDEN` when the role is not in its set, and a page redirects. The sidebar hides what a role cannot open, but the page and the API check again (`requireBackofficePage`, `requireBackofficeSurface`). The tree in the URL picks the audience: `STAFF` can never open the admin tree (`resolveBackofficeCapability` in `lib/backoffice/capability.ts`), and the founder opening the staff tree sees exactly what an intern sees.
 
@@ -56,17 +56,17 @@ The founder reads the headline first ("All clear", or "N new, M standing"), then
 
 ### The queues on Home
 
-The founder lands on **Home** (`/dashboard/admin/home`), which shows one tile for each queue that holds work, with its count and how long its oldest item has waited. Interns do not see that page: the staff tree redirects Home to the Support inbox, and the same counts show as badges beside the sidebar items. Both read one set of queue predicates (`lib/backoffice/queue-predicates.ts`) through `GET /api/backoffice/nav-counts`, so a badge and the page it opens always agree.
+The founder and interns both land on **Home** (`/dashboard/<tree>/home`), which lists each queue that holds work, most urgent first, with its count and how long its oldest item has waited; each person sees only the queues their role may act in. The same counts show as badges beside the sidebar items. Both read one set of queue predicates (`lib/backoffice/queue-predicates.ts`) through `GET /api/backoffice/nav-counts`, so a badge and the page it opens always agree.
 
-| Tile on Home                               | Where it opens | Who handles it                                                                              | Hand it to the founder when                                                                                 |
-| ------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Support, Support deadlines                 | Support inbox  | Interns. The Support deadlines tile counts the cases near or past a service-level deadline. | The remedy needs more than the staff limits, a chargeback is open, or the case is a safety or legal matter. |
-| Reports, Product reports                   | Moderation     | Interns decide the report.                                                                  | The outcome is a ban, a suspension or removing a public review: those need `users.moderate`.                |
-| Experts to verify, Organizations to verify | Verification   | Interns verify expert profiles. Organisation verification is the founder's.                 | Always for an organisation, and for an expert whose documents look wrong.                                   |
-| Refunds to finish by hand                  | Refunds        | The founder only (`refunds.manage`): seats the sweeps could not refund on their own.        | Not applicable: it starts with the founder.                                                                 |
-| Open disputes                              | Disputes       | Interns can read and track.                                                                 | Always: the response and the evidence need `disputes.manage`, and a missed deadline loses the dispute.      |
-| Payouts to approve                         | Payouts        | The founder approves (section 3). Interns can read, to answer "where is my payout".         | Always.                                                                                                     |
-| Erasure requests, Breach notices due       | Compliance     | The founder only: erasure requests and breaches.                                            | Not applicable.                                                                                             |
+| Line on Home                               | Where it opens   | Who handles it                                                                       | Hand it to the founder when                                                                                 |
+| ------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Support, near or past a deadline           | Support          | Interns. The deadline line counts the cases near or past a service-level deadline.   | The remedy needs more than the staff limits, a chargeback is open, or the case is a safety or legal matter. |
+| Reports, Product reports                   | Moderation       | Interns decide the report.                                                           | The outcome is a ban, a suspension or removing a public review: those need `users.moderate`.                |
+| Experts to verify, Organizations to verify | Verification     | Interns verify expert profiles. Organisation verification is the founder's.          | Always for an organisation, and for an expert whose documents look wrong.                                   |
+| Refunds to finish by hand                  | Refunds          | The founder only (`refunds.manage`): seats the sweeps could not refund on their own. | Not applicable: it starts with the founder.                                                                 |
+| Open disputes                              | Disputes         | Interns can read and track.                                                          | Always: the response and the evidence need `disputes.manage`, and a missed deadline loses the dispute.      |
+| Payouts to approve                         | Payouts          | The founder approves (section 3). Interns can read, to answer "where is my payout".  | Always.                                                                                                     |
+| Erasure requests, Breach notices due       | Data and privacy | The founder only: erasure requests and breaches.                                     | Not applicable.                                                                                             |
 
 Home shows three more tiles while they hold work: Sessions to decide (the Needs decision tab of Appointments), Held referrals (Pricing & referrals) and System backlog (the Backlog tab of System health, section 3).
 
@@ -79,7 +79,7 @@ _Example._ On Tuesday 15 December 2026 at 10:00 IST, Daniel Brown writes that Ha
 **Payouts.** The `create-payout-batch` job runs on Mondays from 20:00 to 23:00 UTC, which is Tuesday 01:30 to 04:30 IST, in 15-minute slices (`TARGET_WINDOWS` in `lib/cron/schedule.ts`). It mints expert payouts and organisation payouts. An expert payout is approved at once only when no risk gate holds it, under the stored automatic-approval limit (which starts at ₹0, `PAYOUT_CONTROLS_START` in `lib/payments/payouts/constants.ts`, and an administrator changes at `PATCH /api/admin/payout-controls`); a held one waits as `PENDING`. On Tuesday morning IST the founder:
 
 1. Opens **Payouts** and works through everything `PENDING` on its Payouts tab, which opens on the payouts awaiting approval, and on its Organisations tab. Each approval needs a fresh sign-in check and a reason, and a large approval asks for a typed confirmation word.
-2. For an organisation payout, also decides the platform co-approval (needed above a size limit or soon after the organisation changed its payout account), and may put a payout on hold.
+2. For an organisation payout, also decides the platform co-approval (needed above a limit, counting unpaid payouts and those paid in 30 days, or soon after a payout account change), and may put a payout on hold.
 3. Reads the Payouts page again by Tuesday evening and finds nothing `PENDING` that should not be.
 
 The hourly `process-payouts` job then sends approved payouts. It sends nothing while `ENABLE_LIVE_PAYOUTS` is off, which is the state until the payout step of go-live. Interns do not approve payouts; they answer expert questions from the read-only Payouts page. Reference: [expert payouts](../finance/40-payouts/03-expert-payouts.md) and [organisation payouts](../finance/40-payouts/05-org-payouts-and-clawbacks.md).
@@ -136,7 +136,9 @@ Starting maintenance never cancels bookings; that is a separate previewed and co
 2. The person gets a set-password email, valid for 30 minutes. If it lapses, **Resend setup link**.
 3. They set a password, enrol an authenticator (and save the ten backup codes), and give their own data-protection consent. Until they enrol, their session lasts one hour and every operator API refuses them.
 
-**Removing a staff member** today means **Suspend** with a reason and a length of 1 to 365 days. It bans the account and deletes every session in one step, and refuses to suspend yourself or the last active `ADMIN` (409 `LAST_ADMIN`). The ban lifts itself at the first sign-in after it ends, so the founder suspends for the maximum and puts the end date in a calendar. A permanent removal action does not exist **(planned)**. **Reset 2FA** is for a lost authenticator and backup codes: the founder confirms the person's identity out of band first. Runbooks: [staff off-boarding and lost authenticator](../enterprise/50-operations/02-runbooks.md#staff-off-boarding).
+**Changing a role** is on the person's row ([what it does](../authentication/staff-onboarding.md#changing-someones-role)).
+
+**Removing a staff member** today means **Suspend** with a reason and a length of 1 to 365 days. It bans the account and ends every session, never your own. The ban lifts itself at the first sign-in after it ends, so the founder suspends for the maximum and puts the end date in a calendar. A permanent removal action does not exist **(planned)**. **Reset 2FA** is for a lost authenticator and backup codes: the founder confirms the person's identity out of band first. Runbooks: [staff off-boarding and lost authenticator](../enterprise/50-operations/02-runbooks.md#staff-off-boarding).
 
 If the only `ADMIN` loses both authenticator and backup codes and has no registered passkey, there is no way back in the app: an engineer with database access has to clear the two-factor rows. The founder keeps the backup codes offline and registers a passkey as a second route.
 
@@ -154,7 +156,7 @@ If the only `ADMIN` loses both authenticator and backup codes and has no registe
 ## Where in code
 
 - Roles and permissions: `lib/auth/backoffice-permissions.ts`, `lib/backoffice/capability.ts`, `lib/auth-helpers.ts` (`requireBackofficeSurface`, `isPrivileged`), `lib/auth-guard.ts` (`requireBackofficePage`, `requireOperator`).
-- Home and badges: `app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx`, `app/api/backoffice/nav-counts/route.ts`, `lib/backoffice/queues.ts`, `lib/backoffice/queue-predicates.ts`.
+- Home and badges: `app/dashboard/(backoffice)/[tree]/home/HomePageClient.tsx`, `app/api/backoffice/nav-counts/route.ts`, `lib/backoffice/queues.ts`, `lib/backoffice/queue-predicates.ts`.
 - The Backlog tab of System health: `lib/backoffice/needs-attention.ts`, `components/dashboard/backoffice/system-health/SystemBacklog.tsx`.
 - Money tabs and their permissions: `lib/backoffice/money-tabs.ts`.
 - The organisation co-approval rule: `lib/payments/payouts/org-payout-service.ts`; the fee-schedule approve door: `app/api/admin/fee-schedules/[scheduleId]/approve/route.ts`; the large-action digest: `lib/backoffice/large-action-digest.ts`.

@@ -9,6 +9,7 @@ import {
 } from "@/lib/payments/wallet-freeze";
 import {
   recordBookingUtilization,
+  recordMemberPaidBooking,
   ProgramAssignmentLimitError,
 } from "@/lib/api/organizations/program-helpers";
 import {
@@ -97,6 +98,31 @@ export async function recordCheckoutUtilization(
     });
   }
 
+  // The appointments this sale counts, so a replay on the same payment counts them once:
+  // one for a consultation or webinar, one per session for a class.
+  let appointmentIds: string[] = [];
+  if (validatedData.appointmentType === "CLASS") {
+    appointmentIds = classEngagementIds;
+  } else if (createdAppointment) {
+    appointmentIds = [createdAppointment.id];
+  }
+
+  // No organisation leg was written above, so the member paid: the limit is not used.
+  if (
+    programAssignmentId &&
+    engagementsForCap !== null &&
+    !isOrgSponsoredPayment
+  ) {
+    await recordMemberPaidBooking(tx, {
+      programAssignmentId,
+      paymentId: payment.id,
+      engagements: engagementsForCap,
+      priceAtBookingPaise: amount,
+      appointmentIds,
+    });
+    return { capNearBell, overageBell };
+  }
+
   if (programAssignmentId && engagementsForCap !== null) {
     let utilizationResult: Awaited<
       ReturnType<typeof recordBookingUtilization>
@@ -116,20 +142,7 @@ export async function recordCheckoutUtilization(
         paymentId: payment.id,
         engagementsConsumed: engagementsForCap,
         priceAtBookingPaise: amount,
-        // PR-1e (G3) — the helper's set-diff idempotency guard only
-        // arms itself when the caller NAMES the appointments.
-        // Omitting them left every checkout debit unguarded, so a
-        // replay against the same Payment (retried webhook, resumed
-        // order) incremented the meter a second time.
-        // CONSULTATION/WEBINAR are one engagement on the appointment
-        // just created; CLASS meters one per class session, which is
-        // exactly the occurrence set handleClassCheckout counted.
-        appointmentIds:
-          validatedData.appointmentType === "CLASS"
-            ? classEngagementIds
-            : createdAppointment
-              ? [createdAppointment.id]
-              : [],
+        appointmentIds,
       });
     } catch (err) {
       if (err instanceof ProgramAssignmentLimitError) {
@@ -210,14 +223,12 @@ export async function recordCheckoutUtilization(
     //     and the gateway webhook transitions it → CHARGED.
     //   - BLOCK behavior: never reaches here (helper already threw).
     //     The circuit-breaker veto is the only BLOCK decision here.
-    if (utilizationResult.wasOverage && isOrgSponsoredPayment) {
+    if (utilizationResult.wasOverage) {
       // #778 elegance — extracted to recordOverageAtCheckout (resolves
       // the behaviour via computeOverage, enforces the circuit breaker,
       // persists the OverageEvent + CHARGE_MEMBER side-Payment /
       // CHARGE_ORG accrual leg). Throws PROGRAM_CAP_EXHAUSTED (402) on
-      // the breaker veto. PERSONAL-funded bookings already charge the
-      // member's gateway directly, so only org-sponsored payments run
-      // checkout overage settlement.
+      // the breaker veto.
       overageBell = await recordOverageAtCheckout({
         tx,
         programAssignmentId,

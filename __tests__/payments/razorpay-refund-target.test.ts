@@ -193,6 +193,108 @@ describe("PM-12 — createRazorpayRefund targets the captured payment", () => {
   });
 });
 
+describe("an order that holds a parked foreign capture beside the booking's own", () => {
+  const usd = { id: "pay_usd", status: "captured", currency: "USD" };
+  const inr = { id: "pay_inr", status: "captured", currency: "INR" };
+  const refund = (capturedPaymentId?: string | null) =>
+    createRazorpayRefund({
+      paymentIntentId: "order_1",
+      ...(capturedPaymentId === undefined ? {} : { capturedPaymentId }),
+      amount: 5_000,
+      idempotencyKey: "clx3k2j9a0000abcd1234efgh",
+    });
+  beforeEach(() => {
+    mockRefundResponse({
+      id: "rfnd_1",
+      amount: 5_000,
+      currency: "INR",
+      status: "processed",
+      notes: {},
+    });
+  });
+
+  it("refunds the capture stored on the payment, without asking the order", async () => {
+    ordersFetchPayments.mockResolvedValue({ count: 2, items: [usd, inr] });
+    await refund("pay_inr");
+    expect(refundedPaymentId()).toBe("pay_inr");
+    expect(ordersFetchPayments).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["two captures", [usd, inr]],
+    ["two INR captures", [inr, { ...inr, id: "pay_other" }]],
+    ["only the foreign one", [usd]],
+    [
+      "a refunded capture and a later one",
+      [inr, { ...inr, id: "pay_first", status: "refunded" }],
+    ],
+  ])(
+    "without a stored capture, %s are never guessed between",
+    async (_label, items) => {
+      ordersFetchPayments.mockResolvedValue({ count: items.length, items });
+      const refused = await refund(null).catch((error: unknown) => error);
+      expect(refused).toMatchObject({ code: "CAPTURE_AMBIGUOUS" });
+      expect(isDefinitiveRefundRefusal(refused)).toBe(true);
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("has nothing left to refund on an order whose one capture went back whole", async () => {
+    ordersFetchPayments.mockResolvedValue({
+      count: 1,
+      items: [{ ...inr, status: "refunded" }],
+    });
+    await expect(refund(null)).rejects.toMatchObject({ code: "NOT_CAPTURED" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: "failed" },
+    // An authorisation Razorpay let go was never captured.
+    { status: "refunded", captured: false },
+  ])("falls back to the order's one capture beside %o", async (earlier) => {
+    ordersFetchPayments.mockResolvedValue({
+      count: 2,
+      items: [{ ...inr, id: "pay_earlier", ...earlier }, inr],
+    });
+    await refund();
+    expect(refundedPaymentId()).toBe("pay_inr");
+  });
+
+  it("reads as holding the INR capture, whichever came first", async () => {
+    ordersFetchPayments.mockResolvedValue({
+      count: 2,
+      items: [
+        { ...usd, amount: 9_00 },
+        { ...inr, amount: 5_000 },
+      ],
+    });
+    await expect(readRazorpayOrderHolding("order_1")).resolves.toMatchObject({
+      kind: "captured",
+      paymentId: "pay_inr",
+      amountPaise: 5_000,
+      foreign: [{ paymentId: "pay_usd", amount: 900, currency: "USD" }],
+    });
+  });
+});
+
+it("reads the capture asked for when the order holds it, and the first one otherwise", async () => {
+  const inr = { status: "captured", currency: "INR", amount: 5_000 };
+  ordersFetchPayments.mockResolvedValue({
+    count: 2,
+    items: [
+      { ...inr, id: "pay_a" },
+      { ...inr, id: "pay_b" },
+    ],
+  });
+  await expect(
+    readRazorpayOrderHolding("order_1", undefined, "pay_b"),
+  ).resolves.toMatchObject({ kind: "captured", paymentId: "pay_b" });
+  await expect(
+    readRazorpayOrderHolding("order_1", undefined, "pay_elsewhere"),
+  ).resolves.toMatchObject({ kind: "captured", paymentId: "pay_a" });
+});
+
 describe("PM-12 — listRazorpayRefunds resolves the captured payment id", () => {
   it("lists refunds for items[1] (captured), not items[0] (failed)", async () => {
     ordersFetchPayments.mockResolvedValue({

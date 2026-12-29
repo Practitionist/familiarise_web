@@ -32,7 +32,7 @@ import { notifyTrialCancelled } from "@/lib/novu/service";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";
 import { reportSentryMessage } from "@/lib/observability/report";
-import { readRazorpayOrderHolding } from "@/lib/payments/core/razorpay";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import {
   isPublicExpertProfile,
@@ -119,7 +119,8 @@ type RecheckAnswer = "settled" | "unread" | "live";
 
 /**
  * A capture between the gateway check and the commit is refunded through the
- * capture handler; only an empty order or a refunded capture is settled.
+ * capture handler; only an empty order, a refunded capture or one parked for an
+ * operator is settled.
  */
 async function recheckClosedOrders(orders: GatewayCancel[]): Promise<Recheck> {
   const real = orders.filter(
@@ -132,8 +133,9 @@ async function recheckClosedOrders(orders: GatewayCancel[]): Promise<Recheck> {
     GATEWAY_READS_IN_FLIGHT,
     async (order): Promise<RecheckAnswer> => {
       try {
-        const holding = await readRazorpayOrderHolding(order.paymentIntent);
-        if (holding.kind === "empty") return "settled";
+        const holding = await readHoldingParkingForeign(order.paymentIntent);
+        if (holding.kind === "empty" || holding.kind === "foreign_parked")
+          return "settled";
         if (holding.kind === "live") return "live";
         // Dynamic: the capture handlers reach back into booking.
         const { handlePaymentSuccess } =

@@ -167,7 +167,7 @@ sequenceDiagram
   A-->>A: route answers 207 partial_failure
 ```
 
-A finish write that matches no `RUNNING` row is handled the same way, which covers a takeover after the last renewal. The old run writes no finish and no checkpoint, so the new run keeps the last saved one. `withCronLock` throws `CronLeaseLostError`, so a direct caller also sees an incomplete run.
+A finish write that matches no `RUNNING` row is handled the same way, which covers a takeover after the last renewal. The old run writes no finish and no checkpoint, so the new run keeps the last saved one, which may be one the old run saved earlier with `lease.saveCheckpoint()`. `withCronLock` throws `CronLeaseLostError`, so a direct caller also sees an incomplete run.
 
 ### Why a lost lease stops the run
 
@@ -217,7 +217,7 @@ None of these limits cancels work already in progress.
 | Referral jobs        | 12 s (`lib/referrals/vesting.ts`)                 | The same                                                     |
 | Background function  | 15 minutes                                        | The Stream lifecycle jobs and `transfer-recordings` run here |
 
-A job with several passes can give each pass a share of the budget, so that one slow pass does not starve the next. `reconcile-payment-status` and `reconcile-refunds` are not handed the request's start time, so their deadline counts from the job's own start and leaves out a cold boot. A job without a start deadline is bounded by its slice and the abort.
+A job with several passes can give each pass a share of the budget, so that one slow pass does not starve the next: `expire-stale-requests` (`ARM_STOPS_AT`), `cleanup-abandoned-payments` and the document sweep do. `reconcile-payment-status` and `reconcile-refunds` are not handed the request's start time, so their deadline counts from the job's own start and leaves out a cold boot. A job without a start deadline is bounded by its slice and the abort.
 
 ## 6. What a run reports
 

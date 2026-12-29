@@ -1,7 +1,13 @@
 /** Payouts in words: when each covers, where it stands, and what each earning is waiting for. */
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import type { Tone } from "@/lib/ui/tone";
-import type { PayoutFacts, Readiness } from "./payout-api";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
+import {
+  ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS,
+  ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE as ABOVE,
+  ORG_PAYOUT_PLATFORM_APPROVAL_DAYS as DAYS,
+} from "@/lib/payments/payouts/payout-requirements";
+import type { OnePayout, PayoutFacts, Readiness } from "./payout-api";
 
 const INDIA = "Asia/Kolkata";
 
@@ -59,6 +65,23 @@ export function payoutState(
       return { label: "Cancelled", tone: "neutral" };
   }
 }
+
+const CHANGE_DAYS = ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000;
+
+/** Why Familiarise checks this payout too, to follow "because". */
+export function whyWeCheck(
+  needs: NonNullable<OnePayout["needsFamiliarise"]>,
+): string {
+  if (needs.why === "account-changed") {
+    return `it was prepared within ${CHANGE_DAYS} days of a change of bank account`;
+  }
+  return needs.recentPaise > 0
+    ? `you already have ${rupees(needs.recentPaise)} approved, or paid in the last ${DAYS} days, and this takes it above ${ABOVE}`
+    : `it’s above ${ABOVE}`;
+}
+
+/** Which payouts Familiarise checks, for one already approved here. */
+export const WHAT_WE_CHECK = `We check a payout ourselves too when it takes you above ${ABOVE}, counting what is approved and not paid yet and what you were paid in the last ${DAYS} days, or when it was prepared within ${CHANGE_DAYS} days of a change of bank account.`;
 
 export const PAYOUT_STATES = [
   { value: "any", label: "Any status" },

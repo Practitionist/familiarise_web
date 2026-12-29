@@ -10,7 +10,7 @@ import {
   CertificationSchema,
 } from "@/schemas/user";
 import { AchievementCreateInputSchema } from "./onboarding";
-import { stepKeyForField } from "@/app/form/onboarding/field-map";
+import { stepKeyForField } from "@/lib/onboarding/field-map";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { personasOf, type PersonaSource } from "@/lib/auth/personas";
 import { sessionRole } from "@/lib/auth/session-role";
@@ -92,7 +92,7 @@ export interface VerificationSignals {
 /**
  * A refusal the wizard can act on: `code` is the server's machine word,
  * `field` the top-level payload field it is about (see
- * app/form/onboarding/field-map.ts), so the shell can open the owning step.
+ * lib/onboarding/field-map.ts), so the shell can open the owning step.
  */
 export class OnboardingRefusedError extends Error {
   constructor(
@@ -116,17 +116,24 @@ const SERVER_FIELD_TO_WIZARD: Record<string, string> = {
   availabilityWindowsCustom: "customSlots",
 };
 
+/** The wizard's name of the field a server-payload issue is about, or null. */
+export function fieldOfIssue(path: readonly PropertyKey[]): string | null {
+  for (const segment of path) {
+    if (typeof segment !== "string") continue;
+    const field = SERVER_FIELD_TO_WIZARD[segment] ?? segment;
+    if (stepKeyForField(field) !== null) return field;
+  }
+  return null;
+}
+
 export function refusalFromIssues(
   issues: readonly { path: readonly PropertyKey[]; message: string }[],
   fallbackMessage: string,
 ): OnboardingRefusedError {
   for (const issue of issues) {
-    for (const segment of issue.path) {
-      if (typeof segment !== "string") continue;
-      const field = SERVER_FIELD_TO_WIZARD[segment] ?? segment;
-      if (stepKeyForField(field) !== null) {
-        return new OnboardingRefusedError("VALIDATION", issue.message, field);
-      }
+    const field = fieldOfIssue(issue.path);
+    if (field) {
+      return new OnboardingRefusedError("VALIDATION", issue.message, field);
     }
   }
   return new OnboardingRefusedError("VALIDATION", fallbackMessage);

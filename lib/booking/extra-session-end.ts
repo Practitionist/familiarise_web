@@ -76,6 +76,7 @@ export async function stageExtraCancelled(
           appointmentId: id,
           userIds: learners,
           attendeeUserIds: learners,
+          onCalendar: true,
           requiredFor: learners,
           startsAt,
           cancelledBy: byPlatform ? "Familiarise" : bell.expertName,

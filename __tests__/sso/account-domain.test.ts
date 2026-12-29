@@ -131,6 +131,6 @@ describe("assertSsoAccountLink", () => {
 it("treats only credential and the social providers as non-SSO", () => {
   expect(isSsoProviderId("credential")).toBe(false);
   expect(isSsoProviderId("google")).toBe(false);
-  expect(isSsoProviderId("github")).toBe(false);
+  expect(isSsoProviderId("linkedin")).toBe(false);
   expect(isSsoProviderId("oidc-acme")).toBe(true);
 });

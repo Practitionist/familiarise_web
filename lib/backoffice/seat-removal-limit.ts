@@ -5,11 +5,8 @@ import {
   lockStaffRefunds,
 } from "@/lib/support/money-policy";
 import { SEAT_REMOVAL_ACTION } from "@/lib/support/staff-refund-limits";
-import {
-  NO_REASON_GIVEN,
-  recordOpsAction,
-  type OpsActor,
-} from "./ops-action-log";
+import { recordOpsAction, type OpsActor } from "./ops-action-log";
+import { NO_REASON_GIVEN } from "./ops-reason";
 import { chargeOn, readCommittedRefunds } from "./session-refund-charges";
 import { inDecisionWords, moneyActorOf } from "./staff-refund-reservation";
 

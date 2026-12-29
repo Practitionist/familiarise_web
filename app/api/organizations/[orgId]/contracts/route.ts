@@ -12,12 +12,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { formatAuditDate } from "@/lib/labels/org-labels";
-import { computeCycleEnd } from "@/lib/enterprise/cycle-engine";
+import { createContractInTx } from "@/lib/enterprise/create-contract";
+import { licenceSetByUs } from "@/lib/enterprise/licence-period";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { holdFundingSource } from "@/lib/enterprise/funding-switch";
-import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import {
   ContractStatusSchema,
   CreateContractBodySchema,
@@ -111,11 +109,7 @@ export async function POST(
   // hitting a FK error later.
   const billingAccount = await prisma.billingAccount.findUnique({
     where: { id: body.billingAccountId },
-    select: {
-      ownerOrgId: true,
-      fundingSource: true,
-      subscription: { select: { id: true } },
-    },
+    select: { ownerOrgId: true, fundingSource: true },
   });
   if (!billingAccount || billingAccount.ownerOrgId !== orgId) {
     return NextResponse.json(
@@ -124,51 +118,18 @@ export async function POST(
     );
   }
 
-  // LICENSE subscription gate: license fields are only meaningful when
-  // funding=LICENSE, and we don't currently support overwriting an
-  // existing subscription via contract create (renewals are a separate
-  // flow). Fail loud rather than silently dropping the operator's input.
-  const wantsLicenseSubscription =
+  // A licence and its fee are the platform's to set, and every contract on a
+  // licence account is a licence one. Renewing keeps the one in force.
+  const namesLicence =
+    body.licenseModel !== undefined ||
+    body.licenseCycle !== undefined ||
     body.licenseFeePaise !== undefined ||
     body.licenseRatePerSeatPaise !== undefined;
-  if (wantsLicenseSubscription) {
-    if (billingAccount.fundingSource !== "LICENSE") {
-      return NextResponse.json(
-        {
-          error:
-            "License fee fields are only allowed when the BillingAccount funding source is LICENSE",
-        },
-        { status: 400 },
-      );
-    }
-    if (billingAccount.subscription) {
-      return NextResponse.json(
-        {
-          error:
-            "A BillingSubscription already exists for this BillingAccount. Subscription updates aren't supported via contract creation yet — terminate the existing subscription first.",
-        },
-        { status: 409 },
-      );
-    }
-  }
-
-  // LICENSE economics guard: a LICENSE-funded contract with no fee recorded
-  // anywhere settles every booking on ₹0 legs with no invoice ever raised —
-  // the product given away free by omission. Fail closed with the fix in the
-  // message (pass licenseModel + fee/cycle) rather than persisting a feefree
-  // contract nobody notices until the quarter closes.
-  if (
-    billingAccount.fundingSource === "LICENSE" &&
-    !wantsLicenseSubscription &&
-    !billingAccount.subscription
-  ) {
+  if (namesLicence || billingAccount.fundingSource === "LICENSE") {
+    const refused = licenceSetByUs();
     return NextResponse.json(
-      {
-        error:
-          "LICENSE-funded contracts must record their economics: pass licenseModel (FLAT_FEE with licenseFeePaise, or PER_SEAT with licenseRatePerSeatPaise) plus licenseCycle, so the fee is invoiced instead of silently unbilled.",
-        code: "LICENSE_ECONOMICS_REQUIRED",
-      },
-      { status: 400 },
+      { error: refused.message, code: refused.code },
+      { status: refused.httpStatus },
     );
   }
 
@@ -201,7 +162,7 @@ export async function POST(
   }
 
   const contract = await prisma.$transaction(async (tx) => {
-    // The licence checks above hold only while the organisation still pays that way.
+    // The licence check above holds only while the organisation still pays that way.
     if (
       !(await holdFundingSource(
         tx,
@@ -211,96 +172,17 @@ export async function POST(
     ) {
       return null;
     }
-    const signedAt = body.status === "ACTIVE" ? new Date() : undefined;
-    const created = await tx.contract.create({
-      data: {
-        organizationId: orgId,
-        billingAccountId: body.billingAccountId,
-        purchaseOrderId: body.purchaseOrderId ?? null,
-        status: body.status,
-        ...(signedAt && { signedAt }),
-        effectiveFrom: body.effectiveFrom,
-        effectiveTo: body.effectiveTo ?? null,
-        paymentTermsDays: body.paymentTermsDays,
-        autoRenew: body.autoRenew,
-      },
+    return createContractInTx(tx, {
+      organizationId: orgId,
+      actorOrgMembershipId: access.member.id,
+      billingAccountId: body.billingAccountId,
+      purchaseOrderId: body.purchaseOrderId ?? null,
+      status: body.status,
+      effectiveFrom: body.effectiveFrom,
+      effectiveTo: body.effectiveTo ?? null,
+      paymentTermsDays: body.paymentTermsDays,
+      autoRenew: body.autoRenew,
     });
-
-    if (wantsLicenseSubscription) {
-      const cycleEnd = computeCycleEnd(body.effectiveFrom, body.licenseCycle!);
-      const isPerSeat =
-        body.licenseModel === "PER_SEAT" ||
-        (body.licenseModel === undefined &&
-          body.licenseRatePerSeatPaise !== undefined);
-      await tx.billingSubscription.create({
-        data: {
-          contractId: created.id,
-          billingAccountId: body.billingAccountId,
-          model: isPerSeat ? "PER_SEAT" : "FLAT_FEE",
-          cycle: body.licenseCycle!,
-          ratePerSeatPaise: isPerSeat
-            ? BigInt(body.licenseRatePerSeatPaise!)
-            : null,
-          flatFeePaise:
-            !isPerSeat && body.licenseFeePaise !== undefined
-              ? BigInt(body.licenseFeePaise)
-              : null,
-          activeSeatCount: 0,
-          currentCycleStart: body.effectiveFrom,
-          currentCycleEnd: cycleEnd,
-          nextInvoiceAt: cycleEnd,
-          startsAt: body.effectiveFrom,
-          endsAt: body.effectiveTo ?? null,
-        },
-      });
-    }
-
-    await tx.orgAuditLog.create({
-      data: {
-        organizationId: orgId,
-        actorOrgMembershipId: access.member.id,
-        category: "CONTRACT",
-        action: AUDIT_ACTIONS.CONTRACT.CONTRACT_CREATED,
-        description: `Contract created, effective from ${formatAuditDate(body.effectiveFrom)}`,
-        details: {
-          contractId: created.id,
-          billingAccountId: body.billingAccountId,
-          paymentTermsDays: body.paymentTermsDays,
-          ...(wantsLicenseSubscription
-            ? {
-                licenseModel:
-                  body.licenseModel ??
-                  (body.licenseRatePerSeatPaise !== undefined
-                    ? "PER_SEAT"
-                    : "FLAT_FEE"),
-                licenseFeePaise: body.licenseFeePaise,
-                licenseRatePerSeatPaise: body.licenseRatePerSeatPaise,
-                licenseCycle: body.licenseCycle,
-              }
-            : {}),
-        },
-      },
-    });
-
-    if (body.status === "ACTIVE") {
-      await dispatchWebhookEvent({
-        prisma: tx,
-        organizationId: orgId,
-        eventType: "contract.signed",
-        payload: {
-          contractId: created.id,
-          billingAccountId: body.billingAccountId,
-          status: created.status,
-          signedAt: (created.signedAt ?? signedAt ?? new Date()).toISOString(),
-          effectiveFrom: body.effectiveFrom.toISOString(),
-          effectiveTo: body.effectiveTo?.toISOString() ?? null,
-          supersededContractId: null,
-          reason: null,
-        },
-      });
-    }
-
-    return created;
   });
 
   if (!contract) {

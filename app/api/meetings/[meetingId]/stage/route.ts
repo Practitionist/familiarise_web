@@ -18,10 +18,17 @@ import {
   removeStageHolder,
 } from "@/lib/meetings/stage-holders";
 import {
-  STAGE_QA_EVENT_TYPES,
-  type stageChangedEventSchema,
-  stageRequestSchema,
-} from "@/lib/meetings/stage-qa";
+  claimClassVoice,
+  classRoomSeats,
+  confirmClassVoice,
+  dropClassVoice,
+  heardByRole,
+  maySendGrant,
+  muteConnected,
+  retireClassVoice,
+} from "@/lib/meetings/class-voice";
+import { announceStageChange } from "@/lib/meetings/room-events";
+import { stageRequestSchema } from "@/lib/meetings/stage-qa";
 import { meetingStageLimiter } from "@/lib/rate-limit";
 import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
 import { roomAppointmentType } from "@/lib/meetings/room-type";
@@ -149,34 +156,6 @@ async function stageTargetRefusal(
     };
   }
   return null;
-}
-
-/** Tells the room whose place on the stage changed; false when the event did not go out. */
-async function announceStageChange(
-  callId: string,
-  senderUserId: string,
-  targetUserId: string,
-  action: NonNullable<z.infer<typeof stageChangedEventSchema>["action"]>,
-): Promise<boolean> {
-  try {
-    await getStreamVideoClient()
-      .video.call(STREAM_CALL_TYPE, callId)
-      .sendCallEvent({
-        user_id: senderUserId,
-        custom: {
-          type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
-          targetUserId,
-          action,
-        } satisfies z.infer<typeof stageChangedEventSchema>,
-      });
-    return true;
-  } catch (error) {
-    streamLogger.warn("Could not announce a stage change", {
-      callId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return false;
-  }
 }
 
 /**
@@ -338,35 +317,111 @@ export async function POST(
       await silenceOrStop(access.meetingId, resolvedCallId, targetUserId);
       return false;
     };
+    // A class keeps its own list of who may be heard, which a lock takes everyone off.
+    const seats = classRoomSeats(access.appointment);
+    const takesAll =
+      action === "revoke" &&
+      STREAM_PUBLISH_PERMISSIONS.every((right) => permissions.includes(right));
+    const retired =
+      seats !== null && takesAll
+        ? await retireClassVoice(access.meetingId, targetUserId)
+        : null;
+    const roomChanged = () =>
+      NextResponse.json(
+        {
+          error:
+            "The room changed while you let this person speak. Please try again.",
+          reason: "room_changed",
+        },
+        { status: 409 },
+      );
+    const claim =
+      seats !== null &&
+      action === "grant" &&
+      !(await heardByRole(access)).has(targetUserId)
+        ? await claimClassVoice({
+            meetingId: access.meetingId,
+            userId: targetUserId,
+            seats,
+            byHost: true,
+          })
+        : null;
+    // Another grant to this person is still on its way, or their silence was just refused.
+    if (claim === "busy" || claim === "locked") return roomChanged();
+    const voice = claim;
+    // Someone a lock could not silence, whom a host lets only share their screen, gives up sound and picture with it.
+    const onlyShares =
+      voice !== null &&
+      !voice.wasListed &&
+      permissions.every((right) => right === "screenshare");
+    const dropVoice = async () => {
+      if (voice) await dropClassVoice(voice);
+    };
     // Listed before the grant, so a recording's start never meets a voice it does not know of.
-    if (action === "grant") await addStageHolder(resolvedCallId, targetUserId);
+    if (action === "grant") {
+      try {
+        await addStageHolder(resolvedCallId, targetUserId);
+      } catch (error) {
+        await dropVoice();
+        throw error;
+      }
+    }
+    // Held up too long, or the room was reopened as another call meanwhile.
+    if (
+      voice &&
+      (!maySendGrant(voice) || toCallId(voice.streamCallId) !== resolvedCallId)
+    ) {
+      await dropVoice();
+      return roomChanged();
+    }
     try {
       await withStreamCircuitBreaker(async () => {
         const call = getStreamVideoClient().video.call(
           STREAM_CALL_TYPE,
           resolvedCallId,
         );
-        await call.updateUserPermissions(permissionPayload);
+        await call.updateUserPermissions({
+          ...permissionPayload,
+          ...(onlyShares && {
+            revoke_permissions: ["send-audio", "send-video"],
+          }),
+        });
       });
+      if (onlyShares) {
+        await muteConnected(resolvedCallId, [targetUserId], false);
+      }
+      await retired?.confirmed();
     } catch (error) {
+      await dropVoice();
       await recheckTarget();
       await recheckConsent();
       throw error;
     }
     const lateRefusal = await recheckTarget();
     if (lateRefusal) {
+      await dropVoice();
       await removeStageHolder(resolvedCallId, targetUserId);
       return NextResponse.json(lateRefusal, { status: 403 });
     }
-    if (!(await recheckConsent())) return notReady();
+    if (!(await recheckConsent())) {
+      await dropVoice();
+      return notReady();
+    }
+    if (voice && !(await confirmClassVoice(voice))) {
+      await dropVoice();
+      return roomChanged();
+    }
     // Whoever keeps one of the rights is still on stage.
-    if (
-      action === "revoke" &&
-      STREAM_PUBLISH_PERMISSIONS.every((right) => permissions.includes(right))
-    ) {
+    if (takesAll) {
       await removeStageHolder(resolvedCallId, targetUserId);
     }
-    await announceStageChange(resolvedCallId, userId, targetUserId, action);
+    await announceStageChange(
+      resolvedCallId,
+      userId,
+      targetUserId,
+      action,
+      permissions,
+    );
 
     streamLogger.info("Updated attendee stage permissions", {
       hostUserId: userId,

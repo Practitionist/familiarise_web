@@ -71,13 +71,15 @@ import {
   TRIAL_WINDOW_REFUSAL_STATUS,
 } from "@/lib/trials/slot-check";
 
-import { getSession } from "@/lib/auth-server";
+import { requireApiAuth } from "@/lib/auth-helpers";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import {
   assertExpertStandsInTx,
   holdOrgPlanHostInTx,
 } from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
+import { assertAccountTakesBookingsInTx } from "@/lib/booking/account-closing";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal } from "@/lib/errors/refusal";
 import * as Sentry from "@sentry/nextjs";
@@ -228,14 +230,11 @@ async function sponsorRefusal(
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getSession();
-
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
+    const auth = await requireApiAuth({ onboarded: true });
+    if (auth.error) return auth.error;
+    const { session } = auth;
+    const operator = refuseBackofficeBuyer(session.user.role, "booking");
+    if (operator) return operator;
 
     // Rate limit: 10 approval requests per hour per user
     const rl = await applyRateLimit(requestApprovalLimiter, session.user.id);
@@ -279,8 +278,6 @@ export async function POST(req: NextRequest) {
       expertProfileId,
       startsAt,
       endsAt,
-      availabilityWindowWeeklyId,
-      availabilityWindowCustomId,
       consultationPlanId,
       organizationId,
     } = parseResult.data;
@@ -419,17 +416,6 @@ export async function POST(req: NextRequest) {
       throw err;
     }
 
-    if (availabilityWindowWeeklyId && availabilityWindowCustomId) {
-      return NextResponse.json(
-        {
-          error:
-            "Provide either availabilityWindowWeeklyId or availabilityWindowCustomId, not both.",
-          code: "AMBIGUOUS_AVAILABILITY_WINDOW",
-        },
-        { status: 400 },
-      );
-    }
-
     // The named row is not looked up: an Availability save gives every row a
     // new id, and the picked time is checked against the published hours below.
 
@@ -562,6 +548,7 @@ export async function POST(req: NextRequest) {
         );
         const preparedNotices = await prepareNewRequestNotices({
           expertUserId: consultationPlan.expertProfile.user.id,
+          learnerUserId: session.user.id,
           expertName: consultationPlan.expertProfile.user.name || "Expert",
           learnerName: learnerProfile.user.name || "A learner",
           planTitle: consultationPlan.title,
@@ -604,6 +591,7 @@ export async function POST(req: NextRequest) {
               organizationId: organizationId ?? null,
               plan: { kind: "CONSULTATION", id: consultationPlanId },
             });
+            await assertAccountTakesBookingsInTx(tx, session.user.id);
             // Standing, mode, cap and availability are read on this transaction, after
             // every lock, so the insert below commits against what they saw.
             await holdOrgPlanHostInTx(

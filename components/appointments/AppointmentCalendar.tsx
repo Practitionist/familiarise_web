@@ -6,7 +6,6 @@ import {
   addMonths,
   format,
   isSameMonth,
-  isToday,
   startOfMonth,
   subMonths,
 } from "date-fns";
@@ -17,12 +16,16 @@ import type {
   AppointmentKind,
   AppointmentVM,
 } from "@/lib/appointments/view-model";
+import { calendarDateKey } from "@/lib/time/grid-zone";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
 
 /**
  * Shared interactive month calendar over AppointmentVM[]. Every session
  * slot renders as a clickable pill on its day; clicking opens the row's
- * Sheet via onSelect. Replaces the learner's click-inert bespoke grid.
+ * Sheet via onSelect. Days, months and times are the page's zone, never the
+ * device's; a cell is a local date whose fields name the day.
  */
 
 const KIND_DOT: Record<AppointmentKind, string> = {
@@ -49,7 +52,12 @@ export function AppointmentCalendar({
   vms,
   onSelect,
 }: AppointmentCalendarProps) {
-  const [month, setMonth] = useState(() => startOfMonth(new Date()));
+  const { zone, dayKey } = useZoneClock();
+  const today = dayKey(new Date());
+  const thisMonth = startOfMonth(new Date(`${today}T12:00:00`));
+  const [picked, setPicked] = useState<Date | null>(null);
+  const month = picked ?? thisMonth;
+  const monthKey = calendarDateKey(month);
 
   const events = useMemo<CalendarEvent[]>(() => {
     const now = Date.now();
@@ -69,7 +77,7 @@ export function AppointmentCalendar({
 
   // 42-cell grid: pad to the leading Sunday, always render 6 weeks.
   const cells = useMemo(() => {
-    const first = startOfMonth(month);
+    const first = new Date(`${monthKey}T12:00:00`);
     const gridStart = new Date(first);
     gridStart.setDate(first.getDate() - first.getDay());
     return Array.from({ length: 42 }, (_, i) => {
@@ -77,7 +85,7 @@ export function AppointmentCalendar({
       date.setDate(gridStart.getDate() + i);
       return date;
     });
-  }, [month]);
+  }, [monthKey]);
 
   // #997 secondary findings — `eventsOf` used to re-filter+sort the whole
   // `events` array once per grid cell (42x per render). Pre-index once into
@@ -85,7 +93,7 @@ export function AppointmentCalendar({
   const eventsByDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     for (const event of events) {
-      const key = format(event.start, "yyyy-MM-dd");
+      const key = dayKey(event.start);
       const bucket = map.get(key);
       if (bucket) bucket.push(event);
       else map.set(key, [event]);
@@ -94,10 +102,9 @@ export function AppointmentCalendar({
       bucket.sort((a, b) => a.start.getTime() - b.start.getTime());
     });
     return map;
-  }, [events]);
+  }, [events, dayKey]);
 
-  const eventsOf = (date: Date) =>
-    eventsByDay.get(format(date, "yyyy-MM-dd")) ?? [];
+  const eventsOf = (date: Date) => eventsByDay.get(calendarDateKey(date)) ?? [];
 
   return (
     <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
@@ -110,7 +117,7 @@ export function AppointmentCalendar({
             variant="outline"
             size="icon"
             className="h-8 w-8"
-            onClick={() => setMonth((m) => subMonths(m, 1))}
+            onClick={() => setPicked(subMonths(month, 1))}
             aria-label="Previous month"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -119,7 +126,7 @@ export function AppointmentCalendar({
             variant="outline"
             size="sm"
             className="h-8 px-3 text-xs"
-            onClick={() => setMonth(startOfMonth(new Date()))}
+            onClick={() => setPicked(null)}
           >
             Today
           </Button>
@@ -127,7 +134,7 @@ export function AppointmentCalendar({
             variant="outline"
             size="icon"
             className="h-8 w-8"
-            onClick={() => setMonth((m) => addMonths(m, 1))}
+            onClick={() => setPicked(addMonths(month, 1))}
             aria-label="Next month"
           >
             <ChevronRight className="h-4 w-4" />
@@ -153,6 +160,7 @@ export function AppointmentCalendar({
           return (
             <div
               key={date.toISOString()}
+              data-day={calendarDateKey(date)}
               className={cn(
                 "min-h-[86px] border-b border-r border-border p-1 last:border-r-0",
                 !inMonth && "bg-muted/40",
@@ -161,7 +169,7 @@ export function AppointmentCalendar({
               <div
                 className={cn(
                   "text-[11px] font-medium mb-1 h-5 w-5 flex items-center justify-center rounded-full",
-                  isToday(date)
+                  calendarDateKey(date) === today
                     ? "bg-foreground text-background"
                     : inMonth
                       ? "text-foreground"
@@ -176,7 +184,7 @@ export function AppointmentCalendar({
                     key={`${event.vm.id}-${event.start.getTime()}-${i}`}
                     type="button"
                     onClick={() => onSelect(event.vm)}
-                    title={`${format(event.start, "h:mm a")} · ${event.vm.title}${event.isTentative ? " (awaiting confirmation)" : ""}`}
+                    title={`${formatInViewerZone(event.start, zone, "h:mm a").toLowerCase()} · ${event.vm.title}${event.isTentative ? " (awaiting confirmation)" : ""}`}
                     className={cn(
                       "w-full flex items-center gap-1 rounded px-1 py-0.5 text-left text-[10px] leading-tight transition-colors",
                       "bg-muted hover:bg-muted/70 text-foreground",
@@ -191,7 +199,11 @@ export function AppointmentCalendar({
                       )}
                     />
                     <span className="truncate">
-                      {format(event.start, "h:mma").toLowerCase()}{" "}
+                      {formatInViewerZone(
+                        event.start,
+                        zone,
+                        "h:mma",
+                      ).toLowerCase()}{" "}
                       {event.vm.title}
                     </span>
                   </button>

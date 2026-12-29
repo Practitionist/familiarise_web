@@ -65,7 +65,7 @@ function renderFor(role: "ADMIN" | "STAFF", tree: BackofficeTree) {
 
 function renderButton() {
   renderFor("ADMIN", "admin");
-  fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+  fireEvent.click(screen.getByRole("button", { name: "Download CSV" }));
 }
 
 describe("ExportCsvButton", () => {
@@ -122,6 +122,6 @@ describe("ExportCsvButton", () => {
       ),
     );
     expect(downloads).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Download CSV" })).toBeEnabled();
   });
 });

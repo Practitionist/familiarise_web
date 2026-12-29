@@ -55,9 +55,11 @@ Pages mark behaviour that is not on `dev` as **planned** with a priority from th
 
 ## Back-office inbox layout
 
-The inbox uses its available width, including the space left by the dashboard sidebar. Below 60rem, operators see the case list or the selected case, with an **All cases** link that preserves the URL filters. Search stays visible in the list; **Filters** expands the remaining controls and shows how many are active. At 60rem, an 18rem case list sits beside the reader and filters stay visible. **Details** overlays the conversation until the case workspace itself reaches 64rem, then docks beside it; its close button and Escape from inside the panel return focus to the Details button. Resizing keeps the same conversation and draft mounted.
+From 1280px wide the list sits beside the chosen case (**Split**; **List** gives the list the full width). The chosen case is in the address (`?case=c_…`) with the view and filters, so Back and reload return to it. The split side reads and replies, takes or gives the case, and offers **Open case**. Narrower screens always open the case page, `support/<caseKey>`.
 
-On the admin inbox, **Support reports** expands the Self-Serve Health and Monthly Grievance Summary cards in one vertical column, including on small screens. Monthly metrics use two columns in a narrow report and four when the report has at least 30rem. Staff keep the same inbox layout without the admin reports.
+The case page reads top to bottom: the conversation and reply box, then **Put it right**, one line per action (decision, refund, payout hold, proof, legal hold, booking chat), each saying what is true now and opening one dialog. Facts sit at the side. **Decide and solve** opens the decision, with solving by a note alone as a choice inside it.
+
+A reply being typed is saved on the device per case and operator (`replyDraftStore.ts`), as private notes are, so moving to another case, going back or reloading keeps it.
 
 ## Deprecated & Superseded Approaches
 

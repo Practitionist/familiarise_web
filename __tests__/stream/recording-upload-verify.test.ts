@@ -111,6 +111,8 @@ const state = vi.hoisted(() => ({
   statusAtCommit: "ASSEMBLED",
   /** The status a read on `tx` after the lock sees. */
   statusOnTx: "ASSEMBLED",
+  /** Whether the plan's organisation still counts the caller as its active expert. */
+  activeExpert: true,
   /** Postgres refuses every statement of an aborted transaction until it rolls back to a savepoint. */
   txAborted: false,
 }));
@@ -123,6 +125,7 @@ const unlessAborted = vi.hoisted(() => () => {
   }
 });
 const tx = vi.hoisted(() => ({
+  orgMembership: { count: async () => (state.activeExpert ? 1 : 0) },
   meeting: {
     create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       unlessAborted();
@@ -228,7 +231,7 @@ const plan = {
   expertProfileId: "cp-1",
   recordingEnabled: true,
   title: "Python",
-  organizationId: null,
+  organizationId: null as string | null,
   expertProfile: { user: { name: "Host" } },
 };
 const startsAt = vi.hoisted(() => new Date(Date.now() - 3 * 60 * 60 * 1000));
@@ -287,6 +290,7 @@ beforeEach(() => {
   state.rows = [gateRow()];
   state.statusAtCommit = "ASSEMBLED";
   state.statusOnTx = "ASSEMBLED";
+  state.activeExpert = true;
   state.txAborted = false;
   sql.length = 0;
   whileLocking.run = null;
@@ -331,6 +335,17 @@ describe("the server probe's deadline", () => {
 });
 
 describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
+  it("keeps an upload to an organisation's class only from its active expert", async () => {
+    const row = gateRow();
+    row.appointment.class.classPlan.organizationId = "org-1";
+    state.rows = [row];
+    expect((await verify()).status).toBe(200);
+
+    state.activeExpert = false;
+    expect((await verify()).status).toBe(403);
+    expect(tx.recording.create).toHaveBeenCalledTimes(1);
+  });
+
   it("creates the Meeting when absent, born ended and settled so no sweep reads Stream for it", async () => {
     const res = await verify();
     expect(res).toEqual({

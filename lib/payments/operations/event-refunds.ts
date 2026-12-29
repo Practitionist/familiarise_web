@@ -49,6 +49,7 @@ import {
   seatLedgerFrom,
   seatSessionsByAppointment,
   releasedSeatOwedPaise,
+  leftToVerdict,
   releasedSeatRefundPaise,
   refundPaidForPaise,
   sessionsOwedPaiseFrom,
@@ -411,6 +412,8 @@ export async function quoteWholeEventRefunds(
   seats: number;
   parkedSeats: number;
   currency: string;
+  /** Each refunded seat's payment and its cash; null for a seat whose credit comes back whole. */
+  owedSeats: { paymentId: string; amountPaise: number | null }[];
 }> {
   const { plans, currency } = await planEventSeats(
     prisma,
@@ -444,14 +447,24 @@ export async function quoteWholeEventRefunds(
       },
     },
   );
-  let seats = 0;
+  const owedSeats: { paymentId: string; amountPaise: number | null }[] = [];
   let parkedSeats = 0;
   for (const plan of plans.values()) {
     if (plan.kind === "settled") continue;
     if (plan.kind === "parked" || plan.kind === "escalate") parkedSeats += 1;
-    else seats += 1;
+    else
+      owedSeats.push({
+        paymentId: plan.marker.paymentId,
+        amountPaise: plan.marker.amountPaise ?? null,
+      });
   }
-  return { owedPaise: plannedCashPaise(plans), seats, parkedSeats, currency };
+  return {
+    owedPaise: plannedCashPaise(plans),
+    seats: owedSeats.length,
+    parkedSeats,
+    currency,
+    owedSeats,
+  };
 }
 
 /**
@@ -865,6 +878,8 @@ type ReleasedSeatArgs = {
   deliveredHeld?: number;
   /** With `undeliveredPaise`, what each session number it pays under its price is paid. */
   sessionPrices?: ReadonlyMap<number, number>;
+  /** The seat leaves a class that goes on: a void nobody confirmed is not refunded here, but once its verdict is (`oweReleasedSeats`). */
+  openVoidsWait?: true;
   /** The caller already holds the payment row `FOR UPDATE`, so the share does not lock it again. */
   paymentLocked?: true;
 };
@@ -1125,11 +1140,15 @@ function sizeReleasedSeatFrom(
   const seat = facts.seats.find(
     (s) => s.appointmentId === args.appointmentId && s.userId === args.userId,
   );
-  const sessions = facts.sessions.get(args.appointmentId) ?? {
+  const read = facts.sessions.get(args.appointmentId) ?? {
     N: 0,
     isClass: false,
     occurrences: [],
   };
+  const sessions =
+    args.openVoidsWait && read.isClass
+      ? { ...read, occurrences: read.occurrences.map(leftToVerdict) }
+      : read;
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
   const { refundPaise: heldPaise, deliveredHeld } = releasedSeatRefundPaise({
     ...sessions,

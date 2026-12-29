@@ -144,7 +144,25 @@ export async function assertSsoSessionAllowed(
       path: input.path,
     });
   }
-  throw new APIError("FORBIDDEN", {
+  throw ssoRequiredError();
+}
+
+/**
+ * Refuses a password sign-up on an enforced domain. The address is whatever a
+ * stranger typed, so nothing is written to the organisation's audit log.
+ */
+export async function assertSignUpAllowed(
+  prisma: PrismaLike,
+  email: string,
+): Promise<void> {
+  const domain = emailDomain(email);
+  if (domain && (await lookupEnforcedOrg(prisma, domain))) {
+    throw ssoRequiredError();
+  }
+}
+
+function ssoRequiredError(): APIError {
+  return new APIError("FORBIDDEN", {
     message:
       "This email domain requires SSO sign-in through your organization's provider. Password and Google sign-in are off for it.",
     code: "SSO_REQUIRED",

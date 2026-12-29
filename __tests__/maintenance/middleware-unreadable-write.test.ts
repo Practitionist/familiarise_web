@@ -29,6 +29,7 @@ vi.mock("../../lib/rate-limit", () => ({
   streamJoinLimiter: undefined,
   sessionMgmtLimiter: undefined,
   inviteAcceptIpLimiter: undefined,
+  mobileApiIpLimiter: undefined,
 }));
 
 const captureThrottled = vi.hoisted(() => vi.fn());

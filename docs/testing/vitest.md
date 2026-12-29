@@ -39,6 +39,8 @@ Every test outside the browser journeys runs under Vitest.
 
 `vitest.db.config.mts` takes the aliases and setup files of `vitest.config.mts` and adds the node environment, one worker with no file parallelism, a 30 s limit for tests and hooks, `__tests__/db/guard.ts` as the global setup, and `__tests__/db/setup.ts`. The unit config leaves these files out. CI's `db-tests` job runs the tier in shards, each against its own disposable Postgres.
 
+The suites share that database, so no suite may depend on what an earlier one left. Before each suite, `setup.ts` clears what production code reads across the whole table: owed and pending refunds, unpaid and closed orders, and platform incidents. A bounded sweep then always reaches the suite's own rows. Date fixtures with `futureAt` (`__tests__/db/booking/harness.ts`): it counts from the suite's start, so a run across midnight UTC keeps one set of days.
+
 ### Which tests belong here
 
 A faked Prisma accepts any query and returns what the test told it to. It cannot show that a filter names a field that does not exist, that a constraint or trigger refuses the row, or that two writes race.

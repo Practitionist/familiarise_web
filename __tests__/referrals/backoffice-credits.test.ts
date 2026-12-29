@@ -43,7 +43,10 @@ vi.mock("../../lib/auth-helpers", () => ({
       };
     }
     return {
-      session: { user: currentMockUser },
+      session: {
+        user: currentMockUser,
+        session: { createdAt: new Date() },
+      },
     };
   }),
 }));

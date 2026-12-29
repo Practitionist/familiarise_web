@@ -1,118 +1,103 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-
+import {
+  Facts,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
+import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { fetchWithReauth } from "@/lib/auth/reauth-client";
-import type { PayoutListItem } from "@/lib/backoffice/money-list-schemas";
+import type { PayoutDetail } from "@/lib/backoffice/payout-detail-schema";
 import { payoutApprovalWarning } from "@/lib/dashboard/hold-copy";
 import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
-import { formatCurrencyAmount } from "@/utils/formatting";
+
+import { PAYOUTS_QUERY_KEY } from "./PayoutsList";
+import { accountLine, payoutQueryKey } from "./payout-facts";
 
 export type PayoutDecision = "approve" | "reject";
 
-export interface DecidingPayout {
-  payout: PayoutListItem;
-  decision: PayoutDecision;
-}
-
-const COPY: Record<
-  PayoutDecision,
-  { title: string; confirm: string; reason: string; failure: string }
-> = {
-  approve: {
-    title: "Approve payout",
-    confirm: "Approve",
-    reason: "Reason for approving",
-    failure: "Failed to approve payout",
-  },
-  reject: {
-    title: "Reject payout",
-    confirm: "Reject",
-    reason: "Reason for rejecting",
-    failure: "Failed to reject payout",
-  },
-};
-
-/** The route answers `{ success, message }`; a refusal carries its own words in `error`. */
-async function decidePayout(
-  id: string,
-  decision: PayoutDecision,
-  reason: string,
-  confirm: string | undefined,
-): Promise<void> {
-  const response = await fetchWithReauth(`/api/admin/payouts/${id}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      action: decision,
-      reason,
-      ...(confirm ? { confirm } : {}),
-    }),
-  });
-  if (!response.ok) {
-    const error: { error?: string } = await response.json();
-    throw new Error(error.error || COPY[decision].failure);
-  }
-}
-
 /**
- * Approves or rejects one payout waiting for approval. Both decisions carry a
- * reason into the audit log; an approval at or above the typed-confirm amount
- * asks for APPROVE, which the door requires.
+ * Approves or rejects one payout waiting for approval. Both carry a reason; an
+ * approval at or above the typed-confirm amount asks for APPROVE, which the
+ * door requires too.
  */
 export function PayoutDecisionDialog({
-  deciding,
+  payout,
+  decision,
   livePayoutsEnabled,
-  invalidate,
   onClose,
 }: Readonly<{
-  deciding: DecidingPayout;
+  payout: PayoutDetail;
+  decision: PayoutDecision;
   livePayoutsEnabled: boolean;
-  /** The list's query key, read again once the decision lands. */
-  invalidate: readonly unknown[];
   onClose: () => void;
 }>) {
-  const queryClient = useQueryClient();
-  const { payout, decision } = deciding;
-  const copy = COPY[decision];
-  const amount = formatCurrencyAmount(payout.amountPaise, payout.currency);
-  const typed =
-    decision === "approve"
-      ? typedWordFor(TYPED_CONFIRM_WORDS.approve, payout.amountPaise)
-      : undefined;
-  const decide = useMutation({
-    mutationFn: ({ reason, confirm }: { reason: string; confirm?: string }) =>
-      decidePayout(payout.id, decision, reason, confirm),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: [...invalidate] });
-      void queryClient.invalidateQueries({
-        queryKey: ["backoffice-nav-counts"],
-      });
-      onClose();
-    },
-  });
+  const door = useDoor([[PAYOUTS_QUERY_KEY], payoutQueryKey(payout.id)]);
+  const name = payout.expert.name ?? "this expert";
+  const amount = rupees(payout.amountPaise);
+  const owed = payout.recoveredPaise;
+  const send = (body: Record<string, unknown>, done: string) =>
+    door(
+      `/api/admin/payouts/${payout.id}`,
+      { action: decision, ...body },
+      done,
+    );
 
+  if (decision === "reject") {
+    return (
+      <ConfirmDialog
+        open
+        onOpenChange={(open) => !open && onClose()}
+        title={`Reject ${amount} to ${name}?`}
+        description="No money moves. What is in it goes back to waiting and into a later payout."
+        confirmLabel="Reject"
+        tone="destructive"
+        // The notice the expert gets carries this text.
+        requireReason={{ label: `Why. ${name} gets this in an email` }}
+        onConfirm={async ({ reason }) => {
+          await send({ reason }, "Payout rejected");
+        }}
+      />
+    );
+  }
   return (
     <ConfirmDialog
       open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      wide
+      onOpenChange={(open) => !open && onClose()}
+      title={`Approve ${amount} to ${name}?`}
+      description={`To ${accountLine(payout.account)}.`}
+      confirmLabel={`Approve ${amount}`}
+      requireReason={{ label: "Why" }}
+      requireTyped={typedWordFor(
+        TYPED_CONFIRM_WORDS.approve,
+        payout.amountPaise,
+      )}
+      warning={payoutApprovalWarning(
+        livePayoutsEnabled,
+        owed > 0
+          ? `${amount}, less the ${rupees(owed)} they owe us and any tax,`
+          : `${amount}, less any tax,`,
+        name,
+      )}
+      onConfirm={async ({ reason, typed }) => {
+        await send(
+          { reason, ...(typed ? { confirm: typed } : {}) },
+          "Payout approved",
+        );
       }}
-      title={copy.title}
-      description={`${amount} to ${payout.expertName}.`}
-      confirmLabel={copy.confirm}
-      tone={decision === "reject" ? "destructive" : "default"}
-      requireReason={{ label: copy.reason }}
-      requireTyped={typed}
-      warning={
-        decision === "approve"
-          ? payoutApprovalWarning(livePayoutsEnabled, amount, payout.expertName)
-          : undefined
-      }
-      onConfirm={async ({ reason, typed: confirm }) => {
-        await decide.mutateAsync({ reason: reason ?? "", confirm });
-      }}
-    />
+    >
+      <Facts
+        items={[
+          ["In this payout", amount],
+          owed > 0 && ["Less what they owe us", `−${rupees(owed)}`],
+          ["Less tax", "Worked out when it is sent"],
+          ["Goes out", "With an hourly payout run, inside the day’s limits"],
+          [
+            "Can it be undone?",
+            "Not once it’s sent. Before that, stopping or pausing payouts holds it",
+          ],
+        ]}
+      />
+    </ConfirmDialog>
   );
 }

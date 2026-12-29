@@ -76,7 +76,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { GET } from "../../app/api/admin/leads/route";
-import { NO_REASON_GIVEN } from "../../lib/backoffice/ops-action-log";
+import { NO_REASON_GIVEN } from "../../lib/backoffice/ops-reason";
 import { leadPageSchema } from "../../lib/backoffice/people-list-schemas";
 import { PATCH } from "../../app/api/admin/leads/[leadId]/route";
 

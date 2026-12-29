@@ -8,6 +8,7 @@ import { formatInTimeZone } from "date-fns-tz";
 
 import {
   patternProblem,
+  patternProblemCopy,
   projectPattern,
   seriesStartsFrom,
   sessionAtoms,
@@ -121,6 +122,35 @@ describe("patternProblem", () => {
         2,
       ),
     ).toBe("DUPLICATE_ROW");
+  });
+});
+
+describe("rows whose sessions overlap", () => {
+  const base = { startDate: "2026-12-01", zone: "UTC" };
+  const at = (weekday: number, startMinutes: number) => ({
+    weekday,
+    startMinutes,
+  });
+  it("are refused by the session length, and name both times", () => {
+    const pattern = { ...base, rows: [at(1, 1080), at(1, 1110)] };
+    expect(patternProblem(pattern, 2, 60)).toBe("OVERLAPPING_ROWS");
+    expect(patternProblemCopy("OVERLAPPING_ROWS", pattern, 60)).toBe(
+      "Mon 6:00 pm and Mon 6:30 pm overlap, because each session is 60 minutes long. Change one of the two times.",
+    );
+    expect(patternProblem(pattern, 2, 30)).toBeNull();
+  });
+  it("are found across midnight and across the end of the week", () => {
+    expect(
+      patternProblem({ ...base, rows: [at(1, 1410), at(2, 0)] }, 2, 60),
+    ).toBe("OVERLAPPING_ROWS");
+    expect(
+      patternProblem({ ...base, rows: [at(6, 1410), at(0, 0)] }, 2, 60),
+    ).toBe("OVERLAPPING_ROWS");
+  });
+  it("may follow one another directly", () => {
+    expect(
+      patternProblem({ ...base, rows: [at(1, 1080), at(1, 1140)] }, 2, 60),
+    ).toBeNull();
   });
 });
 

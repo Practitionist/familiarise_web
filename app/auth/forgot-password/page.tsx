@@ -121,7 +121,7 @@ export default function ForgotPassword() {
       "Look in your spam folder before you ask again.",
     ],
     [
-      "Signed up with Google or GitHub?",
+      "Signed up with Google or LinkedIn?",
       "You may not have a password. Use that button on the sign-in page.",
     ],
   ] as const;

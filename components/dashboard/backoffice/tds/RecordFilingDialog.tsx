@@ -1,28 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { ErrorState } from "@/components/dashboard/ErrorState";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  ResponsiveModal,
-  ResponsiveModalContent,
-  ResponsiveModalFooter,
-  ResponsiveModalHeader,
-  ResponsiveModalTitle,
-} from "@/components/ui/responsive-modal";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Choice, TextField } from "@/components/dashboard/form/fields";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { useToast } from "@/hooks/use-toast";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { tdsReturnExportSchema } from "@/lib/backoffice/tds-schemas";
@@ -48,7 +31,7 @@ interface FilingPayload extends FilingPeriod {
 }
 
 const NO_EXPORT =
-  "This quarter has no return export yet. Run the TDS return draft job and file its CSV first.";
+  "This quarter has no return file yet. Run the job that makes the TDS return, and file that first.";
 
 const filingAnswerSchema = z
   .object({ error: z.string().optional(), message: z.string().optional() })
@@ -77,9 +60,7 @@ export function RecordFilingDialog({
   // Today in India, which is the date a filing made now is recorded under.
   const [filingDate, setFilingDate] = useState(() => istDateKey(new Date()));
   const [ackNumber, setAckNumber] = useState("");
-  const [reason, setReason] = useState("");
-  const [isReportedInForm26Q, setIsReportedInForm26Q] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [filed, setFiled] = useState(true);
 
   const { financialYear, quarter } = period;
   const returnExport = useQuery({
@@ -90,147 +71,105 @@ export function RecordFilingDialog({
           `/api/admin/tds?view=export&fy=${financialYear}&quarter=${quarter}`,
         ),
         tdsReturnExportSchema,
-        "Couldn't load the quarter's return export",
+        "The quarter’s return file could not be loaded",
       ),
   });
   const exported = returnExport.data?.export;
 
-  const filingMutation = useMutation({
-    mutationFn: recordFiling,
-    onSuccess: (data) => {
-      toast({ title: "Filing saved", description: data.message });
+  const save = async (reason: string) => {
+    if (filed && !exported) {
+      throw new Error(
+        returnExport.isSuccess
+          ? NO_EXPORT
+          : "The quarter’s return file has not loaded. Try again.",
+      );
+    }
+    try {
+      const saved = await recordFiling({
+        financialYear,
+        quarter,
+        filingDate,
+        ackNumber: ackNumber.trim() || undefined,
+        isReportedInForm26Q: filed,
+        exportedAt: filed ? exported?.exportedAt : undefined,
+        reason,
+      });
+      toast({ title: "Filing saved", description: saved.message });
       void queryClient.invalidateQueries({ queryKey: [TDS_QUERY_KEY] });
       void queryClient.invalidateQueries({
         queryKey: [TDS_QUARTER_QUERY_KEY],
       });
-      onClose();
-    },
-    onError: (err: Error) => {
-      setError(err.message);
-      // The refusal may be that a newer export replaced the one shown.
+    } catch (error) {
+      // The refusal may be that a newer return file replaced the one shown.
       void queryClient.invalidateQueries({
         queryKey: [TDS_QUERY_KEY, "export"],
       });
-    },
-  });
-
-  const save = () => {
-    setError(null);
-    if (reason.trim().length < 5) {
-      setError("Give a reason of at least 5 characters.");
-      return;
+      throw error;
     }
-    if (isReportedInForm26Q && !exported) {
-      setError(
-        returnExport.isSuccess
-          ? NO_EXPORT
-          : "The quarter's return export has not loaded. Try again.",
-      );
-      return;
-    }
-    filingMutation.mutate({
-      financialYear,
-      quarter,
-      filingDate,
-      ackNumber: ackNumber.trim() || undefined,
-      isReportedInForm26Q,
-      exportedAt: isReportedInForm26Q ? exported?.exportedAt : undefined,
-      reason: reason.trim(),
-    });
   };
 
+  let filedNote: React.ReactNode = "Reading the quarter’s return file…";
+  if (returnExport.isError)
+    filedNote = (
+      <>
+        The quarter’s return file could not be loaded.{" "}
+        <button
+          type="button"
+          className="underline"
+          onClick={() => void returnExport.refetch()}
+        >
+          Try again
+        </button>
+      </>
+    );
+  else if (returnExport.isSuccess)
+    filedNote = exported
+      ? `Marks the ${exported.recordCount} records in the return file of ${formatOperatorInstant(exported.exportedAt)}. Records added after it stay not filed.`
+      : NO_EXPORT;
+
   return (
-    <ResponsiveModal open onOpenChange={(open) => !open && onClose()}>
-      <ResponsiveModalContent className="sm:max-w-md">
-        <ResponsiveModalHeader>
-          <ResponsiveModalTitle>
-            Record Form 26Q (Form 140) filing for FY {financialYear} Q{quarter}
-          </ResponsiveModalTitle>
-        </ResponsiveModalHeader>
-
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="tds-filing-date">Filing date (IST)</Label>
-              <Input
-                id="tds-filing-date"
-                type="date"
-                value={filingDate}
-                onChange={(e) => setFilingDate(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="tds-ack-no">Acknowledgement number</Label>
-              <Input
-                id="tds-ack-no"
-                value={ackNumber}
-                onChange={(e) => setAckNumber(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="tds-reported-flag">Filing status</Label>
-            <Select
-              value={isReportedInForm26Q ? "FILED" : "PENDING"}
-              onValueChange={(v) => setIsReportedInForm26Q(v === "FILED")}
-            >
-              <SelectTrigger id="tds-reported-flag">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="FILED">Filed</SelectItem>
-                <SelectItem value="PENDING">Not filed yet</SelectItem>
-              </SelectContent>
-            </Select>
-            {isReportedInForm26Q && returnExport.isSuccess && (
-              <p className="text-xs text-muted-foreground">
-                {exported
-                  ? `Marks the ${exported.recordCount} records in the return export of ${formatOperatorInstant(exported.exportedAt)}. Records added after it stay not filed.`
-                  : NO_EXPORT}
-              </p>
-            )}
-            {isReportedInForm26Q && returnExport.isError && (
-              <ErrorState
-                title="Couldn't load the quarter's return export"
-                onRetry={() => void returnExport.refetch()}
-              />
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="tds-audit-reason">Reason</Label>
-            <Input
-              id="tds-audit-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="For example: filed the quarterly return on TRACES"
-            />
-          </div>
-
-          {error && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-
-        <ResponsiveModalFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={save} disabled={filingMutation.isPending}>
-            {filingMutation.isPending ? (
-              <>
-                <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden />{" "}
-                Saving…
-              </>
-            ) : (
-              "Save filing"
-            )}
-          </Button>
-        </ResponsiveModalFooter>
-      </ResponsiveModalContent>
-    </ResponsiveModal>
+    <ConfirmDialog
+      open
+      wide
+      onOpenChange={(open) => !open && onClose()}
+      title={`Form 26Q (Form 140) for FY ${financialYear} Q${quarter}`}
+      description="Notes what our accountant filed with the tax office. It files nothing itself."
+      confirmLabel="Save the filing"
+      requireReason={{
+        placeholder: "For example: filed the quarterly return on TRACES",
+      }}
+      onConfirm={({ reason }) => save(reason ?? "")}
+    >
+      <Choice<"filed" | "not-filed">
+        hideLegend
+        legend="Was it filed?"
+        value={filed ? "filed" : "not-filed"}
+        onChange={(value) => setFiled(value === "filed")}
+        options={[
+          { value: "filed", title: "It is filed", detail: filedNote },
+          {
+            value: "not-filed",
+            title: "It isn’t filed yet",
+            detail: "Takes back a filing noted by mistake.",
+          },
+        ]}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          id="tds-filing-date"
+          label="Day it was filed (India)"
+          type="date"
+          value={filingDate}
+          onChange={setFilingDate}
+        />
+        <TextField
+          id="tds-ack-no"
+          label="Acknowledgement number"
+          value={ackNumber}
+          onChange={setAckNumber}
+          hint="Leave it empty if there is none yet."
+        />
+      </div>
+    </ConfirmDialog>
   );
 }

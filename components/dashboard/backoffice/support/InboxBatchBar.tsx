@@ -73,17 +73,16 @@ export function InboxBatchBar({
     <div
       role="toolbar"
       aria-label="Actions on the selected cases"
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm"
+      className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-4 py-2 text-sm sm:px-5"
     >
-      <span className="font-medium text-foreground">{cases} selected</span>
+      <span className="font-medium text-foreground">{count} chosen</span>
       <Button
-        size="sm"
         variant="outline"
-        className="h-8"
+        className="min-h-10"
         disabled={busy}
         onClick={() => fire({ type: "assign", assignedToId: viewerId })}
       >
-        Assign to me
+        Take them
       </Button>
       <Select
         value=""
@@ -95,8 +94,8 @@ export function InboxBatchBar({
           })
         }
       >
-        <SelectTrigger className="h-8 w-auto text-xs" aria-label="Assign to">
-          <SelectValue placeholder="Assign to" />
+        <SelectTrigger className="h-10 w-auto text-sm" aria-label="Give to">
+          <SelectValue placeholder="Give to…" />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
@@ -115,8 +114,8 @@ export function InboxBatchBar({
           if (priority) fire({ type: "priority", priority });
         }}
       >
-        <SelectTrigger className="h-8 w-auto text-xs" aria-label="Set priority">
-          <SelectValue placeholder="Set priority" />
+        <SelectTrigger className="h-10 w-auto text-sm" aria-label="Priority">
+          <SelectValue placeholder="Priority" />
         </SelectTrigger>
         <SelectContent>
           {PRIORITIES.map((priority) => (
@@ -127,22 +126,20 @@ export function InboxBatchBar({
         </SelectContent>
       </Select>
       <Button
-        size="sm"
         variant="outline"
-        className="h-8"
+        className="min-h-10"
         disabled={busy}
         onClick={() => setClosing(true)}
       >
         Close
       </Button>
       <Button
-        size="sm"
         variant="ghost"
-        className="h-8 text-muted-foreground"
+        className="min-h-10 text-muted-foreground"
         disabled={busy}
         onClick={onClear}
       >
-        Clear selection
+        Clear choice
       </Button>
       <ConfirmDialog
         open={closing}

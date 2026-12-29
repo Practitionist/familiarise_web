@@ -48,7 +48,7 @@ What each role may do is on [roles and permissions](../enterprise/00-foundations
 
 ## 3. Back office
 
-`ADMIN` and `STAFF` share one route tree, `(backoffice)/[tree]`, so what separates them lives in this map. There is no in-app role change. The policy is stated once at the top of the source file:
+`ADMIN` and `STAFF` share one route tree, `(backoffice)/[tree]`, so what separates them lives in this map. An admin moves a colleague between the two on the Team page ([changing a role](../authentication/staff-onboarding.md#changing-someones-role)). The policy is stated once at the top of the source file:
 
 - **Staff own support end to end:** tickets, feedback, moderation, appointments and user verification.
 - **Staff read every money surface** and, above bounded limits, mutate none of it. A support agent who cannot see a payment cannot answer a billing ticket.

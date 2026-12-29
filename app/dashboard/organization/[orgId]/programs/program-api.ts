@@ -57,6 +57,8 @@ const listed = program.extend({
 
 const detail = program.extend({
   locked: z.boolean(),
+  /** Its places are charged on a per-person licence. */
+  billedPerPerson: z.boolean().default(false),
   contract: z.object({
     id: z.string(),
     status: z.string(),
@@ -144,6 +146,13 @@ export const isEnded = (p: {
   status: ProgramRecord["status"];
   archivedAt?: string | null;
 }) => p.status === "CANCELLED" || p.status === "EXPIRED" || !!p.archivedAt;
+
+export const hasStarted = (a: Assignment, now = Date.now()) =>
+  Date.parse(a.periodStart) <= now;
+
+/** Only a place nobody has had or used yet; any other is cancelled and kept. */
+export const isDeletable = (a: Assignment, now = Date.now()) =>
+  !hasStarted(a, now) && a.engagementsUsed === 0 && a.consumedPaise === 0;
 
 /** A place that is running or yet to start. */
 export const isOnIt = (a: Assignment, now = Date.now()) =>

@@ -37,6 +37,7 @@ vi.mock("../../lib/backoffice/ops-action-log", () => ({
 }));
 const history = vi.hoisted(() => vi.fn());
 const stampOffline = vi.hoisted(() => vi.fn());
+const activeWindow = vi.hoisted(() => vi.fn());
 const urgentDisputes = vi.hoisted(() =>
   vi.fn(async (): Promise<unknown[]> => []),
 );
@@ -60,6 +61,7 @@ vi.mock("../../lib/betterstack", () => ({
 }));
 vi.mock("../../lib/prisma", () => {
   const maintenanceWindow = {
+    findFirst: (...args: unknown[]) => activeWindow(...args),
     findFirstOrThrow: async () => ({ id: "window", offlineActivatedAt: null }),
     findMany: (...args: unknown[]) => history(...args),
     updateMany: (...args: unknown[]) => stampOffline(...args),
@@ -190,6 +192,65 @@ it("names INR on each dispute that blocks the window", async () => {
   const body = (await response.json()) as { disputes: { currency: string }[] };
   expect(body.disputes.map((d) => d.currency)).toEqual(["INR"]);
 });
+it("checks urgent disputes when a running window is taken offline, with the end time it already has", async () => {
+  getState.mockResolvedValue({
+    phase: "DEGRADED",
+    estimatedEnd: new Date(Date.now() + 3_600_000).toISOString(),
+    offlineActivatedAt: null,
+  });
+  const dispute = { id: "d-1", dueAt: new Date(), amountPaise: 50_000 };
+  const close = {
+    phase: "OFFLINE",
+    reason: "New database",
+    confirm: "OFFLINE",
+  };
+  urgentDisputes.mockResolvedValueOnce([dispute]);
+  const refused = await PATCH(request(close));
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({
+    error: expect.stringContaining("Answer it first"),
+  });
+  expect(setState).not.toHaveBeenCalled();
+
+  urgentDisputes.mockResolvedValueOnce([dispute]);
+  const forced = await PATCH(request({ ...close, bypassDisputeCheck: true }));
+  expect(forced.status).toBe(200);
+  urgentDisputes.mockReset().mockResolvedValue([]);
+});
+
+describe("a change decided on another state of the site", () => {
+  const words = { reason: "Database maintenance" };
+  beforeEach(() => activeWindow.mockResolvedValue({ id: "w-2" }));
+
+  it.each([
+    ["starting", POST, { ...words, phase: "DEGRADED" }, null, "OFF"],
+    ["changing", PATCH, words, "w-1", "DEGRADED"],
+    ["changing the phase of", PATCH, words, "w-2", "OFFLINE"],
+    ["ending", DELETE, words, "w-1", "DEGRADED"],
+    ["ending again", DELETE, words, null, "OFF"],
+  ])(
+    "%s it is refused with nothing done",
+    async (_what, verb, body, windowId, phase) => {
+      getState.mockResolvedValue({ phase: "DEGRADED" });
+      const res = await verb(
+        request({ ...body, expected: { windowId, phase } }),
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "MAINTENANCE_CHANGED" });
+      expect(setState).not.toHaveBeenCalled();
+      expect(recovery).not.toHaveBeenCalled();
+    },
+  );
+
+  it("goes through on the state it was decided on", async () => {
+    getState.mockResolvedValue({ phase: "DEGRADED" });
+    const expected = { windowId: "w-2", phase: "DEGRADED" };
+    expect((await PATCH(request({ ...words, expected }))).status).toBe(200);
+    expect((await DELETE(request({ ...words, expected }))).status).toBe(200);
+    expect(setState).toHaveBeenCalledTimes(2);
+  });
+});
+
 it("refuses to take the site offline without the typed OFFLINE, before any state change", async () => {
   const started = await POST(
     request({ phase: "OFFLINE", reason: "Database maintenance" }),

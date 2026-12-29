@@ -3,8 +3,8 @@
  * webinar starts at 10:00, the hold lapsed at 09:50, the payment started at 09:59, and it is now 10:02.
  * The webhook judges by the signed capture event's own time, on first delivery and on the sweeper's re-drive
  * of the stored row. The doors that fetch the payment know only its start: a stored signed event decides;
- * with none, verify and verify-signature answer pending, and reconcile and recover wait until 15 minutes after
- * the later of the hold's end and the webinar's start, then decide late. Every other case is decided from the
+ * with none, verify and verify-signature answer pending, and reconcile waits until 15 minutes after
+ * the later of the hold's end and the webinar's start, then decides late. Every other case is decided from the
  * start as before.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,13 +12,10 @@ import {
   atTheDoors,
   charged,
   chargedOnce,
-  fakeDateAt,
   pollWithSync,
   reconcileEveryStaleOrder,
-  recoverSeat,
   returnThroughVerifySignature,
   tenOClock,
-  unlinkedCapture,
 } from "./harness-capture-doors";
 import prisma from "../../../lib/prisma";
 import {
@@ -313,31 +310,6 @@ describe("a payment started after the webinar's start inside a hold that ends af
       expect(await seatOutcome(seat)).toEqual(CONFIRMED);
     },
   );
-
-  it("the recover door asks to retry at 10:11 and at 10:24:59, and releases the seat with a full refund at 10:25", async () => {
-    const seat = await unlinkedCapture(await paidInsideHold());
-
-    const first = await recoverSeat(seat);
-    vi.setSystemTime(new Date(at(25).getTime() - 1_000));
-    const beforeEnd = await recoverSeat(seat);
-    expect([first.body.code, beforeEnd.body.code]).toEqual([
-      "CAPTURE_IN_PROGRESS",
-      "CAPTURE_IN_PROGRESS",
-    ]);
-    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
-
-    clockAt(25);
-    await recoverSeat(seat);
-    expect(await seatOutcome(seat)).toEqual(RELEASED);
-  });
-
-  it("the recover door confirms at 10:11 from the stored signed 10:02 event", async () => {
-    const seat = await unlinkedCapture(await paidInsideHold());
-    await deliverSigned(seat.event(at(2)), { run: false });
-
-    expect((await recoverSeat(seat)).status).toBe(200);
-    expect(await seatOutcome(seat)).toEqual(CONFIRMED);
-  });
 });
 
 describe("a payment started after both the webinar's start and the hold's end", () => {
@@ -356,29 +328,6 @@ describe("a payment started after both the webinar's start and the hold's end", 
     const seat = await heldOnTheClock({ heldUntil: 10, started: 11, now: 12 });
 
     await door(seat);
-
-    expect(await seatOutcome(seat)).toEqual(RELEASED);
-  });
-
-  it("the recover door, which reads no start, asks to retry at 10:12 and releases the seat with a full refund at 10:25", async () => {
-    const seat = await unlinkedCapture(
-      await heldOnTheClock({ heldUntil: 10, started: 11, now: 12 }),
-    );
-
-    expect((await recoverSeat(seat)).body.code).toBe("CAPTURE_IN_PROGRESS");
-    clockAt(25);
-    await recoverSeat(seat);
-
-    expect(await seatOutcome(seat)).toEqual(RELEASED);
-  });
-
-  it("the recover door releases the seat at 10:12 from a stored signed 10:12 capture", async () => {
-    const seat = await unlinkedCapture(
-      await heldOnTheClock({ heldUntil: 10, started: 11, now: 12 }),
-    );
-    await deliverSigned(seat.event(at(12)), { run: false });
-
-    await recoverSeat(seat);
 
     expect(await seatOutcome(seat)).toEqual(RELEASED);
   });
@@ -445,32 +394,4 @@ describe("a payment that started inside a hold that lapsed before a capture afte
       expect(await seatOutcome(seat)).toEqual(RELEASED);
     },
   );
-});
-
-describe("the recover door on an unlinked capture after the start with no signed event", () => {
-  afterEach(() => vi.useRealTimers());
-
-  it("asks to retry in a few minutes until 15 minutes after the webinar started, though the order is older", async () => {
-    const seat = await unlinkedCapture(await hold());
-    fakeDateAt(seat.offset(15 * MIN - 1_000));
-
-    const answer = await recoverSeat(seat);
-
-    expect(answer).toMatchObject({
-      status: 409,
-      body: { code: "CAPTURE_IN_PROGRESS" },
-    });
-    expect(JSON.stringify(answer.body)).toMatch(/few minutes/);
-    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
-  });
-
-  it("releases the seat and refunds at 15 minutes after the webinar started", async () => {
-    const seat = await unlinkedCapture(await hold());
-    fakeDateAt(seat.offset(15 * MIN));
-
-    const answer = await recoverSeat(seat);
-
-    expect(answer.body.code).not.toBe("CAPTURE_IN_PROGRESS");
-    expect(await seatOutcome(seat)).toEqual(RELEASED);
-  });
 });

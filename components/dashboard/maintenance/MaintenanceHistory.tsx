@@ -1,12 +1,10 @@
 "use client";
 
-import { Section } from "@/components/dashboard/Section";
+import { ListRow } from "@/components/dashboard/backoffice/record-parts";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { operatorEndKind } from "@/lib/time/operator-zone";
 import type { Tone } from "@/lib/ui/tone";
 
 import type {
@@ -16,50 +14,41 @@ import type {
 
 /** A window's phase: how far it went while running, "Ended" once it is over. */
 const PHASE_BADGE: Record<MaintenancePhase, { label: string; tone: Tone }> = {
-  OFF: { label: "Ended", tone: "neutral" },
-  DEGRADED: { label: "Degraded", tone: "warning" },
+  OFF: { label: "Over", tone: "neutral" },
+  DEGRADED: { label: "Paused", tone: "warning" },
   OFFLINE: { label: "Offline", tone: "critical" },
 };
 
-const COLUMNS: ResponsiveColumn<MaintenanceWindow>[] = [
-  {
-    key: "phase",
-    header: "Phase",
-    cell: (window) => <StatusBadge {...PHASE_BADGE[window.phase]} />,
-  },
-  {
-    key: "reason",
-    header: "Reason",
-    primary: true,
-    cell: (window) => (
-      <span className="line-clamp-2 max-w-sm">{window.reason || "—"}</span>
-    ),
-  },
-  {
-    key: "started",
-    header: "Started",
-    className: "whitespace-nowrap",
-    cell: (window) => <OperatorTime value={window.startedAt} />,
-  },
-  {
-    key: "ended",
-    header: "Ended",
-    className: "whitespace-nowrap",
-    cell: (window) => <OperatorTime value={window.endedAt} />,
-  },
-];
-
-/** The last 20 maintenance windows, newest first. */
+/** The times the site was paused or closed that are over, newest first. */
 export function MaintenanceHistory({
   history,
 }: Readonly<{ history: MaintenanceWindow[] }>) {
   return (
-    <Section variant="card" title="History">
-      <ResponsiveTable<MaintenanceWindow>
-        columns={COLUMNS}
-        rows={history}
-        getRowId={(window) => window.id}
-      />
-    </Section>
+    <Panel title="Earlier times">
+      <PanelRows>
+        {history.map((window) => (
+          <ListRow
+            roomy
+            key={window.id}
+            title={window.reason || "No reason was written"}
+            detail={
+              <>
+                <OperatorTime value={window.startedAt} />
+                {window.startedAt && window.endedAt && (
+                  <>
+                    {" to "}
+                    <OperatorTime
+                      value={window.endedAt}
+                      kind={operatorEndKind(window.startedAt, window.endedAt)}
+                    />
+                  </>
+                )}
+              </>
+            }
+            meta={<StatusBadge {...PHASE_BADGE[window.phase]} />}
+          />
+        ))}
+      </PanelRows>
+    </Panel>
   );
 }

@@ -11,6 +11,7 @@ import { createApprovalPaymentIntent } from "@/lib/payments/operations/approval-
 import { persistTrialPayLink } from "@/lib/trials/pay-link";
 import {
   bookTrialInTx,
+  FreeTrialLimitError,
   lockTrialPick,
   lockTrialPickInTx,
   TrialDailyLimitError,
@@ -22,6 +23,10 @@ import {
   stageTrialScheduledNotices,
   type StagedScheduleNotices,
 } from "@/lib/trials/schedule-notices";
+import {
+  FREE_TRIAL_LIMIT_CODE,
+  freeTrialLimitMessage,
+} from "@/lib/trials/free-trial-limit";
 import { TRIAL_WINDOW_REFUSAL_COPY } from "@/lib/trials/slot-check";
 import { reportSentryError } from "@/lib/observability/report";
 import { NextRequest, NextResponse } from "next/server";
@@ -30,6 +35,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -51,6 +57,7 @@ import {
   holdOrgPlanHostInTx,
 } from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
+import { assertAccountTakesBookingsInTx } from "@/lib/booking/account-closing";
 import {
   capacityRefusal,
   lockRequestCapInTx,
@@ -350,9 +357,11 @@ async function isActiveOrgLearner(
 
 export async function POST(request: NextRequest) {
   try {
-    const authResult = await requireApiAuth();
+    const authResult = await requireApiAuth({ onboarded: true });
     if (authResult.error) return authResult.error;
     const { session } = authResult;
+    const operator = refuseBackofficeBuyer(session.user.role, "booking");
+    if (operator) return operator;
 
     const read = await readJsonBody(request);
     if (read.error) return read.error;
@@ -373,22 +382,13 @@ export async function POST(request: NextRequest) {
       expertProfileId,
       mentorshipPlanId,
       notes,
+      acceptSeatClash,
       organizationId,
       slot,
     } = result.data;
 
-    const isPrivileged =
-      session.user.role === "ADMIN" || session.user.role === "STAFF";
-    // A back-office account holds no learner profile, so it names the learner.
-    if (isPrivileged && namedLearnerProfileId === undefined) {
-      return NextResponse.json(
-        { error: "Name the learner profile", code: "VALIDATION_FAILED" },
-        { status: 400 },
-      );
-    }
-    // Any other account takes a trial as a learner, with its own learner profile.
+    // Everyone takes a trial for themselves, with their own learner profile.
     if (
-      !isPrivileged &&
       namedLearnerProfileId !== undefined &&
       session.user.learnerProfileId !== namedLearnerProfileId
     ) {
@@ -636,6 +636,7 @@ export async function POST(request: NextRequest) {
                 organizationId: resolvedOrgId,
                 plan: { kind: "MENTORSHIP", id: mentorshipPlanId },
               });
+              await assertAccountTakesBookingsInTx(tx, learnerUserId);
               await holdOrgPlanHostInTx(tx, mentorshipPlan, "This trial");
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
@@ -693,6 +694,7 @@ export async function POST(request: NextRequest) {
                 agreedPricePaise: mentorshipPlan.trialPricePaise,
                 startsAt,
                 endsAt,
+                acceptSeatClash: acceptSeatClash === true,
                 now: decidedAt,
               });
               // The confirmation notices commit with the booking.
@@ -720,6 +722,16 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       if (isRefusal(error)) return apiError({ tag: "[trials.POST]", error });
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
+      if (error instanceof FreeTrialLimitError) {
+        return NextResponse.json(
+          {
+            error: freeTrialLimitMessage(error.againAt, session.user.timezone),
+            code: FREE_TRIAL_LIMIT_CODE,
+            retryAt: error.againAt.toISOString(),
+          },
+          { status: 409 },
+        );
+      }
       if (error instanceof TrialDailyLimitError) {
         const retryAfter = Math.max(
           1,

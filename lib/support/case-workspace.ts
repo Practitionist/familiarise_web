@@ -269,18 +269,22 @@ async function readPaymentWhere(
       paymentStatus: true,
       createdAt: true,
       paymentIntent: true,
+      user: { select: { name: true } },
+      organization: { select: { name: true } },
     },
   });
-  return p
-    ? {
-        id: p.id,
-        amountPaise: Number(p.amountPaise),
-        currency: SETTLEMENT_CURRENCY,
-        status: p.paymentStatus,
-        createdAt: p.createdAt.toISOString(),
-        rail: fundingRailForIntent(p.paymentIntent),
-      }
-    : null;
+  if (!p) return null;
+  const rail = fundingRailForIntent(p.paymentIntent);
+  const payer = rail === "INTERNAL" ? p.organization : p.user;
+  return {
+    id: p.id,
+    amountPaise: Number(p.amountPaise),
+    currency: SETTLEMENT_CURRENCY,
+    status: p.paymentStatus,
+    createdAt: p.createdAt.toISOString(),
+    rail,
+    payerName: payer?.name ?? null,
+  };
 }
 
 export const readPayment = (paymentId: string | null) =>

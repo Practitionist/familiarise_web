@@ -80,8 +80,9 @@ whenever the tuple's or the body's shape changes: window scoping was `av3`, the
 seat arm described under "The change marker" was `av5`, the two host-only cell
 flags (`outsidePublishedHours`, `onHold`) on a detail viewer's body were `av6`,
 a draft's confirmed sessions counted as busy, with `draft` on a detail viewer's
-booking entry, were `av7`, and it is `av8` today, the version that frees an
-unpaid trial's time once its pay deadline passes.
+booking entry, were `av7`, freeing an unpaid trial's time once its pay deadline
+passes was `av8`, and it is `av9` today, the version that reads an unanswered
+request's hold window and the calendar of a learner who is an expert too.
 
 ## A conditional GET that computes the right tag and still never 304s (#1723)
 
@@ -190,9 +191,12 @@ parameters into a strong ETag:
 5. The maximum `Payment.updatedAt` over those same appointments, so a capture
    that flips a payment without rewriting the slot or the request still moves
    the tag.
-6. The earliest still-future `Payment.expiresAt` among `PENDING` payments on
-   those appointments. This is the clock fold, and it is the only entry that
-   is not a row version.
+6. The earliest still-future hold deadline on those appointments: a `PENDING`
+   payment's `expiresAt`, an unpaid trial's `paymentDueAt`, or the end of an
+   unanswered request's hold window (48 hours for a consultation, 30 days for a
+   mentorship). A request that is being moved is left out, as
+   `buildDeadHoldFilter` leaves it out, because it keeps its time. This is the
+   clock fold, and it is the only entry that is not a row version.
 7. The maximum `AppointmentParticipant.updatedAt` over the seat rows of this
    expert, and of the learner when the request names one, on those same
    appointments. A free seat given up or taken back writes no other row, so
@@ -205,13 +209,17 @@ carries the half-hour bucket that `now` plus the horizon falls in
 response sends `Vary: Cookie` beside `Cache-Control: private, max-age=30`,
 because the body depends on the signed-in viewer.
 
+A learner who is an expert too is busy on their own calendar, so when the
+request names one, the appointments they host or co-host and their co-host rows
+are read beside the grid's expert (the `calendars` set in the statement). Their
+published hours are not read: those do not change this grid.
+
 ### Why the clock fold works
 
-A payment hold lapsing is the one input that changes the answer without
-changing a row: `isOccupiedByLiveAppointment` compares `expiresAt` against
-`now`, so a slot can free itself while the database sits still. Carrying the
-raw earliest deadline in the ETag would not help, because that value does not
-change when the clock passes it. Carrying the earliest deadline **that is still
+A hold lapsing is the one input that changes the answer without changing a row:
+the occupancy read compares its deadline against `now`, so a slot can free
+itself while the database sits still. Carrying the raw earliest deadline in the
+ETag would not help, because that value does not change when the clock passes it. Carrying the earliest deadline **that is still
 in the future** does: the moment `now()` crosses it, that row falls out of the
 subquery, the minimum moves to the next hold or to null, and the ETag changes.
 
@@ -224,8 +232,10 @@ accepted co-hosts'), so a host may land a session on the time it already holds,
 and it paints the event's ACCEPTED co-hosts' busy time as busy. A free cell
 outside a co-host's published hours is flagged `outsideCoHostHours` and labelled
 (with the co-host's first name when exactly one is known). It cannot be picked,
-because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Anyone else sending the same parameters still sees the event's
-sessions as busy. The excluded appointment id is appended to the ETag input
+because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Co-hosts' busy time and hours go to
+whoever plans the event: the expert, an operator of an organisation the expert belongs to, and staff
+(`plansEvent` in the route). Anyone else sending the same parameters gets the expert's plain grid, with the event's
+sessions as busy and nothing about the co-hosts. The excluded appointment id is appended to the ETag input
 (`excludedAppointmentId` in `lib/scheduling/availabilityGridMarker.ts`) only
 when it is set, so every other request keeps its tag. The single-session picker
 (`SingleSessionPicker`, used by the webinar move dialog and the class make-up)
@@ -278,19 +288,6 @@ conditional branch. The gates' own resolved outcome — whether appointment
 details are included, and which learner id was accepted — is hashed into the
 tag, so the two payload shapes for the same URL cannot collide.
 
-### A defect found while measuring
-
-Both occupancy branches select `payment: { select: { expiresAt: true } }`, but
-`isOccupiedByLiveAppointment` reads `p.paymentStatus`, and the public branch
-also omits `consultation.bookingSource`. With those fields undefined the
-`allPaymentsDead` test can never be true, so the route's expired-hold handling
-is currently inert and the grid paints a lapsed hold as busy until the sweep
-tidies it. This is a correctness bug, not a performance one, and it is left for
-its own change. It means the clock fold described above is, today, defensive
-rather than load-bearing — the ETag will change when a hold lapses even though
-the current response would not have changed. That is over-invalidation, which
-is the harmless direction.
-
 ## Indexes
 
 No new index was added, and none was needed. The marker's plan shows every
@@ -325,19 +322,14 @@ the marker's cost is a single indexed probe per input and will not.
 
 ## What we did not do
 
-We did not build the `ExpertBusyInterval` read-model table (U8 in the
-wave-5 plan) — a denormalized, pre-merged busy-interval projection that the
-grid would read instead of recomputing occupancy from appointments. It is
-deferred until the measurement says the query, rather than the payload and the
-round trips, is the bottleneck under load. Today it plainly is not: the
-occupancy query executes in under ten milliseconds and spends more time being
-planned than run, while the cost that actually shows up is eight to eighteen
-serialized round trips and a 25 KB body, both of which the conditional GET
-removes outright. A read model would also introduce a second source of truth
-for occupancy that must be kept in step with every booking write, which is
-exactly the kind of machinery worth deferring until a load measurement demands
-it. Revisit under #874 when capacity work provides one.
+We did not build `ExpertBusyInterval`, a stored table of merged busy times that
+the grid would read instead of working them out. The occupancy query runs in under
+ten milliseconds; the cost is the eight to eighteen round trips and the 25 KB body,
+and the conditional GET removes both. A stored table would also be a second source
+of truth to keep in step with every booking write. Look again under #874 if a load
+measurement shows the query itself is the limit.
 
 ## Deprecated & Superseded Approaches
 
+- **Co-hosts' time for any caller.** The route is public, so anyone sending a `webinarId` or `classId` once read when that event's co-hosts were busy or closed, though never their names.
 - **Pickers that dropped the co-host flag.** The single-time picker and the class pattern form read only whether a cell was booked, so a time a co-host had not published read "Open".

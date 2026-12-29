@@ -27,7 +27,10 @@ import {
   redactOrgDetailsForRole,
   suspendedOrgDetails,
 } from "@/lib/data/org-details-include";
+import { scheduleAfter } from "@/lib/api/after-safe";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { endClosedOrganisationTeams } from "@/lib/collaborators/closed-organisation";
+import { readUnbilledLicence } from "@/lib/enterprise/licence-closing";
 import { CLOSING_BLOCKER_KEYS } from "@/lib/enterprise/closing-blockers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -769,6 +772,7 @@ async function assertNoLiveOrgObligations(
     where: { id: orgId },
     select: {
       deletedAt: true,
+      status: true,
       billingAccount: { select: { walletBalancePaise: true } },
       _count: {
         select: {
@@ -797,6 +801,12 @@ async function assertNoLiveOrgObligations(
       httpStatus: 404,
     });
   }
+  // Its row is what the daily sweep finds the teams it still has to end by.
+  if (current.status === "DEACTIVATED") {
+    throw Object.assign(new Error("Organization has been deactivated"), {
+      httpStatus: 403,
+    });
+  }
   // #1744 row 6 — money not yet on any invoice blocks too: an unbilled
   // INVOICE accrual and a PENDING/ACCRUED overage would vanish with the org.
   const [unbilledAccruals, openOverages] = await Promise.all([
@@ -810,6 +820,7 @@ async function assertNoLiveOrgObligations(
             source: {
               in: ["INVOICE_ACCRUAL", "OVERAGE_INVOICE_ACCRUAL"],
             },
+            amountPaise: { gt: 0 },
           },
         },
       },
@@ -824,6 +835,8 @@ async function assertNoLiveOrgObligations(
     }),
   ]);
 
+  const licence = await readUnbilledLicence(tx, orgId, new Date());
+
   const open = {
     contracts: current._count.contracts,
     invoices: current._count.invoices,
@@ -834,6 +847,8 @@ async function assertNoLiveOrgObligations(
       (current.billingAccount?.walletBalancePaise ?? 0) === 0 ? 0 : 1,
     unbilledAccruals,
     openOverages,
+    licenceDays: licence.days.length > 0 ? 1 : 0,
+    licenceDrafts: licence.drafts,
   };
   const words: Record<keyof typeof open, string> = {
     contracts: `${open.contracts} draft/active contract(s)`,
@@ -844,6 +859,8 @@ async function assertNoLiveOrgObligations(
     walletBalance: "a non-zero wallet balance",
     unbilledAccruals: `${open.unbilledAccruals} unbilled invoice accrual(s)`,
     openOverages: `${open.openOverages} unsettled overage charge(s)`,
+    licenceDays: "licence days that aren't billed",
+    licenceDrafts: `${open.licenceDrafts} licence invoice draft(s) not sent`,
   };
   const live = CLOSING_BLOCKER_KEYS.filter((key) => open[key] > 0);
 
@@ -1024,6 +1041,10 @@ export async function DELETE(
     }
     // A DEACTIVATED organisation sells nothing: drop its page and its products from the public caches.
     purgeOrgSurfaces(outcome.slug);
+    void scheduleAfter(
+      () => endClosedOrganisationTeams({ organizationId: orgId }),
+      "org.deactivated.teams",
+    );
     return NextResponse.json({ softDeleted: true }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {

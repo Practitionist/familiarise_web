@@ -55,7 +55,7 @@ vi.mock("../../lib/prisma", () => {
     __state: state,
     // The plan's advisory lock.
     $executeRaw: vi.fn(),
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => []),
     platformIncident: {
       findMany: vi.fn(async () => [
         {

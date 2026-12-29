@@ -32,6 +32,9 @@ export const STREAM_BATCH_LIMIT = 100;
  */
 export const STREAM_CONCURRENCY_LIMIT = 10;
 
+/** How long one Stream video request may take before the client gives up on it. */
+export const STREAM_VIDEO_TIMEOUT_MS = 15_000;
+
 /**
  * Pause between concurrency-limited batches, so a chunked per-item loop
  * (freeze/unfreeze — the `UpdateChannelPartial` endpoint) averages under this

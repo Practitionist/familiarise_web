@@ -7,7 +7,7 @@ import {
   parseJsonResponse,
   validateOutboundPayload,
 } from "@/lib/fetch-helpers";
-import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { MemberRoleSchema, PersonaSchema } from "@/lib/labels/org-labels";
 import {
@@ -93,7 +93,7 @@ export async function updateMember(
   memberId: string,
   change: MemberChange,
 ): Promise<void> {
-  const res = await fetchWithIdentity(
+  const res = await fetchWithReauth(
     `/api/organizations/${orgId}/members/${memberId}`,
     {
       method: "PATCH",

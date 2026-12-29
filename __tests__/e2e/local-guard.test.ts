@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+
+import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 
 import {
   assertLocalTargets,
@@ -55,10 +57,11 @@ describe("the app's environment", () => {
   const root = mkdtempSync(path.join(tmpdir(), "e2e-env-"));
   writeFileSync(
     path.join(root, ".env"),
-    `RAZORPAY_SECRET=live\nSTREAM_API_SECRET=live\nDATABASE_URL=${REMOTE}\n`,
+    `RAZORPAY_SECRET=live\nPLATFORM_GSTIN=live\nSTREAM_API_SECRET=live\nDATABASE_URL=${REMOTE}\n`,
   );
   writeFileSync(path.join(root, ".env.sample"), "RESEND_API_KEY=\n");
   afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterEach(() => vi.unstubAllEnvs());
 
   it("blanks every key an env file names and points the database at loopback", () => {
     const env = localAppEnv({ E2E_DATABASE_URL: LOCAL }, root);
@@ -77,4 +80,20 @@ describe("the app's environment", () => {
     expect(env.RAZORPAY_KEY_ID).toBe("rzp_test_e2elocal");
     expect(env.NEXT_PUBLIC_RAZORPAY_KEY_ID).toBe(env.RAZORPAY_KEY_ID);
   });
+
+  it.each([
+    [undefined, false],
+    ["true", true],
+  ])(
+    "serves the app as GST-registered only when the run asks for it (%s)",
+    (asked, registered) => {
+      const env = localAppEnv(
+        { E2E_DATABASE_URL: LOCAL, E2E_GST_REGISTERED: asked },
+        root,
+      );
+      vi.stubEnv("PLATFORM_GSTIN", env.PLATFORM_GSTIN);
+
+      expect(isPlatformGstRegistered()).toBe(registered);
+    },
+  );
 });

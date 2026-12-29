@@ -28,7 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
@@ -109,7 +109,7 @@ interface FetchError extends Error {
 }
 
 async function fetchInbox(query: string): Promise<RequestsInboxPayload> {
-  const response = await fetch(`/api/bookings/inbox?${query}`);
+  const response = await fetchWithIdentity(`/api/bookings/inbox?${query}`);
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
     code?: string;
@@ -1106,7 +1106,7 @@ export function RequestsInbox({
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={decline.isPending}
-              className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600 dark:bg-red-700 dark:hover:bg-red-600"
+              className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 event.preventDefault();
                 if (declineTarget) decline.mutate(declineTarget);
@@ -1145,7 +1145,7 @@ export function RequestsInbox({
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={withdraw.isPending}
-              className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600 dark:bg-red-700 dark:hover:bg-red-600"
+              className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 event.preventDefault();
                 if (withdrawTarget) withdraw.mutate(withdrawTarget);

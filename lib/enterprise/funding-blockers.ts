@@ -9,6 +9,7 @@ import { rupees } from "@/lib/dashboard/org-commerce/days";
 export const FUNDING_BLOCKER_CODES = [
   "WALLET_BALANCE_NOT_EMPTY",
   "WALLET_TOP_UP_PENDING",
+  "WALLET_TOP_UP_DISPUTED",
   "WALLET_SHORTFALL_OPEN",
   "WALLET_OVERAGE_UNSETTLED",
   "WALLET_REFUND_PENDING",
@@ -21,7 +22,6 @@ export const FUNDING_BLOCKER_CODES = [
   "LICENCE_IN_FORCE",
   "LICENCE_PERIOD_NOT_INVOICED",
   "CONTRACT_OPEN",
-  "LICENCE_BEFORE",
 ] as const;
 export type FundingBlockerCode = (typeof FUNDING_BLOCKER_CODES)[number];
 
@@ -52,6 +52,11 @@ export function describeFundingBlocker(b: FundingBlocker): {
         title: `A payment of ${money} into the wallet isn’t finished`,
         detail:
           "It’s added when the bank confirms it. A payment window you closed clears in about two days.",
+      };
+    case "WALLET_TOP_UP_DISPUTED":
+      return {
+        title: `Your bank is still deciding about ${money} you added to the wallet`,
+        detail: "Try again once it has decided.",
       };
     case "WALLET_SHORTFALL_OPEN":
       return {
@@ -115,11 +120,6 @@ export function describeFundingBlocker(b: FundingBlocker): {
         title: `${some(b.count, "contract is", "contracts are")} in force or in draft`,
         detail:
           "A licence needs its own contract with a fee. End these first, or delete the drafts.",
-      };
-    case "LICENCE_BEFORE":
-      return {
-        title: "You had a licence before",
-        detail: "Ask us to set up the new one.",
       };
   }
 }

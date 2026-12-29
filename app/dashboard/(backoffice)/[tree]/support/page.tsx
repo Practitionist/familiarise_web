@@ -1,23 +1,19 @@
-import { MessagesSquare } from "lucide-react";
-
-import { EmptyState } from "@/components/dashboard/EmptyState";
-import styles from "@/components/dashboard/backoffice/support/support-layout.module.css";
+import { SupportInboxShell } from "@/components/dashboard/backoffice/support/SupportInboxShell";
+import {
+  articleLinksByTopic,
+  helpCenterArticleLinks,
+} from "@/app/support/_data/support-content";
 import { requireBackofficePage } from "@/lib/auth-guard";
 
 export default async function SupportInboxPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string }> }>) {
-  const { tree } = await params;
-  await requireBackofficePage("tickets.manage", tree);
+  // Page-level back-office gate: sidebar hiding is not access control.
+  await requireBackofficePage("tickets.manage", (await params).tree);
   return (
-    <div
-      className={`${styles.emptySelection} rounded-lg border border-dashed border-border`}
-    >
-      <EmptyState
-        icon={MessagesSquare}
-        title="Pick a case"
-        description="Choose a case from the list to read it and reply."
-      />
-    </div>
+    <SupportInboxShell
+      articles={articleLinksByTopic()}
+      helpArticles={helpCenterArticleLinks()}
+    />
   );
 }

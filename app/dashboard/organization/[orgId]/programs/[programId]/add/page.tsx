@@ -34,6 +34,7 @@ import {
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
+import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { useOrgRole, useRequireOrgAccess } from "../../../useOrgRole";
 import {
   fetchProgram,
@@ -85,8 +86,7 @@ function fetchLearners(
 /** A month from today, the length a new place gets unless it is changed. */
 function inAMonth() {
   const day = new Date(`${todayKey()}T00:00:00+05:30`);
-  day.setMonth(day.getMonth() + 1);
-  return dayKey(day.toISOString());
+  return dayKey(nextPeriodEnd(day, "MONTHLY").toISOString());
 }
 
 export default function AddPeoplePage({

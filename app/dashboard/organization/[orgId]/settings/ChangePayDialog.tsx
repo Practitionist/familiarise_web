@@ -54,6 +54,7 @@ const fundingKey = (orgId: string) => ["org-funding-options", orgId] as const;
 const WHERE: Record<FundingBlockerCode, { path: string; link: string }> = {
   WALLET_BALANCE_NOT_EMPTY: { path: "billing?tab=wallet", link: "Wallet" },
   WALLET_TOP_UP_PENDING: { path: "billing?tab=top-ups", link: "Payments" },
+  WALLET_TOP_UP_DISPUTED: { path: "billing?tab=disputes", link: "Disputes" },
   WALLET_SHORTFALL_OPEN: { path: "billing?tab=wallet", link: "Wallet" },
   WALLET_OVERAGE_UNSETTLED: { path: "programs", link: "Programs" },
   WALLET_REFUND_PENDING: { path: "billing?tab=wallet", link: "Wallet" },
@@ -66,7 +67,6 @@ const WHERE: Record<FundingBlockerCode, { path: string; link: string }> = {
   LICENCE_IN_FORCE: { path: "contracts", link: "Contracts" },
   LICENCE_PERIOD_NOT_INVOICED: { path: "billing?tab=licence", link: "Licence" },
   CONTRACT_OPEN: { path: "contracts", link: "Contracts" },
-  LICENCE_BEFORE: { path: "contracts", link: "Contracts" },
 };
 
 /** What Familiarise has to do, where the organisation can't. */
@@ -76,7 +76,6 @@ const NEEDS_US: ReadonlySet<FundingBlockerCode> = new Set([
   "INVOICE_DRAFT",
   "CHARGES_NOT_INVOICED",
   "LICENCE_PERIOD_NOT_INVOICED",
-  "LICENCE_BEFORE",
 ]);
 
 function OpenItems({
@@ -123,7 +122,7 @@ export function ChangePayDialog({
 }: Readonly<{
   orgId: string;
   /** Opens a question to Familiarise in place of this dialog. */
-  onAskUs: (about: "invoice" | "blocked") => void;
+  onAskUs: (about: "invoice" | "licence" | "blocked") => void;
   onClose: () => void;
 }>) {
   const queryClient = useQueryClient();
@@ -235,7 +234,7 @@ export function ChangePayDialog({
             </>
           )}
           {now !== "INVOICE" && (
-            <>
+            <span className="block">
               Monthly invoice is set up by us.{" "}
               <button
                 type="button"
@@ -245,7 +244,20 @@ export function ChangePayDialog({
                 Ask us for monthly invoices
               </button>
               .
-            </>
+            </span>
+          )}
+          {now !== "LICENSE" && (
+            <span className="block">
+              A licence is set up by us.{" "}
+              <button
+                type="button"
+                className="min-h-6 font-medium text-foreground underline underline-offset-4"
+                onClick={() => onAskUs("licence")}
+              >
+                Ask us about a licence
+              </button>
+              .
+            </span>
           )}
         </p>
       </>

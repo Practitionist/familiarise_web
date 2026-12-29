@@ -8,8 +8,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcrypt";
-import { exportJWK, generateKeyPair } from "jose";
-import { OAuth2Server } from "oauth2-mock-server";
 
 vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
@@ -22,80 +20,17 @@ vi.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
 }));
 
 import prisma from "../../lib/prisma";
-import {
-  buildStoredOidcConfig,
-  discoverOidcConfigForTenant,
-} from "../../lib/sso/oidc-discovery";
-import { encryptSecretPayload } from "../../lib/sso/secret-crypto";
 import { openDuringErasure } from "./erasure-harness";
 import { seedUser } from "./seed";
+import { signedIn, startSso, type Sso } from "./sso-harness";
 
-const APP = "http://localhost:3000";
-const CLIENT_ID = "familiarise-db-tier";
-const SESSION_COOKIE = "__Secure-better-auth.session_token";
 const PASSWORD = "correct-horse-battery-1";
 
-type Handler = (request: Request) => Promise<Response>;
-let handler: Handler;
-let idp: OAuth2Server;
-let issuer: string;
-let idpUser = { sub: "", email: "", name: "Asha Rao" };
-
+let sso: Sso;
 beforeAll(async () => {
-  idp = new OAuth2Server();
-  const { privateKey } = await generateKeyPair("RS256", { extractable: true });
-  await idp.issuer.keys.add({
-    ...(await exportJWK(privateKey)),
-    alg: "RS256",
-    kid: "db-tier",
-  });
-  await idp.start(0, "localhost");
-  issuer = idp.issuer.url ?? "";
-  idp.service.on(
-    "beforeTokenSigning",
-    (token: { payload: Record<string, unknown> }) => {
-      Object.assign(token.payload, {
-        ...idpUser,
-        email_verified: true,
-        aud: CLIENT_ID,
-      });
-    },
-  );
-  idp.service.on("beforeUserinfo", (res: { body: Record<string, unknown> }) => {
-    res.body = { ...idpUser, email_verified: true };
-  });
-
-  // Read when lib/auth is first loaded, so it is imported after they are set.
-  Object.assign(process.env, {
-    BETTER_AUTH_URL: APP,
-    BETTER_AUTH_TRUSTED_ORIGINS: issuer,
-    AUTH_CONFIG_ENCRYPTION_KEY: "ab".repeat(32),
-  });
-  const { auth } = await import("../../lib/auth");
-  handler = auth.handler;
+  sso = await startSso();
 });
-
-afterAll(() => idp.stop());
-
-const post = (path: string, body: unknown) =>
-  handler(
-    new Request(`${APP}/api/auth${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: APP },
-      body: JSON.stringify(body),
-    }),
-  );
-
-const cookies = (res: Response) =>
-  new Map(
-    res.headers.getSetCookie().map((raw) => {
-      const [pair] = raw.split(";");
-      const eq = pair.indexOf("=");
-      return [pair.slice(0, eq), pair.slice(eq + 1)] as const;
-    }),
-  );
-
-const signedIn = (res: Response) => Boolean(cookies(res).get(SESSION_COOKIE));
+afterAll(() => sso.stop());
 
 /** An account with a password, not signed in anywhere. */
 async function passwordAccount() {
@@ -114,77 +49,29 @@ async function passwordAccount() {
     },
   });
   return {
-    signIn: () => post("/sign-in/email", { email, password: PASSWORD }),
+    signIn: () => sso.post("/sign-in/email", { email, password: PASSWORD }),
     userId: async () => userId,
   };
 }
 
 /** A person who signs in through their organisation's provider, which is approved for their domain. */
 async function ssoAccount() {
-  const domain = `${randomUUID()}.example`;
-  const providerId = `oidc-${randomUUID()}`;
-  const org = await prisma.organization.create({
-    data: {
-      name: "Database tier org",
-      slug: `db-tier-${randomUUID()}`,
-      status: "ACTIVE",
-    },
-  });
-  await prisma.orgDomainClaim.create({
-    data: { domain, organizationId: org.id, verifiedAt: new Date() },
-  });
-  const discoveryEndpoint = `${issuer}/.well-known/openid-configuration`;
-  await prisma.ssoProvider.create({
-    data: {
-      providerId,
-      issuer,
-      domain,
-      organizationId: org.id,
-      domainVerified: true,
-      oidcConfig: encryptSecretPayload(
-        buildStoredOidcConfig({
-          issuer,
-          clientId: CLIENT_ID,
-          clientSecret: "client-secret",
-          discoveryEndpoint,
-          discovered: await discoverOidcConfigForTenant(
-            issuer,
-            discoveryEndpoint,
-          ),
-        }),
-      ),
-    },
-  });
-  const email = `asha@${domain}`;
-  idpUser = { sub: randomUUID(), email, name: "Asha Rao" };
+  const { domain, providerId } = await sso.organisation();
+  const { email } = sso.identify(`asha@${domain}`);
   return {
-    signIn: async () => {
-      const start = await post("/sign-in/sso", {
-        providerId,
-        callbackURL: "/dashboard",
-        errorCallbackURL: "/auth/signin",
-      });
-      const { url } = (await start.json()) as { url: string };
-      const authorize = await fetch(url, { redirect: "manual" });
-      return handler(
-        new Request(authorize.headers.get("location") ?? "", {
-          headers: {
-            cookie: [...cookies(start)].map((pair) => pair.join("=")).join(";"),
-          },
-        }),
-      );
-    },
+    email,
+    signIn: () => sso.signIn(providerId),
     userId: async () =>
       (await prisma.user.findUniqueOrThrow({ where: { email } })).id,
   };
 }
 
 it("a first provider sign-in to an existing account leaves no provider link when it overlaps the erasure", async () => {
-  const { signIn } = await ssoAccount();
+  const { signIn, email } = await ssoAccount();
   const { userId } = await seedUser();
   await prisma.user.update({
     where: { id: userId },
-    data: { email: idpUser.email, emailVerified: true },
+    data: { email, emailVerified: true },
   });
   await prisma.session.create({
     data: {

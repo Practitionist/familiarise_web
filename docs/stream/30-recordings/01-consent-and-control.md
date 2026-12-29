@@ -163,13 +163,14 @@ Without a recording running, a no only takes a viewer off the stage. A yes from 
 
 ## The other doors
 
-Three more paths keep a person without a yes from being heard.
+Four more paths keep a person without a yes from being heard.
 
-| Path                                   | What it does                                                                                                                                 |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Join (`settleVoice`)                   | Lets a host or speaker in silent. After granting a voice it looks once more, and takes it back if a recording was claimed meanwhile          |
-| Coming on stage (the stage route)      | On a plan that records, the yes is required, recording or not. It is checked before the grant and again after it (`409`, `target_not_ready`) |
-| A team role given back (`placeInRoom`) | Mutes before granting the role when the person must stay silent                                                                              |
+| Path                                             | What it does                                                                                                                                 |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Join (`settleVoice`)                             | Lets a host or speaker in silent. After granting a voice it looks once more, and takes it back if a recording was claimed meanwhile          |
+| Coming on stage (the stage route)                | On a plan that records, the yes is required, recording or not. It is checked before the grant and again after it (`409`, `target_not_ready`) |
+| Speaking in an open class room (the speak route) | The same rule as the stage, asked of the learner: `409`, `recording_consent_needed`                                                          |
+| A team role given back (`placeInRoom`)           | Mutes before granting the role when the person must stay silent                                                                              |
 
 When a voice cannot be taken from someone who must stay silent, the recording stops (`silenceOrStop`). The session goes on. The Redis stage list never decides a right, so the yes is checked in Postgres.
 

@@ -6,7 +6,6 @@
  */
 import type { FundingSource, Prisma } from "@prisma/client";
 
-import { openShortfallReceivablePaise } from "@/lib/api/organizations/wallet";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { RELEASED_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
@@ -14,10 +13,12 @@ import {
   type FundingBlocker,
 } from "@/lib/enterprise/funding-blockers";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import {
   fundingSourceChangedError,
   readUnbilledAccrualPaise,
 } from "@/lib/payments/checkout/org-funding";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import type { PrismaLike, Tx } from "@/lib/prisma";
@@ -171,7 +172,25 @@ async function walletBlockers(
       amountPaise: topUps.reduce((sum, t) => sum + sumPaise(t.amountPaise), 0),
     });
   }
-  const shortfall = await openShortfallReceivablePaise(db, account.ownerOrgId);
+  // A loss would be owed by a wallet that only a top-up can settle.
+  const disputed = await db.dispute.findMany({
+    where: {
+      organizationId: account.ownerOrgId,
+      walletTopUpId: { not: null },
+      ...BOOKING_FROZEN_DISPUTE_WHERE,
+    },
+    select: { amountPaise: true },
+  });
+  if (disputed.length > 0) {
+    out.push({
+      code: "WALLET_TOP_UP_DISPUTED",
+      amountPaise: disputed.reduce((sum, d) => sum + d.amountPaise, 0),
+    });
+  }
+  const { totalPaise: shortfall } = await readWalletDebt(
+    db,
+    account.ownerOrgId,
+  );
   if (shortfall > 0) {
     out.push({ code: "WALLET_SHORTFALL_OPEN", amountPaise: shortfall });
   }
@@ -283,7 +302,10 @@ async function licenceBlockers(
   return invoiced > 0 ? [] : [{ code: "LICENCE_PERIOD_NOT_INVOICED" }];
 }
 
-/** A licence charges nothing per booking, so nothing without a fee may carry over to it. */
+/**
+ * A licence charges nothing per booking, so nothing without a fee may carry over
+ * to it. An earlier licence is judged by the door that sets up the new one.
+ */
 async function toLicenceBlockers(
   db: PrismaLike,
   billingAccountId: string,
@@ -291,11 +313,7 @@ async function toLicenceBlockers(
   const contracts = await db.contract.count({
     where: { billingAccountId, status: { in: ["DRAFT", "ACTIVE"] } },
   });
-  if (contracts > 0) return [{ code: "CONTRACT_OPEN", count: contracts }];
-  const before = await db.billingSubscription.count({
-    where: { billingAccountId },
-  });
-  return before > 0 ? [{ code: "LICENCE_BEFORE" }] : [];
+  return contracts > 0 ? [{ code: "CONTRACT_OPEN", count: contracts }] : [];
 }
 
 /** Everything open that keeps the account on its present way of paying. */

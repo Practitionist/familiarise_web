@@ -54,7 +54,7 @@ export function PersonCell({
           </p>
         )}
         {label.id && (
-          <p className="truncate font-mono text-[11px] text-muted-foreground/70">
+          <p className="truncate font-mono text-[11px] text-muted-foreground">
             {label.id}
           </p>
         )}

@@ -389,6 +389,7 @@ Example. A learner buys a seat on a running class at 18:05. The payment pre-add 
 ### Consequences
 
 - Every host can mute, whoever opened the room.
+- A class room can be opened by our server, which then gives each learner who asks a voice ([open and locked class rooms](20-video/04-in-the-room.md#open-and-locked-class-rooms)).
 - A call opened before this change keeps its person as creator and its learners as `call_member` until it ends, at most 12 hours later. Each of them gets their new role at their next join. No code path exists only for those calls; the grants kept for them are `PLANNED_GRANT_REMOVALS`, which is deleted after the full grants run.
 - Changing an expert's session to a different person would have to remove the former host from the open call. No code changes the person today: a plan moves only between profiles of its own editor (`refuseForeignProfileReassignment`), and an expert profile belongs to one user.
 
