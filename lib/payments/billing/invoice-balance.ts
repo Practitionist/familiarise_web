@@ -146,20 +146,27 @@ export async function readCreditUses(
             targetInvoice: named,
           },
         });
-  const other = (
-    invoice: { id: string; invoiceNumber: string },
-    amountPaise: number,
-  ): CreditUse => ({
-    invoiceId: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    amountPaise,
-  });
+  // Two uses between the same two invoices read as one line.
+  const perInvoice = (
+    rows: [{ id: string; invoiceNumber: string }, number][],
+  ): CreditUse[] => {
+    const lines = new Map<string, CreditUse>();
+    for (const [{ id, invoiceNumber }, paise] of rows) {
+      const amountPaise = (lines.get(id)?.amountPaise ?? 0) + paise;
+      lines.set(id, { invoiceId: id, invoiceNumber, amountPaise });
+    }
+    return [...lines.values()];
+  };
   return (invoiceId) => ({
-    taken: uses
-      .filter((u) => u.targetInvoice.id === invoiceId)
-      .map((u) => other(u.sourceInvoice, u.amountPaise)),
-    given: uses
-      .filter((u) => u.sourceInvoice.id === invoiceId)
-      .map((u) => other(u.targetInvoice, u.amountPaise)),
+    taken: perInvoice(
+      uses
+        .filter((u) => u.targetInvoice.id === invoiceId)
+        .map((u) => [u.sourceInvoice, u.amountPaise]),
+    ),
+    given: perInvoice(
+      uses
+        .filter((u) => u.sourceInvoice.id === invoiceId)
+        .map((u) => [u.targetInvoice, u.amountPaise]),
+    ),
   });
 }

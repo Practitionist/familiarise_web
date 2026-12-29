@@ -314,6 +314,23 @@ describe("when an invoice that gave or took credit changes", () => {
     expect(await findingsOf(org)).toEqual([]);
   });
 
+  it("its bank takes the payment back while the next invoice is issued: the credit counts once", async () => {
+    for (let round = 0; round < 5; round++) {
+      const org = await withCredit();
+      const [next] = await Promise.all([
+        issue(org, BIG),
+        lose(org.sourcePayment, CREDIT),
+      ]);
+      const used = CREDIT * (await usesOf(next)).taken.length;
+      expect((await standing(next)).toPay).toBe(BIG.total - used);
+      expect(await standing(org.source)).toMatchObject({
+        status: used > 0 ? "ISSUED" : "PAID",
+        toPay: used,
+      });
+      expect(await left(org)).toBe(0);
+    }
+  });
+
   it("one that is due again takes other unused credit", async () => {
     const org = await paidInvoice();
     const second = await issue(org, SMALL);

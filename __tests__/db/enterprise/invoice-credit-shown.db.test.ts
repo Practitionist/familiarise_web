@@ -46,6 +46,12 @@ it("every reader says ₹38,200.00 is left to pay, and names the invoice the cre
       where: { id: org.source },
       select: { invoiceNumber: true },
     });
+  // The back office's list holds every organisation's invoices, so it is searched by this one's own name.
+  const name = `credit-${org.orgId}`;
+  await prisma.organization.update({
+    where: { id: org.orgId },
+    data: { name },
+  });
   const taken = [
     {
       invoiceId: org.source,
@@ -78,7 +84,9 @@ it("every reader says ₹38,200.00 is left to pay, and names the invoice the cre
     creditUsedPaise: TO_PAY,
   });
   const admin = orgInvoiceListPageSchema.parse(
-    await (await adminInvoices(ask("/api/admin/invoices?scope=b2b"))).json(),
+    await (
+      await adminInvoices(ask(`/api/admin/invoices?scope=b2b&q=${name}`))
+    ).json(),
   );
   expect(admin.invoices.find((inv) => inv.id === next)).toMatchObject({
     outstandingPaise: TO_PAY,

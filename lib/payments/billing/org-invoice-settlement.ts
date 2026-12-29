@@ -214,8 +214,18 @@ export async function reopenInvoiceTx(
   tx: Tx,
   invoiceId: string,
 ): Promise<boolean> {
+  // Held first, so an invoice issued now can't take credit this one is about to need.
+  const held = await tx.organizationInvoice.updateMany({
+    where: { id: invoiceId, status: "PAID" },
+    data: { updatedAt: new Date() },
+  });
   // Its own unused credit can cover what the bank took; then nothing is due.
-  if ((await invoiceOutstandingPaise(tx, invoiceId)) === 0) return false;
+  if (
+    held.count === 0 ||
+    (await invoiceOutstandingPaise(tx, invoiceId)) === 0
+  ) {
+    return false;
+  }
   const reopened = await tx.organizationInvoice.updateMany({
     where: { id: invoiceId, status: "PAID" },
     data: {
