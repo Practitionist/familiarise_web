@@ -4,13 +4,16 @@ import { isLockTimeout } from "@/lib/db/pg-errors";
 // Below pg's client query_timeout (PG_QUERY_TIMEOUT_MS in lib/prisma.ts), so a waiting door fails cleanly.
 export const CAPTURE_LOCK_TIMEOUT_MS = 4_000;
 
-/** Another door held this order's capture lock past {@link CAPTURE_LOCK_TIMEOUT_MS}; the transaction wrote nothing. */
+/**
+ * Another transaction holds this order's capture lock past {@link CAPTURE_LOCK_TIMEOUT_MS}, or is writing
+ * the time the order pays for; the transaction wrote nothing.
+ */
 export class CaptureLockBusyError extends Error {
   constructor(
     readonly orderId: string,
     options?: { cause?: unknown },
   ) {
-    super(`Another door is confirming order ${orderId}`, options);
+    super(`Order ${orderId} is held by another transaction`, options);
     this.name = "CaptureLockBusyError";
   }
 }

@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { applyRateLimit, checkoutLimiter } from "@/lib/rate-limit";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
@@ -43,6 +44,8 @@ export async function POST(_request: Request, { params }: RouteParams) {
   try {
     const auth = await requireApiAuth();
     if (auth.error) return auth.error;
+    const operator = refuseBackofficeBuyer(auth.session.user.role, "product");
+    if (operator) return operator;
     const buyerId = auth.session.user.id;
     const limited = await applyRateLimit(checkoutLimiter, buyerId);
     if (limited) return limited;

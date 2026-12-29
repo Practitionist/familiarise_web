@@ -99,6 +99,7 @@ function account(
     isVerified: true,
     nameCheck: "MATCHED",
     nameReview: null,
+    bankRefused: false,
     isDefault: true,
     createdAt: new Date("2026-09-20T00:00:00Z"),
     ...overrides,
@@ -221,6 +222,24 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(verified).not.toContain("Section 194-O");
     expect(verified).toContain("reaches ₹250.");
     expect(verified).not.toContain(FULL_ACCOUNT);
+  });
+
+  it("the bank's stored no → the failed badge and what to do next, on a fresh load", () => {
+    const html = render(
+      setup({
+        accounts: [
+          account({ isVerified: false, nameCheck: null, bankRefused: true }),
+        ],
+        eligibilityReason: "UNVERIFIED",
+      }),
+    );
+    expect(html).toContain("Verification failed");
+    expect(html).toContain(
+      "The bank couldn&#x27;t confirm this account, so we can&#x27;t pay into it. Press Change to check the details and enter them again. If they are right, press Check again.",
+    );
+    expect(html).toContain("Payouts can&#x27;t start until the bank confirms");
+    expect(html).not.toContain("Pending verification");
+    expect(html).not.toContain("waiting on the ₹1 verification");
   });
 
   it.each([

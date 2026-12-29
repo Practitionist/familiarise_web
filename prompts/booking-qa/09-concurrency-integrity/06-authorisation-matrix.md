@@ -58,11 +58,11 @@ Rule for every case: a refusal must not reveal the other party's data (name, pri
 
 **Expect:** record each. From code: ST passes the allocate host check (`staff` actor); the personal dashboards may open in an inspecting mode (record banner/copy); `POST …/cancel` answers `403` `PLATFORM_CANCEL_DOOR_REQUIRED` "Cancel this booking from the back office so the refund is audited."; the admin refund door needs ADMIN with step-up (ST refused or routed to a proposal; record). The back-office cancel door (Money → booking ops "Platform cancel") works for ST and writes an ops log row.
 
-Then, as ST and again as AD, send `POST /api/checkout` with a valid S-08 body and a fresh `clientIdempotencyKey`: `403` `PERSONAL_ACCOUNT_REQUIRED` with `yourCardWasNotCharged: true`, and no new `Payment` or occurrence (R-03, R-04).
+Then, as ST and again as AD, send `POST /api/checkout` with a valid S-08 body and a fresh `clientIdempotencyKey`: `403` `PERSONAL_ACCOUNT_REQUIRED` with `yourCardWasNotCharged: true`, and no new `Payment` or occurrence (R-03, R-04). A free trial, a request for approval and a digital product (paid and free) answer the same 403 and code.
 
 **Probe further:** an inspecting staff view must not let ST pay, cancel or reschedule as the buyer; try the buttons and record.
 
-**Also — a learner whose erasure is open (owner-approved, a throwaway account):** as a new learner, file `POST /api/users/me/erasure-requests` `{}`, then try a free trial, a request for approval and a webinar seat. Each answers `409` `ACCOUNT_CLOSING` ("This account is being deleted, so it can't take new bookings…") and R-03 shows no booking. As AD reject the request in the back office; the same three then book.
+**Also — a learner whose erasure is open (owner-approved, a throwaway account):** as a new learner, file `POST /api/users/me/erasure-requests` `{}`, then try a free trial, a request for approval and a webinar seat. Each answers `409` `ACCOUNT_CLOSING` ("This account is being deleted, so it can't take new bookings…") and R-03 shows no booking. As the learner, open Settings › Account, press Keep my account and confirm; the same three then book, and the back office lists the request as Withdrawn.
 
 ## CC-59 — Org owners see only their own org
 

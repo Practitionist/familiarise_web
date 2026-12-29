@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import { seedHost } from "./harness";
+import { futureAt, seedHost } from "./harness";
 import {
   CLASS_UNDER_WAY,
   seatClassBuyer,
@@ -56,16 +56,6 @@ import { moveClassSessions } from "../../../lib/booking/class-session-move";
 import { notifyAppointmentRescheduled } from "../../../lib/novu/service";
 import { AllocationConflictError } from "../../../utils/scheduling-engine/errors";
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
-
-/** A UTC half-hour instant `days` from now at `hour`:00 UTC. */
-function onGrid(days: number, hour: number): Date {
-  const d = new Date(Date.now() + days * DAY_MS);
-  d.setUTCHours(hour, 0, 0, 0);
-  return d;
-}
-
 describe("sold group events", () => {
   it("lets an unsold class (host row only) be re-planned and refuses one with a buyer", async () => {
     const host = await seedHost();
@@ -99,7 +89,7 @@ describe("sold group events", () => {
       orderBy: { startsAt: "asc" },
     });
     // Seven upcoming sessions, two days out and later: all are movable.
-    const starts = before.map((_, i) => onGrid(5 + i * 2, 7));
+    const starts = before.map((_, i) => futureAt(5 + i * 2, 7));
     const result = await retimeClassSeries({
       hosted,
       starts,
@@ -150,7 +140,7 @@ describe("sold group events", () => {
       },
     });
     const starts = Array.from({ length: upcoming }, (_, i) =>
-      onGrid(5 + i * 2, 7).toISOString(),
+      futureAt(5 + i * 2, 7).toISOString(),
     );
     const key = `retime-${cls.classId}`;
     const send = async (withKey = key) => {
@@ -190,7 +180,7 @@ describe("sold group events", () => {
         startsAt: new Date(starts[0]),
       },
     });
-    const kept = onGrid(6, 11);
+    const kept = futureAt(6, 11);
     await moveClassSessions({
       hosted,
       moves: [{ occurrenceId: alone.id, startsAt: kept }],
@@ -228,7 +218,7 @@ describe("sold group events", () => {
     await expect(
       retimeClassSeries({
         hosted,
-        starts: [onGrid(5, 7)],
+        starts: [futureAt(5, 7)],
         actorUserId: host.userId,
       }),
     ).rejects.toMatchObject({ code: "RETIME_NOT_ALLOWED" });

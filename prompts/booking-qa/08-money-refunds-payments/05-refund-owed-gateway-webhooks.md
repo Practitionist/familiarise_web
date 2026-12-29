@@ -203,7 +203,7 @@ WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the i
 
 **Steps:** owner runs `alert-orphaned-payments` and `reconcile-orphaned-payments`.
 
-**Expect:** the alert raises once per orphan (record where: SystemEvent/Sentry); the healer links, refunds (key `orphan-auto:<paymentId>` on its notice) or escrows it. Record which branch ran and why.
+**Expect:** the alert raises once per orphan (record where: SystemEvent/Sentry); the healer refunds it (key `orphan-auto:<paymentId>` on its notice) and never books it, or escrows one older than 7 days. Record which branch ran and why.
 
 **Probe further:** does the buyer get any message while the healer decides?
 

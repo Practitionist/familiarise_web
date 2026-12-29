@@ -2,6 +2,7 @@ import { EarningStatus, type Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import {
+  RELEASABLE_ORG_EARNING,
   RELEASABLE_PAYMENT,
   clearOfIncidents,
   undecidedIncidents,
@@ -30,7 +31,6 @@ export async function releaseSponsorTrustPark(
   const matured = {
     status: EarningStatus.PENDING_TRUST,
     holdUntilAt: { lte: now },
-    payment: { ...RELEASABLE_PAYMENT, ...sponsored },
     ...clearOfIncidents(incidents),
   } satisfies Prisma.ExpertEarningsWhereInput &
     Prisma.OrganizationEarningsWhereInput;
@@ -49,13 +49,20 @@ export async function releaseSponsorTrustPark(
   const ready =
     (
       await tx.expertEarnings.updateMany({
-        where: matured,
+        where: {
+          ...matured,
+          payment: { ...RELEASABLE_PAYMENT, ...sponsored },
+        },
         data: { status: EarningStatus.READY },
       })
     ).count +
     (
       await tx.organizationEarnings.updateMany({
-        where: matured,
+        where: {
+          ...matured,
+          ...RELEASABLE_ORG_EARNING,
+          payment: { ...RELEASABLE_ORG_EARNING.payment, ...sponsored },
+        },
         data: { status: EarningStatus.READY },
       })
     ).count;

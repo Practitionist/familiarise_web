@@ -21,6 +21,7 @@
  * every fixture field is compile-checked against what the handler reads.
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { Prisma, type DisputeStatus, type EarningStatus } from "@prisma/client";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
@@ -256,6 +257,7 @@ function resetStore(): void {
 function makeTxStub() {
   return {
     ...holds.db,
+    $queryRaw: async () => [],
     payment: {
       findFirst: async ({
         where,
@@ -363,6 +365,8 @@ function makeTxStub() {
     billingAccount: { findFirst: async () => null },
     ledgerTransaction: {
       findUnique: async () => null,
+      // No refund left pay with its payee.
+      findMany: async () => [],
       create: async () => ({}),
     },
     orgAuditLog: { create: async () => ({}) },

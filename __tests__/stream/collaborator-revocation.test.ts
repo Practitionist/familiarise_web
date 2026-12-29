@@ -383,6 +383,29 @@ describe("the re-check after the writes", () => {
     ]);
   });
 
+  it("finishes the removal of a person whose seat was refunded during the write that kept them as a viewer", async () => {
+    let seats = [{ appointmentId: "a-1" }];
+    mockDb.appointmentParticipant.findMany.mockImplementation(
+      async () => seats,
+    );
+    // The refund commits after the seat was read, and its own revocation has already gone by.
+    mockCallUpdate.mockImplementationOnce(async () => {
+      seats = [];
+      return {};
+    });
+
+    await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
+
+    expect(mockCallUpdate.mock.calls.map(([, payload]) => payload)).toEqual([
+      { update_members: [{ user_id: "u-1", role: "viewer" }] },
+      { remove_members: ["u-1"] },
+    ]);
+    expect(mockCallKick).toHaveBeenCalledWith("occurrence-1", {
+      user_id: "u-1",
+    });
+    expect(intent?.status).toBe("SENT");
+  });
+
   it("that cannot be read leaves the place owed at a fresh generation", async () => {
     mockDb.collaborator.findFirst
       .mockResolvedValueOnce(null)

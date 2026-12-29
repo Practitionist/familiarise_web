@@ -13,6 +13,7 @@ import {
   recordDisputeDeductionTx,
   reportExpertClawbackPage,
 } from "@/app/api/webhooks/utils";
+import { attemptReceiptDisputeNotices } from "@/lib/payments/receipt-dispute-notices";
 
 export const POST = withOpsAction(
   "disputes.manage",
@@ -40,6 +41,9 @@ export const POST = withOpsAction(
             deductedAmountPaise: recorded.deductedAmountPaise,
           },
           afterCommit: async () => {
+            if (recorded.receiptNotices) {
+              await attemptReceiptDisputeNotices(recorded.receiptNotices);
+            }
             if (settlement.deductionMismatch) {
               await recordDeductionMismatch(settlement.deductionMismatch);
             }

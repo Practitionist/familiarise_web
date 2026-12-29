@@ -37,6 +37,7 @@ import { ErasureBlockedByBookingsError } from "../../../lib/compliance/erasure/s
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { POST as requestTrial } from "../../../app/api/trials/route";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
+import { POST as withdrawErasure } from "../../../app/api/users/me/erasure-requests/withdraw/route";
 
 /** What a door answered: null for a booking, else the refusal's code. */
 type Answer = { refusedWith: string | null };
@@ -279,7 +280,7 @@ describe.each(DOORS)("$name", ({ open }) => {
     expect((await leftLive(buyer.userId)).places).toBe(1);
   });
 
-  it("is refused while the learner's erasure request is open", async () => {
+  it("is refused while the learner's erasure request is open, and books once they take it back", async () => {
     const buyer = await signedInBuyer();
     const { book } = await open(buyer);
     await prisma.erasureRequest.create({ data: { userId: buyer.userId } });
@@ -289,5 +290,9 @@ describe.each(DOORS)("$name", ({ open }) => {
       places: 0,
       payableOrders: 0,
     });
+
+    expect((await withdrawErasure()).status).toBe(200);
+    expect(await book()).toEqual({ refusedWith: null });
+    expect((await leftLive(buyer.userId)).places).toBe(1);
   });
 });

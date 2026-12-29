@@ -1,6 +1,6 @@
 /**
- * An outage found on a mentorship plan that has already closed: what the ruined session is still short of its full
- * share. The learner's cancel stores the inputs of its quote, and the same quote asked again with the outage known
+ * A session owed in full found on a mentorship plan that has already closed, lost to a platform problem or missed by
+ * the expert: what it is still short of its full share. The learner's cancel stores the inputs of its quote, and the same quote asked again with that session known
  * says what the plan owed; a session the plan had held is owed its unit. Everything the payment already gave back
  * towards that comes off, whichever door sent it, so no session is paid twice.
  */
@@ -22,7 +22,7 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { refundPaidForPaise } from "./class-series";
 import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
-import { sessionShareOf } from "./entitlement";
+import { isSettleableVoidVerdict } from "./misses";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
 import {
   goodwillRoomPaise,
@@ -30,6 +30,7 @@ import {
   planAdvancesPaise,
 } from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
+import { PLAN_SESSION_SELECT, planSessionPaise } from "./plan-session-price";
 import { takenOffByName } from "./plan-refund";
 import { LIVE_MENTORSHIP_STATUSES } from "./transitions";
 
@@ -39,7 +40,7 @@ const paise = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 const planCancelQuoteSchema = z.object({
   paymentId: z.string(),
-  /** Sessions the quote already priced as lost to a platform problem. */
+  /** Sessions the quote already priced in full: each outage, and each the expert missed. */
   outageVoidIds: z.array(z.string()),
   quote: z.object({
     policy: z.object({
@@ -67,6 +68,7 @@ const planCancelQuoteSchema = z.object({
     ),
     alreadyRefundedPaise: paise,
     outageVoids: count,
+    expertAbsentVoids: count.optional(),
     nowMs: z.number(),
   }) satisfies z.ZodType<BookingRefundQuoteInput>,
 });
@@ -115,6 +117,8 @@ const RUINED_SELECT = {
   endsAt: true,
   completionStatus: true,
   voidedAt: true,
+  outcome: true,
+  outcomeConfirmedAt: true,
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
 type RuinedSession = Prisma.AppointmentOccurrenceGetPayload<{
@@ -152,24 +156,29 @@ export async function readPlanClose(
 }
 
 /**
- * How the close had priced a session it did not know was ruined: `ended` with no verdict, `void` under another
- * verdict, or `held`. Null when it was still ahead, known as an outage, or returned at its full share.
+ * How the close had priced a session it did not know was ruined: `void` under another verdict, or `held`, which it
+ * counts one still waiting for its verdict as. Null when it was still ahead, known as an outage, or returned at its
+ * full share.
  */
 function pricedAs(
   occ: RuinedSession,
   close: PlanClose,
-): "ended" | "void" | "held" | null {
+): "void" | "held" | null {
   const { cancel } = close;
-  if (occ.completionStatus === "CANCELLED") {
-    const startsAt = occ.startsAt.getTime();
-    return occ.endsAt <= close.at &&
-      cancel?.quote.scheduledStarts.some((s) => s.startsAt === startsAt)
-      ? "ended"
-      : null;
+  if (occ.completionStatus === "CANCELLED") return null;
+  if (
+    !occ.voidedAt ||
+    occ.voidedAt > close.at ||
+    !isSettleableVoidVerdict(occ)
+  ) {
+    return "held";
   }
-  if (!occ.voidedAt || occ.voidedAt > close.at) return "held";
   return cancel && !cancel.outageVoidIds.includes(occ.id) ? "void" : null;
 }
+
+/** The rulings a plan's cancel refunds in full whatever its terms say. */
+export const isOwedInFull = (outcome: string): boolean =>
+  outcome === "PLATFORM_OUTAGE" || outcome === "HOST_ABSENT";
 
 export type LateOutageShortfall =
   /** The close returned this session at its full share, or it was never part of the plan's price. */
@@ -180,17 +189,27 @@ export type LateOutageShortfall =
   /** Referral credit cannot be split: queued for an operator on this transaction. */
   | { kind: "credit" };
 
-/**
- * What `occ`, just found lost to a platform problem, is still owed by one payment of its closed plan: what the plan
- * owes for every such session, less all it gave back towards them, and never more than this session adds. The
- * caller holds the booking's lock and the plan's payments (`lockBookingPayments`).
- */
-export async function lateOutageShortfall(
+type PricedOutage =
+  | { kind: "not-priced" | "whole" }
+  | { kind: "credit"; paymentId: string }
+  | {
+      kind: "cash";
+      paymentId: string;
+      userId: string;
+      /** What is still owed for the session. */
+      duePaise: number;
+      /** What of it the payment's balance can still send. */
+      amountPaise: number;
+      goodwillPaise: number;
+    };
+
+/** {@link lateOutageShortfall}'s price, read only. */
+async function priceLateOutage(
   tx: Tx,
   occ: RuinedSession & { appointmentId: string },
   close: PlanClose,
   plan: { paymentId: string; sessionsTotal: number },
-): Promise<LateOutageShortfall> {
+): Promise<PricedOutage> {
   if (pricedAs(occ, close) === null) return { kind: "not-priced" };
   const payment = await tx.payment.findUnique({
     where: { id: plan.paymentId },
@@ -213,14 +232,16 @@ export async function lateOutageShortfall(
   const marker = payment.refundOwedKey;
   if (marker && refundNamesSession(marker, occ.id)) return { kind: "whole" };
 
-  const outages = await tx.appointmentOccurrence.findMany({
-    where: {
-      appointmentId: occ.appointmentId,
-      id: { not: occ.id },
-      outcome: "PLATFORM_OUTAGE",
-    },
-    select: RUINED_SELECT,
+  const sessions = await tx.appointmentOccurrence.findMany({
+    where: { appointmentId: occ.appointmentId },
+    select: { ...PLAN_SESSION_SELECT, ...RUINED_SELECT },
   });
+  const outages = sessions.filter(
+    (o) =>
+      o.id !== occ.id &&
+      (o.outcome === "PLATFORM_OUTAGE" ||
+        (o.outcome === "HOST_ABSENT" && o.outcomeConfirmedAt)),
+  );
   const takenOff = await takenOffByName(tx, payment.id, [
     occ.id,
     ...outages.map((o) => o.id),
@@ -238,9 +259,9 @@ export async function lateOutageShortfall(
     ? plan.sessionsTotal * 10_000
     : Number(payment.amountPaise);
   /** What the plan owed at its close, on top of what the close knew, with `sessions` ruined; before anything given back. */
-  const owing = (sessions: readonly RuinedSession[]) => {
+  const owing = (ruined: readonly RuinedSession[]) => {
     const as = (kind: ReturnType<typeof pricedAs>) =>
-      sessions.filter((o) => pricedAs(o, close) === kind);
+      ruined.filter((o) => pricedAs(o, close) === kind);
     const requoted = close.cancel
       ? requoteWithLateOutages(
           {
@@ -250,15 +271,20 @@ export async function lateOutageShortfall(
             refundablePaise: grossPaise,
             alreadyRefundedPaise: 0,
           },
-          {
-            endedStarts: as("ended").map((o) => o.startsAt.getTime()),
-            voids: as("void").length,
-          },
+          as("void").length,
         ).refundPaise
       : 0;
-    return (
-      requoted +
-      as("held").length * sessionShareOf(grossPaise, 1, plan.sessionsTotal)
+    return as("held").reduce(
+      (sum, { id: sessionId }) =>
+        sum +
+        planSessionPaise({
+          amountPaise: grossPaise,
+          sessionsTotal: plan.sessionsTotal,
+          sessionId,
+          sessions,
+          closedAt: close.at,
+        }),
+      requoted,
     );
   };
   const adds = owing([...others, occ]) - owing(others);
@@ -266,13 +292,7 @@ export async function lateOutageShortfall(
     if (adds <= 0 || (await creditStillUsedPaise(tx, payment.id)) <= 0) {
       return { kind: "whole" };
     }
-    await queuePartialCreditReturn(tx, {
-      paymentId: payment.id,
-      appointmentId: occ.appointmentId,
-      occurrenceId: occ.id,
-      sessionsTotal: plan.sessionsTotal,
-    });
-    return { kind: "credit" };
+    return { kind: "credit", paymentId: payment.id };
   }
   const lateIds = others.map((o) => o.id);
   const ofOthers = (key: string) =>
@@ -301,21 +321,61 @@ export async function lateOutageShortfall(
     paidForOthers;
   const balance = owedBalancePaise(Number(payment.amountPaise), payment);
   const duePaise = Math.min(adds - paidForThis, left);
-  const amountPaise = Math.min(duePaise, balance);
-  await coverWithGoodwill(tx, {
+  return {
+    kind: "cash",
     paymentId: payment.id,
+    userId: payment.userId,
+    duePaise,
+    amountPaise: Math.min(duePaise, balance),
+    goodwillPaise: goodwillRoomPaise(payment),
+  };
+}
+
+/** What ruling `occ` owed in full would send of one payment now, writing nothing; 0 when a person returns it as credit. */
+export async function lateOutagePaise(
+  ...args: Parameters<typeof priceLateOutage>
+): Promise<number> {
+  const priced = await priceLateOutage(...args);
+  return priced.kind === "cash" ? Math.max(0, priced.amountPaise) : 0;
+}
+
+/**
+ * What `occ`, just found owed in full, is still owed by one payment of its closed plan: what the plan
+ * owes for every such session, less all it gave back towards them, and never more than this session adds. The
+ * caller holds the booking's lock and the plan's payments (`lockBookingPayments`).
+ */
+export async function lateOutageShortfall(
+  tx: Tx,
+  occ: RuinedSession & {
+    appointmentId: string;
+    /** The caller voids it as a platform problem later in this transaction. */
+    lostToPlatformAt?: Date;
+  },
+  close: PlanClose,
+  plan: { paymentId: string; sessionsTotal: number },
+): Promise<LateOutageShortfall> {
+  const priced = await priceLateOutage(tx, occ, close, plan);
+  if (priced.kind === "credit") {
+    await queuePartialCreditReturn(tx, {
+      paymentId: priced.paymentId,
+      appointmentId: occ.appointmentId,
+      occurrenceId: occ.id,
+      sessionsTotal: plan.sessionsTotal,
+    });
+    return { kind: "credit" };
+  }
+  if (priced.kind !== "cash") return { kind: priced.kind };
+  const { paymentId, userId, duePaise, amountPaise, goodwillPaise } = priced;
+  await coverWithGoodwill(tx, {
+    paymentId,
     owedPaise: duePaise,
     sendsPaise: amountPaise,
-    goodwillPaise: goodwillRoomPaise(payment),
+    goodwillPaise,
     key: `outage:${occ.id}`,
-    reason: "a session of a closed plan lost to a platform problem",
+    reason: "a session of a closed plan that is owed in full",
+    lostToPlatformAt: occ.lostToPlatformAt,
   });
   return amountPaise > 0
-    ? {
-        kind: "owed",
-        paymentId: payment.id,
-        userId: payment.userId,
-        amountPaise,
-      }
+    ? { kind: "owed", paymentId, userId, amountPaise }
     : { kind: "whole" };
 }

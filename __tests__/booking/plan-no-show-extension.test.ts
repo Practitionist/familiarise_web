@@ -116,8 +116,10 @@ it.each([
     closed: null,
   },
   {
-    case: "a cancelled plan",
+    // Its cancel had priced the session: the void was already final then.
+    case: "a cancelled plan that had refunded it",
     status: "CANCELLED",
+    prior: "final",
     end: STORED_END,
     money: clean,
     newEnd: null,
@@ -145,10 +147,14 @@ it.each([
   },
 ])(
   "$case: the plan ends at $newEnd",
-  async ({ status, end, money, newEnd, closed }) => {
+  async ({ status, end, money, newEnd, closed, prior }) => {
     const tx = txFor(status, end, money);
 
-    await applyPlanNoShowTx(tx as never, { occurrenceId: "occ-4", now: NOW });
+    await applyPlanNoShowTx(tx as never, {
+      occurrenceId: "occ-4",
+      now: NOW,
+      prior: prior === "final" ? "final" : "open",
+    });
 
     expect(tx.mentorship.updateMany.mock.calls).toEqual(
       newEnd

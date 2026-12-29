@@ -252,17 +252,13 @@ describe("inside session 5's make-up window", () => {
       unplaced: 0,
     });
     expect(ledger.remaining).toHaveLength(5);
-    // The seat's earning is released from the class's last live session, as every seat's is.
-    const last = await prisma.appointmentOccurrence.findUniqueOrThrow({
-      where: { id: cls.occurrenceIds[7] },
-      select: { endsAt: true },
-    });
-    const earning = await prisma.expertEarnings.findFirstOrThrow({
+    // The seat's earning is one row for each session it bought, dated only as they are held.
+    const earnings = await prisma.expertEarnings.findMany({
       where: { paymentId: order.id },
       select: { holdUntilAt: true },
     });
-    expect(earning.holdUntilAt!.getTime()).toBeGreaterThanOrEqual(
-      last.endsAt.getTime() + 24 * HOUR_MS,
+    expect(earnings).toEqual(
+      Array.from({ length: 6 }, () => ({ holdUntilAt: null })),
     );
   });
 

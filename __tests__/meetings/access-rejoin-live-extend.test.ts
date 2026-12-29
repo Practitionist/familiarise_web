@@ -85,6 +85,8 @@ vi.mock("../../lib/stream/access-revocation", () => ({
   fenceSeatGrants: vi.fn(async function () {
     return { verified: true, lost: [] };
   }),
+  fenceCollaboratorGrant: vi.fn(async () => ({ verified: true, lost: false })),
+  restoreTeamPlaces: vi.fn(),
 }));
 const mockDisputeFindFirst = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]): Promise<{ id: string } | null> => null),
@@ -172,20 +174,22 @@ import { reportSentryError } from "../../lib/observability/report";
 const MINUTE = 60 * 1000;
 
 function makeLiveMeetingRow(opts?: {
+  startsInMs?: number;
   endsInMs?: number;
   endedAt?: Date | null;
   endedReason?: string | null;
-  hostProfileId?: string;
+  hostProfileId?: string | null;
   appointmentType?: "CONSULTATION" | "WEBINAR" | "CLASS";
   extendedSeconds?: number;
   completionStatus?: string;
   outcome?: string | null;
 }) {
   const now = Date.now();
-  const startsAt = new Date(now - 10 * MINUTE);
+  const startsAt = new Date(now + (opts?.startsInMs ?? -10 * MINUTE));
   const endsAt = new Date(now + (opts?.endsInMs ?? 20 * MINUTE));
   const appointmentType = opts?.appointmentType ?? "CONSULTATION";
-  const hostProfileId = opts?.hostProfileId ?? "cp-host";
+  const hostProfileId =
+    opts?.hostProfileId === undefined ? "cp-host" : opts.hostProfileId;
   return {
     id: "ms-1",
     streamCallId: "occurrence-slot-1",
@@ -504,6 +508,65 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     const participantRes = await livePOST(req, { params });
     expect(participantRes.status).toBe(403);
   });
+
+  describe.each(["WEBINAR", "CLASS"] as const)(
+    "a co-host starting a %s",
+    (appointmentType) => {
+      const row = (startsInMs: number, hostProfileId?: string | null) =>
+        mockMeetingFindUnique.mockResolvedValue(
+          makeLiveMeetingRow({ appointmentType, startsInMs, hostProfileId }),
+        );
+      beforeEach(() => {
+        mockUserFindUnique.mockResolvedValue({
+          expertProfile: { id: "cp-cohost" },
+        });
+        vi.mocked(prisma.collaborator.findFirst).mockResolvedValue({
+          id: "col-1",
+          role: appointmentType === "WEBINAR" ? "CO_HOST" : "CO_INSTRUCTOR",
+        } as never);
+      });
+      afterEach(() =>
+        vi.mocked(prisma.collaborator.findFirst).mockResolvedValue(null),
+      );
+
+      it("is refused before the booked start, with the time, and the join says so", async () => {
+        row(5 * MINUTE);
+        const res = await livePOST(req, { params });
+        expect(res.status).toBe(403);
+        const body = await res.json();
+        expect(body.reason).toBe("before_start");
+        expect(Date.parse(body.startsAt)).toBeGreaterThan(Date.now());
+        expect(mockGoLive).not.toHaveBeenCalled();
+
+        const joined = await joinPOST(req, { params });
+        expect(await joined.json()).toMatchObject({
+          coPresenter: true,
+          startsLiveFrom: body.startsAt,
+        });
+      });
+
+      it("may start it from the booked start on", async () => {
+        row(-1);
+        expect((await livePOST(req, { params })).status).toBe(200);
+        expect(mockGoLive).toHaveBeenCalledTimes(1);
+      });
+
+      it("may start it early on a plan that names no expert, so somebody still can", async () => {
+        row(5 * MINUTE, null);
+        expect((await livePOST(req, { params })).status).toBe(200);
+        const joined = await joinPOST(req, { params });
+        expect(await joined.json()).not.toHaveProperty("startsLiveFrom");
+      });
+
+      it("leaves the plan's host free to start it early", async () => {
+        mockUserFindUnique.mockResolvedValue({
+          expertProfile: { id: "cp-host" },
+        });
+        row(5 * MINUTE);
+        expect((await livePOST(req, { params })).status).toBe(200);
+      });
+    },
+  );
 
   it("extends once through a Meeting CAS without moving endsAt, then answers 409 alreadyExtended or 409 on conflict", async () => {
     const okRes = await extendPOST(req, { params });

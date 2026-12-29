@@ -165,9 +165,17 @@ function world(invoicedChildIds: string[] = []) {
     organizationEarnings: { findMany: vi.fn(async () => []) },
     overageEvent: {
       findMany: vi.fn(
-        async ({ where }: { where: { chargeStatus: { in: string[] } } }) =>
+        async ({
+          where,
+        }: {
+          where: { overageBehavior: string; chargeStatus: { in: string[] } };
+        }) =>
           events
-            .filter((e) => where.chargeStatus.in.includes(e.chargeStatus))
+            .filter(
+              (e) =>
+                where.overageBehavior === "CHARGE_ORG" &&
+                where.chargeStatus.in.includes(e.chargeStatus),
+            )
             .map((e) => ({ paymentId: e.paymentId })),
       ),
       updateMany: vi.fn(

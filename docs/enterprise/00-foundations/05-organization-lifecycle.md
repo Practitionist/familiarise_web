@@ -75,6 +75,8 @@ The cap on invitations is [below](#joining). A pending sponsor can book before i
 
 **Suspending an organisation changes no membership, contract, programme or seat**, and ends no existing booking. The cycle job skips its seats, so they do not roll until it is reactivated.
 
+**Deactivating one ends the teams of its webinar and class plans.** Every co-host, crew member and open invitation is removed by the platform and told, from both doors, just after the deactivation commits; earnings already made are still paid ([when the organisation closes](../../collaborators/02-permissions-and-roles.md#when-the-organisation-closes)).
+
 ## Creating an organisation
 
 `POST /api/organizations` writes everything in one transaction, or nothing.

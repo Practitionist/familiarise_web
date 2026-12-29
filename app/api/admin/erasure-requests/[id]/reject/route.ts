@@ -8,6 +8,7 @@
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { OPEN_ERASURE_STATUSES } from "@/lib/compliance/erasure/request-completion";
 import type { Tx } from "@/lib/prisma";
 import { isId } from "@/schemas/common/id";
 
@@ -18,7 +19,7 @@ async function rejectRefusal(tx: Tx, id: string): Promise<OpsRefusal> {
     select: { status: true, user: { select: { erasedAt: true } } },
   });
   if (!current) return new OpsRefusal("NOT_FOUND", "Request not found", 404);
-  if (current.status === "COMPLETED" || current.status === "REJECTED") {
+  if (!OPEN_ERASURE_STATUSES.includes(current.status)) {
     return new OpsRefusal(
       "ERASURE_REQUEST_CLOSED",
       `Request is already ${current.status}`,

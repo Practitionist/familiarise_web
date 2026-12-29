@@ -2,9 +2,10 @@
  * Database-tier setup: re-checks the target per suite, then stubs the edges
  * that would leave the machine. Outbox and email staging stay real (rows only).
  */
-import { afterAll, vi } from "vitest";
+import { afterAll, beforeAll, vi } from "vitest";
 
 import prisma from "../../lib/prisma";
+import { AUTO_REFUND_PENDING_PREFIX } from "../../lib/payments/webhooks/auto-refund-marker";
 import { assertDisposableDatabase } from "./guard";
 
 assertDisposableDatabase();
@@ -37,6 +38,23 @@ vi.mock("next/cache", async () => ({
   revalidateTag: vi.fn(),
   revalidatePath: vi.fn(),
 }));
+
+/**
+ * The suites share one database, and some code reads the whole table: a payment
+ * sweep's bounded, oldest-first cohort, and every incident over an hour. So each
+ * suite starts with no payment work due and no incident left by an earlier one.
+ */
+beforeAll(async () => {
+  await prisma.incidentRemedy.deleteMany();
+  await prisma.platformIncident.deleteMany();
+  await prisma.$executeRaw`UPDATE "Payment" SET "refundOwedNextAt" = now() + interval '10 years'
+    WHERE "refundOwedKey" IS NOT NULL`;
+  await prisma.$executeRaw`UPDATE "Payment" SET description = 'left by an earlier suite'
+    WHERE starts_with(description, ${AUTO_REFUND_PENDING_PREFIX})`;
+  // Closed long ago, so the reconcile pass no longer re-reads them at the gateway.
+  await prisma.$executeRaw`UPDATE "Payment" SET "paymentStatus" = 'FAILED', "updatedAt" = now() - interval '1 year'
+    WHERE "paymentStatus" IN ('PENDING', 'EXPIRED', 'FAILED')`;
+});
 
 afterAll(async () => {
   await prisma.$disconnect();

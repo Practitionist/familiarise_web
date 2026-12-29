@@ -80,7 +80,7 @@ async function frozenPayments(
     },
     select: { paymentId: true },
   });
-  return new Set(disputes.map((d) => d.paymentId));
+  return new Set(disputes.flatMap((d) => d.paymentId ?? []));
 }
 
 /** What one session's share can still return: what it still owes, within what the payment holds; nothing under a dispute. */

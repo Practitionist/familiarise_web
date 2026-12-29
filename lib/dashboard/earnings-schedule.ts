@@ -64,7 +64,7 @@ export interface EarningsScheduleRow {
   appointmentId: string | null;
   /** The booking's first live session; null when it has none. */
   startedOn: NullableReadDate;
-  /** `cycleOrdinal`: the 0-based mentorship week; null for a whole booking. */
+  /** `cycleOrdinal`: the 0-based mentorship week, or a class seat's 0-based session; null for a whole booking. */
   ordinal: number | null;
   status: EarningStatus;
   holdUntilAt: NullableReadDate;
@@ -159,6 +159,7 @@ export const BLOCKED_PAYOUT_NOTE =
 const toDate = (d: NullableReadDate): Date | null =>
   d === null ? null : new Date(d);
 const WEEK_HOLD_DAYS = PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24;
+const CLASS_HOLD_DAYS = PAYOUT_CONSTANTS.CLASS_SESSION_HOLD_HOURS / 24;
 const FINISHED: ReadonlySet<ScheduleState> = new Set([
   "PAID",
   "CLAWED_BACK",
@@ -309,12 +310,20 @@ function availableWords(
   };
 }
 
-/** A week not yet delivered names when it becomes available; a whole booking keeps its row words. */
+/** A class's sessions still ahead and a week not yet delivered name when it becomes available; a whole booking keeps its row words. */
 function undeliveredWords(
   row: EarningsScheduleRow,
   partLabel: string | null,
   opts: WordOptions,
 ): Words {
+  if (row.planType === "class" && row.ordinal !== null) {
+    return {
+      label: "Not delivered yet",
+      tone: "neutral",
+      line: `Available ${CLASS_HOLD_DAYS} days after each session is held.`,
+      expectedPayoutOn: null,
+    };
+  }
   if (!partLabel) return rowWords("PENDING", row, opts);
   return {
     label: "Not delivered yet",
@@ -482,6 +491,19 @@ function partsByBatch(
   return [...parts.entries()].sort(([a], [b]) => a - b).map(([, p]) => p);
 }
 
+/**
+ * The part of its booking a row pays: a mentorship's week. A class's rows count each learner's own held
+ * sessions, so no one session names them; they read by date.
+ */
+function partOf(row: EarningsScheduleRow): {
+  ordinal: number | null;
+  partLabel: string | null;
+} {
+  return row.planType === "class" || row.ordinal === null
+    ? { ordinal: null, partLabel: null }
+    : { ordinal: row.ordinal, partLabel: `Week ${row.ordinal + 1}` };
+}
+
 /** The booking a row belongs to, created on its first row. */
 function groupOf(
   groups: Map<string, ScheduleGroup>,
@@ -509,7 +531,7 @@ function addSplitLines(
   split: { refunded: number; takenBack: number },
   opts: WordOptions,
 ): void {
-  const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
+  const { ordinal, partLabel } = partOf(row);
   const lines: Array<[ScheduleState, number]> = [
     ["REFUNDED", split.refunded],
     ["CLAWED_BACK", split.takenBack],
@@ -520,7 +542,7 @@ function addSplitLines(
   for (const [state, amountPaise] of lines) {
     if (amountPaise <= 0) continue;
     addLine(group, {
-      ordinal: row.ordinal,
+      ordinal,
       partLabel,
       state,
       ...wordsFor(state, row, partLabel, opts, null),
@@ -544,11 +566,11 @@ function addRowLines(
   paidOn: ReadonlyMap<ScheduleEarning, Date>,
 ): void {
   const state = scheduleStateOf(row);
-  const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
+  const { ordinal, partLabel } = partOf(row);
   if (state === "AVAILABLE" || state === "IN_HOLD") {
     for (const part of partsByBatch(row, paidOn)) {
       addLine(group, {
-        ordinal: row.ordinal,
+        ordinal,
         partLabel,
         state,
         ...wordsFor(state, row, partLabel, opts, part.paidOn),
@@ -584,7 +606,7 @@ function addRowLines(
     amountPaise = row.sharePaise;
   }
   addLine(group, {
-    ordinal: row.ordinal,
+    ordinal,
     partLabel,
     state,
     ...wordsFor(state, row, partLabel, opts, null),
@@ -594,7 +616,7 @@ function addRowLines(
   if (!partReversal) return;
   const reversal = reversedAfterPayout ? "CLAWED_BACK" : "REFUNDED";
   addLine(group, {
-    ordinal: row.ordinal,
+    ordinal,
     partLabel,
     state: reversal,
     ...wordsFor(reversal, row, partLabel, opts, null),

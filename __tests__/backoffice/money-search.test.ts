@@ -173,8 +173,14 @@ describe("disputeSearch", () => {
   });
 
   it("finds a dispute by its payment's id", () => {
+    const receipt = { gatewayPaymentId: "pay_Abc123" };
     expect(disputeSearch("pay_Abc123").where).toEqual({
-      payment: { gatewayPaymentId: "pay_Abc123" },
+      OR: [
+        { payment: receipt },
+        { walletTopUp: receipt },
+        { invoiceReceipt: { reference: "pay_Abc123" } },
+        { parkedCapture: receipt },
+      ],
     });
   });
 });

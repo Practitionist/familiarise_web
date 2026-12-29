@@ -19,6 +19,7 @@ import { PATCH as patchInvoice } from "../../../app/api/organizations/[orgId]/bi
 import { runGenerateSubscriptionInvoices } from "../../../jobs/billing/generate-subscription-invoices";
 import { issueDraftOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
+import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";
 import {
   applyRefundCascade,
@@ -128,6 +129,31 @@ async function seedBooking(
     select: { id: true, amountPaise: true },
   });
 }
+
+/** The journal its checkout posts: the organisation owes the booking. */
+const journalBooking = (
+  organizationId: string,
+  { id, amountPaise }: { id: string; amountPaise: number },
+) =>
+  prisma.$transaction((tx) =>
+    postLedgerTxn(tx, {
+      idempotencyKey: `booking:${id}`,
+      kind: "BOOKING",
+      paymentId: id,
+      postings: [
+        {
+          account: { kind: "ORG_RECEIVABLE", organizationId },
+          direction: "DEBIT",
+          amountPaise,
+        },
+        {
+          account: { kind: "PLATFORM_FEE" },
+          direction: "CREDIT",
+          amountPaise,
+        },
+      ],
+    }),
+  );
 
 const cancelDraft = (orgId: string, invoiceId: string) =>
   patchInvoice(
@@ -369,6 +395,7 @@ it("a late member overage on an issued invoice moves the note, the receivable an
   const booking = await seedBooking(orgId, userId, 1_800, [
     { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
   ]);
+  await journalBooking(orgId, booking);
   const { invoiceId } = await rollupOrgInvoiceAccruals({
     organizationId: orgId,
   });
@@ -459,14 +486,50 @@ describe("an issued invoice voided to bill again after a member paid an overage 
     ).toMatchObject({ totalPaise: 10_800, subtotalPaise: 9_000 });
   });
 
+  it("is voided while a refund of the booking is still on its way, and bills only what both leave", async () => {
+    const { orgId, booking, invoiceId } = await seedLatePaid();
+    const { id: refundId } = await prisma.refund.create({
+      data: {
+        paymentId: booking.id,
+        amountPaise: 10_300,
+        reason: "refund",
+        refundId: `internal_${randomUUID()}`,
+        status: "PENDING",
+        paymentGateway: "RAZORPAY",
+      },
+      select: { id: true },
+    });
+
+    await voidToRebill(orgId, invoiceId);
+
+    // The 1,000 base came off when it was credited, so 500 is left once the refund counts.
+    expect(
+      await prisma.payment.findUnique({
+        where: { id: booking.id },
+        select: { amountPaise: true, billableToOrgInvoiceId: true },
+      }),
+    ).toMatchObject({ amountPaise: 10_800, billableToOrgInvoiceId: null });
+    await prisma.$transaction((tx) =>
+      applyRefundCascade(tx, {
+        paymentId: booking.id,
+        refundId,
+        amountPaise: 10_300,
+        reason: "refund",
+      }),
+    );
+    expect(
+      await rollupOrgInvoiceAccruals({ organizationId: orgId }),
+    ).toMatchObject({ totalPaise: 500 });
+  });
+
   it("bills nothing for a booking refunded in full since", async () => {
     const { orgId, booking, invoiceId } = await seedLatePaid();
-    const refund = await seedRefund(booking.id, 11_800);
+    const refund = await seedRefund(booking.id, 10_800);
     await prisma.$transaction((tx) =>
       applyRefundCascade(tx, {
         paymentId: booking.id,
         refundId: refund.id,
-        amountPaise: 11_800,
+        amountPaise: 10_800,
         reason: "refund",
       }),
     );

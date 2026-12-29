@@ -173,7 +173,10 @@ vi.mock("../../lib/prisma", () => {
       findMany: async () => (db.liveSeats > 0 ? [{ userId: "u-1" }] : []),
       count: async () => db.liveSeats,
     },
-    systemEvent: { findFirst: async () => db.flagged },
+    systemEvent: {
+      findFirst: async () => db.flagged,
+      findMany: async () => (db.flagged ? [db.flagged] : []),
+    },
     user: { findMany: async () => [] },
     emailOutbox: { create: async () => ({ id: "fe-1" }) },
   };
@@ -433,7 +436,7 @@ it("re-flags after a clear only on a later host cancellation", async () => {
   const before = new Date(clearedAt.getTime() - 60_000);
   expect(
     reliabilityFlagDue(
-      { createdAt: clearedAt, context: { cleared: true } },
+      [{ createdAt: clearedAt, context: { cleared: true } }],
       before,
     ),
   ).toBe(false);

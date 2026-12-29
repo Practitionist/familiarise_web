@@ -243,6 +243,8 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/admin/org-payouts",
   "/api/admin/earnings",
   "/api/admin/disputes",
+  "/api/admin/dispute-fee-credits",
+  "/api/admin/gateway-receivables",
   "/api/admin/payout-accounts",
   "/api/admin/experts/*/debt",
   "/api/admin/reconcile-ledgers",

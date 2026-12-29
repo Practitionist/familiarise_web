@@ -103,7 +103,7 @@ A 500 with `Razorpay credentials not configured` means the keys are missing ther
 
 **Requeue a terminal row.** Deploy a handler that can process it first. Then press **Requeue**, or call `POST /api/admin/webhook-events/[webhookEventId]/requeue` with a `reason` (surface `systemJobs.manage`). It clears the terminal error by compare-and-set and leaves the replay to the next sweep. It answers 409 `NOT_TERMINAL` for a processed or still-retried row. A requeued row past its age cap gets one try. If you cannot fix the handler, drive the money effect through its own job or door instead: `reconcile-refunds`, `reconcile-disputes`, `reconcile-payout-status` or the refund door.
 
-**A paid booking with no appointment and a `permanent:` row** means the capture's metadata failed validation. Use the recover door ([runbook 1](05-money-runbooks.md#1-a-buyer-paid-but-has-no-booking)).
+**A paid row with no appointment** is refunded in full, by the capture itself or by `reconcile-orphaned-payments` ([runbook 1](05-money-runbooks.md#1-a-buyer-paid-but-has-no-booking)).
 
 **Signature failures.** A repeated 400 `Invalid signature` after a secret rotation is a configuration fault. Fix the secret, never the check ([Razorpay gateway](../10-money-in/04-razorpay-gateway-and-currency.md)).
 
