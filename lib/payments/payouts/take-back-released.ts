@@ -17,7 +17,7 @@ import {
   UNSENT_ORG_PAYOUT,
 } from "./unsent-payout";
 import { withNewExpertHold } from "./earnings-hold";
-import { readKeptPay } from "./kept-pay";
+import { shareIdsEverKept } from "./kept-pay";
 
 const PAYOUT_CANCEL_REASON =
   "Cancelled: a session it paid for no longer counts as held";
@@ -129,8 +129,9 @@ export async function placeShares(
   const isSent = (r: (typeof rows)[number]) =>
     r.status === "PAID" ||
     (r.status === "BATCHED" && !(r.payout && isUnsentPayout(r.payout)));
-  const kept = rows.some(isSent)
-    ? new Set((await readKeptPay(tx, paymentIds)).map((k) => k.shareId))
+  // Only a share that was sent can have been kept, and one handed back since carries a reversal.
+  const kept = rows.some((r) => isSent(r) || r.refundedSharePaise > 0)
+    ? await shareIdsEverKept(tx, paymentIds)
     : new Set<string>();
   const placed: PlacedShare[] = [];
   const next = new Map<string, number>();
@@ -149,7 +150,7 @@ export async function placeShares(
       partlyRefunded: row.refundedSharePaise > 0,
       payee,
     };
-    if (share.sent && kept.has(row.id)) {
+    if (kept.has(row.id)) {
       placed.push({ ...share, place: null });
       continue;
     }

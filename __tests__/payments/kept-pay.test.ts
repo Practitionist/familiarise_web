@@ -80,4 +80,36 @@ describe("one session's share of a refund", () => {
       { take: { s0: SHARE }, keep: {} },
     );
   });
+
+  it("a full refund takes the other three shares and nothing from the newest, which the platform bears whole", () => {
+    const kept = [
+      { paymentId: "p", refundId: "r1", shareId: "s3", paise: SHARE },
+    ];
+    const { take, keep } = splitReversal(
+      shares(4),
+      () => 4 * SHARE,
+      null,
+      kept,
+    );
+    expect(Object.fromEntries(take)).toEqual({
+      s0: SHARE,
+      s1: SHARE,
+      s2: SHARE,
+    });
+    expect(keep.size).toBe(0);
+  });
+
+  it("a second platform problem is never put on a share already borne whole", () => {
+    const kept = [
+      { paymentId: "p", refundId: "r1", shareId: "s3", paise: SHARE },
+    ];
+    const { take, keep } = splitReversal(
+      shares(4),
+      () => 2 * SHARE,
+      { ...first, heldBefore: 2 },
+      kept,
+    );
+    expect(take.size).toBe(0);
+    expect(Object.fromEntries(keep)).toEqual({ s2: SHARE });
+  });
 });

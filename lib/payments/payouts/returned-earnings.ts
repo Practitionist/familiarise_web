@@ -11,7 +11,12 @@ import {
   applyCappedEarningReversal,
   applyCappedOrgEarningReversal,
 } from "./earning-reversal-cas";
-import { type KeptPay, postKeptPayReturned, readKeptPay } from "./kept-pay";
+import {
+  endKeptPayAgain,
+  type KeptPay,
+  postKeptPayReturned,
+  readKeptPay,
+} from "./kept-pay";
 
 type From = "BATCHED" | "PAID";
 
@@ -64,6 +69,7 @@ export async function returnExpertShares(
 ): Promise<void> {
   const linked = { payoutId, status: from };
   const rows = await tx.expertEarnings.findMany({
+    relationLoadStrategy: "join",
     where: linked,
     select: { ...STANDING_SELECT, expertProfileId: true },
   });
@@ -105,8 +111,10 @@ export async function returnExpertShares(
       kept,
       { kind: "EXPERT_PAYABLE", expertProfileId: share.expertProfileId },
       reversedPaise,
+      payoutId,
     );
   }
+  if (from === "PAID") await endKeptPayAgain(tx, payoutId);
 }
 
 /** {@link returnExpertShares} on the organisation rail. */
@@ -117,6 +125,7 @@ export async function returnOrgShares(
 ): Promise<void> {
   const linked = { orgPayoutId: payoutId, status: from };
   const rows = await tx.organizationEarnings.findMany({
+    relationLoadStrategy: "join",
     where: linked,
     select: STANDING_SELECT,
   });
@@ -156,6 +165,8 @@ export async function returnOrgShares(
       kept,
       { kind: "ORG_PAYABLE", organizationId: share.organizationId },
       reversedPaise,
+      payoutId,
     );
   }
+  if (from === "PAID") await endKeptPayAgain(tx, payoutId);
 }
