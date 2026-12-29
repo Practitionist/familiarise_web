@@ -115,7 +115,7 @@ it.each([
   },
 );
 
-it("their own session ruled not held after they left takes the released share back until it is settled", async () => {
+it("their own session ruled not held after they left takes the released share back, and the learner's refund ends it", async () => {
   const w = await leftAfterOne();
   await releaseEarningsFromHold();
   await aWeekLater(w);
@@ -128,9 +128,12 @@ it("their own session ruled not held after they left takes the released share ba
     holdUntilAt: null,
   });
 
-  await ruled(w.cls, 1, "HELD");
-  await releaseEarningsFromHold();
-  expect((await orgRow(w.seat.paymentId)).holdUntilAt).not.toBeNull();
+  // The ruling owes the learner their ₹1,500, so it stands, and the refund takes the share with it.
+  await expect(ruled(w.cls, 1, "HELD")).rejects.toMatchObject({
+    code: "OUTCOME_SETTLED",
+  });
+  await sweepOwed(w.seat.paymentId);
+  expect((await orgRow(w.seat.paymentId)).status).toBe("REFUNDED");
 });
 
 it("their own session with no verdict yet keeps the share without a date", async () => {
