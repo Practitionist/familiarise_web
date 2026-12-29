@@ -43,12 +43,15 @@ export async function lockOrgMoney(
   tx: Pick<Tx, "billingAccount">,
   organizationId: string,
 ): Promise<number> {
-  const { walletBalancePaise } = await tx.billingAccount.update({
+  await tx.billingAccount.updateMany({
     where: { ownerOrgId: organizationId },
     data: { walletBalancePaise: { increment: 0 } },
+  });
+  const account = await tx.billingAccount.findUnique({
+    where: { ownerOrgId: organizationId },
     select: { walletBalancePaise: true },
   });
-  return walletBalancePaise ?? 0;
+  return account?.walletBalancePaise ?? 0;
 }
 
 /** What of `balancePaise` a lost top-up may take: all of it but the credit we granted. */

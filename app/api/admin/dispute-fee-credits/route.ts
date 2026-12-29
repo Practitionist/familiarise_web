@@ -1,7 +1,6 @@
 /**
- * POST /api/admin/dispute-fee-credits: an administrator records the bank transfer they made to an expert or an
- * organisation who had already paid a dispute fee the bank then gave back. `Dr receivable / Cr CASH`, once per bank
- * reference and never more than the fees given back; the item in Refunds, Needs you ends with it.
+ * POST /api/admin/dispute-fee-credits: an administrator records the bank transfer they made for a returned dispute fee
+ * the payee had already paid: `Dr receivable / Cr CASH`, once per bank reference.
  */
 import { z } from "zod";
 

@@ -109,6 +109,8 @@ it("redacts buyer payment and reason for the host and never returns billing acco
       reason: null,
       payment: null,
       invoiceNumber: null,
+      walletHeldPaise: 0,
+      walletOwedPaise: 0,
       relationship: "HOST",
     },
     {
@@ -117,6 +119,8 @@ it("redacts buyer payment and reason for the host and never returns billing acco
       reason: "buyer reason",
       payment: { id: "own-payment" },
       invoiceNumber: null,
+      walletHeldPaise: 0,
+      walletOwedPaise: 0,
       relationship: "BUYER",
     },
   ]);

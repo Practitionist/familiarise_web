@@ -441,10 +441,8 @@ async function placeHold(tx: Tx, dispute: ReceiptDispute): Promise<number> {
 }
 
 /**
- * The money half of a verdict, inside the transaction whose compare-and-set recorded it. In our favour nothing moves
- * and the hold is over. Against us with no figure yet, nothing is booked, the hold stays and new bookings wait.
- * Otherwise what the bank took is booked once, up to what is left of the receipt; the rest was taken twice and is
- * owed back by the gateway.
+ * The money half of a verdict, in the transaction whose compare-and-set recorded it: a loss is booked once, up to what
+ * is left of the receipt, and the rest is owed back by the gateway. With no figure yet nothing is booked.
  */
 async function settleReceiptVerdictTx(
   tx: Tx,

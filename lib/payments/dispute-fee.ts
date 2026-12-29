@@ -1,9 +1,7 @@
 /**
- * A pre-arbitration or arbitration fee the bank charges on a dispute, booked once per dispute and phase. When a
- * session this payment paid for was confirmed as the expert's absence, or cut short by them, whoever the booking pays
- * for that expert bears it: the expert, or the organisation of one who is salaried. Otherwise the platform does. A
- * fee of theirs is a debt their next payouts pay (`fee-debt.ts`). A ruling that comes later moves the fee once, and
- * a fee the bank gives back leaves whoever bore it.
+ * A pre-arbitration or arbitration fee the bank charges on a dispute, booked once per phase and borne by whoever the
+ * booking pays for an expert confirmed at fault, else by the platform. A later ruling moves it once.
+ * See docs/finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md.
  */
 import {
   DisputeFeePhase,
@@ -154,9 +152,8 @@ async function sessionsOfExtraCharge(
 }
 
 /**
- * Who bears a fee on this payment, or null for the platform: the payee for the host of the first confirmed absence or
- * cut-short session its payer held. In a class or a webinar the payer held only the sessions their own seat covers, up
- * to the day it was released; a member's extra charge answers only for the sessions it paid for.
+ * Who bears a fee on this payment: the payee for the host of the first confirmed absence or cut-short session its payer
+ * held, as their own seat covers it until it was released, and as their extra charge paid for it. Null is the platform.
  */
 export async function expertAtFault(
   tx: Tx,

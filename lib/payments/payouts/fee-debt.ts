@@ -1,9 +1,6 @@
 /**
- * A bank's dispute fee as a debt of whoever bears it, an expert or an organisation, and the way back: a fee that no
- * longer stands is voided under the key that raised it, and what the payee had already paid of it is theirs until
- * staff send it by bank transfer and record that here. An expert's debt is one journal on EXPERT_RECEIVABLE. An
- * organisation's takes the fee from ORG_PAYABLE and moves it to ORG_RECEIVABLE under a `clawback:` twin, which is how
- * every debt its payouts recover is booked.
+ * A bank's dispute fee as a debt of an expert or an organisation, and the way back once it no longer stands. An
+ * organisation's needs a `clawback:` twin from ORG_PAYABLE to ORG_RECEIVABLE, or no payout of theirs recovers it.
  */
 import type { Tx, PrismaLike } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -203,9 +200,8 @@ export async function payeesOfLiftedFees(
 }
 
 /**
- * Staff's own bank transfer of what {@link readFeeCredit} said was due: `Dr receivable / Cr CASH`, once per bank
- * reference and never more in total than they had paid. The money has left, so an amount another debt used in the
- * meantime is recorded all the same, and that debt stands again.
+ * Staff's own transfer of what {@link readFeeCredit} said was due, once per bank reference and never above what the
+ * payee had paid. The money has left, so what another debt used meanwhile is recorded too and that debt stands again.
  */
 export async function recordFeeSentTx(
   tx: Tx,

@@ -120,6 +120,7 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     ledgerEntry: { findMany: async () => [] },
+    disputeFee: { findMany: async () => [] },
     systemEvent: {
       findMany: async (args: EventQuery) => {
         if (args.where.createdAt) mockEventRead(args);

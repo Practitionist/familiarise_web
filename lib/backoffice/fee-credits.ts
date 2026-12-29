@@ -1,7 +1,6 @@
 /**
- * What staff must send by hand: bank fees an expert or an organisation had already paid, which the bank gave back or a
- * ruling took off them. Read from the books each time, so the figure is what we owe now and the item stays, at any
- * age, until the transfer is recorded or the money has paid something else they owed.
+ * What staff must send by hand: bank fees a payee had paid that no longer stand. Read from the books each time, so the
+ * figure is what we owe now and the item stays, at any age, until the transfer is recorded or a debt used the money.
  */
 import type { PrismaLike } from "@/lib/prisma";
 import {

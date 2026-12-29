@@ -60,6 +60,7 @@ vi.mock("../../lib/prisma", () => ({
     },
     refund: { findMany: async () => [] },
     ledgerEntry: { findMany: async () => [] },
+    disputeFee: { findMany: async () => [] },
     referralCreditUsage: {
       findMany: async () => [{ paymentId: "pay-open", amountPaise: 59_000 }],
     },

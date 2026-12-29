@@ -318,7 +318,11 @@ describe.each([
 ])("%s switch off an emptied WALLET", (_door, call) => {
   it("refuses while a wallet shortfall receivable is open", async () => {
     tx.ledgerEntry.findMany.mockResolvedValue([
-      { direction: "DEBIT", amountPaise: 2_000 },
+      {
+        direction: "DEBIT",
+        amountPaise: 2_000,
+        transaction: { idempotencyKey: "overage-restore:event-1" },
+      },
     ]);
     const res = await call();
     expect(res.status).toBe(409);

@@ -31,7 +31,7 @@ const db = vi.hoisted(() => ({
   billingAccount: { findUniqueOrThrow: vi.fn() },
   ledgerEntry: { groupBy: vi.fn() },
   // No open dispute holds anything in the wallet.
-  dispute: { aggregate: vi.fn(async () => ({ _sum: {} })) },
+  dispute: { findMany: vi.fn(async () => []) },
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({
@@ -83,7 +83,7 @@ beforeEach(() => {
     }),
   });
   rzp.fetchMultipleRefund.mockResolvedValue({ items: [] });
-  db.walletTopUp.findMany.mockResolvedValue([topUp]);
+  db.walletTopUp.findMany.mockResolvedValue([{ ...topUp, disputes: [] }]);
   db.billingAccount.findUniqueOrThrow.mockResolvedValue({
     walletBalancePaise: 150_000,
     ownerOrgId: "org_speed_1",
