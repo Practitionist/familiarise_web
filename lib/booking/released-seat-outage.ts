@@ -31,7 +31,7 @@ import {
   storedSessionsSold,
 } from "./class-series";
 import { INCIDENT_UNDATED_SEAT_PREFIX } from "./incident-keys";
-import { isNegativeMoneyOutcome } from "./misses";
+import { voidFinalAt } from "./misses";
 import {
   goodwillPaise,
   moneyOnlyPaise,
@@ -70,16 +70,6 @@ export type RuinedClassSession = {
   outcome?: OccurrenceOutcome | null;
   outcomeConfirmedAt?: Date | null;
 };
-
-/** When a void became final: its confirmation for a verdict against someone, else the void itself; null before that. */
-const finalAt = (s: {
-  voidedAt: Date | null;
-  outcome?: OccurrenceOutcome | null;
-  outcomeConfirmedAt?: Date | null;
-}): Date | null =>
-  isNegativeMoneyOutcome(s.outcome ?? null)
-    ? (s.outcomeConfirmedAt ?? null)
-    : s.voidedAt;
 
 const PAYMENT_SELECT = {
   id: true,
@@ -158,9 +148,9 @@ export function releasedSeatOutagePaise(args: {
   const isRuined = (s: ClassSession) =>
     s.id === args.ruinedId ||
     s.outcome === "PLATFORM_OUTAGE" ||
-    (s.completionStatus === "VOIDED" && finalAt(s) !== null);
+    (s.completionStatus === "VOIDED" && voidFinalAt(s) !== null);
   const missedBy = (s: ClassSession) => {
-    const at = finalAt(s);
+    const at = voidFinalAt(s);
     return !!s.voidedAt && !!at && at <= releasedAt;
   };
   const ruined = new Set(

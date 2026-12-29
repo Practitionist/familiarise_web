@@ -23,6 +23,7 @@ import {
   lateOutagePaise,
   readPlanClose,
 } from "@/lib/booking/late-outage";
+import { planSessionPaise } from "@/lib/booking/plan-session-price";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,
@@ -451,6 +452,13 @@ async function planShares(
     return isOwedInFull(decision) ? restOfShare(db, plan, session) : [];
   }
   const { standing, voids } = planCounts(money, total, session);
+  const close = settlesAtEnd
+    ? null
+    : await readPlanClose(
+        db,
+        { mentorshipId: plan.id, status: plan.status },
+        session.appointmentId,
+      );
   const shares: Share[] = [];
   for (const payment of money.payments) {
     const priced = async () => {
@@ -462,7 +470,17 @@ async function planShares(
       return settlesAtEnd
         ? planEndPaise(plan.id, payment, voids + 1, total) -
             planEndPaise(plan.id, payment, voids, total)
-        : lateNoShowRefundPaise(payment, session.id, total);
+        : lateNoShowRefundPaise(
+            payment,
+            session.id,
+            planSessionPaise({
+              amountPaise: payment.amountPaise,
+              sessionsTotal: total,
+              sessionId: session.id,
+              sessions: money.sessions,
+              closedAt: close?.at ?? null,
+            }),
+          );
     };
     shares.push({ paymentId: payment.id, newPaise: await priced() });
   }

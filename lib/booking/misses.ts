@@ -135,6 +135,16 @@ export const makeUpWindowStart = <T extends Date | string = Date>(
     : o.voidedAt;
 };
 
+/** When a void became final: its confirmation for a verdict against someone, else the void itself; null before that. */
+export const voidFinalAt = (o: {
+  voidedAt: Date | null;
+  outcome?: OccurrenceOutcome | null;
+  outcomeConfirmedAt?: Date | null;
+}): Date | null =>
+  isNegativeMoneyOutcome(o.outcome ?? null)
+    ? (o.outcomeConfirmedAt ?? null)
+    : o.voidedAt;
+
 /** The last instant a make-up of this miss may start: 14 days after its window started, counted from `now` while a void's verdict waits. */
 export function makeUpStartDeadline(
   source: MissedSessionDates<Date | string>,

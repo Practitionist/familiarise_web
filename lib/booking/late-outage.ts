@@ -22,7 +22,6 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { refundPaidForPaise } from "./class-series";
 import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
-import { sessionShareOf } from "./entitlement";
 import { isSettleableVoidVerdict } from "./misses";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
 import {
@@ -31,6 +30,7 @@ import {
   planAdvancesPaise,
 } from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
+import { PLAN_SESSION_SELECT, planSessionPaise } from "./plan-session-price";
 import { takenOffByName } from "./plan-refund";
 import { LIVE_MENTORSHIP_STATUSES } from "./transitions";
 
@@ -232,17 +232,16 @@ async function priceLateOutage(
   const marker = payment.refundOwedKey;
   if (marker && refundNamesSession(marker, occ.id)) return { kind: "whole" };
 
-  const outages = await tx.appointmentOccurrence.findMany({
-    where: {
-      appointmentId: occ.appointmentId,
-      id: { not: occ.id },
-      OR: [
-        { outcome: "PLATFORM_OUTAGE" },
-        { outcome: "HOST_ABSENT", outcomeConfirmedAt: { not: null } },
-      ],
-    },
-    select: RUINED_SELECT,
+  const sessions = await tx.appointmentOccurrence.findMany({
+    where: { appointmentId: occ.appointmentId },
+    select: { ...PLAN_SESSION_SELECT, ...RUINED_SELECT },
   });
+  const outages = sessions.filter(
+    (o) =>
+      o.id !== occ.id &&
+      (o.outcome === "PLATFORM_OUTAGE" ||
+        (o.outcome === "HOST_ABSENT" && o.outcomeConfirmedAt)),
+  );
   const takenOff = await takenOffByName(tx, payment.id, [
     occ.id,
     ...outages.map((o) => o.id),
@@ -260,9 +259,9 @@ async function priceLateOutage(
     ? plan.sessionsTotal * 10_000
     : Number(payment.amountPaise);
   /** What the plan owed at its close, on top of what the close knew, with `sessions` ruined; before anything given back. */
-  const owing = (sessions: readonly RuinedSession[]) => {
+  const owing = (ruined: readonly RuinedSession[]) => {
     const as = (kind: ReturnType<typeof pricedAs>) =>
-      sessions.filter((o) => pricedAs(o, close) === kind);
+      ruined.filter((o) => pricedAs(o, close) === kind);
     const requoted = close.cancel
       ? requoteWithLateOutages(
           {
@@ -275,9 +274,17 @@ async function priceLateOutage(
           as("void").length,
         ).refundPaise
       : 0;
-    return (
-      requoted +
-      as("held").length * sessionShareOf(grossPaise, 1, plan.sessionsTotal)
+    return as("held").reduce(
+      (sum, { id: sessionId }) =>
+        sum +
+        planSessionPaise({
+          amountPaise: grossPaise,
+          sessionsTotal: plan.sessionsTotal,
+          sessionId,
+          sessions,
+          closedAt: close.at,
+        }),
+      requoted,
     );
   };
   const adds = owing([...others, occ]) - owing(others);

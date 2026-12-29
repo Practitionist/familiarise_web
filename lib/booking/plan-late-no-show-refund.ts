@@ -28,6 +28,7 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import { expertAbsentRefundKey } from "./expert-absent-refund";
 import { refundNamesSession } from "./plan-no-show-rules";
+import { PLAN_SESSION_SELECT, planSessionPaise } from "./plan-session-price";
 
 export interface LateNoShowRefund {
   /** Something is still owed for the session: by these markers, or an operator's credit return. */
@@ -45,7 +46,7 @@ type PaymentRefund = {
 };
 
 /**
- * What one payment still owes for the session: its share less the refunds naming the session that
+ * What one payment still owes for the session: `sharePaise`, its price, less the refunds naming the session that
  * have succeeded, capped at the balance it would hold if a refund by name still in flight failed.
  */
 export function lateNoShowRefundPaise(
@@ -59,19 +60,17 @@ export function lateNoShowRefundPaise(
     }[];
   },
   occurrenceId: string,
-  sessionsTotal: number,
+  sharePaise: number,
 ): number {
-  if (sessionsTotal <= 0 || payment.amountPaise <= 0) return 0;
   const named = (r: PaymentRefund) =>
     !!r.dedupeKey && refundNamesSession(r.dedupeKey, occurrenceId);
   const paidForSession = payment.refunds
     .filter((r) => named(r) && r.status === "SUCCEEDED")
     .reduce((sum, r) => sum + r.amountPaise, 0);
-  const share = Math.floor(payment.amountPaise / sessionsTotal);
   return Math.max(
     0,
     Math.min(
-      share - paidForSession,
+      sharePaise - paidForSession,
       owedBalancePaise(payment.amountPaise, {
         refunds: payment.refunds.filter(
           (r) => !(named(r) && r.status === "PENDING"),
@@ -131,6 +130,8 @@ export async function oweLateNoShowRefundTx(
     appointmentId: string;
     occurrenceId: string;
     sessionsTotal: number;
+    /** When the plan closed, if its history says so. */
+    closedAt: Date | null;
     reason: string;
   },
 ): Promise<LateNoShowRefund> {
@@ -159,6 +160,10 @@ export async function oweLateNoShowRefundTx(
       },
     },
   });
+  const sessions = await tx.appointmentOccurrence.findMany({
+    where: { appointmentId: args.appointmentId },
+    select: PLAN_SESSION_SELECT,
+  });
   const owed: LateNoShowRefund = { owes: false, reviewed: false, markers: [] };
   for (const payment of payments) {
     const key = expertAbsentRefundKey(args.occurrenceId, payment.id);
@@ -169,6 +174,13 @@ export async function oweLateNoShowRefundTx(
     ) {
       continue;
     }
+    const sharePaise = planSessionPaise({
+      amountPaise: payment.amountPaise,
+      sessionsTotal: args.sessionsTotal,
+      sessionId: args.occurrenceId,
+      sessions,
+      closedAt: args.closedAt,
+    });
     const credit =
       payment.amountPaise === 0 && isFreeCreditIntent(payment.paymentIntent);
     if (credit) {
@@ -185,11 +197,7 @@ export async function oweLateNoShowRefundTx(
         continue;
       }
     } else {
-      const due = lateNoShowRefundPaise(
-        payment,
-        args.occurrenceId,
-        args.sessionsTotal,
-      );
+      const due = lateNoShowRefundPaise(payment, args.occurrenceId, sharePaise);
       await coverWithGoodwill(tx, {
         paymentId: payment.id,
         owedPaise: lateNoShowRefundPaise(
@@ -198,7 +206,7 @@ export async function oweLateNoShowRefundTx(
             refunds: payment.refunds.filter((r) => r.purpose !== "GOODWILL"),
           },
           args.occurrenceId,
-          args.sessionsTotal,
+          sharePaise,
         ),
         sendsPaise: due,
         goodwillPaise: goodwillRoomPaise(payment),
@@ -211,9 +219,7 @@ export async function oweLateNoShowRefundTx(
     // The whole share (for credit, the whole return): the drive nets a refund by name.
     const marker: RefundOwedMarker = {
       paymentId: payment.id,
-      amountPaise: credit
-        ? null
-        : Math.floor(payment.amountPaise / args.sessionsTotal),
+      amountPaise: credit ? null : sharePaise,
       key,
       reason: args.reason,
     };

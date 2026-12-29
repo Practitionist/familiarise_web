@@ -497,10 +497,10 @@ async function stampSettledPlanRefunds(
       owedBalancePaise(payment.amountPaise, payment),
     );
   const close = await closeOf(tx, occ);
-  /** Money the closed plan already gave back towards this session comes off its unit. */
+  /** Money the closed plan already gave back towards this session comes off its price. */
   const stillOwedOf = async (h: Held) => {
-    const unit = owedOf(h);
     if (!close) {
+      const unit = owedOf(h);
       const share = sessionShareOf(
         h.payment.amountPaise,
         1,
@@ -520,7 +520,7 @@ async function stampSettledPlanRefunds(
       paymentId: h.payment.id,
       sessionsTotal: sessionsTotalOf(plan),
     });
-    return short.kind === "owed" ? Math.min(unit, short.amountPaise) : 0;
+    return short.kind === "owed" ? short.amountPaise : 0;
   };
   const rows: Prisma.IncidentRemedyCreateManyInput[] = [];
   for (const { payment, seat } of held) {

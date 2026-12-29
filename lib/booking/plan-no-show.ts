@@ -19,6 +19,7 @@ import {
   CANCELLED_PLAN_VOID_REASON,
   EXPERT_ABSENT_REFUND_REASON,
 } from "./expert-absent-refund";
+import { readPlanClose } from "./late-outage";
 import { isSettleableVoidVerdict } from "./misses";
 import { readOverlappingOutages } from "./outage-windows";
 import {
@@ -141,6 +142,28 @@ type PlanNoShowRow = NonNullable<
 >;
 type PlanNoShowPlan = NonNullable<PlanNoShowRow["appointment"]["mentorship"]>;
 
+/** Owes the session's share on a plan that has closed; the close says which of its sessions it kept. */
+async function oweSessionShareTx(
+  tx: Tx,
+  occ: PlanNoShowRow,
+  sub: PlanNoShowPlan,
+  reason: string,
+): Promise<LateNoShowRefund> {
+  const { appointmentId, id: occurrenceId } = occ;
+  const close = await readPlanClose(
+    tx,
+    { mentorshipId: sub.id, status: sub.status },
+    appointmentId,
+  );
+  return oweLateNoShowRefundTx(tx, {
+    appointmentId,
+    occurrenceId,
+    sessionsTotal: sessionsTotalOf(sub),
+    closedAt: close?.at ?? null,
+    reason,
+  });
+}
+
 /**
  * A later ruling on a session whose no-show was already applied, after its plan closed counting it
  * as held: no second strike or extension, only the session's refund if it is still owed, and one
@@ -152,12 +175,7 @@ async function owedAgainTx(
   sub: PlanNoShowPlan,
   prior: PriorVerdict,
 ): Promise<PlanNoShowApplied | null> {
-  const late = await oweLateNoShowRefundTx(tx, {
-    appointmentId: occ.appointmentId,
-    occurrenceId: occ.id,
-    sessionsTotal: sessionsTotalOf(sub),
-    reason: refundReason(prior),
-  });
+  const late = await oweSessionShareTx(tx, occ, sub, refundReason(prior));
   const learnerUserId = sub.requestedBy?.userId;
   if (!late.owes || !learnerUserId) {
     return late.markers.length > 0
@@ -250,12 +268,7 @@ export async function applyPlanNoShowTx(
   }
   const late =
     effect === "ended" && closeKeptItsMoney(sub.status, args.prior)
-      ? await oweLateNoShowRefundTx(tx, {
-          appointmentId: occ.appointmentId,
-          occurrenceId: occ.id,
-          sessionsTotal: sessionsTotalOf(sub),
-          reason: refundReason(args.prior),
-        })
+      ? await oweSessionShareTx(tx, occ, sub, refundReason(args.prior))
       : null;
   await recordExpertStrike(tx, {
     expertProfileId: plan.expertProfileId,
@@ -328,12 +341,12 @@ export async function oweCancelledPlanVoidTx(
   ) {
     return null;
   }
-  const { markers } = await oweLateNoShowRefundTx(tx, {
-    appointmentId: occ.appointmentId,
-    occurrenceId: occ.id,
-    sessionsTotal: sessionsTotalOf(sub),
-    reason: CANCELLED_PLAN_VOID_REASON,
-  });
+  const { markers } = await oweSessionShareTx(
+    tx,
+    occ,
+    sub,
+    CANCELLED_PLAN_VOID_REASON,
+  );
   return markers.length > 0 ? { notices: null, refunds: markers } : null;
 }
 

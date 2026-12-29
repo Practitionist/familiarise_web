@@ -117,9 +117,9 @@ export async function touchBatchedEarnings(
 
 /**
  * Holds the earnings of payments whose refund a person sizes, in the commit
- * that writes the item. An earning in a payout not yet sent leaves it, as an
- * owed refund's stamp takes it out; the hold comes first, so no batch can claim
- * a ready earning once the payouts are read.
+ * that writes the item. An earning in a payout whose send has not started leaves
+ * it, claimed or not; the hold comes first, so no batch can claim a ready
+ * earning once the payouts are read.
  */
 export async function holdForPersonsAnswer(
   tx: Tx,
@@ -140,6 +140,7 @@ export async function holdForPersonsAnswer(
     tx,
     holds.map((h) => h.paymentId),
     "Cancelled: a refund on a linked payment waits for a person",
+    { claimedUnsent: true },
   );
   if (cancelled.expert.length + cancelled.org.length > 0) {
     await holdPaymentEarnings(tx, holds);

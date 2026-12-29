@@ -26,7 +26,10 @@ import { seatClassBuyer } from "./harness-class-series";
 import { refundedPaise } from "./harness-refunds";
 import { removalLapses } from "./harness-release-doors";
 import { leaveAsShown } from "./harness-seat-leave";
-import { settledRoomWithStay } from "./harness-verdicts";
+import {
+  settledRoomWithStay,
+  windowCloses as verdictWindowCloses,
+} from "./harness-verdicts";
 
 realRefundsEachTest();
 
@@ -90,13 +93,7 @@ async function judgedAbsent(w: World, open: boolean) {
   });
   await settledRoomWithStay(occurrenceId, w.seat.userId, at);
 }
-const windowCloses = async (w: World) => {
-  await prisma.appointmentOccurrence.update({
-    where: { id: w.cls.occurrenceIds[0] },
-    data: { outcomeAt: new Date(Date.now() - 49 * HOUR_MS) },
-  });
-  await confirmClosedOutcomes(new Date(), () => false);
-};
+const windowCloses = (w: World) => verdictWindowCloses(w.cls.occurrenceIds[0]);
 
 /** Each share as the status it has, or had when a removal's hold froze it, and what it still owes. */
 const pay = async (w: World) =>

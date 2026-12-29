@@ -8,7 +8,7 @@ import {
   type ParticipantStatus,
   type PaymentStatus,
 } from "@prisma/client";
-import prisma from "../../../lib/prisma";
+import prisma, { type Tx } from "../../../lib/prisma";
 import { seedUser } from "../seed";
 
 export const HOUR_MS = 3_600_000;
@@ -409,4 +409,29 @@ export async function untilLockWaiter(
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+}
+
+const OPEN_TX = { timeout: 25_000, maxWait: 10_000 };
+
+/** Runs `first`, starts `second` on another connection once it has written, and commits `first` only when `second` waits on it. */
+export async function firstCommitsWhileSecondWaits<A, B>(
+  first: (tx: Tx) => Promise<A>,
+  second: (tx: Tx) => Promise<B>,
+) {
+  let written!: () => void;
+  const hasWritten = new Promise<void>((resolve) => (written = resolve));
+  let commit!: () => void;
+  const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+  const one = prisma.$transaction(async (tx) => {
+    const answer = await first(tx);
+    written();
+    await mayCommit;
+    return answer;
+  }, OPEN_TX);
+  await hasWritten;
+  const two = prisma.$transaction(second, OPEN_TX);
+  const settled = Promise.allSettled([one, two]);
+  await untilLockWaiter();
+  commit();
+  return settled;
 }
