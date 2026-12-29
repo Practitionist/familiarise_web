@@ -187,3 +187,32 @@ export const deliverCompletion = (providerPayoutId: string) =>
     status: "processed",
     utr: `utr_${randomUUID()}`,
   });
+
+/** An organisation's READY share of one booking; the expert's own share is not the subject, so it waits. */
+export async function seedReadyOrgShare(
+  organizationId: string,
+  expertProfileId: string,
+  paise: number,
+) {
+  const expert = await seedReadyEarning(
+    expertProfileId,
+    (await seedLearner()).userId,
+    paise,
+  );
+  await prisma.expertEarnings.update({
+    where: { id: expert.id },
+    data: { status: "PENDING", holdUntilAt: null },
+  });
+  return prisma.organizationEarnings.create({
+    data: {
+      organizationId,
+      paymentId: expert.paymentId,
+      grossAmountPaise: expert.grossAmountPaise,
+      platformFeePaise: BigInt(0),
+      orgSharePaise: BigInt(paise),
+      expertSharePaise: BigInt(0),
+      status: "READY",
+      holdUntilAt: new Date(Date.now() - HOUR_MS),
+    },
+  });
+}
