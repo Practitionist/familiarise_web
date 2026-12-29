@@ -70,7 +70,7 @@ The invoice is held as a `DRAFT` when the organisation requires a purchase order
 
 Each platform door below needs `invoices.manage`, a step-up sign-in and a reason, and writes one ops-log row; see [admin money doors](../70-operations/02-admin-money-doors.md).
 
-**Paying by card.** `POST .../invoices/[invoiceId]/pay` (`billing.manage`) creates a Razorpay order for what is still owed (the total less issued credit notes, receipts and [the credit of earlier invoices](#credit-left-on-a-paid-invoice)). An organisation awaiting verification may pay; a suspended one may not (409 `ORG_SUSPENDED`). It reuses a stored order only while the amount is unchanged. Otherwise it reads the order at Razorpay first: a captured payment is applied, a live one answers `PAYMENT_IN_PROGRESS`, and only an empty order is replaced, by a compare-and-set on the old reference with the debt re-read. An order Razorpay calls `paid` is replaced only once every parked capture on it is refunded in full. A checkout tab can still capture on a replaced order; the capture finds the invoice through the order's notes and settles or parks it.
+**Paying by card.** `POST .../invoices/[invoiceId]/pay` (`billing.manage`) creates a Razorpay order for what is still owed (the total less issued credit notes, receipts and [the credit of earlier invoices](07-credit-on-a-paid-invoice.md)). An organisation awaiting verification may pay; a suspended one may not (409 `ORG_SUSPENDED`). It reuses a stored order only while the amount is unchanged. Otherwise it reads the order at Razorpay first: a captured payment is applied, a live one answers `PAYMENT_IN_PROGRESS`, and only an empty order is replaced, by a compare-and-set on the old reference with the debt re-read. An order Razorpay calls `paid` is replaced only once every parked capture on it is refunded in full. A checkout tab can still capture on a replaced order; the capture finds the invoice through the order's notes and settles or parks it.
 
 The `reconcile-org-invoice-payments` job (six times a day, five invoices a run) recovers captures whose webhook was missed, from the order references kept on `ISSUED`, `OVERDUE` and `PAID` invoices. A bank settlement keeps the reference even after `PAID`, and the job retires it only after inspecting the order. The audit row records a replaced order's id, but the job does not read it. A reference lost altogether, or cleared by a void or an overage-base credit note, cannot be recovered. See [worker recovery](../../jobs/04-worker-recovery.md#invoice-captures-and-uncertain-checkout-state).
 
@@ -87,26 +87,6 @@ The `reconcile-org-invoice-payments` job (six times a day, five invoices a run) 
 **Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue already came off its booking when it was credited, so it is not billed again. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND`, one that still holds a payment `INVOICE_PART_PAID_USE_REFUND`, and one whose own credit already paid a later invoice `INVOICE_CREDIT_USED_ELSEWHERE`. Credit it took itself does not stop a void: it is free again for the next invoice. An e-invoice reference is not cancelled; the credit note corrects it.
 
 **Issue a held draft.** `POST .../invoices/[invoiceId]/issue` issues a `DRAFT`, naming a purchase order if one is required. The due date keeps the draft's terms, counted from now. It refuses a draft whose bookings changed since (`INVOICE_BOOKINGS_CHANGED`), or whose tax no longer matches the buyer's state or the LUT; cancel it and raise it again.
-
-## Credit left on a paid invoice
-
-**Decided** 29 December 2026 by the owner. **Enforced by** `completeInvoiceIssue` (`lib/payments/billing/invoice-credit.ts`), the last step of every issue: the rollup, the licence invoice, a manual invoice and a held draft.
-
-A credit note on an invoice that is already paid leaves the organisation in credit. Its next invoice uses that credit by itself, in the transaction that issues it, the oldest credit first. A draft takes none until it is issued. The total and its GST never change; only what is left to pay falls.
-
-| Credit     | The next invoice | Left to pay                   | Credit left for the one after |
-| ---------- | ---------------- | ----------------------------- | ----------------------------- |
-| ₹11,800.00 | ₹50,000.00       | ₹38,200.00                    | none                          |
-| ₹11,800.00 | ₹5,000.00        | nothing: it is `PAID` at once | ₹6,800.00                     |
-
-- **What is credit.** An invoice's credit notes, what is left of its receipts and the credit it took, less its total and less its credit already used, when that is above zero. Money the gateway sent back (`returnedPaise`) is not credit.
-- **One place says what is owed.** `lib/payments/billing/invoice-balance.ts` answers what an invoice still owes and what credit it has left. The Pay button, captures, bank transfers, dunning, the credit limit, the report and both sides' pages read it.
-- **An invoice credit pays in full** is settled by `settleOrgInvoicePaid` in the same transaction: its extra charges become `CHARGED`, held earnings are released, and no order, reminder or dunning follows.
-- **Which credit paid which invoice** is an `InvoiceCreditUse` row for each use. Two invoices issued at the same moment lock the invoice the credit came from, so they never use the same credit.
-- **No journal is posted.** `ORG_RECEIVABLE` is one account for the organisation, and the credit note already lowered it.
-- **A gateway refund of an invoice whose credit was already used** can send the same money back twice. The invoice is not made due again; `INVOICE_CREDIT_REFUNDED_TWICE` names the amount for a person.
-
-The organisation's invoice page, the PDF and the emails say "Credit from earlier invoices", the amount and the invoice it came from. Billing and our own page of the organisation say how much is left for the next invoice.
 
 ## The registered address
 
