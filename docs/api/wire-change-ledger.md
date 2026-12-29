@@ -1198,6 +1198,20 @@ Nothing is renamed. A dispute can now be about a wallet top-up, an invoice payme
 
 In the database `Dispute.paymentId` is nullable, and `WalletTopUp` and `OrganizationInvoiceReceipt` gain `returnedPaise`, `ParkedCapture` gains `takenBackMinor`, and `DisputeFee` is new.
 
+### 6.46 A booking and the organisation's limit (`claude/mentorship-limits`)
+
+Nothing is renamed. One response key is added, a refusal comes earlier, and only what the organisation pays counts.
+
+| Route                                                     | Dir | Old                                                                                     | New                                                                                                            |
+| --------------------------------------------------------- | --- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/checkout/overage-preview` | res | absent                                                                                  | `sessionsFit: { now, total }` for a mentorship on a programme that blocks, else null. Warn while `now < total` |
+| the same route                                            | res | `fundingRefusal` was about coverage or GST only                                         | also `PROGRAM_SESSION_CAP_REACHED` when no session of the mentorship fits; its `marginalPaise` is then 0       |
+| the same route                                            | res | a booking on the member's own card quoted a charge or a refusal                         | `applicable: false`                                                                                            |
+| `POST /api/checkout`                                      | res | 402 `PROGRAM_SESSION_CAP_REACHED` for a booking on the member's own card past the limit | sold; it uses none of the limit                                                                                |
+| `PATCH /api/bookings/mentorships/[mentorshipId]/allocate` | res | past the limit: 402 with an internal sentence, or 500                                   | 402 `PROGRAM_CAP_EXHAUSTED` with a sentence for the expert                                                     |
+| `GET .../programs/[programId]/assignments/[assignmentId]` | res | `utilizations` held every booking under the place                                       | only those the organisation paid for                                                                           |
+| `POST /api/checkout`                                      | res | sold a mentorship with no session left on the organisation                              | 402 `PROGRAM_SESSION_CAP_REACHED` with `error`, before any order                                               |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

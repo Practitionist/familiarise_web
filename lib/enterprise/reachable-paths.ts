@@ -267,7 +267,7 @@ export function getPermutationGuidance(params: {
       code: "PERSONAL_CHARGE_ORG",
       title: "Personal-card funding with organization-paid overages",
       message:
-        "Members pay the base session price on their personal card while the organization accrues a postpaid GST invoice charge for the over-cap portion.",
+        "Members pay the whole price on their personal card, so their bookings use none of the program's limit and the organization is charged nothing past it.",
       recommendation:
         "Use BLOCK or CHARGE_MEMBER for personal-card programs, or switch to WALLET/INVOICE funding if the organization intends to sponsor sessions.",
       requiresConfirmation: true,
@@ -347,9 +347,9 @@ export function getPermutationGuidance(params: {
     return {
       tier: "ADVANCED",
       code: "PERSONAL_PROGRAM_ALLOWANCE",
-      title: "Personal-card checkout with program metering",
+      title: "Personal-card checkout under a program",
       message:
-        "Members pay on their personal card while bookings are validated against the program's curated panel and metered against their cycle allowance.",
+        "Members pay on their personal card while bookings are validated against the program's curated panel. They use none of the cycle allowance.",
       recommendation:
         "Use this mode for corporate-negotiated access or reimbursement tracking where employees pay out of pocket at checkout.",
       requiresConfirmation: false,

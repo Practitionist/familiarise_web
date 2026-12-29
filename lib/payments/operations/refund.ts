@@ -1695,6 +1695,7 @@ async function reverseSettledRefund(
         refundAmountPaise: input.amountPaise,
         paymentAmountPaise: payment.amountPaise,
       },
+      completesRefund: completesFullRefund,
     });
     // A full reversal has already taken every unbilled base off.
     if (!fullyReversed) await lowerBaseAccrualsAfterRefund(tx, payment.id);

@@ -11,7 +11,12 @@
 
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { callsTo, resetRecording, settled } from "../fixtures/recording-prisma";
+import {
+  callsTo,
+  resetRecording,
+  rows,
+  settled,
+} from "../fixtures/recording-prisma";
 import { mockAuthState } from "../fixtures/auth-mocks";
 
 vi.mock(
@@ -207,14 +212,16 @@ const reads: Case[] = [
     "overage preview",
     "programAssignment",
     "findFirst",
-    () =>
-      previewOverageForBooking({
+    () => {
+      rows["billingAccount.findUnique"] = { fundingSource: "WALLET" };
+      return previewOverageForBooking({
         organizationId: ORG,
         orgMembershipId: "m1",
         coveredPlanType: "CONSULTATION",
         bookingPricePaise: 100000,
         engagementsConsumed: 1,
-      }),
+      });
+    },
   ],
   [
     "group participants (webinar)",

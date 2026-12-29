@@ -34,7 +34,7 @@ erDiagram
   }
 ```
 
-`BookingUtilization` is unique per payment and holds what that booking has drawn. `UsageLedgerEntry` gets one signed row for every draw and every give-back, and the database refuses to change or delete one (`usage_ledger_entry_immutable`). The three counters on the seat are caches of that log, checked by `reconcile-ledgers`.
+`BookingUtilization` is unique per payment and holds what that booking has drawn. A consultation, webinar or class the member paid for has this row too, for reports, but draws nothing; a mentorship the member paid for has none. `UsageLedgerEntry` gets one signed row for every draw and every give-back, and the database refuses to change or delete one (`usage_ledger_entry_immutable`). The three counters on the seat are caches of that log, checked by `reconcile-ledgers`.
 
 ## Assigning a seat
 
@@ -100,7 +100,7 @@ flowchart TD
   H -->|"CHARGE_MEMBER"| J["Member side charge,<br/>earnings held"]
 ```
 
-Both refusals roll the whole booking back, so nothing is stored. The ceiling is `maxOveragePerCyclePaise`: the over-cap total of this seat, base and surcharge without GST, leaving out reversed and failed charges. A seat carried over by a [programme supersede](#changing-and-retiring-a-programme) with the same start date also counts the old seat's charges. Under `PERSONAL` funding the meter and `BLOCK` still apply, but a charging behaviour just lets the booking through.
+Both refusals roll the whole booking back, so nothing is stored. The ceiling is `maxOveragePerCyclePaise`: the over-cap total of this seat, base and surcharge without GST, leaving out reversed and failed charges. A seat carried over by a [programme supersede](#changing-and-retiring-a-programme) with the same start date also counts the old seat's charges. A booking the member pays for (`PERSONAL` funding) uses none of the cap, so neither limit applies to it.
 
 The price cap, the surcharge, what each funding rail does, and the `OverageEvent` states are on [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md), and the time limits for an unpaid member charge on [unpaid member charges](../../finance/50-b2b/06-unpaid-member-charges.md). Checkout shows a preview before Pay, and checkout decides.
 

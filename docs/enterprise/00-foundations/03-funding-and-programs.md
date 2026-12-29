@@ -106,7 +106,7 @@ A credit pool meters what a consultation, webinar or class is charged, **GST inc
 
 The meter moves in one conditional write inside the booking transaction, so under `BLOCK` two bookings cannot both take the last unit.
 
-**A mentorship's cap is checked late.** The organisation pays the whole plan at checkout, but the meter runs as sessions are scheduled. Under `BLOCK`, scheduling a session past the cap fails (402, `PROGRAM_CAP_EXHAUSTED`) although the plan is already paid for. A refund gives the units back to the seat.
+**A mentorship is metered late.** The organisation pays the whole plan at checkout, but the meter runs as sessions are scheduled. Under `BLOCK`, checkout refuses it when no session fits the cap today and warns when only some do. It reserves nothing. A session counts on the day its time is set, so setting one past the cap fails (402, `PROGRAM_CAP_EXHAUSTED`), even for a time in the next period. A refund gives the units back to the seat ([the rule](../../finance/50-b2b/03-rate-cards-and-overage.md#mentorships)).
 
 ## What happens at the cap
 
@@ -118,7 +118,7 @@ The meter moves in one conditional write inside the booking transaction, so unde
 | `CHARGE_ORG`    | It goes through and the organisation owes the over-cap part: on its next invoice, or, from a wallet that already paid the price, only the surcharge and its GST.    |
 | `CHARGE_MEMBER` | **Accepted today.** It goes through, the member gets a separate card payment for the over-cap part, and the expert's earnings are held until that charge is closed. |
 
-On `PERSONAL` funding the meter and `BLOCK` still apply to a member who holds a seat. Under either charging behaviour the booking simply goes through: the card has paid the full price, and checkout records no overage charge.
+On `PERSONAL` funding none of this applies. The member's card paid the full price, so the booking uses none of the cap, is never refused by it and records no overage charge ([who counts](../../finance/50-b2b/03-rate-cards-and-overage.md#who-paid-decides-what-counts)).
 
 Three settings shape the charge. The over-cap part is a slice of the real price rather than a flat per-session fee, because consulting rates differ.
 
