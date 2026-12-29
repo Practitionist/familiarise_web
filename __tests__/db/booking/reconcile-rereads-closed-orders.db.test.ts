@@ -11,7 +11,9 @@
  *    a repeat read or pending work;
  *  - refund failures, network faults included, fail the run and are reported once;
  *  - a marker left by a gateway refund that failed to import is retried for the rest only;
- *  - `limit: 1` still reaches a closed order while pending work is due.
+ *  - `limit: 1` still reaches a closed order while pending work is due;
+ *  - a member's overage charge we closed is settled or returned by the overage rail, as its webhook would;
+ *  - of an order's captures the one in INR is applied and every other one is parked, whichever comes first.
  */
 import {
   afterAll,
@@ -31,6 +33,7 @@ import {
   seedHost,
   seedOneToOne,
 } from "./harness";
+import { BASE, CARVED, SEAT, seedCarvedSeat } from "./harness-overage";
 import { refundedPaise } from "./harness-refunds";
 
 /** The gateway's refund call; everything else in the module stays real. */
@@ -132,6 +135,10 @@ import {
   handlePaymentFailure,
   handlePaymentSuccess,
 } from "../../../lib/payments/webhooks/handlers";
+import {
+  handleOverageMemberFailure,
+  handleOverageMemberSuccess,
+} from "../../../lib/payments/webhooks/overage-handlers";
 import { CronLockHeldError } from "../../../lib/cron/with-cron-lock";
 import { refundPayment } from "../../../lib/payments/operations/refund";
 import { refundDoor } from "./harness-edges";
@@ -143,6 +150,8 @@ const PRICE_PAISE = 80_000;
 /** What Razorpay answers per order (`/orders/:id/payments`) and per payment (`/payments/:id/refunds`). */
 const gatewayOrders = new Map<string, Array<Record<string, unknown>>>();
 const gatewayRefunds = new Map<string, Array<Record<string, unknown>>>();
+/** Orders Razorpay answers as paid; every other one is still `created`. */
+const paidOrders = new Set<string>();
 const ORDER_PAYMENTS = /\/v1\/orders\/([^/]+)\/payments$/;
 const PAYMENT_REFUNDS = /\/v1\/payments\/([^/?]+)\/refunds(?:\?(.*))?$/;
 /** Payments whose refund list the gateway cannot serve right now. */
@@ -168,7 +177,10 @@ const mockFetch = vi.fn(async (input: string | URL) => {
     );
     return new Response(JSON.stringify({ items }), { status: 200 });
   }
-  return new Response(JSON.stringify({ status: "created" }), { status: 200 });
+  const status = paidOrders.has(url.split("/").at(-1) ?? "")
+    ? "paid"
+    : "created";
+  return new Response(JSON.stringify({ status }), { status: 200 });
 });
 const readsOf = (orderId: string) =>
   mockFetch.mock.calls.filter(([input]) =>
@@ -265,6 +277,7 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
   });
   beforeEach(async () => {
     gatewayOrders.clear();
+    paidOrders.clear();
     gatewayRefunds.clear();
     unreadableRefunds.clear();
     mockFetch.mockClear();
@@ -752,5 +765,171 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
     expect(run.closedOrdersRead).toBe(1);
     expect(readsOf(closed.paymentIntent)).toBe(1);
     expect(statusReadsOf(pending.paymentIntent)).toBe(1);
+  });
+
+  describe("a member's ₹600 overage charge whose order we closed", () => {
+    /** The ₹3,000 seat after the member's charge failed: the ₹600 is back on the organisation. */
+    async function failedCharge() {
+      const seat = await seedCarvedSeat("INVOICE_ACCRUAL");
+      await handleOverageMemberFailure(seat.sideOrder);
+      await closedAt(seat.sideId, HOUR);
+      return seat;
+    }
+    const chargeOf = (sideId: string) =>
+      prisma.payment.findUniqueOrThrow({
+        where: { id: sideId },
+        select: {
+          paymentStatus: true,
+          gatewayPaymentId: true,
+          overageEvents: { select: { chargeStatus: true } },
+        },
+      });
+    const seatPaise = async (id: string) =>
+      Number(
+        (await prisma.payment.findUniqueOrThrow({ where: { id } })).amountPaise,
+      );
+
+    it("keeps a late payment and takes it off the organisation's booking, once, as the webhook does", async () => {
+      const seat = await failedCharge();
+      expect(await seatPaise(seat.parentId)).toBe(SEAT);
+      const payId = gatewayPaymentId();
+      gatewayOrders.set(seat.sideOrder, [captured(payId, BASE)]);
+
+      const run = await reconcilePaymentStatus();
+      await reconcilePaymentStatus();
+      await handleOverageMemberSuccess(seat.sideOrder, BASE, payId);
+
+      expect(run).toMatchObject({
+        errors: [],
+        lateCaptures: [],
+        reconciledCount: 1,
+        succeededCount: 1,
+      });
+      expect(readsOf(seat.sideOrder)).toBe(1);
+      expect(await chargeOf(seat.sideId)).toEqual({
+        paymentStatus: "SUCCEEDED",
+        gatewayPaymentId: payId,
+        overageEvents: [{ chargeStatus: "CHARGED" }],
+      });
+      expect(await seatPaise(seat.parentId)).toBe(CARVED);
+      expect(mockCreateRefund).not.toHaveBeenCalled();
+    });
+
+    it("returns a late payment in full, once, when the booking's refunds left no room for it", async () => {
+      const seat = await failedCharge();
+      await prisma.refund.create({
+        data: {
+          paymentId: seat.parentId,
+          amountPaise: 280_000,
+          refundId: `internal_${randomUUID()}`,
+          status: "SUCCEEDED",
+          paymentGateway: "RAZORPAY",
+        },
+      });
+      gatewayOrders.set(seat.sideOrder, [captured(gatewayPaymentId(), BASE)]);
+
+      const run = await reconcilePaymentStatus();
+      await reconcilePaymentStatus();
+
+      expect(run.errors).toEqual([]);
+      expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+      expect(await refundedPaise(seat.sideId)).toBe(BASE);
+      expect((await chargeOf(seat.sideId)).overageEvents).toEqual([
+        { chargeStatus: "REVERSED" },
+      ]);
+      expect(await seatPaise(seat.parentId)).toBe(SEAT);
+    });
+
+    it("leaves one partly refunded at the gateway for a person, and says so", async () => {
+      const seat = await failedCharge();
+      gatewayOrders.set(seat.sideOrder, [
+        { ...captured(gatewayPaymentId(), BASE), amount_refunded: 10_000 },
+      ]);
+
+      const run = await reconcilePaymentStatus();
+
+      expect(run.errors).toEqual([expect.stringContaining(seat.sideId)]);
+      expect((await chargeOf(seat.sideId)).paymentStatus).toBe("FAILED");
+      expect(mockCreateRefund).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("an order that holds a capture not in INR", () => {
+    const usd = (id: string) => ({ ...captured(id, 900), currency: "USD" });
+    const parkedOn = (orderId: string) =>
+      prisma.parkedCapture.findMany({
+        where: { gatewayOrderId: orderId },
+        orderBy: { gatewayPaymentId: "asc" },
+        select: { gatewayPaymentId: true, currency: true, reason: true },
+      });
+    const parkedUsd = (gatewayPaymentId: string) => ({
+      gatewayPaymentId,
+      currency: "USD",
+      reason: "NOT_INR",
+    });
+
+    it.each(["closed", "pending"] as const)(
+      "applies the INR one that comes second on a %s order and parks the other",
+      async (state) => {
+        const payment = (
+          state === "closed" ? await closedOrder(HOUR) : await lapsedApproval()
+        ).payment!;
+        if (state === "pending") {
+          paidOrders.add(payment.paymentIntent);
+          await prisma.$executeRaw`UPDATE "Payment" SET "createdAt" = now() - interval '30 minutes' WHERE id = ${payment.id}`;
+        }
+        const foreign = gatewayPaymentId();
+        const inr = gatewayPaymentId();
+        gatewayOrders.set(payment.paymentIntent, [usd(foreign), captured(inr)]);
+
+        const run = await reconcilePaymentStatus();
+
+        expect(run.errors).toEqual([]);
+        expect(
+          await prisma.payment.findUniqueOrThrow({
+            where: { id: payment.id },
+            select: { paymentStatus: true, gatewayPaymentId: true },
+          }),
+        ).toEqual({ paymentStatus: "SUCCEEDED", gatewayPaymentId: inr });
+        expect(await parkedOn(payment.paymentIntent)).toEqual([
+          parkedUsd(foreign),
+        ]);
+      },
+    );
+
+    it("parks both of two when none is in INR, and refunds nothing", async () => {
+      const payment = (await closedOrder(HOUR)).payment!;
+      const both = [gatewayPaymentId(), gatewayPaymentId()].sort();
+      gatewayOrders.set(payment.paymentIntent, both.map(usd));
+
+      await reconcilePaymentStatus();
+
+      expect(await parkedOn(payment.paymentIntent)).toEqual(
+        both.map(parkedUsd),
+      );
+      expect(mockCreateRefund).not.toHaveBeenCalled();
+      expect(await descriptionOf(payment.id)).toMatch(
+        /^REQUIRES_MANUAL_RECOVERY: NOT_INR_CAPTURE_PARKED/,
+      );
+    });
+
+    it("parks one on a member's overage charge and leaves the charge unpaid", async () => {
+      const seat = await seedCarvedSeat("INVOICE_ACCRUAL");
+      await handleOverageMemberFailure(seat.sideOrder);
+      const foreign = gatewayPaymentId();
+      gatewayOrders.set(seat.sideOrder, [usd(foreign)]);
+
+      const run = await reconcilePaymentStatus();
+      await reconcilePaymentStatus();
+
+      expect(run.errors).toEqual([]);
+      expect(await parkedOn(seat.sideOrder)).toEqual([parkedUsd(foreign)]);
+      expect(
+        await prisma.payment.findUniqueOrThrow({
+          where: { id: seat.sideId },
+          select: { paymentStatus: true },
+        }),
+      ).toEqual({ paymentStatus: "FAILED" });
+    });
   });
 });

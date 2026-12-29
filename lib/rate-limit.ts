@@ -251,6 +251,19 @@ export const twoFactorRecoveryLimiter = makeLimiter(
   "rl:2fa-recovery",
 );
 
+/** 600 per minute per IP — /api/mobile/v1*, an abuse backstop at the edge: a mobile carrier shares addresses */
+export const mobileApiIpLimiter = makeLimiter(600, "1 m", "rl:mobile-ip");
+/** 100 per 15 minutes per IP and door — the /api/mobile/v1/auth doors that take a password, code or ID token */
+export const mobileSignInIpLimiter = makeLimiter(
+  100,
+  "15 m",
+  "rl:mobile-sign-in-ip",
+);
+/** 40 per hour per IP and door — the /api/mobile/v1/auth doors that send mail */
+export const mobileMailIpLimiter = makeLimiter(40, "1 h", "rl:mobile-mail-ip");
+/** 5 per hour per address digest and purpose — codes the app asks for */
+export const mobileCodeLimiter = makeLimiter(5, "1 h", "rl:mobile-code");
+
 /** 60 per minute per creator — upload URL plus commit for a full 20-file product, with retry headroom */
 export const digitalProductUploadLimiter = makeLimiter(
   60,

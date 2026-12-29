@@ -12,6 +12,8 @@ import {
 import { stampedClientIp } from "@/lib/request-ip";
 
 const SIGN_IN_PATH = "/sign-in/email";
+// Verifying an address checks the password too (lib/auth/verification-password.ts).
+const PASSWORD_PATHS = new Set([SIGN_IN_PATH, "/email-otp/verify-email"]);
 const FAILURE_WINDOW_MS = 15 * 60 * 1000;
 
 /**
@@ -171,7 +173,7 @@ export function createSignInThrottle(
       // before the password is hashed or compared.
       before: [
         {
-          matcher: (ctx) => ctx.path === SIGN_IN_PATH,
+          matcher: (ctx) => PASSWORD_PATHS.has(ctx.path ?? ""),
           handler: createAuthMiddleware(async (ctx) => {
             const body = SignInBodySchema.safeParse(ctx.body);
             if (!body.success) return;

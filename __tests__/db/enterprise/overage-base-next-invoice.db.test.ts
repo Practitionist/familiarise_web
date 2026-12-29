@@ -467,16 +467,17 @@ describe("the booking's invoice is voided to bill again", () => {
 describe("half the booking is refunded at the moment the charge fails", () => {
   const nextBill = async (seat: Seat) => (await bill(seat)).totalPaise;
 
-  it("the refund has read the charge as still unpaid: it starts again and lowers the base", async () => {
+  it("the refund has read the charge as still unpaid and holds the booking: the failing charge waits and counts it", async () => {
     const seat = await invoicedSeat();
     const parked = gate();
     afterLowering.park = () => parked.park();
     const refund = refundSeat(seat, CARVED / 2);
     await parked.arrived;
     afterLowering.park = null;
-    await fail(seat);
+    const failing = fail(seat);
+    await untilLockWaiter();
     parked.open();
-    await refund;
+    await Promise.all([refund, failing]);
     expect(await nextBill(seat)).toBe(BASE / 2);
   });
 

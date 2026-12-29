@@ -33,12 +33,14 @@ import * as Sentry from "@sentry/nextjs";
 import { authClient, useSession } from "@/lib/auth-client";
 import { AUTH_PROVIDERS, type AuthProviderId } from "@/lib/auth-providers";
 import { PROVIDER_ICONS } from "@/components/auth/auth-icons";
+import { useConfiguredSocialProviders } from "@/components/auth/social-providers-context";
 import { signInHref, signOutEverywhere } from "@/lib/auth/sign-out";
 import {
   humanizeAuthError,
   normalizeAuthErrorCode,
 } from "@/lib/labels/auth-errors";
 import { withReauth } from "@/lib/auth/reauth-client";
+import { replaceUrl } from "@/lib/navigation/history";
 import { ForgotCurrentPassword } from "./ForgotCurrentPassword";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -702,6 +704,7 @@ export function ConnectedAccountsSection({
   /** Inside a settings row that already names it: no card and no title. */
   bare?: boolean;
 }>) {
+  const configured = useConfiguredSocialProviders();
   const { toast } = useToast();
   const { data: session } = useSession();
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
@@ -722,6 +725,38 @@ export function ConnectedAccountsSection({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const showLinkFailure = useCallback(
+    (error: unknown) => {
+      const { title, description } = humanizeAuthError("signin", error);
+      toast({ title, description, variant: "destructive" });
+    },
+    [toast],
+  );
+
+  // A refused connection comes back here with its code in the address.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const code = url.searchParams.get("error");
+    if (!code) return;
+    showLinkFailure({ code });
+    url.searchParams.delete("error");
+    url.searchParams.delete("error_description");
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`);
+  }, [showLinkFailure]);
+
+  const connect = async (provider: AuthProviderId) => {
+    try {
+      const { error } = await authClient.linkSocial({
+        provider,
+        callbackURL: returnHref,
+        errorCallbackURL: returnHref,
+      });
+      if (error) showLinkFailure(error);
+    } catch {
+      showLinkFailure({ status: 0 });
+    }
+  };
 
   // BetterAuth 1.7 selects the account by its local row id (from
   // listAccounts), not by provider.
@@ -747,6 +782,11 @@ export function ConnectedAccountsSection({
   };
 
   const hasPassword = accounts.some((a) => a.provider === "credential");
+  // One no longer configured stays listed while it is linked, so it can be disconnected.
+  const providers = AUTH_PROVIDERS.filter(
+    ({ id }) =>
+      configured.includes(id) || accounts.some((a) => a.provider === id),
+  );
   // The last way in cannot be removed, or the account would be unreachable.
   const canUnlink = accounts.length > 1;
 
@@ -776,7 +816,7 @@ export function ConnectedAccountsSection({
               <StatusBadge label="Connected" tone="success" size="sm" />
             </li>
           )}
-          {AUTH_PROVIDERS.map((provider) => {
+          {providers.map((provider) => {
             const Icon = PROVIDER_ICONS[provider.id];
             const linkedAccount = accounts.find(
               (a) => a.provider === provider.id,
@@ -818,12 +858,7 @@ export function ConnectedAccountsSection({
                   <Button
                     variant="outline"
                     className="h-10"
-                    onClick={() =>
-                      void authClient.linkSocial({
-                        provider: provider.id as AuthProviderId,
-                        callbackURL: returnHref,
-                      })
-                    }
+                    onClick={() => void connect(provider.id)}
                   >
                     <Check className="mr-1.5 h-4 w-4" />
                     Connect

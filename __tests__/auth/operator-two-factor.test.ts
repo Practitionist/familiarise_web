@@ -96,7 +96,7 @@ describe("refusesOperatorSession", () => {
 });
 
 describe("refusesOperatorAccount", () => {
-  it.each(["google", "github", "sso-acme"])(
+  it.each(["google", "linkedin", "sso-acme"])(
     "refuses linking %s to an operator",
     (providerId) => {
       expect(refusesOperatorAccount("STAFF", providerId)).toBe(true);

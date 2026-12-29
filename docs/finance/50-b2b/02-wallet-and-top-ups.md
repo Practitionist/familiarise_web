@@ -4,12 +4,12 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Wallet and top-ups
 
-How does prepaid money enter, leave and get frozen? An organisation on the `WALLET` rail pays Familiarise in advance and spends that balance on sponsored bookings. The balance is money the platform owes the organisation. The rail is introduced in [funding rails](01-funding-rails-and-permutations.md). While `PLATFORM_GSTIN` is unset, new top-ups and wallet bookings are refused with `GST_REGISTRATION_REQUIRED`.
+An organisation on the `WALLET` rail pays Familiarise in advance and spends that balance on sponsored bookings. The balance is money the platform owes the organisation. The rail is introduced in [funding rails](01-funding-rails-and-permutations.md). While `PLATFORM_GSTIN` is unset, new top-ups and wallet bookings are refused with `GST_REGISTRATION_REQUIRED`.
 
 ## The three records
 
@@ -33,9 +33,11 @@ stateDiagram-v2
   FAILED --> CONFIRMED: confirmTopUp, late capture
 ```
 
-**Start.** `POST /api/organizations/[orgId]/billing-account/wallet/top-ups` needs `billing.manage` on an `ACTIVE` sponsor whose account is `WALLET` (409 otherwise), and at least ₹100.00 (10,000 paise). It writes the `PENDING` row before it asks Razorpay for an order, and a failed order call deletes that row. A call that timed out may still create an order at Razorpay with no row left, so an unknown order in the dashboard is possible. The errors are 503 when no gateway key is set and 502 for a failed order call. An optional `clientIdempotencyKey` (a UUID) replays the same order instead of minting a second; the key is global, so another organisation's key is a 409, and two live requests on one key answer `TOPUP_IN_PROGRESS`. A replay on a paid or abandoned top-up is 409 `TOPUP_NOT_PENDING`.
+**Start.** `POST /api/organizations/[orgId]/billing-account/wallet/top-ups` needs `billing.manage` on an `ACTIVE` sponsor whose account is `WALLET` (409 otherwise), and at least ₹100.00 (10,000 paise). It writes the `PENDING` row before it asks Razorpay for an order, and a failed order call deletes that row. A call that timed out can leave an order at Razorpay with no row. The errors are 503 when no gateway key is set and 502 for a failed order call. An optional `clientIdempotencyKey` (a UUID) replays the same order instead of minting a second; the key is global, so another organisation's key is a 409, and two live requests on one key answer `TOPUP_IN_PROGRESS`. A replay on a paid or abandoned top-up is 409 `TOPUP_NOT_PENDING`.
 
-The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay the same, so pressing Continue again for ₹1,500.00 after a lost reply mints no second order; it starts a new key after `TOPUP_NOT_PENDING`. After payment it calls `verify` and polls that one top-up. No read failure is a verdict: a timeout or a 5xx reads as not settled, and the dialog ends on "Top-up pending" without offering Continue again. An abort the page itself caused closes the dialog and shows nothing.
+The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay the same, so pressing Continue again for ₹1,500.00 after a lost reply mints no second order; it starts a new key after `TOPUP_NOT_PENDING`. After payment it calls `verify` and polls that one top-up. No read failure is a verdict: a timeout or a 5xx reads as not settled, and the page says "We have your payment" without offering Continue again. An abort the page itself caused shows nothing.
+
+The Add money dialog closes just before Razorpay's window opens, because an open dialog takes that window's first click. The result comes as a toast. Opened again meanwhile, its Continue stays disabled until the first payment has ended.
 
 **Confirm.** `payment.captured` reaches `handleOrgPaymentSuccess` (`app/api/webhooks/utils.ts`); the `verify` route reaches the same handler, and only for a captured INR payment on the order. The handler first compares `notes.amountPaise` (built from the top-up row when one holds the order) with the captured amount, and `confirmTopUp` checks the row again. A difference writes an audit row, answers 200 and credits nothing. It also leaves the row unstamped (see [mismatches](#recovery-jobs-and-mismatched-captures)).
 
@@ -54,13 +56,13 @@ Cr ORG_RECEIVABLE(org)  the open shortfall paid down (omitted when zero)
 Cr WALLET(org)          the rest
 ```
 
-Card money is debited to `GATEWAY_CLEARING`; the daily `reconcile-gateway-settlements` run later moves it to `CASH`. A top-up settles only the receivables keyed `overage-restore:` (net of `overage-recarve:`), `topup-refund-shortfall:` and `chargeback:`, never invoice accruals or payout `clawback:` debts, so a new shortfall key must join `TOPUP_SETTLED_RECEIVABLE_KEYS`. Because only a top-up can settle such a shortfall, neither funding-switch door moves an account off `WALLET` while one is open (409 `WALLET_SHORTFALL_OPEN`) or while a member overage on a wallet booking is `PENDING` or `FAILED` (409 `WALLET_OVERAGE_UNSETTLED`).
+Card money is debited to `GATEWAY_CLEARING`; the daily `reconcile-gateway-settlements` run later moves it to `CASH`. A top-up settles only the receivables keyed `overage-restore:` (net of `overage-recarve:`), `topup-refund-shortfall:` and `chargeback:`, never invoice accruals or payout `clawback:` debts, so a new shortfall key must join `WALLET_DEBT_KEYS` (`lib/payments/ledger/wallet-debt.ts`). Because only a top-up can settle such a shortfall, neither funding-switch door moves an account off `WALLET` while one is open (409 `WALLET_SHORTFALL_OPEN`) or while a member overage on a wallet booking is `PENDING` or `FAILED` (409 `WALLET_OVERAGE_UNSETTLED`).
 
 A `payment.failed` for a top-up writes an audit row and leaves the row `PENDING`, so the same order can be paid again. `FAILED` means only that the top-up was abandoned.
 
 ## Late payments on an abandoned top-up
 
-A Razorpay order cannot be cancelled and has no expiry, so an abandoned top-up can be paid days later. The row is kept as `FAILED` for that money to land on, and `confirmTopUp` claims it exactly as it claims a `PENDING` one. It goes back to the card instead in two cases: the wallet is frozen, or the organisation is deactivated or deleted. Look for where the row stays `FAILED` until the whole amount is back.
+A Razorpay order cannot be cancelled and has no expiry, so an abandoned top-up can be paid days later. The row is kept as `FAILED` for that money to land on, and `confirmTopUp` claims it exactly as it claims a `PENDING` one. It goes back to the card instead in two cases: the wallet is frozen, or the organisation is deactivated or deleted.
 
 ```mermaid
 sequenceDiagram
