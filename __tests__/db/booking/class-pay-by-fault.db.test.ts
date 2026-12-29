@@ -9,26 +9,28 @@ import { describe, expect, it } from "vitest";
 import "./harness-payout-mock-setup";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
+import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import { sweepOwed } from "./harness-ban";
 import {
-  DAY_MS,
   expertRows,
   realRefundsEachTest,
   ruled,
   rulesHeld,
   soloClassWithSeat,
 } from "./harness-class-pay";
-import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import {
-  deliverCompletion,
-  deliverFailure,
-  mintApproved,
-  seedVerifiedAccount,
-  send,
-} from "./harness-payout-failures";
-import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
+  noMakeUp,
+  paySent,
+  PRICE,
+  SHARE,
+  type SoloWorld as World,
+  UNIT,
+} from "./harness-pay-by-fault";
+import { openPayoutControlsForSuite } from "./harness-payout-controls";
+import { deliverFailure, seedVerifiedAccount } from "./harness-payout-failures";
+import { payoutDoublesForSuite } from "./harness-payout-mocks";
 import {
   balancePaise,
   clawbacksAgainst,
@@ -38,54 +40,17 @@ import {
 import { refundedPaise } from "./harness-refunds";
 import { leaveAsShown } from "./harness-seat-leave";
 import { seedUser } from "../seed";
+import {
+  handleDisputeCreated,
+  handleDisputeUpdated,
+} from "../../../app/api/webhooks/utils";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
-import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 openPayoutControlsForSuite();
 payoutDoublesForSuite();
 realRefundsEachTest();
-
-const PRICE = 600_000;
-const UNIT = 150_000;
-/** One session's share of the expert. */
-const SHARE = 120_000;
-
-type World = Awaited<ReturnType<typeof soloClassWithSeat>>;
-
-/** The expert's own class, sessions 1 to `held` held and their pay sent a month ago; `paid` leaves it completed. */
-async function paySent(held: number, paid = true) {
-  const host = await seedHost();
-  await seedVerifiedAccount(host.expertProfileId);
-  const w = await soloClassWithSeat(host, PRICE);
-  for (let n = 1; n <= held; n += 1) await rulesHeld(w.cls, n);
-  await releaseEarningsFromHold();
-  const payout = await mintApproved(host.expertProfileId);
-  const providerPayoutId = await send(payout.id, razorpayX.createPayout);
-  if (paid) await deliverCompletion(providerPayoutId);
-  const sentAt = new Date(Date.now() - 30 * DAY_MS);
-  await prisma.expertPayout.update({
-    where: { id: payout.id },
-    data: { sendStartedAt: sentAt, ...(paid ? { processedAt: sentAt } : {}) },
-  });
-  return { ...w, payout, providerPayoutId };
-}
-
-/** The class gives no make-up for the session in its fourteen days, so each seat is refunded for it. */
-async function noMakeUp(w: World, number: number) {
-  const missedAt = new Date(Date.now() - 20 * DAY_MS);
-  await prisma.appointmentOccurrence.update({
-    where: { id: w.cls.occurrenceIds[number - 1] },
-    data: {
-      voidedAt: missedAt,
-      outcomeAt: missedAt,
-      outcomeConfirmedAt: missedAt,
-    },
-  });
-  await settleCancelledSessions();
-  await sweepOwed(w.seat.paymentId);
-}
 
 /** Each share as its status and what it still owes the expert. */
 const sharesOf = async (paymentId: string) =>
@@ -147,6 +112,48 @@ describe("every session was held and paid, then the last is ruled not held and n
       3 * SHARE,
     );
   });
+});
+
+it("a lost chargeback on the rest takes nothing from the share the platform bears", async () => {
+  const w = await paySent(4);
+  await ruled(w.cls, 4, "PLATFORM_OUTAGE");
+  await noMakeUp(w, 4);
+  const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
+  await prisma.payment.update({
+    where: { id: w.seat.paymentId },
+    data: { gatewayPaymentId },
+  });
+
+  // The bank takes back one more session's price.
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  await handleDisputeCreated(
+    disputeId,
+    gatewayPaymentId,
+    UNIT,
+    "INR",
+    "goods_not_received",
+    "open",
+    Math.floor(Date.now() / 1000) + 5 * 24 * 3600,
+    false,
+    { phase: "chargeback", webhookEventId: `evt_dbtier_${randomUUID()}` },
+  );
+  await handleDisputeUpdated(
+    disputeId,
+    "lost",
+    null,
+    null,
+    UNIT,
+    "chargeback",
+    `evt_dbtier_${randomUUID()}`,
+  );
+
+  expect(await sharesOf(w.seat.paymentId)).toEqual([
+    ["PAID", SHARE],
+    ["PAID", SHARE],
+    ["REFUNDED", 0],
+    ["PAID", SHARE],
+  ]);
+  expect((await owes(w)) + (await tdsReversedPaise(w.payout.id))).toBe(SHARE);
 });
 
 describe("session 1's pay was sent, sessions 2 to 4 are still ahead", () => {

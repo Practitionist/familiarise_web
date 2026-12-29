@@ -1,0 +1,185 @@
+/**
+ * A learner left a class that runs on, on real Postgres. The organisation's share of their seat is paid after their own
+ * sessions, and waits while one of those has no verdict or no refund yet. A seat that waits does not keep the
+ * release job from the classes behind it.
+ */
+import { expect, it, vi } from "vitest";
+import "./harness-guard-mocks";
+import "./harness-incident-walk";
+import prisma from "../../../lib/prisma";
+import {
+  dateEndedClassSeats,
+  UNDATED_ENDED_ORG_SEAT_WHERE,
+  UNDATED_ENDED_SEAT_WHERE,
+} from "../../../lib/payments/payouts/class-seat-pay";
+import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";
+import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
+import { sweepOwed } from "./harness-ban";
+import {
+  accrue,
+  classWithSeat,
+  type ClassWithSeat,
+  expertRows,
+  ORG_HOLD_MS,
+  orgRow,
+  realRefundsEachTest,
+  ruled,
+  rulesHeld,
+} from "./harness-class-pay";
+import { sessionHeldDaysAgo } from "./harness-release-doors";
+import { leaveAsShown } from "./harness-seat-leave";
+
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
+  ENABLE_HOST_ORGS: true,
+}));
+
+realRefundsEachTest();
+
+const leaves = async (w: ClassWithSeat) => {
+  await leaveAsShown({
+    kind: "class",
+    eventId: w.cls.classId,
+    userId: w.seat.userId,
+  });
+  await sweepOwed(w.seat.paymentId);
+};
+
+/** Session 1 of four was held and its learner left; the other three are ahead and refunded. */
+async function leftAfterOne() {
+  const w = await classWithSeat();
+  await accrue(w.seat.paymentId);
+  await rulesHeld(w.cls, 1);
+  await leaves(w);
+  return w;
+}
+
+/** The organisation's share a week on: its date has passed. */
+const aWeekLater = (w: ClassWithSeat) =>
+  prisma.organizationEarnings.updateMany({
+    where: { paymentId: w.seat.paymentId, holdUntilAt: { not: null } },
+    data: { holdUntilAt: new Date(Date.now() - 60_000) },
+  });
+
+it("the organisation's share of the one session held is released seven days after the job finds the seat gone, with three sessions still ahead", async () => {
+  const w = await leftAfterOne();
+  const before = Date.now();
+  await releaseEarningsFromHold();
+  const dated = await orgRow(w.seat.paymentId);
+  expect(dated.status).toBe("PENDING");
+  expect(dated.holdUntilAt!.getTime()).toBeGreaterThanOrEqual(
+    before + ORG_HOLD_MS,
+  );
+
+  await aWeekLater(w);
+  await releaseEarningsFromHold();
+
+  expect((await orgRow(w.seat.paymentId)).status).toBe("READY");
+  expect(
+    await prisma.appointmentOccurrence.count({
+      where: {
+        appointmentId: w.cls.appointmentId,
+        completionStatus: "SCHEDULED",
+      },
+    }),
+  ).toBe(3);
+});
+
+it.each([
+  ["left", leaves, "READY"],
+  ["stays", async () => undefined, "PENDING"],
+])(
+  "the sponsor's trust release gives the same answer for a learner who %s",
+  async (_label, door, status) => {
+    const w = await classWithSeat();
+    await accrue(w.seat.paymentId);
+    await rulesHeld(w.cls, 1);
+    await door(w);
+    await prisma.payment.update({
+      where: { id: w.seat.paymentId },
+      data: { organizationId: w.orgId },
+    });
+    await prisma.organizationEarnings.updateMany({
+      where: { paymentId: w.seat.paymentId },
+      data: {
+        status: "PENDING_TRUST",
+        holdUntilAt: new Date(Date.now() - 60_000),
+      },
+    });
+
+    await prisma.$transaction((tx) => releaseSponsorTrustPark(tx, w.orgId));
+
+    expect((await orgRow(w.seat.paymentId)).status).toBe(status);
+  },
+);
+
+it("their own session ruled not held after they left takes the released share back until it is settled", async () => {
+  const w = await leftAfterOne();
+  await releaseEarningsFromHold();
+  await aWeekLater(w);
+  await releaseEarningsFromHold();
+
+  await ruled(w.cls, 1, "CUT_SHORT");
+  await releaseEarningsFromHold();
+  expect(await orgRow(w.seat.paymentId)).toMatchObject({
+    status: "PENDING",
+    holdUntilAt: null,
+  });
+
+  await ruled(w.cls, 1, "HELD");
+  await releaseEarningsFromHold();
+  expect((await orgRow(w.seat.paymentId)).holdUntilAt).not.toBeNull();
+});
+
+it("their own session with no verdict yet keeps the share without a date", async () => {
+  const w = await classWithSeat();
+  await accrue(w.seat.paymentId);
+  // Session 1 ended yesterday; the job that judges it has not run.
+  await sessionHeldDaysAgo(w.cls.occurrenceIds[0], 1);
+  await prisma.appointmentOccurrence.update({
+    where: { id: w.cls.occurrenceIds[0] },
+    data: { completionStatus: "SCHEDULED" },
+  });
+  await leaves(w);
+  expect((await dateEndedClassSeats(new Date())).errors).toEqual([]);
+  expect((await orgRow(w.seat.paymentId)).holdUntilAt).toBeNull();
+
+  await prisma.appointmentOccurrence.update({
+    where: { id: w.cls.occurrenceIds[0] },
+    data: { completionStatus: "UNVERIFIED", outcome: "INCONCLUSIVE" },
+  });
+  await ruled(w.cls, 1, "HELD");
+  expect((await orgRow(w.seat.paymentId)).holdUntilAt).not.toBeNull();
+});
+
+it("a seat that waits for its refund does not keep the job from a later class", async () => {
+  const waiting = await leftAfterOne();
+  await ruled(waiting.cls, 1, "CUT_SHORT");
+  const later = await leftAfterOne();
+
+  const select = { payment: { select: { appointmentId: true } } };
+  const undated = [
+    ...(await prisma.expertEarnings.findMany({
+      where: UNDATED_ENDED_SEAT_WHERE,
+      select,
+    })),
+    ...(await prisma.organizationEarnings.findMany({
+      where: UNDATED_ENDED_ORG_SEAT_WHERE,
+      select,
+    })),
+  ];
+  const classes = new Set(undated.map((r) => r.payment.appointmentId));
+  expect(classes).toContain(waiting.cls.appointmentId);
+  expect(classes).toContain(later.cls.appointmentId);
+
+  // One class a run: as many runs as there are classes reach the last of them, and one starts over.
+  for (let run = 0; run <= classes.size; run += 1) {
+    await releaseEarningsFromHold({ limit: 1 });
+  }
+
+  expect((await orgRow(later.seat.paymentId)).holdUntilAt).not.toBeNull();
+  expect((await orgRow(waiting.seat.paymentId)).holdUntilAt).toBeNull();
+  expect((await expertRows(waiting.seat.paymentId))[0].holdUntilAt).toBeNull();
+});

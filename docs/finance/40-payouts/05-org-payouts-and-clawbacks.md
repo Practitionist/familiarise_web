@@ -78,7 +78,7 @@ The request is IMPS up to ₹5,00,000 and NEFT above, with the key `payout_<id>`
 
 - **Completed** (`markOrgPayoutCompleted`): earnings `BATCHED` to `PAID`. A refund that landed in flight makes a shortfall, which becomes a clawback. The ledger posts `orgpayout:<id>`: `Dr ORG_PAYABLE` for the net less recovered clawback, `Cr CASH` for `amountPaise`, `Cr TDS_PAYABLE` for the tax. A `TDSRecord` is written when tax was withheld at a positive rate; tax with no rate raises `ORG_PAYOUT_TDS_RATE_MISSING` instead.
 - **Failed** (`markOrgPayoutFailed`): earnings back to `READY`, staged tax rows dropped, recovery released. It is never sent again; a new batch pays the earnings.
-- **Failed, then confirmed**: the payout completes on the amounts it was sent with. Earnings still `READY` return to it, the recovery is taken again, and whatever another payout already paid becomes a clawback. `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED` tells an operator.
+- **Failed, then confirmed**: the payout completes on the amounts it was sent with. Earnings still `READY` return to it, the recovery is taken again, and whatever another payout already paid becomes a clawback, less [pay the platform bears](../../booking/30-pay-for-a-session-not-held.md#when-that-payout-fails). `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED` tells an operator.
 - **Reversed** (`markOrgPayoutReversed`): after completion, the inverse journal `orgpayout-reversal:<id>` posts, `PAID` earnings reopen, the tax record is reversed in full, recovery is released and the account moves `VERIFIED` to `SUSPENDED`, so no batch is made for it until the details are saved and verified again. Before completion, the earnings only detach and the account is untouched.
 
 ## Tax on this rail

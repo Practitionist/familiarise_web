@@ -12,7 +12,7 @@ A class pays its expert per session held and a mentorship per week of sessions h
 
 ## Pay the bank does not have is taken back
 
-The share returns to `PENDING` with no date when it is available, frozen by a hold, or in a payout whose send has not started, claimed or not (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT` in `lib/payments/payouts/unsent-payout.ts`). That payout is cancelled and its other shares are available again. A claimed one also loses its place under the daily caps, its tax stamp and the debt it had recovered.
+The share loses its date and returns to `PENDING` when it is available or in a payout whose send has not started, claimed or not (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT` in `lib/payments/payouts/unsent-payout.ts`). A share frozen by a hold stays `HELD`; its `preHoldStatus` becomes `PENDING`, so it is not available when the hold ends. That payout is cancelled and its other shares are available again. A claimed one also loses its place under the daily caps, its tax stamp and the debt it had recovered.
 
 The cancel and the send's start mark (`markExpertSendStarting`, `markOrgSendStarting`) are compare-and-sets on the same payout row, so one of them wins. Example: ₹1,200 is claimed on Friday at 10:00, and its session is ruled not held a second later, before the request to the bank. Nothing is sent, and the next payout leaves it out. Had the request started first, the ₹1,200 would stay in it.
 
@@ -24,22 +24,37 @@ A sent share past the standing sessions loses its date too. If its payout then f
 
 ## A learner who left
 
-Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`openVoidsOfReleased`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
+Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`ownSessionsWaiting`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
 
 The learner gets that session's price back once the void is final: a verdict against the expert when it is confirmed, any other at once (`oweReleasedSeats` in `lib/booking/released-seat-outage.ts`). It is sent once, under the session's own key. A ban, a lapsed conduct removal or a lost payment dispute counts a void nobody confirmed as attended and leaves it to that confirmation. On a class cancelled as a whole, what the expert missed stays with staff (`lib/booking/cancelled-class-miss.ts`).
 
-The organisation's share of that seat is dated once the seat has left, not when the class ends. Those sessions were held, so the share is earned, and the expert is paid for them on the same basis.
+The organisation's share of that seat is dated seven days from the release job's next run after the learner is gone, and released on that date while the class runs on (`LEFT_CLASS_SEAT` in `lib/payments/payouts/left-class-seat.ts`). Those sessions were held, so the share is earned, and the expert is paid for them on the same basis. It has no date while a session the learner had waits for its verdict or its refund. Example: they keep session 1 (₹1,500) and leave on 4 January; the organisation's ₹300 is released on 11 January, with three sessions still ahead.
+
+A seat that waits stays undated, so it is read again on every pass. Each run of the job takes the next classes after the last one it reached (its stored checkpoint) and then starts over, so waiting seats never keep it from the classes behind them.
 
 ## Pay the bank already has goes by fault
 
 **Decided** 28 December 2026 by the owner. A refund whose key names one session reads why it was not held (`platformMissOf`):
 
 - **The expert was absent or cut it short**, and every refund that names no session (a cancel, a dispute, support): the share comes back, from unsent shares first and then as a debt taken from later payouts, each of which still sends at least ₹250.
-- **Any other cause:** the share the bank had when the session was voided stays with its payee (`splitReversal`): no reversal row, no tax given back, no debt. One journal, `kept-pay:<refund>:<share>`, moves its cost from `PLATFORM_FEE` to `PLATFORM_GOODWILL`. Later reversals and dates read that journal, so the share is neither asked for again nor counted for another session.
+- **Any other cause:** the share the bank had when the session was voided stays with its payee (`splitReversal`): no reversal row, no tax given back, no debt. One journal, `kept-pay:<refund>:<share>`, moves its cost from `PLATFORM_FEE` to `PLATFORM_GOODWILL`. Later reversals and dates read that journal, so the share gives nothing more (`lessKept`) and is not counted for another session.
 
-If the bank hands that payout back, the share is reversed after all (`kept-pay-returned:`). Example: ₹1,200 for session 1 was paid and a platform problem voids session 1; sessions 2 to 4 are held. The learner gets ₹1,500, and the expert is paid four shares, one at the platform's cost. Had the expert cut session 1 short, they would be paid three.
+Example: ₹1,200 for session 1 was paid and a platform problem voids session 1; sessions 2 to 4 are held. The learner gets ₹1,500, and the expert is paid four shares, one at the platform's cost. Had the expert cut session 1 short, they would be paid three.
 
 A refund at a plan's end or on a cancel prices many sessions at once and names none, so it takes sent pay back as before.
+
+### When that payout fails
+
+The platform bears the share only while the bank has it, and the payee never owes it. A payout marked failed can still be confirmed by the bank later, and a completed one can come back. Each step posts one journal, on both rails. Example, with ₹4,800 sent, ₹1,200 of it borne by the platform:
+
+| The payout                       | Journal                    | Borne by the platform | Owed to the expert | The expert owes |
+| -------------------------------- | -------------------------- | --------------------- | ------------------ | --------------- |
+| is at the bank                   | `kept-pay:`                | ₹1,200                | ₹4,800             | ₹0              |
+| fails, or comes back             | `kept-pay-returned:`       | ₹0                    | ₹3,600             | ₹0              |
+| failed, then is confirmed        | `kept-pay-again:`          | ₹1,200                | ₹0                 | ₹0              |
+| was confirmed late, then is back | `kept-pay-again-returned:` | ₹0                    | ₹3,600             | ₹0              |
+
+The first failure reverses the share, and a reversal is never undone, so a late confirmation pays the platform's part into the payable instead (`bearKeptPayAgain`). Only the rest of the difference is a debt: a share reversed for the expert's own miss, or one another payout has paid.
 
 ## A second refund waits for the first
 
@@ -65,3 +80,9 @@ Example: ₹1,200 and ₹800 in one ₹2,000 payout belong to two sessions ruled
 | Dates of a class seat and of a plan's weeks | `lib/payments/payouts/class-seat-pay.ts`, `lib/booking/mentorship-cycle.ts`                |
 | Shares a failed payout hands back           | `lib/payments/payouts/returned-earnings.ts`                                                |
 | Who bears a refund on the shares            | `lib/payments/payouts/kept-pay.ts`, `lib/payments/operations/platform-miss.ts`             |
+
+## Deprecated & Superseded Approaches
+
+- **Released pay stayed with its payee.** A share that had been released was kept when its session was later ruled not held. It is now taken back while no bank has it.
+- **Sent pay always became a debt.** Every refund of a paid session came back from later payouts, whatever its cause. A session lost to a platform problem now costs the platform.
+- **The organisation's share of a learner who left waited for the whole class.** It now goes by its own date.

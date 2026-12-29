@@ -49,7 +49,7 @@ An expert who cancels a confirmed booking gets one strike. Their organisation an
 
 **A second refund waits for the first.** While one refund is being sent, the next on the same payment waits and is then paid by itself. Example: ₹24,000 is being sent when session 8 is confirmed as missed; its ₹1,500 follows.
 
-**An organisation's share of a learner who left** is paid after that learner's own sessions, not after the class: the sessions were held, so the share is earned, and the expert is paid for them on the same basis. Example: the learner keeps session 1 (₹1,500) and leaves; the organisation's ₹300 is dated then, while the class runs on.
+**An organisation's share of a learner who left** is paid after that learner's own sessions, not after the class: the sessions were held, so the share is earned, and the expert is paid for them on the same basis. Example: the learner keeps session 1 (₹1,500) and leaves; the organisation's ₹300 is released seven days later, while the class runs on. If session 1 still waits for its verdict or its refund, so does the ₹300.
 
 ## 2. One-to-one sessions
 

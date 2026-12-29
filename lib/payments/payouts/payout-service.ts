@@ -138,6 +138,7 @@ import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { NOTHING_WITHHELD } from "./cancel-open-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
+import { bearKeptPayAgain } from "./kept-pay";
 import { returnExpertShares } from "./returned-earnings";
 import {
   buildPayoutCompletionPostings,
@@ -3633,6 +3634,8 @@ async function completeExpertPayoutInTx(
     tdsDeductedAt?: Date | null;
     earnings?: unknown;
   },
+  /** What the platform pays of it itself: pay it left with the expert, whose share a failure had reversed. */
+  borneByPlatformPaise = 0,
 ): Promise<void> {
   const { financialYear, quarter, start, end } = resolveCompletionTdsWindow(
     matched.tdsDeductedAt ?? undefined,
@@ -3678,8 +3681,8 @@ async function completeExpertPayoutInTx(
         sum + Math.max(0, e.expertSharePaise - (e.refundedSharePaise ?? 0)),
       0,
     );
-    if (owedPaise < matched.amountPaise) {
-      shortfallPaise = matched.amountPaise - owedPaise;
+    if (owedPaise + borneByPlatformPaise < matched.amountPaise) {
+      shortfallPaise = matched.amountPaise - owedPaise - borneByPlatformPaise;
       if (typeof tx.expertPayout.update === "function") {
         await tx.expertPayout.update({
           where: { id: matched.id },
@@ -3988,7 +3991,8 @@ async function failOrCancelExpertPayoutInTx(
 /**
  * The gateway paid a payout we had already failed and released: it completes on
  * the amounts it was submitted with. The earnings still unpaid re-attach, the
- * clawback it netted is taken again, and the completion shortfall claws back the rest.
+ * clawback it netted is taken again, the platform bears again what it had left with the expert, and the completion
+ * shortfall claws back the rest.
  */
 async function completeLocallyFailedPayoutInTx(
   tx: Tx,
@@ -4049,13 +4053,18 @@ async function completeLocallyFailedPayoutInTx(
     0,
   );
   await retakeClawbackRecovery(tx, payoutId);
-  await completeExpertPayoutInTx(tx, row);
+  const borneByPlatformPaise = await bearKeptPayAgain(tx, payoutId);
+  await completeExpertPayoutInTx(tx, row, borneByPlatformPaise);
 
   const context = {
     payoutId,
     providerPayoutId,
     reattachedEarnings: reattached.count,
-    clawbackPaise: Math.max(0, row.amountPaise - reattachedPaise),
+    borneByPlatformPaise,
+    clawbackPaise: Math.max(
+      0,
+      row.amountPaise - reattachedPaise - borneByPlatformPaise,
+    ),
     submittedPaise: row.netAmountPaise,
     tdsPaise: row.tdsAmountPaise,
   };

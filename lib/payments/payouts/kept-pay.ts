@@ -11,6 +11,9 @@ import { allocateCycleClawback, type ClawbackRow } from "./earnings-reversal";
 
 export const KEPT_PAY_KEY_PREFIX = "kept-pay:";
 const RETURNED_KEY_PREFIX = "kept-pay-returned:";
+/** The bank confirmed the payout after all, so the platform bears the part again; then it handed that back too. */
+const AGAIN_KEY_PREFIX = "kept-pay-again:";
+const AGAIN_RETURNED_KEY_PREFIX = "kept-pay-again-returned:";
 
 export interface KeptPay {
   paymentId: string;
@@ -53,6 +56,25 @@ export async function readKeptPay(
   });
 }
 
+/** Every share a refund ever left with its payee, handed back or not: a paisa rounding leaves on one pays for no session. */
+export async function shareIdsEverKept(
+  tx: Pick<Tx, "ledgerTransaction">,
+  paymentIds: readonly string[],
+): Promise<Set<string>> {
+  const rows = await tx.ledgerTransaction.findMany({
+    where: {
+      paymentId: { in: [...paymentIds] },
+      idempotencyKey: { startsWith: KEPT_PAY_KEY_PREFIX },
+    },
+    select: { idempotencyKey: true },
+  });
+  return new Set(
+    rows.map((r) =>
+      r.idempotencyKey.slice(r.idempotencyKey.lastIndexOf(":") + 1),
+    ),
+  );
+}
+
 /** What the platform bears of these shares together. */
 export const keptPaiseOf = (
   kept: readonly KeptPay[],
@@ -61,6 +83,16 @@ export const keptPaiseOf = (
   kept
     .filter((k) => shares.some((s) => s.id === k.shareId))
     .reduce((sum, k) => sum + k.paise, 0);
+
+/** The rows as a reversal may still draw on them: what the platform bears of each counts as given back. */
+export const lessKept = <T extends { id: string; refundedSharePaise: number }>(
+  rows: readonly T[],
+  kept: readonly KeptPay[],
+): T[] =>
+  rows.map((r) => ({
+    ...r,
+    refundedSharePaise: r.refundedSharePaise + keptPaiseOf(kept, [r]),
+  }));
 
 /** The platform's cost of a share it leaves with its payee; the refund's own journal had put it on the platform's fee. */
 export async function postKeptPay(tx: Tx, kept: KeptPay): Promise<void> {
@@ -84,7 +116,7 @@ export async function postKeptPay(tx: Tx, kept: KeptPay): Promise<void> {
   });
 }
 
-/** The bank handed a kept share back unpaid: `applied` of it leaves the payee's payable, and the platform's cost ends. */
+/** Payout `payoutId` paid nobody, so a share it carried is no longer kept: `applied` of it leaves the payee's payable, and the platform's cost ends. */
 export async function postKeptPayReturned(
   tx: Tx,
   kept: KeptPay,
@@ -92,12 +124,14 @@ export async function postKeptPayReturned(
     | { kind: "EXPERT_PAYABLE"; expertProfileId: string }
     | { kind: "ORG_PAYABLE"; organizationId: string },
   applied: number,
+  payoutId: string,
 ): Promise<void> {
   if (applied <= 0) return;
   await postLedgerTxn(tx, {
     idempotencyKey: `${RETURNED_KEY_PREFIX}${kept.refundId}:${kept.shareId}`,
     kind: "REFUND",
     paymentId: kept.paymentId,
+    payoutId,
     postings: [
       { account: payee, direction: "DEBIT", amountPaise: applied },
       {
@@ -108,6 +142,68 @@ export async function postKeptPayReturned(
     ],
   });
 }
+
+/** Posts the mirror of each of the payout's journals under `from`, under `to`; answers their paise. */
+async function mirrorPayoutJournals(
+  tx: Tx,
+  payoutId: string,
+  from: string,
+  to: string,
+): Promise<number> {
+  const rows = await tx.ledgerTransaction.findMany({
+    relationLoadStrategy: "join",
+    where: { payoutId, idempotencyKey: { startsWith: from } },
+    orderBy: { idempotencyKey: "asc" },
+    select: {
+      idempotencyKey: true,
+      paymentId: true,
+      entries: {
+        select: {
+          direction: true,
+          amountPaise: true,
+          account: {
+            select: { kind: true, expertProfileId: true, organizationId: true },
+          },
+        },
+      },
+    },
+  });
+  let total = 0;
+  for (const row of rows) {
+    await postLedgerTxn(tx, {
+      idempotencyKey: `${to}${row.idempotencyKey.slice(from.length)}`,
+      kind: "REFUND",
+      paymentId: row.paymentId,
+      payoutId,
+      postings: row.entries.map(({ account, direction, amountPaise }) => ({
+        account,
+        direction:
+          direction === "DEBIT" ? ("CREDIT" as const) : ("DEBIT" as const),
+        amountPaise: sumPaise(amountPaise),
+      })),
+    });
+    total += row.entries
+      .filter((e) => e.direction === "DEBIT")
+      .reduce((sum, e) => sum + sumPaise(e.amountPaise), 0);
+  }
+  return total;
+}
+
+/**
+ * The bank confirmed a payout already marked failed. The shares it handed back stay reversed, so the platform pays the
+ * part it had left with the payee into their payable again; answers that part, which is no debt of theirs.
+ */
+export const bearKeptPayAgain = (tx: Tx, payoutId: string): Promise<number> =>
+  mirrorPayoutJournals(tx, payoutId, RETURNED_KEY_PREFIX, AGAIN_KEY_PREFIX);
+
+/** The bank handed that confirmed payout back too: the platform's cost ends. */
+export const endKeptPayAgain = (tx: Tx, payoutId: string): Promise<number> =>
+  mirrorPayoutJournals(
+    tx,
+    payoutId,
+    AGAIN_KEY_PREFIX,
+    AGAIN_RETURNED_KEY_PREFIX,
+  );
 
 /** The voided session a refund pays for, when its cause was not the expert's. */
 export interface PlatformMiss {
@@ -170,7 +266,7 @@ export function splitReversal(
     paise: number,
   ) => {
     let left = paise;
-    for (const a of allocateCycleClawback([...from], paise)) {
+    for (const a of allocateCycleClawback(lessKept(from, kept), paise)) {
       into.set(a.id, a.absorbPaise);
       left -= a.absorbPaise;
     }
@@ -190,7 +286,14 @@ export function splitReversal(
     const left = paidWhenVoided(group, miss, keptPaiseOf(kept, group))
       ? target
       : allocate(take, unsent, target);
-    if (left > 0) allocate(keep, free.length > 0 ? free : sent, left);
+    const rest = left > 0 ? allocate(keep, free, left) : 0;
+    if (rest > 0) {
+      allocate(
+        keep,
+        sent.filter((r) => alreadyKept.has(r.id)),
+        rest,
+      );
+    }
   }
   return { take, keep };
 }

@@ -30,14 +30,16 @@ import {
   MEMBER_OVERAGE_UNPAID_PAYMENT,
   NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
 } from "@/lib/payments/billing/overage-base-carve";
-import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { isId } from "@/schemas/common/id";
 import {
   dateEndedClassSeats,
   UNDATED_ENDED_ORG_SEAT_WHERE,
   UNDATED_ENDED_SEAT_WHERE,
 } from "@/lib/payments/payouts/class-seat-pay";
 import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-available-notice";
+import { LEFT_CLASS_SEAT } from "@/lib/payments/payouts/left-class-seat";
 
 /**
  * Result structure for release operations
@@ -55,6 +57,8 @@ export interface ReleaseResult {
   organizationEarningsReleased: number;
   errorCount: number;
   errors: string[];
+  /** The last class whose ended seats this run dated; the run trail keeps it and the next run resumes there. */
+  checkpoint?: string | null;
 }
 
 export interface ReleaseEarningsOptions {
@@ -177,10 +181,14 @@ const RELEASABLE_EXPERT_EARNING = {
   OR: [{ cycleOrdinal: { not: null } }, { payment: WHOLE_BOOKING_DELIVERED }],
 } satisfies Prisma.ExpertEarningsWhereInput;
 
-/** The payment gate on the host-organisation arm: a plan's or a class seat's one earning waits for the whole booking. */
-const RELEASABLE_ORG_EARNING: Prisma.OrganizationEarningsWhereInput = {
-  payment: RELEASABLE_PAYMENT,
-};
+/**
+ * The gate on one organisation earning, the sponsor's trust release included. The share of a class seat whose learner
+ * is gone goes by its date, as the expert's rows do; every other one waits for its whole booking.
+ */
+export const RELEASABLE_ORG_EARNING = {
+  payment: RELEASE_GATES_BESIDE_DELIVERY,
+  OR: [{ payment: LEFT_CLASS_SEAT }, { payment: WHOLE_BOOKING_DELIVERED }],
+} satisfies Prisma.OrganizationEarningsWhereInput;
 
 export type IncidentWindow = { startsAt: Date; endsAt: Date };
 
@@ -299,7 +307,13 @@ async function releaseEarningsFromHoldUnlocked(
 
   try {
     const now = new Date();
-    const dated = await dateEndedClassSeats(now, opts.limit);
+    const stored = await readJobCheckpoint("release-earnings");
+    const dated = await dateEndedClassSeats(
+      now,
+      opts.limit,
+      stored && isId(stored) ? stored : null,
+    );
+    result.checkpoint = dated.resumeAfter;
     if (dated.classes > 0) {
       console.log(`📅 Dated the ended seats of ${dated.classes} classes`);
     }
@@ -391,15 +405,11 @@ async function releaseEarningsFromHoldUnlocked(
               take: opts.limit,
             });
 
-            // CAS-in-WHERE: `status: PENDING` is re-stated on the claim so a row
-            // another writer moved (a dispute freeze, a refund cascade) between
-            // the read and the update is skipped rather than dragged to READY.
+            // The whole gate again, date included: a row another writer moved or undated since the read stays.
             const updated = await tx.organizationEarnings.updateMany({
               where: {
                 id: { in: rows.map((r) => r.id) },
-                status: EarningStatus.PENDING,
-                ...RELEASABLE_ORG_EARNING,
-                ...clearOfIncidents(incidents),
+                ...releasableOrgEarningsWhere(now, incidents),
               },
               data: {
                 status: EarningStatus.READY,

@@ -94,6 +94,7 @@ import {
 } from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
+import { bearKeptPayAgain } from "./kept-pay";
 import { returnOrgShares } from "./returned-earnings";
 import {
   buildPayoutCompletionPostings,
@@ -2276,6 +2277,8 @@ async function detectOrgPayoutCompletionShortfall(
     netPayoutPaise: number;
   },
   confirmedAfterFailure: boolean,
+  /** What the platform pays of it itself: pay it left with the organisation, whose share a failure had reversed. */
+  borneByPlatformPaise: number,
 ): Promise<OrgPayoutCompletionShortfall | null> {
   if (typeof tx.organizationEarnings?.findMany !== "function") {
     return null;
@@ -2295,12 +2298,12 @@ async function detectOrgPayoutCompletionShortfall(
     (sum, e) => sum + (e.orgSharePaise - (e.refundedAmountPaise ?? 0)),
     0,
   );
-  if (owedPaise >= payout.netPayoutPaise) {
+  if (owedPaise + borneByPlatformPaise >= payout.netPayoutPaise) {
     return null;
   }
   return {
     organizationId: payout.organizationId,
-    shortfallPaise: payout.netPayoutPaise - owedPaise,
+    shortfallPaise: payout.netPayoutPaise - owedPaise - borneByPlatformPaise,
     owedPaise,
     netPayoutPaise: payout.netPayoutPaise,
   };
@@ -2634,6 +2637,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
           tx,
           payout,
           confirmedAfterFailure,
+          confirmedAfterFailure ? await bearKeptPayAgain(tx, payoutId) : 0,
         );
         // Written with the completion, so the operator event cannot be lost after the commit.
         if (confirmedAfterFailure) {

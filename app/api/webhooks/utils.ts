@@ -111,7 +111,11 @@ import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
 import { allocateClawbackByPayee } from "@/lib/payments/payouts/earnings-reversal";
-import { keptPaiseOf, readKeptPay } from "@/lib/payments/payouts/kept-pay";
+import {
+  keptPaiseOf,
+  lessKept,
+  readKeptPay,
+} from "@/lib/payments/payouts/kept-pay";
 import { revokeStandaloneSaleEntitlement } from "@/lib/payments/digital-product-entitlement";
 import {
   applyReversal,
@@ -2405,12 +2409,11 @@ export async function settleLostDispute(
     ? await readKeptPay(tx, [dispute.paymentId])
     : [];
   const trancheAbsorb = allocateClawbackByPayee(
-    expertEarnings,
+    lessKept(expertEarnings, kept),
     (rows) =>
       shareTarget(
         rows.reduce((total, e) => total + e.expertSharePaise, 0),
-        rows.reduce((total, e) => total + e.refundedSharePaise, 0) +
-          keptPaiseOf(kept, rows),
+        rows.reduce((total, e) => total + e.refundedSharePaise, 0),
       ),
     (e) => LOST_REVERSIBLE.includes(e.status),
   );
