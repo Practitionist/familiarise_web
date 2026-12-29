@@ -23,7 +23,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
 import { isId } from "@/schemas/common/id";
 import {

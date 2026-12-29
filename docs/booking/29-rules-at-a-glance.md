@@ -178,12 +178,15 @@ Free sessions a host adds to a sold class or mentorship.
 | O9  | A mentorship it pays for, on a limit that blocks                                          | Sold while one session fits today; each counts the day it is set                              | Organisation      | `mentorshipLimitRefusal` (`lib/payments/checkout/mentorship-limit.ts`)                                      | [Organisations](./17-org-funded-checkout.md)                                                                      |
 | O10 | A booking the member pays for                                                             | Never counts toward the organisation's limit                                                  | Code              | `orgFundedLegsWhere` (`lib/payments/org-funded.ts`), `recordMemberPaidBooking`                              | [Organisations](./17-org-funded-checkout.md)                                                                      |
 | O11 | An extra charge it pays itself, when the booking is refunded                              | It gets back the refunded part, with its GST until the GST cut-off; goodwill gives it nothing | Code              | `returnOrgCharges` (`lib/payments/operations/refund.ts`)                                                    | [Extra charges](../finance/50-b2b/03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded)   |
+| O12 | Credit a refund leaves on an invoice it already paid                                      | Its next invoice uses it by itself                                                            | Code              | `completeInvoiceIssue` (`lib/payments/billing/invoice-credit.ts`)                                           | [Invoices](../finance/50-b2b/07-credit-on-a-paid-invoice.md)                                                      |
 
 Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If it was billed ₹3,000 and the member then pays the ₹600, it is credited ₹600, and a full refund gives it ₹2,400, not ₹3,000. If the ₹600 is on an invoice and the booking is then refunded in full, that invoice is credited ₹600 at once.
 
 Example for O9 and O10: 8 sessions for ₹12,000 are ₹1,500 each. With ₹7,000 left the member is told that 4 fit; with ₹1,000 left the organisation cannot pay for it. With December used up, a January time cannot be set before January. If the member pays the ₹12,000, or a ₹3,000 consultation, by card, the limit stays as it was.
 
 Example for O11: ₹10,000 and ₹1,800 GST are on the organisation's invoice. A full refund credits that invoice ₹11,800; half credits ₹5,900, and the other half ₹5,900 more. Past the GST cut-off a full refund credits ₹10,000, and the ₹1,800 stays owed.
+
+Example for O12: with ₹11,800 of credit, ₹38,200 of the next ₹50,000 invoice is left to pay.
 
 ## 9. Decided, not built yet
 

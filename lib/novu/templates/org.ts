@@ -17,7 +17,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     category: "ORG_BILLING",
     inApp: {
       subject: "Invoice issued",
-      body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} is due on {{payload.dueDate}}.",
+      body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} {% if payload.paidByCredit %}was paid with credit from earlier invoices, so there is nothing to pay.{% else %}is due on {{payload.dueDate}}.{% if payload.toPay %} Credit from earlier invoices leaves {{payload.toPay}} to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -40,7 +40,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.reminderStage > 3 %}Sponsored bookings paused{% else %}Invoice overdue{% endif %}",
-      body: "{% if payload.reminderStage > 3 %}Invoice {{payload.invoiceNumber}} ({{payload.amount}}) is past due and sponsored bookings are now paused until payment is received.{% else %}Invoice {{payload.invoiceNumber}} for {{payload.total}} is {{payload.daysLate}} day{% if payload.daysLate != 1 %}s{% endif %} overdue.{% if payload.reminderStage >= 1 %} This is reminder {{payload.reminderStage}}.{% endif %}{% endif %}",
+      body: "{% if payload.reminderStage > 3 %}Invoice {{payload.invoiceNumber}} ({{payload.amount}}) is past due and sponsored bookings are now paused until payment is received.{% else %}Invoice {{payload.invoiceNumber}} is {{payload.daysLate}} day{% if payload.daysLate != 1 %}s{% endif %} overdue: {{payload.amount}} is still unpaid.{% if payload.reminderStage >= 1 %} This is reminder {{payload.reminderStage}}.{% endif %}{% endif %}",
       redirect: "payUrl",
     },
   },

@@ -666,9 +666,19 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
         }),
       },
       organizationInvoice: {
-        aggregate: vi.fn(async function () {
-          return { _sum: { totalPaise: 10_000 } };
-        }),
+        findMany: async () => [{ id: "inv-1", totalPaise: 25_000 }],
+      },
+      creditNote: { groupBy: async () => [] },
+      organizationInvoiceReceipt: { groupBy: async () => [] },
+      // Credit of an earlier invoice paid ₹150.00 of it.
+      invoiceCreditUse: {
+        findMany: async () => [
+          {
+            targetInvoiceId: "inv-1",
+            sourceInvoiceId: "inv-0",
+            amountPaise: 15_000,
+          },
+        ],
       },
     };
 
@@ -677,7 +687,7 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
       "org-1",
     );
 
-    // Only the un-reversed overage accrual and the unpaid invoice remain.
+    // The un-reversed overage accrual, and what the unpaid invoice still owes.
     expect(exposure).toBe(35_000);
   });
 
@@ -702,11 +712,7 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
           };
         }),
       },
-      organizationInvoice: {
-        aggregate: vi.fn(async function () {
-          return { _sum: { totalPaise: 0 } };
-        }),
-      },
+      organizationInvoice: { findMany: async () => [] },
     };
 
     const exposure = await readInvoiceExposurePaise(

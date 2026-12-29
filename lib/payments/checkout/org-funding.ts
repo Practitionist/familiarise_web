@@ -6,7 +6,7 @@ import {
   checkAssignee,
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import type { CheckoutInput, CheckoutRequest } from "@/schemas/checkout";
 import {
   getInvoiceCreditLimitPaise,
@@ -15,6 +15,7 @@ import {
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
 import {
@@ -94,24 +95,25 @@ export async function readUnbilledAccrualPaise(
 
 /**
  * An org's open invoice exposure: unbilled accruals NET of
- * their refund reversal legs, plus invoices already issued and unpaid. Both
+ * their refund reversal legs, plus what its unpaid invoices still owe. Both
  * credit-limit gates read this.
  */
 export async function readInvoiceExposurePaise(
-  db: Pick<Tx, "paymentLeg" | "organizationInvoice">,
+  db: PrismaLike,
   organizationId: string,
 ): Promise<number> {
   // Sequential (never Promise.all on `tx`): under PG_POOL_MAX=1 a single
   // interactive-tx connection cannot serve concurrent queries.
   const accrued = await readUnbilledAccrualPaise(db, organizationId);
-  const outstandingAgg = await db.organizationInvoice.aggregate({
+  const unpaid = await db.organizationInvoice.findMany({
     where: {
       organizationId,
       status: { in: ["ISSUED", "OVERDUE"] },
     },
-    _sum: { totalPaise: true },
+    select: { id: true, totalPaise: true },
   });
-  return accrued + sumPaise(outstandingAgg._sum.totalPaise);
+  const owed = await outstandingPaiseByInvoice(db, unpaid);
+  return [...owed.values()].reduce((sum, paise) => sum + paise, accrued);
 }
 
 export const PROGRAM_ASSIGNMENT_INACTIVE = "PROGRAM_ASSIGNMENT_INACTIVE";

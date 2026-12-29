@@ -122,9 +122,11 @@ vi.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: false }));
 vi.mock("@/lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: vi.fn(),
 }));
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  invoiceOutstandingPaise: vi.fn(),
+}));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: vi.fn(),
-  invoiceOutstandingPaise: vi.fn(),
 }));
 vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: vi.fn(async () => []),

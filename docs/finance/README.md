@@ -58,7 +58,7 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 50-b2b
 
-[Funding rails](50-b2b/01-funding-rails-and-permutations.md), [wallet and top-ups](50-b2b/02-wallet-and-top-ups.md), [rate cards and overage](50-b2b/03-rate-cards-and-overage.md), [invoices and dunning](50-b2b/04-invoices-purchase-orders-and-dunning.md), [worked examples](50-b2b/05-worked-examples.md), [unpaid member charges](50-b2b/06-unpaid-member-charges.md).
+[Funding rails](50-b2b/01-funding-rails-and-permutations.md), [wallet and top-ups](50-b2b/02-wallet-and-top-ups.md), [rate cards and overage](50-b2b/03-rate-cards-and-overage.md), [invoices and dunning](50-b2b/04-invoices-purchase-orders-and-dunning.md), [worked examples](50-b2b/05-worked-examples.md), [unpaid member charges](50-b2b/06-unpaid-member-charges.md), [credit on a paid invoice](50-b2b/07-credit-on-a-paid-invoice.md).
 
 ### 60-tax
 

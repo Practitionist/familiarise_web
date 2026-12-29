@@ -82,9 +82,11 @@ vi.mock("@/lib/payments/core/razorpay", () => ({
     return { kind: "empty" };
   }),
 }));
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  invoiceOutstandingPaise: vi.fn(async () => 100_000),
+}));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: vi.fn(),
-  invoiceOutstandingPaise: vi.fn(async () => 100_000),
 }));
 vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: (

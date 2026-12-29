@@ -297,6 +297,10 @@ export const notifyOrgInvoiceIssued =
     OWNER_ONLY,
     (p): Partial<OrgInvoiceIssuedPayload> => ({
       total: formatNotificationMoney(p.totalPaise, p.currency),
+      ...(p.creditPaise && {
+        toPay: formatNotificationMoney(p.toPayPaise ?? 0, p.currency),
+        paidByCredit: p.toPayPaise === 0,
+      }),
       dueDate: formatInvoiceDateWithZone(p.dueDate),
       dueDateIso: p.dueDate,
     }),
@@ -317,13 +321,10 @@ export const notifyOrgInvoiceOverdue =
   defineOrgRosterNotifier<OrgInvoiceOverdueInput>(
     W.ORG_INVOICE_OVERDUE,
     VISIBILITY_ROLES,
-    (p): Partial<OrgInvoiceOverduePayload> => {
-      const formatted = formatNotificationMoney(p.totalPaise, p.currency);
-      return {
-        total: formatted,
-        amount: formatted,
-      };
-    },
+    (p): Partial<OrgInvoiceOverduePayload> => ({
+      total: formatNotificationMoney(p.totalPaise, p.currency),
+      amount: formatNotificationMoney(p.owedPaise ?? p.totalPaise, p.currency),
+    }),
   );
 
 export const notifyMemberOverageTimedOut =

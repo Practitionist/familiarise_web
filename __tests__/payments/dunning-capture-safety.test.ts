@@ -51,9 +51,11 @@ const mockPark = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/payments/webhooks/unapplied-capture", () => ({
   parkUnappliedCapture: (...args: unknown[]) => mockPark(...args),
 }));
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  invoiceOutstandingPaise: (...args: unknown[]) => mockOutstanding(...args),
+}));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: (...args: unknown[]) => mockApplyCapture(...args),
-  invoiceOutstandingPaise: (...args: unknown[]) => mockOutstanding(...args),
 }));
 vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: (...args: unknown[]) => mockNotify(...args),

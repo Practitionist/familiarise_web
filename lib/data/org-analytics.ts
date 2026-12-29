@@ -25,6 +25,7 @@ import {
   walletLedgerLineSelect,
 } from "@/lib/api/organizations/wallet";
 import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   istMonthKey,
@@ -170,7 +171,7 @@ export async function getOrgAnalytics(
     programTotal,
     assignmentsByMember,
     recentWallet,
-    outstandingInvoiceAgg,
+    unpaidInvoices,
     paidInvoiceAgg,
     pastDueInvoiceCount,
     earningsAggregate,
@@ -232,15 +233,14 @@ export async function getOrgAnalytics(
           }>,
         ),
     org.billingAccount?.fundingSource === "INVOICE" && baId
-      ? prisma.organizationInvoice.aggregate({
+      ? prisma.organizationInvoice.findMany({
           where: {
             billingAccountId: baId.id,
             status: { in: ["ISSUED", "OVERDUE"] },
           },
-          _sum: { totalPaise: true },
-          _count: { _all: true },
+          select: { id: true, totalPaise: true },
         })
-      : Promise.resolve(null),
+      : Promise.resolve([]),
     org.billingAccount?.fundingSource === "INVOICE" && baId
       ? prisma.organizationInvoice.aggregate({
           where: {
@@ -363,6 +363,8 @@ export async function getOrgAnalytics(
       orderBy: { createdAt: "desc" },
     }),
   ]);
+  const owed = await outstandingPaiseByInvoice(prisma, unpaidInvoices);
+  const outstandingPaise = [...owed.values()].reduce((a, b) => a + b, 0);
 
   const memberTotal = memberAggregate.reduce(
     (acc, s) => acc + s._count._all,
@@ -500,11 +502,11 @@ export async function getOrgAnalytics(
     invoices:
       org.billingAccount?.fundingSource === "INVOICE"
         ? {
-            outstandingCount: outstandingInvoiceAgg?._count._all ?? 0,
-            // #780 — _sum bypasses the result extension: bigint until sumPaise'd.
-            outstandingPaise: sumPaise(outstandingInvoiceAgg?._sum.totalPaise),
+            outstandingCount: unpaidInvoices.length,
+            outstandingPaise,
             pastDueCount: pastDueInvoiceCount,
             paidLast30dCount: paidInvoiceAgg?._count._all ?? 0,
+            // _sum bypasses the result extension: bigint until sumPaise'd.
             paidLast30dPaise: sumPaise(paidInvoiceAgg?._sum.totalPaise),
           }
         : null,

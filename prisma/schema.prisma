@@ -1293,6 +1293,7 @@ model Organization {
   // #778 §D — GST credit notes (Sec 34) issued against this org's invoices.
   creditNotes     CreditNote[]
   invoiceReceipts OrganizationInvoiceReceipt[]
+  invoiceCreditUses InvoiceCreditUse[]
   paymentDisputes Dispute[]
   disputeFees     DisputeFee[]
 
@@ -2426,6 +2427,9 @@ model OrganizationInvoice {
   creditNotes CreditNote[]
   voidingCreditNote CreditNote? @relation("CreditNoteVoidedInvoice")
   receipts    OrganizationInvoiceReceipt[]
+  /// Its credit that later invoices used, and earlier invoices' credit that paid part of this one.
+  creditGiven InvoiceCreditUse[] @relation("InvoiceCreditSource")
+  creditTaken InvoiceCreditUse[] @relation("InvoiceCreditTarget")
 
   /// #779 §A — DUNNING lifecycle. The dunning cron flips ISSUED→OVERDUE when
   /// dueDate passes (no new status value — OVERDUE exists), then escalates.
@@ -2480,6 +2484,28 @@ model OrganizationInvoiceReceipt {
   @@unique([organizationId, reference])
   @@index([invoiceId])
   @@index([reference])
+}
+
+/// Credit one invoice's credit notes left, used to pay a later invoice of the same organisation. A row is
+/// never edited: `releasedAt` is set once, when the invoice it paid is voided, and the credit is free again.
+model InvoiceCreditUse {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  organizationId  String              @db.Uuid
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  /// The invoice whose credit notes left the credit.
+  sourceInvoiceId String              @db.Uuid
+  sourceInvoice   OrganizationInvoice @relation("InvoiceCreditSource", fields: [sourceInvoiceId], references: [id], onDelete: Restrict)
+  /// The invoice it paid.
+  targetInvoiceId String              @db.Uuid
+  targetInvoice   OrganizationInvoice @relation("InvoiceCreditTarget", fields: [targetInvoiceId], references: [id], onDelete: Restrict)
+  /// CHECK invoice_credit_use_amount_positive, and invoice_credit_use_two_invoices: never its own invoice.
+  amountPaise     BigInt
+  releasedAt      DateTime?           @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId])
+  @@index([sourceInvoiceId])
+  @@index([targetInvoiceId])
 }
 
 enum InvoiceReceiptMethod {

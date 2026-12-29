@@ -22,7 +22,10 @@ import {
   releaseInvoiceBookings,
   releaseLicenceDays,
 } from "@/lib/payments/billing/invoice-bookings-release";
-import { invoiceOutstandingPaise } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  readCreditUses,
+  invoiceOutstandingPaise,
+} from "@/lib/payments/billing/invoice-balance";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchBodySchema = z.object({ status: z.literal("CANCELLED") }).strict();
@@ -90,6 +93,7 @@ export async function GET(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
   const outstandingPaise = await invoiceOutstandingPaise(prisma, invoice.id);
+  const credit = (await readCreditUses(prisma, [invoice.id]))(invoice.id);
   const [lineGroups, term] = await Promise.all([
     readInvoiceLineGroups(prisma, invoice.id, {
       namesPrograms: hasOrgPermission(access.member, "programs.read"),
@@ -111,6 +115,9 @@ export async function GET(
       billedPayments: invoice.billedPayments.map(withSettlementCurrency),
       payment: invoice.payment && withSettlementCurrency(invoice.payment),
       outstandingPaise,
+      // Earlier invoices' credit that paid part of it, and its own credit that paid later ones.
+      creditTaken: credit.taken,
+      creditGiven: credit.given,
       lineGroups,
       contractTerm: term,
     },

@@ -4,8 +4,8 @@
 
 /**
  * The organisation page's reads: the header and Overview are one joined
- * statement naming the owner and the counts, each list tab is one statement of
- * the ten newest rows, and the section route gates, validates and reports.
+ * statement naming the owner and the counts, each list tab reads the ten
+ * newest rows in one statement, and the section route gates, validates and reports.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,6 +46,9 @@ const mockDb = vi.hoisted(() => ({
   orgMembership: { findMany: vi.fn() },
   appointment: { findMany: vi.fn() },
   organizationInvoice: { findMany: vi.fn() },
+  creditNote: { findMany: vi.fn(), groupBy: vi.fn() },
+  organizationInvoiceReceipt: { groupBy: vi.fn() },
+  invoiceCreditUse: { findMany: vi.fn() },
   payment: { findMany: vi.fn() },
   organizationPayout: { findMany: vi.fn() },
   contract: { findMany: vi.fn() },
@@ -108,6 +111,19 @@ const orgRow = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mockViewer.role = "ADMIN";
+  mockDb.creditNote.findMany.mockResolvedValue([]);
+  mockDb.creditNote.groupBy.mockResolvedValue([]);
+  mockDb.organizationInvoiceReceipt.groupBy.mockResolvedValue([]);
+  // The invoice before it paid ₹5,000.00 of inv-1 with its credit.
+  mockDb.invoiceCreditUse.findMany.mockResolvedValue([
+    {
+      amountPaise: 500_000,
+      targetInvoiceId: "inv-1",
+      sourceInvoiceId: "inv-0",
+      sourceInvoice: { id: "inv-0", invoiceNumber: "ACME/26-27/0006" },
+      targetInvoice: { id: "inv-1", invoiceNumber: "ACME/26-27/0007" },
+    },
+  ]);
   mockDb.organization.findUnique.mockResolvedValue(orgRow());
   mockDb.ssoProvider.findMany.mockResolvedValue([]);
   mockDb.orgDomainClaim.findMany.mockResolvedValue([]);
@@ -183,7 +199,10 @@ describe("readOrgDetail", () => {
 /** Each section's model, one row as its select returns it, and what the tab reads of it. */
 const SECTION_CASES: {
   section: OrgSection;
-  model: Exclude<keyof typeof mockDb, "organization">;
+  model: Exclude<
+    keyof typeof mockDb,
+    "organization" | "organizationInvoiceReceipt"
+  >;
   where: Record<string, unknown>;
   joined: boolean;
   row: Record<string, unknown>;
@@ -251,6 +270,14 @@ const SECTION_CASES: {
       invoiceNumber: "ACME/26-27/0007",
       status: "OVERDUE",
       totalPaise: 1_800_000,
+      outstandingPaise: 1_300_000,
+      creditTaken: [
+        {
+          invoiceId: "inv-0",
+          invoiceNumber: "ACME/26-27/0006",
+          amountPaise: 500_000,
+        },
+      ],
       currency: "INR",
       issuedAt: AT.toISOString(),
       dueDate: AT.toISOString(),
@@ -334,17 +361,14 @@ describe("readOrgSection", () => {
   });
 
   it.each(SECTION_CASES)(
-    "$section is one statement: the organisation's ten newest rows, with an id tie-break",
+    "$section reads its rows in one statement: the organisation's ten newest rows, with an id tie-break",
     async ({ section, model, where, joined, row, sends }) => {
       const read = mockDb[model].findMany;
       read.mockResolvedValue([row]);
 
       const body = await readOrgSection(ORG_ID, section);
 
-      const everyRead = Object.values(mockDb).flatMap((m) =>
-        "findMany" in m ? m.findMany.mock.calls : [],
-      );
-      expect(everyRead).toHaveLength(1);
+      expect(read).toHaveBeenCalledTimes(1);
       const args = read.mock.calls[0][0];
       expect(args.where).toEqual(where);
       expect(args.orderBy).toEqual(newestFirst);

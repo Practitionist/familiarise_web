@@ -22,6 +22,8 @@ export const billingSummarySchema = z.object({
   fundingSource: funding.nullable(),
   monthToDate: z.object({ net: z.number(), paymentCount: z.number() }),
   outstanding: z.object({ amount: z.number(), invoiceCount: z.number() }),
+  /** Credit earlier invoices left; the next one uses it by itself. */
+  unusedCreditPaise: z.number().default(0),
   nextToPay: z
     .object({
       id: z.string(),
@@ -102,6 +104,16 @@ const invoicesPage = z.object({
   }),
 });
 
+const creditUses = z
+  .array(
+    z.object({
+      invoiceId: z.string(),
+      invoiceNumber: z.string(),
+      amountPaise: z.number(),
+    }),
+  )
+  .default([]);
+
 const invoiceDetailSchema = z.object({
   invoice: orgInvoiceSchema.extend({
     subtotalPaise: z.number(),
@@ -131,6 +143,9 @@ const invoiceDetailSchema = z.object({
         effectiveTo: z.string().nullable(),
       })
       .nullable(),
+    /** Earlier invoices' credit that paid part of it, and its own credit that paid later ones. */
+    creditTaken: creditUses,
+    creditGiven: creditUses,
     creditNotes: z.array(
       z.object({
         id: z.string(),

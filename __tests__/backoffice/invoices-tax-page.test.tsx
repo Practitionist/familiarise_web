@@ -68,6 +68,7 @@ const toOrg = (over: object = {}) => ({
   igstPaise: 90_000,
   totalPaise: 590_000,
   outstandingPaise: 240_000,
+  creditTaken: [],
   currency: "INR",
   pdfUrl: "/pdf",
   ...over,
@@ -256,6 +257,31 @@ describe("invoices to learners", () => {
 describe("invoices to organisations", () => {
   const list = (rows: object[], overdueCount = 0) => ({
     [INVOICES]: paged(rows, { overdueCount }),
+  });
+
+  it("says which earlier invoice's credit paid part of one, on the row and where a transfer is noted", async () => {
+    open("?tab=b2b", {
+      [INVOICES]: paged(
+        [
+          toOrg({
+            creditTaken: [
+              {
+                invoiceId: "inv-0",
+                invoiceNumber: "ACME/26-27/0006",
+                amountPaise: 350_000,
+              },
+            ],
+          }),
+        ],
+        { overdueCount: 0 },
+      ),
+    });
+    const words = "Credit from earlier invoices: ₹3,500 from ACME/26-27/0006";
+    const item = await row("Acme Learning");
+    expect(item.getByText(words)).toBeInTheDocument();
+    press("Note a transfer");
+    expect((await dialog()).getByText(words)).toBeInTheDocument();
+    expect((await dialog()).getByText(/₹2,400 still owed/)).toBeInTheDocument();
   });
 
   it("says what is still owed only where something is, and links to exactly the late ones", async () => {

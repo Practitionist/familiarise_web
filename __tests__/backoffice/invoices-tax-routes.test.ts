@@ -26,7 +26,17 @@ vi.mock("../../lib/auth-helpers", () => ({
 
 // What an invoice still owes is the settlement helper's figure; the route only passes it on.
 const mockOutstanding = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("../../lib/payments/billing/invoice-balance", () => ({
+  readCreditUses: async () => () => ({
+    taken: [
+      {
+        invoiceId: "inv-o0",
+        invoiceNumber: "ACME-2026-000",
+        amountPaise: 100_000,
+      },
+    ],
+    given: [],
+  }),
   outstandingPaiseByInvoice: (...args: unknown[]) => mockOutstanding(...args),
 }));
 
@@ -293,6 +303,13 @@ describe("invoice rows", () => {
     expect(body.invoices.map((inv) => inv.outstandingPaise)).toEqual([
       240_000, 0, 0,
     ]);
+    expect(body.invoices[0].creditTaken).toEqual([
+      {
+        invoiceId: "inv-o0",
+        invoiceNumber: "ACME-2026-000",
+        amountPaise: 100_000,
+      },
+    ]);
     expect(mockOutstanding).toHaveBeenCalledTimes(1);
     expect(mockOutstanding.mock.calls[0][1]).toEqual(rows);
   });
@@ -361,10 +378,10 @@ describe("invoice CSV", () => {
       .replace("\uFEFF", "")
       .split("\r\n");
     expect(header).toBe(
-      "Invoice number,Issued (IST),Organisation,GSTIN,Taxable value,CGST,SGST,IGST,Total,Outstanding,Currency,Status,Due (IST),Paid (IST)",
+      "Invoice number,Issued (IST),Organisation,GSTIN,Taxable value,CGST,SGST,IGST,Total,Credit from earlier invoices,Outstanding,Currency,Status,Due (IST),Paid (IST)",
     );
     expect(row).toBe(
-      "ACME-2026-001,2026-10-02 12:00,Acme Learning,29ABCDE1234F1Z5,5000.00,0.00,0.00,900.00,5900.00,1250.50,INR,Paid,2026-11-01 12:00,2026-10-20 12:00",
+      "ACME-2026-001,2026-10-02 12:00,Acme Learning,29ABCDE1234F1Z5,5000.00,0.00,0.00,900.00,5900.00,1000.00,1250.50,INR,Paid,2026-11-01 12:00,2026-10-20 12:00",
     );
   });
 
@@ -383,8 +400,9 @@ describe("invoice CSV", () => {
     const lines = (await res.text()).replace("\uFEFF", "").trim().split("\r\n");
     // The header and the capped rows; the first owes its total, the rest nothing.
     expect(lines).toHaveLength(CSV_EXPORT_ROW_CAP + 1);
-    expect(lines[1].split(",").slice(8, 10)).toEqual(["5900.00", "5900.00"]);
-    expect(lines[2].split(",").slice(8, 10)).toEqual(["5900.00", "0.00"]);
+    const owedIn = (line: string) => [line.split(",")[8], line.split(",")[10]];
+    expect(owedIn(lines[1])).toEqual(["5900.00", "5900.00"]);
+    expect(owedIn(lines[2])).toEqual(["5900.00", "0.00"]);
   });
 
   it("exports learner invoices with the table's columns", async () => {

@@ -80,9 +80,21 @@ export function receiptDisputeWords(
     };
   }
   if (dispute.invoiceReceipt) {
+    const { invoiceNumber } = dispute.invoiceReceipt.invoice;
+    const { appliedPaise, owedPaise } = notice;
+    if (owedPaise === 0) {
+      return {
+        title: "Your bank took back an invoice payment",
+        content: `Your bank took back ${inr(appliedPaise)} you had paid for invoice ${invoiceNumber}. Your organisation’s credit covers it, so you owe nothing.`,
+      };
+    }
+    const due =
+      owedPaise === appliedPaise
+        ? "so that amount is due again"
+        : `so your organisation now owes ${inr(owedPaise)} for it`;
     return {
-      title: `Invoice ${dispute.invoiceReceipt.invoice.invoiceNumber} is due again`,
-      content: `Your bank took back ${inr(notice.appliedPaise)} you had paid for it, so that amount is due again. ${PAUSED}`,
+      title: `Invoice ${invoiceNumber} is due again`,
+      content: `Your bank took back ${inr(appliedPaise)} you had paid for it, ${due}. ${PAUSED}`,
     };
   }
   const taken = `Your bank took back ${inr(notice.appliedPaise)} you had added to your wallet.`;

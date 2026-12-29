@@ -5,7 +5,10 @@ import type { z } from "zod";
 
 import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
 import { MonthInput } from "@/components/dashboard/backoffice/MonthInput";
-import { ListTools } from "@/components/dashboard/backoffice/money/money-parts";
+import {
+  ListTools,
+  rupees,
+} from "@/components/dashboard/backoffice/money/money-parts";
 import {
   MONEY_PAGE_SIZE,
   type MoneyListParams,
@@ -70,6 +73,21 @@ export function AmountsLine({ invoice }: Readonly<{ invoice: StatedAmounts }>) {
       {charged.length === 0
         ? " · no GST"
         : charged.map(([name, paise]) => ` · ${name} ${money(paise)}`)}
+    </span>
+  );
+}
+
+/** What earlier invoices' credit paid of it, and which invoices that came from; nothing when none did. */
+export function CreditTakenLine({
+  uses,
+}: Readonly<{ uses: { invoiceNumber: string; amountPaise: number }[] }>) {
+  if (uses.length === 0) return null;
+  return (
+    <span className="block tabular-nums">
+      Credit from earlier invoices:{" "}
+      {uses
+        .map((use) => `${rupees(use.amountPaise)} from ${use.invoiceNumber}`)
+        .join(", ")}
     </span>
   );
 }

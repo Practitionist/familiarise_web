@@ -25,6 +25,14 @@ export interface OrgBillingReceiptEmailProps {
   newBalanceText?: string | null;
   settledText?: string | null;
   owedText?: string | null;
+  /** What credit of earlier invoices paid of this one; null when none did. */
+  creditText?: string | null;
+  /** The numbers of those earlier invoices. */
+  creditFrom?: string;
+  /** That credit paid all of it, so nothing is left to pay. */
+  creditPaidAll?: boolean;
+  /** Paid with no money and no earlier credit: its own credit came back from an invoice that was cancelled. */
+  creditCameBack?: boolean;
   paysByTransfer?: boolean;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
@@ -67,21 +75,55 @@ function OrgBillingBody(props: {
   newBalanceText?: string | null;
   settledText?: string | null;
   owedText?: string | null;
+  creditText?: string | null;
+  creditFrom?: string;
+  creditPaidAll?: boolean;
+  creditCameBack?: boolean;
   paysByTransfer?: boolean;
 }) {
+  const credit = `Credit from earlier invoices (${props.creditFrom})`;
   if (props.kind === "INVOICE_ISSUED") {
     return (
       <Text style={paragraph}>
         Invoice{props.invLabel ? <strong>{props.invLabel}</strong> : null} for{" "}
         <strong>{props.orgName}</strong> in the amount of{" "}
         <strong>{props.amountText}</strong> has been issued
-        {props.dueDateText ? (
+        {props.dueDateText && !props.creditPaidAll ? (
           <>
             {" "}
             and is due on <strong>{props.dueDateText}</strong>
           </>
         ) : null}
         .
+        {props.creditPaidAll
+          ? ` ${credit} paid all of it, so there is nothing to pay.`
+          : null}
+        {props.creditText && !props.creditPaidAll ? (
+          <>
+            {" "}
+            {credit} took <strong>{props.creditText}</strong> off it, so{" "}
+            <strong>{props.owedText}</strong> is left to pay.
+          </>
+        ) : null}
+      </Text>
+    );
+  }
+  if (props.kind === "INVOICE_PAID" && props.creditPaidAll) {
+    return (
+      <Text style={paragraph}>
+        {credit} paid all <strong>{props.amountText}</strong> of invoice
+        {props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
+        <strong>{props.orgName}</strong>, so there is nothing to pay.
+      </Text>
+    );
+  }
+  if (props.kind === "INVOICE_PAID" && props.creditCameBack) {
+    return (
+      <Text style={paragraph}>
+        Nothing is left to pay for invoice
+        {props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
+        <strong>{props.orgName}</strong>. Credit it had given to another invoice
+        came back to it when that invoice was cancelled.
       </Text>
     );
   }
@@ -91,6 +133,12 @@ function OrgBillingBody(props: {
         We received your payment of <strong>{props.amountText}</strong> for
         invoice{props.invLabel ? <strong>{props.invLabel}</strong> : null} on{" "}
         <strong>{props.orgName}</strong>.
+        {props.creditText ? (
+          <>
+            {" "}
+            {credit} paid the other <strong>{props.creditText}</strong>.
+          </>
+        ) : null}
       </Text>
     );
   }
@@ -150,12 +198,21 @@ export const OrgBillingReceiptEmail = ({
   newBalanceText,
   settledText,
   owedText,
+  creditText,
+  creditFrom,
+  creditPaidAll = false,
+  creditCameBack = false,
   paysByTransfer = false,
   dashboardUrl,
   unsubscribeUrl,
 }: OrgBillingReceiptEmailProps) => {
   const invLabel = invoiceNumber ? ` ${invoiceNumber}` : "";
   const title = billingTitle(kind, invLabel, orgName);
+  let ctaLabel = BILLING_CTA_LABELS[kind];
+  if (paysByTransfer) ctaLabel = "See what you owe";
+  else if (kind === "INVOICE_ISSUED" && creditPaidAll) {
+    ctaLabel = "View invoice";
+  }
 
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl} showSupport>
@@ -170,11 +227,15 @@ export const OrgBillingReceiptEmail = ({
         newBalanceText={newBalanceText}
         settledText={settledText}
         owedText={owedText}
+        creditText={creditText}
+        creditFrom={creditFrom}
+        creditPaidAll={creditPaidAll}
+        creditCameBack={creditCameBack}
         paysByTransfer={paysByTransfer}
       />
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>
-          {paysByTransfer ? "See what you owe" : BILLING_CTA_LABELS[kind]}
+          {ctaLabel}
         </Button>
       </Section>
     </EmailLayout>

@@ -199,6 +199,14 @@ export function OrgOverviewTab({
               label: "Terms",
               value: `Within ${org.paymentTermsDays} days${org.requiresPO ? ", purchase order required" : ""}`,
             },
+            ...(org.unusedCreditPaise > 0
+              ? [
+                  {
+                    label: "Unused credit",
+                    value: `${formatCurrencyAmount(org.unusedCreditPaise, "INR")}, used on their next invoice`,
+                  },
+                ]
+              : []),
             {
               label: "Overdue invoices",
               value: (
