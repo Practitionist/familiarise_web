@@ -56,6 +56,7 @@ function txWith(stored: ReturnType<typeof storedRow>) {
     ledgerAccount: { createMany: vi.fn() },
     ledgerTransaction: {
       findUnique: vi.fn().mockResolvedValue(stored),
+      findFirst: vi.fn().mockResolvedValue(stored),
       create: vi.fn(),
     },
   };

@@ -57,6 +57,8 @@ import {
   unrecordedShareRowOf,
 } from "./unrecorded-share";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { readFeeCreditItems } from "./fee-credits";
+import { gatewayReceivables } from "@/lib/payments/ledger/gateway-receivable";
 import { openCreditItems } from "@/lib/payments/operations/partial-credit";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
@@ -156,6 +158,12 @@ const LIVE_DISPUTE = {
 
 /** How long a decided dispute waits for its deducted figure before a person is asked. */
 export const DISPUTE_FIGURE_WAIT_DAYS = 7;
+/** The same on an organisation's own money: its new bookings are paused meanwhile, so a person looks after a day. */
+export const ORG_DISPUTE_FIGURE_WAIT_DAYS = 1;
+
+const DAY_MS = 86_400_000;
+const figureWaitDays = (row: { organization: unknown }) =>
+  row.organization ? ORG_DISPUTE_FIGURE_WAIT_DAYS : DISPUTE_FIGURE_WAIT_DAYS;
 
 /**
  * Owed refunds no automatic path will settle, read from the payments that
@@ -215,19 +223,25 @@ export async function readStuckOwedRefunds() {
 
 /**
  * Disputes decided against the platform whose deducted figure has not arrived
- * seven days after the decision, read from the disputes themselves, one row
+ * seven days after the decision, or one day for an organisation's own money, read from the disputes themselves, one row
  * each, whether or not a refund is owed on the payment. Each carries the
  * dispute an operator records the figure on. Listed until the figure is recorded.
  */
 export async function readDisputesAwaitingFigure(now = new Date()) {
-  const cutoff = new Date(
-    now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
-  );
+  const decidedBefore = (days: number) => ({
+    decidedAt: { lte: new Date(now.getTime() - days * DAY_MS) },
+  });
   const rows = await prisma.dispute.findMany({
     relationLoadStrategy: "join",
     where: {
       ...AWAITING_FIGURE_DISPUTE_WHERE,
-      decidedAt: { lte: cutoff },
+      OR: [
+        decidedBefore(DISPUTE_FIGURE_WAIT_DAYS),
+        {
+          organizationId: { not: null },
+          ...decidedBefore(ORG_DISPUTE_FIGURE_WAIT_DAYS),
+        },
+      ],
     },
     orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
     take: 500,
@@ -235,6 +249,10 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
       id: true,
       decidedAt: true,
       paymentId: true,
+      organization: { select: { name: true } },
+      invoiceReceipt: {
+        select: { invoice: { select: { invoiceNumber: true } } },
+      },
       payment: {
         select: {
           refundOwedKey: true,
@@ -248,28 +266,41 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
   return rows.flatMap((row) => {
     const decidedOn = row.decidedAt;
     if (!decidedOn) return [];
-    const who = row.payment.user?.name ?? "A buyer";
-    const booking = row.payment.appointment
-      ? planTitle(row.payment.appointment)
+    const { payment } = row;
+    const waitDays = figureWaitDays(row);
+    const who = payment?.user?.name ?? "A buyer";
+    const booking = payment?.appointment
+      ? planTitle(payment.appointment)
       : "a booking";
     const decided = formatDateLabel(decidedOn, { zone: LAUNCH_TIMEZONE });
     const record =
       "Read what the bank took on the gateway's dispute page and record it with Record the amount taken; the dispute is then settled on it once.";
-    const owed = row.payment.refundOwedKey
-      ? row.payment.refundOwedPaise === null
-        ? "the full balance"
-        : inr(Number(row.payment.refundOwedPaise))
-      : null;
-    const message = owed
-      ? `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute decided against the platform on ${decided}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`
-      : `${who}'s dispute on ${booking} was decided against the platform on ${decided} with no figure for what the bank took, and none has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
+    const lateFigure = `with no figure for what the bank took, and none has arrived in ${waitDays === 1 ? "a day" : `${waitDays} days`}`;
+    let message: string;
+    if (!payment) {
+      const invoice = row.invoiceReceipt?.invoice.invoiceNumber;
+      const what = invoice
+        ? `the payment for invoice ${invoice}`
+        : "a wallet top-up or a held payment";
+      const from = row.organization ? ` from ${row.organization.name}` : "";
+      const waits = row.organization
+        ? "nothing is booked, and new bookings on its money are paused,"
+        : "nothing is booked";
+      message = `The dispute on ${what}${from} was decided against the platform on ${decided} ${lateFigure}: ${waits} until it is recorded. ${record}`;
+    } else if (payment.refundOwedKey) {
+      const owed =
+        payment.refundOwedPaise === null
+          ? "the full balance"
+          : inr(Number(payment.refundOwedPaise));
+      message = `${who} is owed a refund of ${owed} on ${booking}, which waits for what the bank took on a dispute decided against the platform on ${decided}; no figure has arrived in ${DISPUTE_FIGURE_WAIT_DAYS} days. ${record} The refund then goes out by itself, less that amount.`;
+    } else {
+      message = `${who}'s dispute on ${booking} was decided against the platform on ${decided} ${lateFigure}: the booking stays frozen and the expert's earnings stay held until it is recorded. ${record}`;
+    }
     return [
       {
         id: `dispute-figure:${row.id}`,
         message,
-        createdAt: new Date(
-          decidedOn.getTime() + DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
-        ),
+        createdAt: new Date(decidedOn.getTime() + waitDays * DAY_MS),
         paymentId: row.paymentId,
         occurrenceId: null,
         unitPaise: null,
@@ -970,15 +1001,29 @@ export async function readRefundNeedsHuman() {
   const failedSessions = await dropRefundedSessions(
     failedSessionEvents.map((e) => toItem(e, "held-paid-seat")),
   );
-  // A dispute settled earlier on an amount its figure contradicts: a person posts the difference; listed for 90 days.
-  const figureMismatches = await prisma.systemEvent.findMany({
-    where: {
-      correlationId: { startsWith: DISPUTE_FIGURE_MISMATCH_PREFIX },
-      createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
-    },
-    orderBy: { createdAt: "desc" },
-    select: EVENT_SELECT,
-  });
+  // Money the bank took twice stays listed until a person says what became of it. A dispute settled earlier on an
+  // amount its figure contradicts books nothing: a person posts the difference, and it is listed for 90 days.
+  const receivables = await gatewayReceivables(prisma);
+  const receivableRef = (e: EventRow) =>
+    e.correlationId?.slice(DISPUTE_FIGURE_MISMATCH_PREFIX.length) ?? "";
+  const openReceivables = [...receivables].flatMap(([ref, paise]) =>
+    paise > 0 ? [`${DISPUTE_FIGURE_MISMATCH_PREFIX}${ref}`] : [],
+  );
+  const figureMismatches = (
+    await prisma.systemEvent.findMany({
+      where: {
+        OR: [
+          { correlationId: { in: openReceivables } },
+          {
+            correlationId: { startsWith: DISPUTE_FIGURE_MISMATCH_PREFIX },
+            createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) },
+          },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      select: EVENT_SELECT,
+    })
+  ).filter((e) => receivables.get(receivableRef(e)) !== 0);
   // A no-show claim refunded and struck inside an incident: reviewed by hand, listed for 30 days.
   const incidentClaims = await prisma.systemEvent.findMany({
     where: {
@@ -1018,6 +1063,7 @@ export async function readRefundNeedsHuman() {
   const stuck = await readStuckOwedRefunds();
   const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
+  const feeCredits = await readFeeCreditItems(prisma);
   const unsent = await readUnsentSupportRefunds();
   const items = [
     ...credit,
@@ -1034,10 +1080,14 @@ export async function readRefundNeedsHuman() {
     ...figureMismatches.map((e) => ({
       ...toItem(e, "dispute-figure-mismatch"),
       id: e.correlationId ?? e.id,
+      receivableRef: receivables.has(receivableRef(e))
+        ? receivableRef(e)
+        : null,
     })),
     ...stuck,
     ...awaitingFigure,
     ...owedHeld,
+    ...feeCredits,
     ...unsent,
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;

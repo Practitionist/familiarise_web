@@ -1,6 +1,7 @@
 /** Session-verdict fixtures for the database tier: a settled room with one stay, a classified report, a confirmation read. */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-sweep";
 import { createOrReuseSupportCase } from "../../../lib/support/case-service";
 import { intakeFor } from "../seed";
 
@@ -80,6 +81,15 @@ export async function openHostVoid(occurrenceId: string, waiterUserId: string) {
     },
   });
   await settledRoomWithStay(occurrenceId, waiterUserId, hoursAgo(4));
+}
+
+/** Nobody disputed the session's verdict in its 48 hours, and the pass that confirms it runs. */
+export async function windowCloses(occurrenceId: string) {
+  await prisma.appointmentOccurrence.update({
+    where: { id: occurrenceId },
+    data: { outcomeAt: hoursAgo(49) },
+  });
+  await confirmClosedOutcomes(new Date(), () => false);
 }
 
 /** A strong learner absence whose report window closed an hour ago: the host waited, no learner came. */

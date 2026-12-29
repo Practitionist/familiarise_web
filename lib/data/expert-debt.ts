@@ -7,7 +7,9 @@ import { ledgerAccountId } from "@/lib/payments/ledger/post";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   classifyReceivableJournal,
+  CLAWBACK_VOID_KEY_PREFIX,
   clawbackDriverOf,
+  DISPUTE_FEE_KEY_FAMILY,
   type ReceivableJournalKind,
 } from "@/lib/payments/payouts/clawback-recovery";
 import { expertOwesLine } from "@/lib/dashboard/payout-failure-words";
@@ -18,7 +20,7 @@ export interface ExpertDebtLine {
   paise: number;
   payoutId: string | null;
   /** What raised an OWED line; null on every other line. */
-  driver: "REFUND" | "DISPUTE" | "SHORTFALL" | null;
+  driver: "REFUND" | "DISPUTE" | "DISPUTE_FEE" | "SHORTFALL" | null;
 }
 
 export interface ExpertDebt {
@@ -71,6 +73,17 @@ export async function readExpertDebt(
   return {
     owedPaise,
     lines,
-    howRecovered: owedPaise > 0 ? expertOwesLine(owedPaise) : null,
+    howRecovered:
+      owedPaise > 0
+        ? expertOwesLine(
+            owedPaise,
+            lines.filter((l) => l.driver === "DISPUTE_FEE").length >
+              entries.filter((e) =>
+                e.transaction.idempotencyKey.startsWith(
+                  `${CLAWBACK_VOID_KEY_PREFIX}${DISPUTE_FEE_KEY_FAMILY}`,
+                ),
+              ).length,
+          )
+        : null,
   };
 }

@@ -152,6 +152,7 @@ vi.mock("../../../lib/observability/report", async () => {
   };
 });
 
+import { ForeignCaptureError } from "../../../lib/payments/validation/currency-guards";
 import {
   applyBestEffortEffects,
   applyTransactionalEffects,
@@ -565,6 +566,40 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     expect(refundDoor.refundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({ paymentId: link.request.payment!.id }),
     );
+  }, 60_000);
+
+  it("keeps a dollar capture for an operator, beside a rupee one or alone", async () => {
+    const usd = () => ({
+      paymentId: `pay_usd_${randomUUID()}`,
+      amount: 900,
+      currency: "USD",
+    });
+    const parked = (foreign: { paymentId: string }) =>
+      prisma.parkedCapture.count({
+        where: { gatewayPaymentId: foreign.paymentId, reason: "NOT_INR" },
+      });
+    const host = await seedHost();
+    await liveLink(host);
+    const beside = usd();
+    mockGateway.readRazorpayOrderHolding.mockResolvedValue({
+      kind: "captured",
+      paymentId: `pay_${randomUUID()}`,
+      amountPaise: PRICE_PAISE,
+      foreign: [beside],
+    });
+    await reject(host);
+    expect(refundDoor.refundBookingPayment).toHaveBeenCalledTimes(1);
+    expect(await parked(beside)).toBe(1);
+
+    const other = await seedHost();
+    await liveLink(other);
+    const alone = usd();
+    mockGateway.readRazorpayOrderHolding.mockRejectedValue(
+      new ForeignCaptureError("order_x", [alone]),
+    );
+    await reject(other);
+    expect(await parked(alone)).toBe(1);
+    expect(mockReport.message).not.toHaveBeenCalled();
   }, 60_000);
 
   it("closes nothing for an order the gateway cannot answer for, and reports it once", async () => {

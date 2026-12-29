@@ -104,6 +104,8 @@ function Held({
       <PaymentsHeld
         walletFrozen={summary.walletFrozen}
         dunningSuspended={summary.dunningSuspended}
+        walletHeldPaise={summary.walletHeldPaise}
+        disputePause={summary.disputePause}
         help={ask}
       />
       {status === "SUSPENDED" && (

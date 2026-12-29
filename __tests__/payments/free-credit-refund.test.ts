@@ -38,6 +38,13 @@ const mockFindDeduped = vi.hoisted(() =>
 const mockStampTranches = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => 0),
 );
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
   stageClawbackNotice: vi.fn(),
   stageRaisedClawback: vi.fn(),

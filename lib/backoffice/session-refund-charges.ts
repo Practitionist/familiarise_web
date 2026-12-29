@@ -14,10 +14,16 @@ import {
 } from "@/lib/booking/entitlement";
 import {
   isLiveSession,
-  isSettleableVoidVerdict,
   missedAt,
+  isSettleableVoidVerdict,
 } from "@/lib/booking/misses";
 import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";
+import {
+  isOwedInFull,
+  lateOutagePaise,
+  readPlanClose,
+} from "@/lib/booking/late-outage";
+import { planSessionPaise } from "@/lib/booking/plan-session-price";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,
@@ -48,6 +54,7 @@ const SESSION_SELECT = {
   appointmentId: true,
   ordinal: true,
   startsAt: true,
+  endsAt: true,
   completionStatus: true,
   outcome: true,
   outcomeConfirmedAt: true,
@@ -405,6 +412,26 @@ async function absentExpertShares(
   return shares;
 }
 
+/** What a void the learner's cancel had priced on its terms is still owed once it is ruled owed in full: the ruling's own price. */
+async function restOfShare(
+  db: Tx,
+  plan: NonNullable<BookingMoney["mentorship"]>,
+  session: SessionRow,
+): Promise<Share[]> {
+  const close = await readPlanClose(
+    db,
+    { mentorshipId: plan.id, status: plan.status },
+    session.appointmentId,
+  );
+  if (!close?.cancel) return [];
+  const { paymentId, quote } = close.cancel;
+  const newPaise = await lateOutagePaise(db, session, close, {
+    paymentId,
+    sessionsTotal: quote.sessionsTotal,
+  });
+  return [{ paymentId, newPaise }];
+}
+
 /** What voiding one session of a plan sends: at its end while it runs, or at once on a plan that closed counting it as held. */
 async function planShares(
   db: Tx,
@@ -420,9 +447,18 @@ async function planShares(
   if (settlesAtEnd && (session.seatsSettledAt || refundStarted(session))) {
     return [];
   }
-  // A cancelled, expired or rejected plan's own refund paid its voids; a late outage still tops one up.
-  if (!settlesAtEnd && wasVoid && decision !== "PLATFORM_OUTAGE") return [];
+  // A cancelled, expired or rejected plan's own refund paid its final voids; one ruled owed in full tops up a cancel's.
+  if (!settlesAtEnd && wasVoid && isSettleableVoidVerdict(session)) {
+    return isOwedInFull(decision) ? restOfShare(db, plan, session) : [];
+  }
   const { standing, voids } = planCounts(money, total, session);
+  const close = settlesAtEnd
+    ? null
+    : await readPlanClose(
+        db,
+        { mentorshipId: plan.id, status: plan.status },
+        session.appointmentId,
+      );
   const shares: Share[] = [];
   for (const payment of money.payments) {
     const priced = async () => {
@@ -434,7 +470,17 @@ async function planShares(
       return settlesAtEnd
         ? planEndPaise(plan.id, payment, voids + 1, total) -
             planEndPaise(plan.id, payment, voids, total)
-        : lateNoShowRefundPaise(payment, session.id, total);
+        : lateNoShowRefundPaise(
+            payment,
+            session.id,
+            planSessionPaise({
+              amountPaise: payment.amountPaise,
+              sessionsTotal: total,
+              sessionId: session.id,
+              sessions: money.sessions,
+              closedAt: close?.at ?? null,
+            }),
+          );
     };
     shares.push({ paymentId: payment.id, newPaise: await priced() });
   }
@@ -453,9 +499,9 @@ async function sharesOf(
     return absentExpertShares(db, money, session);
   }
   if (!parent) return [];
-  // A class outage also owes each seat released after the session its share.
+  // A class session not held also owes each seat released after it its share; what a cancelled class's expert missed a person decides.
   const released =
-    isClass && decision === "PLATFORM_OUTAGE"
+    isClass && (decision === "PLATFORM_OUTAGE" || parent.status !== "CANCELLED")
       ? (await releasedSeatsOwed(db, session, { write: false })).map(
           ({ paymentId, amountPaise }) => ({
             paymentId,

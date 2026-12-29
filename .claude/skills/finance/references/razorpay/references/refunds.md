@@ -21,6 +21,8 @@ Official citations:
 
 ---
 
+**Which capture.** `refundPayment` passes `capturedPaymentId` (`Payment.gatewayPaymentId`), and the refund goes to it. With none stored, `capturedPaymentIdOfOrder` accepts the order only when exactly one payment was ever captured on it, in INR; otherwise `CAPTURE_AMBIGUOUS`, a definitive refusal, because an order can also hold a parked capture in another currency or an earlier capture already refunded whole.
+
 ## 1. Why `postRefund` Uses Raw `fetch` Instead of `razorpay-node`
 
 Every refund request must be idempotent so a network timeout or retry never refunds the buyer twice. Razorpay supports the `X-Refund-Idempotency` HTTP header on `POST /v1/payments/:id/refund`, **but `razorpay-node` v2.9.6 cannot send it**:
@@ -55,8 +57,8 @@ From [Official Razorpay Idempotent Refunds Docs](https://razorpay.com/docs/api/r
 Razorpay refunds are created against a **Payment ID (`pay_...`)**, whereas `Payment.paymentIntent` stores the **Order ID (`order_...`)**:
 
 - **Outbound (`createRazorpayRefund`)**:
-  - If `paymentIntentId.startsWith("pay_")`, refunds that exact `pay_...` ID.
-  - Otherwise, calls `capturedPaymentIdOfOrder(razorpayClient, orderId)` (`razorpayClient.orders.fetchPayments(orderId)`) and selects `payments.items.find((p) => p.status === "captured")`. Never select `items[0]` blindly because failed checkout attempts share the same `order_id`.
+  - Refunds the `pay_...` ID it is given: `capturedPaymentId`, else a `paymentIntentId` that starts with `pay_`.
+  - Otherwise, calls `capturedPaymentIdOfOrder(razorpayClient, orderId, expectedCurrency)`, which accepts the order only when exactly one payment is captured in that currency and no other capture was refunded whole (`NOT_CAPTURED` when none is captured now, `CAPTURE_AMBIGUOUS` otherwise). Never pick among several: failed attempts and parked captures share the same `order_id`.
 - **Inbound Webhooks (`refund.created`, `refund.processed`, `refund.failed`)**:
   - Webhook payloads carry `payload.refund.entity.payment_id` (`pay_...`), not `order_id`.
   - `razorpay-dispatch.ts` queries `prisma.payment.findFirst({ where: { gatewayPaymentId: refundEvent.payment_id } })` first, calling `razorpayClient.payments.fetch(refundEvent.payment_id)` only as a fallback when `gatewayPaymentId` is unpopulated.

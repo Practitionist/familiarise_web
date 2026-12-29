@@ -50,6 +50,14 @@ export interface ProposedNoticeInput {
   hasRecording: boolean;
   /** A plan session's expert absence: whether its confirmation would reopen the plan (`planNoShowReopens`). */
   planReopens?: boolean;
+  /** The plan was cancelled while this session waited for its result, so a void is refunded, not retaken. */
+  planCancelled?: boolean;
+  /** That plan was paid in referral credit, so a person sizes what comes back for one of its sessions. */
+  creditReviewed?: boolean;
+  /** A plan session its learner missed: how many in a row that makes, this one included. */
+  missedInARow?: number;
+  /** Sessions of that plan not held yet. */
+  sessionsLeft?: number;
   /** The class was cancelled after this session, so no make-up or lapse refund follows. */
   classCancelled?: boolean;
   /** The webinar's one new date is this very session, so its absence refunds everyone at once. */
@@ -132,10 +140,20 @@ function webinarAbsenceRemedy(
     : `${lead}: you may then leave with a full refund, or wait for a new date. If the expert sets none within ${WEBINAR_NEW_DATE_DAYS} days, we'll ${refundClause(input.refund, "automatically")}`;
 }
 
+const CANCELLED_PLAN_REMEDY =
+  "what was paid for the session is refunded, because the plan was cancelled before its result was known";
+const CANCELLED_CREDIT_PLAN_REMEDY =
+  "our team reviews the credit return for the session, because the plan was cancelled before its result was known";
+
 /** What a void does once its verdict is confirmed, by the kind of booking; only a class has a make-up. */
 function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
   switch (input.booking) {
     case "mentorship":
+      if (input.planCancelled) {
+        return input.creditReviewed
+          ? CANCELLED_CREDIT_PLAN_REMEDY
+          : CANCELLED_PLAN_REMEDY;
+      }
       return side === "learner"
         ? "the session goes back to your plan's allowance"
         : "the session goes back to the learner's plan allowance";
@@ -197,7 +215,7 @@ function learnerSilence(input: ProposedNoticeInput): string {
       : `We'll cancel the session automatically after ${close}, or sooner if you confirm the expert didn't join.`;
   }
   // The new end depends on when the miss is confirmed, and a plan cancelled or refunded first is not extended.
-  if (isPlanNoShow(input)) {
+  if (isPlanNoShow(input) && !input.planCancelled) {
     return input.planReopens === false
       ? `After ${close}, or sooner if you confirm it, the session is recorded as missed, and your plan is not extended.`
       : `After ${close}, or sooner if you confirm it, the session goes back to your plan and your plan is extended so it can still be held, unless the plan is cancelled or refunded before the miss is confirmed. We'll tell you the new end date.`;
@@ -213,15 +231,32 @@ function hostSilence(input: ProposedNoticeInput): string {
   if (input.outcome === "HOST_ABSENT" && input.booking === "consultation") {
     return `${lead} the booking is refunded in full and the miss is added to your reliability record, which only you and our team see.`;
   }
-  if (isPlanNoShow(input)) {
+  if (isPlanNoShow(input) && !input.planCancelled) {
     return input.planReopens === false
       ? `${lead} the session is recorded as missed, the plan is not extended, and the miss is added to your reliability record, which only you and our team see.`
       : `${lead} the session goes back to the learner's plan, the plan is extended unless it is cancelled or refunded before the miss is confirmed, and the miss is added to your reliability record, which only you and our team see.`;
   }
   const remedy = voidRemedy(input, "host");
-  return isEventHostMiss(input)
+  return isEventHostMiss(input) || isPlanNoShow(input)
     ? `${lead} ${remedy}. The miss is added to your reliability record, which only you and our team see.`
     : `${lead} ${remedy}.`;
+}
+
+/** A learner's second missed plan session in a row, and every second one after it, says what is left and how to stop. */
+function missedInARowLine(input: ProposedNoticeInput): string | null {
+  const { missedInARow = 0, sessionsLeft = 0 } = input;
+  if (
+    input.outcome !== "LEARNER_ABSENT" ||
+    input.side !== "learner" ||
+    missedInARow === 0 ||
+    missedInARow % 2 !== 0 ||
+    sessionsLeft <= 0
+  ) {
+    return null;
+  }
+  const left =
+    sessionsLeft === 1 ? "1 session is" : `${sessionsLeft} sessions are`;
+  return `That is ${missedInARow} sessions in a row you missed. ${left} left on your plan. If you can't go on, cancel the plan from your booking: the sessions not yet held are refunded on its cancellation terms.`;
 }
 
 /** The notice both sides get when the sweep proposes a negative verdict. */
@@ -233,6 +268,8 @@ export function proposedNoticeCopy(input: ProposedNoticeInput): NoticeCopy {
     "If the call record is incomplete, our team checks it before anything is applied.",
     "Use the link to confirm this or to tell us what happened.",
   ];
+  const inARow = missedInARowLine(input);
+  if (inARow) lines.push(inARow);
   if (
     input.hasRecording &&
     outcome === "LEARNER_ABSENT" &&

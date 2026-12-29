@@ -50,7 +50,11 @@ export const DISPUTE_INACTIVE_FOR_GATING: DisputeStatus[] = [
 ];
 
 /** Verdicts against the platform: what the bank took is in the recorded figure. */
-const SETTLED_AGAINST: DisputeStatus[] = ["LOST", "CHARGE_REFUNDED", "CLOSED"];
+export const SETTLED_AGAINST: DisputeStatus[] = [
+  "LOST",
+  "CHARGE_REFUNDED",
+  "CLOSED",
+];
 
 /**
  * A dispute keeps the booking it was raised on frozen while it is live, and

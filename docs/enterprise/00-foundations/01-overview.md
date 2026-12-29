@@ -167,16 +167,16 @@ The named constraints and triggers are in the SQL of `prisma/migrations/`.
 
 ### Why the B2B and B2C sides stay open to each other
 
-**Decided** 11 July 2026. **Enforced by** `revalidateInsideLock()` for the two optional restrictions, and the `collaborator_plan_caps` trigger for team shares.
+**Decided** 11 July 2026. **Enforced by** `revalidateInsideLock()` for the two optional restrictions, `readStanding()` for exclusive experts on teams, and the `collaborator_plan_caps` trigger for team shares.
 
-A sponsor can pay for any marketplace expert, including one hosted by a competing organisation. The host share follows the expert, not the sponsor: it goes to the host that owns the plan, or else to the expert's oldest host membership. Collaborations on webinar and class plans ignore organisations, so an organisation's expert can bring in an outside guest speaker, and each co-host's share settles to that person's own host. The only structural limit is that a plan has at most three pending or accepted collaborators whose shares total at most 9,000 basis points, so the owner keeps at least 10 %.
+A sponsor can pay for any marketplace expert, including one hosted by a competing organisation. The host share follows the expert, not the sponsor: it goes to the host that owns the plan, or else to the expert's oldest host membership. A co-host's share is the exception. It goes to the organisation that owns the plan when they are its active expert, and otherwise to the co-host themself at the stamped platform fee, whatever their own organisation's `payoutRecipient` or rate card. An organisation's expert can therefore bring in an outside guest speaker, who is paid directly. The only structural limit is that a plan has at most three pending or accepted collaborators whose shares total at most 9,000 basis points, so the owner keeps at least 10 %.
 
 A salaried expert (`payoutRecipient = ORGANIZATION`) may still sell independent plans. Exclusivity is a matter for the contract between the organisation and the expert, unless one of these two switches is set:
 
 - **Curated panel.** Rows in `ProgramExpertAllowlist` limit a programme's bookings to the listed experts (`EXPERT_NOT_ON_PANEL`). No rows means the whole marketplace.
-- **Exclusive engagement.** `OrgMembership.isExclusive` on an `ACTIVE` membership blocks bookings of the expert's independent plans (`EXPERT_EXCLUSIVE_ENGAGEMENT`). Plans owned by an organisation stay bookable.
+- **Exclusive engagement.** `OrgMembership.isExclusive` on an `ACTIVE` membership blocks bookings of the expert's independent plans (`EXPERT_EXCLUSIVE_ENGAGEMENT`). Plans owned by an organisation stay bookable. It also keeps the expert off outside teams: they cannot be invited to, or accept, co-hosting on a plan that organisation does not own (`readStanding()` in `lib/collaborators/service.ts`). A co-hosting they had already accepted keeps running.
 
-Checkout enforces both, but no route or screen sets either one. Superseding a programme copies its panel rows, and otherwise both are set only in the database. They exist ahead of a screen on purpose, because adding a column after launch costs more than carrying one, so do not remove them as unused. The flag also does not hide the expert's plans from marketplace listings, so no screen may suggest that it does.
+Checkout enforces both on bookings, but no route or screen sets either one. Superseding a programme copies its panel rows, and otherwise both are set only in the database. They exist ahead of a screen on purpose, because adding a column after launch costs more than carrying one, so do not remove them as unused. The flag also does not hide the expert's plans from marketplace listings, so no screen may suggest that it does.
 
 One related case is allowed and flagged. When the sponsor's money pays for a session by one of its own owners, the booking is written to the organisation's audit log and marked on its appointment list.
 

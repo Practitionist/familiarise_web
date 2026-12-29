@@ -12,6 +12,21 @@ export const accountGoneError = () =>
   });
 
 /**
+ * Removes a provider link just written for an account that has been erased. Linking from settings
+ * opens no session, so `refuseErasedSession` never sees it. After the insert, for the same reason.
+ * True when the link was removed.
+ */
+export async function removeErasedAccountLink(account: {
+  userId: string;
+  providerId: string;
+}): Promise<boolean> {
+  if (account.providerId === "credential") return false;
+  if (await isUnerasedUser(account.userId)) return false;
+  await prisma.account.deleteMany({ where: { userId: account.userId } });
+  return true;
+}
+
+/**
  * Ends a session just created for an account that has been erased, and refuses the sign-in.
  * Runs after the insert, never before: the insert waits for an erasure under way, so a session
  * committed ahead of one is deleted by it and a later one is seen here. `live` is the answer the

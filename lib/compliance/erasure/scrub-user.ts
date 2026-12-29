@@ -524,6 +524,14 @@ export class ErasureBlockedByBookingsError extends Error {
   }
 }
 
+/** The scrub found the user the only active owner of an organisation; its transaction rolled back, so nothing was scrubbed. */
+export class ErasureBlockedBySoleOwnerError extends Error {
+  constructor(readonly organizations: SoleOwnerOrganization[]) {
+    super("Erasure is blocked by an organisation with no other owner");
+    this.name = "ErasureBlockedBySoleOwnerError";
+  }
+}
+
 /** The live bookings in words, for a refusal: "1 plan, 2 class or webinar seats". */
 export function describeLiveBookings(counts: LiveBookings): string {
   const part = (n: number, one: string, many: string) =>
@@ -1165,7 +1173,7 @@ export interface SoleOwnerOrganization {
 }
 
 export async function soleOwnedOrganizations(
-  db: Db,
+  db: PrismaLike,
   userId: string,
   options?: { includeInactive?: boolean },
 ): Promise<SoleOwnerOrganization[]> {
@@ -1218,7 +1226,7 @@ export async function soleOwnedOrganizations(
 }
 
 export async function soleOwnerOrganizationsForUser(
-  db: Db,
+  db: PrismaLike,
   userId: string,
 ): Promise<SoleOwnerOrganization[]> {
   return soleOwnedOrganizations(db, userId);
@@ -1309,31 +1317,50 @@ async function stageAccountRemoval(
   });
 }
 
-/** A membership the erasure ends, as read under its row lock. */
-type ErasableMembership = {
+/** A membership read under its row lock: one the erasure ends, or a co-owner's. */
+type LockedMembership = {
   id: string;
   organizationId: string;
   role: string;
   status: string;
+  isCoOwner: boolean;
 };
 
+const isActiveOwner = (m: LockedMembership) =>
+  m.role === "OWNER" && m.status === "ACTIVE";
+
 /**
- * The user's live memberships, locked until the scrub commits. Lock order: the user row, then these rows (by id),
- * then the expert profile; docs/compliance/02-dpdp-and-privacy.md names the doors that take them the other way round.
+ * The user's live memberships, locked until the scrub commits together with every active owner of an
+ * organisation the user owns, so no co-owner leaves, is demoted or is erased between the owner check and
+ * the commit. One statement takes them all by id, the order `assertNotLastOwner` uses. Lock order: the
+ * user row, then these rows, then the expert profile; docs/compliance/02-dpdp-and-privacy.md names the doors that take them the other way round.
  */
-function lockErasableMemberships(
+async function lockErasableMemberships(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   userId: string,
-): Promise<ErasableMembership[]> {
-  return tx.$queryRaw<ErasableMembership[]>`
-    SELECT "id", "organizationId", "role"::text AS "role", "status"::text AS "status"
+): Promise<LockedMembership[]> {
+  const owned = await tx.$queryRaw<{ organizationId: string }[]>`
+    SELECT "organizationId" FROM "OrgMembership"
+    WHERE "userId" = ${userId}::uuid AND "role" = 'OWNER' AND "status" = 'ACTIVE'`;
+  const ownedIds = owned.map((m) => m.organizationId);
+  const locked = await tx.$queryRaw<LockedMembership[]>`
+    SELECT "id", "organizationId", "role"::text AS "role", "status"::text AS "status",
+      "userId" <> ${userId}::uuid AS "isCoOwner"
     FROM "OrgMembership"
-    WHERE "userId" = ${userId}::uuid AND "status" IN ('PENDING', 'ACTIVE', 'SUSPENDED')
+    WHERE ("userId" = ${userId}::uuid AND "status" IN ('PENDING', 'ACTIVE', 'SUSPENDED'))
+      OR ("organizationId" = ANY(${ownedIds}::uuid[]) AND "role" = 'OWNER' AND "status" = 'ACTIVE')
     ORDER BY "id"
     FOR UPDATE`;
+  const own = locked.filter((m) => !m.isCoOwner);
+  if (
+    own.some((m) => isActiveOwner(m) && !ownedIds.includes(m.organizationId))
+  ) {
+    throw new PromotedMeanwhileError();
+  }
+  return own;
 }
 
-/** The person was made an admin after the scrub read them as anything else. */
+/** The person was made an admin, or an organisation's owner, after the scrub read them as anything else. */
 class PromotedMeanwhileError extends Error {}
 
 interface ScrubOptions {
@@ -1360,7 +1387,7 @@ export async function scrubUser(
     return await scrubAsRead(prisma, userId, options);
   } catch (error) {
     if (!(error instanceof PromotedMeanwhileError)) throw error;
-    // Nothing was written; the next run reads the new role and takes the admins' lock first.
+    // Nothing was written; the next run reads the new role and takes its locks in order.
     return scrubUser(prisma, userId, options);
   }
 }
@@ -1430,7 +1457,7 @@ async function scrubAsRead(
   const now = new Date();
 
   // Read and locked inside the transaction, so each records the status its write replaces.
-  let memberships: ErasableMembership[] = [];
+  let memberships: LockedMembership[] = [];
   let affectedOrganizationIds: string[] = [];
   // #1771 row 5 — bank data is reference-only: the rzp ids stay for the
   // payout and TDS rows, and the vendor objects are deactivated after commit.
@@ -1488,6 +1515,12 @@ async function scrubAsRead(
     affectedOrganizationIds = [
       ...new Set(memberships.map((m) => m.organizationId)),
     ];
+    const soleOwned = memberships.some(isActiveOwner)
+      ? await soleOwnerOrganizationsForUser(tx, userId)
+      : [];
+    if (soleOwned.length > 0) {
+      throw new ErasureBlockedBySoleOwnerError(soleOwned);
+    }
 
     // The expert profile leaves sale before the booking gate: a sale holding the
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.
@@ -1539,6 +1572,7 @@ async function scrubAsRead(
         upiId: null,
         bankRegisteredName: null,
         pendingValidationId: null,
+        pendingValidationAt: null,
       },
     });
     // An administrator's free text may quote names; the decision, who made it and when stay as the money record.

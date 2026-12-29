@@ -35,7 +35,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
-import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -360,6 +360,8 @@ export async function POST(request: NextRequest) {
     const authResult = await requireApiAuth();
     if (authResult.error) return authResult.error;
     const { session } = authResult;
+    const operator = refuseBackofficeBuyer(session.user.role, "booking");
+    if (operator) return operator;
 
     const read = await readJsonBody(request);
     if (read.error) return read.error;
@@ -385,18 +387,8 @@ export async function POST(request: NextRequest) {
       slot,
     } = result.data;
 
-    const isPrivileged =
-      session.user.role === "ADMIN" || session.user.role === "STAFF";
-    // A back-office account holds no learner profile, so it names the learner.
-    if (isPrivileged && namedLearnerProfileId === undefined) {
-      return NextResponse.json(
-        { error: "Name the learner profile", code: "VALIDATION_FAILED" },
-        { status: 400 },
-      );
-    }
-    // Any other account takes a trial as a learner, with its own learner profile.
+    // Everyone takes a trial for themselves, with their own learner profile.
     if (
-      !isPrivileged &&
       namedLearnerProfileId !== undefined &&
       session.user.learnerProfileId !== namedLearnerProfileId
     ) {
@@ -702,23 +694,8 @@ export async function POST(request: NextRequest) {
                 agreedPricePaise: mentorshipPlan.trialPricePaise,
                 startsAt,
                 endsAt,
-                // Only the learner can confirm their own overlap.
-                acceptSeatClash:
-                  acceptSeatClash === true && session.user.id === learnerUserId,
+                acceptSeatClash: acceptSeatClash === true,
                 now: decidedAt,
-              });
-              await recordOperatorChange(tx, session.user, {
-                surface: "appointments.manage",
-                action: "trial.book",
-                targetKind: "Trial",
-                targetId: created.id,
-                after: {
-                  learnerProfileId,
-                  expertProfileId,
-                  mentorshipPlanId,
-                  startsAt: startsAt.toISOString(),
-                  paid: isPaidTrial,
-                },
               });
               // The confirmation notices commit with the booking.
               const notices = prepared

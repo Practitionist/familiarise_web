@@ -91,6 +91,7 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [26-session-outcomes.md](./booking/26-session-outcomes.md) - What a session is recorded as, who decides, and what it costs
 - [27-leaving-removal-and-freezes.md](./booking/27-leaving-removal-and-freezes.md) - What happens when someone leaves, is removed, is banned or disputes
 - [28-extra-sessions.md](./booking/28-extra-sessions.md) - How a host adds a free extra session
+- [30-pay-for-a-session-not-held.md](./booking/30-pay-for-a-session-not-held.md) - Pay released for a session later ruled not held, and who bears it
 - [2026-11-07-attendee-comms.md](./decisions/2026-11-07-attendee-comms.md) - Attendee comms: calendar links instead of attachments, a 15-minute reminder window, reminders to paid seats only, "host is live" after the host's call join, and event-lock contention kept a 409
 - [2026-11-07-event-seat-waitlist.md](./decisions/2026-11-07-event-seat-waitlist.md) - A notify-only list for sold-out webinars and classes: no reservation, a 12-hour re-notice cooldown, quiet hours not applied, the notice linking straight to checkout, the release paths that stage it, a best-effort email after commit, and erasure plus a 30-day purge
 - [2026-12-12-hand-refunded-capture-ends-refunded.md](./decisions/2026-12-12-hand-refunded-capture-ends-refunded.md) - A capture refunded by hand in the Razorpay dashboard before any door confirmed it ends refunded, never confirmed: one shared function expires the order, records the capture and the hand refund and refunds the rest, the reconciler and a late capture webhook both reach it, and operations are alerted once
@@ -429,12 +430,9 @@ and CSS scope, forms, and server actions vs routes. See
 
 ### API
 
-Mobile API integration documentation.
+The API the phone app calls, and the ledger of renamed JSON keys.
 
-> The Familiarise mobile app uses a separate Dart Frog backend. These docs describe web API contracts.
-
-- [cancellation-api-mobile.md](./api/cancellation-api-mobile.md) - Cancellation API for mobile
-- [support-tickets-mobile.md](./api/support-tickets-mobile.md) - Support tickets API for mobile
+- [mobile-v1.md](./api/mobile-v1.md) - `/api/mobile/v1`: the doors, the token, the error shape, the limits and how to add a door
 - [wire-change-ledger.md](./api/wire-change-ledger.md) - Every JSON key, query parameter, enum value and mapped database name the rename train changed, old next to new, with the pending renames and the mapped names the mobile backend sees when it reads the database
 
 ---

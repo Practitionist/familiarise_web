@@ -116,7 +116,7 @@ A host can name another batch or run of the same plan as the source for theirs (
 
 ## Who may rename or delete
 
-`resolveRecordingWriteAccess` (`lib/stream/recording-write-access.ts`) allows the session's assigned expert, the plan owner and accepted co-presenters; a catalog manager of the organisation that owns a webinar or class plan, never of a 1:1; and a platform `ADMIN`. What a delete does is in [storage and retention](02-storage-and-retention.md#removing-a-recording).
+`resolveRecordingWriteAccess` (`lib/stream/recording-write-access.ts`) allows the session's assigned expert, the plan owner and accepted co-presenters; a catalog manager of the organisation that owns a webinar or class plan, never of a 1:1; and a platform `ADMIN`. On an organisation's webinar or class plan the expert keeps this only while its active expert, and a co-presenter unless it has suspended them (`mayHostSession`); an upload, a stop and the pinned recording source ask the same. Watching does not change with it. What a delete does is in [storage and retention](02-storage-and-retention.md#removing-a-recording).
 
 ## Decisions
 

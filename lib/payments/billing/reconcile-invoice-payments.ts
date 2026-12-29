@@ -12,10 +12,8 @@ import { reportSentryError } from "@/lib/observability/report";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { applyOrgInvoiceCapture } from "@/lib/payments/billing/org-invoice-settlement";
-import {
-  fetchRazorpayOrder,
-  readRazorpayOrderHolding,
-} from "@/lib/payments/core/razorpay";
+import { fetchRazorpayOrder } from "@/lib/payments/core/razorpay";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 import { orderCapturesRefundedInFull } from "@/lib/payments/webhooks/unapplied-capture";
 import type { Tx } from "@/lib/prisma";
 import prisma from "@/lib/prisma";
@@ -183,7 +181,7 @@ async function reconcileOrgInvoicePaymentsUnlocked(
     if (pastDeadline()) break;
     scanned++;
     try {
-      const holding = await readRazorpayOrderHolding(
+      const holding = await readHoldingParkingForeign(
         invoice.providerPaymentOrderId,
         providerTimeout(),
       );
@@ -219,6 +217,16 @@ async function reconcileOrgInvoicePaymentsUnlocked(
           );
         }
         empty++;
+      } else if (holding.kind === "foreign_parked") {
+        captured++;
+        unapplied++;
+        unappliedIds.push(invoice.id);
+        errors.push(
+          `Invoice ${invoice.id} order ${invoice.providerPaymentOrderId} was paid in another currency and parked`,
+        );
+        await prisma.$transaction((tx) =>
+          retireSettledOrder(tx, invoice, "CAPTURE_ACCOUNTED"),
+        );
       } else {
         captured++;
         const outcome = await withSerializableRetry(() =>

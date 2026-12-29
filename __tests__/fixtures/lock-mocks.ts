@@ -8,6 +8,7 @@
  * this first in its own factory, so every double it declares itself wins.
  */
 import { vi } from "vitest";
+import type { CronLease } from "../../lib/cron/with-cron-lock";
 export function lockDoubles() {
   return {
     requestLockBudget: () => ({}),
@@ -30,11 +31,17 @@ export function hostTimeLocksModule() {
   return { lockHostTimeInTx: vi.fn(async () => undefined) };
 }
 
-/** `withCronLock` that runs the job at once, under a lease nothing takes over. */
+/** A lease nothing takes over, whose saved checkpoint goes nowhere. */
+export const freeLease = (): CronLease => ({
+  signal: new AbortController().signal,
+  saveCheckpoint: async () => undefined,
+});
+
+/** `withCronLock` that runs the job at once, under {@link freeLease}. */
 export function runWithLease<T>(
   _job: string,
   _opts: unknown,
-  fn: (lease: { signal: AbortSignal }) => T,
+  fn: (lease: CronLease) => T,
 ): T {
-  return fn({ signal: new AbortController().signal });
+  return fn(freeLease());
 }

@@ -11,7 +11,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { dropRequest } from "@/lib/booking/plan-session-request";
-import { dropBlock, dropRecordsStrike } from "@/lib/booking/session-drop-rules";
+import {
+  dropBlock,
+  dropConfirmCopy,
+  dropStrike,
+} from "@/lib/booking/session-drop-rules";
 import { SessionDropSchema } from "@/schemas/appointments";
 
 const HOUR = 3_600_000;
@@ -45,29 +49,31 @@ it("the route refuses a body that does not say whether the strike was shown", ()
 });
 
 it.each([
-  { hours: 30, dropped: 0, open: false, block: null, strike: false },
-  { hours: 10, dropped: 1, open: false, block: null, strike: true },
-  { hours: 30, dropped: 2, open: false, block: "CAP_REACHED", strike: false },
-  {
-    hours: 30,
-    dropped: 0,
-    open: true,
-    block: "RESCHEDULE_OPEN",
-    strike: false,
-  },
-  { hours: -1, dropped: 0, open: false, block: "STARTED", strike: true },
+  { hours: 30, dropped: 0, open: false, block: null, strike: null },
+  { hours: 30, dropped: 1, open: false, block: null, strike: null },
+  { hours: 10, dropped: 1, open: false, block: null, strike: "LATE" },
+  { hours: 48, dropped: 2, open: false, block: null, strike: "PAST_FREE" },
+  { hours: 48, dropped: 5, open: false, block: null, strike: "PAST_FREE" },
+  { hours: 10, dropped: 2, open: false, block: null, strike: "PAST_FREE" },
+  { hours: 30, dropped: 0, open: true, block: "RESCHEDULE_OPEN", strike: null },
+  { hours: -1, dropped: 0, open: false, block: "STARTED", strike: "LATE" },
 ])(
   "a session $hours h ahead with $dropped drops used (reschedule open: $open) is blocked by $block, strike $strike",
   ({ hours, dropped, open, block, strike }) => {
     const startsAt = new Date(NOW.getTime() + hours * HOUR);
-    expect(
-      dropBlock({
-        startsAt,
-        now: NOW,
-        sessionsDropped: dropped,
-        rescheduleOpen: open,
-      }),
-    ).toBe(block);
-    expect(dropRecordsStrike(startsAt, NOW)).toBe(strike);
+    expect(dropBlock({ startsAt, now: NOW, rescheduleOpen: open })).toBe(block);
+    expect(dropStrike({ startsAt, now: NOW, sessionsDropped: dropped })).toBe(
+      strike,
+    );
   },
 );
+
+it("the confirm names the strike and why, and says nothing of one when there is none", () => {
+  expect(dropConfirmCopy(null)).not.toContain("a strike is added");
+  expect(dropConfirmCopy("LATE")).toContain(
+    "starts in less than 24 hours, so a strike is added",
+  );
+  expect(dropConfirmCopy("PAST_FREE")).toContain(
+    "already dropped 2 sessions of this plan, so a strike is added to your reliability record whatever the notice",
+  );
+});

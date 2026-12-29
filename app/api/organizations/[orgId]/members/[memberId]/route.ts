@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   IllegalTransitionError,
@@ -276,8 +277,16 @@ async function auditMemberChange(
   }
 }
 
+/** A change of where an expert is paid needs a fresh sign-in; the transaction rolls back and answers `response`. */
+class StepUpRequiredError extends Error {
+  constructor(readonly response: NextResponse) {
+    super("Changing the payout recipient needs a fresh sign-in");
+  }
+}
+
 /** Maps a guard refusal or an `httpStatus`-tagged error onto the response. */
 function errorResponse(err: unknown): NextResponse | null {
+  if (err instanceof StepUpRequiredError) return err.response;
   if (err instanceof MembershipGuardError) {
     return NextResponse.json(
       {
@@ -609,6 +618,14 @@ export async function PATCH(
             current,
             transitions.personaEffects,
           );
+          // Asked for or a side effect of a persona change, as the payout routing door asks.
+          if (
+            otherData.payoutRecipient !== undefined &&
+            otherData.payoutRecipient !== current.payoutRecipient
+          ) {
+            const stale = requireFreshSession(access.session);
+            if (stale) throw new StepUpRequiredError(stale);
+          }
           const updated =
             Object.keys(otherData).length > 0
               ? await tx.orgMembership.update({

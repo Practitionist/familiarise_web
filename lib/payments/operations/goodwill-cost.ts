@@ -9,6 +9,8 @@ import {
   REFUNDABLE_BALANCE_SELECT,
 } from "@/lib/payments/refundable-balance";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
+import { KEPT_PAY_FAMILY } from "@/lib/payments/payouts/kept-pay";
+import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
@@ -18,6 +20,7 @@ import {
   quoteBookingRefund,
   type BookingRefundQuoteInput,
 } from "./cancellation-policy";
+import { GOODWILL_NAME_PREFIX, sessionMissOf } from "./platform-miss";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 
 type Taken = Parameters<typeof takenOffPaise>[0];
@@ -96,7 +99,11 @@ export async function goodwillCostPaise(
   if (givenPaise > 0) {
     const booked = await tx.ledgerEntry.aggregate({
       where: {
-        transaction: { paymentId: payment.id },
+        transaction: {
+          paymentId: payment.id,
+          // Pay the platform left with its payee is its own cost, not goodwill given to the learner.
+          NOT: { idempotencyKey: { startsWith: KEPT_PAY_FAMILY } },
+        },
         account: { kind: "PLATFORM_GOODWILL" },
         direction: "DEBIT",
       },
@@ -169,6 +176,7 @@ const COVER_INCLUDE = {
 /**
  * A close owed `owedPaise` and can send only `sendsPaise`, because goodwill used up the rest: the shares of that
  * rest come back here, in the close's own transaction, whether or not it sends anything. Once per `key` and payment.
+ * A key that names one session takes them by that session's fault, as its refund does.
  */
 export async function coverWithGoodwill(
   tx: Tx,
@@ -180,6 +188,8 @@ export async function coverWithGoodwill(
     goodwillPaise: number;
     key: string;
     reason: string;
+    /** The caller voids the session the key names as a platform problem later in this transaction. */
+    lostToPlatformAt?: Date;
   },
 ): Promise<void> {
   const shortPaise = Math.min(
@@ -194,6 +204,7 @@ export async function coverWithGoodwill(
     select: { id: true },
   });
   if (covered) return;
+  await stopPayoutsForRefundTx(tx, close.paymentId);
   const payment = await tx.payment.findUniqueOrThrow({
     relationLoadStrategy: "join",
     where: { id: close.paymentId },
@@ -214,9 +225,15 @@ export async function coverWithGoodwill(
     ),
     {
       source: { cause: "GOODWILL_COVERED" },
-      key: `goodwill:${key}`,
+      key: `${GOODWILL_NAME_PREFIX}${key}`,
       amountPaise: coveredPaise,
       reason: close.reason,
+      miss: await sessionMissOf(
+        tx,
+        payment.id,
+        close.key,
+        close.lostToPlatformAt,
+      ),
     },
   );
   const cost = await goodwillCostPaise(tx, payment, coveredPaise);

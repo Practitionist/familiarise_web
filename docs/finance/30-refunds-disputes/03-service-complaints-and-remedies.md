@@ -45,7 +45,7 @@ sequenceDiagram
 
 A hold is an `EarningsHold` of reason `SUPPORT_CASE` whose source is the case. The case's timeline owns the intent: the latest `HOLD_APPLIED` or `HOLD_RELEASED` event for a payment says whether the case still holds it, so earnings written later for a held payment are frozen too.
 
-- **Applying** (`support.hold.apply`, `supportHolds.manage`, fresh session, maintenance gate) first cancels any unsent payout holding the earnings, refuses with `PAYOUT_IN_FLIGHT` if one is being sent, then freezes `PENDING`, `PENDING_TRUST`, `READY` and `HELD` earnings.
+- **Applying** (`support.hold.apply`, `supportHolds.manage`, fresh session, maintenance gate) first cancels any payout holding the earnings whose request to the bank has not started ([the rule](05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent)), refuses with `PAYOUT_IN_FLIGHT` if one went to the bank or may have, then freezes `PENDING`, `PENDING_TRUST`, `READY` and `HELD` earnings.
 - **Releasing** one payment (`support.hold.release`) takes the same checks.
 - **Closing a case** releases all its holds only with a fresh session (`REAUTH_REQUIRED` otherwise), an open maintenance gate and no open recommendation, and logs `support.case.release-holds`. Resolving a problem does the same for its open incidents, and an incident stays open under a code when it cannot (`HOLD_AFTER_PROBLEM_RESOLVED`, `RECOMMENDATION_OPEN` or closed money doors).
 

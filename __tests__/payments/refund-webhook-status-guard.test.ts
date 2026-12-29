@@ -28,6 +28,13 @@ const recordSystemError = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 );
 
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 vi.mock("../../lib/enterprise/system-events", () => {
   const recordSystemEvent = vi.fn().mockResolvedValue(undefined);
   return {
@@ -246,6 +253,8 @@ function txStub() {
       }),
     },
     walletTopUp: { findFirst: vi.fn(async () => null) },
+    // An invoice payment from before receipts were kept: its refund books in full.
+    organizationInvoiceReceipt: { findFirst: vi.fn(async () => null) },
     organizationInvoice: {
       findUnique: vi.fn(async () => null),
       update: vi.fn(async function () {

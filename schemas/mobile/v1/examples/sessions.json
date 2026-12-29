@@ -1,0 +1,21 @@
+{
+  "items": [
+    {
+      "id": "019b5c20-1c0a-7a55-8f3e-6b9d2e508f44",
+      "createdAt": "2026-12-27T12:00:00.000Z",
+      "expiresAt": "2027-01-26T12:00:00.000Z",
+      "isCurrent": true,
+      "ipAddress": "203.0.113.7",
+      "label": "Android"
+    },
+    {
+      "id": "019b56f9-c5aa-7b12-a0d4-17c8e6f39a55",
+      "createdAt": "2026-12-26T12:00:00.000Z",
+      "expiresAt": "2027-01-25T12:00:00.000Z",
+      "isCurrent": false,
+      "ipAddress": null,
+      "label": "Chrome on Windows"
+    }
+  ],
+  "nextCursor": null
+}

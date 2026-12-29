@@ -1,6 +1,6 @@
 /**
- * The two service emails of an erasure: one when the person files a request, one when it completes.
- * Neither is gated by preferences or carries an unsubscribe header. The completion notice goes to
+ * The service emails of an erasure: one when the person files a request, one when they take it back,
+ * one when it completes. None is gated by preferences or carries an unsubscribe header. The completion notice goes to
  * the address read before the scrub and is scrubbed like the rest of the person's mail once sent.
  */
 import {
@@ -22,6 +22,7 @@ import { OUTBOX_PARKED } from "@/lib/outbox/status";
 import { erasedRecipientMarker, scrubDeliveryEventsTx } from "./mail-footprint";
 
 export const ERASURE_RECEIVED_EMAIL = "ERASURE_REQUEST_RECEIVED";
+export const ERASURE_WITHDRAWN_EMAIL = "ERASURE_REQUEST_WITHDRAWN";
 export const ERASURE_COMPLETED_EMAIL = "ERASURE_COMPLETED";
 
 type NoticeTx = Pick<Tx, "emailOutbox" | "emailSuppression">;
@@ -43,26 +44,60 @@ function notice(to: string, subject: string, lines: string[]): RenderedEmail {
   };
 }
 
-/** In the transaction that files the request; a required notice to the account's address. */
-export async function stageReceivedNoticeTx(
+type OwnRequest = { id: string; userId: string; email: string };
+
+/** A required notice to the account's own address. */
+async function stageAccountNoticeTx(
   tx: NoticeTx,
-  request: { id: string; userId: string; email: string },
+  request: OwnRequest,
+  emailType: string,
+  message: RenderedEmail,
 ): Promise<StagedNotice> {
-  const message = notice(
-    request.email,
-    "We have received your request to erase your account",
-    [
-      "We have received your request to erase your Familiarise account and the personal data it holds.",
-      "We will process it and email this address once more when the erasure is complete.",
-      `If you did not ask for this, write to ${supportEmail()} straight away.`,
-    ],
-  );
   message.deliveryPolicy = { userId: request.userId, category: null };
-  const staged = await stage(message, ERASURE_RECEIVED_EMAIL, {
+  const staged = await stage(message, emailType, {
     tx,
     entityRef: `erasure:${request.id}`,
   });
-  return { staged, message, emailType: ERASURE_RECEIVED_EMAIL };
+  return { staged, message, emailType };
+}
+
+/** In the transaction that files the request. */
+export function stageReceivedNoticeTx(
+  tx: NoticeTx,
+  request: OwnRequest,
+): Promise<StagedNotice> {
+  return stageAccountNoticeTx(
+    tx,
+    request,
+    ERASURE_RECEIVED_EMAIL,
+    notice(
+      request.email,
+      "We have received your request to erase your account",
+      [
+        "We have received your request to erase your Familiarise account and the personal data it holds.",
+        "Until we start, you can change your mind: open Settings, then Account, and choose Keep my account.",
+        "We will process it and email this address once more when the erasure is complete.",
+        `If you did not ask for this, write to ${supportEmail()} straight away.`,
+      ],
+    ),
+  );
+}
+
+/** In the transaction that withdraws the request. */
+export function stageWithdrawnNoticeTx(
+  tx: NoticeTx,
+  request: OwnRequest,
+): Promise<StagedNotice> {
+  return stageAccountNoticeTx(
+    tx,
+    request,
+    ERASURE_WITHDRAWN_EMAIL,
+    notice(request.email, "Your account stays open", [
+      "You took back your request to erase your Familiarise account, so we will not erase it. Nothing was deleted, and you can book again.",
+      "You can still delete your account at any time in Settings, under Account.",
+      `If you did not do this, write to ${supportEmail()} straight away.`,
+    ]),
+  );
 }
 
 /** In the scrub's transaction: the address the completion notice goes to, read before the scrub. */

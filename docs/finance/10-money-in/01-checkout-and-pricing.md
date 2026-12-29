@@ -161,7 +161,7 @@ A wallet debit commits only with its `Dr WALLET` journal line (`assertWalletDebi
 
 ## 5. Who may buy what
 
-A back-office account (`STAFF` or `ADMIN`) never buys. `POST /api/checkout` answers it 403 `PERSONAL_ACCOUNT_REQUIRED` before the body is read, so nothing is priced or held, and the operator who wants to learn signs in with a personal account. The expert page hides booking for the same two roles.
+A back-office account (`STAFF` or `ADMIN`) never buys. `POST /api/checkout` answers it 403 `PERSONAL_ACCOUNT_REQUIRED` before the body is read, so nothing is priced or held, and the operator who wants to learn signs in with a personal account. The expert page hides booking for the same two roles. The other doors that start a booking or take a product give the same refusal through `refuseBackofficeBuyer` (`lib/auth/backoffice-buyer.ts`): the request for approval, the trial request, and buying or claiming a digital product. A booking such an account already has keeps working.
 
 Pricing refuses these before any order, and the in-lock re-read repeats the expert checks.
 

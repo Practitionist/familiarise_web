@@ -10,16 +10,16 @@ last-reviewed: 2026-12-25
 
 This page answers one question: what happens, step by step, on each way in and each credential change. What a session then is, and how long it lasts, is in [architecture](./architecture.md). Where the browser goes afterwards is in [redirects and navigation](./redirects-and-navigation.md). Organisation single sign-on is in [SSO](./sso.md).
 
-| Who              | Ways in                                                      |
-| ---------------- | ------------------------------------------------------------ |
-| Customer account | Email and password, Google, GitHub, their organisation's SSO |
-| Operator         | Email and password plus an authenticator code, or a passkey  |
+| Who              | Ways in                                                        |
+| ---------------- | -------------------------------------------------------------- |
+| Customer account | Email and password, Google, LinkedIn, their organisation's SSO |
+| Operator         | Email and password plus an authenticator code, or a passkey    |
 
-Three rules hold on every page under `/auth/`. A refusal stays on the page, under its field until that field is edited, or in a box until the next try. A reset link that cannot work says why and waits for the person. Sign in offers Google and GitHub first, then email, with company sign-in and the staff passkey folded under **Work or staff sign-in**.
+Three rules hold on every page under `/auth/`. A refusal stays on the page, under its field until that field is edited, or in a box until the next try. A reset link that cannot work says why and waits for the person. Sign in offers Google and LinkedIn first, then email, with company sign-in and the staff passkey folded under **Work or staff sign-in**.
 
 ## 1. Sign-up, the code and sign-in
 
-The code is typed into the tab that chose the password, so whoever verifies holds both the inbox and the password. Look for the two answers that do not reveal whether an address has an account.
+Verifying needs the emailed code and the password chosen at sign-up, so whoever verifies holds both. Look for the two answers that do not reveal whether an address has an account.
 
 ```mermaid
 sequenceDiagram
@@ -40,7 +40,7 @@ sequenceDiagram
     A-)M: "someone tried to sign up" notice
     A-->>B: 200, same shape
   end
-  B->>A: POST /email-otp/verify-email
+  B->>A: POST /email-otp/verify-email (code, password)
   A->>D: emailVerified true, new Session
   A->>D: DPDP ConsentArtifact
   A-)M: welcome
@@ -61,7 +61,7 @@ sequenceDiagram
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-up         | Turnstile token, then the breach and 72-byte check, then a safe display name (`NAME_INVALID`). The breach check sends only a 5-character SHA-1 prefix to Have I Been Pwned, waits 2 seconds and **fails open**                                                                     |
 | Duplicate       | A new, an existing and a race-lost sign-up all answer `200 { token: null, user }` with the same keys                                                                                                                                                                               |
-| Code            | 6 digits, 10 minutes, 5 wrong tries. A code goes only to an existing, unverified account. The page starts a 60-second resend cooldown and never sends on load                                                                                                                      |
+| Code            | Needs the sign-up password too, which the page keeps in memory and asks for after a reload. 6 digits, 10 minutes, 5 wrong tries. A code goes only to an existing, unverified account. The page starts a 60-second resend cooldown and never sends on load                          |
 | Sending stopped | While email sending is stopped, sign-up, resend, reset request and the ADMIN second-factor recovery request are refused with `EMAIL_SENDING_STOPPED` before anything is created; an unverified sign-in gets the same answer and no code. The refusal is the same for every address |
 | Wrong password  | The answer is generic. Repeated failures for one address earn a growing wait ([rate limiting](./rate-limiting-and-abuse.md)). There is no permanent password lockout                                                                                                               |
 
@@ -74,7 +74,7 @@ They happen at the **first proven address**, never before (`lib/auth/account-lif
 | Account          | DPDP consent record                       | Welcome mail |
 | ---------------- | ----------------------------------------- | ------------ |
 | Email sign-up    | At the code                               | Yes          |
-| Google, GitHub   | At creation                               | Yes          |
+| Google, LinkedIn | At creation                               | Yes          |
 | Organisation SSO | Not here; the onboarding gate collects it | Yes          |
 | Operator         | Given in the back office                  | No           |
 
@@ -105,22 +105,25 @@ The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 acc
 
 ### Why a code and not a link
 
-**Enforced by** `emailOTP` with `overrideDefaultEmailVerification`, and the link routes in `disabledPaths`. A link can be opened by a mail scanner or on another device, which proves neither the password nor the tab. In local development the code is printed to the server console.
+**Enforced by** `emailOTP` with `overrideDefaultEmailVerification`, and the link routes in `disabledPaths`. A link can be opened by a mail scanner or on another device, which proves neither the password nor the tab. A code alone would also activate a password that somebody else chose for the address, so the password is asked for with it. In local development the code is printed to the server console.
 
-## 2. Google and GitHub
+## 2. Google and LinkedIn
 
 `POST /sign-in/social` redirects to the provider and the provider returns to `/api/auth/callback/<provider>`. A button renders only when the provider's client id and secret are set.
 
-| Situation                                       | Outcome                                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------- |
-| New address, provider says it is verified       | A verified account with no password                                             |
-| New address, provider says it is unverified     | Refused, `EMAIL_NOT_VERIFIED`                                                   |
-| Existing account, address proven on both sides  | Linked                                                                          |
-| Existing password account that never verified   | Refused, `ACCOUNT_NOT_LINKED`; the message sends the user to password reset     |
-| The account is an operator                      | Refused, `STAFF_PASSWORD_SIGN_IN_ONLY`, both at linking and at session creation |
-| The email domain is enforced by an organisation | Refused, `SSO_REQUIRED` ([SSO](./sso.md))                                       |
+| Situation                                       | Outcome                                                                                   |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| New address, provider says it is verified       | A verified account with no password                                                       |
+| New address, provider says it is unverified     | Refused, `EMAIL_NOT_VERIFIED`                                                             |
+| Existing account, and Google runs the mailbox   | Linked. Google runs `@gmail.com` and Workspace addresses (the `hd` claim)                 |
+| Existing account, any other verified address    | Refused, `LINK_FROM_SETTINGS`: sign in the usual way, then connect it in account settings |
+| Existing password account that never verified   | Refused, `ACCOUNT_NOT_LINKED`; the message sends the user to password reset               |
+| The account is an operator                      | Refused, `STAFF_PASSWORD_SIGN_IN_ONLY`, both at linking and at session creation           |
+| The email domain is enforced by an organisation | Refused, `SSO_REQUIRED` ([SSO](./sso.md))                                                 |
 
-There is no `trustedProviders`: a trusted provider would link into an existing account on its email claim alone. To add a provider, add it to `AUTH_PROVIDERS` in `lib/auth-providers.ts`, add its icon in `components/auth/auth-icons.tsx` and set `<ID>_CLIENT_ID` and `<ID>_CLIENT_SECRET`. Only add one that asserts a verified email.
+**Enforced by** `socialIdentityPolicy` (`user.validateUserInfo`), which runs before any row is written, on the redirect and on the ID-token route. An address on a domain that enforces SSO is refused there too, and at email sign-up, so no unusable account is left behind.
+
+There is no `trustedProviders`: a trusted provider would link into an existing account on its email claim alone. To add a provider, add it to `AUTH_PROVIDERS` in `lib/auth-providers.ts`, add its icon in `components/auth/auth-icons.tsx` and set `<ID>_CLIENT_ID` and `<ID>_CLIENT_SECRET`. Only add one that asserts a verified email, and decide in `lib/auth/identity-policy.ts` whether it runs the mailboxes it vouches for. LinkedIn does not, so it never links by email alone.
 
 ### Google sign-in on a deploy preview
 
@@ -190,7 +193,7 @@ Only these endpoints can create an operator session (`lib/auth/operator-session-
 
 ### Why operators use only these two ways in
 
-**Enforced by** `refusesOperatorSession` and `refusesOperatorAccount`. The two-factor plugin challenges only the password sign-in, so a Google, GitHub or SSO callback would create a full session with no second factor. An allowlist of paths was chosen so that a new plugin cannot open a door by being added. Customer accounts have no TOTP, because there is no screen or recovery for it and social and SSO sign-ins would not challenge it.
+**Enforced by** `refusesOperatorSession` and `refusesOperatorAccount`. The two-factor plugin challenges only the password sign-in, so a Google, LinkedIn or SSO callback would create a full session with no second factor. An allowlist of paths was chosen so that a new plugin cannot open a door by being added. Customer accounts have no TOTP, because there is no screen or recovery for it and social and SSO sign-ins would not challenge it.
 
 ## 4. Passkey sign-in (operators)
 
@@ -255,12 +258,12 @@ The route is limited to 5 tries per 15 minutes per user. Wrong codes count towar
 
 The table gives examples. The route decides, with its own `stepUp` option on a back-office action or a `requireFreshSession` call elsewhere, so check the route.
 
-| Where                    | Actions                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| BetterAuth endpoints     | Change password or email, disable 2FA, regenerate backup codes, register, rename or delete a passkey (also refused with 409 `IDENTITY_CHANGED` for another account's tab)                                                                                                                                                                               |
-| A customer's own account | Delete the account; expert payout accounts, instant payout and tax details                                                                                                                                                                                                                                                                              |
-| Admin app routes         | An ADMIN's edit of another user, booking remediation, a System Health run of a job that can refund, pay or cancel, overturning a support case decision                                                                                                                                                                                                  |
-| Back-office actions      | Team membership, refunds and credits, disputes and incidents, payouts, wallet and invoices, expert debt repayments and write-offs, lifting a seat removal, an organisation's funding source or credit limit, SSO approval and enforcement, staff cancel or reschedule, support case and chat actions, and a ban or suspension from a report or User 360 |
+| Where                    | Actions                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| BetterAuth endpoints     | Change password or email, disable 2FA, regenerate backup codes, register, rename or delete a passkey (also refused with 409 `IDENTITY_CHANGED` for another account's tab)                                                                                                                                                                                                            |
+| A customer's own account | Delete the account; expert payout accounts, instant payout and tax details                                                                                                                                                                                                                                                                                                           |
+| Admin app routes         | An ADMIN's edit of another user, booking remediation, a System Health run of a job that can refund, pay or cancel, overturning a support case decision                                                                                                                                                                                                                               |
+| Back-office actions      | Team membership, refunds and credits, disputes and incidents, payouts, release of an earnings hold, wallet and invoices, expert debt repayments and write-offs, lifting a seat removal, an organisation's funding source or credit limit, SSO approval and enforcement, staff cancel or reschedule, support case and chat actions, and a ban or suspension from a report or User 360 |
 
 ## 6. Password reset and change
 
@@ -285,6 +288,8 @@ sequenceDiagram
 - Because the check runs before the token is consumed, a refused password does not burn the link.
 - An operator's first reset is their invitation: the mail says "set your password" and no "password changed" notice follows.
 - `POST /change-password` needs a fresh session and the breach check. The Settings form asks to sign out other devices and keeps this one, whose new session keeps the original sign-in time. A "password changed" notice follows. The same form offers "I don't remember it", which requests a reset link for the signed-in address, because `/auth/forgot-password` turns signed-in visitors away.
+
+The app resets by a 6-digit code instead of a link, and changes the password in one call that checks the current one first ([the app's API](../api/mobile-v1.md)).
 
 **Example.** Priya asks for a reset at 18:00 IST. The link works until 18:30. She sets a new password at 18:05, every device is signed out, and she signs in again with the new one.
 

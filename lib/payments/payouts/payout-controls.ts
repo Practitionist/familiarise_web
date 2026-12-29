@@ -298,8 +298,8 @@ export async function updatePayoutControls(
  * transaction, and Stop holds it exclusively. No lock is held across a gateway call.
  *
  * Every payout transaction that takes two or more of these takes them in this order: this lock, the settings
- * row, the expert row, the expert's account rows, the payout row; on the organisation rail this lock, the
- * settings row, the organisation's account row, the payout row.
+ * row, the expert row, the expert's account rows, the payments a mint pays for, the payout row; on the
+ * organisation rail this lock, the settings row, the organisation's account row, those payments, the payout row.
  */
 const SEND_START_LOCK = "payouts:send-start";
 
@@ -329,6 +329,20 @@ export async function lockExpertRowForShare(
   expertProfileId: string,
 ): Promise<void> {
   await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE "id" = ${expertProfileId} FOR SHARE`;
+}
+
+/**
+ * A mint's lock on the payments whose pay it picked, in id order, before it claims that pay. Every door that stops a
+ * payment's payout locks its row for update or writes its unique owed-refund key, so the two wait for each other: the
+ * mint then aborts and picks again, or the door reads the payout and cancels it.
+ */
+export async function lockPaymentsForMint(
+  tx: Pick<Tx, "$queryRaw">,
+  paymentIds: readonly string[],
+): Promise<void> {
+  const ids = [...new Set(paymentIds)];
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) ORDER BY id FOR KEY SHARE`;
 }
 
 /** Stores the starting values when no row exists, before Stop's transaction, so Stop always updates a row a mint locks. */

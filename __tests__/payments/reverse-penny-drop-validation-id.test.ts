@@ -71,6 +71,8 @@ const ACCOUNT = {
   bankRegisteredName: "ASHA RAO",
   nameMatchScore: 100,
   fundAccountValidationId: VALIDATION,
+  pendingValidationId: null,
+  validationFailedAt: null,
   expertProfile: { userId: "u-1" },
   nameEvidenceCase: null,
 };
@@ -88,6 +90,7 @@ const EXPERT_ACCOUNT = {
   nameCheck: "MATCHED",
   isDefault: false,
   createdAt: new Date("2026-12-13T10:00:00Z"),
+  bankRefused: false,
   nameReview: null,
 };
 

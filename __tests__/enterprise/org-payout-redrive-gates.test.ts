@@ -163,7 +163,9 @@ const mockDb = await vi.hoisted(async () => {
         return row;
       }),
     }),
+    ledgerTransaction: { findMany: vi.fn(async () => []) },
     organizationEarnings: strict("prisma.organizationEarnings", {
+      findMany: vi.fn(async () => []),
       findFirst: vi.fn(
         async ({
           where,

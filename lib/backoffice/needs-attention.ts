@@ -203,6 +203,7 @@ interface ParkedCaptureListed {
   currency: string;
   amountMinor: number;
   refundedMinor: number;
+  takenBackMinor: number;
   status: "OPEN" | "REFUND_PENDING" | "REFUNDED";
   claimAmountMinor: number | null;
   claimedAt: Date | null;
@@ -216,7 +217,7 @@ function parkedCaptureAction(
   now: Date,
 ): { state: string; action: ParkedCaptureRefundAction } {
   const step = consoleRefundStep(c, c.refunds.length, now);
-  const held = c.amountMinor - c.refundedMinor;
+  const held = c.amountMinor - c.refundedMinor - c.takenBackMinor;
   const action = (
     actionStep: ParkedCaptureRefundAction["step"],
     minor: number,
@@ -254,9 +255,15 @@ function parkedCaptureAction(
 /** What was captured on which order, and what already went back. */
 function parkedCaptureLine(c: ParkedCaptureListed): string {
   const captured = `${capturedAmountText(c.amountMinor, c.currency)} captured on order ${c.gatewayOrderId || "(none)"}`;
-  return c.refundedMinor > 0
-    ? `${captured}; ${capturedAmountText(c.refundedMinor, c.currency)} already refunded`
-    : captured;
+  const refunded =
+    c.refundedMinor > 0
+      ? `; ${capturedAmountText(c.refundedMinor, c.currency)} already refunded`
+      : "";
+  const takenBack =
+    c.takenBackMinor > 0
+      ? `; ${capturedAmountText(c.takenBackMinor, c.currency)} taken back by the bank`
+      : "";
+  return `${captured}${refunded}${takenBack}`;
 }
 
 const tracePayment = (id: string): AttentionLink => ({
@@ -434,7 +441,7 @@ const SOURCES: readonly AttentionSource[] = [
   {
     key: "parkedCaptures",
     label: "Paid, but the booking didn’t finish",
-    todo: "Open the payment, then fix its booking or refund it.",
+    todo: "Open the payment. With no booking, refund it. With one, fix the booking or refund it.",
     runbook: "1-a-buyer-paid-but-has-no-booking",
     ...tableQueue({
       where: () => PARKED_CAPTURE_WHERE,
@@ -542,6 +549,7 @@ const SOURCES: readonly AttentionSource[] = [
             currency: true,
             amountMinor: true,
             refundedMinor: true,
+            takenBackMinor: true,
             status: true,
             claimAmountMinor: true,
             claimedAt: true,
@@ -822,7 +830,7 @@ const SOURCES: readonly AttentionSource[] = [
         lastError: null,
         links: [
           { label: "Dispute", path: `disputes/${encodeURIComponent(d.id)}` },
-          tracePayment(d.paymentId),
+          ...(d.paymentId ? [tracePayment(d.paymentId)] : []),
         ],
       }),
     }),

@@ -24,6 +24,7 @@ import {
   readDisputeEvidence,
   type DisputeEvidenceView,
 } from "@/lib/backoffice/dispute-evidence";
+import { disputeReceiptText } from "@/lib/backoffice/dispute-receipt";
 import {
   disputeDeadline,
   disputeStateBadge,
@@ -115,6 +116,82 @@ function paymentLines(
       `The bank takes back up to ${formatCurrencyAmountDroppingZeroFraction(dispute.amountPaise, dispute.currency)}, and the expert’s share of it comes off their pay`,
     ],
   ];
+}
+
+const IF_LOST: Record<NonNullable<DisputeDetails["receipt"]>["kind"], string> =
+  {
+    WALLET_TOP_UP:
+      "Their wallet pays it first, except credit we gave them. They owe us the rest, and their new bookings wait until it’s paid.",
+    INVOICE:
+      "The invoice is due again, and their new bookings wait until it’s paid.",
+    HELD_PAYMENT:
+      "The money we hold goes back through the bank, so there is nothing left to refund.",
+  };
+
+/** What the disputed money was, when no booking's payment carries it, and what the dispute does to its organisation. */
+function receiptLines(
+  dispute: DisputeDetails,
+  receipt: NonNullable<DisputeDetails["receipt"]>,
+  basePath: string,
+): (Line | false)[] {
+  const inr = (paise: number) =>
+    formatCurrencyAmountDroppingZeroFraction(paise, dispute.currency);
+  const { organization, gatewayPaymentId } = receipt;
+  const state = disputeStateOf(dispute.status);
+  const open = state === "needs_response" || state === "under_review";
+  return [
+    ["For", disputeReceiptText(receipt)],
+    [
+      "By",
+      organization ? (
+        <Link
+          key="organisation"
+          href={`${basePath}/organizations/${encodeURIComponent(organization.id)}`}
+          className="font-medium underline underline-offset-4"
+        >
+          {organization.name}
+        </Link>
+      ) : (
+        "Not named"
+      ),
+    ],
+    gatewayPaymentId !== null && [
+      "Payment id",
+      <CopyId key="payment" value={gatewayPaymentId} label="payment id" />,
+    ],
+    dispute.walletHeldPaise > 0 && [
+      "On hold in their wallet",
+      inr(dispute.walletHeldPaise),
+    ],
+    dispute.walletOwedPaise > 0 && [
+      "They still owe",
+      inr(dispute.walletOwedPaise),
+      "Their next money added to the wallet pays it first",
+    ],
+    open && ["If we lose", IF_LOST[receipt.kind]],
+  ];
+}
+
+const FEE_STAGE: Record<DisputeDetails["fees"][number]["phase"], string> = {
+  PRE_ARBITRATION: "Second round",
+  ARBITRATION: "Final round",
+};
+
+function feePayer(fee: DisputeDetails["fees"][number]): string {
+  if (fee.reversedAt) return "The bank gave it back";
+  if (!fee.paidBy) return "We pay it";
+  return fee.paidByOrganisation
+    ? `${fee.paidBy} pays it, because its expert missed or cut short a session`
+    : `${fee.paidBy} pays it, because they missed or cut short a session`;
+}
+
+/** Each fee the bank charged past the first round, and who pays it. */
+function feeLines(dispute: DisputeDetails): Line[] {
+  return dispute.fees.map((fee) => [
+    `${FEE_STAGE[fee.phase]} fee`,
+    formatCurrencyAmountDroppingZeroFraction(fee.amountPaise, dispute.currency),
+    feePayer(fee),
+  ]);
 }
 
 /** What the platform holds about the booking, read beside the evidence form. */
@@ -301,7 +378,10 @@ export function DisputeDetailPage({
     dispute.amountPaise,
     dispute.currency,
   );
-  const payer = dispute.payment?.user.name ?? "Removed user";
+  const { receipt } = dispute;
+  const payer = receipt
+    ? (receipt.organization?.name ?? "A payment we hold")
+    : (dispute.payment?.user.name ?? "Removed user");
   const deadline = disputeDeadline(dispute, now);
   const mine = dispute.assignedToUserId === viewerId;
   const owner = dispute.assignedTo?.name ?? "a colleague";
@@ -372,25 +452,31 @@ export function DisputeDetailPage({
           <Panel
             title="The payment"
             action={
-              <PanelLink href={`${basePath}/payments/${dispute.paymentId}`}>
-                Open
-              </PanelLink>
+              dispute.paymentId && (
+                <PanelLink href={`${basePath}/payments/${dispute.paymentId}`}>
+                  Open
+                </PanelLink>
+              )
             }
           >
-            {dispute.payment ? (
+            {receipt ? (
+              <Lines items={receiptLines(dispute, receipt, basePath)} />
+            ) : dispute.payment ? (
               <Lines items={paymentLines(dispute, dispute.payment, basePath)} />
             ) : (
               <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
                 The payment’s record is gone.
               </p>
             )}
-            <div className="border-t border-border px-4 sm:px-5">
-              <PanelLink
-                href={traceHref(basePath, "payment", dispute.paymentId)}
-              >
-                Follow the money
-              </PanelLink>
-            </div>
+            {dispute.paymentId && (
+              <div className="border-t border-border px-4 sm:px-5">
+                <PanelLink
+                  href={traceHref(basePath, "payment", dispute.paymentId)}
+                >
+                  Follow the money
+                </PanelLink>
+              </div>
+            )}
           </Panel>
         }
       >
@@ -413,7 +499,12 @@ export function DisputeDetailPage({
             ]}
           />
         </Panel>
-        {dispute.evidencePack && (
+        {dispute.fees.length > 0 && (
+          <Panel title="What the bank charged us">
+            <Lines items={feeLines(dispute)} />
+          </Panel>
+        )}
+        {dispute.evidencePack && !receipt && (
           <Panel title="What our records show">
             <Lines
               items={recordLines(

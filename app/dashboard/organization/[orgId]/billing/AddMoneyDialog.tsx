@@ -104,8 +104,9 @@ function useAddMoney({
   onAnnounced,
 }: {
   orgId: string;
-  /** Whether the dialog is open; a closed one ends the attempt. */
+  /** Whether the dialog is open; closing it renews the key, and never stops a payment under way. */
   open: boolean;
+  /** Closes the dialog: before Razorpay's window opens, and again when the attempt ends in case it was reopened. */
   onDone: () => void;
   /** The top-up this flow has already told the person about. */
   onAnnounced: (topUpId: string) => void;
@@ -169,6 +170,8 @@ function useAddMoney({
               variant: "destructive",
             });
           });
+          // An open modal covers Razorpay's window and takes its first click.
+          onDone();
           rzp.open();
         },
       );
