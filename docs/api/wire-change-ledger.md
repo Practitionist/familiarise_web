@@ -16,7 +16,7 @@ This page is the one place that lists every JSON key, query parameter, enum valu
 
 The mobile app meets the web platform in two places, and a rename can reach either one.
 
-1. **The web JSON.** The Next.js routes under `app/api/` return and accept JSON. The mobile app uses a Dart Frog backend of its own, which serves some of the same paths itself, so a key listed here matters wherever the mobile code mirrors a web contract (the guides in this folder, a Dart model, a test fixture).
+1. **The web JSON.** The Next.js routes under `app/api/` return and accept JSON. The mobile app moves from a Dart Frog backend of its own to [`/api/mobile/v1`](./mobile-v1.md), whose fields never change; until it has moved, a key listed here matters wherever the mobile code mirrors a web contract (a Dart model, a test fixture).
 2. **The database.** The mobile backend reads the same Postgres database through its own generated client, which is built from a pinned copy of `prisma/schema.prisma` and `prisma/sql/`. Prisma names changed in the schema, but on `dev` the database kept its old table, column and enum value names behind `@@map` and `@map`. Section 8 lists every mapped name; the cutover baseline removes the maps, so the database names equal the Prisma names from cutover day (section 6.17).
 
 ### 1.2 The rules the train followed
@@ -1402,4 +1402,4 @@ Related issues: #3156 (the mobile repository), #3265 (the infrastructure tracker
 
 - The old-to-new tables in the bodies of the pull requests listed in section 1.4 are superseded by this page. They remain as written for history and, where section 9 corrects them, they are wrong.
 - Every spelling in the **Old** columns is retired as a JSON or API key or value. None is accepted as an alias, and none should appear in new mobile API or JSON code. The old spelling stays valid in three cases: the identifiers that section 5.2 lists as still old on purpose, stored database values that `@map` keeps (such as `CONSULTEE`, which mobile raw SQL must still match), and any name this page marks as unchanged.
-- The two older mobile guides in this folder, `cancellation-api-mobile.md` and `support-tickets-mobile.md`, were written before the train and have not been re-checked against it; when one of them names a key listed here, trust this page.
+- Two older mobile guides in this folder, for cancellations and support tickets, were written before the train and are deleted. The app's contract is [mobile-v1.md](./mobile-v1.md).

@@ -22,6 +22,8 @@ Words used in this folder:
 
 `middleware.ts` runs at the edge. It stamps the client's IP address on the request, applies the maintenance gate, applies rate limits to routes BetterAuth does not serve ([rate limiting](./rate-limiting-and-abuse.md)) and routes on whether a session cookie is **present**. It cannot validate a session, because `getSession` needs Node-only modules, so a present cookie means "probably signed in" and nothing more. Validation happens in the Node runtime, in BetterAuth and in the [guards](../authorization/README.md).
 
+Under `/api/mobile/v1` it puts the app's bearer token in place of the cookie ([the app's API](../api/mobile-v1.md)).
+
 `/api/auth/*` is public at the edge and served by `app/api/auth/[...all]/route.ts`. That route wraps BetterAuth twice: it copies `X-Retry-After` to `Retry-After` on a 429, and it corrects the answer of `GET /get-session` when the lookup failed (section 3.3). A page guard that finds a cookie but no live session redirects through `/api/auth/clear-stale-session`, because only a route handler can delete a cookie.
 
 ## 2. Server composition
@@ -65,7 +67,7 @@ The order in `lib/auth.ts` matters where a plugin depends on what an earlier one
 | `admin`                       | `role` and ban columns, ban check, server-side `createUser`; its HTTP surface is off |
 | `sso`                         | OIDC sign-in per organisation domain ([single sign-on](./sso.md))                    |
 | `customSession`               | Shapes every session read (section 3)                                                |
-| `nextCookies`                 | Must be last                                                                         |
+| `nextCookies`                 | Must be last; silent for the app's doors, which send no cookie                       |
 
 ### Hooks
 
@@ -74,7 +76,7 @@ The order in `lib/auth.ts` matters where a plugin depends on what an earlier one
 | `hooks.before`                                  | The 2FA, passkey, step-up and identity refusals of [sign-in flows](./sign-in-flows.md); 404 for SAML paths; 400 for `organizationSlug` on `/sign-in/sso`, as the organisation plugin is not mounted |
 | `user.create.before`, `.after`                  | Refuses an unproven social or off-domain SSO address; preference rows; consent and welcome if already proven                                                                                        |
 | `user.update.after`                             | TOTP enrolment ends every session of that user and mails the operator                                                                                                                               |
-| `session.create.before`                         | The one gate every new session passes: operator sign-in paths, SSO enforcement, lifetime cap                                                                                                        |
+| `session.create.before`                         | The one gate every new session passes: operator sign-in paths and none from the app, SSO enforcement, lifetime cap                                                                                  |
 | `session.create.after`, `.delete.after`         | Access-log start and end; refuses an account erased meanwhile                                                                                                                                       |
 | `session.update.before`                         | Idle and cap check when a read refreshes the session                                                                                                                                                |
 | `account.create.before`, `.update.before`       | No social or SSO link for an operator; SSO domain and provider claim checks                                                                                                                         |

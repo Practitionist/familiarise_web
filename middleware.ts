@@ -24,7 +24,11 @@ import {
   isBypassableIp,
   streamJoinLimiter,
   streamApiLimiter,
+  mobileApiIpLimiter,
 } from "@/lib/rate-limit";
+import { bearerToSessionCookie } from "@/lib/mobile/v1/bearer";
+import { mobileError } from "@/lib/mobile/v1/error-response";
+import { isMobileApiPath } from "@/lib/mobile/v1/path";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { flush } from "@sentry/core";
 import { Ratelimit } from "@upstash/ratelimit";
@@ -110,6 +114,21 @@ function alertFailClosed(cause: MaintenanceState["unreadableCause"]): void {
   }
 }
 
+/** An API refusal middleware answers itself, in the error shape that path's callers read. */
+function refuseApi(
+  pathname: string,
+  body: { error: string; code?: string } & Record<string, unknown>,
+  init: { status: number; headers: Record<string, string> },
+): NextResponse {
+  if (!isMobileApiPath(pathname)) return NextResponse.json(body, init);
+  return mobileError({
+    status: init.status,
+    code: "MAINTENANCE",
+    message: "We're doing maintenance. Try again in a few minutes.",
+    retryAfter: init.headers["Retry-After"],
+  });
+}
+
 type MaintenanceGate =
   | { kind: "respond"; response: NextResponse }
   | { kind: "banner"; headers: Record<string, string> };
@@ -132,7 +151,8 @@ function handleMaintenance(
     alertFailClosed(state.unreadableCause);
     return {
       kind: "respond",
-      response: NextResponse.json(
+      response: refuseApi(
+        pathname,
         {
           error: "Bookings and payments are briefly unavailable. Please retry.",
           code: "MAINTENANCE_STATE_UNREADABLE",
@@ -152,7 +172,8 @@ function handleMaintenance(
     if (pathname.startsWith("/api/")) {
       return {
         kind: "respond",
-        response: NextResponse.json(
+        response: refuseApi(
+          pathname,
           {
             error: "Service temporarily unavailable during maintenance",
             phase: "OFFLINE",
@@ -177,7 +198,8 @@ function handleMaintenance(
   ) {
     return {
       kind: "respond",
-      response: NextResponse.json(
+      response: refuseApi(
+        pathname,
         {
           error: "Writes are temporarily unavailable during maintenance",
           phase: "DEGRADED",
@@ -209,6 +231,13 @@ type RateRule = {
 };
 
 const RATE_LIMIT_RULES: RateRule[] = [
+  {
+    // IP backstop only: each door has its own budgets.
+    label: "mobile: app api",
+    match: isMobileApiPath,
+    limiter: mobileApiIpLimiter,
+    skipLocalhost: true,
+  },
   {
     label: "policy: enterprise.sso-domain-check",
     match: (p, m) => m === "GET" && p.startsWith("/api/auth/sso/domain-check"),
@@ -304,7 +333,14 @@ async function applyEdgeRateLimits(
     if (!rule.match(pathname, req.method)) continue;
     const id = rule.key ? rule.key(pathname, clientIp) : clientIp;
     if (id === null) return null;
-    return applyRateLimit(rule.limiter, id, rule.scope);
+    const limited = await applyRateLimit(rule.limiter, id, rule.scope);
+    if (!limited || !isMobileApiPath(pathname)) return limited;
+    return mobileError({
+      status: 429,
+      code: "RATE_LIMITED",
+      message: "Too many requests. Try again in a moment.",
+      retryAfter: limited.headers.get("Retry-After"),
+    });
   }
   return null;
 }
@@ -371,12 +407,16 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   return appendServerTiming(response, startedAt, maintenanceMs, coldIsolate);
 }
 
-/** What every pass-through forwards: the edge-resolved client IP, never a client-sent stamp or `x-pathname`. */
+/**
+ * What every pass-through forwards: the edge-resolved client IP, never a client-sent stamp or
+ * `x-pathname`, and under the app's API the session cookie its bearer token stands for.
+ */
 function forwardedHeaders(req: NextRequest, clientIp: string): Headers {
   const headers = new Headers(req.headers);
   headers.delete("x-pathname");
   headers.delete(CLIENT_IP_HEADER);
   headers.set(CLIENT_IP_HEADER, clientIp);
+  bearerToSessionCookie(headers, req.nextUrl.pathname);
   return headers;
 }
 
