@@ -29,9 +29,16 @@ import {
   MEMBER_OVERAGE_UNPAID_PAYMENT,
   NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
 } from "@/lib/payments/billing/overage-base-carve";
-import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { isId } from "@/schemas/common/id";
+import {
+  dateEndedClassSeats,
+  UNDATED_ENDED_ORG_SEAT_WHERE,
+  UNDATED_ENDED_SEAT_WHERE,
+} from "@/lib/payments/payouts/class-seat-pay";
 import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-available-notice";
+import { LEFT_CLASS_SEAT } from "@/lib/payments/payouts/left-class-seat";
 
 /**
  * Result structure for release operations
@@ -49,6 +56,8 @@ export interface ReleaseResult {
   organizationEarningsReleased: number;
   errorCount: number;
   errors: string[];
+  /** The last class whose ended seats this run dated; the run trail keeps it and the next run resumes there. */
+  checkpoint?: string | null;
 }
 
 export interface ReleaseEarningsOptions {
@@ -116,10 +125,8 @@ const EVERY_SESSION_DELIVERED = {
 } satisfies Prisma.PaymentWhereInput;
 
 /**
- * The release gates that do not depend on delivery: no money owed back, and no
- * session owing a make-up, parked for a human or carrying an unconfirmed
- * learner-absent verdict. A mentorship's misses do not hold it
- * (`EARNINGS_HOLDING_MISS`).
+ * The release gates that hold every earning of a booking, dated by its sessions or not: no money
+ * owed back, and no session parked for a human or carrying an unconfirmed learner-absent verdict.
  */
 const RELEASE_GATES_BESIDE_DELIVERY = {
   ...NO_MONEY_OWED_PAYMENT,
@@ -128,7 +135,6 @@ const RELEASE_GATES_BESIDE_DELIVERY = {
     {
       appointment: {
         AND: [
-          { occurrences: { none: EARNINGS_HOLDING_MISS } },
           { occurrences: { none: AWAITING_HUMAN } },
           // A learner-absent verdict pays the expert only once it is confirmed.
           { occurrences: { none: UNCONFIRMED_LEARNER_ABSENT } },
@@ -138,31 +144,48 @@ const RELEASE_GATES_BESIDE_DELIVERY = {
   ],
 } satisfies Prisma.PaymentWhereInput;
 
+/** Every live session delivered and no miss still owing its make-up or refund (a mentorship's misses do not count, `EARNINGS_HOLDING_MISS`). */
+const WHOLE_BOOKING_DELIVERED = {
+  AND: [
+    EVERY_SESSION_DELIVERED,
+    {
+      OR: [
+        { appointmentId: null },
+        { appointment: { occurrences: { none: EARNINGS_HOLDING_MISS } } },
+      ],
+    },
+  ],
+} satisfies Prisma.PaymentWhereInput;
+
 /**
- * A payment whose PENDING earnings may be released: every gate above, and every
- * live session delivered. The claim's WHERE repeats it, so a gate that appears
+ * A payment whose PENDING earnings may be released: every gate above, and the
+ * whole booking delivered. The claim's WHERE repeats it, so a gate that appears
  * mid-run keeps the row.
  */
 export const RELEASABLE_PAYMENT = {
   ...RELEASE_GATES_BESIDE_DELIVERY,
-  ...EVERY_SESSION_DELIVERED,
+  ...WHOLE_BOOKING_DELIVERED,
 } satisfies Prisma.PaymentWhereInput;
 
 /**
- * The gate on one expert earning. A plan tranche is dated only when its
- * cycle is delivered and loses the date when a void un-delivers it, so a dated
- * tranche does not wait for the plan's later sessions; every other gate holds
- * it. Any other earning waits for every live session of its booking.
+ * The gate on one expert earning. A plan's or a class seat's tranche is dated only when its
+ * sessions are delivered and loses the date when a void un-delivers them, so a dated
+ * tranche waits neither for later sessions nor for a missed one, whose own tranche has no
+ * date; every other gate holds it. Any other earning waits for its whole booking.
  */
 const RELEASABLE_EXPERT_EARNING = {
   payment: RELEASE_GATES_BESIDE_DELIVERY,
-  OR: [{ cycleOrdinal: { not: null } }, { payment: EVERY_SESSION_DELIVERED }],
+  OR: [{ cycleOrdinal: { not: null } }, { payment: WHOLE_BOOKING_DELIVERED }],
 } satisfies Prisma.ExpertEarningsWhereInput;
 
-/** The payment gate on the host-organisation arm: a plan's one earning waits for the whole plan. */
-const RELEASABLE_ORG_EARNING: Prisma.OrganizationEarningsWhereInput = {
-  payment: RELEASABLE_PAYMENT,
-};
+/**
+ * The gate on one organisation earning, the sponsor's trust release included. The share of a class seat whose learner
+ * is gone goes by its date, as the expert's rows do; every other one waits for its whole booking.
+ */
+export const RELEASABLE_ORG_EARNING = {
+  payment: RELEASE_GATES_BESIDE_DELIVERY,
+  OR: [{ payment: LEFT_CLASS_SEAT }, { payment: WHOLE_BOOKING_DELIVERED }],
+} satisfies Prisma.OrganizationEarningsWhereInput;
 
 export type IncidentWindow = { startsAt: Date; endsAt: Date };
 
@@ -230,7 +253,7 @@ function releasableOrgEarningsWhere(
   };
 }
 
-/** True when either earnings table holds a row the run would release. */
+/** True when either earnings table holds a row the run would release or date. */
 export async function hasReleasableEarningsWork(
   db: PrismaLike,
   now: Date,
@@ -239,13 +262,15 @@ export async function hasReleasableEarningsWork(
   if (outOfTime()) return true;
   // The probe skips the incident read: at worst it dispatches a run that an undecided incident then holds.
   const expert = await db.expertEarnings.findFirst({
-    where: releasableEarningsWhere(now, []),
+    where: { OR: [releasableEarningsWhere(now, []), UNDATED_ENDED_SEAT_WHERE] },
     select: { id: true },
   });
   if (expert) return true;
   if (outOfTime()) return true;
   const org = await db.organizationEarnings.findFirst({
-    where: releasableOrgEarningsWhere(now, []),
+    where: {
+      OR: [releasableOrgEarningsWhere(now, []), UNDATED_ENDED_ORG_SEAT_WHERE],
+    },
     select: { id: true },
   });
   return org !== null;
@@ -279,6 +304,18 @@ async function releaseEarningsFromHoldUnlocked(
 
   try {
     const now = new Date();
+    const stored = await readJobCheckpoint("release-earnings");
+    const dated = await dateEndedClassSeats(
+      now,
+      opts.limit,
+      stored && isId(stored) ? stored : null,
+    );
+    result.checkpoint = dated.resumeAfter;
+    if (dated.classes > 0) {
+      console.log(`📅 Dated the ended seats of ${dated.classes} classes`);
+    }
+    result.errors.push(...dated.errors);
+    result.errorCount += dated.errors.length;
 
     // #776 — read the snapshot and claim the rows inside one Serializable tx so an
     // overlapping cron run can't observe the same PENDING set and double-count the
@@ -365,15 +402,11 @@ async function releaseEarningsFromHoldUnlocked(
               take: opts.limit,
             });
 
-            // CAS-in-WHERE: `status: PENDING` is re-stated on the claim so a row
-            // another writer moved (a dispute freeze, a refund cascade) between
-            // the read and the update is skipped rather than dragged to READY.
+            // The whole gate again, date included: a row another writer moved or undated since the read stays.
             const updated = await tx.organizationEarnings.updateMany({
               where: {
                 id: { in: rows.map((r) => r.id) },
-                status: EarningStatus.PENDING,
-                ...RELEASABLE_ORG_EARNING,
-                ...clearOfIncidents(incidents),
+                ...releasableOrgEarningsWhere(now, incidents),
               },
               data: {
                 status: EarningStatus.READY,

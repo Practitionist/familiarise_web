@@ -256,6 +256,7 @@ function resetStore(): void {
 function makeTxStub() {
   return {
     ...holds.db,
+    $queryRaw: async () => [],
     payment: {
       findFirst: async ({
         where,
@@ -363,6 +364,8 @@ function makeTxStub() {
     billingAccount: { findFirst: async () => null },
     ledgerTransaction: {
       findUnique: async () => null,
+      // No refund left pay with its payee.
+      findMany: async () => [],
       create: async () => ({}),
     },
     orgAuditLog: { create: async () => ({}) },

@@ -34,6 +34,7 @@ function world() {
   const events: Record<string, unknown>[] = [];
   const openCases: { id: string }[] = [{ id: "case-1" }];
   const payoutTable = {
+    findMany: vi.fn(async () => []),
     updateMany: vi.fn(
       async ({
         where,
@@ -81,6 +82,7 @@ function world() {
     earningsHold,
     expertPayout: payoutTable,
     organizationPayout: payoutTable,
+    $queryRaw: vi.fn(async () => []),
     supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {
       findMany: vi.fn(

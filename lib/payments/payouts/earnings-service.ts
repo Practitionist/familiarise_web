@@ -181,6 +181,9 @@ export {
   assertEarningStatusTransitionLegal,
 } from "./earning-status";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
+import { resolveClassSeatTranches } from "./class-seat-pay";
+import { amountsPerTranche, type ShareAmounts } from "./tranche-amounts";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
 import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
 import {
@@ -1352,6 +1355,31 @@ function computeShareBpsList(
   return shareBpsList;
 }
 
+/** Writes one payee's undated tranche rows; answers the first row's id. */
+async function createExpertTranches(
+  tx: Tx,
+  payee: Pick<
+    Prisma.ExpertEarningsUncheckedCreateInput,
+    "expertProfileId" | "paymentId" | "role" | "shareBps" | "status"
+  >,
+  tranches: MentorshipTranches,
+  whole: ShareAmounts,
+): Promise<string> {
+  const [first, ...rest] = amountsPerTranche(tranches, whole).map(
+    (amounts, k) => ({
+      ...payee,
+      grossAmountPaise: amounts.gross,
+      platformFeePaise: amounts.fee,
+      expertSharePaise: amounts.share,
+      cycleOrdinal: k,
+      holdUntilAt: null,
+    }),
+  );
+  const created = await tx.expertEarnings.create({ data: first });
+  if (rest.length > 0) await tx.expertEarnings.createMany({ data: rest });
+  return created.id;
+}
+
 async function createMultiPartyExpertEarnings(
   tx: Tx,
   params: {
@@ -1361,6 +1389,7 @@ async function createMultiPartyExpertEarnings(
     grossAmount: number;
     initialEarningStatus: EarningStatus;
     holdUntilAt: Date | null;
+    tranches: PreplannedEarningsContext["tranches"];
   },
 ): Promise<string | null> {
   const {
@@ -1370,6 +1399,7 @@ async function createMultiPartyExpertEarnings(
     grossAmount,
     initialEarningStatus,
     holdUntilAt,
+    tranches,
   } = params;
 
   const shareBpsList = computeShareBpsList(splits, grossAmount);
@@ -1380,26 +1410,37 @@ async function createMultiPartyExpertEarnings(
     if (!p.expertProfileId) continue;
 
     const isOwner = p.role === EarningRole.OWNER;
-    const earnings = await tx.expertEarnings.create({
-      data: {
-        expertProfileId: p.expertProfileId,
-        paymentId,
-        grossAmountPaise: p.grossSlicePaise,
-        platformFeePaise: p.platformFeePaise,
-        expertSharePaise: p.expertSharePaise,
-        role: p.role,
-        shareBps: shareBpsList[i] ?? 0,
-        status: initialEarningStatus,
-        // The new-expert days follow each payee, never the owner's standing.
-        holdUntilAt: await withNewExpertHold(
-          tx,
-          p.expertProfileId,
-          holdUntilAt,
-        ),
-      },
-    });
+    const payee = {
+      expertProfileId: p.expertProfileId,
+      paymentId,
+      role: p.role,
+      shareBps: shareBpsList[i] ?? 0,
+      status: initialEarningStatus,
+    };
+    const earningsId = tranches
+      ? await createExpertTranches(tx, payee, tranches, {
+          gross: p.grossSlicePaise,
+          fee: p.platformFeePaise,
+          share: p.expertSharePaise,
+        })
+      : (
+          await tx.expertEarnings.create({
+            data: {
+              ...payee,
+              grossAmountPaise: p.grossSlicePaise,
+              platformFeePaise: p.platformFeePaise,
+              expertSharePaise: p.expertSharePaise,
+              // The new-expert days follow each payee, never the owner's standing.
+              holdUntilAt: await withNewExpertHold(
+                tx,
+                p.expertProfileId,
+                holdUntilAt,
+              ),
+            },
+          })
+        ).id;
     if (isOwner) {
-      ownerId = earnings.id;
+      ownerId = earningsId;
     }
     const orgNote = p.orgSplit ? " [org-settled]" : "";
     console.log(
@@ -1412,14 +1453,18 @@ async function createMultiPartyExpertEarnings(
 async function resolveEffectiveTranches(
   tx: Tx,
   appointmentType: AppointmentType,
-  appointmentId: string | null,
+  payment: { id: string; appointmentId: string | null },
   preplanned?: PreplannedEarningsContext | null,
 ): Promise<PreplannedEarningsContext["tranches"]> {
+  // A class seat may be written by this same transaction, after the pre-plan.
+  if (appointmentType === "CLASS") {
+    return resolveClassSeatTranches(tx, payment.id);
+  }
   if (preplanned !== null && preplanned !== undefined) {
     return preplanned.tranches;
   }
   if (appointmentType === "MENTORSHIP") {
-    return resolveMentorshipTranches(tx, appointmentId);
+    return resolveMentorshipTranches(tx, payment.appointmentId);
   }
   return null;
 }
@@ -1449,46 +1494,16 @@ async function createSingleOwnerExpertEarnings(
   } = params;
 
   if (tranches) {
-    const perTranche = (k: number) => ({
-      gross: prorate(grossAmount, tranches.capacityOf(k), tranches.total),
-      fee: prorate(platformFeePaise, tranches.capacityOf(k), tranches.total),
-      share: prorate(totalExpertPool, tranches.capacityOf(k), tranches.total),
-    });
-    const tail = Array.from({ length: tranches.count - 1 }, (_, i) =>
-      perTranche(i + 1),
-    );
-    const sumOf = (key: "gross" | "fee" | "share") =>
-      tail.reduce((acc, t) => acc + t[key], 0);
-    const rows = [
+    return createExpertTranches(
+      tx,
+      { expertProfileId, paymentId, status: initialEarningStatus },
+      tranches,
       {
-        gross: grossAmount - sumOf("gross"),
-        fee: platformFeePaise - sumOf("fee"),
-        share: totalExpertPool - sumOf("share"),
+        gross: grossAmount,
+        fee: platformFeePaise,
+        share: totalExpertPool,
       },
-      ...tail,
-    ];
-    const trancheData = (
-      k: number,
-      row: { gross: number; fee: number; share: number },
-    ) => ({
-      expertProfileId,
-      paymentId,
-      grossAmountPaise: row.gross,
-      platformFeePaise: row.fee,
-      expertSharePaise: row.share,
-      cycleOrdinal: k,
-      status: initialEarningStatus,
-      holdUntilAt: null,
-    });
-    const first = await tx.expertEarnings.create({
-      data: trancheData(0, rows[0]),
-    });
-    if (rows.length > 1) {
-      await tx.expertEarnings.createMany({
-        data: rows.slice(1).map((row, i) => trancheData(i + 1, row)),
-      });
-    }
-    return first.id;
+    );
   }
 
   const earnings = await tx.expertEarnings.create({
@@ -2017,7 +2032,7 @@ async function settleSingleOwnerEarningsInTx(
   const tranches = await resolveEffectiveTranches(
     tx,
     appointmentType,
-    payment.appointmentId,
+    payment,
     splitPlan,
   );
 
@@ -2101,6 +2116,10 @@ async function executeEarningsCreationInTx(
     preplanned,
   } = params;
 
+  // Late class shares are dated in this transaction, so its class lock comes before every row lock and write.
+  if (isLate && planType === "class" && payment.appointmentId) {
+    await lockPlanTranches(tx, payment.appointmentId);
+  }
   if (await hasUnappliedReceipt(tx, payment.id)) {
     throw new ParkedCaptureEarningsError(payment.id);
   }
@@ -2157,6 +2176,10 @@ async function executeEarningsCreationInTx(
 
   let partySettlements: PartySettlement[] = [];
   let ownerId: string | null = null;
+  const tranches =
+    splits.length > 0
+      ? await resolveEffectiveTranches(tx, appointmentType, payment)
+      : null;
 
   if (splits.length > 0) {
     partySettlements = splitPlan
@@ -2178,6 +2201,7 @@ async function executeEarningsCreationInTx(
       grossAmount,
       initialEarningStatus,
       holdUntilAt,
+      tranches,
     });
   }
 
@@ -2188,7 +2212,11 @@ async function executeEarningsCreationInTx(
     paymentId: payment.id,
     grossAmount,
     initialEarningStatus,
-    holdUntilAt,
+    // With no expert row to date it by session, an organisation's row keeps the whole class's date.
+    holdUntilAt:
+      tranches && partySettlements.some((p) => p.expertProfileId)
+        ? null
+        : holdUntilAt,
   });
 
   await postBookingLedgerJournal(tx, {

@@ -147,3 +147,11 @@ export async function sentPayout(sharePaise: number, createPayout: Mock) {
   const providerPayoutId = await send(payout.id, createPayout);
   return { host, buyer, account, earning, payout, providerPayoutId };
 }
+
+/** The bank completes a sent payout, as RazorpayX's webhook delivers it. */
+export const deliverCompletion = (providerPayoutId: string) =>
+  handleRazorpayPayoutWebhook("payout.processed", {
+    id: providerPayoutId,
+    status: "processed",
+    utr: `utr_${randomUUID()}`,
+  });

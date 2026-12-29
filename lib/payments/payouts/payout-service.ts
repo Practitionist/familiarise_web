@@ -136,7 +136,10 @@ import {
 import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { NOTHING_WITHHELD } from "./cancel-open-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
+import { bearKeptPayAgain } from "./kept-pay";
+import { returnExpertShares } from "./returned-earnings";
 import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
@@ -2343,14 +2346,7 @@ async function handleProcessSinglePayoutError(
     });
     if (failed.count === 0) return;
 
-    await tx.expertEarnings.updateMany({
-      where: { payoutId, status: EarningStatus.BATCHED },
-      data: {
-        payoutId: null,
-        status: EarningStatus.READY,
-        releasedFromPayoutId: payoutId,
-      },
-    });
+    await returnExpertShares(tx, payoutId);
     await releaseClawbackRecovery(tx, payoutId);
 
     const row = await tx.expertPayout.findUnique?.({
@@ -2847,17 +2843,6 @@ async function holdRetriedPayoutTheGatewayHolds(
   };
 }
 
-/** A payout cancelled, or returned before it completed, withheld nothing. A FAILED one keeps its staged amounts, because the gateway may still confirm it. */
-const NOTHING_WITHHELD = {
-  tdsAmountPaise: 0,
-  netAmountPaise: null,
-  tdsRateAppliedBps: null,
-  tdsFinancialYear: null,
-  tdsCatchUpFy: null,
-  tdsCarryPaise: 0,
-  tdsCreditPaise: 0,
-} satisfies Prisma.ExpertPayoutUpdateManyMutationInput;
-
 /** Records the debit account and the fund account of a payout's first send, once: a retry never overwrites them. */
 async function stampFirstSend(
   payouts: Pick<Tx["expertPayout"], "updateMany">,
@@ -2899,14 +2884,7 @@ async function failUnsentExpertPayoutTx(
     },
   });
   if (failed.count === 0) return null;
-  await tx.expertEarnings.updateMany({
-    where: { payoutId, status: EarningStatus.BATCHED },
-    data: {
-      payoutId: null,
-      status: EarningStatus.READY,
-      releasedFromPayoutId: payoutId,
-    },
-  });
+  await returnExpertShares(tx, payoutId);
   await releaseClawbackRecovery(tx, payoutId);
   const row = await tx.expertPayout.findUnique({
     where: { id: payoutId },
@@ -3370,11 +3348,11 @@ export async function retryStagedExpertPayout(
     ...NOT_PARKED,
     retryCount: row.retryCount + 1,
   } satisfies Prisma.ExpertPayoutWhereInput;
-  // An attempt that never started is handed back, so the payout stays retryable.
+  // An attempt that never started is handed back, so the payout stays retryable; an earlier send stays recorded.
   const handBack = () =>
     prisma.expertPayout.updateMany({
       where: thisAttempt,
-      data: { retryCount: row.retryCount, sendStartedAt: null },
+      data: { retryCount: row.retryCount, sendStartedAt: row.sendStartedAt },
     });
   const start = await sendStartOrConflict(() =>
     markExpertSendStarting(prisma, row, thisAttempt, (tx) =>
@@ -3656,6 +3634,8 @@ async function completeExpertPayoutInTx(
     tdsDeductedAt?: Date | null;
     earnings?: unknown;
   },
+  /** What the platform pays of it itself: pay it left with the expert, whose share a failure had reversed. */
+  borneByPlatformPaise = 0,
 ): Promise<void> {
   const { financialYear, quarter, start, end } = resolveCompletionTdsWindow(
     matched.tdsDeductedAt ?? undefined,
@@ -3701,8 +3681,8 @@ async function completeExpertPayoutInTx(
         sum + Math.max(0, e.expertSharePaise - (e.refundedSharePaise ?? 0)),
       0,
     );
-    if (owedPaise < matched.amountPaise) {
-      shortfallPaise = matched.amountPaise - owedPaise;
+    if (owedPaise + borneByPlatformPaise < matched.amountPaise) {
+      shortfallPaise = matched.amountPaise - owedPaise - borneByPlatformPaise;
       if (typeof tx.expertPayout.update === "function") {
         await tx.expertPayout.update({
           where: { id: matched.id },
@@ -3992,14 +3972,7 @@ async function failOrCancelExpertPayoutInTx(
   payoutId: string,
   outcome: "FAILED" | "CANCELLED" | "REVERSED",
 ): Promise<void> {
-  await tx.expertEarnings.updateMany({
-    where: { payoutId, status: EarningStatus.BATCHED },
-    data: {
-      payoutId: null,
-      status: EarningStatus.READY,
-      releasedFromPayoutId: payoutId,
-    },
-  });
+  await returnExpertShares(tx, payoutId);
 
   await tx.tDSRecord.deleteMany({
     where: { payoutId },
@@ -4017,8 +3990,9 @@ async function failOrCancelExpertPayoutInTx(
 
 /**
  * The gateway paid a payout we had already failed and released: it completes on
- * the amounts it was submitted with. The earnings still READY re-attach, the
- * clawback it netted is taken again, and the completion shortfall claws back the rest.
+ * the amounts it was submitted with. The earnings still unpaid re-attach, the
+ * clawback it netted is taken again, the platform bears again what it had left with the expert, and the completion
+ * shortfall claws back the rest.
  */
 async function completeLocallyFailedPayoutInTx(
   tx: Tx,
@@ -4065,7 +4039,7 @@ async function completeLocallyFailedPayoutInTx(
   const reattached = await tx.expertEarnings.updateMany({
     where: {
       releasedFromPayoutId: payoutId,
-      status: EarningStatus.READY,
+      status: { in: [EarningStatus.READY, EarningStatus.PENDING] },
       payoutId: null,
     },
     data: { payoutId, status: EarningStatus.BATCHED },
@@ -4079,13 +4053,18 @@ async function completeLocallyFailedPayoutInTx(
     0,
   );
   await retakeClawbackRecovery(tx, payoutId);
-  await completeExpertPayoutInTx(tx, row);
+  const borneByPlatformPaise = await bearKeptPayAgain(tx, payoutId);
+  await completeExpertPayoutInTx(tx, row, borneByPlatformPaise);
 
   const context = {
     payoutId,
     providerPayoutId,
     reattachedEarnings: reattached.count,
-    clawbackPaise: Math.max(0, row.amountPaise - reattachedPaise),
+    borneByPlatformPaise,
+    clawbackPaise: Math.max(
+      0,
+      row.amountPaise - reattachedPaise - borneByPlatformPaise,
+    ),
     submittedPaise: row.netAmountPaise,
     tdsPaise: row.tdsAmountPaise,
   };
@@ -4414,15 +4393,7 @@ export async function markExpertPayoutReversed(
         });
         if (claimCompleted.count > 0) {
           // Linked to this payout so its notice reads true while the money waits; `processedAt` keeps it from any retry.
-          await tx.expertEarnings.updateMany({
-            where: { payoutId: payout.id, status: EarningStatus.PAID },
-            data: {
-              status: EarningStatus.READY,
-              payoutId: null,
-              paidAt: null,
-              releasedFromPayoutId: payout.id,
-            },
-          });
+          await returnExpertShares(tx, payout.id, "PAID");
 
           const recoveredPaise = await clawbackRecoveredPaise(tx, payout.id);
           if (payout.amountPaise - recoveredPaise > 0) {
