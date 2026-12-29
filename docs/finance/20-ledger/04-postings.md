@@ -12,26 +12,26 @@ Every journal the platform posts, by key and lines. All amounts are integer pais
 
 ## 1. The journal vocabulary
 
-| `LedgerTransactionKind` | Keys                                                                                                                                                                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BOOKING`               | `booking:<paymentId>`, `overage-accrual:<overageEventId>`                                                                                                                                                                     |
-| `TOPUP`                 | `topup:<clientIdempotencyKey>`                                                                                                                                                                                                |
-| `TOPUP_REFUND`          | `topup-refund:<gatewayRefundId>`, `topup-refund-shortfall:<gatewayRefundId>`                                                                                                                                                  |
-| `INVOICE_ISSUED`        | `invoice-issued:<invoiceId>`, `invoice-voided:<invoiceId>`, `overage-accrual:<childPaymentId>`, `overage-accrual-voided:<childPaymentId>`                                                                                     |
-| `INVOICE_PAID`          | `invoicepaid:<invoiceId>`, `invoicepaid:<invoiceId>:<pay_id>` when it is paid again after a lost dispute, `invoicereceipt:<receiptId>`                                                                                        |
-| `INVOICE_REFUND`        | `invoice-refund:<gatewayRefundId>`                                                                                                                                                                                            |
-| `OVERAGE_MEMBER`        | `overage:<sidePaymentId>`, `overage-carve-credit:<eventId>`, `overage-restore:<eventId>`, `overage-recarve:<eventId>`, `overage-recarve-invoice:<sidePaymentId>`                                                              |
-| `REFUND`                | `refund:<refundId>`, `refund-shares:<refundId>`, `goodwill-covered:<close>:<paymentId>`, `chargeback:<disputeId>`, `invoice-chargeback:<disputeId>`, `unapplied-chargeback:<disputeId>`, `unapplied-refund:<gatewayRefundId>` |
-| `DISPUTE_FEE`           | `dispute-fee:<disputeId>:<phase>`, `dispute-fee-moved:<…>`, `dispute-fee-reversed:<…>`, `clawback-void:<fee key>`                                                                                                             |
-| `GATEWAY_RECEIVABLE`    | `gateway-receivable:<ref>`, `gateway-receivable-settled:<ref>`                                                                                                                                                                |
-| `PAYOUT`                | `payout:<payoutId>`, `payout-reversal:<payoutId>`, `clawback:<driver>:<payoutId>`, `clawback-recovery:<payoutId>`, `clawback-void:<key>`                                                                                      |
-| `ORG_PAYOUT`            | `orgpayout:<payoutId>`, `orgpayout-reversal:<payoutId>`, and the clawback keys for the organisation rail                                                                                                                      |
-| `EXPERT_DEBT`           | `expert-debt-repayment:<expertProfileId>:<UTR>`, `expert-debt-write-off:<uuid>`                                                                                                                                               |
-| `REFERRAL_CREDIT`       | `referral-vest:`, `referral-redeem:`, `referral-restore:`, `referral-breakage:`, `referral-reverse:`, `referral-issue:` ([credits](07-referral-credits.md#4-the-journal))                                                     |
-| `UNAPPLIED_RECEIPT`     | `unapplied:<paymentId or pay_id>`, `unapplied-released:<paymentId>`                                                                                                                                                           |
-| `GATEWAY_FEE`           | `gatewayfee:<pay_id>`                                                                                                                                                                                                         |
-| `GATEWAY_SETTLEMENT`    | `settlement:<settlementId>`                                                                                                                                                                                                   |
-| `WALLET_ADJUSTMENT`     | `walletadj:<billingAccountId>:<key>`                                                                                                                                                                                          |
+| `LedgerTransactionKind` | Keys                                                                                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BOOKING`               | `booking:<paymentId>`, `overage-accrual:<overageEventId>`                                                                                                                                                                             |
+| `TOPUP`                 | `topup:<clientIdempotencyKey>`                                                                                                                                                                                                        |
+| `TOPUP_REFUND`          | `topup-refund:<gatewayRefundId>`, `topup-refund-shortfall:<gatewayRefundId>`, `topup-refund-shortfall:dispute:<clientIdempotencyKey>:<gatewayRefundId>`                                                                               |
+| `INVOICE_ISSUED`        | `invoice-issued:<invoiceId>`, `invoice-voided:<invoiceId>`, `overage-accrual:<childPaymentId>`, `overage-accrual-voided:<childPaymentId>`                                                                                             |
+| `INVOICE_PAID`          | `invoicepaid:<invoiceId>`, `invoicepaid:<invoiceId>:<pay_id>` when it is paid again after a lost dispute, `invoicereceipt:<receiptId>`                                                                                                |
+| `INVOICE_REFUND`        | `invoice-refund:<gatewayRefundId>`                                                                                                                                                                                                    |
+| `OVERAGE_MEMBER`        | `overage:<sidePaymentId>`, `overage-carve-credit:<eventId>`, `overage-restore:<eventId>`, `overage-recarve:<eventId>`, `overage-recarve-invoice:<sidePaymentId>`                                                                      |
+| `REFUND`                | `refund:<refundId>`, `refund-shares:<refundId>`, `goodwill-covered:<close>:<paymentId>`, `chargeback:<disputeId>`, `invoice-chargeback:<disputeId>`, `unapplied-chargeback:<disputeId>`, `unapplied-refund:<gatewayRefundId>`         |
+| `DISPUTE_FEE`           | `dispute-fee:<disputeId>:<phase>`, `dispute-fee-moved:<…>`, `dispute-fee-reversed:<…>`, `dispute-fee-sent:<payeeId>:<UTR>`, `clawback-void:<fee key>`; an organisation's also `clawback:<fee key>` and `dispute-fee-lifted:<fee key>` |
+| `GATEWAY_RECEIVABLE`    | `gateway-receivable:<ref>`, `gateway-receivable-settled:<ref>`                                                                                                                                                                        |
+| `PAYOUT`                | `payout:<payoutId>`, `payout-reversal:<payoutId>`, `clawback:<driver>:<payoutId>`, `clawback-recovery:<payoutId>`, `clawback-void:<key>`                                                                                              |
+| `ORG_PAYOUT`            | `orgpayout:<payoutId>`, `orgpayout-reversal:<payoutId>`, and the clawback keys for the organisation rail                                                                                                                              |
+| `EXPERT_DEBT`           | `expert-debt-repayment:<expertProfileId>:<UTR>`, `expert-debt-write-off:<uuid>`                                                                                                                                                       |
+| `REFERRAL_CREDIT`       | `referral-vest:`, `referral-redeem:`, `referral-restore:`, `referral-breakage:`, `referral-reverse:`, `referral-issue:` ([credits](07-referral-credits.md#4-the-journal))                                                             |
+| `UNAPPLIED_RECEIPT`     | `unapplied:<paymentId or pay_id>`, `unapplied-released:<paymentId>`                                                                                                                                                                   |
+| `GATEWAY_FEE`           | `gatewayfee:<pay_id>`                                                                                                                                                                                                                 |
+| `GATEWAY_SETTLEMENT`    | `settlement:<settlementId>`                                                                                                                                                                                                           |
+| `WALLET_ADJUSTMENT`     | `walletadj:<billingAccountId>:<key>`                                                                                                                                                                                                  |
 
 ## 2. The booking journal
 
@@ -198,15 +198,15 @@ flowchart TB
 
 **An organisation's own money.** A dispute on a top-up, on an invoice payment or on a held capture touches no revenue, GST or credit note (`lib/payments/receipt-dispute.ts`):
 
-| Lost dispute on                            | Lines                                                                                  |
-| ------------------------------------------ | -------------------------------------------------------------------------------------- |
-| a wallet top-up (`chargeback:`)            | Dr `WALLET` (what was unspent), Dr `ORG_RECEIVABLE` (the rest) / Cr `GATEWAY_CLEARING` |
-| an invoice payment (`invoice-chargeback:`) | Dr `ORG_RECEIVABLE` / Cr `GATEWAY_CLEARING`; the invoice is due again                  |
-| a held capture (`unapplied-chargeback:`)   | Dr `UNAPPLIED_RECEIPTS` / Cr `GATEWAY_CLEARING`                                        |
+| Lost dispute on                            | Lines                                                                                               |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| a wallet top-up (`chargeback:`)            | Dr `WALLET` (all it has but granted credit), Dr `ORG_RECEIVABLE` (the rest) / Cr `GATEWAY_CLEARING` |
+| an invoice payment (`invoice-chargeback:`) | Dr `ORG_RECEIVABLE` / Cr `GATEWAY_CLEARING`; the invoice is due again                               |
+| a held capture (`unapplied-chargeback:`)   | Dr `UNAPPLIED_RECEIPTS` / Cr `GATEWAY_CLEARING`                                                     |
 
-A ₹50,000.00 top-up with ₹35,000.00 spent posts Dr `WALLET` 1,500,000, `ORG_RECEIVABLE` 3,500,000 / Cr `GATEWAY_CLEARING` 5,000,000. The invoice key is not one a top-up settles, so only paying the invoice clears it.
+A ₹50,000.00 top-up with ₹15,000.00 left in the wallet posts Dr `WALLET` 1,500,000, `ORG_RECEIVABLE` 3,500,000 / Cr `GATEWAY_CLEARING` 5,000,000. The invoice key is not one a top-up settles, so only paying the invoice clears it.
 
-**The bank's fee.** `dispute-fee:` posts Dr `EXPERT_RECEIVABLE` when the expert was at fault, else Dr `DISPUTE_COST` / Cr `GATEWAY_CLEARING`. A later ruling moves it once between those two accounts. A fee given back posts Dr `GATEWAY_CLEARING` against whichever holds it. A fee taken off an expert is keyed `clawback-void:<the key that raised it>`, like any debt that no longer stands.
+**The bank's fee.** `dispute-fee:` posts Dr `EXPERT_RECEIVABLE` when the expert was at fault and the booking pays them, else Dr `DISPUTE_COST` / Cr `GATEWAY_CLEARING`. When it pays their organisation, two journals book it as every debt of an organisation's payouts is: `dispute-fee:` posts Dr `ORG_PAYABLE` / Cr `GATEWAY_CLEARING` and `clawback:dispute-fee:` posts Dr `ORG_RECEIVABLE` / Cr `ORG_PAYABLE`. A later ruling moves it once. A fee given back posts Dr `GATEWAY_CLEARING` against whichever holds it. A returned fee the payee had already paid is sent by hand: `dispute-fee-sent:` posts Dr `EXPERT_RECEIVABLE` (or the organisation's pair) / Cr `CASH`. A fee taken off an expert is keyed `clawback-void:<the key that raised it>`, like any debt that no longer stands.
 
 The dispute's lifecycle is in [chargebacks](../30-refunds-disputes/02-chargebacks.md).
 

@@ -38,28 +38,28 @@ flowchart TB
 
 Debit-normal accounts are assets, expenses and contra-revenue. Credit-normal accounts are liabilities and revenue.
 
-| Account                     | Normal | Scope    | Holds                                                                                            |
-| --------------------------- | ------ | -------- | ------------------------------------------------------------------------------------------------ |
-| `GATEWAY_CLEARING`          | debit  | platform | Card money Razorpay holds and has not settled                                                    |
-| `CASH`                      | debit  | platform | Bank cash: settlements and transfers in, payouts out                                             |
-| `GATEWAY_FEE`               | debit  | platform | Razorpay's fee without its GST                                                                   |
-| `GST_INPUT_CREDIT`          | debit  | platform | GST on that fee, claimable as input credit                                                       |
-| `ORG_RECEIVABLE`            | debit  | org      | What an organisation owes: invoiced usage, shortfalls, clawbacks and payments its bank took back |
-| `EXPERT_RECEIVABLE`         | debit  | expert   | Money already paid out that has been taken back, and bank fees the expert pays                   |
-| `EXPERT_DEBT_WRITE_OFF`     | debit  | platform | Expert debt the platform cancelled                                                               |
-| `GATEWAY_RECEIVABLE`        | debit  | platform | Money the bank took twice, which Razorpay owes back                                              |
-| `DISPUTE_COST`              | debit  | platform | Bank dispute fees we pay, and money taken twice that never came back                             |
-| `PLATFORM_PROMO`            | debit  | platform | Referral credit and operator wallet credit the platform funds                                    |
-| `PLATFORM_GOODWILL`         | debit  | platform | Goodwill refunds, less what later counted as money owed                                          |
-| `DISCOUNT`                  | debit  | platform | The gap between list price plus tax and what funded the sale                                     |
-| `PLATFORM_FEE`              | credit | platform | The platform's take, and the balancing line of most reversals                                    |
-| `EXPERT_PAYABLE`            | credit | expert   | Earnings owed and not paid                                                                       |
-| `ORG_PAYABLE`               | credit | org      | A host organisation's share owed                                                                 |
-| `WALLET`                    | credit | org      | Prepaid balance owed to an organisation                                                          |
-| `GST_PAYABLE`               | credit | platform | GST collected for the government                                                                 |
-| `TDS_PAYABLE`               | credit | platform | Tax withheld at payout for the government                                                        |
-| `UNAPPLIED_RECEIPTS`        | credit | platform | A captured payment that funds no booking, owed back to the payer                                 |
-| `REFERRAL_CREDIT_LIABILITY` | credit | platform | Vested referral credit not yet used                                                              |
+| Account                     | Normal | Scope    | Holds                                                                                                          |
+| --------------------------- | ------ | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `GATEWAY_CLEARING`          | debit  | platform | Card money Razorpay holds and has not settled                                                                  |
+| `CASH`                      | debit  | platform | Bank cash: settlements and transfers in, payouts out                                                           |
+| `GATEWAY_FEE`               | debit  | platform | Razorpay's fee without its GST                                                                                 |
+| `GST_INPUT_CREDIT`          | debit  | platform | GST on that fee, claimable as input credit                                                                     |
+| `ORG_RECEIVABLE`            | debit  | org      | What an organisation owes: invoiced usage, shortfalls, clawbacks, dispute fees and payments its bank took back |
+| `EXPERT_RECEIVABLE`         | debit  | expert   | Money already paid out that has been taken back, and bank fees the expert pays                                 |
+| `EXPERT_DEBT_WRITE_OFF`     | debit  | platform | Expert debt the platform cancelled                                                                             |
+| `GATEWAY_RECEIVABLE`        | debit  | platform | Money the bank took twice, which Razorpay owes back                                                            |
+| `DISPUTE_COST`              | debit  | platform | Bank dispute fees we pay, and money taken twice that never came back                                           |
+| `PLATFORM_PROMO`            | debit  | platform | Referral credit and operator wallet credit the platform funds                                                  |
+| `PLATFORM_GOODWILL`         | debit  | platform | Goodwill refunds, less what later counted as money owed                                                        |
+| `DISCOUNT`                  | debit  | platform | The gap between list price plus tax and what funded the sale                                                   |
+| `PLATFORM_FEE`              | credit | platform | The platform's take, and the balancing line of most reversals                                                  |
+| `EXPERT_PAYABLE`            | credit | expert   | Earnings owed and not paid                                                                                     |
+| `ORG_PAYABLE`               | credit | org      | A host organisation's share owed                                                                               |
+| `WALLET`                    | credit | org      | Prepaid balance owed to an organisation                                                                        |
+| `GST_PAYABLE`               | credit | platform | GST collected for the government                                                                               |
+| `TDS_PAYABLE`               | credit | platform | Tax withheld at payout for the government                                                                      |
+| `UNAPPLIED_RECEIPTS`        | credit | platform | A captured payment that funds no booking, owed back to the payer                                               |
+| `REFERRAL_CREDIT_LIABILITY` | credit | platform | Vested referral credit not yet used                                                                            |
 
 `GATEWAY_RECEIVABLE` closes in full, once, when an operator records that the money came back or gives it up ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#money-the-bank-took-twice)). `EXPERT_RECEIVABLE` comes down three ways: recovery from the expert's next payouts, a bank transfer that an administrator records, and a write-off. The doors are in [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md).
 

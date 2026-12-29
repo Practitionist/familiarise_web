@@ -29,6 +29,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
+import { FeeSentDialog } from "./FeeSentDialog";
 import {
   answersUnrecordedShare,
   fetchRefundNeeds,
@@ -47,6 +48,8 @@ interface ReceivableAnswer {
 
 interface NeedActions {
   basePath: string;
+  /** Absent for a viewer who may not record a transfer. */
+  onFeeSent?: (item: RefundNeed) => void;
   onRefund: (request: RefundDialogRequest) => void;
   onRecordDeduction: (disputeRowId: string) => void;
   onSettleReceivable: (settle: ReceivableAnswer) => void;
@@ -114,6 +117,11 @@ function NeedRowActions({
           </Button>
         </>
       )}
+      {item.feeCredit && actions.onFeeSent && (
+        <Button variant="outline" onClick={() => actions.onFeeSent?.(item)}>
+          I sent it
+        </Button>
+      )}
       {item.releasable && holdRef && (
         <Button
           variant="outline"
@@ -175,6 +183,7 @@ export function shareRefundLines({ sharePaise, share }: RefundNeed): Line[] {
 function needTitle(item: RefundNeed): string {
   const person = item.target?.person;
   if (person) return formatPerson(person).primary;
+  if (item.feeCredit) return item.feeCredit.name;
   return item.kind?.startsWith("dispute-")
     ? "An organisation’s payment"
     : "Payment not named";
@@ -184,7 +193,7 @@ function needTitle(item: RefundNeed): string {
 export function RefundsNeedsAction({
   onRefund,
 }: Readonly<{ onRefund: (request: RefundDialogRequest) => void }>) {
-  const { basePath } = useBackofficeCapability();
+  const { basePath, can } = useBackofficeCapability();
   // The credit payment an operator is answering "no credit owed" for.
   const [closing, setClosing] = useState<string | null>(null);
   // The paid top-up whose hold an operator is releasing.
@@ -193,6 +202,8 @@ export function RefundsNeedsAction({
   const [recording, setRecording] = useState<string | null>(null);
   // The money taken twice an operator is closing, and how.
   const [settling, setSettling] = useState<ReceivableAnswer | null>(null);
+  // The returned bank fee an admin is recording as sent.
+  const [sendingFee, setSendingFee] = useState<RefundNeed | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
   // The row left to a person an operator is refunding, as it was clicked, and the rupees typed.
@@ -222,6 +233,7 @@ export function RefundsNeedsAction({
       setRecording(disputeRowId);
     },
     onSettleReceivable: setSettling,
+    onFeeSent: can("payouts.manage") ? setSendingFee : undefined,
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
     // Nothing is preset: the row's figure does not net the refunds it lists, which a person sizes.
@@ -341,6 +353,13 @@ export function RefundsNeedsAction({
             });
             setSettling(null);
           }}
+        />
+      )}
+      {sendingFee?.feeCredit && (
+        <FeeSentDialog
+          credit={sendingFee.feeCredit}
+          onClose={() => setSendingFee(null)}
+          onSettled={refresh}
         />
       )}
       {recording !== null && (

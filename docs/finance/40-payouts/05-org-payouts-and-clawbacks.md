@@ -115,7 +115,7 @@ sequenceDiagram
 
 A lost dispute uses `dispute:<disputeId>` as the driver and a completion shortfall `shortfall:<payoutId>`. The payout's `clawbackAmountPaise` rises by the same figure. No cash moves: the refund journal left a debit on the payable and the clawback moves it onto a receivable. A wallet top-up never settles it, and the organisation's accrued-usage panel leaves it out.
 
-A bank fee on a disputed payment is a debt too, when the expert was at fault ([the bank's fee](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#the-banks-fee)): `Dr EXPERT_RECEIVABLE / Cr GATEWAY_CLEARING`, key `dispute-fee:<disputeId>:<phase>`. It names no payout, and is recovered like any other.
+A bank's dispute fee is a debt too, key `dispute-fee:<disputeId>:<phase>`, of an expert at fault or of the organisation paid for their sessions ([the bank's fee](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#the-banks-fee)).
 
 **Recovery** happens when the next payout is built (`recoverClawbackOnPayout`), posting `clawback-recovery:<payoutId>` (`Dr` payable, `Cr` receivable). The expert row keeps its gross `amountPaise` and the recovery lives only in the ledger; the organisation row's `amountPaise` is reduced. The TDS base is untouched on both rails, and no debt stops a payout. What is owed is the receivable balance on the expert rail, and the net of the `clawback:` family of journals on the organisation rail.
 

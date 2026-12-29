@@ -1,8 +1,9 @@
 /**
- * A pre-arbitration or arbitration fee the bank charges on a dispute, booked once per dispute and phase. The expert
- * pays it when a session this payment paid for was ruled their absence, or cut short by them, and that was
- * confirmed; otherwise the platform does. An expert's fee is a debt their next payouts pay (`clawback-recovery.ts`).
- * A ruling that comes later moves the fee once, and a fee the bank gives back leaves whoever bore it.
+ * A pre-arbitration or arbitration fee the bank charges on a dispute, booked once per dispute and phase. When a
+ * session this payment paid for was confirmed as the expert's absence, or cut short by them, whoever the booking pays
+ * for that expert bears it: the expert, or the organisation of one who is salaried. Otherwise the platform does. A
+ * fee of theirs is a debt their next payouts pay (`fee-debt.ts`). A ruling that comes later moves the fee once, and
+ * a fee the bank gives back leaves whoever bore it.
  */
 import {
   DisputeFeePhase,
@@ -21,25 +22,25 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   disputeFeeChargedMessage,
   disputeFeeLiftedMessage,
+  orgDisputeFeeChargedMessage,
 } from "@/lib/dashboard/payout-failure-words";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import prisma, { type Tx } from "@/lib/prisma";
-import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "@/lib/payments/dispute-status";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
-import {
-  ledgerAccountId,
-  postLedgerTxn,
-  type AccountRef,
-} from "@/lib/payments/ledger/post";
-import { sumPaise } from "@/lib/payments/utils/money";
+import type { AccountRef } from "@/lib/payments/ledger/post";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import {
-  CLAWBACK_VOID_KEY_PREFIX,
+  clawbackBalancePaise,
   DISPUTE_FEE_KEY_FAMILY,
+  type ClawbackPayee,
 } from "@/lib/payments/payouts/clawback-recovery";
+import {
+  liftFeeDebt,
+  postFeeJournal,
+  raiseFeeDebt,
+} from "@/lib/payments/payouts/fee-debt";
 import { stageClawbackNotice } from "@/lib/payments/payouts/clawback-notifications";
 import { gatewayCurrencySchema } from "@/schemas/webhooks/razorpay";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
 /** Razorpay's `fee` on a dispute, there only once a fee is charged; `reversed` turns true when it is credited back. */
 const disputeFeeSchema = z.object({
@@ -67,6 +68,7 @@ const FEE_SELECT = {
   phase: true,
   amountPaise: true,
   expertProfileId: true,
+  organizationId: true,
   movedAt: true,
   reversedAt: true,
   dispute: { select: { disputeId: true, paymentId: true } },
@@ -80,10 +82,19 @@ const readFee = (tx: Tx, id: string) =>
     select: FEE_SELECT,
   });
 
-const bearerAccount = (expertProfileId: string | null): AccountRef =>
-  expertProfileId
-    ? { kind: "EXPERT_RECEIVABLE", expertProfileId }
-    : { kind: "DISPUTE_COST" };
+const PLATFORM: AccountRef = { kind: "DISPUTE_COST" };
+
+/** Who bears the fee; null is the platform. */
+function bearerOf(fee: FeeRow): ClawbackPayee | null {
+  const { expertProfileId, organizationId } = fee;
+  if (expertProfileId) return { rail: "EXPERT", expertProfileId };
+  return organizationId ? { rail: "ORG", organizationId } : null;
+}
+
+const bearerColumns = (payee: ClawbackPayee | null) => ({
+  expertProfileId: payee?.rail === "EXPERT" ? payee.expertProfileId : null,
+  organizationId: payee?.rail === "ORG" ? payee.organizationId : null,
+});
 
 const refOf = (fee: FeeRow) => `${fee.dispute.disputeId}:${fee.phase}`;
 
@@ -91,61 +102,84 @@ const refOf = (fee: FeeRow) => `${fee.dispute.disputeId}:${fee.phase}`;
 const standingKey = (fee: FeeRow) =>
   `${fee.movedAt ? MOVED_PREFIX : CHARGED_PREFIX}${refOf(fee)}`;
 
-/** One balanced fee journal; answers its id when this call posted it. */
-async function postFee(
-  tx: Tx,
-  fee: FeeRow,
-  journal: {
-    key: string;
-    description: string;
-    debit: AccountRef;
-    credit: AccountRef;
-  },
-): Promise<string | null> {
-  const posted = await postLedgerTxn(tx, {
-    idempotencyKey: journal.key,
-    kind: "DISPUTE_FEE",
-    paymentId: fee.dispute.paymentId,
-    description: journal.description,
-    postings: [
-      {
-        account: journal.debit,
-        direction: "DEBIT",
-        amountPaise: fee.amountPaise,
-      },
-      {
-        account: journal.credit,
-        direction: "CREDIT",
-        amountPaise: fee.amountPaise,
-      },
-    ],
-  });
-  return posted.created ? posted.transactionId : null;
-}
+const factsOf = (fee: FeeRow, description: string) => ({
+  amountPaise: fee.amountPaise,
+  paymentId: fee.dispute.paymentId,
+  description,
+});
 
-interface ExpertFault {
+interface Fault {
+  /** Whoever the booking pays for the expert's sessions. */
+  payee: ClawbackPayee;
+  /** The expert who missed the session or cut it short. */
   expertProfileId: string;
   outcome: OccurrenceOutcome;
 }
 
 /**
- * The expert at fault for this payment, or null: the host of the first confirmed absence or cut-short session its
- * payer held, when this payment pays them. In a class or a webinar the payer held only the sessions their own seat
- * covers, up to the day it was released.
+ * The sessions a member's extra charge paid for, of the booking it hangs from: those metered with it, or all of them
+ * when the booking was metered once. Null when sessions given back since leave them unknown, so nobody is blamed.
+ */
+async function sessionsOfExtraCharge(
+  tx: Tx,
+  sidePaymentId: string,
+): Promise<((occurrenceId: string) => boolean) | null> {
+  const event = await tx.overageEvent.findFirst({
+    relationLoadStrategy: "join",
+    where: { paymentId: sidePaymentId },
+    select: {
+      batchKey: true,
+      bookingUtilization: { select: { paymentId: true, appointmentIds: true } },
+    },
+  });
+  if (!event) return null;
+  const { paymentId, appointmentIds } = event.bookingUtilization;
+  const batches = await tx.usageLedgerEntry.findMany({
+    where: { paymentId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, engagementsConsumed: true },
+  });
+  if (batches.length <= 1) return () => true;
+  const at = batches.findIndex((batch) => batch.id === event.batchKey);
+  if (at < 0 || batches.some((batch) => batch.engagementsConsumed < 0)) {
+    return null;
+  }
+  const start = batches
+    .slice(0, at)
+    .reduce((sum, batch) => sum + batch.engagementsConsumed, 0);
+  const paidFor = new Set(
+    appointmentIds.slice(start, start + batches[at].engagementsConsumed),
+  );
+  return (occurrenceId) => paidFor.has(occurrenceId);
+}
+
+/**
+ * Who bears a fee on this payment, or null for the platform: the payee for the host of the first confirmed absence or
+ * cut-short session its payer held. In a class or a webinar the payer held only the sessions their own seat covers, up
+ * to the day it was released; a member's extra charge answers only for the sessions it paid for.
  */
 export async function expertAtFault(
   tx: Tx,
   paymentId: string,
-): Promise<ExpertFault | null> {
+): Promise<Fault | null> {
+  const disputed = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: { parentPaymentId: true },
+  });
+  const bookingPaymentId = disputed?.parentPaymentId ?? paymentId;
   const payment = await tx.payment.findUnique({
     relationLoadStrategy: "join",
-    where: { id: paymentId },
+    where: { id: bookingPaymentId },
     select: {
       userId: true,
-      // A salaried expert's row carries no share: their organisation is paid, so no payout of theirs could pay a fee.
       earnings: {
         where: { expertSharePaise: { gt: 0 } },
         select: { expertProfileId: true },
+      },
+      // A salaried expert earns no share: the organisation's row carries all of it.
+      organizationEarnings: {
+        where: { expertSharePaise: 0, orgSharePaise: { gt: 0 } },
+        select: { expertProfileId: true, organizationId: true },
       },
       appointment: {
         select: {
@@ -159,6 +193,7 @@ export async function expertAtFault(
             },
             orderBy: [{ outcomeConfirmedAt: "asc" }, { id: "asc" }],
             select: {
+              id: true,
               ordinal: true,
               startsAt: true,
               outcome: true,
@@ -173,32 +208,59 @@ export async function expertAtFault(
   if (!payment || !appointment || appointment.occurrences.length === 0) {
     return null;
   }
-  const paid = new Set(payment.earnings.map((e) => e.expertProfileId));
-  const missed = appointment.occurrences.flatMap((o) =>
-    o.outcome && o.expertProfileId && paid.has(o.expertProfileId)
-      ? [{ ...o, outcome: o.outcome, expertProfileId: o.expertProfileId }]
-      : [],
-  );
+  const payees = new Map<string, ClawbackPayee>();
+  for (const {
+    expertProfileId,
+    organizationId,
+  } of payment.organizationEarnings) {
+    if (expertProfileId) {
+      payees.set(expertProfileId, { rail: "ORG", organizationId });
+    }
+  }
+  for (const { expertProfileId } of payment.earnings) {
+    payees.set(expertProfileId, { rail: "EXPERT", expertProfileId });
+  }
+  const paidFor =
+    bookingPaymentId === paymentId
+      ? () => true
+      : await sessionsOfExtraCharge(tx, paymentId);
+  if (!paidFor) return null;
+  const missed = appointment.occurrences.flatMap((session) => {
+    const { outcome, expertProfileId } = session;
+    const payee = expertProfileId && payees.get(expertProfileId);
+    return outcome && payee && paidFor(session.id)
+      ? [
+          {
+            ordinal: session.ordinal,
+            startsAt: session.startsAt,
+            fault: {
+              payee,
+              expertProfileId,
+              outcome,
+            },
+          },
+        ]
+      : [];
+  });
   if (missed.length === 0) return null;
   const { classId, webinarId } = appointment;
-  if (!classId && !webinarId) return missed[0];
+  if (!classId && !webinarId) return missed[0].fault;
   const seat = await tx.appointmentParticipant.findFirst({
     where: {
       appointmentId: appointment.id,
       userId: payment.userId,
-      OR: [{ paymentId }, { paymentId: null }],
+      OR: [{ paymentId: bookingPaymentId }, { paymentId: null }],
     },
     select: { id: true, ...SEAT_HELD_SESSION_SELECT },
   });
   if (!seat) return null;
   const releasedAt = (await seatReleasedAt(tx, [seat.id])).get(seat.id);
-  return (
-    missed.find(
-      (session) =>
-        seatHeldSession(seat, { ...session, isClass: classId !== null }) &&
-        (!releasedAt || session.startsAt < releasedAt),
-    ) ?? null
+  const held = missed.find(
+    (session) =>
+      seatHeldSession(seat, { ...session, isClass: classId !== null }) &&
+      (!releasedAt || session.startsAt < releasedAt),
   );
+  return held?.fault ?? null;
 }
 
 /** Records once that a fee was not booked, for a person: it changed, or it came in a shape or currency the books refuse. */
@@ -269,7 +331,7 @@ export async function recordDisputeFee(
   }
 }
 
-/** `Dr EXPERT_RECEIVABLE or DISPUTE_COST / Cr GATEWAY_CLEARING`. */
+/** `Dr` whoever bears it `/ Cr GATEWAY_CLEARING`. */
 async function chargeFee(
   tx: Tx,
   dispute: { id: string; paymentId: string | null },
@@ -283,7 +345,7 @@ async function chargeFee(
       disputeRowId: dispute.id,
       phase: fee.phase,
       amountPaise: fee.amountPaise,
-      expertProfileId: fault?.expertProfileId ?? null,
+      ...bearerColumns(fault?.payee ?? null),
     },
     select: { id: true },
   });
@@ -291,14 +353,84 @@ async function chargeFee(
     where: { id },
     select: FEE_SELECT,
   });
-  const journalId = await postFee(tx, row, {
-    key: standingKey(row),
-    description: `Bank fee on dispute ${row.dispute.disputeId}`,
-    debit: bearerAccount(row.expertProfileId),
-    credit: gatewayCashAccount(),
-  });
-  if (fault && journalId) await tellExpertCharged(tx, row, fault, journalId);
+  const facts = factsOf(row, `Bank fee on dispute ${row.dispute.disputeId}`);
+  if (fault) {
+    await chargePayee(tx, row, fault, {
+      ...facts,
+      other: gatewayCashAccount(),
+    });
+  } else {
+    await postFeeJournal(tx, {
+      ...facts,
+      key: standingKey(row),
+      debit: PLATFORM,
+      credit: gatewayCashAccount(),
+    });
+  }
   return id;
+}
+
+type FeeFacts = ReturnType<typeof factsOf> & { other: AccountRef };
+
+/** The fee becomes the payee's debt, and they are told why. */
+async function chargePayee(
+  tx: Tx,
+  fee: FeeRow,
+  { payee, outcome, expertProfileId }: Fault,
+  facts: FeeFacts,
+): Promise<void> {
+  const journalId = await raiseFeeDebt(tx, {
+    ...facts,
+    payee,
+    key: standingKey(fee),
+  });
+  if (!journalId) return;
+  const cutShort = outcome === "CUT_SHORT";
+  const expert = await tx.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { user: { select: { name: true } } },
+  });
+  await stageClawbackNotice(tx, {
+    payee,
+    journalId,
+    event: "RAISED",
+    amountPaise: fee.amountPaise,
+    message:
+      payee.rail === "EXPERT"
+        ? disputeFeeChargedMessage(fee.amountPaise, cutShort)
+        : orgDisputeFeeChargedMessage(
+            fee.amountPaise,
+            expert?.user.name ?? null,
+            cutShort,
+          ),
+  });
+}
+
+/** The fee leaves the payee who bears it. What they had already paid of it is theirs, for staff to send (`fee-debt.ts`). */
+async function liftFromPayee(
+  tx: Tx,
+  fee: FeeRow,
+  payee: ClawbackPayee,
+  because: "GIVEN_BACK" | "NOT_AT_FAULT",
+  facts: FeeFacts,
+): Promise<void> {
+  const journalId = await liftFeeDebt(tx, {
+    ...facts,
+    payee,
+    key: standingKey(fee),
+  });
+  if (!journalId) return;
+  const balancePaise = await clawbackBalancePaise(tx, payee);
+  await stageClawbackNotice(tx, {
+    payee,
+    journalId,
+    event: "VOIDED",
+    amountPaise: fee.amountPaise,
+    message: disputeFeeLiftedMessage(fee.amountPaise, because, {
+      organisation: payee.rail === "ORG",
+      paidPaise: Math.min(fee.amountPaise, Math.max(0, -balancePaise)),
+    }),
+  });
 }
 
 /** The bank gave the fee back: `Dr GATEWAY_CLEARING`, against whoever bears it now. */
@@ -310,114 +442,23 @@ async function reverseFee(tx: Tx, id: string): Promise<void> {
     data: { reversedAt: new Date() },
   });
   if (claimed.count !== 1) return;
-  const description = `Bank fee on dispute ${fee.dispute.disputeId} given back`;
-  if (fee.expertProfileId) {
-    await liftExpertFee(tx, fee, fee.expertProfileId, {
-      description,
-      debit: gatewayCashAccount(),
-      because: "GIVEN_BACK",
+  const facts = factsOf(
+    fee,
+    `Bank fee on dispute ${fee.dispute.disputeId} given back`,
+  );
+  const payee = bearerOf(fee);
+  if (payee) {
+    await liftFromPayee(tx, fee, payee, "GIVEN_BACK", {
+      ...facts,
+      other: gatewayCashAccount(),
     });
     return;
   }
-  await postFee(tx, fee, {
+  await postFeeJournal(tx, {
+    ...facts,
     key: `${REVERSED_PREFIX}${refOf(fee)}`,
-    description,
     debit: gatewayCashAccount(),
-    credit: bearerAccount(null),
-  });
-}
-
-/**
- * Takes the fee off the expert who bears it, voided under the key of the journal that raised it, as any debt that no
- * longer stands is, so the age of what they still owe reads right.
- */
-async function liftExpertFee(
-  tx: Tx,
-  fee: FeeRow,
-  expertProfileId: string,
-  journal: {
-    description: string;
-    debit: AccountRef;
-    because: "GIVEN_BACK" | "NOT_AT_FAULT";
-  },
-): Promise<void> {
-  const journalId = await postFee(tx, fee, {
-    key: `${CLAWBACK_VOID_KEY_PREFIX}${standingKey(fee)}`,
-    description: journal.description,
-    debit: journal.debit,
-    credit: bearerAccount(expertProfileId),
-  });
-  if (!journalId) return;
-  await stageClawbackNotice(tx, {
-    payee: { rail: "EXPERT", expertProfileId },
-    journalId,
-    event: "VOIDED",
-    amountPaise: fee.amountPaise,
-    message: disputeFeeLiftedMessage(fee.amountPaise, journal.because),
-  });
-  await raiseExpertCredit(tx, fee, expertProfileId);
-}
-
-/** An expert who had already paid the fee is left in credit: listed once for a person to send it. */
-async function raiseExpertCredit(
-  tx: Tx,
-  fee: FeeRow,
-  expertProfileId: string,
-): Promise<void> {
-  const rows = await tx.ledgerEntry.groupBy({
-    by: ["direction"],
-    where: {
-      accountId: ledgerAccountId({
-        kind: "EXPERT_RECEIVABLE",
-        expertProfileId,
-      }),
-    },
-    _sum: { amountPaise: true },
-  });
-  const owed = rows.reduce(
-    (sum, r) =>
-      sum + (r.direction === "DEBIT" ? 1 : -1) * sumPaise(r._sum.amountPaise),
-    0,
-  );
-  if (owed >= 0) return;
-  const expert = await tx.expertProfile.findUniqueOrThrow({
-    where: { id: expertProfileId },
-    select: { user: { select: { name: true } } },
-  });
-  const inr = (paise: number) =>
-    formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
-  const creditPaise = Math.min(-owed, fee.amountPaise);
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "PAYMENT",
-    severity: "WARN",
-    message: `${expert.user.name ?? "An expert"} no longer owes the ${inr(fee.amountPaise)} bank fee on dispute ${fee.dispute.disputeId}, but had already paid ${inr(creditPaise)} of it from a payout. Send them ${inr(creditPaise)}; until then it comes off anything they owe us next.`,
-    context: {
-      ...(fee.dispute.paymentId ? { paymentId: fee.dispute.paymentId } : {}),
-      expertProfileId,
-      disputeId: fee.dispute.disputeId,
-      creditPaise,
-    },
-    correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}fee-paid:${fee.id}`,
-  });
-}
-
-async function tellExpertCharged(
-  tx: Tx,
-  fee: FeeRow,
-  fault: ExpertFault,
-  journalId: string,
-): Promise<void> {
-  await stageClawbackNotice(tx, {
-    payee: { rail: "EXPERT", expertProfileId: fault.expertProfileId },
-    journalId,
-    event: "RAISED",
-    amountPaise: fee.amountPaise,
-    message: disputeFeeChargedMessage(
-      fee.amountPaise,
-      fault.outcome === "CUT_SHORT",
-    ),
+    credit: PLATFORM,
   });
 }
 
@@ -426,8 +467,11 @@ async function followFault(tx: Tx, id: string): Promise<boolean> {
   const fee = await readFee(tx, id);
   if (!fee?.dispute.paymentId || fee.movedAt || fee.reversedAt) return false;
   const fault = await expertAtFault(tx, fee.dispute.paymentId);
-  const bearer = fault?.expertProfileId ?? null;
-  if (bearer === fee.expertProfileId) {
+  const now = bearerColumns(fault?.payee ?? null);
+  if (
+    now.expertProfileId === fee.expertProfileId &&
+    now.organizationId === fee.organizationId
+  ) {
     // Read, so the next run takes the others first.
     await tx.disputeFee.updateMany({
       where: { id, movedAt: null },
@@ -435,29 +479,22 @@ async function followFault(tx: Tx, id: string): Promise<boolean> {
     });
     return false;
   }
+  const movedAt = new Date();
   const moved = await tx.disputeFee.updateMany({
     where: { id, movedAt: null, reversedAt: null },
-    data: { movedAt: new Date(), expertProfileId: bearer },
+    data: { movedAt, ...now },
   });
   if (moved.count !== 1) return false;
-  const description = `Bank fee on dispute ${fee.dispute.disputeId} moved after a ruling`;
-  const after = { ...fee, movedAt: new Date(), expertProfileId: bearer };
-  if (fee.expertProfileId) {
-    await liftExpertFee(tx, fee, fee.expertProfileId, {
-      description,
-      debit: bearerAccount(null),
-      because: "NOT_AT_FAULT",
-    });
-  }
-  if (fault) {
-    const journalId = await postFee(tx, after, {
-      key: standingKey(after),
-      description,
-      debit: bearerAccount(bearer),
-      credit: bearerAccount(null),
-    });
-    if (journalId) await tellExpertCharged(tx, after, fault, journalId);
-  }
+  const facts = {
+    ...factsOf(
+      fee,
+      `Bank fee on dispute ${fee.dispute.disputeId} moved after a ruling`,
+    ),
+    other: PLATFORM,
+  };
+  const before = bearerOf(fee);
+  if (before) await liftFromPayee(tx, fee, before, "NOT_AT_FAULT", facts);
+  if (fault) await chargePayee(tx, { ...fee, movedAt, ...now }, fault, facts);
   return true;
 }
 

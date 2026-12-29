@@ -121,7 +121,7 @@ function paymentLines(
 const IF_LOST: Record<NonNullable<DisputeDetails["receipt"]>["kind"], string> =
   {
     WALLET_TOP_UP:
-      "What is unspent leaves their wallet and they owe us the rest. Their new bookings wait until it’s paid.",
+      "Their wallet pays it first, except credit we gave them. They owe us the rest, and their new bookings wait until it’s paid.",
     INVOICE:
       "The invoice is due again, and their new bookings wait until it’s paid.",
     HELD_PAYMENT:
@@ -179,9 +179,10 @@ const FEE_STAGE: Record<DisputeDetails["fees"][number]["phase"], string> = {
 
 function feePayer(fee: DisputeDetails["fees"][number]): string {
   if (fee.reversedAt) return "The bank gave it back";
-  return fee.paidBy
-    ? `${fee.paidBy} pays it, because they missed or cut short a session`
-    : "We pay it";
+  if (!fee.paidBy) return "We pay it";
+  return fee.paidByOrganisation
+    ? `${fee.paidBy} pays it, because its expert missed or cut short a session`
+    : `${fee.paidBy} pays it, because they missed or cut short a session`;
 }
 
 /** Each fee the bank charged past the first round, and who pays it. */

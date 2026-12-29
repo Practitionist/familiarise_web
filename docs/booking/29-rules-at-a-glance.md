@@ -3,7 +3,7 @@ title: Booking rules at a glance
 type: reference
 audience: the owner and anyone who needs a rule or its number without reading code
 status: live
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Booking rules at a glance
@@ -147,13 +147,15 @@ Free sessions a host adds to a sold class or mentorship.
 
 ## 8. Bookings with an organisation
 
-| Id  | Rule                                                | Number                                           | Who can change it | Enforced by                                                                                                 | Why                                          |
-| --- | --------------------------------------------------- | ------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| O1  | Who may book on the organisation's money            | An active member with a programme that covers it | Organisation      | `resolveOrgFunding` (`lib/payments/checkout/org-funding.ts`)                                                | [Organisations](./17-org-funded-checkout.md) |
-| O2  | How many sessions a member may use                  | The programme's limit                            | Organisation      | `recordBookingUtilization` (`lib/api/organizations/program-helpers.ts`)                                     | [Organisations](./17-org-funded-checkout.md) |
-| O3  | Its own refund steps for the bookings it pays for   | Up to 6 steps                                    | Organisation      | `MAX_POLICY_TIERS` (`lib/payments/operations/cancellation-policy.ts`)                                       | [Organisations](./17-org-funded-checkout.md) |
-| O4  | Its staff set, move or make up an expert's sessions | Only inside the expert's hours                   | Code              | `canOverride` (`lib/scheduling/allocate-route.ts`)                                                          | [Moving](./07-rescheduling-flow.md)          |
-| O5  | After an expert leaves, who sets times still owed   | Only the expert                                  | Code              | `EXPERT_LEFT_ORGANISATION` (`app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`) | [Organisations](./17-org-funded-checkout.md) |
+| Id  | Rule                                                                                      | Number                                                             | Who can change it | Enforced by                                                                                                 | Why                                                                                  |
+| --- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| O1  | Who may book on the organisation's money                                                  | An active member with a programme that covers it                   | Organisation      | `resolveOrgFunding` (`lib/payments/checkout/org-funding.ts`)                                                | [Organisations](./17-org-funded-checkout.md)                                         |
+| O2  | How many sessions a member may use                                                        | The programme's limit                                              | Organisation      | `recordBookingUtilization` (`lib/api/organizations/program-helpers.ts`)                                     | [Organisations](./17-org-funded-checkout.md)                                         |
+| O3  | Its own refund steps for the bookings it pays for                                         | Up to 6 steps                                                      | Organisation      | `MAX_POLICY_TIERS` (`lib/payments/operations/cancellation-policy.ts`)                                       | [Organisations](./17-org-funded-checkout.md)                                         |
+| O4  | Its staff set, move or make up an expert's sessions                                       | Only inside the expert's hours                                     | Code              | `canOverride` (`lib/scheduling/allocate-route.ts`)                                                          | [Moving](./07-rescheduling-flow.md)                                                  |
+| O5  | After an expert leaves, who sets times still owed                                         | Only the expert                                                    | Code              | `EXPERT_LEFT_ORGANISATION` (`app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`) | [Organisations](./17-org-funded-checkout.md)                                         |
+| O6  | New bookings on its money while a lost bank dispute is unpaid, or its amount is not known | None; members may pay themselves, and booked sessions still happen | Code              | `assertNoDisputePause` (`lib/payments/wallet-dispute.ts`)                                                   | [Disputes](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md) |
+| O7  | Who pays the bank's dispute fee when a salaried expert missed the session                 | Their organisation                                                 | Code              | `expertAtFault` (`lib/payments/dispute-fee.ts`)                                                             | [Disputes](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md) |
 
 ## 9. Decided, not built yet
 

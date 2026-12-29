@@ -15,6 +15,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import { readDisputeFigures } from "@/lib/payments/wallet-dispute";
 import { isId } from "@/schemas/common/id";
 
 interface RouteParams {
@@ -73,8 +74,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         createdAt: true,
         updatedAt: true,
         deductedAmountPaise: true,
-        walletHeldPaise: true,
-        walletOwedPaise: true,
         fees: {
           orderBy: { createdAt: "asc" },
           select: {
@@ -83,6 +82,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             amountPaise: true,
             reversedAt: true,
             expertProfile: { select: { user: { select: { name: true } } } },
+            organization: { select: { name: true } },
           },
         },
         ...DISPUTE_RECEIPT_SELECT,
@@ -233,12 +233,17 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       parkedCapture: _parkedCapture,
       ...facts
     } = dispute;
+    const figures = dispute.organization
+      ? (await readDisputeFigures(prisma, dispute.organization.id))(dispute)
+      : { walletHeldPaise: 0, walletOwedPaise: 0 };
     return NextResponse.json({
       ...withSettlementCurrency(facts),
+      ...figures,
       receipt: disputeReceiptOf(dispute),
-      fees: fees.map(({ expertProfile, ...fee }) => ({
+      fees: fees.map(({ expertProfile, organization, ...fee }) => ({
         ...fee,
-        paidBy: expertProfile?.user.name ?? null,
+        paidBy: organization?.name ?? expertProfile?.user.name ?? null,
+        paidByOrganisation: organization !== null,
       })),
       payment: dispute.payment
         ? {

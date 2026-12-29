@@ -57,6 +57,7 @@ import {
   unrecordedShareRowOf,
 } from "./unrecorded-share";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { readFeeCreditItems } from "./fee-credits";
 import { gatewayReceivables } from "@/lib/payments/ledger/gateway-receivable";
 import { openCreditItems } from "@/lib/payments/operations/partial-credit";
 import {
@@ -269,7 +270,10 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
         ? `the payment for invoice ${invoice}`
         : "a wallet top-up or a held payment";
       const from = row.organization ? ` from ${row.organization.name}` : "";
-      message = `The dispute on ${what}${from} was decided against the platform on ${decided} ${lateFigure}: nothing is booked, and any wallet money stays on hold, until it is recorded. ${record}`;
+      const waits = row.organization
+        ? "nothing is booked, and new bookings on its money are paused,"
+        : "nothing is booked";
+      message = `The dispute on ${what}${from} was decided against the platform on ${decided} ${lateFigure}: ${waits} until it is recorded. ${record}`;
     } else if (payment.refundOwedKey) {
       const owed =
         payment.refundOwedPaise === null
@@ -1048,6 +1052,7 @@ export async function readRefundNeedsHuman() {
   const stuck = await readStuckOwedRefunds();
   const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
+  const feeCredits = await readFeeCreditItems(prisma);
   const unsent = await readUnsentSupportRefunds();
   const items = [
     ...credit,
@@ -1071,6 +1076,7 @@ export async function readRefundNeedsHuman() {
     ...stuck,
     ...awaitingFigure,
     ...owedHeld,
+    ...feeCredits,
     ...unsent,
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;

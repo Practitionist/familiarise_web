@@ -116,12 +116,21 @@ describe("what it says", () => {
             amountPaise: 354_000,
             reversedAt: null,
             paidBy: null,
+            paidByOrganisation: false,
           },
           {
             phase: "ARBITRATION",
             amountPaise: 354_000,
             reversedAt: null,
             paidBy: "Rohan Kapoor",
+            paidByOrganisation: false,
+          },
+          {
+            phase: "ARBITRATION",
+            amountPaise: 354_000,
+            reversedAt: null,
+            paidBy: "Career Labs",
+            paidByOrganisation: true,
           },
         ],
       }),
@@ -131,12 +140,17 @@ describe("what it says", () => {
     expect(screen.getByText("Money added to a wallet")).toBeInTheDocument();
     expect(screen.getByText("₹15,000")).toBeInTheDocument();
     expect(
-      screen.getByText(/they owe us the rest\. Their new bookings wait/),
+      screen.getByText(/They owe us the rest, and their new bookings wait/),
     ).toBeInTheDocument();
     expect(screen.getByText("We pay it")).toBeInTheDocument();
     expect(
       screen.getByText(
         "Rohan Kapoor pays it, because they missed or cut short a session",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Career Labs pays it, because its expert missed or cut short a session",
       ),
     ).toBeInTheDocument();
   });
