@@ -114,8 +114,6 @@ export async function cancelPendingCheckout(args: {
   paymentId: string;
   userId: string;
 }): Promise<CancelPendingResult> {
-  // Outside the retry, so a retried transaction re-stages the same notice keys.
-  const now = new Date();
   const txOut = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx: Tx): Promise<TxOutcome> => {
@@ -206,7 +204,7 @@ export async function cancelPendingCheckout(args: {
         if (appt) {
           slotsReleased = await releaseSlots(tx, appt, args.userId);
           if ((appt.webinar || appt.class) && slotsReleased > 0) {
-            seatOpened = await stageSeatOpenedNotices(tx, appt.id, now);
+            seatOpened = await stageSeatOpenedNotices(tx, appt.id, new Date());
           }
 
           if (appt.consultation) {

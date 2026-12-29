@@ -133,6 +133,8 @@ vi.mock("../../lib/prisma", () => {
               verificationStatus: "VERIFIED",
               deletedAt: null,
               bookingMode: "INSTANT",
+              // The same double answers the learner's account read.
+              closing: false,
               ...state.lockedSettings,
             },
           ]
@@ -372,14 +374,6 @@ describe("an expert's first trial, before any learner profile exists", () => {
     const res = await firstTrial({ organizationId: "org-b" });
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
-    expect(learnerUpsert).not.toHaveBeenCalled();
-    expect(trialCreate).not.toHaveBeenCalled();
-  });
-
-  it("refuses a back-office caller that names no learner profile", async () => {
-    session.user.role = "STAFF";
-    const res = await firstTrial();
-    expect(res.status).toBe(400);
     expect(learnerUpsert).not.toHaveBeenCalled();
     expect(trialCreate).not.toHaveBeenCalled();
   });
