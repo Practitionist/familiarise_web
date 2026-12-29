@@ -403,7 +403,7 @@ it("a late member overage on an issued invoice moves the note, the receivable an
   await handleOverageMemberSuccess(side.paymentIntent, 23_600);
 
   expect(
-    await prisma.creditNote.findUniqueOrThrow({
+    await prisma.creditNote.findFirstOrThrow({
       where: { overageEventId: side.overageId },
       select: {
         invoiceId: true,

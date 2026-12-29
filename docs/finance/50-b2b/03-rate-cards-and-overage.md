@@ -135,6 +135,23 @@ A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. T
 
 A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
 
+### When a booking with an extra charge is refunded
+
+**Decided** 29 December 2026 by the owner. **Enforced by** `returnOrgCharges` (`lib/payments/operations/refund.ts`).
+
+An extra charge the organisation pays on a line of its own goes back with its booking, by the part refunded, in the refund's own transaction. Example: ₹10,000.00 and ₹1,800.00 GST, ₹11,800.00 in all.
+
+| The charge is                     | Half refunded                            | The rest refunded too |
+| --------------------------------- | ---------------------------------------- | --------------------- |
+| On an issued invoice, paid or not | A ₹5,900.00 credit note, ₹900.00 its GST | Another ₹5,900.00     |
+| Past the GST cut-off              | A commercial note of ₹5,000.00           | Another ₹5,000.00     |
+| Not billed yet, or on a draft     | ₹5,900.00 is left to bill                | Nothing is left       |
+
+- One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed and the books (`overage-accrual-off:`) fall by it, and the purchase order gets the same back; past the GST cut-off the order also gets the GST the note leaves out.
+- Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed, and its note names the goodwill refund. If one gift covers money owed a second time, there is no note for the second part: `OVERAGE_ACCRUAL_INVOICED` names it for a person.
+- A paid invoice stays paid, so the note leaves the organisation in credit; nothing is sent or netted by itself.
+- `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
+
 ### Who paid decides what counts
 
 The limit counts a booking only when the organisation's own money paid for it, which its funding legs say (`WALLET`, `INVOICE_ACCRUAL` or `LICENSE`, `lib/payments/org-funded.ts`). A ₹3,000.00 consultation on the member's own card uses none of the limit, is never refused or charged extra by it, and gives nothing back when it is cancelled. Checkout still writes its `BookingUtilization` row (`recordMemberPaidBooking`), without a ledger row, so the organisation's report keeps counting the session and a contract's own rate card still applies. A booking the organisation pays and the member tops up (`CHARGE_MEMBER`) counts in full.
@@ -157,7 +174,7 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 **A session counts on the day its time is set**, not the day it takes place. With December used up, an expert who picks a January time on 28 December is refused until January. Moving a counted session uses nothing more.
 
-**A mentorship the member paid for is never counted, blocked or charged again**: not by card, not partly by referral credit, and not at ₹0, because no money of the organisation is in it. Nothing was counted, so a cancel, a refund or a re-planned session gives nothing back. **Example.** A member with a used-up seat pays ₹12,000.00 for four sessions by card. Nobody pays more. A consultation, webinar or class paid by card is still counted ([what each rail does](#what-each-rail-does)).
+**A mentorship the member paid for is never counted, blocked or charged again**: not by card, not partly by referral credit, and not at ₹0, because no money of the organisation is in it. Nothing was counted, so a cancel, a refund or a re-planned session gives nothing back. **Example.** A member with a used-up seat pays ₹12,000.00 for four sessions by card. Nobody pays more. A consultation, webinar or class paid by card is not counted either ([who paid decides](#who-paid-decides-what-counts)).
 
 ### Known faults
 

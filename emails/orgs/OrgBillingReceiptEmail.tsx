@@ -25,6 +25,7 @@ export interface OrgBillingReceiptEmailProps {
   newBalanceText?: string | null;
   settledText?: string | null;
   owedText?: string | null;
+  paysByTransfer?: boolean;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -66,6 +67,7 @@ function OrgBillingBody(props: {
   newBalanceText?: string | null;
   settledText?: string | null;
   owedText?: string | null;
+  paysByTransfer?: boolean;
 }) {
   if (props.kind === "INVOICE_ISSUED") {
     return (
@@ -109,8 +111,11 @@ function OrgBillingBody(props: {
         ) : (
           " as a wallet top-up"
         )}
-        . Your organisation now owes <strong>{props.owedText}</strong>. New
-        bookings on its account are paused until it’s paid. Sessions already
+        . Your organisation now owes <strong>{props.owedText}</strong>.
+        {props.paysByTransfer
+          ? " Pay it by bank transfer, and ask us where to send it."
+          : null}{" "}
+        New bookings on its account are paused until it’s paid. Sessions already
         booked still happen.
       </Text>
     );
@@ -145,6 +150,7 @@ export const OrgBillingReceiptEmail = ({
   newBalanceText,
   settledText,
   owedText,
+  paysByTransfer = false,
   dashboardUrl,
   unsubscribeUrl,
 }: OrgBillingReceiptEmailProps) => {
@@ -164,10 +170,11 @@ export const OrgBillingReceiptEmail = ({
         newBalanceText={newBalanceText}
         settledText={settledText}
         owedText={owedText}
+        paysByTransfer={paysByTransfer}
       />
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>
-          {BILLING_CTA_LABELS[kind]}
+          {paysByTransfer ? "See what you owe" : BILLING_CTA_LABELS[kind]}
         </Button>
       </Section>
     </EmailLayout>

@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "migration": "20261231110400_credit_note_overage_event_unique_drop",
+    "statement": "DROP INDEX CONCURRENTLY \"CreditNote_overageEventId_key\"",
+    "reason": "A widening: credit_note_overage_no_refund_key, built in the folder before, keeps one note per overage event for every note without a refund, which is every note the running code writes."
+  }
+]

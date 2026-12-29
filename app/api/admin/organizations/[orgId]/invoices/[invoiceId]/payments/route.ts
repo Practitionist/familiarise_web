@@ -64,7 +64,6 @@ export const POST = withOpsAction(
       };
     },
   },
-  {
-    stepUp: true,
-  },
+  // Serializable, as the lost top-up's door: each reads the other's record of a bank reference before it writes.
+  { stepUp: true, serializable: true },
 );

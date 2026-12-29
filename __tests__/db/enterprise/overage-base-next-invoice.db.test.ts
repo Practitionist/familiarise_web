@@ -109,7 +109,7 @@ const registerOrg = (seat: Seat, status: "ISSUED" | "DRAFT") =>
 /** The ₹2,400 booking of four sessions on an invoice of its own. */
 async function invoicedSeat(
   status: "ISSUED" | "DRAFT" = "ISSUED",
-  seed = seedJournalledSeat,
+  seed: (rail: "INVOICE_ACCRUAL") => Promise<Seat> = seedJournalledSeat,
 ) {
   const seat = await seed("INVOICE_ACCRUAL");
   await registerOrg(seat, status);

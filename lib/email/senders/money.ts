@@ -711,6 +711,8 @@ export interface OrgBillingEmailArgs {
   receivableSettledPaise?: Paise | null;
   /** What the organisation owes after its bank took a payment back. */
   owedPaise?: Paise | null;
+  /** The organisation has no wallet to add money to, so it pays what it owes by bank transfer. */
+  paysByTransfer?: boolean;
   dashboardUrl: string;
 }
 
@@ -774,6 +776,7 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
           owedText: args.owedPaise
             ? money(args.owedPaise, args.currency)
             : null,
+          paysByTransfer: args.paysByTransfer,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),

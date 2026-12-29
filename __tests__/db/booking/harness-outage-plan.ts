@@ -55,7 +55,7 @@ afterAll(async () => {
   });
 });
 
-/** A random hour months back that no other suite's session overlaps, so an incident declared on it reaches one plan. */
+/** A random hour months back that no other suite's session overlaps, so an incident declared on it reaches one plan, and none is declared on it or on the plan's next session, a week later. */
 async function freeHour(): Promise<Date> {
   for (;;) {
     const hit = new Date(
@@ -71,7 +71,15 @@ async function freeHour(): Promise<Date> {
         endsAt: { gt: new Date(hit.getTime() - HOUR_MS) },
       },
     });
-    if (taken === 0) return hit;
+    const struck = await prisma.platformIncident.count({
+      where: {
+        OR: [0, 7 * DAY_MS].map((later) => ({
+          startsAt: { lt: new Date(hit.getTime() + later + 2 * HOUR_MS) },
+          endsAt: { gt: new Date(hit.getTime() + later - HOUR_MS) },
+        })),
+      },
+    });
+    if (taken + struck === 0) return hit;
   }
 }
 

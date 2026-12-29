@@ -742,6 +742,8 @@ export async function reverseBookingUtilization(
      * partial refund still releases at least one engagement).
      */
     refundRatio?: { refundAmountPaise: number; paymentAmountPaise: number };
+    /** The refund decided what of the organisation's extra charges goes back, so none is voided here. */
+    orgChargesReturned?: boolean;
     /** With this refund the whole price is back, so a booking that metered nothing is closed too. */
     completesRefund?: boolean;
   },
@@ -874,9 +876,9 @@ export async function reverseBookingUtilization(
   if (willBeFullyReversed) {
     await closeBookingRow(tx, params);
     // Every still-uncollected batch overage is no longer owed, and its
-    // un-invoiced child accrual is voided; a CHARGED one is credited back by
-    // the refund cascade instead.
-    if (sale.overCapBatches > 0) {
+    // un-invoiced child accrual is voided; a refund returns its own part of
+    // each, and credits a CHARGED one back.
+    if (sale.overCapBatches > 0 && !params.orgChargesReturned) {
       await voidReversedOverageAccruals(tx, {
         bookingUtilizationId: util.id,
         parentPaymentId: params.paymentId,

@@ -562,6 +562,8 @@ describe("bank transfer receipts", () => {
       totalPaise: 118_000,
       providerPaymentOrderId: "order_before_bank",
     });
+    // No reference was recorded for a lost top-up.
+    raw.ledgerTransaction.findUnique.mockResolvedValue(null);
     const base = {
       organizationId: "org-1",
       invoiceId: "inv-1",
