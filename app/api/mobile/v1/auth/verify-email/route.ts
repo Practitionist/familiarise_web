@@ -3,7 +3,6 @@ import { isRefusal } from "@/lib/errors/refusal";
 import { callAuth, signedInAnswer } from "@/lib/mobile/v1/auth-answer";
 import { mobileDoor, readMobileBody } from "@/lib/mobile/v1/door";
 import {
-  assertCodeTriesLeft,
   clearPasswordTries,
   recordWrongCode,
   spendPasswordTry,
@@ -20,8 +19,7 @@ export const POST = mobileDoor("auth.verify-email", async (req) => {
   );
   // It checks a password, so it spends the same tries as sign-in.
   await spendPasswordTry(req, email);
-  await assertCodeTriesLeft(email);
-  // The password is read by the hook of lib/auth/verification-password.ts.
+  // The hook of lib/auth/verification-password.ts reads the password, then the limit on wrong codes.
   const body = { email, otp: code, password };
   const verified = await callAuth(() =>
     auth.api.verifyEmailOTP({ body, headers: req.headers, asResponse: true }),

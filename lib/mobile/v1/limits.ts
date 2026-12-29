@@ -119,7 +119,8 @@ const wrongCodeKeys = (email: string) => {
 
 /**
  * Wrong codes for one address from every network. A code is only judged after
- * the sign-up password, so nobody else can use these up.
+ * the sign-up password, so nobody else can use these up. Call it after the
+ * password matched and before the code is judged: the answer names an account.
  */
 export async function assertCodeTriesLeft(email: string): Promise<void> {
   const waitMs = await withRedis(
