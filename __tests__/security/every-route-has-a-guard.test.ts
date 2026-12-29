@@ -131,6 +131,9 @@ const SIGN_IN = "Part of signing in, so there is no session yet.";
 const FORM = "A public form, limited by address.";
 const OPEN_HOURS = "Published opening hours, without the owner's user id.";
 
+const MOBILE_SIGN_IN =
+  "The app's way in, before a session exists; each door has its own limits.";
+
 const UNGUARDED: Record<string, string> = {
   "GET /api/[...notFound]": NOT_FOUND,
   "POST /api/[...notFound]": NOT_FOUND,
@@ -151,6 +154,23 @@ const UNGUARDED: Record<string, string> = {
   "GET /api/health/live": PROBE,
   "GET /api/invitations/preview":
     "The random token in the invitation link is the key.",
+  "GET /api/mobile/v1/[[...notFound]]": NOT_FOUND,
+  "POST /api/mobile/v1/[[...notFound]]": NOT_FOUND,
+  "PUT /api/mobile/v1/[[...notFound]]": NOT_FOUND,
+  "PATCH /api/mobile/v1/[[...notFound]]": NOT_FOUND,
+  "DELETE /api/mobile/v1/[[...notFound]]": NOT_FOUND,
+  "OPTIONS /api/mobile/v1/[[...notFound]]": NOT_FOUND,
+  "POST /api/mobile/v1/auth/forgot-password": MOBILE_SIGN_IN,
+  "POST /api/mobile/v1/auth/google": MOBILE_SIGN_IN,
+  "POST /api/mobile/v1/auth/resend-code": MOBILE_SIGN_IN,
+  "POST /api/mobile/v1/auth/reset-password": MOBILE_SIGN_IN,
+  "POST /api/mobile/v1/auth/sign-in": MOBILE_SIGN_IN,
+  "POST /api/mobile/v1/auth/sign-out":
+    "Ends only the session it is called with; without one there is nothing to end.",
+  "POST /api/mobile/v1/auth/sign-up": MOBILE_SIGN_IN,
+  "POST /api/mobile/v1/auth/verify-email": MOBILE_SIGN_IN,
+  "GET /api/mobile/v1/config":
+    "What an installed app reads before anyone signs in: versions and features.",
   "POST /api/newsletter": FORM,
   "GET /api/newsletter/unsubscribe": LINK_PAGE,
   "POST /api/organizations/[orgId]/members": RETIRED,
