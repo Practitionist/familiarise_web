@@ -49,6 +49,7 @@ const mockDb = vi.hoisted(() => ({
   payment: { findMany: vi.fn() },
   organizationPayout: { findMany: vi.fn() },
   contract: { findMany: vi.fn() },
+  ledgerEntry: { findMany: vi.fn() },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -110,6 +111,8 @@ beforeEach(() => {
   mockDb.organization.findUnique.mockResolvedValue(orgRow());
   mockDb.ssoProvider.findMany.mockResolvedValue([]);
   mockDb.orgDomainClaim.findMany.mockResolvedValue([]);
+  // Nothing a lost dispute left owed.
+  mockDb.ledgerEntry.findMany.mockResolvedValue([]);
   mockFrozen.mockResolvedValue(false);
 });
 

@@ -21,6 +21,7 @@ import {
   type BookingRefundQuoteInput,
 } from "./cancellation-policy";
 import { GOODWILL_NAME_PREFIX, sessionMissOf } from "./platform-miss";
+import { returnCoveredOrgCharges } from "./refund";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 
 type Taken = Parameters<typeof takenOffPaise>[0];
@@ -58,17 +59,19 @@ export function sharesAfterRefund(
   payment: GoodwillPayment,
   refund: { id: string; dedupeKey: string | null; purpose: string | null },
   applied: { paise: number; completes: boolean },
-): { reversedPaise: number; coveredPaise: number } {
-  const before = reversedOnSharesPaise(payment, { refundRowId: refund.id });
+): { beforePaise: number; reversedPaise: number; coveredPaise: number } {
+  const beforePaise = reversedOnSharesPaise(payment, {
+    refundRowId: refund.id,
+  });
   if (refund.purpose === "GOODWILL") {
-    return { reversedPaise: before, coveredPaise: 0 };
+    return { beforePaise, reversedPaise: beforePaise, coveredPaise: 0 };
   }
-  const own = Math.min(payment.amountPaise, before + applied.paise);
+  const own = Math.min(payment.amountPaise, beforePaise + applied.paise);
   const coveredPaise =
     applied.completes && isWholeHandRefund(refund)
       ? Math.min(payment.amountPaise - own, goodwillRoomPaise(payment))
       : 0;
-  return { reversedPaise: own + coveredPaise, coveredPaise };
+  return { beforePaise, reversedPaise: own + coveredPaise, coveredPaise };
 }
 
 /**
@@ -236,6 +239,11 @@ export async function coverWithGoodwill(
       ),
     },
   );
+  // The organisation's own extra charge goes back for that part as well, as it does with any money owed.
+  await returnCoveredOrgCharges(tx, payment.id, {
+    beforePaise: payment.amountPaise - reversedOnSharesPaise(payment),
+    coveredPaise,
+  });
   const cost = await goodwillCostPaise(tx, payment, coveredPaise);
   const shares: Posting[] = [
     ...payment.earnings.map((e) => ({

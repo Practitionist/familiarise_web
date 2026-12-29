@@ -6414,6 +6414,7 @@ enum PaymentStatus {
 model Refund {
   id                   String         @id @default(uuid(7)) @db.Uuid
   creditNote         CreditNote? @relation("CreditNoteRefund")
+  overageCreditNotes CreditNote[] @relation("CreditNoteOverageRefund")
   consumerCreditNote ConsumerCreditNote? @relation("ConsumerCreditNoteRefund")
   amountPaise          BigInt // Amount refunded in paise
   reason               String? // Reason for refund
@@ -7223,14 +7224,18 @@ model CreditNote {
   dispute         Dispute?             @relation("CreditNoteDispute", fields: [disputeId], references: [id], onDelete: Restrict)
   // #1894 — non-refund trigger: an overage base already invoiced and credited
   // back. A statutory document must name its real trigger, not borrow refundId.
-  overageEventId  String?              @unique @db.Uuid
+  overageEventId  String?              @db.Uuid
   overageEvent    OverageEvent?        @relation("CreditNoteOverage", fields: [overageEventId], references: [id], onDelete: Restrict)
+  /// The booking refund that returned part of the invoiced base; null when the member paid it late. One note per
+  /// event and refund, and at most one without a refund (partial unique `credit_note_overage_no_refund_key`).
+  overageRefundId String?              @db.Uuid
+  overageRefund   Refund?              @relation("CreditNoteOverageRefund", fields: [overageRefundId], references: [id], onDelete: Restrict)
   /// Set when the platform voided the invoice this note cancels; one per invoice.
   voidedInvoiceId String?              @unique @db.Uuid
   voidedInvoice   OrganizationInvoice? @relation("CreditNoteVoidedInvoice", fields: [voidedInvoiceId], references: [id], onDelete: Restrict)
   reason          String?
-  /// Reverses no tax, so it stays out of GSTR-1: issued past the CGST s.34(2) cutoff, or for a
-  /// member-paid overage base, whose tax stays due on the invoice.
+  /// Reverses no tax, so it stays out of GSTR-1: issued past the CGST s.34(2) cutoff, or for an
+  /// overage base, whose tax its booking's own line bills.
   isCommercial    Boolean              @default(false)
 
   // #778 §D — IRP reports credit/debit notes as their own document types for
@@ -7270,6 +7275,7 @@ model CreditNote {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([organizationId, creditNoteNumber])
+  @@unique([overageEventId, overageRefundId])
   @@index([organizationId, fiscalYear])
   @@index([invoiceId])
   @@index([gstr1ExportedAt])
@@ -9102,7 +9108,7 @@ enum OrgDirectoryType {
 /// into a single InvoiceLineItem on the org's renewal invoice.
 model OverageEvent {
   id                   String              @id @default(uuid(7)) @db.Uuid
-  creditNote CreditNote? @relation("CreditNoteOverage")
+  creditNotes CreditNote[] @relation("CreditNoteOverage")
   programAssignmentId  String @db.Uuid
   programAssignment    ProgramAssignment   @relation(fields: [programAssignmentId], references: [id], onDelete: Restrict)
   bookingUtilizationId String @db.Uuid

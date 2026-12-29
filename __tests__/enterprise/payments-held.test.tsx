@@ -11,6 +11,7 @@ const show = (over: Partial<Parameters<typeof PaymentsHeld>[0]>) =>
       dunningSuspended={false}
       walletHeldPaise={0}
       disputePause={null}
+      fundingSource="WALLET"
       help="Write to us"
       {...over}
     />,
@@ -38,6 +39,18 @@ it.each([
   expect(container).toHaveTextContent(
     `Your bank took back money you had paid us, so new bookings are paused. ${way} Sessions already booked still happen.`,
   );
+});
+
+it("asks an organisation without a wallet for a bank transfer, and shows how to reach us", () => {
+  const owed = { invoiceNumbers: ["INV-7"], awaitingAmount: false };
+  const { container } = show({
+    fundingSource: "INVOICE",
+    disputePause: { ...owed, walletPaise: 3_500_000 },
+  });
+  expect(container).toHaveTextContent(
+    "Your bank took back money you had paid us, so new bookings are paused. To start them again, send us ₹35,000 by bank transfer and pay invoice INV-7. Ask us where to send it. Sessions already booked still happen.Write to us",
+  );
+  expect(container).not.toHaveTextContent("to your wallet");
 });
 
 it("names no amount while the bank has not given one", () => {

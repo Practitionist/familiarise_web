@@ -646,6 +646,8 @@ export const CheckoutPreviewResponseSchema = z.object({
   willExceedCap: z.boolean(),
   willBlock: z.boolean(),
   chargeTo: z.enum(["MEMBER", "ORG"]).nullable(),
+  /** How many of a mentorship's sessions a programme that blocks takes now; null when no limit applies. */
+  sessionsFit: z.object({ now: z.number(), total: z.number() }).nullable(),
   fundingRefusal: z
     .object({ code: z.string(), message: z.string() })
     .nullable(),

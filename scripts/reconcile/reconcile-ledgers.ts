@@ -3,6 +3,7 @@
 import prisma, { type Tx } from "@/lib/prisma";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
@@ -690,7 +691,8 @@ async function stepSeatCounts(ctx: StepCtx): Promise<void> {
 async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
   const utilizations = await ctx.db.bookingUtilization.findMany({
     ...pageOptions(),
-    where: pageWhere(ctx),
+    // A booking the member paid for holds none of the cap, so none can leak.
+    where: { ...pageWhere(ctx), payment: orgFundedLegsWhere() },
     select: {
       id: true,
       paymentId: true,
@@ -1311,7 +1313,8 @@ async function loadRecarveCreditNotes(
   if (recarveEventIds.length === 0) return creditNoteByOverageEventId;
 
   const notes = await db.creditNote.findMany({
-    where: { overageEventId: { in: recarveEventIds } },
+    // A note a booking's refund made has a journal of its own.
+    where: { overageEventId: { in: recarveEventIds }, overageRefundId: null },
     select: { id: true, overageEventId: true, subtotalPaise: true },
   });
   for (const cn of notes) {

@@ -13,6 +13,7 @@ import {
   hasWallet,
   OrgWallet,
 } from "@/components/dashboard/backoffice/organizations/OrgWallet";
+import { OrgWalletDebt } from "@/components/dashboard/backoffice/organizations/OrgWalletDebt";
 import { OrgOverviewTab } from "@/components/dashboard/backoffice/organizations/OrgOverviewTab";
 import {
   OrgBookingsTab,
@@ -53,10 +54,13 @@ function TabBody({
       return (
         <RecordLayout
           side={
-            (onInvoice || hasWallet(org.billingAccount)) && (
+            (onInvoice ||
+              hasWallet(org.billingAccount) ||
+              org.walletDebtPaise > 0) && (
               <>
                 {onInvoice && <OrgCreditLimit org={org} />}
                 <OrgWallet org={org} />
+                <OrgWalletDebt org={org} />
               </>
             )
           }

@@ -3,7 +3,7 @@ title: Single sign-on for an organisation
 type: how-to
 audience: engineers and support staff setting up or debugging an organisation's SSO
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Single sign-on for an organisation
@@ -12,7 +12,7 @@ How an organisation turns SSO on, enforces it and avoids locking its people out.
 
 ## Who may do what
 
-The organisation's side is under **Settings → Domains & SSO**.
+The organisation's side is under **Settings → Domains and sign-in**.
 
 | Action                                                   | Who                                                                            |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -32,7 +32,7 @@ Each step needs the one before it. The organisation routes are under `/api/organ
 
 The provider row shows the redirect URI, `${BETTER_AUTH_URL}/api/auth/sso/callback/<providerId>`.
 
-**Set the identity provider up so that it vouches for the email,** or the sign-in is refused. In Entra, add the `xms_edov` optional claim to the ID token. Google accounts must be Workspace accounts, so that the token names a covered domain in `hd`. Every issuer other than Entra must send `email_verified: true`. The [claim checks](../../authentication/sso.md#2-sign-in-claim-checks-and-jit-membership) list each refusal. While the organisation is suspended or deactivated, its provider signs nobody in, new identity or returning (`SSO_ORGANIZATION_INACTIVE`). Members still reach their own account with a password (or **Forgot password**) or Google.
+**Set the identity provider up so that it vouches for the email,** or the sign-in is refused. In Entra, add the `xms_edov` optional claim to the ID token. Google accounts must be Workspace accounts, so that the token names a covered domain in `hd`. Every issuer other than Entra must say `email_verified: true`, in the ID token or on its userinfo endpoint. [Connect Okta or Microsoft Entra](06-connect-okta-or-entra.md) has the steps for both. The [claim checks](../../authentication/sso.md#2-sign-in-claim-checks-and-jit-membership) list each refusal. While the organisation is suspended or deactivated, its provider signs nobody in, new identity or returning (`SSO_ORGANIZATION_INACTIVE`). Members still reach their own account with a password (or **Forgot password**) or Google.
 
 An identity that passes is marked verified, so it links to an existing verified account with the same email. A person holds one identity per provider (`SSO_ACCOUNT_ALREADY_LINKED`).
 
@@ -121,7 +121,7 @@ IIT Madras (`iit-madras`) is seeded with Charlotte Anderson as `OWNER`. The seed
 
 ## Check it works
 
-`__tests__/sso/oidc-round-trip.test.ts` runs a full OIDC round trip against `oauth2-mock-server`, including an `email_verified: false` refusal. For a real browser flow, use an Auth0 or Okta developer tenant and point its redirect URI at the callback above.
+`__tests__/db/enterprise/sso-sign-in.db.test.ts` signs people in through the site's own configuration, a stand-in provider and a real Postgres. `tests/e2e/local/sign-in-with-a-work-account.spec.ts` sets a provider up in a browser. For a real provider, follow [the test in the connection guide](06-connect-okta-or-entra.md#test-it).
 
 ## Where in code
 

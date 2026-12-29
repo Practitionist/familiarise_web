@@ -34,7 +34,7 @@ erDiagram
   }
 ```
 
-`BookingUtilization` is unique per payment and holds what that booking has drawn. `UsageLedgerEntry` gets one signed row for every draw and every give-back, and the database refuses to change or delete one (`usage_ledger_entry_immutable`). The three counters on the seat are caches of that log, checked by `reconcile-ledgers`.
+`BookingUtilization` is unique per payment and holds what that booking has drawn. A consultation, webinar or class the member paid for has this row too, for reports, but draws nothing; a mentorship the member paid for has none. `UsageLedgerEntry` gets one signed row for every draw and every give-back, and the database refuses to change or delete one (`usage_ledger_entry_immutable`). The three counters on the seat are caches of that log, checked by `reconcile-ledgers`.
 
 ## Assigning a seat
 
@@ -100,7 +100,7 @@ flowchart TD
   H -->|"CHARGE_MEMBER"| J["Member side charge,<br/>earnings held"]
 ```
 
-Both refusals roll the whole booking back, so nothing is stored. The ceiling is `maxOveragePerCyclePaise`: the over-cap total of this seat, base and surcharge without GST, leaving out reversed and failed charges. A seat carried over by a [programme supersede](#changing-and-retiring-a-programme) with the same start date also counts the old seat's charges. Under `PERSONAL` funding the meter and `BLOCK` still apply, but a charging behaviour just lets the booking through.
+Both refusals roll the whole booking back, so nothing is stored. The ceiling is `maxOveragePerCyclePaise`: the over-cap total of this seat, base and surcharge without GST, leaving out reversed and failed charges. A seat carried over by a [programme supersede](#changing-and-retiring-a-programme) with the same start date also counts the old seat's charges. A booking the member pays for (`PERSONAL` funding) uses none of the cap, so neither limit applies to it.
 
 The price cap, the surcharge, what each funding rail does, and the `OverageEvent` states are on [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md), and the time limits for an unpaid member charge on [unpaid member charges](../../finance/50-b2b/06-unpaid-member-charges.md). Checkout shows a preview before Pay, and checkout decides.
 
@@ -113,7 +113,7 @@ Checkout draws the allowance when it creates the order, before anyone has paid, 
 - The units return to the seat that was drawn, even if it has since rolled.
 - A part refund of a pool mentorship returns that share of what has been metered so far. Sessions scheduled later join the same sale.
 - `BookingUtilization` is never deleted. `reversedAt` is stamped when the whole sale is back, and only then are uncollected overage charges marked `REVERSED`. A collected one is handled by the refund itself.
-- A reversed `CHARGE_ORG` overage that was billed as its own child payment (an invoiced parent, a licence or a card) is voided while it is not yet invoiced. Once invoiced it stays there for a credit note, and one `OVERAGE_ACCRUAL_INVOICED` system event names it.
+- A reversed `CHARGE_ORG` overage that was billed as its own child payment (an invoiced parent, a licence or a card) goes back with its booking, by the part refunded: a smaller next invoice, or a credit note once it is invoiced ([extra charges](../../finance/50-b2b/03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded)).
 - If a counter is smaller than the reversal, nothing is written and the refund fails (`ProgramAssignmentUnderflowError`). Fix the drift first.
 
 **Example.** Olivia Anderson's seat at Wipro has used 3 of 12, as the seed leaves it. She enrols in an eight-session class listed at ₹8,000.00, ₹9,440.00 (944,000 paise) with GST.

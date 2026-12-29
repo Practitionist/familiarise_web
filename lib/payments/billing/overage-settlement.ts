@@ -358,16 +358,6 @@ async function carveParentBaseForMemberOverage(
       // level); the member side-payment collects the full over-cap base + surcharge.
       return carvedOnly(basePaise);
     }
-
-    const cardLeg = await tx.paymentLeg.findUnique({
-      where: { paymentId_source: { paymentId, source: "CARD" } },
-      select: { amountPaise: true },
-    });
-    if (cardLeg) {
-      // On a PERSONAL booking the member's card already paid the base price on
-      // the parent payment; only any overage surcharge remains to be billed.
-      return carvedOnly(0);
-    }
   }
 
   if (isLazyAllocation) {
@@ -728,25 +718,16 @@ async function recordOrgOverageCharge(
       where: { paymentId_source: { paymentId, source: "LICENSE" } },
       select: { amountPaise: true },
     });
-    const cardLeg = !licenseLeg
-      ? await tx.paymentLeg.findUnique({
-          where: { paymentId_source: { paymentId, source: "CARD" } },
-          select: { amountPaise: true },
-        })
-      : null;
-    if (input.isLazyAllocation || licenseLeg || cardLeg) {
-      // When the parent has no INVOICE_ACCRUAL leg (lazy allocation, LICENSE,
-      // or PERSONAL card parent), mint a standalone child accrual Payment with
-      // an OVERAGE_INVOICE_ACCRUAL leg and link paymentId on OverageEvent so
+    if (input.isLazyAllocation || licenseLeg) {
+      // When the parent has no INVOICE_ACCRUAL leg (lazy allocation or
+      // LICENSE), mint a standalone child accrual Payment with an
+      // OVERAGE_INVOICE_ACCRUAL leg and link paymentId on OverageEvent so
       // rollupOrgInvoiceAccruals picks up and bills the overage without
       // violating the parent's leg-sum trigger invariant.
-      const effectiveBasePaise = cardLeg ? 0 : basePaise;
-      const accrualPaise = effectiveBasePaise + surchargePaise;
+      const accrualPaise = basePaise + surchargePaise;
       // A licensed parent books no GST, so the GST inside its price is booked here.
       const baseTaxPaise =
-        licenseLeg && !input.priceExcludesGst
-          ? includedTaxPaise(effectiveBasePaise)
-          : 0;
+        licenseLeg && !input.priceExcludesGst ? includedTaxPaise(basePaise) : 0;
       const surchargeTax = await orgSurchargeTaxPaise(
         tx,
         input.organizationId,
@@ -763,7 +744,7 @@ async function recordOrgOverageCharge(
           bookingUtilizationId: ctx.bookingUtilizationId,
           batchKey: input.utilization.usageLedgerEntryId,
           overageBehavior: "CHARGE_ORG",
-          basePaise: effectiveBasePaise,
+          basePaise,
           surchargePaise,
           marginalPaise: accrualPaise + surchargeTax,
           chargeStatus: "PENDING",

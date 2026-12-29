@@ -1,6 +1,6 @@
 // The org-funded gate ahead of the lock (org status, membership, consent, rail,
-// credit ceiling, programme assignment), the invoice credit-limit check, and
-// the coverage and GST refusals the checkout payer picker reads before Pay.
+// credit ceiling, programme assignment, a mentorship's room), the invoice credit-limit
+// check, and the refusals the checkout payer picker reads before Pay.
 
 import {
   checkAssignee,
@@ -21,6 +21,11 @@ import {
   assertOrgBillingAvailable,
   currentGstRegime,
 } from "@/lib/payments/tax/gst-regime";
+import {
+  assertMentorshipFitsLimit,
+  mentorshipLimitRefusal,
+} from "@/lib/payments/checkout/mentorship-limit";
+import { coveringSeatWhere } from "@/lib/payments/billing/covering-seat";
 import { isRefusal, type RefusalShape } from "@/lib/errors/refusal";
 import type { CoveredPlanType } from "@prisma/client";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
@@ -127,55 +132,51 @@ export function findCoveringAssignment(
   organizationId: string,
   planType: CoveredPlanType,
 ): Promise<{ id: string; programId: string } | null> {
-  const now = new Date();
   return prisma.programAssignment.findFirst({
-    where: {
-      orgMembershipId,
-      status: "ACTIVE",
-      periodStart: { lte: now },
-      periodEnd: { gte: now },
-      program: {
-        status: "ACTIVE",
-        OR: [
-          { coveredPlanTypes: { isEmpty: true } },
-          { coveredPlanTypes: { has: planType } },
-        ],
-        contract: {
-          organizationId,
-          status: "ACTIVE",
-          effectiveFrom: { lte: now },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-        },
-      },
-    },
+    where: coveringSeatWhere(
+      { orgMembershipId, organizationId, planType },
+      new Date(),
+    ),
     orderBy: { periodEnd: "desc" },
     select: { id: true, programId: true },
   });
 }
 
 /**
- * The refusal checkout would give this member for billing `planType` to the
- * organisation now on programme coverage or GST registration; null when neither refuses.
+ * The refusal checkout would give this member for billing this plan to the organisation now, on programme
+ * coverage, a mentorship's room under a programme that blocks or GST registration; null when none refuses.
  */
 export async function orgFundingRefusal(
   organizationId: string,
   orgMembershipId: string,
   planType: CoveredPlanType,
+  planId: string,
 ): Promise<RefusalShape | null> {
   const account = await prisma.billingAccount.findUnique({
     where: { ownerOrgId: organizationId },
     select: { fundingSource: true },
   });
-  // The PERSONAL rail is the learner's own card; neither gate applies to it.
+  // The PERSONAL rail is the learner's own card; no gate here applies to it.
   if ((account?.fundingSource ?? "PERSONAL") === "PERSONAL") return null;
 
-  if (
-    !(await findCoveringAssignment(orgMembershipId, organizationId, planType))
-  ) {
+  const assignment = await findCoveringAssignment(
+    orgMembershipId,
+    organizationId,
+    planType,
+  );
+  if (!assignment) {
     return {
       code: PROGRAM_ASSIGNMENT_INACTIVE,
       message: noCoveringAssignmentMessage(planType),
     };
+  }
+  // Checkout's own order: the limit before the GST registration.
+  if (planType === "MENTORSHIP") {
+    const overLimit = await mentorshipLimitRefusal(prisma, {
+      programAssignmentId: assignment.id,
+      planId,
+    });
+    if (overLimit) return overLimit;
   }
   try {
     assertOrgBillingAvailable(currentGstRegime());
@@ -425,6 +426,12 @@ export async function resolveOrgFunding(
       if (assignment) {
         programAssignmentId = assignment.id;
         fundingProgramId = assignment.programId;
+        if (appointmentType === "MENTORSHIP" && fundingSource !== "PERSONAL") {
+          await assertMentorshipFitsLimit(prisma, {
+            programAssignmentId,
+            planId: validatedData.planId,
+          });
+        }
       }
     }
   }

@@ -31,6 +31,7 @@ import {
 import type { StagedTrigger } from "@/lib/novu";
 import { notifyOrgSeatRevoked } from "@/lib/novu/org-workflows";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { getAppUrl } from "@/lib/url";
 
 const PatchBodySchema = z
@@ -83,7 +84,12 @@ export async function GET(
       orgMembership: {
         include: { user: { select: { id: true, name: true, email: true } } },
       },
-      utilizations: { orderBy: { createdAt: "desc" }, take: 50 },
+      // The bookings counted against the place; one the member paid for is not.
+      utilizations: {
+        where: { payment: orgFundedLegsWhere() },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      },
     },
   });
   if (!assignment) {

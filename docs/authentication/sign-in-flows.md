@@ -134,7 +134,7 @@ Consent records outlive a verified account, withdrawn and under a pseudonym, and
 | The account is an operator                      | Refused, `STAFF_PASSWORD_SIGN_IN_ONLY`, both at linking and at session creation           |
 | The email domain is enforced by an organisation | Refused, `SSO_REQUIRED` ([SSO](./sso.md))                                                 |
 
-**Enforced by** `socialIdentityPolicy` (`user.validateUserInfo`), which runs before any row is written, on the redirect and on the ID-token route. An address on a domain that enforces SSO is refused there too, and at email sign-up, so no unusable account is left behind.
+**Enforced by** `identityPolicy` (`user.validateUserInfo`), which runs before any row is written, on the redirect and on the ID-token route. An address on a domain that enforces SSO is refused there too, and at email sign-up, so no unusable account is left behind.
 
 There is no `trustedProviders`: a trusted provider would link into an existing account on its email claim alone. To add a provider, add it to `AUTH_PROVIDERS` in `lib/auth-providers.ts`, add its icon in `components/auth/auth-icons.tsx` and set `<ID>_CLIENT_ID` and `<ID>_CLIENT_SECRET`. Only add one that asserts a verified email, and decide in `lib/auth/identity-policy.ts` whether it runs the mailboxes it vouches for. LinkedIn does not, so it never links by email alone.
 

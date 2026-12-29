@@ -76,9 +76,17 @@ When the organisation and a member both pay for one booking, a bill or a refund 
 | In full                      | ₹2,400.00             | Their ₹600.00, refunded on their own payment (`overage-credit-back:…`) |
 | Half                         | ₹1,200.00             | Nothing yet; only a full refund returns a member's charge              |
 
+**The wallet could not cover the ₹600.00, and the booking is refunded after that.** The refund returns its part of the ₹600.00 too: the organisation stops owing it, or its wallet gets it back where a top-up had already paid it (`returnWalletBaseDebt`, `overage-refund:<eventId>:<refundId>`). It never owes less than nothing. The figures below are for a ₹600.00 no top-up has paid yet.
+
+| Refunded after the charge failed | Back in the wallet | Still owed of the ₹600.00 |
+| -------------------------------- | ------------------ | ------------------------- |
+| Nothing                          | ₹0.00              | ₹600.00                   |
+| Half (₹1,200.00)                 | ₹1,200.00          | ₹300.00                   |
+| Everything (₹2,400.00)           | ₹2,400.00          | ₹0.00                     |
+
 ## The booking was already invoiced when the charge failed
 
-**Decided** 29 December 2026 by the owner. **Enforced by** `restoreOverageBaseCarve`, `lowerBaseAccrualsAfterRefund` and `invoicedBaseOf` (`lib/payments/billing/overage-base-carve.ts`).
+**Decided** 29 December 2026 by the owner. **Enforced by** `restoreOverageBaseCarve`, `lowerBaseAccrualsAfterRefund` and `invoicedBaseOf` (`lib/payments/billing/overage-base-carve.ts`), and `creditBilledBases` (`lib/payments/operations/refund.ts`).
 
 An issued invoice is never changed, and a draft's lines cannot be edited, so the base waits for the organisation's next invoice as a payment of its own: a child of the booking, born `SUCCEEDED`, whose one `INVOICE_ACCRUAL` leg names the overage event in `sourceRef`. It posts `Dr ORG_RECEIVABLE / Cr DISCOUNT` (`overage-base:<childPaymentId>`). It carries no GST: the booking's own line already bills the tax of the full price. The rollup bills it once, like any booking. Example: a ₹3,000.00 booking, ₹2,400.00 of it already invoiced, and a member who never pays ₹600.00.
 
@@ -89,11 +97,14 @@ An issued invoice is never changed, and a draft's lines cannot be edited, so the
 | The member pays after it is billed                        | ₹600.00          | ₹600.00 on that invoice      |
 | The booking is refunded in full, or reversed, before that | none             | for the refund only          |
 | Half of a booking still running is refunded before that   | ₹300.00          | for the refund only          |
+| The booking is refunded in full after it is billed        | ₹600.00          | ₹600.00 on that invoice too  |
+| Half of the booking is refunded after it is billed        | ₹600.00          | ₹300.00 on that invoice too  |
 
 - The member's money is kept in every row where they pay. A retry from the charge page is refused (409) only once an issued invoice bills the base.
 - Taking it off posts the mirror (`overage-base-off:<childPaymentId>:<amount before>`). On a draft, the draft must then be cancelled and generated again.
 - An invoice voided to re-bill, the booking's or the base's, returns both to the next rollup. What a member paid came off when it was credited.
-- A refund after an issued invoice billed the base leaves it billed and records `OVERAGE_BASE_INVOICED` for a credit note by hand.
+- A refund after an issued invoice billed the base credits its part there in its own transaction, one note for each refund (`CreditNote.overageEventId` with `overageRefundId`). The notes never pass the base, and the accrual falls by exactly what they credit. Like the base, they carry no GST, and one past the [cut-off](../60-tax/02-gst-invoices-and-credit-notes.md) says so. Example: ₹600.00 on December's invoice and the booking refunded in January is a ₹600.00 note at once.
+- A booking whose only session is refunded by half is reversed, so nothing says who bears the other ₹300.00: it stays billed, and `OVERAGE_BASE_INVOICED` names it for a person.
 
 ## When the booking was refunded while the base was back
 
@@ -128,4 +139,5 @@ The organisation bears the ₹200.00 that was not refunded. The simple rule was 
 ## Deprecated & Superseded Approaches
 
 - Giving the whole base back whatever the booking's refunds had already returned. An organisation with half its booking refunded was still billed the whole base.
+- Asking a person for a credit note when a refund followed an invoiced base. The refund makes the note itself.
 - Leaving a base the member paid late on the booking its invoice billed. A later refund returned it to the organisation a second time.

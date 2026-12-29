@@ -204,6 +204,30 @@ export const INVITEE = {
   email: "ines.invitee@e2e.example.invalid",
 };
 
+// The work-account journey's own organisation, its owner, and a colleague who has no account yet.
+export const SSO_ORGANISATION = {
+  name: "Oakline Studio",
+  slug: "oakline-studio",
+};
+export const SSO_DOMAIN = "oakline.example.invalid";
+
+export const SSO_OWNER = {
+  name: "Oviya Oakline",
+  email: `oviya.owner@${SSO_DOMAIN}`,
+};
+
+export const SSO_COLLEAGUE = {
+  name: "Wafa Worker",
+  email: `wafa.worker@${SSO_DOMAIN}`,
+};
+
+/** Only an admin approves a sign-in service. */
+export const ADMIN = {
+  name: "Aditi Admin",
+  email: "aditi.admin@e2e.example.invalid",
+  totpSecret: "e2eonlyadminauthenticatorsecret1",
+};
+
 // The paid class journey's own pair. Its first session starts within a day, so leaving returns half of that one.
 export const CLASS_BUYER = {
   name: "Kabir Enrolled",

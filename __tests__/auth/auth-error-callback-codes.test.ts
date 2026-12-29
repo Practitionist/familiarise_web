@@ -66,11 +66,15 @@ describe("callback and minted error codes", () => {
     },
   );
 
-  it("routes an unverified-account link conflict to a password reset", () => {
-    expect(
-      humanizeAuthError("signin", { code: "account_not_linked" }),
-    ).toMatchObject({ action: "forgot-password" });
-  });
+  // The social callback answers with underscores, the SSO one with spaces.
+  it.each(["account_not_linked", "account not linked"])(
+    "routes an unverified-account link conflict (%s) to a password reset",
+    (code) => {
+      expect(humanizeAuthError("signin", { code })).toMatchObject({
+        action: "forgot-password",
+      });
+    },
+  );
 
   it("points wrong and expired verification codes at the code field and a resend", () => {
     expect(humanizeAuthError("verify", { code: "INVALID_OTP" })).toMatchObject({

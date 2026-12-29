@@ -25,6 +25,7 @@ import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
+import { walletDebtRepaymentKey } from "@/lib/payments/ledger/wallet-debt";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   hasUnappliedReceipt,
@@ -577,7 +578,12 @@ export async function recordBankTransferReceipt(
     where: { organizationId_reference: { organizationId, reference: utr } },
     select: { invoiceId: true },
   });
-  if (duplicate) {
+  // A transfer staff recorded for a lost top-up is spent as well.
+  const paidDebt = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: walletDebtRepaymentKey(utr) },
+    select: { id: true },
+  });
+  if (duplicate || paidDebt) {
     throw new OpsRefusal(
       "RECEIPT_DUPLICATE_UTR",
       "This UTR is already recorded for this organisation.",

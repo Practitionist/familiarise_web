@@ -37,6 +37,7 @@ import {
 vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   ProgramAssignmentLimitError: class extends Error {},
+  recordMemberPaidBooking: vi.fn(),
   recordBookingUtilization: vi.fn(async function () {
     return {
       wasOverage: false,

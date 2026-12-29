@@ -166,6 +166,30 @@ export function computeOverageForBooking(
   );
 }
 
+/**
+ * How many of `sessions` equally priced sessions a programme that blocks takes before it refuses the next one,
+ * by the meter's own test (`recordBookingUtilization`); null when it charges past its limit or has none.
+ */
+export function sessionsWithinLimit(
+  ctx: OverageContext,
+  sale: { sessionPricePaise: number; sessions: number },
+): number | null {
+  if (ctx.overageBehavior !== "BLOCK") return null;
+  const { sessionPricePaise: price, sessions } = sale;
+  let fit: number;
+  if (ctx.programType === "CREDIT_POOL") {
+    const left = (ctx.creditBudgetPaise ?? 0) - (ctx.consumedPaise ?? 0);
+    const priceCap = ctx.priceCapPerEngagementPaise ?? null;
+    if (left < 0 || (priceCap !== null && price > priceCap)) fit = 0;
+    else fit = price > 0 ? Math.floor(left / price) : sessions;
+  } else {
+    const cap = ctx.coveredEngagementsPerCycle ?? null;
+    if (cap === null) return null;
+    fit = cap - (ctx.engagementsUsed ?? 0);
+  }
+  return Math.min(Math.max(0, fit), sessions);
+}
+
 /** Compute the overage outcome for one booking. Pure; no side effects. */
 export function computeOverage(input: OverageInput): OverageResult {
   const price = Math.max(0, Math.floor(input.bookingPricePaise));

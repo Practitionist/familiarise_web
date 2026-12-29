@@ -50,7 +50,10 @@ vi.mock("@/lib/auth-client", () => ({
   }),
 }));
 
-const previewBody = (fundingRefusal: unknown) => ({
+const previewBody = (
+  fundingRefusal: unknown,
+  sessionsFit: { now: number; total: number } | null = null,
+) => ({
   applicable: false,
   programName: null,
   overageBehavior: null,
@@ -60,6 +63,7 @@ const previewBody = (fundingRefusal: unknown) => ({
   willExceedCap: false,
   willBlock: false,
   chargeTo: null,
+  sessionsFit,
   reason: "no org-covered allocation",
   fundingRefusal,
 });
@@ -163,3 +167,38 @@ it("a refresh that fails drops the cached refusal, so Pay decides as it does for
   fireEvent.click(acme);
   expect(onSelect).toHaveBeenCalledWith("org_refused");
 });
+
+// The preview's answer for a mentorship of 8 sessions on a programme that blocks.
+it.each([
+  [
+    4,
+    "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised.",
+  ],
+  [
+    1,
+    "1 of 8 sessions fits your organisation's limit now. The rest wait until the limit is renewed or raised.",
+  ],
+  [
+    7,
+    "7 of 8 sessions fit your organisation's limit now. The other one waits until the limit is renewed or raised.",
+  ],
+  [8, null],
+])(
+  "warns before the member books when only %i of 8 sessions fit",
+  async (now, warning) => {
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        ...previewBody(null, { now, total: 8 }),
+        applicable: true,
+        willExceedCap: now < 8,
+      }),
+    }));
+    const { client } = renderSelector("org_ok");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    expect(screen.queryByText(/sessions fits? your/)?.textContent ?? null).toBe(
+      warning,
+    );
+  },
+);
