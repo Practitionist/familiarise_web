@@ -158,7 +158,7 @@ The limit counts a booking only when the organisation's own money paid for it, w
 
 ### Mentorships
 
-A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing.
+A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing. The expert then reads that nothing was saved, that the payment from the learner's organisation did not go through, and to try again later or ask the learner to contact it (402, `ORGANISATION_PAYMENT_FAILED`), never an amount.
 
 **On a programme that blocks, checkout first asks how many sessions fit today's limit** (`mentorshipLimitRefusal`, before the lock and again under it), whenever the mentorship starts:
 
