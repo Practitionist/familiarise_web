@@ -1,4 +1,9 @@
-import type { PaymentLegSource, Prisma } from "@prisma/client";
+import type { FundingSource, PaymentLegSource, Prisma } from "@prisma/client";
+
+/** The ways of paying whose organisation gets invoices after the fact, so a next one can use its credit. */
+export const INVOICED_FUNDING_SOURCES: FundingSource[] = ["INVOICE", "LICENSE"];
+export const isInvoiced = (source: FundingSource | null | undefined) =>
+  !!source && INVOICED_FUNDING_SOURCES.includes(source);
 
 /**
  * The legs an organisation's own money paid on. A card leg on a payment tagged to an

@@ -24,6 +24,7 @@ import { FilterBar, type FilterOption } from "@/components/dashboard/FilterBar";
 import { Button } from "@/components/ui/button";
 import type { InvoiceScope } from "@/lib/backoffice/invoice-list-filters";
 import { readListMonth } from "@/lib/backoffice/list-date-range";
+import { longDay } from "@/lib/dashboard/org-commerce/days";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 export const INVOICES_ENDPOINT = "/api/admin/invoices";
@@ -77,18 +78,38 @@ export function AmountsLine({ invoice }: Readonly<{ invoice: StatedAmounts }>) {
   );
 }
 
-/** What earlier invoices' credit paid of it, and which invoices that came from; nothing when none did. */
-export function CreditTakenLine({
-  uses,
-}: Readonly<{ uses: { invoiceNumber: string; amountPaise: number }[] }>) {
-  if (uses.length === 0) return null;
+/** What earlier invoices' credit paid of it and which they were, and what of its own credit was sent back; nothing when neither. */
+export function CreditLines({
+  taken,
+  sent,
+}: Readonly<{
+  taken: { invoiceNumber: string; amountPaise: number }[];
+  sent: { amountPaise: number; reference: string; sentOn: string }[];
+}>) {
   return (
-    <span className="block tabular-nums">
-      Credit from earlier invoices:{" "}
-      {uses
-        .map((use) => `${rupees(use.amountPaise)} from ${use.invoiceNumber}`)
-        .join(", ")}
-    </span>
+    <>
+      {taken.length > 0 && (
+        <span className="block tabular-nums">
+          Credit from earlier invoices:{" "}
+          {taken
+            .map(
+              (use) => `${rupees(use.amountPaise)} from ${use.invoiceNumber}`,
+            )
+            .join(", ")}
+        </span>
+      )}
+      {sent.length > 0 && (
+        <span className="block tabular-nums">
+          Credit sent back by bank transfer:{" "}
+          {sent
+            .map(
+              (s) =>
+                `${rupees(s.amountPaise)} on ${longDay(s.sentOn)}, reference ${s.reference}`,
+            )
+            .join("; ")}
+        </span>
+      )}
+    </>
   );
 }
 

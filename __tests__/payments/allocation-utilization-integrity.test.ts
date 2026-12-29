@@ -56,6 +56,10 @@ vi.mock("../../lib/api/organizations/program-helpers", () => ({
 }));
 
 const mockNotifyOverageDue = vi.hoisted(() => vi.fn());
+// What goes back for removed sessions has its own suite on Postgres.
+vi.mock("../../lib/payments/billing/removed-sessions", () => ({
+  creditRemovedSessions: vi.fn(),
+}));
 vi.mock("../../lib/payments/billing/overage-settlement", () => ({
   __esModule: true,
   recordOverageAtCheckout: vi.fn(async function () {

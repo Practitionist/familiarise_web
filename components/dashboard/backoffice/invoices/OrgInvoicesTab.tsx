@@ -31,7 +31,7 @@ import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import {
   ALL_STATUSES,
   AmountsLine,
-  CreditTakenLine,
+  CreditLines,
   INVOICE_FILTER_KEYS,
   INVOICES_ENDPOINT,
   InvoiceListView,
@@ -167,7 +167,10 @@ export function OrgInvoicesTab() {
                   {invoice.gstin ? `GSTIN ${invoice.gstin}` : "no GSTIN"}
                 </span>
                 <AmountsLine invoice={invoice} />
-                <CreditTakenLine uses={invoice.creditTaken} />
+                <CreditLines
+                  taken={invoice.creditTaken}
+                  sent={invoice.creditSent}
+                />
               </>
             }
             meta={

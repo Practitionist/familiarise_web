@@ -146,6 +146,16 @@ const invoiceDetailSchema = z.object({
     /** Earlier invoices' credit that paid part of it, and its own credit that paid later ones. */
     creditTaken: creditUses,
     creditGiven: creditUses,
+    /** Its own credit that went back by bank transfer. */
+    creditSent: z
+      .array(
+        z.object({
+          amountPaise: z.number(),
+          reference: z.string(),
+          sentOn: z.string(),
+        }),
+      )
+      .default([]),
     creditNotes: z.array(
       z.object({
         id: z.string(),

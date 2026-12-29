@@ -13,23 +13,23 @@ import {
 import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
-import type { RefundNeed } from "./refund-needs";
+import type { TransferToRecord } from "./refund-needs";
 
-/** Records the transfer an admin already made for a returned bank fee or a session's pay given back; it sends no money itself. */
-export function FeeSentDialog({
-  credit,
+/** Records a transfer an admin already made of money we owe back; it sends no money itself. */
+export function TransferSentDialog({
+  transfer,
   onClose,
   onSettled,
 }: Readonly<{
   /** The item as it was pressed: the amount the admin read and sent. */
-  credit: NonNullable<RefundNeed["feeCredit"]>;
+  transfer: TransferToRecord;
   onClose: () => void;
   onSettled: () => void;
 }>) {
   const { toast } = useToast();
   const [reference, setReference] = useState("");
   const [sentOn, setSentOn] = useState("");
-  const { rail, payeeId, name, amountPaise } = credit;
+  const { name, amountPaise, door, payee } = transfer;
   const amount = formatCurrencyAmount(amountPaise, "INR");
   return (
     <ConfirmDialog
@@ -41,13 +41,12 @@ export function FeeSentDialog({
       canConfirm={BANK_REFERENCE.test(reference.trim()) && sentOn !== ""}
       requireReason={{}}
       requireTyped={typedWordFor(TYPED_CONFIRM_WORDS.pay, amountPaise)}
-      confirmFor={`${payeeId}:${amountPaise}`}
+      confirmFor={`${Object.values(payee).join(":")}:${amountPaise}`}
       warning="This can’t be changed after."
       onConfirm={async ({ reason, typed }) => {
         // A refusal can mean someone recorded it first, so the list is read again either way.
-        await callOpsDoor("/api/admin/dispute-fee-credits", {
-          rail,
-          payeeId,
+        await callOpsDoor(door, {
+          ...payee,
           amountPaise,
           bankReference: reference.trim(),
           sentOn,
@@ -60,14 +59,14 @@ export function FeeSentDialog({
     >
       <div className="space-y-3">
         <TextField
-          id="fee-sent-reference"
+          id="transfer-reference"
           label="Bank reference (UTR)"
           hint={BANK_REFERENCE_HINT}
           value={reference}
           onChange={setReference}
         />
         <TextField
-          id="fee-sent-on"
+          id="transfer-sent-on"
           label="Date you sent it"
           type="date"
           value={sentOn}

@@ -109,11 +109,13 @@ export async function voidOrgInvoice(
     );
   }
   // Voided, it could no longer collect the credit it lent; the later invoice stands on that credit.
-  const { given } = (await readCreditUses(tx, [invoiceId]))(invoiceId);
-  if (given.length > 0) {
+  const { given, sent } = (await readCreditUses(tx, [invoiceId]))(invoiceId);
+  if (given.length + sent.length > 0) {
     throw new OpsRefusal(
       "INVOICE_CREDIT_USED_ELSEWHERE",
-      `Credit from this invoice already paid part of invoice ${given.map((use) => use.invoiceNumber).join(", ")}, so it can't be cancelled.`,
+      given.length > 0
+        ? `Credit from this invoice already paid part of invoice ${given.map((use) => use.invoiceNumber).join(", ")}, so it can't be cancelled.`
+        : "Credit from this invoice was already sent back by bank transfer, so it can't be cancelled.",
     );
   }
   const billsBookings = invoice._count.billedPayments > 0;

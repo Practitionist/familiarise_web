@@ -1,11 +1,12 @@
 /**
- * An organisation's unused credit pays its next invoice. Credit is what an invoice's credit notes and receipts leave
- * past its total; each use names the invoice it came from and the one it paid (`InvoiceCreditUse`). No journal moves:
- * ORG_RECEIVABLE is one account for the organisation, and the credit note already lowered it.
+ * An organisation's unused credit pays its next invoice, and staff send back what no next invoice will use. Credit is
+ * what an invoice's credit notes and receipts leave past its total; each use names the invoice it came from, and the
+ * one it paid or the bank transfer (`InvoiceCreditUse`). Paying an invoice moves no journal: ORG_RECEIVABLE is one
+ * account for the organisation, and the credit note already lowered it. A transfer raises it again, against CASH.
  */
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { newId } from "@/lib/ids/new-id";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import {
   dispatchInvoiceIssued,
   type InvoiceIssuedFacts,
@@ -14,14 +15,19 @@ import {
 import {
   type CreditUse,
   invoiceOutstandingPaise,
+  readCreditToSend,
   readCreditUses,
+  readOpenInvoices,
+  readUnusedCreditPaise,
   readUnusedCredits,
+  type UnusedCredit,
 } from "@/lib/payments/billing/invoice-balance";
 import {
   lockPayableInvoice,
   settleOrgInvoicePaid,
   type SettledOrgInvoice,
 } from "@/lib/payments/billing/org-invoice-settlement";
+import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import type { Tx } from "@/lib/prisma";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -36,19 +42,19 @@ export interface InvoiceCreditTaken extends IssueCredit {
 
 const inr = (paise: number) => formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
 
-/** Uses the credit, oldest first, never past what the invoice asks. Null when there is none to use. */
-async function takeUnusedCredit(
+/** The organisation's unused credit, oldest first, each invoice it came from held until this transaction ends. */
+async function holdUnusedCredits(
   tx: Tx,
-  { organizationId, invoiceId }: { organizationId: string; invoiceId: string },
-): Promise<Omit<InvoiceCreditTaken, "settled"> | null> {
+  organizationId: string,
+  exceptInvoiceId?: string,
+): Promise<UnusedCredit[]> {
   const usable = async () =>
     (await readUnusedCredits(tx, organizationId)).filter(
-      (credit) => credit.invoiceId !== invoiceId,
+      (credit) => credit.invoiceId !== exceptInvoiceId,
     );
   const seen = await usable();
-  if (seen.length === 0) return null;
-
-  // Two invoices issued at once wait here in one order, and the second reads what the first left.
+  if (seen.length === 0) return [];
+  // Whoever spends credit at the same moment waits here in one order, and reads what the first left.
   const held = new Set<string>();
   const inOrder = seen
     .map((credit) => credit.invoiceId)
@@ -60,17 +66,37 @@ async function takeUnusedCredit(
     });
     if (count === 1) held.add(id);
   }
+  return (await usable()).filter((credit) => held.has(credit.invoiceId));
+}
+
+/** What `paise` takes of each credit, the oldest first. */
+function spendCredit(credits: UnusedCredit[], paise: number): CreditUse[] {
   const uses: CreditUse[] = [];
-  let toPayPaise = await invoiceOutstandingPaise(tx, invoiceId);
-  for (const credit of await usable()) {
-    if (!held.has(credit.invoiceId)) continue;
-    const amountPaise = Math.min(credit.creditPaise, toPayPaise);
+  let left = paise;
+  for (const { invoiceId, invoiceNumber, creditPaise } of credits) {
+    const amountPaise = Math.min(creditPaise, left);
     if (amountPaise === 0) break;
-    toPayPaise -= amountPaise;
-    const { invoiceId: sourceId, invoiceNumber } = credit;
-    uses.push({ invoiceId: sourceId, invoiceNumber, amountPaise });
+    left -= amountPaise;
+    uses.push({ invoiceId, invoiceNumber, amountPaise });
   }
+  return uses;
+}
+
+const totalOf = (uses: { amountPaise: number }[]) =>
+  uses.reduce((sum, use) => sum + use.amountPaise, 0);
+
+/** Uses the credit, oldest first, never past what the invoice asks. Null when there is none to use. */
+async function takeUnusedCredit(
+  tx: Tx,
+  { organizationId, invoiceId }: { organizationId: string; invoiceId: string },
+): Promise<Omit<InvoiceCreditTaken, "settled"> | null> {
+  const credits = await holdUnusedCredits(tx, organizationId, invoiceId);
+  if (credits.length === 0) return null;
+  const askedPaise = await invoiceOutstandingPaise(tx, invoiceId);
+  const uses = spendCredit(credits, askedPaise);
   if (uses.length === 0) return null;
+  const creditPaise = totalOf(uses);
+  const toPayPaise = askedPaise - creditPaise;
   await tx.invoiceCreditUse.createMany({
     data: uses.map((use) => ({
       id: newId(),
@@ -84,7 +110,6 @@ async function takeUnusedCredit(
     where: { id: invoiceId },
     select: { invoiceNumber: true },
   });
-  const creditPaise = uses.reduce((sum, use) => sum + use.amountPaise, 0);
   await tx.orgAuditLog.create({
     data: {
       organizationId,
@@ -191,30 +216,122 @@ export async function releaseInvoiceCredit(
 }
 
 /**
- * A gateway refund can return the money behind credit a later invoice has already used. A paid invoice is never made
- * due again by a refund, so a person is told what went back twice.
+ * Unused credit pays the invoices the organisation still owes, the earliest due first: for one no next invoice will be
+ * made for. Answers the invoices it paid in full, whose notices are attempted after commit.
  */
-export async function warnCreditRefundedTwice(
+export async function payOpenInvoicesWithCredit(
   tx: Tx,
-  invoice: { id: string; organizationId: string; invoiceNumber: string },
-  refund: { refundId: string; amountPaise: number },
-): Promise<void> {
-  const { refundId } = refund;
-  const { given } = (await readCreditUses(tx, [invoice.id]))(invoice.id);
-  if (given.length === 0) return;
-  const twicePaise = Math.min(
-    refund.amountPaise,
-    await invoiceOutstandingPaise(tx, invoice.id),
-    given.reduce((sum, use) => sum + use.amountPaise, 0),
-  );
-  if (twicePaise === 0) return;
-  const paid = given.map((use) => use.invoiceNumber).join(", ");
-  await recordSystemEventSafe({
-    db: tx,
-    organizationId: invoice.organizationId,
-    category: "INVOICE",
-    severity: "WARN",
-    message: `INVOICE_CREDIT_REFUNDED_TWICE: refund ${refundId} of invoice ${invoice.invoiceNumber} returned ${inr(twicePaise)} that had already paid invoice ${paid} as credit; ask the organisation for it back`,
-    context: { invoiceId: invoice.id, refundId, twicePaise },
+  organizationId: string,
+): Promise<SettledOrgInvoice[]> {
+  const settled: SettledOrgInvoice[] = [];
+  if ((await readUnusedCreditPaise(tx, organizationId)) === 0) return settled;
+  for (const { id: invoiceId } of await readOpenInvoices(tx, organizationId)) {
+    if (!(await lockPayableInvoice(tx, invoiceId))) continue;
+    const paid = await payReopenedWithCredit(tx, { organizationId, invoiceId });
+    if (paid) settled.push(paid);
+  }
+  return settled;
+}
+
+/** One bank transfer per organisation and reference. */
+const creditSentKey = (organizationId: string, reference: string) =>
+  `invoice-credit-sent:${organizationId}:${reference}`;
+
+export interface CreditTransferRecorded {
+  status: "recorded" | "replayed";
+  /** What is still left to send. */
+  toSendPaise: number;
+  /** The organisation's own invoices its credit paid first; their notices are attempted after commit. */
+  settled: SettledOrgInvoice[];
+}
+
+/**
+ * Staff's own transfer of credit no next invoice will use: `Dr ORG_RECEIVABLE / Cr CASH`, once per bank reference and
+ * never above what is left after the organisation's own open invoices. The oldest credit goes first.
+ */
+export async function recordCreditSentTx(
+  tx: Tx,
+  sent: {
+    organizationId: string;
+    amountPaise: number;
+    bankReference: string;
+    sentOn: string;
+    reason: string;
+  },
+): Promise<CreditTransferRecorded> {
+  const { organizationId, amountPaise, sentOn } = sent;
+  const reference = sent.bankReference.trim().toUpperCase();
+  const known = await tx.invoiceCreditUse.findMany({
+    where: { organizationId, transferReference: reference },
+    select: { amountPaise: true },
   });
+  if (known.length > 0) {
+    if (totalOf(known) !== amountPaise) {
+      throw new OpsRefusal(
+        "REFERENCE_REUSED",
+        "This bank reference is already recorded for a different amount.",
+      );
+    }
+    const { toSendPaise } = await readCreditToSend(tx, organizationId);
+    return { status: "replayed", toSendPaise, settled: [] };
+  }
+  const settled = await payOpenInvoicesWithCredit(tx, organizationId);
+  const credits = await holdUnusedCredits(tx, organizationId);
+  const leftPaise = credits.reduce((sum, c) => sum + c.creditPaise, 0);
+  if (leftPaise === 0) {
+    throw new OpsRefusal(
+      "NOTHING_TO_SEND",
+      "No credit is left to send. Someone may have recorded it already, or an invoice used it.",
+    );
+  }
+  if (amountPaise > leftPaise) {
+    throw new OpsRefusal(
+      "EXCEEDS_CREDIT",
+      `Only ${inr(leftPaise)} of credit is left to send. Refresh the list before you record this.`,
+    );
+  }
+  const uses = spendCredit(credits, amountPaise);
+  await tx.invoiceCreditUse.createMany({
+    data: uses.map((use) => ({
+      id: newId(),
+      organizationId,
+      sourceInvoiceId: use.invoiceId,
+      transferReference: reference,
+      transferredOn: new Date(`${sentOn}T00:00:00Z`),
+      amountPaise: use.amountPaise,
+    })),
+  });
+  await postLedgerTxn(tx, {
+    idempotencyKey: creditSentKey(organizationId, reference),
+    kind: "INVOICE_REFUND",
+    description: `Credit from ${uses.map((use) => use.invoiceNumber).join(", ")} sent back by bank transfer ${reference} on ${sentOn}`,
+    postings: [
+      {
+        account: { kind: "ORG_RECEIVABLE", organizationId },
+        direction: "DEBIT",
+        amountPaise,
+      },
+      { account: { kind: "CASH" }, direction: "CREDIT", amountPaise },
+    ],
+  });
+  await tx.orgAuditLog.create({
+    data: {
+      organizationId,
+      actorOrgMembershipId: null,
+      category: "INVOICE",
+      action: AUDIT_ACTIONS.INVOICE.INVOICE_CREDIT_SENT,
+      description: `${inr(amountPaise)} of credit from ${uses.map((use) => use.invoiceNumber).join(", ")} sent back by bank transfer`,
+      details: {
+        amountPaise,
+        bankReference: reference,
+        sentOn,
+        reason: sent.reason,
+        sources: uses.map((use) => ({
+          sourceInvoiceId: use.invoiceId,
+          amountPaise: use.amountPaise,
+        })),
+      },
+    },
+  });
+  return { status: "recorded", toSendPaise: leftPaise - amountPaise, settled };
 }

@@ -8,7 +8,7 @@
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { CreditTakenLine } from "@/components/dashboard/backoffice/invoices/InvoiceListView";
+import { CreditLines } from "@/components/dashboard/backoffice/invoices/InvoiceListView";
 import { rupees } from "@/components/dashboard/backoffice/money/money-parts";
 import {
   callOpsDoor,
@@ -72,6 +72,7 @@ export function OrgInvoiceDialog({
     | "currency"
     | "outstandingPaise"
     | "creditTaken"
+    | "creditSent"
   >;
   startWith?: Action | "";
   onClose: () => void;
@@ -170,7 +171,10 @@ export function OrgInvoiceDialog({
             <DialogDescription>
               {total} for {orgName}. {orgInvoiceStatus(invoice.status).label}
               {unpaid && `, ${rupees(outstandingPaise)} still owed`}.
-              <CreditTakenLine uses={invoice.creditTaken} />
+              <CreditLines
+                taken={invoice.creditTaken}
+                sent={invoice.creditSent}
+              />
             </DialogDescription>
           </DialogHeader>
           {/* A draft has no document until it is sent. */}

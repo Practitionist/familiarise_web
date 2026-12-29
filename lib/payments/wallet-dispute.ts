@@ -171,7 +171,18 @@ export async function readDisputePause(
       invoices: {
         where: {
           status: { in: ["ISSUED", "OVERDUE"] },
-          receipts: { some: { returnedPaise: { gt: 0 } } },
+          // A payment we refunded can make an invoice due again too, and that pauses nothing.
+          receipts: {
+            some: {
+              returnedPaise: { gt: 0 },
+              disputes: {
+                some: {
+                  status: { in: SETTLED_AGAINST },
+                  deductedAmountPaise: { gt: 0 },
+                },
+              },
+            },
+          },
         },
         orderBy: { dueDate: "asc" },
         select: { invoiceNumber: true },

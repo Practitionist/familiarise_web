@@ -163,6 +163,7 @@ function world(invoicedChildIds: string[] = []) {
     expertEarnings: { findMany: vi.fn(async () => []) },
     organizationEarnings: { findMany: vi.fn(async () => []) },
     overageEvent: {
+      count: vi.fn(async () => 0),
       findMany: vi.fn(
         async ({
           where,

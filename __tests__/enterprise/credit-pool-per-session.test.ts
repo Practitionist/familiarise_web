@@ -293,6 +293,8 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       ),
     },
     overageEvent: {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
       aggregate: vi.fn(async function () {
         return {
           _sum: {

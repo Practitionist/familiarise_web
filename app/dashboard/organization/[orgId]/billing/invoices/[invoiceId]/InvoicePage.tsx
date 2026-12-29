@@ -147,6 +147,10 @@ function Lines({
                 </>
               ),
             })),
+            ...invoice.creditSent.map((sent) => ({
+              label: "Credit sent back by bank transfer",
+              value: `${rupees(sent.amountPaise)} on ${longDay(sent.sentOn)}, reference ${sent.reference}`,
+            })),
             // It is owed with the rest once the invoice is due again.
             ...(isPayable(invoice.status) && invoice.creditGiven.length > 0
               ? [

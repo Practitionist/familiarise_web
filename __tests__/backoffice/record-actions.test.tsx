@@ -200,6 +200,7 @@ const invoice = (status: OrgInvoiceRow["status"]): OrgInvoiceRow => ({
   invoiceNumber: "ACME/26-27/0007",
   outstandingPaise: 1_800_000,
   creditTaken: [],
+  creditSent: [],
   status,
   totalPaise: 1_800_000,
   currency: "INR",

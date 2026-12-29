@@ -351,7 +351,7 @@ describe("when an invoice that gave or took credit changes", () => {
     await voidIt(org, next);
     expect(await standing(next)).toMatchObject({ status: "VOID", toPay: 0 });
     expect(await left(org)).toBe(CREDIT);
-    expect(await usesOf(next)).toEqual({ taken: [], given: [] });
+    expect(await usesOf(next)).toEqual({ taken: [], given: [], sent: [] });
     const again = await issue(org, BIG);
     expect((await standing(again)).toPay).toBe(3_820_000);
     expect(await findingsOf(org)).toEqual([]);

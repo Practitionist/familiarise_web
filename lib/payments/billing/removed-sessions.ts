@@ -138,7 +138,7 @@ export async function creditRemovedSessions(
     if (removedPaise <= 0) break;
     toRemove -= Math.ceil(removedPaise / sessionPaise);
     removablePaise -= removedPaise;
-    // What becomes of a charge the member pays when its session is removed is not decided: it stays.
+    // A charge the member pays stays as it is, and answers for its own removed session.
     if (charge.overageBehavior !== "CHARGE_ORG") continue;
     const left = await returnPart(tx, plan.bookingPaymentId, charge, {
       removedPaise,

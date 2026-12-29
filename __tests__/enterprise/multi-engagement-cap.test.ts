@@ -52,6 +52,7 @@ type MockTx = {
     findMany: Mock;
   };
   overageEvent: {
+    count: Mock;
     findMany: Mock;
     updateMany: Mock;
   };
@@ -106,6 +107,7 @@ function makeTx(opts: {
       findMany: vi.fn().mockResolvedValue([]),
     },
     overageEvent: {
+      count: vi.fn().mockResolvedValue(0),
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },

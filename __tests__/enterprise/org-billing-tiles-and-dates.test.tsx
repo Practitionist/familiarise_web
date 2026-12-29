@@ -309,6 +309,18 @@ describe("credit of an earlier invoice on the invoice's page", () => {
     expect(lines).toContain("Credit already used+₹11,800 on invoice ACME-0009");
     expect(lines).toContain("To pay₹61,800");
   });
+
+  it("says when it was sent back by bank transfer, on a paid invoice too", async () => {
+    const lines = await openInvoice({
+      status: "PAID",
+      creditSent: [
+        { amountPaise: 680_000, reference: "UTR123456", sentOn: "2026-12-29" },
+      ],
+    });
+    expect(lines).toContain(
+      "Credit sent back by bank transfer₹6,800 on 29 December 2026, reference UTR123456",
+    );
+  });
 });
 
 describe("money figures at phone width", () => {

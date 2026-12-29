@@ -2486,7 +2486,8 @@ model OrganizationInvoiceReceipt {
   @@index([reference])
 }
 
-/// Credit one invoice's credit notes left, used to pay a later invoice of the same organisation. A row is
+/// Credit one invoice's credit notes left, and where it went: a later invoice of the same organisation, or back to it
+/// by bank transfer when no next invoice will use it. CHECK invoice_credit_use_invoice_or_transfer: exactly one. A row is
 /// never edited: `releasedAt` is set once, when the invoice it paid is voided, and the credit is free again.
 model InvoiceCreditUse {
   id              String              @id @default(uuid(7)) @db.Uuid
@@ -2495,9 +2496,12 @@ model InvoiceCreditUse {
   /// The invoice whose credit notes left the credit.
   sourceInvoiceId String              @db.Uuid
   sourceInvoice   OrganizationInvoice @relation("InvoiceCreditSource", fields: [sourceInvoiceId], references: [id], onDelete: Restrict)
-  /// The invoice it paid.
-  targetInvoiceId String              @db.Uuid
-  targetInvoice   OrganizationInvoice @relation("InvoiceCreditTarget", fields: [targetInvoiceId], references: [id], onDelete: Restrict)
+  /// The invoice it paid; null for a transfer.
+  targetInvoiceId String?              @db.Uuid
+  targetInvoice   OrganizationInvoice? @relation("InvoiceCreditTarget", fields: [targetInvoiceId], references: [id], onDelete: Restrict)
+  /// The bank's reference of the transfer that sent it back, and the day staff sent it.
+  transferReference String?   @db.VarChar(35)
+  transferredOn     DateTime? @db.Date
   /// CHECK invoice_credit_use_amount_positive, and invoice_credit_use_two_invoices: never its own invoice.
   amountPaise     BigInt
   releasedAt      DateTime?           @db.Timestamptz(3)

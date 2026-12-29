@@ -69,6 +69,7 @@ const toOrg = (over: object = {}) => ({
   totalPaise: 590_000,
   outstandingPaise: 240_000,
   creditTaken: [],
+  creditSent: [],
   currency: "INR",
   pdfUrl: "/pdf",
   ...over,

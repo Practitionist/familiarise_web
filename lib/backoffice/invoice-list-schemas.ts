@@ -67,6 +67,13 @@ export const creditUseSchema = z.object({
   amountPaise: z.number(),
 });
 
+/** Credit of this invoice that staff sent back by bank transfer. */
+export const creditSentSchema = z.object({
+  amountPaise: z.number(),
+  reference: z.string(),
+  sentOn: z.string(),
+});
+
 const orgInvoiceListItemSchema = z.object({
   id: z.string(),
   invoiceNumber: z.string(),
@@ -83,6 +90,7 @@ const orgInvoiceListItemSchema = z.object({
   /** The total less credit notes, receipts and earlier invoices' credit, never below zero. */
   outstandingPaise: z.number().nonnegative(),
   creditTaken: z.array(creditUseSchema),
+  creditSent: z.array(creditSentSchema),
   /** Null for a draft, which has no document yet. */
   pdfUrl: z.string().nullable(),
 });
