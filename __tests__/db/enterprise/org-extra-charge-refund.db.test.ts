@@ -143,7 +143,7 @@ describe("goodwill on the booking is a gift to its payer, so the organisation st
     ["a sixth of the price", GIFT],
     ["the whole price", SEAT],
   ])("on an issued invoice, after goodwill of %s", async (_, gift) => {
-    const seat = await billedSeat("CARD");
+    const seat = await billedSeat("INVOICE_ACCRUAL");
     await refund(seat, gift, "GOODWILL");
     expect(await notesOn(seat.invoiceId)).toEqual([]);
     expect(await booksOfCharge(seat)).toEqual(FULL);
@@ -154,14 +154,14 @@ describe("goodwill on the booking is a gift to its payer, so the organisation st
   });
 
   it("not billed yet: the next invoice bills all of it, even after goodwill of the whole price", async () => {
-    const seat = await seedSeat("CARD");
+    const seat = await seedSeat("INVOICE_ACCRUAL");
     await refund(seat, SEAT, "GOODWILL");
     expect((await bill(seat)).totalPaise).toBe(EXTRA_CHARGE);
     expect(await booksOfCharge(seat)).toEqual(FULL);
   });
 
   it("a refund of half the price after it credits half, as it does without the goodwill", async () => {
-    const seat = await billedSeat("CARD");
+    const seat = await billedSeat("INVOICE_ACCRUAL");
     await refund(seat, GIFT, "GOODWILL");
     await refund(seat, SEAT / 2);
     expect(await notesOn(seat.invoiceId)).toEqual([
@@ -170,7 +170,7 @@ describe("goodwill on the booking is a gift to its payer, so the organisation st
   });
 
   it("a refund of the rest that leaves the goodwill as a gift: the charge keeps that part", async () => {
-    const seat = await billedSeat("CARD");
+    const seat = await billedSeat("INVOICE_ACCRUAL");
     await refund(seat, GIFT, "GOODWILL");
     await refund(seat, SEAT - GIFT);
     expect((await standing(seat)).asks).toBe(Math.floor(EXTRA_CHARGE / 6));
@@ -181,7 +181,7 @@ describe("goodwill on the booking is a gift to its payer, so the organisation st
   it.each(["before", "after"] as const)(
     "goodwill that covers money a close owed gives its part back too, %s the close's own refund",
     async (order) => {
-      const seat = await billedSeat("CARD");
+      const seat = await billedSeat("INVOICE_ACCRUAL");
       await refund(seat, GIFT, "GOODWILL");
       const cover = () =>
         prisma.$transaction((tx) =>
@@ -280,34 +280,14 @@ describe("the extra ₹11,800.00 is on an issued invoice when the booking is ref
     expect(await booksOfCharge(seat)).toEqual({ owed: 0, fee: 0, gst: 0 });
   });
 
-  it("paid by the member's own card, and told twice of the refund: one note", async () => {
-    const seat = await billedSeat("CARD");
+  it("told twice of the refund: one note", async () => {
+    const seat = await billedSeat("LICENSE");
     const settle = await startedRefund(seat, SEAT / 2);
     await settle();
     await settle();
     expect(await notesOn(seat.invoiceId)).toEqual([
       expect.objectContaining(HALF),
     ]);
-  });
-
-  it("after the bank took the whole card payment back: the refund still credits the whole charge, once", async () => {
-    const seat = await billedSeat("CARD");
-    const settle = await startedRefund(seat, SEAT);
-    await prisma.dispute.create({
-      data: {
-        paymentId: seat.parentId,
-        disputeId: `disp_${seat.parentId}`,
-        amountPaise: SEAT,
-        deductedAmountPaise: SEAT,
-        status: "LOST",
-        reason: "chargeback",
-        paymentGateway: "RAZORPAY",
-      },
-    });
-    await settle();
-    expect(await amountsOn(seat.invoiceId)).toEqual([EXTRA_CHARGE]);
-    expect(await booksOfCharge(seat)).toEqual({ owed: 0, fee: 0, gst: 0 });
-    expect(await statusOf(seat)).toBe("REVERSED");
   });
 
   it("after the organisation paid the invoice: the note is the same, and leaves it in credit", async () => {

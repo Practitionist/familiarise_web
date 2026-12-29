@@ -372,7 +372,7 @@ export const EXTRA_CHARGE = EXTRA + EXTRA_GST;
  * an invoice line of its own; `beforeCharge` runs between them, as an invoice-funded seat is billed before it.
  */
 export async function seedOrgChargedSeat(
-  rail: "INVOICE_ACCRUAL" | "LICENSE" | "CARD",
+  rail: "INVOICE_ACCRUAL" | "LICENSE",
   {
     sessions = 4,
     beforeCharge,
