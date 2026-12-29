@@ -113,7 +113,7 @@ it("audits a fresh admin edit in the same transaction as the write", async () =>
       action: "user.profile.update",
       targetKind: "User",
       targetId: "u-learner",
-      after: { fields: ["name"] },
+      after: { fields: ["name", "city"] },
     }),
     select: { id: true },
   });

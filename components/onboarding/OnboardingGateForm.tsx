@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldError } from "@/components/ui/field-error";
 import { LegalLink } from "@/components/compliance/LegalLink";
+import { DeleteUnfinishedAccount } from "@/components/onboarding/DeleteUnfinishedAccount";
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
 import {
   FIELD,
@@ -187,6 +188,9 @@ export function OnboardingGateForm({
           {isSubmitting ? "Saving…" : "Continue"}
         </button>
       </StepActions>
+      <p className={MUTED}>
+        Don’t want this account? <DeleteUnfinishedAccount />
+      </p>
     </form>
   );
 }

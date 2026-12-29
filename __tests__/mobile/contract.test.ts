@@ -26,6 +26,12 @@ import {
 } from "../../schemas/mobile/v1/auth";
 import { ErrorResponse } from "../../schemas/mobile/v1/common";
 import { ConfigResponse } from "../../schemas/mobile/v1/config";
+import {
+  DraftResponse,
+  DraftSavedResponse,
+  OnboardedResponse,
+  OnboardingResponse,
+} from "../../schemas/mobile/v1/onboarding";
 
 const ROOT = path.join(__dirname, "..", "..");
 const EXAMPLES = path.join(ROOT, "schemas/mobile/v1/examples");
@@ -36,6 +42,10 @@ const SCHEMAS: Record<string, z.ZodType> = {
   config: ConfigResponse,
   error: ErrorResponse,
   google: SignedInResponse,
+  onboarded: OnboardedResponse,
+  onboarding: OnboardingResponse,
+  "onboarding-draft": DraftResponse,
+  "onboarding-draft-saved": DraftSavedResponse,
   session: CurrentSessionResponse,
   sessions: SessionsResponse,
   "sign-in": SignedInResponse,

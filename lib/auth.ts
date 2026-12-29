@@ -315,10 +315,10 @@ export const auth = betterAuth({
     // Only reached after the password matched, so it proves the password too.
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
-    // Credential sign-ups get consent and the welcome mail only now.
+    // Credential sign-ups get the welcome mail only now.
     afterEmailVerification: async (user) => {
       if (isBackofficeRole(userFlags(user).role)) return;
-      await welcomeVerifiedUser(user, { stampConsent: true });
+      welcomeVerifiedUser(user);
     },
   },
 

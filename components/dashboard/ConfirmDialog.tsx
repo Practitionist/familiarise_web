@@ -158,6 +158,8 @@ export function ConfirmDialog({
           className="min-w-0 space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
+            // React events leave a portal through its parents: a form around the trigger must not submit.
+            e.stopPropagation();
             if (canConfirm && reasonOk && typedOk && !pending) void confirm();
           }}
         >

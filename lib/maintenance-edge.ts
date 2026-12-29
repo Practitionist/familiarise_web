@@ -220,6 +220,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/stream/meetings",
   "/form/onboarding",
   "/onboarding/gate",
+  "/api/mobile/v1/onboarding",
   "/api/verification/documents",
   "/api/verification/submit",
   "/api/verification/resubmit",

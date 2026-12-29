@@ -103,6 +103,7 @@ vi.mock("../../lib/stream-client", async () => ({
   }),
 }));
 vi.mock("../../lib/novu/subscriber", () => ({
+  removeSubscriber: async () => undefined,
   deleteSubscriber: async (id: string) => {
     if (mockVendors.down) return false;
     mockVendors.erased.push(`novu:${id}`);
@@ -163,6 +164,7 @@ vi.mock("../../lib/auth-helpers", async () => ({
   }),
 }));
 
+import { purgeUnverifiedUsers } from "../../lib/auth/purge-unverified-users";
 import { DELETE } from "../../app/api/user/[id]/route";
 import { GET as listRequests } from "../../app/api/admin/erasure-requests/route";
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
@@ -365,6 +367,38 @@ it("keeps the account row while a file is still owed, and removes it once that i
 
   expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
   expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
+});
+
+it("deletes the files of a purged unfinished account after an outage, though its row is gone", async () => {
+  const { userId } = await seedUser();
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      emailVerified: true,
+      createdAt: new Date(Date.now() - 31 * 86_400_000),
+    },
+  });
+  const { avatar } = await seedVendorCopies(userId);
+
+  await purgeUnverifiedUsers();
+
+  expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
+  expect(await steps(userId)).toEqual({ STORAGE: "PENDING" });
+
+  fakeStorage.hooks.beforeRemove = async () => {
+    throw new Error("storage 503");
+  };
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+  expect(await steps(userId)).toEqual({ STORAGE: "RETRY" });
+  expect(fakeStorage.has("profile-images", avatar)).toBe(true);
+
+  fakeStorage.hooks.beforeRemove = null;
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+  expect(fakeStorage.has("profile-images", avatar)).toBe(false);
+  expect(await steps(userId)).toEqual({ STORAGE: "SENT" });
+  expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
 });
 
 it("a second click repeats nothing: one request, the same answer", async () => {

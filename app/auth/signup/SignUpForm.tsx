@@ -492,8 +492,8 @@ function SignUpContent() {
             className={AUTH_INLINE_LINK}
           >
             Terms of Service
-          </Link>{" "}
-          and{" "}
+          </Link>
+          . Our{" "}
           <Link
             href="/privacy"
             target="_blank"
@@ -501,8 +501,9 @@ function SignUpContent() {
             className={AUTH_INLINE_LINK}
           >
             Privacy Policy
-          </Link>
-          .
+          </Link>{" "}
+          says how we use your data. We ask for your consent when you set up
+          your account.
         </p>
       </div>
     </>
