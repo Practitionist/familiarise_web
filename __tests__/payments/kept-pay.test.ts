@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  type PlatformMiss,
+  type SessionMiss,
   type ReversibleShare,
   splitReversal,
 } from "@/lib/payments/payouts/kept-pay";
@@ -23,14 +23,16 @@ const shares = (sent: number): ReversibleShare[] =>
     sentAt: k < sent ? day(10) : null,
   }));
 /** Session 1, ruled lost on day 12. */
-const first: PlatformMiss = {
+type Miss = Omit<SessionMiss, "names">;
+const first: Miss = {
+  byPlatform: true,
   voidedAt: day(12),
   sessionsSold: 4,
   heldBefore: 0,
 };
 const split = (
   rows: ReversibleShare[],
-  miss: PlatformMiss | null,
+  miss: Miss | null,
   kept: Parameters<typeof splitReversal>[3] = [],
 ) => {
   const { take, keep } = splitReversal(rows, () => SHARE, miss, kept);
@@ -65,10 +67,47 @@ describe("one session's share of a refund", () => {
     expect(split(rows, first)).toEqual({ take: { s3: SHARE }, keep: {} });
   });
 
-  it("a share already kept is not asked for again", () => {
+  it("the expert's own miss takes the newest unsent share", () => {
+    expect(split(shares(1), { ...first, byPlatform: false })).toEqual({
+      take: { s3: SHARE },
+      keep: {},
+    });
+  });
+
+  it.each([
+    ["had paid this session: its share gives first", first, { s0: SHARE }],
+    [
+      "had not paid this session: the newest gives",
+      { ...first, heldBefore: 1 },
+      { s3: SHARE },
+    ],
+  ] as const)("a payout since marked failed %s", (_why, miss, take) => {
+    const rows = shares(1).map((r) => ({
+      ...r,
+      status: "PENDING",
+      sentAt: null,
+      failedPayout: r.sentAt && { id: "payout-1", sentAt: r.sentAt },
+    }));
+    expect(split(rows, miss)).toEqual({ take, keep: {} });
+  });
+
+  it("the second part of one session's refund stays on the share its first part was left on", () => {
     const kept = [
-      { paymentId: "p", refundId: "r1", shareId: "s0", paise: SHARE },
+      { paymentId: "p", name: "goodwill:x", shareId: "s1", paise: 40_000 },
     ];
+    const { take, keep } = splitReversal(
+      shares(2),
+      () => SHARE,
+      { ...first, heldBefore: 1 },
+      kept,
+      new Map([["s1", 40_000]]),
+    );
+    expect(take.size).toBe(0);
+    expect(Object.fromEntries(keep)).toEqual({ s1: 80_000 });
+  });
+
+  it("a share already kept is not asked for again", () => {
+    const kept = [{ paymentId: "p", name: "r1", shareId: "s0", paise: SHARE }];
     expect(split(shares(1), null, kept)).toEqual({ take: {}, keep: {} });
   });
 
@@ -82,9 +121,7 @@ describe("one session's share of a refund", () => {
   });
 
   it("a full refund takes the other three shares and nothing from the newest, which the platform bears whole", () => {
-    const kept = [
-      { paymentId: "p", refundId: "r1", shareId: "s3", paise: SHARE },
-    ];
+    const kept = [{ paymentId: "p", name: "r1", shareId: "s3", paise: SHARE }];
     const { take, keep } = splitReversal(
       shares(4),
       () => 4 * SHARE,
@@ -100,9 +137,7 @@ describe("one session's share of a refund", () => {
   });
 
   it("a second platform problem is never put on a share already borne whole", () => {
-    const kept = [
-      { paymentId: "p", refundId: "r1", shareId: "s3", paise: SHARE },
-    ];
+    const kept = [{ paymentId: "p", name: "r1", shareId: "s3", paise: SHARE }];
     const { take, keep } = splitReversal(
       shares(4),
       () => 2 * SHARE,

@@ -331,17 +331,22 @@ async function acquireLockWithRetry(
           timestamp: new Date().toISOString(),
         }),
       );
+      // Cut short by the deadline, not by its own bound. The clock can still read a
+      // millisecond short of the deadline when its timer fires, so it is not asked again.
+      const outOfTime = error instanceof RedisCallTimeout && byDeadline;
       // The SET may have landed before the error: delete it only if it is ours,
       // so neither the retry nor the next caller meets our own key as contention.
-      await releaseIfOurs(client, key, value, config.deadlineAt);
+      if (!outOfTime) {
+        await releaseIfOurs(client, key, value, config.deadlineAt);
+      }
       // An abandoned SET may land after that release: give the key back when it settles.
       if (error instanceof RedisCallTimeout && pending) {
         const release = () => releaseIfOurs(client, key, value);
         void pending.then(release, release);
       }
 
-      // A call cut short by the deadline, not by its own bound, is out of time: no breaker failure.
-      if (error instanceof RedisCallTimeout && byDeadline) {
+      // Out of time is contention, not a breaker failure.
+      if (outOfTime) {
         throw new LockContentionError(key, attempt + 1);
       }
       if (attempt === config.retryCount || error instanceof RedisCallTimeout) {

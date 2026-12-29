@@ -3,7 +3,7 @@
  *
  * Reconciles payment status with Razorpay.
  * Finds PENDING payments and queries gateways for actual status, and re-reads
- * orders we closed in the last 72 hours so a capture there is refunded.
+ * orders closed in the last 72 hours so a capture there is refunded.
  *
  * This catches cases where:
  * - Payment webhook was missed or delayed
@@ -109,20 +109,22 @@ function stalePendingPaymentWhere(
   };
 }
 
+// EXPIRED by a deadline or a cancel, or FAILED by one attempt while another on the same order may have paid.
+const CLOSED_ORDER_STATUSES = [PaymentStatus.EXPIRED, PaymentStatus.FAILED];
 // Razorpay late authorisation polls the bank for up to 3 days, so an order we closed is re-read that long.
 const CLOSED_ORDER_REREAD_MS = 72 * 60 * 60 * 1000;
 // An order past its 72 hours still gets one read after them, if it comes within this grace.
 const CLOSED_ORDER_FINAL_READ_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Real gateway orders we closed (EXPIRED) with no capture recorded: closed in the last 72 hours, or past
- * them but not read since. `updatedAt` is never earlier than the close: every EXPIRED writer is a Prisma
- * write, and the poll stamp is raw SQL.
+ * Real gateway orders we closed (EXPIRED or FAILED) with no capture recorded: closed in the last 72 hours, or
+ * past them but not read since. `updatedAt` is never earlier than the close: every writer of either status is a
+ * Prisma write, and the poll stamp is raw SQL.
  */
 function closedOrderSql(now: Date): Prisma.Sql {
   const horizon = new Date(now.getTime() - CLOSED_ORDER_REREAD_MS);
   const floor = new Date(horizon.getTime() - CLOSED_ORDER_FINAL_READ_GRACE_MS);
-  return Prisma.sql`"paymentStatus" = 'EXPIRED'
+  return Prisma.sql`"paymentStatus" IN ('EXPIRED', 'FAILED')
     AND "paymentGateway" = 'RAZORPAY'
     AND starts_with("paymentIntent", ${RAZORPAY_ORDER_PREFIX})
     AND "capturedAt" IS NULL
@@ -138,7 +140,7 @@ function closedOrderSql(now: Date): Prisma.Sql {
 /** A superset of {@link closedOrderSql} for the idle probe. */
 function closedOrderProbeWhere(now: Date): Prisma.PaymentWhereInput {
   return {
-    paymentStatus: PaymentStatus.EXPIRED,
+    paymentStatus: { in: CLOSED_ORDER_STATUSES },
     paymentGateway: PaymentGateway.RAZORPAY,
     paymentIntent: { startsWith: RAZORPAY_ORDER_PREFIX },
     capturedAt: null,
@@ -660,7 +662,7 @@ async function reconcilePaymentStatusUnlocked(
       }
 
       if (
-        payment.paymentStatus === PaymentStatus.EXPIRED &&
+        payment.paymentStatus !== PaymentStatus.PENDING &&
         closedOrderIds.has(payment.id)
       ) {
         if (!razorpayConfigured) {
@@ -917,47 +919,6 @@ async function reconcilePaymentStatusUnlocked(
               notes.appointmentType = payment.appointment.appointmentType;
             }
           }
-          // Only a booking the capture must create needs its notes; a side
-          // payment settles on its own rows.
-          if (
-            !payment.parentPaymentId &&
-            !payment.appointment?.id &&
-            !notes.appointmentType
-          ) {
-            const msg = `Cannot reconcile booking payment ${payment.id} to SUCCEEDED without linked appointment or creation notes`;
-            console.error(`   ${msg}`);
-            const missingCtxCorrelationId = `reconcile-missing-context:${payment.id}`;
-            const alreadyReportedMissingCtx =
-              typeof prisma.systemEvent?.findFirst === "function"
-                ? await prisma.systemEvent
-                    .findFirst({
-                      where: {
-                        correlationId: missingCtxCorrelationId,
-                        createdAt: {
-                          gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
-                        },
-                      },
-                      select: { id: true },
-                    })
-                    .catch(() => null)
-                : null;
-            if (!alreadyReportedMissingCtx) {
-              await recordSystemEvent({
-                category: "PAYMENT",
-                severity: "ERROR",
-                message: `PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT: ${msg}`,
-                correlationId: missingCtxCorrelationId,
-                context: {
-                  paymentId: payment.id,
-                  paymentGateway: payment.paymentGateway,
-                  paymentIntent: payment.paymentIntent,
-                },
-              });
-            }
-            if (!outsideWindow) errors.push(`Payment ${payment.id}: ${msg}`);
-            rowFailures.push({ id: payment.id, error: msg });
-            continue;
-          }
           try {
             const disposition = await routeCapturedPayment({
               orderId: payment.paymentIntent,
@@ -1081,7 +1042,7 @@ async function reconcilePaymentStatusUnlocked(
   console.log("\n📊 Payment Reconciliation Summary:");
   console.log(`   Total processed: ${cohort.length}`);
   console.log(`   Reconciled: ${reconciledCount}`);
-  console.log(`   Succeeded (needs review): ${succeededCount}`);
+  console.log(`   Succeeded: ${succeededCount}`);
   console.log(`   Failed: ${failedCount}`);
   console.log(`   Expired: ${expiredCount}`);
   console.log(`   Skipped: ${skippedCount}`);
@@ -1136,13 +1097,6 @@ async function reconcilePaymentStatusUnlocked(
           extra: { unresolvable },
         }),
     );
-  }
-
-  if (succeededCount > 0) {
-    console.log(
-      `\n⚠️ WARNING: ${succeededCount} payments were found to have succeeded!`,
-    );
-    console.log("   These may need manual appointment creation.");
   }
 
   if (credsSkipped > 0) {

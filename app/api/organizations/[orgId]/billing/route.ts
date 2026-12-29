@@ -151,6 +151,7 @@ export async function GET(
             legs: {
               some: {
                 source: { in: ["INVOICE_ACCRUAL", "OVERAGE_INVOICE_ACCRUAL"] },
+                amountPaise: { gt: 0 },
               },
             },
           },

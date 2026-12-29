@@ -23,7 +23,6 @@ import { sendOrgOperationalEmail } from "@/lib/email/senders/money";
 import { notifyMemberOverageTimedOut } from "@/lib/novu/org-workflows";
 import { restoreOverageBaseCarve } from "@/lib/payments/billing/overage-base-carve";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { getAppUrl } from "@/lib/url";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -56,7 +55,6 @@ async function timeoutMemberOverages(opts: {
   signal: AbortSignal;
 }): Promise<TimeoutStats> {
   const stats: TimeoutStats = { scanned: 0, timedOut: 0, errored: 0 };
-  const failures = createRunFailureReporter("jobs");
   const receivables: string[] = [];
   const errors: Array<{ overageEventId: string; error: string }> = [];
   const now = new Date();
@@ -118,7 +116,7 @@ async function timeoutMemberOverages(opts: {
           });
           if (claim.count === 0) return null;
           // #812 §P0 — the member never pays basePaise on a timed-out charge;
-          // return it to the org's parent accrual in the same tx.
+          // return it to what the org is billed in the same tx.
           return restoreOverageBaseCarve(tx, { overageEventId: ev.id });
         },
         { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 },
@@ -135,24 +133,6 @@ async function timeoutMemberOverages(opts: {
     if (claimed === null) continue;
     stats.timedOut += 1;
     if (claimed === "receivable") receivables.push(ev.id);
-    if (claimed === "invoiced") {
-      // Awaited, not `void`. This is the alert that says a human has to fix
-      // the org's billing by hand, and the job can exit immediately after the
-      // loop — fire-and-forget here is a coin flip on whether the row lands at
-      // all. The line below already awaits, so this costs nothing.
-      const invoicedErr = new Error("OVERAGE_BASE_RESTORE_AFTER_INVOICE");
-      failures.add("timeout-member-overages.invoiced-skip", invoicedErr, {
-        overageEventId: ev.id,
-      });
-      await recordSystemErrorSafe({
-        organizationId: null,
-        category: "OVERAGE",
-        summary: `Timed-out overage ${ev.id}: basePaise not restorable — parent already invoiced; settle it to the org with POST /api/admin/organizations/<orgId>/overages/${ev.id}/settle-to-org`,
-        err: invoicedErr,
-        context: { overageEventId: ev.id },
-        skipSentry: true,
-      });
-    }
 
     const payUrl = `${getAppUrl()}/dashboard/overage?charge=${ev.id}`;
     // Fire-and-forget — committed state, no DB writes in the notify path.
@@ -191,6 +171,5 @@ async function timeoutMemberOverages(opts: {
     });
   }
 
-  failures.flush();
   return stats;
 }

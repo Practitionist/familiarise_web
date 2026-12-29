@@ -85,9 +85,9 @@ import {
   EXPERT_SEND_SELECT,
   ORG_SEND_SELECT,
 } from "@/lib/payments/payouts/unsent-payout";
-import type { PlatformMiss } from "@/lib/payments/payouts/kept-pay";
-import { platformMissOf } from "./platform-miss";
-import { splitShares } from "./share-reversal";
+import type { SessionMiss } from "@/lib/payments/payouts/kept-pay";
+import { sessionMissOf } from "./platform-miss";
+import { bookTakenAfterFailure, splitShares } from "./share-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
@@ -616,7 +616,7 @@ async function refundFreeCreditPayment(
           refundId: refundRow.id,
           initiatedByUserId: input.initiatedByUserId ?? null,
           reason: input.reason,
-          miss: await platformMissOf(tx, payment.id, input.dedupeKey),
+          miss: await sessionMissOf(tx, payment.id, input.dedupeKey),
         });
         await releaseCreditReturnHoldTx(
           tx,
@@ -1133,8 +1133,8 @@ async function reverseFreeCreditSettlement(
     share?: { before: number; after: number; den: number };
     /** This return exhausts the credit, so every leg takes its exact remainder. */
     completes?: boolean;
-    /** The session it pays for, when a platform problem voided it. */
-    miss?: PlatformMiss | null;
+    /** The one session it pays for. */
+    miss?: SessionMiss | null;
   },
 ): Promise<void> {
   const share = input.share;
@@ -1173,6 +1173,7 @@ async function reverseFreeCreditSettlement(
           cycleOrdinal: true,
           holdUntilAt: true,
           payoutId: true,
+          releasedFromPayoutId: true,
           payout: {
             select: {
               ...EXPERT_SEND_SELECT,
@@ -1192,6 +1193,7 @@ async function reverseFreeCreditSettlement(
           refundedAmountPaise: true,
           status: true,
           orgPayoutId: true,
+          releasedFromPayoutId: true,
           orgPayout: {
             select: {
               ...ORG_SEND_SELECT,
@@ -1246,7 +1248,7 @@ async function reverseFreeCreditSettlement(
           total + stage(e.expertSharePaise, 0) - e.refundedSharePaise,
         0,
       ),
-    refundId: input.refundId,
+    name: input.refundId,
     miss: input.miss,
   });
   for (const earnings of payment.earnings) {
@@ -1337,6 +1339,11 @@ async function reverseFreeCreditSettlement(
       });
     }
   }
+
+  await bookTakenAfterFailure(tx, payment, input.refundId, takes.failed, {
+    expert: appliedByEarning,
+    org: appliedByOrgEarning,
+  });
 
   // What earlier refund journals already posted to DISCOUNT and GST_PAYABLE.
   const basis = await refundReversalBasis(

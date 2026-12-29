@@ -445,14 +445,19 @@ describe("#773 multi-party booking journal", () => {
 
     // Crash-recovery shape: that journal survived and the earnings
     // transaction is replayed, asking to post the same lines again.
-    mockedTx.ledgerTransaction.findUnique.mockResolvedValue({
-      id: "ltxn-existing",
-      kind: "BOOKING",
-      paymentId: PAYMENT_ID,
-      invoiceId: null,
-      payoutId: null,
-      entries: posted,
-    });
+    mockedTx.ledgerTransaction.findUnique.mockImplementation(
+      async ({ where }: { where: { idempotencyKey: string } }) =>
+        where.idempotencyKey === `booking:${PAYMENT_ID}`
+          ? {
+              id: "ltxn-existing",
+              kind: "BOOKING",
+              paymentId: PAYMENT_ID,
+              invoiceId: null,
+              payoutId: null,
+              entries: posted,
+            }
+          : null,
+    );
     mockedTx.ledgerTransaction.create.mockClear();
     capturedLedgerTxns = [];
     mockedReport.mockClear();

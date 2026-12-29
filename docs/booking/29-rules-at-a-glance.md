@@ -3,7 +3,7 @@ title: Booking rules at a glance
 type: reference
 audience: the owner and anyone who needs a rule or its number without reading code
 status: live
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Booking rules at a glance
@@ -38,7 +38,7 @@ An expert who cancels a confirmed booking gets one strike. Their organisation an
 
 **Pay for a session later ruled not held.** On a class or a mentorship, pay already released (K11, M15) is taken back if it has not been sent to the bank, also out of a payout being prepared. Example: ₹800 for session 3 is ready on Monday, staff void session 3 on Tuesday, and Friday's payout leaves it out. If the session is later ruled held, or made up, the pay is dated and released again. In full: [pay for a session not held](./30-pay-for-a-session-not-held.md).
 
-**When the bank already has that pay, it depends on whose fault it was.** The learner's refund is the same either way.
+**When the bank already has that pay, it depends on whose fault it was.** The learner's refund is the same either way. A payout we marked failed counts as at the bank once the bank confirms it.
 
 | Why the session was not held                      | The expert's pay for it                                              | Example: ₹1,500 refunded, ₹1,200 of it the expert's |
 | ------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
@@ -158,13 +158,16 @@ Free sessions a host adds to a sold class or mentorship.
 
 ## 8. Bookings with an organisation
 
-| Id  | Rule                                                | Number                                           | Who can change it | Enforced by                                                                                                 | Why                                          |
-| --- | --------------------------------------------------- | ------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| O1  | Who may book on the organisation's money            | An active member with a programme that covers it | Organisation      | `resolveOrgFunding` (`lib/payments/checkout/org-funding.ts`)                                                | [Organisations](./17-org-funded-checkout.md) |
-| O2  | How many sessions a member may use                  | The programme's limit                            | Organisation      | `recordBookingUtilization` (`lib/api/organizations/program-helpers.ts`)                                     | [Organisations](./17-org-funded-checkout.md) |
-| O3  | Its own refund steps for the bookings it pays for   | Up to 6 steps                                    | Organisation      | `MAX_POLICY_TIERS` (`lib/payments/operations/cancellation-policy.ts`)                                       | [Organisations](./17-org-funded-checkout.md) |
-| O4  | Its staff set, move or make up an expert's sessions | Only inside the expert's hours                   | Code              | `canOverride` (`lib/scheduling/allocate-route.ts`)                                                          | [Moving](./07-rescheduling-flow.md)          |
-| O5  | After an expert leaves, who sets times still owed   | Only the expert                                  | Code              | `EXPERT_LEFT_ORGANISATION` (`app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`) | [Organisations](./17-org-funded-checkout.md) |
+| Id  | Rule                                                 | Number                                            | Who can change it | Enforced by                                                                                                 | Why                                                                                                               |
+| --- | ---------------------------------------------------- | ------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| O1  | Who may book on the organisation's money             | An active member with a programme that covers it  | Organisation      | `resolveOrgFunding` (`lib/payments/checkout/org-funding.ts`)                                                | [Organisations](./17-org-funded-checkout.md)                                                                      |
+| O2  | How many sessions a member may use                   | The programme's limit                             | Organisation      | `recordBookingUtilization` (`lib/api/organizations/program-helpers.ts`)                                     | [Organisations](./17-org-funded-checkout.md)                                                                      |
+| O3  | Its own refund steps for the bookings it pays for    | Up to 6 steps                                     | Organisation      | `MAX_POLICY_TIERS` (`lib/payments/operations/cancellation-policy.ts`)                                       | [Organisations](./17-org-funded-checkout.md)                                                                      |
+| O4  | Its staff set, move or make up an expert's sessions  | Only inside the expert's hours                    | Code              | `canOverride` (`lib/scheduling/allocate-route.ts`)                                                          | [Moving](./07-rescheduling-flow.md)                                                                               |
+| O5  | After an expert leaves, who sets times still owed    | Only the expert                                   | Code              | `EXPERT_LEFT_ORGANISATION` (`app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`) | [Organisations](./17-org-funded-checkout.md)                                                                      |
+| O6  | A booking the organisation and a member both pay for | Each is billed and refunded only for its own part | Code              | `owedBasePaise`, `takeCreditedBaseOff` (`lib/payments/billing/overage-base-carve.ts`)                       | [Extra charges](../finance/50-b2b/06-unpaid-member-charges.md#each-payer-is-billed-and-refunded-for-its-own-part) |
+
+Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If it was billed ₹3,000 and the member then pays the ₹600, it is credited ₹600, and a full refund gives it ₹2,400, not ₹3,000.
 
 ## 9. Decided, not built yet
 

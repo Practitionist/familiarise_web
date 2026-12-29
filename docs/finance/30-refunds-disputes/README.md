@@ -48,6 +48,7 @@ flowchart TB
 | Rule                                                                                                      | Enforced by                                                                                          |
 | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Refunds issued plus what banks took on ended disputes never pass `Payment.amountPaise`                    | trigger `payment_refunds_within_amount`; the refund's own Serializable re-check; the cascade's clamp |
+| `Payment.amountPaise` is never lowered below that sum                                                     | trigger `payment_amount_vs_refunds`                                                                  |
 | The trigger never refuses recording money that already moved                                              | migration `20261213090000_refund_guard_records_outcomes`                                             |
 | Money a payer got twice is booked nowhere and listed once for a person                                    | `lib/payments/dispute-taken-twice.ts` ([chargebacks](02-chargebacks.md#5-what-each-verdict-does))    |
 | An ended dispute with no recorded figure counts its whole disputed amount, so a refund is never too large | `refundableBalancePaise()` in `lib/payments/refundable-balance.ts`                                   |

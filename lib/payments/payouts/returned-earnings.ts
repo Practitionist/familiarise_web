@@ -6,6 +6,7 @@
 import { EarningStatus, type Prisma } from "@prisma/client";
 
 import { EARNINGS_HOLDING_MISS } from "@/lib/booking/misses";
+import { GOODWILL_NAME_PREFIX } from "@/lib/payments/operations/platform-miss";
 import type { Tx } from "@/lib/prisma";
 import {
   applyCappedEarningReversal,
@@ -104,7 +105,9 @@ export async function returnExpertShares(
       tx,
       share,
       kept.paise,
-      { cause: "REFUND", refundId: kept.refundId },
+      kept.name.startsWith(GOODWILL_NAME_PREFIX)
+        ? { cause: "GOODWILL_COVERED" }
+        : { cause: "REFUND", refundId: kept.name },
     );
     await postKeptPayReturned(
       tx,

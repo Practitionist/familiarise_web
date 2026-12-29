@@ -18,7 +18,11 @@ import type {
   Prisma,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
+import {
+  readJobCheckpoint,
+  withCronLock,
+  type CronLease,
+} from "@/lib/cron/with-cron-lock";
 import type { ConfigSkip } from "@/lib/cron/config-skip";
 import { InvalidDateParamError } from "@/lib/cron/date-param";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
@@ -790,6 +794,7 @@ async function readDay(
   isPastDeadline: () => boolean,
   result: SettlementReconResult,
   findings: SettlementFindings,
+  holdForeign: (findings: SettlementFindings) => Promise<void>,
 ): Promise<{ complete: boolean; nextSkip: number }> {
   let offset = skip;
   const cutBy = (bound: "report-pages" | "deadline") => {
@@ -811,6 +816,7 @@ async function readDay(
     result.fetched += fetched;
     result.rejectedRows += rejected;
     findings.foreignLines.push(...foreign);
+    await holdForeign(findings);
     if (rows.length > 0) {
       const stored = await storePage(rows, isPastDeadline, result);
       result.inserted += stored.inserted;
@@ -1157,6 +1163,26 @@ const foreignSettlementIds = (
   ]),
 ];
 
+/**
+ * Adds a settlement with a line not in INR to the stored continuation before any of its
+ * INR lines is stored, so a run that fails later still leaves it held.
+ */
+function foreignHold(
+  stored: Continuation,
+  saveCheckpoint: CronLease["saveCheckpoint"],
+): (findings: SettlementFindings) => Promise<void> {
+  const before = structuredClone(stored);
+  let known = before.settle.foreign.length;
+  return async (findings) => {
+    const foreign = foreignSettlementIds(before, findings);
+    if (foreign.length === known) return;
+    await saveCheckpoint(
+      JSON.stringify({ ...before, settle: { ...before.settle, foreign } }),
+    );
+    known = foreign.length;
+  };
+}
+
 interface RunOutput {
   result: SettlementReconResult;
   findings: SettlementFindings;
@@ -1173,11 +1199,20 @@ async function reconcileOneDay(
   client: RazorpayClient,
   day: IstDay,
   isPastDeadline: () => boolean,
+  saveCheckpoint: CronLease["saveCheckpoint"],
 ): Promise<RunOutput> {
   const result = emptyResult();
   const findings = noFindings();
   const state = await readContinuation();
-  const read = await readDay(client, day, 0, isPastDeadline, result, findings);
+  const read = await readDay(
+    client,
+    day,
+    0,
+    isPastDeadline,
+    result,
+    findings,
+    foreignHold(state, saveCheckpoint),
+  );
   result.foreignLines = foreignEntityIds(findings).length;
   const foreign = foreignSettlementIds(state, findings);
   if (foreign.length > state.settle.foreign.length) {
@@ -1219,10 +1254,12 @@ async function reconcileFromContinuation(
   client: RazorpayClient,
   now: Date,
   isPastDeadline: () => boolean,
+  saveCheckpoint: CronLease["saveCheckpoint"],
 ): Promise<RunOutput> {
   const result = emptyResult();
   const findings = noFindings();
   const state = await readContinuation();
+  const holdForeign = foreignHold(state, saveCheckpoint);
   const yesterday = istDayOf(new Date(now.getTime() - DAY_MS));
   const dayBefore = istDayFrom(new Date(yesterday.start.getTime() - DAY_MS));
   const readBefore = state.read ? dayFromKey(state.read) : null;
@@ -1235,7 +1272,15 @@ async function reconcileFromContinuation(
   // A date whose report throws is noted and never ends the run.
   const readSafely = async (day: IstDay, skip: number) => {
     try {
-      return await readDay(client, day, skip, isPastDeadline, result, findings);
+      return await readDay(
+        client,
+        day,
+        skip,
+        isPastDeadline,
+        result,
+        findings,
+        holdForeign,
+      );
     } catch (error) {
       findings.reportFailures.push({
         date: dayKey(day),
@@ -1421,7 +1466,7 @@ async function reconcileGatewaySettlements(
   now: Date,
   startedAt: number,
   manualDay: IstDay | null,
-  signal: AbortSignal,
+  { signal, saveCheckpoint }: CronLease,
 ): Promise<RunOutput> {
   const client = getRazorpayClient();
   if (!client) {
@@ -1436,8 +1481,8 @@ async function reconcileGatewaySettlements(
   }
   const isPastDeadline = untilAborted(startDeadline(startedAt), signal);
   return manualDay
-    ? reconcileOneDay(client, manualDay, isPastDeadline)
-    : reconcileFromContinuation(client, now, isPastDeadline);
+    ? reconcileOneDay(client, manualDay, isPastDeadline, saveCheckpoint)
+    : reconcileFromContinuation(client, now, isPastDeadline, saveCheckpoint);
 }
 
 /** Reports once per run, and only when a line disagrees with our books. */
@@ -1589,12 +1634,12 @@ export async function runReconcileGatewaySettlements(
   return withCronLock(
     "reconcile-gateway-settlements",
     { failMode: "closed" },
-    async ({ signal }) => {
+    async (lease) => {
       const run = await reconcileGatewaySettlements(
         now,
         startedAt,
         manualDay,
-        signal,
+        lease,
       );
       reportMismatches(run.result);
       await reportSettlementFindings(run.result, run.findings);
