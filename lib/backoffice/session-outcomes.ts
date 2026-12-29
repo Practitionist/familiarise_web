@@ -1027,7 +1027,7 @@ export async function overturnSessionOutcome(args: {
   occurrenceId: string;
   outcome: OccurrenceOutcome;
   actorUserId: string;
-  assertInTx?: OverturnArgs["assertInTx"];
+  assertInTx?: (tx: Tx) => Promise<void>;
 }) {
   const occ = await prisma.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },

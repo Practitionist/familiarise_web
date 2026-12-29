@@ -85,7 +85,7 @@ async function releasingRefusal(error: unknown): Promise<OpsRefusal | null> {
 const inOneOrder = (charges: readonly RefundCharge[]) =>
   charges
     .map((c) => `${c.paymentId}:${c.newPaise}:${c.priorPaise}`)
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .join();
 
 /** Refuses a decision that would no longer move exactly what the limit judged, more or less. */
