@@ -82,9 +82,14 @@ export interface MentorshipEntitlement {
 
 const COMPLETED_STATUSES = new Set(["COMPLETED", "UNVERIFIED"]);
 
+/** The fields that decide whether a session counts, whenever it is. */
+type OccurrenceState = Partial<
+  Pick<EntitlementOccurrence, "completionStatus" | "isTentative" | "deletedAt">
+>;
+
 /** Twin of `isDeadOccurrence` (lib/appointments/occurrences.ts), kept
  * Prisma-free: a tombstone or a released/cancelled status counts nothing. */
-function isLiveOccurrence(o: EntitlementOccurrence): boolean {
+function isLiveOccurrence(o: OccurrenceState): boolean {
   if (o.deletedAt) return false;
   return (
     o.completionStatus !== "CANCELLED" && o.completionStatus !== "RESCHEDULED"
@@ -113,12 +118,12 @@ export function isVerifiedDelivery(o: {
 }
 const isCompleted = isCompletedOccurrence;
 
-function isScheduled(o: EntitlementOccurrence): boolean {
+function isScheduled(o: OccurrenceState): boolean {
   return (o.completionStatus ?? "SCHEDULED") === "SCHEDULED" && !o.isTentative;
 }
 
 /** Takes up one of its plan week's sessions: live, and scheduled or done. */
-export function holdsPlanWeek(o: EntitlementOccurrence): boolean {
+export function holdsPlanWeek(o: OccurrenceState): boolean {
   return isLiveOccurrence(o) && (isCompleted(o) || isScheduled(o));
 }
 
