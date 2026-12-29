@@ -183,7 +183,7 @@ Every case: after a refusal, R-02 shows **no** new plan row; after a save, recor
 **Probe further:**
 
 - Call step 1 thirty times quickly: when does the rate limiter answer, and with what status and copy?
-- `startsAt` 200 days ahead: accepted? (Checkout refuses starts past 90 days, SU-27; the endpoint doesn't.) Report the mismatch if the checkout page lets you pick such a date and shows a warning for it. `nextStartsAt` must be null there: it is never past 90 days.
+- `startsAt` 200 days ahead: accepted? (Checkout refuses starts past 90 days, SU-26; the endpoint doesn't.) Report the mismatch if the checkout page lets you pick such a date and shows a warning for it. `nextStartsAt` must be null there: it is never past 90 days.
 
 ## SU-20 — The endpoint counts today's bookings; the publish gate does not
 

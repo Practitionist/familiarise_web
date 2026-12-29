@@ -227,7 +227,7 @@ describe("assessFeasibility", () => {
 });
 
 describe("hostFeasibilityWarnings", () => {
-  it("names the short weeks and what happens to unplaced sessions", () => {
+  it("says how many sessions can't fit and what happens to them", () => {
     const busy = [0, 2].map((offset) => {
       const day = MONDAY + offset * 24 * HOUR;
       return { startMs: day + 18 * HOUR, endMs: day + 20 * HOUR };
@@ -250,7 +250,8 @@ describe("hostFeasibilityWarnings", () => {
       ownSessionStarts: [start],
       windows: eveningWindows([0, 2, 4], 4),
     });
-    expect(hostFeasibilityWarnings(report, 3, 11)).toEqual([]);
+    // One of 36 is placed: every week must take three, the placed one included.
+    expect(hostFeasibilityWarnings(report, 3, 35)).toEqual([]);
   });
 
   it("is silent when every week fits", () => {

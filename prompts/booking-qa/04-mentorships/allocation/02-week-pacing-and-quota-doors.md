@@ -33,7 +33,7 @@
 
 - At 390×844 the cards scroll sideways and the page does not; on a long plan the open week is in view when the page opens.
 - Release a week-2 session for a move: week 2 reads "Needs attention: 1 needs a new time". In a plan whose first week passed one session short, week 1 reads "Needs attention: 1 not placed".
-- With both weeks full, click **Auto-schedule this week**. What happens? Expect a refusal or a "nothing to place" answer (`noChange`); a 500 is a **BUG**.
+- With both weeks full, **Auto-schedule this week** is off and the page says "Every session that can be scheduled now already has a time." A button that still works there is a **BUG** (P2).
 - Does the heading's "next opens" date match the first day of week 2 (when week 3 opens) in IST? For B2 in London the same instant is 18:30 the day before; does B2's side show any "next sessions get scheduled on…" hint?
 
 ## SU-52 — The next week opens on its own date, with a nudge

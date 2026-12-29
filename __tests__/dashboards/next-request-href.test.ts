@@ -1,6 +1,7 @@
 /**
- * "Next request": the first booking in the Requests list's own order that the
- * expert must still answer, other than the one on screen.
+ * "Next request": the first booking after the one on screen, in the Requests
+ * list's own order, that the expert must still answer. The page itself then
+ * tries the other tab and the top of the list.
  */
 import { describe, expect, it } from "vitest";
 import { nextRequestHref } from "@/lib/dashboard/requests-inbox-state";

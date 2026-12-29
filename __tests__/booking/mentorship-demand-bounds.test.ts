@@ -137,7 +137,7 @@ function fakeDb(rows: unknown[], limit: number | null = null) {
 }
 
 describe("bound 1: checkout counts sold-but-unplaced plans", () => {
-  it("refuses the third of three buyers on six weekly hours", () => {
+  it("leaves no room for the third of three buyers on six weekly hours", () => {
     const threeAWeek = { sessionMinutes: 60, count: 3 };
     expect(room(hourWindows(6), [])).toBe(3);
     expect(room(hourWindows(6), [threeAWeek])).toBe(3);

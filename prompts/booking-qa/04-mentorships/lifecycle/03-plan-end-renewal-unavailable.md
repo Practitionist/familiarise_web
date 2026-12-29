@@ -6,7 +6,7 @@
 
 ## SU-78 — Plan end with sessions never held: pro-rata refund [sweep] [local]
 
-**Why it matters:** the checkout notice promised "Sessions that can't be scheduled before the plan ends are refunded."
+**Why it matters:** the checkout notice promised "If some do, the rest is refunded when the plan ends."
 
 **Setup:** B2's `qa-SU-14` plan (SU-45: 2 or 3 sessions placed, the rest never). Owner-approved: move every placed session into the past and mark it `COMPLETED`, then set `planEndsAt` to 1 hour ago (and `schedulingPeriodStartsAt` back by the same shift). Record D = delivered sessions, T = `sessionsTotal` (12), P = `Payment.amount`, R = refunds already on the payment.
 
@@ -142,7 +142,7 @@
 - Step 1: warnings "No availability is published, so no session can be placed." and "Sessions that never get a time are refunded to the client when the plan ends." Grid cells closed.
 - Step 2: 400 `SLOT_SHORTAGE` with `placeableSessions: 0`; no partial dialog (nothing fits).
 - Step 3: B3 sees the plan as active, with weeks 1–2 delivered or upcoming. Record whether anything tells B3 that the expert has no hours, that unheld sessions are refunded at plan end, or that cancelling now refunds the never-scheduled sessions at 100%.
-- Step 4: "None of your N sessions in the first 4 weeks can get a time right now. …" with a box to tick, and 409 `ROOM_UNCONFIRMED` without the tick. No "Start on … instead" link, because no counted week has room. The tick lets B1 pay, so don't.
+- Step 4: "None of your N sessions in the first 4 weeks can get a time right now. …" with a box to tick, and 409 `ROOM_UNCONFIRMED` without the tick. No "Start on … instead" link, because no week in the next 90 days has room. The tick lets B1 pay, so don't.
 
 **Probe further:**
 

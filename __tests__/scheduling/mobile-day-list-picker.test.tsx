@@ -505,13 +505,21 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
           atom("2026-11-04T10:00:00Z", { limitReached: true }),
           atom("2026-11-04T10:30:00Z", { limitReached: true }),
         ],
-        { quota: QUOTA },
+        {
+          // This week and the next are full, so week 4 opens on 9 Nov.
+          quota: {
+            ...QUOTA,
+            weekNumber: 4,
+            windowStart: "2026-11-09T00:00:00.000Z",
+            windowEnd: "2026-11-16T00:00:00.000Z",
+          },
+        },
       ),
     );
     await mount({ mentorshipId: "sub-1" });
     expect(screen.getByText("Limit reached")).toBeInTheDocument();
     expect(
-      screen.getAllByText(/Week 3 of 26 is set · next opens Mon,? 2 Nov/)
+      screen.getAllByText(/Week 4 of 26 is set · next opens Mon,? 9 Nov/)
         .length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/time is free in these two weeks/)).toBeNull();

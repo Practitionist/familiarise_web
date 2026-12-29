@@ -1,5 +1,5 @@
-// A past session stays in its own week, is named as past, and only weeks that
-// are over fold away.
+// A past session stays in its own week and is named as past; only the weeks
+// before the next coming session fold away.
 
 import { expect, it } from "vitest";
 import * as React from "react";
@@ -44,7 +44,7 @@ it("lists a past session inside the week it belongs to, marked as past", () => {
   expect(screen.queryByRole("button", { name: /past session/ })).toBeNull();
 });
 
-it("folds only a week that is over, and shows it as its week", () => {
+it("folds the weeks before the next coming session, and shows them as their weeks", () => {
   renderPlan(9, [0, 1, 7, 12]);
   expect(screen.queryByRole("region", { name: "Week 1" })).toBeNull();
   const week2 = screen.getByRole("region", { name: "Week 2" });
