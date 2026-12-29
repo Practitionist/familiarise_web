@@ -47,7 +47,7 @@ A refund at a plan's end or on a cancel prices many sessions at once and names n
 
 Example: the expert cancels a plan and ₹24,000 is being sent. Session 8's absence would be confirmed now, but stays unconfirmed. The next pass after the ₹24,000 is done confirms it, records the strike and sends its ₹1,500.
 
-A plan paid in referral credit cannot be split, so one session's credit is a person's to return. When that session is found not held after the plan's shares were dated, the item holds them until it is answered (`queuePartialCreditReturn`).
+A plan paid in referral credit cannot be split, so one session's credit is a person's to return. When that session is found not held after the plan ended and its shares were dated, the item holds them until it is answered (`queuePartialCreditReturn`).
 
 ## The lock order
 

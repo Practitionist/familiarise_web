@@ -378,7 +378,7 @@ describe.each([
   });
 });
 
-it("a plan's queued credit return holds nothing: its delivered earnings are paid", async () => {
+it("a running plan's queued credit return holds nothing: its delivered earnings are paid", async () => {
   const s = await expertPayout();
   mine.add(s.payoutId);
   await creditReturn.before(s);

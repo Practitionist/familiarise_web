@@ -20,6 +20,7 @@ import {
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { RefundValidationError } from "./refund";
 import {
+  ENDED_PLAN_STATUSES,
   PARTIAL_CREDIT_CLOSED_PREFIX,
   PARTIAL_CREDIT_PREFIX,
 } from "./refund-purpose";
@@ -52,8 +53,6 @@ export function wholeReturnPaise(
     ? creditStillUsedPaise(db, payment.id)
     : owedBalancePaise(payment.amountPaise, payment);
 }
-
-const ENDED_PLAN_STATUSES = new Set<string>(["CANCELLED", "COMPLETED"]);
 
 /**
  * An operator decides a queued partial credit return owes nothing: a plan's

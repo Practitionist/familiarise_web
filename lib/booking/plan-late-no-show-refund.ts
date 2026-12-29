@@ -16,7 +16,10 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
-import { holdForCreditReturnTx } from "@/lib/payments/operations/partial-credit";
+import {
+  holdForCreditReturnTx,
+  openCreditItemsOn,
+} from "@/lib/payments/operations/partial-credit";
 import { PARTIAL_CREDIT_PREFIX } from "@/lib/payments/operations/refund-purpose";
 import {
   heldMarkerRefusal,
@@ -77,7 +80,7 @@ export function lateNoShowRefundPaise(
   );
 }
 
-/** Queues one session of a credit-paid booking for an operator's credit return, once per session, and holds the payment's pay until it is answered. */
+/** Queues one session of a credit-paid booking for an operator's credit return, once per session, and holds the pay it leaves in doubt until it is answered. */
 export async function queuePartialCreditReturn(
   tx: Tx,
   args: {
@@ -111,7 +114,9 @@ export async function queuePartialCreditReturn(
     },
     correlationId,
   });
-  await holdForCreditReturnTx(tx, args.paymentId);
+  if ((await openCreditItemsOn(tx, [args.paymentId])).length > 0) {
+    await holdForCreditReturnTx(tx, args.paymentId);
+  }
 }
 
 /**
