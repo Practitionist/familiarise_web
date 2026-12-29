@@ -145,7 +145,7 @@ export interface FeeCredit {
   /** The figure staff send now: it shrinks when another debt uses the money. */
   duePaise: number;
   since: Date | null;
-  /** What it was taken for. */
+  /** What the unsent money had been taken for. */
   of: { fee: boolean; sessionPay: boolean };
 }
 
@@ -155,32 +155,35 @@ export async function readFeeCredit(
   payee: ClawbackPayee,
 ): Promise<FeeCredit> {
   let balancePaise = 0;
-  let unsentPaise = 0;
+  /** What is unsent of each. A transfer names neither, so it is counted on the fees first. */
+  let feePaise = 0;
+  let payPaise = 0;
   let since: Date | null = null;
-  const of = { fee: false, sessionPay: false };
   for (const { key, paise, at } of await readDebtMoves(db, payee)) {
     const paidBefore = Math.max(0, -balancePaise);
     balancePaise += paise;
     const givenPay = key.startsWith(GIVEN_PAY_KEY);
     const theirs = Math.max(0, -balancePaise) - paidBefore;
     if (givenPay || startsWithAny(key, VOIDED_FEE_KEYS)) {
-      unsentPaise += theirs;
-      if (theirs > 0) {
-        since = at;
-        of[givenPay ? "sessionPay" : "fee"] = true;
-      }
+      if (givenPay) payPaise += theirs;
+      else feePaise += theirs;
+      if (theirs > 0) since = at;
     } else if (startsWithAny(key, TAKEN_AGAIN_KEYS)) {
-      unsentPaise = Math.max(0, unsentPaise + theirs);
+      const fromPay = Math.min(payPaise, -theirs);
+      payPaise -= fromPay;
+      feePaise = Math.max(0, feePaise + theirs + fromPay);
     } else if (startsWithAny(key, SENT_FEE_KEYS)) {
-      unsentPaise -= paise;
+      const fromFees = Math.min(feePaise, paise);
+      feePaise -= fromFees;
+      payPaise -= paise - fromFees;
     }
-    if (unsentPaise <= 0) Object.assign(of, { fee: false, sessionPay: false });
   }
+  const unsentPaise = feePaise + payPaise;
   return {
     unsentPaise,
     duePaise: Math.max(0, Math.min(unsentPaise, -balancePaise)),
     since,
-    of,
+    of: { fee: feePaise > 0, sessionPay: payPaise > 0 },
   };
 }
 

@@ -192,7 +192,8 @@ export function returnedMoneySentMessage(
   sentPaise: number,
   organisation: boolean,
 ): string {
-  return `We sent ${organisation ? "your organisation" : "you"} ${rupees(sentPaise)} by bank transfer: money that had been taken from a payout and is no longer owed.`;
+  const who = organisation ? "your organisation" : "you";
+  return `We sent ${who} ${rupees(sentPaise)} by bank transfer: money ${who} had already paid us that is no longer owed.`;
 }
 
 /** The Earnings page's one line while the expert owes the platform money. */

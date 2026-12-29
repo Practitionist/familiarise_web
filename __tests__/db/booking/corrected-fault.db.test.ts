@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import "./harness-payout-mock-setup";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
+import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   expertRows,
@@ -27,6 +28,7 @@ import {
 } from "./harness-pay-by-fault";
 import { declareOver, incidentOver } from "./harness-incident";
 import { sweepOwed } from "./harness-ban";
+import { FEE, takeFromPayout } from "./harness-dispute-fees";
 import { seedCapturedConsultation } from "./harness-discovery";
 import { sessionHeldDaysAgo } from "./harness-release-doors";
 import { seedCompletedPayout } from "./harness-payouts";
@@ -46,7 +48,12 @@ import {
   reportClaimedNoShows,
 } from "../../../lib/booking/platform-incidents";
 import { readFeeCreditItems } from "../../../lib/backoffice/fee-credits";
-import { recordFeeSentTx } from "../../../lib/payments/payouts/fee-debt";
+import { formatNotificationDateTime } from "../../../lib/novu/humanize";
+import {
+  liftFeeDebt,
+  raiseFeeDebt,
+  recordFeeSentTx,
+} from "../../../lib/payments/payouts/fee-debt";
 import {
   getIndianFinancialYear,
   getIndianFYQuarter,
@@ -159,6 +166,27 @@ describe("every session was held and paid, then the last was lost and refunded",
     expect(await tdsReversedPaise(w.payout.id)).toBe(0);
   });
 
+  it("tax given back in the current quarter: its row is updated while unfiled, and refuses the correction once filed", async () => {
+    const w = await paySent(4);
+    await lost(w, 4, THEIRS, []);
+    const reversal = { payoutId: w.payout.id, isReversal: true };
+    await prisma.tDSRecord.updateMany({
+      where: reversal,
+      data: { isReportedInForm26Q: true, challanNumber: "C1" },
+    });
+    const before = await expertBooks(w);
+    await expect(ruled(w.cls, 4, OURS)).rejects.toThrow("is filed or moved");
+    expect(await expertBooks(w)).toEqual(before);
+
+    await prisma.tDSRecord.updateMany({
+      where: reversal,
+      data: { isReportedInForm26Q: false, challanNumber: null },
+    });
+    await ruled(w.cls, 4, OURS);
+    const rows = await prisma.tDSRecord.findMany({ where: reversal });
+    expect(rows.map((r) => Number(r.tdsAmountPaise))).toEqual([0]);
+  });
+
   it("the bank hands the payout back after the correction: the platform bears nothing and three shares wait", async () => {
     for (const [first, later] of [
       [THEIRS, [OURS]],
@@ -261,6 +289,49 @@ describe("the pay had moved on before the correction", () => {
     await ruled(w.cls, 4, THEIRS);
     expect(await listed(w)).toEqual([]);
     expect((await expertBooks(w)).owes).toBe(0);
+  });
+
+  it("a returned bank fee waits beside it: corrected back, the list and the notice name the fee alone", async () => {
+    const { w } = await owing();
+    await moreReady(w);
+    const next = await mintApproved(w.host.expertProfileId);
+    await deliverCompletion(await send(next.id, razorpayX.createPayout));
+    const payee = {
+      rail: "EXPERT" as const,
+      expertProfileId: w.host.expertProfileId,
+    };
+    const fee = {
+      payee,
+      key: `dispute-fee:${randomUUID()}:CHARGEBACK`,
+      amountPaise: FEE,
+      other: { kind: "CASH" as const },
+      description: "bank fee",
+      paymentId: null,
+    };
+    await prisma.$transaction((tx) => raiseFeeDebt(tx, fee));
+    await takeFromPayout(payee, FEE);
+    await prisma.$transaction((tx) => liftFeeDebt(tx, fee));
+    await ruled(w.cls, 4, OURS);
+    const [both] = await listed(w);
+    expect(both.message).toContain("a bank fee");
+    expect(both.message).toContain("pay for a session");
+
+    await ruled(w.cls, 4, THEIRS);
+
+    const [item] = await listed(w);
+    expect(item.feeCredit.amountPaise).toBe(FEE);
+    expect(item.message).toContain("a bank fee");
+    expect(item.message).not.toContain("pay for a session");
+    const before = (await noticesWith("a bank fee")).length;
+    await prisma.$transaction((tx) =>
+      recordFeeSentTx(tx, {
+        payee,
+        amountPaise: FEE,
+        bankReference: `UTR${Date.now()}`,
+        sentOn: "2026-12-01",
+      }),
+    );
+    expect((await noticesWith("a bank fee")).slice(before)).toHaveLength(1);
   });
 
   it("an unsent payout holding the debt back is cancelled, so nothing is sent by hand", async () => {
@@ -438,20 +509,50 @@ describe("the payout that carried the pay had not settled", () => {
   });
 });
 
+/** Every money notice in the outbox whose words hold `phrase`, oldest first. */
+const noticesWith = async (phrase: string) =>
+  (
+    await prisma.notificationOutbox.findMany({
+      where: { workflowId: "payout-clawback" },
+      orderBy: { createdAt: "asc" },
+    })
+  )
+    .map((row) => JSON.stringify(row))
+    .filter((row) => row.includes(phrase));
+
+it("two sessions' pay moves with one late confirmation: one notice each, with its own day and amount", async () => {
+  const w = await paySent(4, false);
+  await lost(w, 4, THEIRS, []);
+  await lost(w, 3, THEIRS, []);
+  await deliverFailure(w.providerPayoutId, { code: "bank_down" });
+  await ruled(w.cls, 4, OURS);
+  await ruled(w.cls, 3, OURS);
+  const before = (await noticesWith("corrected our record")).length;
+
+  await deliverCompletion(w.providerPayoutId);
+
+  const told = (await noticesWith("corrected our record")).slice(before);
+  expect(told).toHaveLength(2);
+  for (const id of w.cls.occurrenceIds.slice(2)) {
+    const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id },
+      select: { startsAt: true },
+    });
+    const day = formatNotificationDateTime(startsAt)!;
+    expect(told.filter((row) => row.includes(day))).toHaveLength(1);
+  }
+  expect(await expertBooks(w)).toMatchObject({
+    owes: 0,
+    borneByPlatform: 2 * SHARE,
+  });
+});
+
 it("the expert is told, with the session's day and the amount", async () => {
   const w = await paySent(4);
   await lost(w, 4, THEIRS, []);
   const { owes } = await expertBooks(w);
   const rupees = (owes / 100).toLocaleString("en-IN");
-  const bodies = async () =>
-    (
-      await prisma.notificationOutbox.findMany({
-        where: { workflowId: "payout-clawback" },
-        orderBy: { createdAt: "asc" },
-      })
-    )
-      .map((row) => JSON.stringify(row))
-      .filter((row) => row.includes("corrected our record"));
+  const bodies = () => noticesWith("corrected our record");
   const before = (await bodies()).length;
   await ruled(w.cls, 4, OURS);
   const given = (await bodies()).slice(before);

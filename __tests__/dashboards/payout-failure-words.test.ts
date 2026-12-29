@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { payoutFailureLine } from "@/lib/dashboard/payout-failure-words";
+import {
+  payoutFailureLine,
+  returnedMoneySentMessage,
+} from "@/lib/dashboard/payout-failure-words";
 
 const exhausted = {
   status: "FAILED",
@@ -19,5 +22,14 @@ it("a third transient failure promises the weekly payout only while one can pay 
   );
   expect(payoutFailureLine({ ...exhausted, retryPossible: false })).toBe(
     "We tried three times to send your payout of ₹4,000 and the transfer didn't go through.",
+  );
+});
+
+it("money sent back is called what it is, however it had reached us: from a payout or by bank transfer", () => {
+  expect(returnedMoneySentMessage(120_000, false)).toBe(
+    "We sent you ₹1,200 by bank transfer: money you had already paid us that is no longer owed.",
+  );
+  expect(returnedMoneySentMessage(120_000, true)).toBe(
+    "We sent your organisation ₹1,200 by bank transfer: money your organisation had already paid us that is no longer owed.",
   );
 });
