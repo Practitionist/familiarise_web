@@ -50,6 +50,10 @@ vi.mock("../../lib/booking/class-sessions", () => ({
   prepareClassVoidEmail: vi.fn(async () => null),
 }));
 // The class stands; a cancelled one has its own suite on Postgres.
+// No seat was released from these classes.
+vi.mock("../../lib/booking/released-seat-outage", () => ({
+  oweReleasedSeats: vi.fn(async () => undefined),
+}));
 vi.mock("../../lib/booking/cancelled-class-miss", () => ({
   settleCancelledClassMissTx: vi.fn(async () => undefined),
 }));

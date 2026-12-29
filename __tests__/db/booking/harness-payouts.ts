@@ -83,6 +83,28 @@ export async function seedCompletedPayout(
   return payout.id;
 }
 
+/** The expert owes `paise` clawed back from an earlier completed payout. */
+export async function seedDebt(expertProfileId: string, paise: number) {
+  const payoutId = await seedCompletedPayout(expertProfileId, paise);
+  await postLedgerTxn(prisma, {
+    idempotencyKey: `clawback:rfnd_dbtier_${randomUUID()}:${payoutId}`,
+    kind: "PAYOUT",
+    payoutId,
+    postings: [
+      {
+        account: { kind: "EXPERT_RECEIVABLE", expertProfileId },
+        direction: "DEBIT",
+        amountPaise: paise,
+      },
+      {
+        account: { kind: "EXPERT_PAYABLE", expertProfileId },
+        direction: "CREDIT",
+        amountPaise: paise,
+      },
+    ],
+  });
+}
+
 /** The tax withholding reversed on a payout so far, in paise (a positive figure). */
 export async function tdsReversedPaise(payoutId: string) {
   const rows = await prisma.tDSRecord.findMany({

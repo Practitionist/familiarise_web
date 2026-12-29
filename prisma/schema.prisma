@@ -4130,7 +4130,7 @@ model Mentorship {
   sessionsReturned Int @default(0)
 
   /// Sessions the expert dropped back to the plan ("I can't make this
-  /// session"); each moved the plan end 7 days later. CHECK 0..2 in the migration.
+  /// session"); each moved the plan end 7 days later. CHECK >= 0 in the migration.
   sessionsDroppedByExpert Int @default(0)
 
   /// Weekly cap and session length frozen at purchase; plan edits never move

@@ -103,7 +103,7 @@ A void with a negative verdict settles only once that verdict is confirmed. A we
 
 ### Why the rounding remainder goes on the highest session number
 
-**Decided** 24 December 2026. **Enforced by** `sessionPrices()` in `lib/booking/class-series.ts`, used by every door, preview and reader.
+**Decided** 24 December 2026. **Enforced by** `sessionPrices()` in `lib/booking/class-series.ts`, used by every door, preview and reader. On a closed plan the last session its close kept carries it (`planSessionPaise()`): all 24 sessions of a ₹36,000.23 plan return ₹36,000.23.
 
 Refunding sessions one by one and together must return the same sum, and the last session is the last to be delivered, so while it is undelivered the undelivered sessions are worth exactly `amount − unit × delivered`. A refund already sent or stamped is a stored figure and is never re-priced; a session returned at the plain unit counts as returned, and its paise go with the seat's next one (`sessionOutstandingPaise`).
 

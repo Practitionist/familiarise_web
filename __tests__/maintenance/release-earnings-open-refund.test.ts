@@ -119,6 +119,13 @@ it("the claim also keeps an earning whose booking owes a miss PENDING", async ()
               }),
             },
           },
+          {
+            occurrences: {
+              none: expect.objectContaining({
+                appointment: { mentorship: { status: "CANCELLED" } },
+              }),
+            },
+          },
         ],
       },
     },

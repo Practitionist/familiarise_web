@@ -242,9 +242,9 @@ Priya's payment is still ₹1,000.00, and Hannah has used one of her two moves f
 
 ### Why an expert may drop one plan session
 
-**Decided** 12 December 2026 by the owner. **Enforced by** `dropSessionToPlan()` and CHECK `mentorship_sessions_dropped_by_expert_range`.
+**Decided** 12 December 2026 by the owner, the third drop on 28 December. **Enforced by** `dropSessionToPlan()` and `dropStrike()`.
 
-An expert who could not make one session could only propose another time, cancel the whole plan or not show up. A drop returns the session to the plan and moves the plan end 7 days, at most twice per plan, so a paid plan cannot be stretched for months. Inside 24 hours it is a strike, so short notice stays costly. The door is on [cancellation](./08-cancellation-flow.md).
+An expert who could not make one session could only propose another time, cancel the whole plan or not show up. A drop returns the session to the plan and moves the plan end 7 days. Inside 24 hours it is a strike, and so is every drop after the plan's first two, whatever the notice, so stretching a plan stays costly while an honest expert always has a way out. The door is on [cancellation](./08-cancellation-flow.md).
 
 ### Why a sold webinar or series moves only twice
 

@@ -45,7 +45,7 @@ import {
 } from "@/lib/booking/reschedule-caps";
 import { PROPOSAL_MAX_LIFETIME_HOURS } from "@/lib/booking/reschedule-proposals";
 import { RETIME_FREE_LEAVE_MAX_MS } from "@/lib/booking/retime-leave";
-import { DROP_CAP } from "@/lib/booking/session-drop-rules";
+import { FREE_DROPS } from "@/lib/booking/session-drop-rules";
 import { VOID_LOSS_MINUTES } from "@/lib/booking/session-outcome";
 import {
   RETURN_CAP,
@@ -170,7 +170,7 @@ const NUMBERS: Record<string, string> = {
   M8: `${list(WEEK_NUDGE_DAYS)} days`,
   M9: `No limit until set, then ${MAX_ACTIVE_PLAN_CLIENTS_RANGE.min} to ${MAX_ACTIVE_PLAN_CLIENTS_RANGE.max}`,
   M10: `${RETURN_CAP} per plan, ${RETURN_NOTICE_HOURS} hours ahead`,
-  M11: `${DROP_CAP} per plan`,
+  M11: `${FREE_DROPS} per plan`,
   M12: `${RETURN_EXTENSION_MS / DAY} days`,
   M15: `${HOLD.MENTORSHIP / 24} days`,
   W1: `${MAX_GROUP_SESSION_PARTICIPANTS}`,

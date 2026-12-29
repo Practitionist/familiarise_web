@@ -272,6 +272,20 @@ export function liveLearnerSeat(): Prisma.AppointmentParticipantWhereInput {
   return { ...liveParticipant(), role: "LEARNER" };
 }
 
+/** The learner side of a session's verdict: a live seat, or the seat a plan's cancel released while the session waited for it. */
+export function learnerSeatForVerdict(): Prisma.AppointmentParticipantWhereInput {
+  return {
+    role: "LEARNER",
+    OR: [
+      liveParticipant(),
+      {
+        status: "CANCELLED",
+        appointment: { mentorship: { status: "CANCELLED" } },
+      },
+    ],
+  };
+}
+
 /**
  * A collaborator's own participant row is history: it opens no room or chat
  * and counts as nobody. Gates and counts spread this into their seat filter.
