@@ -3,7 +3,7 @@ title: What the database enforces
 type: reference
 audience: engineers adding a rule, a delete path or a check on money and bookings
 status: live
-last-reviewed: 2026-12-27
+last-reviewed: 2026-12-29
 ---
 
 # What the database enforces
@@ -20,7 +20,7 @@ Every guard is SQL in `prisma/migrations`. The folders `0_baseline_04_booking_gu
 git grep -n '<constraint or table name>' -- prisma/migrations
 ```
 
-The object check (`scripts/ci/check-db-sidecars.ts`, `npm run db:check`) replays the history, drops and renames included, and fails when a database lacks an object it leaves in place.
+The object check (`scripts/ci/check-db-sidecars.ts`, `npm run db:check`) replays the history, drops and renames included, and fails when a database lacks an object it leaves in place. It finds a function by its arguments and return type, so another version with the same name does not count.
 
 | Kind                 | What it can hold                                  | When it speaks             | What the caller sees                          |
 | -------------------- | ------------------------------------------------- | -------------------------- | --------------------------------------------- |
@@ -49,19 +49,23 @@ Seven constraint triggers run at `COMMIT`. A transaction may therefore write its
 
 The refund check writes the payment row without changing a value, so two refunds, or a refund and a lower amount, are counted one after the other. A plain lock would not be enough: a transaction with an older snapshot would not see the other refund. The write makes it fail with `40001`, and it retries. A lost, charge-refunded or closed dispute counts its recorded deduction, or its whole amount while no deduction is recorded.
 
-| Rule                                                                                                    | Guard                                                                   |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| A wallet's balance is never below zero                                                                  | `billing_account_wallet_nonnegative`                                    |
-| The shares of a rate card make exactly 10,000 basis points                                              | `rate_card_bps_sum_is_whole`                                            |
-| One earning per payment, expert, role and cycle                                                         | `expert_earnings_occurrence_key`, `organization_earnings_split_key`     |
-| A batched earning names its payout                                                                      | `expert_earnings_batched_has_payout`, `org_earnings_batched_has_payout` |
-| A payout is retried at most twice, and each retry names the last                                        | `expert_payout_attempt_chain`                                           |
-| A payout held by a gate is never approved by the system                                                 | `expert_payout_held_never_auto_approved`                                |
-| A bank account counts as verified only after its name check                                             | `payout_account_verified_name_passed`                                   |
-| A dispute names exactly one receipt: a payment, a wallet top-up, an invoice payment or a parked capture | `dispute_one_receipt`                                                   |
-| A credit note has exactly one cause                                                                     | `credit_note_trigger_xor`                                               |
-| One welcome discount in use per person                                                                  | `Payment_live_welcome_discount_user_key`                                |
-| A credit pool's budget is a whole number of rupees, at least ₹1                                         | `credit_pool_config_pricing_sane`                                       |
+| Rule                                                                                                                          | Guard                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A wallet's balance is never below zero                                                                                        | `billing_account_wallet_nonnegative`                                    |
+| The shares of a rate card make exactly 10,000 basis points                                                                    | `rate_card_bps_sum_is_whole`                                            |
+| One earning per payment, expert, role and cycle, and for organisations per organisation too. An empty value counts as a value | `expert_earnings_occurrence_key`, `organization_earnings_split_key`     |
+| A batched earning names its payout                                                                                            | `expert_earnings_batched_has_payout`, `org_earnings_batched_has_payout` |
+| A payout is retried at most twice, and each retry names the last                                                              | `expert_payout_attempt_chain`                                           |
+| A payout held by a gate is never approved by the system                                                                       | `expert_payout_held_never_auto_approved`                                |
+| A bank account counts as verified only after its name check                                                                   | `payout_account_verified_name_passed`                                   |
+| A dispute names exactly one receipt: a payment, a wallet top-up, an invoice payment or a parked capture                       | `dispute_one_receipt`                                                   |
+| A credit note has exactly one cause                                                                                           | `credit_note_trigger_xor`                                               |
+| One welcome discount in use per person                                                                                        | `Payment_live_welcome_discount_user_key`                                |
+| A credit pool's budget is a whole number of rupees, at least ₹1                                                               | `credit_pool_config_pricing_sane`                                       |
+
+A usage entry (`UsageLedgerEntry`) may be negative, because giving a session back writes a negative row. `usage_ledger_price_sign_matches_engagements` therefore refuses only a price and a count with opposite signs. A zero count with a negative price is right: a refund to a credit pool whose sessions are spent writes it. A settlement line (`GatewaySettlementLine`) is stored as Razorpay sent it, so that a surprising amount becomes a difference to reconcile and does not stop the import.
+
+An earning's key has no session id. One capture gives all its rows the same session, so the id told no two rows apart, and after a reschedule it named a deleted session.
 
 ## 3. Bookings and plans
 
@@ -116,13 +120,13 @@ These tables record what happened. A trigger refuses a change to a recorded fact
 | `OpsActionLog` (`ops_action_log_append_only`)                     | `after`, when a pending action settles; `actorUserId`, to empty only            | After 2 years                                                                                                      |
 | `OrgAuditLog` (`org_audit_log_append_only`)                       | Nothing                                                                         | After 2 years, or with an organisation that has no money history, whose delete sets a flag for its own transaction |
 
-The ages are floors, set by the shortest retention window. The job in `scripts/cleanup/prune-audit-logs.ts` keeps money entries for 8 years. A new writer that updates one of these columns, or deletes a row early, is refused until a folder changes the trigger.
+The ages are floors, set by the shortest retention window. The job in `scripts/cleanup/prune-audit-logs.ts` keeps money entries for 8 years. It deletes an expired `OpsActionProposal` before the log entries, and keeps an entry that a remaining proposal names, because that key restricts. A new writer that updates one of these columns, or deletes a row early, is refused until a folder changes the trigger.
 
 ## 6. Deletes
 
 A foreign key says what happens to the child rows when their parent is deleted.
 
-- **`Restrict`** protects evidence: money, tax, audit rows, support decisions and bookings. The parent cannot be deleted while such a row names it.
+- **`Restrict`** protects evidence: money, tax, audit rows, support decisions and bookings. The parent cannot be deleted while such a row names it. Rows that would go with an account keep the account instead: the count below finds them first.
 - **`Cascade`** is for parts that mean nothing without their parent, such as a session row of an `Appointment`. A payment restricts its appointment, so a paid booking and its sessions stay.
 - **`SetNull`** is for a link that may be forgotten while the record stays, such as the actor of a log entry.
 
@@ -155,6 +159,8 @@ flowchart TD
 
 **Before you make a relation `Restrict`,** give every path that deletes the parent, or anything that cascades to it, a count and a gentler path. Tests: `__tests__/schema/delete-actions.test.ts`, `__tests__/db/erasure-inventory.db.test.ts`.
 
+**A link without a key.** An `…Id` column has no foreign key when it holds a vendor's id, a label, or an id that must outlive its row. `Recording.streamCallId` holds Stream's id and not one of ours. `__tests__/schema/uuid-row-ids.test.ts` lists each text column with its reason.
+
 ## 7. Writing a new guard
 
 - **A rule inside one row is a `CHECK`,** never a trigger or a sweep. An order of times is strict (`end > start`). A weekly window may wrap midnight in UTC, so it is bounded instead: 0 to 1439 minutes, offset −720 to 840.
@@ -163,7 +169,7 @@ flowchart TD
 - **A trigger that rebuilds a summary is `FOR EACH STATEMENT`,** with transition tables, or it marks rows for a job to rebuild. Written for each row, it repeats the whole rebuild for every row of a bulk write. `chat_mark_dirty_from_booking_history` writes one mark for each booking in a statement.
 - **Every function ends `SET search_path = public, pg_temp`.**
 - **Test it with real rows in a transaction that rolls back.** Temporary tables no longer stand in for a guard's tables, so a test built on them would pass without proving anything.
-- **An index must earn its place.** A plain index is redundant when a key or a longer index starts with the same columns, and `__tests__/schema/no-redundant-indexes.test.ts` refuses it. Between two unique indexes on the same columns, keep the one that says more: `cancellation_policy_scope_version` is `NULLS NOT DISTINCT`, so two platform-wide policies cannot share a version.
+- **An index must earn its place.** A plain index is redundant when a key or a longer index starts with the same columns, and `__tests__/schema/no-redundant-indexes.test.ts` refuses it. Between two unique indexes on the same columns, keep the one that says more: `cancellation_policy_scope_version` is `NULLS NOT DISTINCT`, so two platform-wide policies cannot share a version. `Recording.storagePath` has an index that is not unique, because the recordings of one shared session may name one file.
 
 ## 8. The Data API is closed
 

@@ -3,7 +3,7 @@ title: How a migration ships
 type: explanation
 audience: engineers merging a schema change, and the owner approving it
 status: live
-last-reviewed: 2026-12-27
+last-reviewed: 2026-12-29
 ---
 
 # How a migration ships
@@ -111,16 +111,32 @@ The steps run in this order, and a failed one stops the job:
 
 Netlify's build command (`netlify.toml`) runs `migrate-gate.ts --build` first. It is a read-only `migrate status`. The site therefore never runs code that expects a column the database lacks, and until the hook fires it keeps serving its previous build.
 
-| Netlify context                 | When a migration is pending or failed                                               |
-| ------------------------------- | ----------------------------------------------------------------------------------- |
-| `production`                    | The build is refused                                                                |
-| `branch-deploy`, which is `dev` | The build is refused                                                                |
-| `deploy-preview`                | A loud warning, then the build. Pages that read the new schema fail on that preview |
-| Any other or none               | The build is refused                                                                |
+| Netlify context                 | When a migration is pending or failed                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `production`                    | The build is refused                                                                                                     |
+| `branch-deploy`, which is `dev` | The build is refused                                                                                                     |
+| `deploy-preview`                | A loud warning, then the build, also when the status cannot be read. Pages that read the new schema fail on that preview |
+| Any other or none               | The build is refused                                                                                                     |
 
 In every context the build is also refused when the checkout has no `prisma/migrations/migration_lock.toml`, or when `DATABASE_URL`, which the app reads, and `DIRECT_URL`, which this check reads, name different databases. So every context needs both variables. A second host that serves traffic must run the same step before it serves production.
 
 A refused build after a merge with a folder is the system working. Approve the run; do not retry the build or edit the gate. Between the run and the rebuild, the previous build writes to the new schema for a few minutes, which is why [an ordinary folder must accept every row it writes](01-migrations-guide.md#42-constraints-and-enum-values).
+
+### 4.1 A preview branch for each schema pull request (planned)
+
+Not built. A pull request that changes `prisma/migrations` would get its own Supabase branch, built from its folders and the seed and read only by its deploy preview. Other previews keep reading the dev project.
+
+- **The parent is always the dev project,** never production, so a branch cannot reach production data. Long-lived branches stay rejected.
+- **At most 5 at once.** A build that needs a sixth fails and names the five. This limit and the 7 days exist because Supabase's Spend Cap does not cover branches.
+- **Its two addresses go with it.** Netlify uses a value stored for a Git branch before the one for previews, so a value left behind would send later builds of that Git branch to a database that is gone.
+- **Whether a pull request has a folder is read from GitHub,** which lists at most 3,000 changed files. A full list counts as yes.
+- **The branch's password is never logged.**
+- **Deleted when the pull request closes, and after 7 days in any case.** A daily job in `lib/cron/cleanup-registry.ts` catches what the close missed, such as a pull request from a fork, whose workflow holds no secrets. The next build of an open pull request makes the branch again.
+- **A later push applies the new folders and does not seed again,** so the rows on the screen stay. If a push edits a folder the branch already applied, the branch is deleted and made again.
+- **The preview is built twice the first time.** A Netlify build cannot set a variable for the functions it deploys, so it stores the branch's URLs for that Git branch, starts a second build and stops with an error on purpose. No preview is then published against the dev project.
+- The daily ops digest lists the open branches with their age.
+
+One branch made by hand comes first, to learn what the vendors' documentation leaves open: whether a branch made through the API starts empty, its pooler address, whether it pauses or disappears by itself, which permissions the token needs, and whether a build started through Netlify's API stays that pull request's deploy preview.
 
 ## 5. Contract folders
 

@@ -3,7 +3,7 @@ title: Writing a schema change
 type: how-to
 audience: engineers changing the database schema, and the owner checking the pull request
 status: live
-last-reviewed: 2026-12-27
+last-reviewed: 2026-12-29
 ---
 
 # Writing a schema change
@@ -46,7 +46,7 @@ Prisma writes what differs between two schemas, not what you meant. Look for fiv
 4. **A new table needs row-level security.** Add `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`, with no policy (`__tests__/schema/row-level-security.test.ts`). A relation that is a list on both sides creates a table too, such as `_TopicToClassPlan`, and needs the same. Renaming a model can rename that table, so turn its drop and create into a `RENAME` as well.
 5. **Every function pins its search path** with `SET search_path = public, pg_temp`. The history gate refuses a trigger function without it, and `__tests__/db/sidecar-search-path.db.test.ts` covers every SQL and PL/pgSQL function.
 
-What each constraint protects is in [what the database enforces](03-what-the-database-enforces.md); types, ids and names are in [columns, ids, time and names](04-columns-ids-time-and-names.md).
+What each constraint protects is in [what the database enforces](03-what-the-database-enforces.md); types, ids and names are in [columns, ids and names](04-columns-ids-and-names.md), and moments and days in [dates and times](06-dates-and-times.md).
 
 ## 4. Choose the shape
 
@@ -141,7 +141,7 @@ A free extra session on a class or a mentorship needed a link from one booking t
 
 Commit your folder and run `git fetch` before the history gate, because it compares your last commit with `origin/dev`. Export `DATABASE_URL` before `db:check`: with the usual `.env` it checks the dev project, not your local database.
 
-One statement may leave a Squawk rule with `-- squawk-ignore <rule>` above it and a line that says why, as `20261223090100_email_outbox_stored_request` does. The shadow database is wiped by the comparison, so `shadowRefusal()` accepts only one named `migrations_shadow` on this machine.
+One statement may leave a Squawk rule with `-- squawk-ignore <rule>` above it and a line that says why, as `20261223090100_email_outbox_stored_request` does. The shadow database is wiped by the comparison, so `shadowRefusal()` accepts only one named `migrations_shadow` on this machine. It checks the name because one server can be spelled two ways, such as `localhost` and `127.0.0.1`.
 
 ### 5.1 Two schema pull requests open at once
 
@@ -161,7 +161,7 @@ The mobile backend reads the same database through its own copy of `prisma/schem
 
 ## 6. Check a schema pull request's screens
 
-A deploy preview reads the dev project, which gets the folder only after the merge. So the owner checks the changed screens on a local database built from the pull request's own folders. This proves that the folders build a database from nothing and that the screens work on seed data. It says nothing about live data, the connection pooler, Supabase's roles or money. Make no payment or payout here.
+A deploy preview reads the dev project, which gets the folder only after the merge. So the owner checks the changed screens on a local database built from the pull request's own folders. This proves that the folders build a database from nothing and that the screens work on seed data. It says nothing about live data, the connection pooler, Supabase's roles or money. Make no payment or payout here. A Supabase branch for each such pull request is [planned](02-how-a-migration-ships.md#41-a-preview-branch-for-each-schema-pull-request-planned).
 
 1. **Start Postgres 17** and see that it answers: `psql -h localhost -d postgres -c 'select 1'`. With Homebrew, for example, start it with `brew services start postgresql@17`; its tools are in `$(brew --prefix postgresql@17)/bin`, which is not on the path.
 2. **Check the pull request out beside your main checkout,** with `dev` merged in so that you test what will merge. The script makes the folder `fw-check-<number>`; copy your `.env` into it.
@@ -214,19 +214,6 @@ A deploy preview reads the dev project, which gets the folder only after the mer
 | `database ... already exists`               | Drop it, or pass another name                                                               |
 | `migrate deploy failed`                     | Drop the database and correct the folder. Applying again to the same database does not help |
 | The object check fails on the time zone     | Your role sets its own zone: `ALTER ROLE <role> RESET timezone`                             |
-
-### 6.1 A preview branch for each schema pull request (planned)
-
-Not built. A pull request that changes `prisma/migrations` would get its own Supabase branch, built from its folders and the seed and read only by its deploy preview. Other previews keep reading the dev project.
-
-- **The parent is always the dev project,** never production, so a branch cannot reach production data. Long-lived branches stay rejected.
-- **At most 5 at once.** A build that needs a sixth fails and names the five. This limit and the 7 days exist because Supabase's Spend Cap does not cover branches.
-- **Deleted when the pull request closes, and after 7 days in any case.** A daily job in `lib/cron/cleanup-registry.ts` catches what the close missed, such as a pull request from a fork, whose workflow holds no secrets. The next build of an open pull request makes the branch again.
-- **A later push applies the new folders and does not seed again,** so the rows on the screen stay. If a push edits a folder the branch already applied, the branch is deleted and made again.
-- **The preview is built twice the first time.** A Netlify build cannot set a variable for the functions it deploys, so it stores the branch's URLs for that Git branch, starts a second build and stops with an error on purpose. No preview is then published against the dev project.
-- The daily ops digest lists the open branches with their age.
-
-One branch made by hand comes first, to learn what the vendors' documentation leaves open: whether a branch made through the API starts empty, its pooler address, whether it pauses or disappears by itself, which permissions the token needs, and whether a build started through Netlify's API stays that pull request's deploy preview.
 
 ## 7. Decisions
 
