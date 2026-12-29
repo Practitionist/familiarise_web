@@ -6,8 +6,10 @@ import {
   type OrgSection,
 } from "@/lib/backoffice/org-detail-schemas";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
-import { readCreditUses } from "@/lib/payments/billing/invoice-credit";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  readCreditUses,
+  outstandingPaiseByInvoice,
+} from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 

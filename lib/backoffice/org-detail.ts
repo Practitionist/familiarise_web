@@ -2,7 +2,7 @@ import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { toPlain } from "@/lib/data/serialize";
 import { readOpenLicence } from "@/lib/enterprise/licence-closing";
-import { readUnusedCreditPaise } from "@/lib/payments/billing/invoice-credit";
+import { readUnusedCreditPaise } from "@/lib/payments/billing/invoice-balance";
 import { disputeDebtPaise } from "@/lib/payments/ledger/wallet-debt";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";

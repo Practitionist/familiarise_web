@@ -9,130 +9,41 @@ import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import {
   dispatchInvoiceIssued,
   type InvoiceIssuedFacts,
+  type IssueCredit,
 } from "@/lib/payments/billing/invoice-issued-event";
 import {
+  type CreditUse,
   invoiceOutstandingPaise,
-  readInvoiceBalances,
+  readCreditUses,
+  readUnusedCredits,
+} from "@/lib/payments/billing/invoice-balance";
+import {
   settleOrgInvoicePaid,
   type SettledOrgInvoice,
 } from "@/lib/payments/billing/org-invoice-settlement";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
-import type { PrismaLike, Tx } from "@/lib/prisma";
+import type { Tx } from "@/lib/prisma";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
-export interface UnusedCredit {
-  invoiceId: string;
-  invoiceNumber: string;
-  creditPaise: number;
-}
-
-/** What each of the organisation's invoices has left as credit, the oldest credit note first. */
-export async function readUnusedCredits(
-  db: PrismaLike,
-  organizationId: string,
-): Promise<UnusedCredit[]> {
-  const notes = await db.creditNote.findMany({
-    where: { organizationId, status: "ISSUED", invoiceId: { not: null } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      invoice: { select: { id: true, invoiceNumber: true, totalPaise: true } },
-    },
-  });
-  const credited = [
-    ...new Map(
-      notes.flatMap(({ invoice }) => (invoice ? [[invoice.id, invoice]] : [])),
-    ).values(),
-  ];
-  const balances = await readInvoiceBalances(db, credited);
-  return credited.flatMap(({ id, invoiceNumber }) => {
-    const creditPaise = -(balances.get(id) ?? 0);
-    return creditPaise > 0
-      ? [{ invoiceId: id, invoiceNumber, creditPaise }]
-      : [];
-  });
-}
-
-/** What the organisation has to take off its next invoice. */
-export const readUnusedCreditPaise = async (
-  db: PrismaLike,
-  organizationId: string,
-): Promise<number> =>
-  (await readUnusedCredits(db, organizationId)).reduce(
-    (sum, credit) => sum + credit.creditPaise,
-    0,
-  );
-
-export interface CreditUse {
-  invoiceId: string;
-  invoiceNumber: string;
-  amountPaise: number;
-}
-
-/** For each invoice: the credit that paid part of it, and its own credit that paid others, oldest first. */
-export async function readCreditUses(
-  db: PrismaLike,
-  invoiceIds: string[],
-): Promise<(invoiceId: string) => { taken: CreditUse[]; given: CreditUse[] }> {
-  const named = { select: { id: true, invoiceNumber: true } };
-  const uses =
-    invoiceIds.length === 0
-      ? []
-      : await db.invoiceCreditUse.findMany({
-          where: {
-            releasedAt: null,
-            OR: [
-              { targetInvoiceId: { in: invoiceIds } },
-              { sourceInvoiceId: { in: invoiceIds } },
-            ],
-          },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: {
-            amountPaise: true,
-            sourceInvoice: named,
-            targetInvoice: named,
-          },
-        });
-  const other = (
-    invoice: { id: string; invoiceNumber: string },
-    amountPaise: number,
-  ): CreditUse => ({
-    invoiceId: invoice.id,
-    invoiceNumber: invoice.invoiceNumber,
-    amountPaise,
-  });
-  return (invoiceId) => ({
-    taken: uses
-      .filter((u) => u.targetInvoice.id === invoiceId)
-      .map((u) => other(u.sourceInvoice, u.amountPaise)),
-    given: uses
-      .filter((u) => u.sourceInvoice.id === invoiceId)
-      .map((u) => other(u.targetInvoice, u.amountPaise)),
-  });
-}
-
 /** What unused credit did for an invoice that has just become due. */
-export interface InvoiceCreditTaken {
-  creditPaise: number;
-  toPayPaise: number;
+export interface InvoiceCreditTaken extends IssueCredit {
   /** Set when nothing is left to pay, so the invoice is PAID already; its notices are attempted after commit. */
   settled: SettledOrgInvoice | null;
 }
 
 const inr = (paise: number) => formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
 
-/** Uses the credit, oldest first, never past what the invoice asks. Answers what it used and what is left to pay. */
-async function useUnusedCredit(
+/** Uses the credit, oldest first, never past what the invoice asks. Null when there is none to use. */
+async function takeUnusedCredit(
   tx: Tx,
   { organizationId, invoiceId }: { organizationId: string; invoiceId: string },
-): Promise<Pick<InvoiceCreditTaken, "creditPaise" | "toPayPaise">> {
+): Promise<IssueCredit | null> {
   const usable = async () =>
     (await readUnusedCredits(tx, organizationId)).filter(
       (credit) => credit.invoiceId !== invoiceId,
     );
-  let toPayPaise = await invoiceOutstandingPaise(tx, invoiceId);
-  if (toPayPaise === 0) return { creditPaise: 0, toPayPaise };
   const seen = await usable();
-  if (seen.length === 0) return { creditPaise: 0, toPayPaise };
+  if (seen.length === 0) return null;
 
   // Two invoices issued at once wait here in one order, and the second reads what the first left.
   const held = new Set<string>();
@@ -144,6 +55,7 @@ async function useUnusedCredit(
     if (count === 1) held.add(id);
   }
   const uses: CreditUse[] = [];
+  let toPayPaise = await invoiceOutstandingPaise(tx, invoiceId);
   for (const credit of await usable()) {
     if (!held.has(credit.invoiceId)) continue;
     const amountPaise = Math.min(credit.creditPaise, toPayPaise);
@@ -151,7 +63,7 @@ async function useUnusedCredit(
     toPayPaise -= amountPaise;
     uses.push({ ...credit, amountPaise });
   }
-  if (uses.length === 0) return { creditPaise: 0, toPayPaise };
+  if (uses.length === 0) return null;
   await tx.invoiceCreditUse.createMany({
     data: uses.map((use) => ({
       id: newId(),
@@ -191,7 +103,7 @@ async function useUnusedCredit(
 async function settleIfCovered(
   tx: Tx,
   invoiceId: string,
-  { creditPaise, toPayPaise }: { creditPaise: number; toPayPaise: number },
+  { creditPaise, toPayPaise }: IssueCredit,
 ): Promise<SettledOrgInvoice | null> {
   if (creditPaise === 0 || toPayPaise > 0) return null;
   const settled = await settleOrgInvoicePaid(tx, {
@@ -214,16 +126,13 @@ async function settleIfCovered(
   return settled;
 }
 
-/** An invoice that is due again takes the credit that is unused by then. */
+/** An invoice that is due again takes the credit that is unused by then. Answers the settlement when that pays it. */
 export async function payReopenedWithCredit(
   tx: Tx,
   invoice: { organizationId: string; invoiceId: string },
-): Promise<InvoiceCreditTaken> {
-  const used = await useUnusedCredit(tx, invoice);
-  return {
-    ...used,
-    settled: await settleIfCovered(tx, invoice.invoiceId, used),
-  };
+): Promise<SettledOrgInvoice | null> {
+  const used = await takeUnusedCredit(tx, invoice);
+  return used && settleIfCovered(tx, invoice.invoiceId, used);
 }
 
 /**
@@ -236,7 +145,10 @@ export async function completeInvoiceIssue(
   facts: InvoiceIssuedFacts,
 ): Promise<InvoiceCreditTaken> {
   const { invoiceId } = facts;
-  const used = await useUnusedCredit(tx, { organizationId, invoiceId });
+  const used = (await takeUnusedCredit(tx, { organizationId, invoiceId })) ?? {
+    creditPaise: 0,
+    toPayPaise: facts.totalPaise,
+  };
   await dispatchInvoiceIssued(tx, organizationId, { ...facts, ...used });
   return { ...used, settled: await settleIfCovered(tx, invoiceId, used) };
 }

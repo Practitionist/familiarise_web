@@ -15,7 +15,8 @@ import {
   invoiceIssuedKey,
   postInvoiceVoidedJournal,
 } from "./org-invoice-journal";
-import { readCreditUses, releaseInvoiceCredit } from "./invoice-credit";
+import { readCreditUses } from "./invoice-balance";
+import { releaseInvoiceCredit } from "./invoice-credit";
 import { lockPayableInvoice } from "./org-invoice-settlement";
 import { INVOICE_VOID_MODE_LABEL } from "@/lib/labels/org-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";

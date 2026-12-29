@@ -22,8 +22,10 @@ import {
   releaseInvoiceBookings,
   releaseLicenceDays,
 } from "@/lib/payments/billing/invoice-bookings-release";
-import { readCreditUses } from "@/lib/payments/billing/invoice-credit";
-import { invoiceOutstandingPaise } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  readCreditUses,
+  invoiceOutstandingPaise,
+} from "@/lib/payments/billing/invoice-balance";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchBodySchema = z.object({ status: z.literal("CANCELLED") }).strict();

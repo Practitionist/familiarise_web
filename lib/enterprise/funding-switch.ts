@@ -12,7 +12,7 @@ import {
   fundingBlockersText,
   type FundingBlocker,
 } from "@/lib/enterprise/funding-blockers";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import {
   fundingSourceChangedError,

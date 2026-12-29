@@ -71,8 +71,10 @@ import {
   memberPaidPaymentWhere,
   orgFundedPaymentWhere,
 } from "@/lib/data/org-sponsored-seats";
-import { readUnusedCreditPaise } from "@/lib/payments/billing/invoice-credit";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  readUnusedCreditPaise,
+  outstandingPaiseByInvoice,
+} from "@/lib/payments/billing/invoice-balance";
 import {
   heldForOpenDisputesPaise,
   readDisputePause,

@@ -27,9 +27,9 @@ import {
   type AccountRef,
   type Posting,
 } from "@/lib/payments/ledger/post";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
 import { payReopenedWithCredit } from "@/lib/payments/billing/invoice-credit";
 import {
-  invoiceOutstandingPaise,
   reopenInvoiceTx,
   type SettledOrgInvoice,
 } from "@/lib/payments/billing/org-invoice-settlement";
@@ -695,7 +695,7 @@ async function loseInvoicePayment(
   );
   const { invoiceId } = receipt;
   const settled = (await reopenInvoiceTx(tx, invoiceId))
-    ? (await payReopenedWithCredit(tx, { organizationId, invoiceId })).settled
+    ? await payReopenedWithCredit(tx, { organizationId, invoiceId })
     : null;
   const owedPaise = await invoiceOutstandingPaise(tx, invoiceId);
   await tx.orgAuditLog.create({

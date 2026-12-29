@@ -1,5 +1,5 @@
 /**
- * What an org invoice still owes, and the one ISSUED/OVERDUE → PAID transition.
+ * The one ISSUED/OVERDUE → PAID transition of an org invoice.
  * The gateway webhook and the admin bank-transfer door both settle through
  * `settleOrgInvoicePaid`, so the downstream of a paid invoice cannot drift.
  */
@@ -22,7 +22,8 @@ import {
 } from "@/lib/email/send-to-recipients";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
-import type { PrismaLike, Tx } from "@/lib/prisma";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
+import type { Tx } from "@/lib/prisma";
 import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { walletDebtRepaymentKey } from "@/lib/payments/ledger/wallet-debt";
@@ -41,75 +42,6 @@ import { getAppUrl } from "@/lib/url";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
-
-/**
- * The one place that says where an invoice stands. Per invoice: its total, less issued credit notes, what is left of
- * its receipts and the credit it took from other invoices, plus its own credit that others used. Above zero is still
- * owed; below zero is credit nothing has used yet.
- */
-export async function readInvoiceBalances(
-  db: PrismaLike,
-  invoices: { id: string; totalPaise: number }[],
-): Promise<Map<string, number>> {
-  const balance = new Map(invoices.map((inv) => [inv.id, inv.totalPaise]));
-  if (invoices.length === 0) return balance;
-  const add = (invoiceId: string | null, paise: number) => {
-    const now = invoiceId === null ? undefined : balance.get(invoiceId);
-    if (invoiceId !== null && now !== undefined) {
-      balance.set(invoiceId, now + paise);
-    }
-  };
-  const ids = [...balance.keys()];
-  // Aggregations bypass the money extension, hence sumPaise.
-  const notes = await db.creditNote.groupBy({
-    by: ["invoiceId"],
-    where: { invoiceId: { in: ids }, status: "ISSUED" },
-    _sum: { totalPaise: true },
-  });
-  for (const n of notes) add(n.invoiceId, -sumPaise(n._sum.totalPaise));
-  const receipts = await db.organizationInvoiceReceipt.groupBy({
-    by: ["invoiceId"],
-    where: { invoiceId: { in: ids } },
-    _sum: { amountPaise: true, returnedPaise: true },
-  });
-  for (const { invoiceId, _sum } of receipts) {
-    add(invoiceId, sumPaise(_sum.returnedPaise) - sumPaise(_sum.amountPaise));
-  }
-  const uses = await db.invoiceCreditUse.findMany({
-    where: {
-      releasedAt: null,
-      OR: [{ targetInvoiceId: { in: ids } }, { sourceInvoiceId: { in: ids } }],
-    },
-    select: { targetInvoiceId: true, sourceInvoiceId: true, amountPaise: true },
-  });
-  for (const use of uses) {
-    add(use.targetInvoiceId, -use.amountPaise);
-    add(use.sourceInvoiceId, use.amountPaise);
-  }
-  return balance;
-}
-
-/** What each invoice still owes, never below zero. */
-export async function outstandingPaiseByInvoice(
-  db: PrismaLike,
-  invoices: { id: string; totalPaise: number }[],
-): Promise<Map<string, number>> {
-  const balances = await readInvoiceBalances(db, invoices);
-  return new Map([...balances].map(([id, paise]) => [id, Math.max(0, paise)]));
-}
-
-/** What `/pay` charges and what a capture must equal to settle the invoice. */
-export async function invoiceOutstandingPaise(
-  db: PrismaLike,
-  invoiceId: string,
-): Promise<number> {
-  const invoice = await db.organizationInvoice.findUniqueOrThrow({
-    where: { id: invoiceId },
-    select: { id: true, totalPaise: true },
-  });
-  const owed = await outstandingPaiseByInvoice(db, [invoice]);
-  return owed.get(invoiceId) ?? 0;
-}
 
 /** Row-locks a payable invoice; false when it is no longer ISSUED or OVERDUE. */
 export async function lockPayableInvoice(

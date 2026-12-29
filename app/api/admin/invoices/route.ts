@@ -37,8 +37,8 @@ import { reportSentryError } from "@/lib/observability/report";
 import {
   readCreditUses,
   type CreditUse,
-} from "@/lib/payments/billing/invoice-credit";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+  outstandingPaiseByInvoice,
+} from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { httpsHref } from "@/schemas/url";
 

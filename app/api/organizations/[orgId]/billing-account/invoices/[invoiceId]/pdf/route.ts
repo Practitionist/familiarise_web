@@ -38,7 +38,7 @@ import {
   createInvoicePdfSignedUrl,
 } from "@/lib/pdf/storage";
 import { billingEmail } from "@/lib/email/config";
-import { readCreditUses } from "@/lib/payments/billing/invoice-credit";
+import { readCreditUses } from "@/lib/payments/billing/invoice-balance";
 import { untaxedLinesPaise } from "@/lib/compliance/gst";
 import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
 

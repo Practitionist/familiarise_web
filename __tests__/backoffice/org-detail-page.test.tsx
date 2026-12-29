@@ -163,6 +163,8 @@ const SECTIONS: Record<string, unknown> = {
         invoiceNumber: "ACME/26-27/0007",
         status: "OVERDUE",
         totalPaise: 1_800_000,
+        outstandingPaise: 1_800_000,
+        creditTaken: [],
         currency: "INR",
         issuedAt: LATE.toISOString(),
         dueDate: LATE.toISOString(),

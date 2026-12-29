@@ -15,10 +15,10 @@ import {
 import {
   readCreditUses,
   readUnusedCreditPaise,
-} from "../../../lib/payments/billing/invoice-credit";
+  invoiceOutstandingPaise,
+} from "../../../lib/payments/billing/invoice-balance";
 import {
   applyOrgInvoiceCapture,
-  invoiceOutstandingPaise,
   recordBankTransferReceipt,
 } from "../../../lib/payments/billing/org-invoice-settlement";
 import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";

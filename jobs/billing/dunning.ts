@@ -30,10 +30,8 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
-import {
-  applyOrgInvoiceCapture,
-  invoiceOutstandingPaise,
-} from "@/lib/payments/billing/org-invoice-settlement";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
+import { applyOrgInvoiceCapture } from "@/lib/payments/billing/org-invoice-settlement";
 import {
   DUNNABLE_ORG_STATUSES,
   MAX_REMINDERS,

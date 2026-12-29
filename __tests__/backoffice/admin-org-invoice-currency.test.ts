@@ -68,8 +68,11 @@ vi.mock("@/lib/payments/billing/org-invoice-void", () => ({
     };
   }),
 }));
-vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
   outstandingPaiseByInvoice: vi.fn(async () => new Map([["inv-1", 18_000]])),
+  readCreditUses: async () => () => ({ taken: [], given: [] }),
+}));
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   attemptSettledInvoiceNotices: vi.fn(),
   recordBankTransferReceipt: vi.fn(async function () {
     return {

@@ -25,7 +25,7 @@ import {
   walletLedgerLineSelect,
 } from "@/lib/api/organizations/wallet";
 import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   istMonthKey,

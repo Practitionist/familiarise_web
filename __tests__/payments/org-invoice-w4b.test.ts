@@ -48,6 +48,7 @@ const mockPrisma = vi.hoisted(() => ({
     ),
   },
   organizationInvoiceReceipt: { groupBy: vi.fn(async () => []) },
+  invoiceCreditUse: { findMany: vi.fn(async () => []) },
   // Nothing was parked on any order.
   parkedCapture: { findMany: vi.fn(async () => []) },
   $transaction: vi.fn(),
@@ -293,6 +294,16 @@ function invoiceWorld(init: {
         };
       }),
     },
+    // No credit of another invoice paid it, and it lent none.
+    invoiceCreditUse: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      aggregate: vi.fn(async function () {
+        return { _sum: { amountPaise: null } };
+      }),
+    },
     ledgerTransaction: {
       // The invoice was issued; no payment of it landed yet and no capture was parked.
       findUnique: vi.fn(async function (args: {
@@ -385,6 +396,7 @@ beforeEach(() => {
   mockReadHolding.mockResolvedValue({ kind: "empty" });
   mockPrisma.creditNote.groupBy.mockResolvedValue([]);
   mockPrisma.organizationInvoiceReceipt.groupBy.mockResolvedValue([]);
+  mockPrisma.invoiceCreditUse.findMany.mockResolvedValue([]);
 });
 
 describe("platform void", () => {
@@ -840,6 +852,7 @@ describe("/pay", () => {
       },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+      invoiceCreditUse: mockPrisma.invoiceCreditUse,
     };
     mockPrisma.$transaction.mockImplementation(
       async (run: (tx: typeof transactionTx) => unknown) => run(transactionTx),
@@ -899,6 +912,7 @@ describe("/pay", () => {
       },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+      invoiceCreditUse: mockPrisma.invoiceCreditUse,
     };
     mockPrisma.$transaction.mockImplementation(
       async (run: (tx: typeof transactionTx) => unknown) => run(transactionTx),
@@ -1007,6 +1021,7 @@ describe("/pay", () => {
       },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+      invoiceCreditUse: mockPrisma.invoiceCreditUse,
     };
     mockPrisma.$transaction.mockImplementation(
       async (run: (tx: typeof transactionTx) => unknown) => run(transactionTx),
@@ -1263,6 +1278,7 @@ describe("/pay", () => {
           orgAuditLog: { create: vi.fn() },
           creditNote: mockPrisma.creditNote,
           organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+          invoiceCreditUse: mockPrisma.invoiceCreditUse,
         }),
     );
 

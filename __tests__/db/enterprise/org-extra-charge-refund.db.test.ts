@@ -6,10 +6,8 @@
 import { describe, expect, it } from "vitest";
 
 import "./harness-overage-door";
-import {
-  outstandingPaiseByInvoice,
-  recordBankTransferReceipt,
-} from "../../../lib/payments/billing/org-invoice-settlement";
+import { outstandingPaiseByInvoice } from "../../../lib/payments/billing/invoice-balance";
+import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
 import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";
 import { coverWithGoodwill } from "../../../lib/payments/operations/goodwill-cost";
 import { mintInvoiceRefundCreditNote } from "../../../lib/payments/operations/refund";
