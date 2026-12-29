@@ -38,6 +38,7 @@
  */
 
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
+import { creditUnheldSessions } from "@/lib/payments/billing/removed-sessions";
 import { casMiss } from "@/lib/cron/run-counters";
 import {
   reportSentryError,
@@ -1343,6 +1344,13 @@ export async function applyRefundCascade(
     );
   }
   const reversed = await reverseSettledRefund(tx, rawInput, payment, refundRow);
+  if (
+    payment.appointmentId &&
+    payment.appointment?.mentorship &&
+    refundRow?.purpose !== "GOODWILL"
+  ) {
+    await creditUnheldSessions(tx, payment.appointmentId);
+  }
   await releaseHoldAnsweredByRefundTx(
     tx,
     payment.id,
@@ -1569,18 +1577,37 @@ async function reverseSettledRefund(
       ? positiveLegs.filter((l) => l.source !== "REFERRAL_CREDIT")
       : positiveLegs;
 
+  /** What earlier refunds left of an accrual leg; a charge taken off it since can leave it less than its share. */
+  const unreversedOn = ({
+    source,
+    amountPaise,
+  }: (typeof payment.legs)[number]): number => {
+    if (source !== "INVOICE_ACCRUAL" && source !== "OVERAGE_INVOICE_ACCRUAL") {
+      return Number.POSITIVE_INFINITY;
+    }
+    const reversal = payment.legs.find(
+      (leg) => leg.source === `${source}_REVERSAL`,
+    );
+    return amountPaise + (reversal?.amountPaise ?? 0);
+  };
   const legAmounts: Array<{
     leg: (typeof payment.legs)[number];
     reverse: number;
   }> = eligibleLegs.map((leg) => ({
     leg,
-    reverse: proportion(leg.amountPaise),
+    reverse: Math.min(proportion(leg.amountPaise), unreversedOn(leg)),
   }));
 
-  const lastCashLeg = legAmounts.at(-1);
-  if (lastCashLeg) {
-    const totalAssigned = legAmounts.reduce((a, l) => a + l.reverse, 0);
-    lastCashLeg.reverse += input.amountPaise - totalAssigned;
+  let unassignedPaise =
+    input.amountPaise - legAmounts.reduce((a, l) => a + l.reverse, 0);
+  // The last leg takes the remainder, up to what it has left; an earlier one takes what is over that.
+  for (const entry of [...legAmounts].reverse()) {
+    const takenPaise = Math.min(
+      unassignedPaise,
+      unreversedOn(entry.leg) - entry.reverse,
+    );
+    entry.reverse += takenPaise;
+    unassignedPaise -= takenPaise;
   }
 
   const linkedOrgInvoice = payment.billableToOrgInvoiceId

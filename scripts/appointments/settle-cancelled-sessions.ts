@@ -25,6 +25,7 @@
  * and app/api/cleanup/settle-cancelled-sessions/route.ts (the ticker twin).
  */
 
+import { creditUnheldSessions } from "@/lib/payments/billing/removed-sessions";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { HOST_CANCELLED_SESSION_REASON } from "@/lib/booking/class-sessions";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
@@ -1447,6 +1448,8 @@ async function settlePlanPayments(
     }
     markers.push(marker);
   }
+  // With a refund owed, its own cascade does this after returning its share.
+  if (markers.length === 0) await creditUnheldSessions(tx, args.appointmentId);
   return markers;
 }
 

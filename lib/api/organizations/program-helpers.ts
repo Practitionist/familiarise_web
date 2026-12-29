@@ -689,7 +689,7 @@ async function currentSaleLedger(
   return sale;
 }
 
-/** The uses of a payment's current sale that no refund or removal has given back. */
+/** The uses of a payment's current sale that no refund has given back. */
 export async function standingUses(tx: Tx, paymentId: string): Promise<number> {
   const { consumed, reversed } = await currentSaleLedger(tx, paymentId);
   return Math.max(0, consumed - reversed);
@@ -697,14 +697,8 @@ export async function standingUses(tx: Tx, paymentId: string): Promise<number> {
 
 type Reversal = Parameters<typeof reverseBookingUtilization>[1];
 
-/** How many of a sale's `sold` engagements this call returns: those named, else the refund's share, else all. */
-function engagementsToReturn(
-  sold: number,
-  { engagementsToReverse, refundRatio }: Reversal,
-): number {
-  if (engagementsToReverse !== undefined) {
-    return Math.max(0, engagementsToReverse);
-  }
+/** How many of a sale's `sold` engagements this call returns: the refund's share, else all. */
+function engagementsToReturn(sold: number, { refundRatio }: Reversal): number {
   if (
     !refundRatio ||
     refundRatio.paymentAmountPaise <= 0 ||
@@ -730,10 +724,9 @@ const closeBookingRow = (tx: Tx, { paymentId, reason }: Reversal) =>
  *
  * Everything is measured against the payment's current sale (see
  * `currentSaleLedger`), so a re-minted seat never returns an earlier sale's
- * credit. With no `engagementsToReverse` the call reverses the whole sale, or
- * a refund's share of it when `refundRatio` is given; repeated partial calls
- * accumulate and clamp to what the sale still holds. `reversedAt` is stamped
- * when the sale is fully reversed.
+ * credit. The call reverses the whole sale, or a refund's share of it when
+ * `refundRatio` is given; repeated partial calls accumulate and clamp to what
+ * the sale still holds. `reversedAt` is stamped when the sale is fully reversed.
  *
  * A booking the member paid for metered nothing, so nothing is returned: only its row is closed.
  *
@@ -746,14 +739,9 @@ export async function reverseBookingUtilization(
   params: {
     paymentId: string;
     reason?: string;
-    /** Engagements to reverse; negative or zero is a no-op. */
-    engagementsToReverse?: number;
-    /** Sessions that still stand: with `engagementsToReverse`, a use a refund gave back is not given back again. */
-    standingSessions?: number;
     /**
-     * The refund's share of the payment. It sizes the money-meter reversal,
-     * and the engagement count when `engagementsToReverse` is omitted (a
-     * partial refund still releases at least one engagement).
+     * The refund's share of the payment. It sizes the money-meter reversal and
+     * the engagement count (a partial refund still releases at least one).
      */
     refundRatio?: { refundAmountPaise: number; paymentAmountPaise: number };
     /** The refund decided what of the organisation's extra charges goes back, so none is voided here. */
@@ -804,11 +792,8 @@ export async function reverseBookingUtilization(
 
   const actualReversal = Math.min(
     engagementsToReturn(sale.consumed, params),
-    Math.max(0, remainingReversible - (params.standingSessions ?? 0)),
+    remainingReversible,
   );
-  if (actualReversal <= 0 && !paiseOnly) {
-    return { reversed: false, engagementsReversed: 0, fullyReversed: false };
-  }
 
   const willBeFullyReversed =
     actualReversal > 0 && sale.reversed + actualReversal >= sale.consumed;
@@ -832,7 +817,7 @@ export async function reverseBookingUtilization(
   // #1372 — a CREDIT_POOL program meters in paise; LICENSED_SEAT leaves
   // consumedPaise alone (writing a seat count as money would invent a number).
   const reversesPaise = isCreditPool && priceReversal > 0;
-  // Each over-cap batch of the sale bumped overageCount once, and one whose sessions left the plan is off it already.
+  // Each over-cap batch of the sale bumped overageCount once, and one whose sessions were never held is off it already.
   const overageDecrement =
     willBeFullyReversed && sale.overCapBatches > 0
       ? sale.overCapBatches -

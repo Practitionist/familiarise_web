@@ -2,6 +2,7 @@ import {
   hasExtrasAhead,
   reasonWithExtras,
 } from "@/lib/booking/extra-session-seats";
+import { creditUnheldSessions } from "@/lib/payments/billing/removed-sessions";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
   flushBackupInterestNotices,
@@ -1415,6 +1416,15 @@ export async function POST(
                 // is still cancellable; matching no live slot is not a conflict.
                 allowZero: true,
               });
+              // With a refund owed, its own cascade does this after returning its share.
+              if (
+                !owed &&
+                paidPayment &&
+                appointment.mentorship &&
+                appointment.organizationId
+              ) {
+                await creditUnheldSessions(tx, appointmentId);
+              }
               // Every participant of the cancelled engagement; an event keeps
               // the client seats this commit released, so it revokes only those.
               let releasedSeatUserIds: string[] | null = null;

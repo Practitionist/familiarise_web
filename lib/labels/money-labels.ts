@@ -43,7 +43,7 @@ export const WALLET_REASON_LABEL = {
   TOPUP: "Top-up",
   BOOKING: "Session booked",
   OVERAGE_SURCHARGE: "Extra-session surcharge",
-  OVERAGE_SURCHARGE_RETURNED: "Extra session removed, returned",
+  OVERAGE_SURCHARGE_RETURNED: "Extra session never held, returned",
   REFUND: "Refund or chargeback",
   TOPUP_REFUND: "Top-up refunded",
   TOPUP_REFUND_SHORTFALL:

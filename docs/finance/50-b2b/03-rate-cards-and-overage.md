@@ -148,6 +148,7 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 | Not billed yet, or on a draft     | ₹5,900.00 is left to bill                | Nothing is left       |
 
 - One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed and the books (`overage-accrual-off:`) fall by it, and the purchase order gets the same back; past the GST cut-off the order also gets the GST the note leaves out.
+- When a mentorship closes, [an extra session never held goes back in full](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes).
 - Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed, and its note names the goodwill refund. If one gift covers money owed a second time, there is no note for the second part: `OVERAGE_ACCRUAL_INVOICED` names it for a person.
 - A paid invoice stays paid, so the note leaves the organisation in credit, and [its next invoice uses that credit by itself](07-credit-on-a-paid-invoice.md). Nothing is sent to its bank.
 - `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
@@ -172,7 +173,7 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 **Checkout reserves nothing.** Other bookings can use the four sessions first, and placing a session past the limit is still refused (402, `PROGRAM_CAP_EXHAUSTED`) until the limit is renewed or raised. The expert is told why and when the period ends, never the organisation's figures.
 
-**A session counts on the day its time is set**, not the day it takes place. With December used up, an expert who picks a January time on 28 December is refused until January. Moving a counted session uses nothing more, and [neither does replacing one that went back to the plan](07-credit-on-a-paid-invoice.md#a-session-that-goes-back-to-the-plan). One past the limit that leaves the plan unheld, with nothing in its place, [is credited to the organisation](07-credit-on-a-paid-invoice.md#a-session-removed-from-its-plan): its ₹3,354.00 goes back.
+**A session counts on the day its time is set**, not the day it takes place. With December used up, an expert who picks a January time on 28 December is refused until January. Moving a counted session uses nothing more, and [neither does replacing one that went back to the plan](07-credit-on-a-paid-invoice.md#a-session-that-goes-back-to-the-plan). One past the limit that is never held or replaced is credited in full when the plan closes.
 
 **A mentorship the member paid for is never counted, blocked or charged again**: not by card, not partly by referral credit, and not at ₹0, because no money of the organisation is in it. Nothing was counted, so a cancel, a refund or a re-planned session gives nothing back. **Example.** A member with a used-up seat pays ₹12,000.00 for four sessions by card. Nobody pays more. A consultation, webinar or class paid by card is not counted either ([who paid decides](#who-paid-decides-what-counts)).
 
@@ -199,12 +200,12 @@ stateDiagram-v2
   FAILED --> PENDING: member retries
   FAILED --> CHARGED: late capture
   PENDING --> REVERSED: refund
-  ACCRUED --> REVERSED: refund,<br/>or session removed
+  ACCRUED --> REVERSED: refund,<br/>or never held at the close
   FAILED --> REVERSED: refund, settle to org,<br/>or late payment returned
   CHARGED --> REVERSED: full refund
 ```
 
-Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund, or a removed session, moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
+Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
 
 ### A member who never pays
 

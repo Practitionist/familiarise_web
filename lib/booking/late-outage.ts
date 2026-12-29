@@ -14,6 +14,7 @@ import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-retu
 import {
   quoteBookingRefund,
   requoteWithLateOutages,
+  sessionsRefundedShort,
   type BookingRefundQuoteInput,
 } from "@/lib/payments/operations/cancellation-policy";
 import {
@@ -109,6 +110,15 @@ async function readPlanCancelQuote(
     select: { context: true },
   });
   return row ? planCancelQuoteSchema.parse(row.context) : null;
+}
+
+/** How many sessions the learner cancelled too late for a full refund; 0 for a plan closed any other way. */
+export async function sessionsCancelledLate(
+  tx: Pick<Tx, "systemEvent">,
+  appointmentId: string,
+): Promise<number> {
+  const priced = await readPlanCancelQuote(tx, appointmentId);
+  return priced ? sessionsRefundedShort(priced.quote) : 0;
 }
 
 const RUINED_SELECT = {

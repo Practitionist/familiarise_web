@@ -20,7 +20,6 @@ import { Prisma } from "@prisma/client";
 import {
   ProgramAssignmentLimitError,
   recordBookingUtilization,
-  reverseBookingUtilization,
   standingUses,
 } from "@/lib/api/organizations/program-helpers";
 import { WalletInsufficientFundsError } from "@/lib/api/organizations/wallet";
@@ -80,14 +79,12 @@ export async function recordMentorshipAllocationCap(
     where: { paymentId: orgPayment.id },
     select: { id: true, appointmentIds: true },
   });
-  const sessionPrice = mentorshipSessionPrice(mentorship, orgPayment);
   // Sessions that left the plan are settled on what counted them, whatever seat the learner has today.
   const idsToDebit = await substituteReplacedSessions(tx, {
     existingUtil,
     occurrences: mentorship.appointment?.occurrences ?? [],
     newOccurrenceIds,
     paymentId: orgPayment.id,
-    sessionPricePaise: sessionPrice.unitPaise,
   });
   if (idsToDebit.length === 0) return null;
 
@@ -116,6 +113,7 @@ export async function recordMentorshipAllocationCap(
   });
   if (!assignment) return null;
 
+  const sessionPrice = mentorshipSessionPrice(mentorship, orgPayment);
   // A CREDIT_POOL draws its credit per session as sessions are booked; a
   // LICENSED_SEAT row carries the plan price once, on the first allocation.
   let priceAtBookingPaise = idsToDebit.length * sessionPrice.unitPaise;
@@ -195,9 +193,8 @@ function organisationLimitRefusal(
 /**
  * A new session takes the use of a counted one that no longer stands on the plan, with no debit and no charge: its row
  * was deleted by a move, or the session went back to the plan (dropped, returned, missed or lost), which is when the
- * allocator lets another be placed (`holdsPlanWeek`). A use a refund gave back is not taken again. Sessions deleted
- * with nothing in their place give back the uses no refund has given back, and what the organisation was charged for
- * those past its limit; one that went back to the plan keeps its use until it is replaced. Returns the ids to debit.
+ * allocator lets another be placed (`holdsPlanWeek`). A use a refund gave back is not taken again. One nothing
+ * replaces keeps its use and its charge until the plan closes (`creditUnheldSessions`). Returns the ids to debit.
  */
 async function substituteReplacedSessions(
   tx: Tx,
@@ -206,10 +203,9 @@ async function substituteReplacedSessions(
     occurrences: (EntitlementOccurrence & { id: string })[];
     newOccurrenceIds: string[];
     paymentId: string;
-    sessionPricePaise: number;
   },
 ): Promise<string[]> {
-  const { existingUtil, occurrences, paymentId } = params;
+  const { existingUtil, occurrences } = params;
   const tracked = existingUtil?.appointmentIds ?? [];
   const alreadyTracked = new Set(tracked);
   const incoming = params.newOccurrenceIds.filter(
@@ -221,16 +217,19 @@ async function substituteReplacedSessions(
   const backOnPlan = tracked.filter(
     (id) => present.has(id) && !standing.has(id),
   );
-  if (!existingUtil || deleted.length + backOnPlan.length === 0) {
+  const gone = deleted.length + backOnPlan.length;
+  if (!existingUtil || incoming.length === 0 || gone === 0) {
     return incoming;
   }
 
   const moved = deleted.slice(0, incoming.length);
-  const stillStanding = tracked.length - deleted.length - backOnPlan.length;
+  const stillStanding = tracked.length - gone;
   const freeUses =
     backOnPlan.length === 0
       ? 0
-      : (await standingUses(tx, paymentId)) - stillStanding - moved.length;
+      : (await standingUses(tx, params.paymentId)) -
+        stillStanding -
+        moved.length;
   const replaced = new Set([
     ...moved,
     ...backOnPlan.slice(
@@ -240,32 +239,13 @@ async function substituteReplacedSessions(
   ]);
   const replacements = incoming.slice(0, replaced.size);
   // Each stands where the session it replaces stood, so a batch's sessions stay together in the list.
-  const kept = tracked.flatMap((id) => {
-    if (replaced.has(id)) return replacements.splice(0, 1);
-    return present.has(id) ? [id] : [];
-  });
+  const kept = tracked.flatMap((id) =>
+    replaced.has(id) ? replacements.splice(0, 1) : [id],
+  );
   await tx.bookingUtilization.update({
     where: { id: existingUtil.id },
     data: { appointmentIds: kept },
   });
-  const removed = deleted.length - moved.length;
-  if (removed > 0) {
-    await reverseBookingUtilization(tx, {
-      paymentId,
-      engagementsToReverse: removed,
-      standingSessions: stillStanding + moved.length,
-      reason: "Mentorship sessions removed during re-allocation",
-    });
-    const { creditRemovedSessions } =
-      await import("@/lib/payments/billing/removed-sessions");
-    await creditRemovedSessions(tx, {
-      bookingPaymentId: paymentId,
-      bookingUtilizationId: existingUtil.id,
-      removed,
-      sessionsLeft: kept.length,
-      sessionPricePaise: params.sessionPricePaise,
-    });
-  }
   return incoming.slice(replaced.size);
 }
 

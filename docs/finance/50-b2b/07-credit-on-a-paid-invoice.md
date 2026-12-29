@@ -75,29 +75,44 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 | The plan is cancelled                                                   | `CANCELLED`                                    | No: the refund gives its uses back |
 
 - A session is on the plan by the allocator's own test (`holdsPlanWeek`), so what may be placed and what counts can't differ.
-- Until it is replaced, a session that went back keeps its use.
+- Until it is replaced, a session that went back keeps its use and its charge. If it never is, [the plan's close credits it](#an-extra-session-never-held-when-the-plan-closes).
 - The new session takes the use in the period that counted the old one, whenever it is set.
 - A use that a refund gave back is not taken again. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
 
-## A session removed from its plan
+## An extra session never held when the plan closes
 
-**Enforced by** `creditRemovedSessions` (`lib/payments/billing/removed-sessions.ts`), called where a mentorship is planned again with fewer sessions.
+**Decided** 29 December 2026 by the owner. **Enforced by** `creditUnheldSessions` (`lib/payments/billing/removed-sessions.ts`).
 
-A session past the organisation's limit that leaves the plan with nothing in its place, and was never held, is credited to the organisation. Removed sessions come off those past the limit first, the newest batch first.
+When a mentorship closes, the organisation gets back all it was charged for the sessions past its limit that were never held and never replaced. First the refund returns its share of the charge, as for [any booking](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Then the rest is credited.
 
-**Example.** Four sessions for ₹12,000.00 on a limit of three: the fourth costs ₹3,000.00, a 10 % surcharge and its GST, ₹3,354.00.
+**Example.** Four sessions for ₹12,000.00 on a limit of three: the fourth costs ₹3,000.00, a 10 % surcharge and its GST, ₹3,354.00. Three are held, the expert drops the fourth, and the plan ends. The refund of a quarter returns ₹838.50, and the rest, ₹2,515.50, is credited.
 
-| How the organisation pays                 | What the fourth session added                                      | What goes back when it is removed                      |
-| ----------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------ |
-| Licence                                   | ₹3,354.00, a charge of its own                                     | A ₹3,354.00 credit note, or it leaves the next invoice |
-| Invoice, booking not billed yet or billed | ₹354.00: the ₹3,000.00 is in the price of the plan it already pays | ₹354.00 off the next invoice, or a ₹354.00 credit note |
-| Wallet                                    | ₹354.00, for the same reason                                       | ₹354.00 to the wallet (`overage-accrual-off-booking:`) |
+| How the organisation pays                 | What the fourth session added                                      | What goes back when the plan closes, both steps together |
+| ----------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
+| Licence                                   | ₹3,354.00, a charge of its own                                     | ₹3,354.00 of credit notes, or it leaves the next invoice |
+| Invoice, booking not billed yet or billed | ₹354.00: the ₹3,000.00 is in the price of the plan it already pays | ₹354.00, the same way                                    |
+| Wallet                                    | ₹354.00, for the same reason                                       | ₹354.00 to the wallet (`overage-accrual-off-booking:`)   |
 
-- A batch that keeps some extra sessions returns only the part of those removed. That part is a `REVERSED` event of its own, and its credit note names it.
-- What a refund returned is not returned again: after a half refund, ₹1,677.00 of the ₹3,354.00 goes back.
-- The uses that stand are the smaller of the uses no refund gave back and the sessions left. **Example.** One of four was held and half was refunded, so two uses came back. The other three become one: two sessions stand and two uses count.
-- A session that another one replaces is a move, and credits nothing. A session added again past the limit is charged again.
-- A charge the member pays (`CHARGE_MEMBER`) stays as it was, paid or not.
+**How many come back.** The sessions counted, less those held. They come off the sessions past the limit first, the newest batch first.
+
+| Counted | Limit | Held | Goes back                                       | Stays charged |
+| ------- | ----- | ---- | ----------------------------------------------- | ------------- |
+| 4       | 3     | 3    | The one extra, ₹3,354.00                        | None          |
+| 4       | 3     | 2    | The one extra, ₹3,354.00: the other was covered | None          |
+| 5       | 3     | 4    | One of the two extras, ₹3,354.00                | The other     |
+
+**Where it runs.** In the refund's own transaction (`applyRefundCascade`), so it covers a cancel by the learner, the expert, the organisation or our staff, a ban, the plan's end, and the refund of a session ruled not held after the plan closed. A plan that closes with nothing to refund calls it in the transaction that closes it: the cancel route, the ban, the plan-end job and the job that completes a plan.
+
+**What stays charged:**
+
+- A session the learner cancels too late for a full refund: the expert keeps pay for it.
+- A session that waits for its verdict. If it is ruled not held, that ruling's refund credits it.
+- Goodwill credits nothing by itself.
+- A charge the member pays (`CHARGE_MEMBER`), paid or not.
+
+**Only once.** A credited session leaves the booking's list of counted sessions (`BookingUtilization.appointmentIds`), and a charge with nothing left is `REVERSED` and off the programme's past-the-limit count. A batch that keeps some extra sessions returns only the part of the others, as a `REVERSED` event of its own that its credit note names.
+
+**A known remainder.** On an invoice or wallet booking with two extra sessions, one credited when the plan closes and one ruled not held later, ₹43.31 of the ₹708.00 stays: the second refund takes its share of an amount the first credit already lowered.
 
 ## The same money refunded twice
 
@@ -112,5 +127,6 @@ A session past the organisation's limit that leaves the plan with nothing in its
 
 ## Deprecated & Superseded Approaches
 
+- Returning only the refunded share of an extra session that was never held: ₹838.50 of ₹3,354.00.
 - Naming money refunded twice for a person, who had to ask the organisation for it.
 - Leaving the credit unused. A credit note on a paid invoice put the organisation in credit, and nothing sent it back or took it off a later invoice.

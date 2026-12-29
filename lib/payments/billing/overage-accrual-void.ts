@@ -66,7 +66,7 @@ export async function orgChargesOf(
         legs: { some: { source: "OVERAGE_INVOICE_ACCRUAL" } },
       },
     },
-    // The part taken off a charge for removed sessions has an event of its own on the same payment.
+    // The part taken off a charge for sessions never held has an event of its own on the same payment.
     distinct: ["paymentId"],
     orderBy: { id: "asc" },
     select: { id: true, paymentId: true },
@@ -280,7 +280,7 @@ async function lowerChargeOnBooking(
         actorOrgMembershipId: null,
         category: "WALLET",
         action: AUDIT_ACTIONS.WALLET.WALLET_REFUND,
-        description: `${formatCurrencyAmount(paise, SETTLEMENT_CURRENCY)} returned to the organisation wallet: a session past the limit was removed from its plan`,
+        description: `${formatCurrencyAmount(paise, SETTLEMENT_CURRENCY)} returned to the organisation wallet: a session past the limit was never held`,
         details: {
           paymentId,
           overageEventId: charge.overageEventId,
@@ -309,7 +309,7 @@ async function lowerChargeOnBooking(
     idempotencyKey: `${ORG_CHARGE_OFF_BOOKING_KEY_PREFIX}${charge.overageEventId}`,
     kind: "BOOKING",
     paymentId,
-    description: "Session past the limit removed from its plan",
+    description: "Session past the limit never held",
     postings: returnedTo(account, credited ?? takenOff),
   });
 }
