@@ -25,6 +25,9 @@ vi.mock("../../lib/auth-helpers", () => ({
     return { session: { user: { id: "u1" } } };
   }),
 }));
+/** The gateway's client; null skips the check of the stored order. */
+const gatewayClient = vi.hoisted(() => ({ current: null as object | null }));
+const fetchWithin = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/core/razorpay", () => ({
   createRazorpayOrder: vi.fn(async function () {
     return {
@@ -33,8 +36,8 @@ vi.mock("../../lib/payments/core/razorpay", () => ({
       currency: "INR",
     };
   }),
-  getRazorpayClient: () => null,
-  withRazorpaySdkTimeout: vi.fn(),
+  getRazorpayClient: () => gatewayClient.current,
+  withRazorpaySdkTimeout: (...a: unknown[]) => fetchWithin(...a),
 }));
 vi.mock("../../lib/payments/billing/overage-transitions", () => ({
   transitionOverage: vi.fn(async () => 0),
@@ -49,6 +52,11 @@ vi.mock("../../lib/payments/operations/prior-intent-tombstone", () => ({
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/overage/[overageEventId]/order/route";
+import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
+import {
+  expectOrderTimeoutAnswer,
+  orderTimedOut,
+} from "../fixtures/order-timeout";
 
 const sidePayment = {
   id: "side1",
@@ -116,6 +124,30 @@ it("re-points by CAS on the prior intent and tombstones the replaced order", asy
       sourceRef: "order_new",
     },
   });
+});
+
+it("a gateway that does not answer leaves the charge as it was, and says to try again", async () => {
+  vi.mocked(createRazorpayOrder).mockRejectedValueOnce(orderTimedOut());
+
+  await expectOrderTimeoutAnswer(await call());
+  expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  expect(mockTombstone).not.toHaveBeenCalled();
+});
+
+it("the check of the stored order waits no longer than an order does", async () => {
+  gatewayClient.current = {};
+  fetchWithin.mockRejectedValueOnce(orderTimedOut());
+
+  const res = await call();
+  gatewayClient.current = null;
+
+  expect(fetchWithin).toHaveBeenCalledWith(
+    "orders.fetch",
+    expect.any(Function),
+    6_000,
+  );
+  expect(res.status).toBe(503);
+  expect((await res.json()).code).toBe("GATEWAY_CHECK_UNAVAILABLE");
 });
 
 it("first mint over the overage placeholder intent writes no tombstone and no leg", async () => {

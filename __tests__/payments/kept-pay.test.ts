@@ -1,0 +1,83 @@
+// @vitest-environment node
+/** Who bears a refund on the shares: the expert's own miss takes pay back; a platform problem leaves pay the bank already had. */
+import { describe, expect, it } from "vitest";
+
+import {
+  type PlatformMiss,
+  type ReversibleShare,
+  splitReversal,
+} from "@/lib/payments/payouts/kept-pay";
+
+const SHARE = 120_000;
+const day = (n: number) => new Date(Date.UTC(2027, 0, n));
+/** Four sessions' shares, the first `sent` of them at the bank on day 10. */
+const shares = (sent: number): ReversibleShare[] =>
+  [0, 1, 2, 3].map((k) => ({
+    id: `s${k}`,
+    payee: "expert-1",
+    cycleOrdinal: k,
+    expertSharePaise: SHARE,
+    refundedSharePaise: 0,
+    status: k < sent ? "PAID" : "PENDING",
+    holdUntilAt: k < sent ? day(9) : null,
+    sentAt: k < sent ? day(10) : null,
+  }));
+/** Session 1, ruled lost on day 12. */
+const first: PlatformMiss = {
+  voidedAt: day(12),
+  sessionsSold: 4,
+  heldBefore: 0,
+};
+const split = (
+  rows: ReversibleShare[],
+  miss: PlatformMiss | null,
+  kept: Parameters<typeof splitReversal>[3] = [],
+) => {
+  const { take, keep } = splitReversal(rows, () => SHARE, miss, kept);
+  return { take: Object.fromEntries(take), keep: Object.fromEntries(keep) };
+};
+
+describe("one session's share of a refund", () => {
+  it.each([
+    [
+      "no platform problem: the newest unsent share",
+      1,
+      null,
+      { s3: SHARE },
+      {},
+    ],
+    ["no platform problem, all sent: the newest", 4, null, { s3: SHARE }, {}],
+    ["a platform problem after its pay was sent", 1, first, {}, { s0: SHARE }],
+    ["a platform problem before any pay was sent", 0, first, { s3: SHARE }, {}],
+    [
+      "a platform problem on a session whose own pay waits",
+      1,
+      { ...first, heldBefore: 1 },
+      { s3: SHARE },
+      {},
+    ],
+  ] as const)("%s", (_why, sent, miss, take, keep) => {
+    expect(split(shares(sent), miss)).toEqual({ take, keep });
+  });
+
+  it("pay sent only after the ruling was for another session", () => {
+    const rows = shares(1).map((r) => ({ ...r, sentAt: r.sentAt && day(20) }));
+    expect(split(rows, first)).toEqual({ take: { s3: SHARE }, keep: {} });
+  });
+
+  it("a share already kept is not asked for again", () => {
+    const kept = [
+      { paymentId: "p", refundId: "r1", shareId: "s0", paise: SHARE },
+    ];
+    expect(split(shares(1), null, kept)).toEqual({ take: {}, keep: {} });
+  });
+
+  it("a whole booking's one share is kept whole once sent, and taken back while it is not", () => {
+    const [row] = shares(1);
+    const whole = { ...row, cycleOrdinal: null };
+    expect(split([whole], first)).toEqual({ take: {}, keep: { s0: SHARE } });
+    expect(split([{ ...whole, status: "READY", sentAt: null }], first)).toEqual(
+      { take: { s0: SHARE }, keep: {} },
+    );
+  });
+});

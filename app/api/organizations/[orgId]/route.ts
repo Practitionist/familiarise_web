@@ -27,7 +27,9 @@ import {
   redactOrgDetailsForRole,
   suspendedOrgDetails,
 } from "@/lib/data/org-details-include";
+import { scheduleAfter } from "@/lib/api/after-safe";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { endClosedOrganisationTeams } from "@/lib/collaborators/closed-organisation";
 import { readUnbilledLicence } from "@/lib/enterprise/licence-closing";
 import { CLOSING_BLOCKER_KEYS } from "@/lib/enterprise/closing-blockers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -770,6 +772,7 @@ async function assertNoLiveOrgObligations(
     where: { id: orgId },
     select: {
       deletedAt: true,
+      status: true,
       billingAccount: { select: { walletBalancePaise: true } },
       _count: {
         select: {
@@ -796,6 +799,12 @@ async function assertNoLiveOrgObligations(
   if (!current || current.deletedAt) {
     throw Object.assign(new Error("Organization not found"), {
       httpStatus: 404,
+    });
+  }
+  // Its row is what the daily sweep finds the teams it still has to end by.
+  if (current.status === "DEACTIVATED") {
+    throw Object.assign(new Error("Organization has been deactivated"), {
+      httpStatus: 403,
     });
   }
   // #1744 row 6 — money not yet on any invoice blocks too: an unbilled
@@ -1031,6 +1040,10 @@ export async function DELETE(
     }
     // A DEACTIVATED organisation sells nothing: drop its page and its products from the public caches.
     purgeOrgSurfaces(outcome.slug);
+    void scheduleAfter(
+      () => endClosedOrganisationTeams({ organizationId: orgId }),
+      "org.deactivated.teams",
+    );
     return NextResponse.json({ softDeleted: true }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {

@@ -72,12 +72,14 @@ import {
 } from "@/lib/trials/slot-check";
 
 import { getSession } from "@/lib/auth-server";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import {
   assertExpertStandsInTx,
   holdOrgPlanHostInTx,
 } from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
+import { assertAccountTakesBookingsInTx } from "@/lib/booking/account-closing";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal } from "@/lib/errors/refusal";
 import * as Sentry from "@sentry/nextjs";
@@ -236,6 +238,8 @@ export async function POST(req: NextRequest) {
         { status: 401 },
       );
     }
+    const operator = refuseBackofficeBuyer(session.user.role, "booking");
+    if (operator) return operator;
 
     // Rate limit: 10 approval requests per hour per user
     const rl = await applyRateLimit(requestApprovalLimiter, session.user.id);
@@ -592,6 +596,7 @@ export async function POST(req: NextRequest) {
               organizationId: organizationId ?? null,
               plan: { kind: "CONSULTATION", id: consultationPlanId },
             });
+            await assertAccountTakesBookingsInTx(tx, session.user.id);
             // Standing, mode, cap and availability are read on this transaction, after
             // every lock, so the insert below commits against what they saw.
             await holdOrgPlanHostInTx(

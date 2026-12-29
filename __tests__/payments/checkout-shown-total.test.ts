@@ -136,6 +136,7 @@ describe("the shown total against the fresh price", () => {
       code: "DISCOUNT_PRICE_CHANGED",
       httpStatus: 409,
       newTotalPaise: LIST_PAISE,
+      previousTotalPaise: SHOWN_PAISE,
       currency: "INR",
       discountRemoved: true,
       totalUnchanged: false,
@@ -161,6 +162,7 @@ describe("the shown total against the fresh price", () => {
     expect(refusalOf(run)).toMatchObject({
       code: "DISCOUNT_PRICE_CHANGED",
       newTotalPaise: 190_000,
+      previousTotalPaise: SHOWN_PAISE,
       discountRemoved: false,
       totalUnchanged: false,
     });

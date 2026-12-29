@@ -37,7 +37,7 @@ Two consequences:
 3. **Two people are left out of the team for this sale:** a buyer who is on the team earns no share of their own seat (`excludeBuyerUserId`), and a collaborator whose profile has been erased takes no slice (`liveProfilesOnly`); the owner keeps the remainder in both cases.
 4. **With no team at that time,** the function returns nothing and settlement gives the owner the whole sale.
 
-The platform fee is then taken **once, from each party's own slice**, by the earnings service. A party settling on their own pays the rate stamped on the payment at checkout (`Payment.platformFeeBps`). A party who settles through an organisation's rate card has their slice divided once by that card into the platform's fee, the organisation's share and their own. No slice is charged twice.
+The platform fee is then taken **once, from each party's own slice**, by the earnings service. A collaborator settles on their own on every plan except one owned by an organisation they are an `ACTIVE` expert of, whatever their own organisation's `payoutRecipient` or rate card says (`resolveOrgSplit` in the earnings service). A party settling on their own pays the rate stamped on the payment at checkout (`Payment.platformFeeBps`). A party who settles through an organisation's rate card has their slice divided once by that card into the platform's fee, the organisation's share and their own. No slice is charged twice.
 
 ```mermaid
 sequenceDiagram
@@ -113,16 +113,22 @@ A ₹100.03 sale (10,003 paise) with a collaborator at 3,333 basis points. The c
 
 Test: `__tests__/payments/multi-party-split.test.ts`, case 1.
 
+### A salaried expert co-hosts outside their organisation
+
+Angela is salaried by IIT Madras (`payoutRecipient = ORGANIZATION`) and co-hosts a friend's ₹1,000 webinar at 30%, stamped at a 20% fee. Her slice of ₹300 (30,000 paise) pays a ₹60 fee and she gets ₹240 (24,000); IIT Madras gets nothing. On IIT Madras's own webinar its card settles the slice and IIT Madras gets it, as before.
+
+Test: `__tests__/db/collaborators/cohost-pay.db.test.ts`, on real rows.
+
 ### Parties who settle through an organisation
 
-A ₹1,000 webinar seat (100,000 paise) hosted inside one organisation, with a 30% collaborator who belongs to another. Each slice is divided once by its own party's rate card.
+A ₹1,000 webinar seat (100,000 paise) on a plan whose organisation has the 30% collaborator as an active expert, while the host settles through another. Each slice is divided once by its own party's rate card.
 
 | Party        | Slice  | Platform fee | Expert's net | Organisation's share |
 | ------------ | ------ | ------------ | ------------ | -------------------- |
 | Host         | 70,000 | 10,500       | 52,500       | 7,000                |
 | Collaborator | 30,000 | 3,600        | 24,000       | 2,400                |
 
-Test: `__tests__/payments/multi-party-split.test.ts`, case 2 (the two organisation shares sum to 9,400 and the journal balances at 100,000).
+Test: `__tests__/payments/multi-party-split.test.ts`, case 2, for the amounts (the two organisation shares sum to 9,400 and the journal balances at 100,000). Which organisation takes a share is proven on real rows in `__tests__/db/collaborators/cohost-pay.db.test.ts`.
 
 ### A plan owned by an organisation alone
 
@@ -148,6 +154,7 @@ Test: `__tests__/payments/multi-party-split.test.ts`, case 3. The sweep settles 
 
 ## Deprecated & Superseded Approaches
 
+- **A co-host's share followed their own organisation.** Every slice went to the co-host's oldest host membership, so a salaried expert's outside co-hosting was paid to their employer. Replaced by the rule above; sales already settled keep their rows.
 - **Splitting by the current team.** `calculateRevenueSplit` once read whoever was `ACCEPTED` when it ran. Replaced by the required as-of time, so every attempt at one sale reads the same team.
 - **A split computed before the capture transaction and reused inside it.** Replaced by the team read inside the transaction.
 - **`calculateRevenueSplit` in `lib/collaborators/service.ts`.** It lives in `revenue-split.ts`, so money code does not load the service.

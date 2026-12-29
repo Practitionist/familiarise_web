@@ -15,7 +15,8 @@ import {
   stampExpertHolds,
 } from "@/lib/payments/payouts/earnings-hold";
 import {
-  lockUnsentEarnings,
+  lockShares,
+  placeShares,
   takeBackExpertShares,
   takeBackOrgShares,
 } from "@/lib/payments/payouts/take-back-released";
@@ -41,7 +42,7 @@ const CYCLE_NOTICE_KEPT_AFTER_PLAN_END_MS = 14 * 24 * 3_600_000;
 
 type SettleTx = Pick<
   Tx,
-  "appointment" | "expertEarnings" | "idempotencyRecord"
+  "appointment" | "expertEarnings" | "idempotencyRecord" | "ledgerTransaction"
 > &
   StageBellTx &
   StagingTx;
@@ -137,6 +138,14 @@ const PLAN_DELIVERY_SELECT = {
   },
 } satisfies Prisma.AppointmentSelect;
 
+/** Rows a session's verdict may date: unstamped ones, and sent ones, whose date says whether they still stand. */
+const DATABLE = {
+  OR: [
+    ...UNSTAMPED.OR,
+    { status: { in: ["BATCHED" as const, "PAID" as const] } },
+  ],
+};
+
 /**
  * Every tranche up to the highest matured one that is still unstamped is
  * dated a full hold from the plan's last verified session end, however late
@@ -144,7 +153,7 @@ const PLAN_DELIVERY_SELECT = {
  * matured.
  */
 async function stampMaturedTranches(
-  tx: Pick<Tx, "expertEarnings"> & {
+  tx: Pick<Tx, "expertEarnings" | "ledgerTransaction"> & {
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
   },
   plan: {
@@ -171,22 +180,23 @@ async function stampMaturedTranches(
     lastOccurrenceEndsAt: lastVerifiedEnd,
     holdHours: holdHoursFor("MENTORSHIP"),
   });
-  await stampExpertHolds(
-    tx,
-    {
-      paymentId: { in: plan.paymentIds },
-      cycleOrdinal: { lte: matured },
-      holdUntilAt: null,
-      ...UNSTAMPED,
-    },
-    holdUntilAt,
+  // A share the bank already has takes one of the matured places, so none is dated twice over.
+  const due = (await placeShares(tx, plan.paymentIds)).filter(
+    (s) => s.place !== null && s.place <= matured && s.holdUntilAt === null,
   );
+  if (due.length > 0) {
+    await stampExpertHolds(
+      tx,
+      { id: { in: due.map((s) => s.id) }, holdUntilAt: null, ...DATABLE },
+      holdUntilAt,
+    );
+  }
   if (matured >= tranches.count - 1) {
     await tx.organizationEarnings?.updateMany?.({
       where: {
         paymentId: { in: plan.paymentIds },
         holdUntilAt: null,
-        ...UNSTAMPED,
+        ...DATABLE,
       },
       data: { holdUntilAt },
     });
@@ -253,13 +263,20 @@ export async function redateTranchesAfterVoid(
     args.now,
   );
   const paymentId = { in: wrapper.payments.map((p) => p.id) };
-  await lockUnsentEarnings(tx, paymentId.in);
-  await takeBackExpertShares(
-    tx,
-    { paymentId, cycleOrdinal: { gt: matured } },
-    null,
-    args.now,
-  );
+  await lockShares(tx, paymentId.in);
+  const placed = await placeShares(tx, paymentId.in);
+  /** The shares placed on these weeks, or on none that still stands. */
+  const onWeeks = (weeks: readonly number[] | "none") => ({
+    id: {
+      in: placed.flatMap((s) =>
+        s.place !== null &&
+        (weeks === "none" ? s.place > matured : weeks.includes(s.place))
+          ? [s.id]
+          : [],
+      ),
+    },
+  });
+  await takeBackExpertShares(tx, onWeeks("none"), null, args.now);
   // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
   const lastEnd = [...dates].find(([, ordinals]) =>
     ordinals.includes(tranches.count - 1),
@@ -279,24 +296,23 @@ export async function redateTranchesAfterVoid(
     ...UNSTAMPED,
   };
   await tx.expertEarnings.updateMany({
-    where: { ...stamped, cycleOrdinal: { gt: matured } },
+    where: {
+      ...onWeeks("none"),
+      holdUntilAt: { not: null },
+      ...DATABLE,
+    },
     data: { holdUntilAt: null },
   });
   for (const [end, ordinals] of dates) {
-    await takeBackExpertShares(
-      tx,
-      { paymentId, cycleOrdinal: { in: ordinals } },
-      holdFrom(end),
-      args.now,
-    );
+    await takeBackExpertShares(tx, onWeeks(ordinals), holdFrom(end), args.now);
     await stampExpertHolds(
       tx,
-      { ...stamped, cycleOrdinal: { in: ordinals } },
+      { ...stamped, ...onWeeks(ordinals) },
       holdFrom(end),
     );
   }
   await tx.organizationEarnings.updateMany({
-    where: stamped,
+    where: { ...stamped, ...(orgHoldUntilAt ? {} : DATABLE) },
     data: { holdUntilAt: orgHoldUntilAt },
   });
 }

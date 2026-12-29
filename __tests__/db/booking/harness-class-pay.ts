@@ -39,7 +39,11 @@ export function realRefundsEachTest(): void {
 }
 
 /** A four-session class on an organisation's plan (platform 10%, organisation 30%) with one captured seat and no earnings yet. */
-export async function classWithSeat({ coInstructor = false } = {}) {
+export async function classWithSeat({
+  coInstructor = false,
+  price = SHAPE.price,
+} = {}) {
+  const shape = { ...SHAPE, price };
   const host = await seedHost();
   const { orgId } = await seedOrgWithExpert(host);
   await prisma.rateCard.create({
@@ -51,7 +55,7 @@ export async function classWithSeat({ coInstructor = false } = {}) {
       effectiveFrom: new Date(Date.now() - 365 * DAY_MS),
     },
   });
-  const cls = await seedClassUnderWay(host, SHAPE);
+  const cls = await seedClassUnderWay(host, shape);
   const { classPlanId } = await prisma.class.findUniqueOrThrow({
     where: { id: cls.classId },
     select: { classPlanId: true },
@@ -61,12 +65,27 @@ export async function classWithSeat({ coInstructor = false } = {}) {
     data: { organizationId: orgId },
   });
   if (coInstructor) await acceptedCoInstructor(cls.classId);
-  const seat = await seatClassBuyer(cls, SHAPE);
+  const seat = await seatClassBuyer(cls, shape);
   await prisma.payment.update({
     where: { id: seat.paymentId },
     data: { isMockPayment: false, capturedAt: new Date() },
   });
   return { host, orgId, cls, seat };
+}
+/** The expert's own four-session class, no organisation, with one captured seat that paid `price`; the expert earns 80% of it. */
+export async function soloClassWithSeat(
+  host: Awaited<ReturnType<typeof seedHost>>,
+  price = 600_000,
+) {
+  const shape = { price, sessions: 4, delivered: 0 };
+  const cls = await seedClassUnderWay(host, shape);
+  const seat = await seatClassBuyer(cls, shape);
+  await prisma.payment.update({
+    where: { id: seat.paymentId },
+    data: { isMockPayment: false, capturedAt: new Date() },
+  });
+  await accrue(seat.paymentId);
+  return { host, cls, seat };
 }
 export type ClassWithSeat = Awaited<ReturnType<typeof classWithSeat>>;
 
@@ -117,7 +136,7 @@ export async function rulesHeld(cls: ClassWithSeat["cls"], number: number) {
 export const ruled = async (
   cls: ClassWithSeat["cls"],
   number: number,
-  outcome: "HELD" | "CUT_SHORT",
+  outcome: "HELD" | "CUT_SHORT" | "PLATFORM_OUTAGE",
 ) =>
   overturnSessionOutcome({
     occurrenceId: cls.occurrenceIds[number - 1],

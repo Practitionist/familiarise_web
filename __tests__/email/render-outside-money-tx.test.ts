@@ -30,6 +30,7 @@ const mockDb = await vi.hoisted(async () => ({
   expertReview: { findUnique: vi.fn(), updateMany: vi.fn() },
   expertPayout: { updateMany: vi.fn(), findUnique: vi.fn() },
   expertEarnings: {
+    findMany: vi.fn(async () => []),
     updateMany: vi.fn(async function () {
       return { count: 1 };
     }),
@@ -37,6 +38,7 @@ const mockDb = await vi.hoisted(async () => ({
   notificationOutbox: { upsert: vi.fn() },
   organizationPayout: { updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
   organizationEarnings: {
+    findMany: vi.fn(async () => []),
     updateMany: vi.fn(async function () {
       return { count: 1 };
     }),

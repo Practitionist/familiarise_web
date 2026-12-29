@@ -53,6 +53,7 @@ const mockDb = vi.hoisted(() =>
       ),
     }),
     expertEarnings: strict("prisma.expertEarnings", {
+      findMany: vi.fn(async () => []),
       updateMany: vi.fn(
         async ({ where, data }: { where: Where; data: Row }) => {
           const rows = mockEarnings.filter((e) => matches(e, where));
